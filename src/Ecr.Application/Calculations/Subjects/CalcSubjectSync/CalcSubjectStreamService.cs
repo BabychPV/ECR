@@ -145,6 +145,12 @@ public sealed class CalcSubjectStreamService(
         var profile = await RequireWriteAsync(ct).ConfigureAwait(false);
         _ = await admin.LoadAsync(id, ct).ConfigureAwait(false) ?? throw NotStream(id);
 
+        // fx-source-entity-active-toggle (огляд #1280): сутність джерела вимкнено — відмова одразу, а не задача, що впаде пізніше.
+        if (await syncStore.FindStreamAsync(id, ct).ConfigureAwait(false) is { SourceEntityActive: false } stream)
+        {
+            throw CalcSubjectSyncHandler.SourceEntityInactive(stream.Subject.Code, stream.ViewName);
+        }
+
         // ✎ integ-pi-sync-b71 (AC-3; live b71: другий клік — друга задача після першої): синк потоку, що чекає чи виконується, —
         // та сама задача; нова не ставиться. ✎ огляд L (MED): пошук і постановка — не одна дія. Вікно між ними — мілісекунди, і
         // друга задача в ньому можлива лише так: інший клієнт поставив задачу І виконавець уже забрав її. Тоді наша стане за нею
@@ -587,7 +593,10 @@ public sealed class CalcSubjectStreamService(
     private async Task ApplyScheduleAsync(int id, CalcSubjectStreamDto config, CancellationToken ct)
     {
         var payload = new CalcSubjectSyncRequest(id);
-        if (config.IsActive && !string.IsNullOrWhiteSpace(config.ScheduleCron))
+
+        // fx-source-entity-active-toggle (огляд #1280): потік вимкненої сутності не ставиться — його поставить увімкнення сутності.
+        var sourceActive = await syncStore.FindStreamAsync(id, ct).ConfigureAwait(false) is not { SourceEntityActive: false };
+        if (sourceActive && config.IsActive && !string.IsNullOrWhiteSpace(config.ScheduleCron))
         {
             await jobs.ScheduleAsync<ICalcSubjectSyncJob>(config.ScheduleCron.Trim(), payload, ct).ConfigureAwait(false);
         }

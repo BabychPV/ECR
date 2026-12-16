@@ -534,8 +534,13 @@ public sealed class SaveCollectionScheduleHandler(
         // ⚠ Постановка ПІСЛЯ збереження (`CollectionScheduleApplier`): до неї
         // розклади читалися з бази рівно раз, на старті, і правка не доходила до
         // планувальника до перезапуску.
-        await ListCollectionSchedulesHandler
-            .ApplyOrFailAsync(applier, uow, clock, row.Schedule, ct, log).ConfigureAwait(false);
+        // fx-source-entity-active-toggle (огляд #1280): сутність вимкнено — розклад збережено, але в планувальник не
+        // ставиться (кожен тик був би задачею збору вимкненої сутності); увімкнення сутності поставить його саме.
+        if (row.SourceEntityActive)
+        {
+            await ListCollectionSchedulesHandler
+                .ApplyOrFailAsync(applier, uow, clock, row.Schedule, ct, log).ConfigureAwait(false);
+        }
 
         row.Schedule.ClearError();
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
@@ -712,12 +717,17 @@ public sealed class CreateCollectionScheduleHandler(
             throw;
         }
 
-        await ListCollectionSchedulesHandler
-            .ApplyOrFailAsync(applier, uow, clock, schedule, ct, log).ConfigureAwait(false);
+        // fx-source-entity-active-toggle (огляд #1280): розклад вимкненої сутності зберігається, але в планувальник не ставиться.
+        if (entity.SourceEntityActive)
+        {
+            await ListCollectionSchedulesHandler
+                .ApplyOrFailAsync(applier, uow, clock, schedule, ct, log).ConfigureAwait(false);
+        }
 
         return ListCollectionSchedulesHandler.ToView(
             new ScheduledSourceEntity(
-                schedule, entity.Code, entity.Name, entity.DataSourceId, entity.DataSourceCode, entity.SourceKind, entity.EntityKind));
+                schedule, entity.Code, entity.Name, entity.DataSourceId, entity.DataSourceCode, entity.SourceKind, entity.EntityKind,
+                entity.SourceEntityActive));
     }
 
     /// <summary>Сутність уже має розклад — <c>409 ECR-JOB-0409 collectionScheduleExists</c> з його ключем.</summary>

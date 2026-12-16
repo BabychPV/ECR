@@ -110,6 +110,21 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
     {
         var rows = await db.CalcSubjects.AsNoTracking()
             .Where(s => s.IsActive && s.SourceEntityId != null && s.ScheduleCron != null)
+            // fx-source-entity-active-toggle (огляд #1280): потік вимкненої сутності на старті не ставиться — кожен тик був би
+            // відмовою ECR-CALC-0409; увімкнення сутності поставить його саме.
+            .Where(s => db.SourceEntities.Any(e => e.Id == s.SourceEntityId && e.IsActive))
+            .OrderBy(s => s.Id)
+            .Select(s => new { s.Id, s.ScheduleCron })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return [.. rows.Select(r => (r.Id, r.ScheduleCron!))];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<(int SubjectId, string Cron)>> ListScheduledBySourceEntityAsync(int sourceEntityId, CancellationToken ct)
+    {
+        var rows = await db.CalcSubjects.AsNoTracking()
+            .Where(s => s.IsActive && s.SourceEntityId == sourceEntityId && s.ScheduleCron != null)
             .OrderBy(s => s.Id)
             .Select(s => new { s.Id, s.ScheduleCron })
             .ToListAsync(ct)

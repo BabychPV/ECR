@@ -1,5 +1,6 @@
 // src/Ecr.Application/Sources/SourceEntityActiveHandler.cs
 using System.Globalization;
+using Ecr.Application.Calculations.Subjects;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Integration;
@@ -30,7 +31,8 @@ public sealed class SetSourceEntityActiveHandler(
     ICurrentUser currentUser,
     IUnitOfWork uow,
     IAuditWriter audit,
-    IClock clock)
+    IClock clock,
+    ICalcSubjectSyncStore streams)
 {
     /// <summary>Операція в журналі структурних змін.</summary>
     public const string AuditOperation = "SetSourceEntityActive";
@@ -100,6 +102,21 @@ public sealed class SetSourceEntityActiveHandler(
         {
             // Увімкнений розклад повертається в планувальник, вимкнений — лишається знятим (ApplyAsync робить обидва).
             await applier.ApplyAsync(scheduled.Schedule, ct).ConfigureAwait(false);
+        }
+
+        // Огляд #1280 (LOW): потоки зовнішніх розрахунків, що читають сутність, — так само: знімаються з вимкненням (інакше
+        // кожен тик — ECR-CALC-0409) і повертаються за власним cron з увімкненням.
+        foreach (var (subjectId, cron) in await streams.ListScheduledBySourceEntityAsync(sourceEntityId, ct).ConfigureAwait(false))
+        {
+            var payload = new CalcSubjectSyncRequest(subjectId);
+            if (!isActive)
+            {
+                await scheduler.UnscheduleAsync<ICalcSubjectSyncJob>(payload, ct).ConfigureAwait(false);
+            }
+            else if (scheduler.IsValidCron(cron, out _))
+            {
+                await scheduler.ScheduleAsync<ICalcSubjectSyncJob>(cron, payload, ct).ConfigureAwait(false);
+            }
         }
 
         return SourceEntityDto.From(entity);

@@ -60,6 +60,21 @@ public sealed partial class CalcSubjectSyncHandler(
     /// <summary>Ключ: сутність джерела потоку вимкнено з інтерфейсу (fx-source-entity-active-toggle).</summary>
     public const string SourceEntityInactiveKey = "err.ECR-CALC-0409.calcSubjectSourceEntityInactive";
 
+    /// <summary>Відмова: сутність джерела потоку вимкнено (409, <see cref="SourceEntityInactiveKey"/>).</summary>
+    /// <param name="code">Код розрахунку.</param>
+    /// <param name="entity">Сутність джерела (в'юха потоку).</param>
+    /// <returns>Виняток для <c>throw</c>.</returns>
+    public static BusinessRuleException SourceEntityInactive(string code, string entity)
+        => new(
+            ErrorCodes.MethodologyConflict,
+            $"Сутність джерела {entity} розрахунку {code} вимкнено.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = SourceEntityInactiveKey,
+                ["code"] = code,
+                ["entity"] = entity,
+            });
+
     /// <summary>Ключ: дельта понад стелю.</summary>
     public const string DeltaTruncatedKey = "err.ECR-CALC-0422.calcSubjectSyncTruncated";
 
@@ -132,15 +147,7 @@ public sealed partial class CalcSubjectSyncHandler(
         // потоку (як і вимкнений розрахунок вище); дані повертаються ввімкненням сутності.
         if (!config.SourceEntityActive)
         {
-            throw new BusinessRuleException(
-                ErrorCodes.MethodologyConflict,
-                $"Сутність джерела {config.ViewName} розрахунку {subject.Code} вимкнено.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = SourceEntityInactiveKey,
-                    ["code"] = subject.Code,
-                    ["entity"] = config.ViewName,
-                });
+            throw SourceEntityInactive(subject.Code, config.ViewName);
         }
 
         // ✎ integ-pi-sync-chunked: один синк за раз на джерело — синки інших потоків того ж джерела чекають у черзі.

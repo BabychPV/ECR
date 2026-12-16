@@ -11,7 +11,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'sources.entityActive.collectDisabled', N'en', N'The entity is switched off: nothing is collected from it. Switch it on to read.', 1),
     (N'integrationAudit.sourceEntityDeactivated', N'en', N'Collection entity "{entity}" switched off.', 1),
     (N'integrationAudit.sourceEntityActivated', N'en', N'Collection entity "{entity}" switched on.', 1),
-    (N'err.ECR-CALC-0409.calcSubjectSourceEntityInactive', N'en', N'Calculation {code} is not synchronised: its source entity {entity} is switched off. Switch the entity on in Sources to resume.', 1)
+    (N'err.ECR-CALC-0409.calcSubjectSourceEntityInactive', N'en', N'Calculation {code} is not synchronised: its source entity {entity} is switched off. Switch the entity on in Sources to resume.', 1),
+    (N'jobs.collectionEntityInactive', N'en', N'Entity {sourceEntityId}: skipped, the entity is switched off', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -38,7 +39,9 @@ SELECT v.[Key], v.Lang, v.Val
     (N'integrationAudit.sourceEntityActivated', N'ru', N'Сущность сбора «{entity}» включена.'),
     (N'integrationAudit.sourceEntityActivated', N'kz', N'«{entity}» жинау нысаны қосылды.'),
     (N'err.ECR-CALC-0409.calcSubjectSourceEntityInactive', N'ru', N'Расчёт {code} не синхронизируется: его сущность источника {entity} выключена. Включите сущность в «Источниках», чтобы возобновить.'),
-    (N'err.ECR-CALC-0409.calcSubjectSourceEntityInactive', N'kz', N'{code} есебі синхрондалмайды: оның {entity} көз нысаны өшірулі. Жалғастыру үшін нысанды «Көздер» бөлімінде қосыңыз.')
+    (N'err.ECR-CALC-0409.calcSubjectSourceEntityInactive', N'kz', N'{code} есебі синхрондалмайды: оның {entity} көз нысаны өшірулі. Жалғастыру үшін нысанды «Көздер» бөлімінде қосыңыз.'),
+    (N'jobs.collectionEntityInactive', N'ru', N'Сущность {sourceEntityId}: пропуск, сущность выключена'),
+    (N'jobs.collectionEntityInactive', N'kz', N'{sourceEntityId} нысаны: өткізілді, нысан өшірулі')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

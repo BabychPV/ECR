@@ -95,6 +95,9 @@ public interface ICollectionScheduleStore
 /// форма ECR, розкладу для неї бути не може (ФВ-12.8).
 /// </param>
 /// <param name="EntityKind">Вид сутності в джерелі (D-597): шаблони, вʼюхи й шаблони подій розкладом не збираються.</param>
+/// <param name="SourceEntityActive">
+/// Сутність увімкнена (fx-source-entity-active-toggle); вимкненої розклад зберігається, але в планувальник не ставиться.
+/// </param>
 public sealed record SourceEntityScheduling(
     string Code,
     string? Name,
@@ -102,7 +105,8 @@ public sealed record SourceEntityScheduling(
     int DataSourceId,
     string DataSourceCode,
     RegistrySourceKind SourceKind,
-    SourceEntityKind EntityKind = SourceEntityKind.Element);
+    SourceEntityKind EntityKind = SourceEntityKind.Element,
+    bool SourceEntityActive = true);
 
 /// <summary>Розклад збору разом із сутністю джерела, якій він належить.</summary>
 /// <param name="Schedule">Сам розклад.</param>
@@ -115,6 +119,9 @@ public sealed record SourceEntityScheduling(
 /// форма ECR, увімкнути розклад для неї не можна (ФВ-12.8).
 /// </param>
 /// <param name="EntityKind">Вид сутності в джерелі (D-597): шаблони, вʼюхи й шаблони подій розкладом не збираються.</param>
+/// <param name="SourceEntityActive">
+/// Сутність увімкнена (fx-source-entity-active-toggle); вимкненої розклад зберігається, але в планувальник не ставиться.
+/// </param>
 public sealed record ScheduledSourceEntity(
     CollectionSchedule Schedule,
     string SourceEntityCode,
@@ -122,4 +129,5 @@ public sealed record ScheduledSourceEntity(
     int DataSourceId,
     string DataSourceCode,
     RegistrySourceKind SourceKind,
-    SourceEntityKind EntityKind = SourceEntityKind.Element);
+    SourceEntityKind EntityKind = SourceEntityKind.Element,
+    bool SourceEntityActive = true);

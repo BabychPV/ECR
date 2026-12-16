@@ -23,8 +23,17 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// зовнішній ключ-самопосилання без каскаду існує лише в базі.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class CollectionScheduleDependencyGateTests(SqlServerFixture sql)
+public sealed class CollectionScheduleDependencyGateTests(SqlServerFixture sql) : IAsyncLifetime
 {
+    private readonly List<int> _entities = [];
+
+    /// <inheritdoc />
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    /// <summary>Сутності тесту — знову вимкнені (див. <see cref="ActiveSourceEntities"/>).</summary>
+    /// <returns>Завершення.</returns>
+    public Task DisposeAsync() => ActiveSourceEntities.DeactivateAsync(sql.ConnectionString, [.. _entities]);
+
     private static readonly DateTime Now = new(2026, 10, 2, 12, 0, 0, DateTimeKind.Utc);
 
     [Fact]
@@ -212,14 +221,13 @@ public sealed class CollectionScheduleDependencyGateTests(SqlServerFixture sql)
         db.DataSources.Add(dataSource);
         await db.SaveChangesAsync(CancellationToken.None);
 
-        // ⚠ Сутності НЕАКТИВНІ навмисно (як у `CollectionScheduleWindowTests`): активна без
-        // завершеного збору робить `SourcesHealthCheck` жовтим для наступних прогонів.
+        // ⚠ Сутності АКТИВНІ лише на час тесту: задача збору вимкненої сутності пропускається (fx-source-entity-active-toggle),
+        // а активна без завершеного збору, що лишилась у спільній базі, жовтить `SourcesHealthCheck` — `DisposeAsync` їх вимикає.
         var first = new SourceEntity(dataSource.Id, $"Dep{tag}", RegistrySourceKind.External);
         var second = new SourceEntity(dataSource.Id, $"Own{tag}", RegistrySourceKind.External);
-        first.Deactivate();
-        second.Deactivate();
         db.SourceEntities.AddRange(first, second);
         await db.SaveChangesAsync(CancellationToken.None);
+        _entities.AddRange([first.Id, second.Id]);
 
         var dependency = new CollectionSchedule(first.Id, "0 5 * * * ?");
         db.CollectionSchedules.Add(dependency);

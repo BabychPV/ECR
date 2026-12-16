@@ -35,6 +35,7 @@ public sealed class CollectionJobContinuationTests(SqlServerFixture sql)
     {
         await using var db = Context();
         var entity = await ArrangeEntityAsync(db);
+        await using var active = await ActiveSourceEntities.ActivateAsync(sql.ConnectionString, entity);
         var (jobs, runner) = Doubles(entity, Resume);
 
         await Job(db, runner, jobs).ExecuteAsync(
@@ -69,6 +70,7 @@ public sealed class CollectionJobContinuationTests(SqlServerFixture sql)
     {
         await using var db = Context();
         var entity = await ArrangeEntityAsync(db);
+        await using var active = await ActiveSourceEntities.ActivateAsync(sql.ConnectionString, entity);
         var (jobs, runner) = Doubles(entity, kind switch
         {
             "noResume" => null,

@@ -41,6 +41,7 @@ public sealed class CollectionJobSourceEventsTests(SqlServerFixture sql)
     {
         await using var db = sql.CreateContext();
         var entityId = await ArrangeAsync(db, withEventMap: true);
+        await using var active = await ActiveSourceEntities.ActivateAsync(sql.ConnectionString, entityId);
         var runner = Substitute.For<ICollectionRunner>();
         var jobs = Substitute.For<IBackgroundJobScheduler>();
         var job = NewJob(runner, db, jobs);
@@ -73,6 +74,7 @@ public sealed class CollectionJobSourceEventsTests(SqlServerFixture sql)
         // Чужа сутність з активним мапінгом подій: мапінг шукається за СВОЄЮ сутністю, а не «десь є».
         await ArrangeAsync(db, withEventMap: true);
         var entityId = await ArrangeAsync(db, withEventMap: false);
+        await using var active = await ActiveSourceEntities.ActivateAsync(sql.ConnectionString, entityId);
         var runner = Substitute.For<ICollectionRunner>();
         var jobs = Substitute.For<IBackgroundJobScheduler>();
         var job = NewJob(runner, db, jobs);
@@ -96,6 +98,7 @@ public sealed class CollectionJobSourceEventsTests(SqlServerFixture sql)
     {
         await using var db = sql.CreateContext();
         var entityId = await ArrangeAsync(db, withEventMap: false);
+        await using var active = await ActiveSourceEntities.ActivateAsync(sql.ConnectionString, entityId);
         var runner = Substitute.For<ICollectionRunner>();
         runner.RunAsync(entityId, Arg.Any<DateTime>(), Arg.Any<DateTime>(), Arg.Any<IJobProgress>(), Arg.Any<CancellationToken>())
             .Returns(ci => new CollectionRunSummary(ci.ArgAt<DateTime>(1), 0, NothingRead: true));

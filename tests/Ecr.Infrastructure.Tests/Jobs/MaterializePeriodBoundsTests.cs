@@ -146,6 +146,7 @@ public sealed class MaterializePeriodBoundsTests(SqlServerFixture sql)
             new OutboxDispatcher(db, new TestClock(Now), Substitute.For<INotificationSender>()),
             Substitute.For<IRegistrySyncJob>());
 
+        await using var active = await ActiveSourceEntities.ActivateAsync(sql.ConnectionString, stand.SourceEntityId);
         await collection.ExecuteAsync(
             new CollectionJobRequest(
                 stand.SourceEntityId,
@@ -220,6 +221,7 @@ public sealed class MaterializePeriodBoundsTests(SqlServerFixture sql)
             new OutboxDispatcher(db, new TestClock(Now), Substitute.For<INotificationSender>()),
             Substitute.For<IRegistrySyncJob>());
 
+        await using var active = await ActiveSourceEntities.ActivateAsync(sql.ConnectionString, stand.SourceEntityId);
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => collection.ExecuteAsync(
             new CollectionJobRequest(
                 stand.SourceEntityId,
