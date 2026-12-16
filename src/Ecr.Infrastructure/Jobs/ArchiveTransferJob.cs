@@ -322,6 +322,17 @@ public sealed partial class ArchiveTransferJob(
     /// </summary>
     private async Task<bool> RestoreYearAsync(ArchiveRestoreRequest request, CancellationToken ct)
     {
+        // ⛔ archive-tails: запит могли скасувати між читанням черги (03:45) і цією миттю (скасування під вікном
+        // обслуговування сервер уже не приймає, але читання черги стоїть ДО оголошення) — перечитуємо й пропускаємо.
+        var still = await restores!.FindPendingAsync(request.ProjectId, ct).ConfigureAwait(false);
+        db.ChangeTracker.Clear();
+        if (still?.Id != request.Id)
+        {
+            await StepAsync("restoreSkipped", "Succeeded", new { requestId = request.Id, project = request.ProjectId, year = request.Year }, ct)
+                .ConfigureAwait(false);
+            return true;
+        }
+
         var started = clock.UtcNow;
         var (from, to) = ProjectUnarchiving.RangeOf(request.Year);
         var code = await db.Projects.AsNoTracking().Where(p => p.Id == request.ProjectId).Select(p => p.Code)

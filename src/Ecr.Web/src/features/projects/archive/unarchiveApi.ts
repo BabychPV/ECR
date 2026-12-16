@@ -44,6 +44,14 @@ export function unarchiveProject(projectId: number, request: UnarchiveProjectReq
   });
 }
 
+/**
+ * ✎ archive-tails: `DELETE /api/v1/projects/{id}/unarchive` — скасувати поставлене нічне повернення (204; права — як у
+ * `POST`; 409 `unarchiveNotPending` / `unarchiveCancelTooLate`).
+ */
+export function cancelUnarchive(projectId: number): Promise<void> {
+  return apiFetch<void>(`/api/v1/projects/${String(projectId)}/unarchive`, { method: 'DELETE' });
+}
+
 /** Сьогодні датою майданчика (`yyyy-MM-dd`). */
 export function siteToday(timeZoneId: string, now: Date = new Date()): string | null {
   return siteDateOf(now.toISOString(), timeZoneId);

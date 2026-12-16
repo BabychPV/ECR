@@ -5444,6 +5444,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `DELETE` | `/api/v1/projects/{id}/sheet-waivers/{waiverId}` | `Project.Manage` + грант Manage (✎ етап 7: повернути в очікування; 204) | 8 |
 | `GET` | `/api/v1/projects/{id}/unarchive` | `Project.Manage` + грант Manage (✎ етап 7, порція 2, P8b: поставлене нічне повернення з архіву; нічого не змінює) | 8 |
 | `POST` | `/api/v1/projects/{id}/unarchive` | `Project.Unarchive` (глобальне, нікому автоматично) + `Project.Manage` з грантом Manage і видимістю всіх документів (✎ P8b: повернення з архіву; 200 `Active` або `PendingRestore`; повтор — 409) | 8 |
+| `DELETE` | `/api/v1/projects/{id}/unarchive` | `Project.Unarchive` (глобальне) + `Project.Manage` з грантом Manage і видимістю всіх документів (✎ archive-tails: скасувати поставлене нічне повернення; 204; нічого не поставлено чи ніч уже почалась — 409) | 8 |
 | `GET` | `/api/v1/projects/{id}/periods` | `Document.View` (✎ policy-calendar 12.12: адитивне `projectYearGraceOffsetDays` — річне зміщення, яке сервер застосовує до проєкту, знімок на мить створення; `policy.yearGraceOffsetDays` — поточне значення політики, може відрізнятися) | 3 |
 | `GET` | `/api/v1/projects/{id}/template-versions` | `Document.View` | 3 |
 | `GET` | `/api/v1/projects/{id}/templates` | `Document.View` (✎ B74 P3, D-576: шаблони проєкту — основний і приєднані, чинна версія, кількість документів; невидимий проєкт — 404; ✎ policy-calendar 12.12: адитивне `yearEditWindow` — прапорець шаблону D-579) | 8 |
@@ -8162,6 +8163,13 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
     `ArchiveTransferPreviewHandler` (`WouldTransfer`: незалежно від перемикача), глобальне `Project.Manage`, 403 без нього.
     Споживач — розділ «What moves to the archive tonight» діалогу «Archive settings…» (`ArchiveSettingsDialog.tsx`, запит
     лише відкритим діалогом). Тексти — `seed/features/PROJECTS-archive-tails.sql`.
+    `DELETE /projects/{id}/unarchive` → 204: чекаючий запит `itg.ArchiveTransferRequest` стає `Cancelled` (новий стан;
+    обмеження `CK_ArchiveTransferRequest_Status` перестворюється ідемпотентно в `08-system-tables.sql`, без міграції EF),
+    журнал `Project`/`UnarchiveCancelled`, проєкт лишається в архіві. Права — як у `POST`. 409 `err.ECR-PRD-0409.unarchiveNotPending`
+    (нічого не поставлено), `unarchiveCancelTooLate` (вікно обслуговування вже оголошено чи пауза); 404 — проєкт невидимий.
+    Диригент `ArchiveTransferJob` перед процедурою перечитує запит: скасований після читання черги — крок `restoreSkipped`.
+    Споживач — кнопка «Cancel return» біля позначки «Return scheduled for tonight» (вкладка Lifecycle, лише з
+    `Project.Unarchive`, з підтвердженням).
 - ✎ Етап 7, друга порція, P1 (2026-12-15) — системні налаштування архіву:
   - `GET /settings/project-archive` → `ProjectArchiveSettingsView` `{ autoMark, transferEnabled }`; `PUT` — тіло
     `{ autoMark: bool|null, transferEnabled: bool|null }` (`null` — не змінювати) → те саме. Ключі `sys_ecr.SystemSetting`:

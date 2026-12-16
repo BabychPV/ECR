@@ -167,7 +167,8 @@ GO
 -- фонових задач виконує `arc.usp_RestoreYear`, тоді в одній транзакції — проєкт `Active`, вікно, журнал, лист і `Status`.
 -- Поза моделлю EF (без міграції); читає й пише порт `IArchiveRestoreQueue` (ArchiveRestoreQueue) сирим SQL. Прав окремо
 -- не треба: звичайна таблиця (`db_datareader`/`db_datawriter`). `arc.*` таблиця не стосується.
---   Direction: `Restore` (інших напрямів черга поки не має). Status: Pending | Done | Failed | Refused.
+--   Direction: `Restore` (інших напрямів черга поки не має). Status: Pending | Done | Failed | Refused | Cancelled
+--   (✎ archive-tails: скасовано людиною до ночі, `DELETE /projects/{id}/unarchive`; диригент не бере).
 --   Error — лише номер помилки бази («SQL 50011») чи тип винятку, без тексту (V-03 / L2-13).
 -- ⚠ Один `Pending` на проєкт (фільтрований унікальний індекс): повторне натискання не ставить другого повернення.
 -- ⚠ FK на проєкт із каскадом: видалення проєкту прибирає його запити.
@@ -190,10 +191,23 @@ BEGIN
         CONSTRAINT FK_ArchiveTransferRequest_Project FOREIGN KEY (ProjectId)
             REFERENCES doc.Project (Id) ON DELETE CASCADE,
         CONSTRAINT CK_ArchiveTransferRequest_Direction CHECK (Direction IN (N'Restore')),
-        CONSTRAINT CK_ArchiveTransferRequest_Status CHECK (Status IN (N'Pending', N'Done', N'Failed', N'Refused'))
+        CONSTRAINT CK_ArchiveTransferRequest_Status CHECK (Status IN (N'Pending', N'Done', N'Failed', N'Refused', N'Cancelled'))
     );
 
     CREATE UNIQUE INDEX UQ_ArchiveTransferRequest_Pending
         ON itg.ArchiveTransferRequest (ProjectId) WHERE Status = N'Pending';
+END
+GO
+
+-- ✎ archive-tails (2026-12-16): стан `Cancelled` для бази, створеної до нього (обмеження без цього значення).
+-- Ідемпотентно: обмеження перестворюється, лише коли в ньому ще немає `Cancelled`; наявні рядки його проходять.
+IF EXISTS (SELECT 1 FROM sys.check_constraints
+            WHERE name = N'CK_ArchiveTransferRequest_Status'
+              AND parent_object_id = OBJECT_ID(N'itg.ArchiveTransferRequest')
+              AND definition NOT LIKE N'%Cancelled%')
+BEGIN
+    ALTER TABLE itg.ArchiveTransferRequest DROP CONSTRAINT CK_ArchiveTransferRequest_Status;
+    ALTER TABLE itg.ArchiveTransferRequest WITH CHECK ADD CONSTRAINT CK_ArchiveTransferRequest_Status
+        CHECK (Status IN (N'Pending', N'Done', N'Failed', N'Refused', N'Cancelled'));
 END
 GO

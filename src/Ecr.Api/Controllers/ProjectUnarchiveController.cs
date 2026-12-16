@@ -7,7 +7,7 @@ namespace Ecr.Api.Controllers;
 /// <summary>
 /// ✎ project-window (етап 7, порція 2, P8b, §10.5): «Повернути з архіву» заархівований проєкт і стан поставленого нічного
 /// повернення. Право дії — <c>Project.Unarchive</c> (глобальне, нікому автоматично — П7) плюс <c>Project.Manage</c> із
-/// грантом <c>Manage</c>; стан читає керівник проєкту.
+/// грантом <c>Manage</c>; стан читає керівник проєкту. ✎ archive-tails: <c>DELETE</c> — скасувати поставлене повернення.
 /// </summary>
 [ApiController]
 [Route("api/v1/projects/{projectId:int}/unarchive")]
@@ -46,4 +46,24 @@ public sealed class ProjectUnarchiveController(UnarchiveProjectHandler handler) 
     public async Task<ActionResult<UnarchiveProjectResult>> Unarchive(
         int projectId, [FromBody] UnarchiveProjectRequest request, CancellationToken ct)
         => Ok(await handler.HandleAsync(projectId, request, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// ✎ archive-tails: скасовує поставлене нічне повернення — запит стає <c>Cancelled</c>, проєкт лишається в архіві.
+    /// </summary>
+    /// <remarks>
+    /// Права — як у <c>POST</c>. <c>409 ECR-PRD-0409</c>: <c>unarchiveNotPending</c> (нічого не поставлено),
+    /// <c>unarchiveCancelTooLate</c> (нічне обслуговування вже почалось); <c>404</c> — проєкт невидимий.
+    /// </remarks>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ct">Токен скасування.</param>
+    [HttpDelete]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Cancel(int projectId, CancellationToken ct)
+    {
+        await handler.CancelAsync(projectId, ct).ConfigureAwait(false);
+        return NoContent();
+    }
 }

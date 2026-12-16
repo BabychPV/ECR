@@ -20,6 +20,7 @@ namespace Ecr.Application.Tests.Projects;
 /// Мутації (локально, 15.12): прибрати <c>PermissionCheck.RequireAsync(…Project.Unarchive…)</c> — червоний
 /// «Без_права_Project_Unarchive…»; прибрати перевірку «вікно ≥ сьогодні + 7» — червоний «Закоротке_вікно…»; гілка «рік
 /// перенесено» без черги (одразу <c>Active</c>) — червоний «Рік_уже_в_архіві…».
+/// ✎ archive-tails: скасування без перевірки вікна обслуговування — червоний «Скасування_під_вікном…».
 /// </remarks>
 [Trait("Requirement", "project-window")]
 public sealed class UnarchiveProjectTests
@@ -224,6 +225,97 @@ public sealed class UnarchiveProjectTests
         Assert.Equal(ProjectStatus.Archived, project.Status);
     }
 
+    // ── ✎ archive-tails: скасування поставленого повернення ─────────────────────
+
+    [Fact]
+    public async Task Скасування_закриває_запит_Cancelled_журнал_проєкт_у_архіві()
+    {
+        var project = ArrangeArchived();
+        _queue.FindPendingAsync(project.Id, Arg.Any<CancellationToken>())
+            .Returns(new ArchiveRestoreRequest(5, 2026, project.Id, 3, "раніше", LongOffset, Now.AddHours(-2)));
+        _queue.CompleteAsync(5, ArchiveRestoreStatus.Cancelled, Now, null, Arg.Any<CancellationToken>()).Returns(true);
+
+        await Handler().CancelAsync(project.Id, CancellationToken.None);
+
+        await _queue.Received(1).CompleteAsync(5, ArchiveRestoreStatus.Cancelled, Now, null, Arg.Any<CancellationToken>());
+        await _audit.Received(1).WriteStructureChangeAsync(
+            Arg.Is<StructureChangeRecord>(r =>
+                r.Operation == UnarchiveProjectHandler.CancelAuditOperation && r.EntityId == project.Id && r.ChangedByUserId == UserId
+                && r.OldJson!.Contains("\"restoreRequestId\":5", StringComparison.Ordinal)
+                && r.NewJson!.Contains("\"status\":\"Cancelled\"", StringComparison.Ordinal)),
+            Arg.Any<CancellationToken>());
+        await _uow.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+        Assert.Equal(ProjectStatus.Archived, project.Status);
+    }
+
+    [Fact]
+    public async Task Скасування_без_поставленого_повернення_409()
+    {
+        var project = ArrangeArchived();
+
+        var error = await Assert.ThrowsAsync<ConcurrencyConflictException>(() => Handler().CancelAsync(project.Id, CancellationToken.None));
+
+        Assert.Equal("err.ECR-PRD-0409.unarchiveNotPending", error.Details!["messageKey"]);
+        await _queue.DidNotReceiveWithAnyArgs().CompleteAsync(default, default!, default, default, default);
+        await _audit.DidNotReceiveWithAnyArgs().WriteStructureChangeAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Скасування_коли_запит_уже_не_чекає_409_без_журналу()
+    {
+        var project = ArrangeArchived();
+        _queue.FindPendingAsync(project.Id, Arg.Any<CancellationToken>())
+            .Returns(new ArchiveRestoreRequest(5, 2026, project.Id, 3, "раніше", null, Now));
+        _queue.CompleteAsync(5, ArchiveRestoreStatus.Cancelled, Now, null, Arg.Any<CancellationToken>()).Returns(false);
+
+        var error = await Assert.ThrowsAsync<ConcurrencyConflictException>(() => Handler().CancelAsync(project.Id, CancellationToken.None));
+
+        Assert.Equal("err.ECR-PRD-0409.unarchiveNotPending", error.Details!["messageKey"]);
+        await _audit.DidNotReceiveWithAnyArgs().WriteStructureChangeAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Скасування_під_вікном_обслуговування_409_черга_не_чіпається()
+    {
+        var project = ArrangeArchived();
+        var window = Substitute.For<IMaintenanceWindow>();
+        window.ReadAsync(Arg.Any<CancellationToken>())
+            .Returns(new MaintenanceWindowStatus(MaintenanceWindowState.Announced, 2026, Now.AddMinutes(10), Now.AddHours(3)));
+
+        var error = await Assert.ThrowsAsync<ConcurrencyConflictException>(
+            () => Handler(window).CancelAsync(project.Id, CancellationToken.None));
+
+        Assert.Equal("err.ECR-PRD-0409.unarchiveCancelTooLate", error.Details!["messageKey"]);
+        await _queue.DidNotReceiveWithAnyArgs().FindPendingAsync(default, default);
+        await _queue.DidNotReceiveWithAnyArgs().CompleteAsync(default, default!, default, default, default);
+    }
+
+    [Fact]
+    public async Task Скасування_без_права_Project_Unarchive_403()
+    {
+        var project = ArrangeArchived();
+        Profile(new AccessBuilder { UserId = UserId });
+
+        var denied = await Assert.ThrowsAsync<AccessDeniedException>(() => Handler().CancelAsync(project.Id, CancellationToken.None));
+
+        Assert.Equal("Project.Unarchive", denied.Details!["permission"]);
+        await _queue.DidNotReceiveWithAnyArgs().CompleteAsync(default, default!, default, default, default);
+    }
+
+    [Fact]
+    public async Task Скасування_без_гранта_Manage_403()
+    {
+        var project = ArrangeArchived();
+        _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = UserId }.Permission("Project.Unarchive").Permission("Project.Manage")
+                .Grant(ResourceKind.Project, project.Id, GrantLevel.Write).Build());
+
+        var denied = await Assert.ThrowsAsync<AccessDeniedException>(() => Handler().CancelAsync(project.Id, CancellationToken.None));
+
+        Assert.Equal("err.ECR-AUTH-0403.noProjectManageGrant", denied.Details!["messageKey"]);
+        await _queue.DidNotReceiveWithAnyArgs().CompleteAsync(default, default!, default, default, default);
+    }
+
     private void Profile(AccessBuilder builder)
         => _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
             .Returns(builder.Permission("Project.Manage").Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Manage).Build());
@@ -251,6 +343,6 @@ public sealed class UnarchiveProjectTests
 
     private ProjectUnarchiving Core() => new(_periods, _windows, _queue, _uow, _audit, _notifier);
 
-    private UnarchiveProjectHandler Handler()
-        => new(Core(), _periods, _templates, _archived, _queue, _access, _user, _uow, _audit, _clock);
+    private UnarchiveProjectHandler Handler(IMaintenanceWindow? maintenance = null)
+        => new(Core(), _periods, _templates, _archived, _queue, _access, _user, _uow, _audit, _clock, maintenance: maintenance);
 }

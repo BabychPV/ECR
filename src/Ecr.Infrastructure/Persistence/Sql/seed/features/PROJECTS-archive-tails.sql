@@ -1,4 +1,4 @@
--- PROJECTS:archive-tails ── ✎ project-window (етап 7, порція 2, хвости): попередній перегляд нічного перенесення в «Archive settings…» ──
+-- PROJECTS:archive-tails ── ✎ project-window (етап 7, порція 2, хвости): попередній перегляд нічного перенесення в «Archive settings…», скасування повернення ──
 -- ⚠ kz — робочий переклад, на звірку термінологу. {projects} — коди проєктів року через кому.
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
@@ -24,6 +24,38 @@ SELECT v.[Key], v.Lang, v.Val
     (N'projects.archiveTransferPreview.off', N'kz', N'Тасымалдау өшірулі. Бұл жылдар ол қосылғаннан кейінгі алғашқы түнде көшіріледі.'),
     (N'projects.archiveTransferPreview.year', N'ru', N'{year} год: {projects}'),
     (N'projects.archiveTransferPreview.year', N'kz', N'{year} жыл: {projects}')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+-- ✎ Скасування поставленого нічного повернення з архіву (DELETE /projects/{id}/unarchive): кнопка біля позначки на вкладці
+-- Lifecycle і відмови обробника. {code}/{projectCode} — код проєкту.
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'projects.unarchiveCancel.action', N'en', N'Cancel return', 1),
+    (N'projects.unarchiveCancel.title', N'en', N'Cancel the return of {code} from the archive?', 1),
+    (N'projects.unarchiveCancel.text', N'en', N'The return planned for tonight will not run and the project stays archived. The return can be requested again later.', 1),
+    (N'projects.unarchiveCancel.done', N'en', N'Return from the archive cancelled', 1),
+    (N'err.ECR-PRD-0409.unarchiveNotPending', N'en', N'No return of project {projectCode} from the archive is scheduled.', 1),
+    (N'err.ECR-PRD-0409.unarchiveCancelTooLate', N'en', N'Night maintenance has already started: the return of project {projectCode} from the archive can no longer be cancelled.', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'projects.unarchiveCancel.action', N'ru', N'Отменить возврат'),
+    (N'projects.unarchiveCancel.action', N'kz', N'Қайтаруды болдырмау'),
+    (N'projects.unarchiveCancel.title', N'ru', N'Отменить возврат {code} из архива?'),
+    (N'projects.unarchiveCancel.title', N'kz', N'{code} жобасын мұрағаттан қайтаруды болдырмау керек пе?'),
+    (N'projects.unarchiveCancel.text', N'ru', N'Возврат, запланированный на эту ночь, не выполнится, проект останется в архиве. Возврат можно запросить снова позже.'),
+    (N'projects.unarchiveCancel.text', N'kz', N'Осы түнге жоспарланған қайтару орындалмайды, жоба мұрағатта қалады. Қайтаруды кейін қайта сұрауға болады.'),
+    (N'projects.unarchiveCancel.done', N'ru', N'Возврат из архива отменён'),
+    (N'projects.unarchiveCancel.done', N'kz', N'Мұрағаттан қайтару тоқтатылды'),
+    (N'err.ECR-PRD-0409.unarchiveNotPending', N'ru', N'Возврат проекта {projectCode} из архива не запланирован.'),
+    (N'err.ECR-PRD-0409.unarchiveNotPending', N'kz', N'{projectCode} жобасын мұрағаттан қайтару жоспарланбаған.'),
+    (N'err.ECR-PRD-0409.unarchiveCancelTooLate', N'ru', N'Ночное обслуживание уже началось: возврат проекта {projectCode} из архива больше нельзя отменить.'),
+    (N'err.ECR-PRD-0409.unarchiveCancelTooLate', N'kz', N'Түнгі қызмет көрсету басталып кетті: {projectCode} жобасын мұрағаттан қайтаруды енді болдырмау мүмкін емес.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

@@ -243,7 +243,8 @@ public sealed class UnarchiveProjectHandler(
     IAuditWriter audit,
     IClock clock,
     IProjectWindowDefaults? windowDefaults = null,
-    IProjectWindowResolver? windowResolver = null)
+    IProjectWindowResolver? windowResolver = null,
+    IMaintenanceWindow? maintenance = null)
 {
     /// <summary>Право повернення з архіву (глобальне).</summary>
     public const string Permission = "Project.Unarchive";
@@ -256,6 +257,9 @@ public sealed class UnarchiveProjectHandler(
 
     /// <summary>Стан: чекає нічного повернення року з архіву.</summary>
     public const string PendingRestoreState = "PendingRestore";
+
+    /// <summary>✎ archive-tails: операція журналу — поставлене нічне повернення скасовано.</summary>
+    public const string CancelAuditOperation = "UnarchiveCancelled";
 
     /// <summary>
     /// ✎ P8b: чи поставлено нічне повернення року проєкту — для позначки «Повернення заплановано на ніч». Права — як у
@@ -294,17 +298,7 @@ public sealed class UnarchiveProjectHandler(
             .RequireProjectManageAsync(access, currentUser, ManagePermission, projectId, ct)
             .ConfigureAwait(false);
 
-        // ⛔ P-1201-LIMITS: як у позначки архіву — дія стосується документів УСІХ власників.
-        if (!profile.SeesDocumentsOf(projectId))
-        {
-            throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Повернути проєкт {projectId} з архіву може лише той, хто бачить усі його документи.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-AUTH-0403.archiveNeedsViewAll",
-                    ["projectId"] = projectId.ToString(CultureInfo.InvariantCulture),
-                });
-        }
+        EnsureSeesAllDocuments(profile, projectId);
 
         var reason = request.Reason?.Trim() ?? string.Empty;
         if (reason.Length == 0 || reason.Length > ProjectUnarchiving.MaxReasonLength)
@@ -405,5 +399,99 @@ public sealed class UnarchiveProjectHandler(
         }, ct).ConfigureAwait(false);
 
         return result!;
+    }
+
+    /// <summary>
+    /// ✎ archive-tails: скасовує поставлене нічне повернення (до початку ночі) — запит черги стає
+    /// <see cref="ArchiveRestoreStatus.Cancelled"/>, проєкт лишається в архіві, журнал структурних змін. Права — як у самого
+    /// запиту: <c>Project.Unarchive</c>, <c>Project.Manage</c> з грантом і видимість усіх документів.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Під вікном обслуговування (оголошено чи пауза) — 409 <c>unarchiveCancelTooLate</c>: диригент уже прочитав чергу й
+    /// може саме повертати рік. Диригент і сам перечитує запит перед процедурою (скасований між читанням черги й
+    /// оголошенням — пропускається).
+    /// </remarks>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <exception cref="AccessDeniedException">Немає права, гранта чи видимості всіх документів (403).</exception>
+    /// <exception cref="NotFoundException">Проєкту немає або він невидимий (404).</exception>
+    /// <exception cref="ConcurrencyConflictException">Нічого не поставлено або ніч уже почалась (409).</exception>
+    public async Task CancelAsync(int projectId, CancellationToken ct)
+    {
+        _ = await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        var profile = await Workflow.ApprovalRouteScopeAccess
+            .RequireProjectManageAsync(access, currentUser, ManagePermission, projectId, ct)
+            .ConfigureAwait(false);
+        EnsureSeesAllDocuments(profile, projectId);
+        var project = await periods.FindProjectAsync(projectId, ct).ConfigureAwait(false)
+                      ?? throw ProjectVisibility.NotFound(projectId);
+
+        if (maintenance is not null && await maintenance.ReadAsync(ct).ConfigureAwait(false) is not null)
+        {
+            throw new ConcurrencyConflictException(
+                "ECR-PRD-0409",
+                $"Нічне обслуговування вже почалося: повернення проєкту {project.Code} з архіву скасувати не можна.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-PRD-0409.unarchiveCancelTooLate",
+                    ["projectCode"] = project.Code,
+                });
+        }
+
+        var now = clock.UtcNow;
+        await uow.ExecuteInTransactionAsync(async innerCt =>
+        {
+            var pending = await queue.FindPendingAsync(projectId, innerCt).ConfigureAwait(false);
+            if (pending is null
+                || !await queue.CompleteAsync(pending.Id, ArchiveRestoreStatus.Cancelled, now, null, innerCt).ConfigureAwait(false))
+            {
+                throw new ConcurrencyConflictException(
+                    "ECR-PRD-0409",
+                    $"Повернення проєкту {project.Code} з архіву не заплановано.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-PRD-0409.unarchiveNotPending",
+                        ["projectCode"] = project.Code,
+                    });
+            }
+
+            await audit.WriteStructureChangeAsync(
+                new StructureChangeRecord(
+                    now,
+                    TemplateVersionId: 0,
+                    EntityType: ProjectUnarchiving.AuditEntityType,
+                    EntityId: projectId,
+                    ChangeClass: ChangeClass.Guarded,
+                    Operation: CancelAuditOperation,
+                    OldJson: JsonSerializer.Serialize(new
+                    {
+                        restoreRequestId = pending.Id,
+                        status = ArchiveRestoreStatus.Pending,
+                        year = pending.Year,
+                        windowOffsetDays = pending.WindowOffsetDays,
+                        requestedBy = pending.RequestedBy,
+                    }),
+                    NewJson: JsonSerializer.Serialize(new { restoreRequestId = pending.Id, status = ArchiveRestoreStatus.Cancelled }),
+                    ChangeReason: null,
+                    ChangedByUserId: profile.UserId,
+                    CorrelationId: currentUser.CorrelationId),
+                innerCt).ConfigureAwait(false);
+            await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>⛔ P-1201-LIMITS: як у позначки архіву — дія стосується документів УСІХ власників.</summary>
+    private static void EnsureSeesAllDocuments(AccessProfile profile, int projectId)
+    {
+        if (!profile.SeesDocumentsOf(projectId))
+        {
+            throw new AccessDeniedException(
+                "ECR-AUTH-0403", $"Повернути проєкт {projectId} з архіву може лише той, хто бачить усі його документи.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-AUTH-0403.archiveNeedsViewAll",
+                    ["projectId"] = projectId.ToString(CultureInfo.InvariantCulture),
+                });
+        }
     }
 }
