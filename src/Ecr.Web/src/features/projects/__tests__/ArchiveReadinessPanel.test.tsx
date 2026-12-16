@@ -315,4 +315,25 @@ describe('ArchiveReadinessPanel', () => {
       expect(/S03_UNNAMED\s*·/.test(text)).toBe(false);
     },
     Slow,
+  );  it(
+    'подані-непогоджені: колонка аркуша - локалізована назва (різні аркуші), код лише в підказці й як запас (fx-lifecycle-sheet-name)',
+    async () => {
+      submittedPending = [
+        { ...pending, documentSheetId: 720, sheetCode: 'S03_STATIONARY_EQUIPMENT', sheetName: { en: 'Stationary Equipment', ru: 'Стационарное оборудование' }, status: 'Submitted' },
+        { ...pending, documentSheetId: 721, sheetCode: 'S1', sheetName: { en: 'Fuel Combustion' }, copyOrdinal: 2, status: 'Submitted' },
+        { ...pending, documentSheetId: 722, sheetCode: 'S9_NONAME', sheetName: {}, status: 'Submitted' },
+      ];
+      respond();
+      show();
+
+      const first = await screen.findByText('Stationary Equipment');
+      expect(first.getAttribute('title')).toBe('S03_STATIONARY_EQUIPMENT');
+      const second = screen.getByText('Fuel Combustion #2');
+      expect(second.getAttribute('title')).toBe('S1 #2');
+      expect(screen.getByText('S9_NONAME')).toBeTruthy();
+      const text = document.body.textContent ?? '';
+      expect(text.includes('S03_STATIONARY_EQUIPMENT')).toBe(false);
+      expect(text.includes('S1 #2')).toBe(false);
+    },
+    Slow,
   );});
