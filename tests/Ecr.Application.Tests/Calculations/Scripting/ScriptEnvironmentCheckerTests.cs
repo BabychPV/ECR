@@ -531,6 +531,33 @@ public sealed class ScriptEnvironmentCheckerTests
         Assert.Empty(mixed.Diagnostics);
     }
 
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "MS-T3.1")]
+    [InlineData(false, false)] // лише вимкнений — діагностика
+    [InlineData(true, true)] // є увімкнений із тим самим кодом — розв'язується
+    public async Task Вимкнений_суб_єкт_не_розв_язує_rows_from(bool withActive, bool resolves)
+    {
+        // ✎ debts-1216 (огляд #1273): вимкнений суб'єкт прогін не рахує (відмова «вимкнено») — рядків скрипту він не дасть.
+        IReadOnlyList<CalcStreamSource> subjects = withActive
+            ? [Subject("EXT_FLOW_OFF", methodologyId: 41) with { IsActive = false }, Subject("EXT_FLOW_OFF", methodologyId: 41)]
+            : [Subject("EXT_FLOW_OFF", methodologyId: 41) with { IsActive = false }];
+        var store = ScriptTestKit.Store(subjects);
+
+        var environment = await CheckAsync(
+            "rows from EXT_FLOW_OFF;\nvar x = row.Total;\noutput O : t = x;", ScriptTestKit.Checker(store), methodologyId: 41);
+
+        if (resolves)
+        {
+            Assert.Empty(environment.Diagnostics);
+            return;
+        }
+
+        var diagnostic = Assert.Single(environment.Diagnostics);
+        Assert.Equal(ScriptDiagnosticCodes.UnknownTable, diagnostic.Code);
+        Assert.Contains("inactive", diagnostic.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
     [Trait("Requirement", "MS-T3.1")]

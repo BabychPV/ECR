@@ -160,13 +160,25 @@ public sealed class ScriptEnvironmentChecker(
                 .FindLiveTablesByCodeAsync(reference.TableCode, reference.TemplateCode, ct)
                 .ConfigureAwait(false);
 
-            if (live.Count == 0 && reference.TemplateCode is null && rowRefs.Contains(key)
-                && (await methodologies.FindCalcSubjectsByCodeAsync(reference.TableCode, ct).ConfigureAwait(false))
-                    .Any(s => s.Runs(methodologyId)))
+            var runners = live.Count == 0 && reference.TemplateCode is null && rowRefs.Contains(key)
+                ? (await methodologies.FindCalcSubjectsByCodeAsync(reference.TableCode, ct).ConfigureAwait(false))
+                    .Where(s => s.Runs(methodologyId))
+                    .ToList()
+                : [];
+            if (runners.Any(s => s.IsActive))
             {
                 // ✎ fx-script-check-external-streams: поля рядка дає джерело суб'єкта (запит чи сутність, розпаковка) —
                 // статичної схеми немає, тож колонки речень із потоком не перевіряються (як і в прогоні без документа).
                 streams.Add(key);
+            }
+            else if (runners.Count > 0)
+            {
+                // ✎ debts-1216 (огляд #1273): вимкнений суб'єкт прогін не рахує (RunCalcSubjectHandler відмовляє) — рядків
+                // скрипту він не дасть; та сама діагностика «таблиці немає», з поясненням, чому.
+                diagnostics.Add(ScriptDiagnostic.At(
+                    ScriptDiagnosticCodes.UnknownTable, reference.Span,
+                    $"Calculation subject '{key}' is inactive: it does not run, so it gives no rows. Turn it on or read another source.",
+                    ("table", key)));
             }
             else if (live.Count == 0)
             {
