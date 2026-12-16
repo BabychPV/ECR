@@ -60,17 +60,22 @@ public sealed class Hse400CompositionReader(
     {
         // ✎ no-hardcode PR4: таблиці джерела — ті, що DOCVALUE може читати (SourceLinks.ReadableTableIds: місяці в колонках), а не
         // список кодів потоків; потік = код таблиці.
-        var readable = SourceLinks.ReadableTableIds(db);
-        var allTables = await (
-                from t in db.Templates.AsNoTracking()
-                where t.Code == templateCode
-                join v in db.TemplateVersions.AsNoTracking() on t.Id equals v.TemplateId
-                join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
-                where !s.IsDeleted
-                join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
-                where readable.Contains(d.Id)
-                select new { d.Id, d.Code, YearLayout = v.Layout == TemplateLayout.YearWithMonthColumns })
-            .ToListAsync(ct).ConfigureAwait(false);
+        // ✎ debts-1216-perf: опис шаблону (таблиці, місячні колонки, рядки, формули/прив'язки) у межах ОДНІЄЇ задачі перерахунку
+        // не змінюється, а склад читається на кожну прив'язку × місяць (річний HSE400 — 12–14 разів) — раз на задачу (PerJobAsync).
+        var allTables = await PerJobAsync($"hse400-composition:tables:{templateCode}", () =>
+        {
+            var readable = SourceLinks.ReadableTableIds(db);
+            return (
+                    from t in db.Templates.AsNoTracking()
+                    where t.Code == templateCode
+                    join v in db.TemplateVersions.AsNoTracking() on t.Id equals v.TemplateId
+                    join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
+                    where !s.IsDeleted
+                    join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
+                    where readable.Contains(d.Id)
+                    select new { d.Id, d.Code, YearLayout = v.Layout == TemplateLayout.YearWithMonthColumns })
+                .ToListAsync(ct);
+        }).ConfigureAwait(false);
 
         var streamByTable = new Dictionary<int, string>();
         var yearLayoutTables = new HashSet<int>();
@@ -114,10 +119,11 @@ public sealed class Hse400CompositionReader(
         var periodKeys = chosen.Select(i => i.PeriodKeyValue).Distinct().ToList();
         var chosenTableIds = chosen.Select(i => i.TableDefId).Distinct().ToList();
 
-        var monthColumns = await db.ColumnDefs.AsNoTracking()
+        var tablesKey = string.Join(',', chosenTableIds.Order());
+        var monthColumns = await PerJobAsync($"hse400-composition:months:{tablesKey}", () => db.ColumnDefs.AsNoTracking()
             .Where(c => chosenTableIds.Contains(c.TableDefId) && c.IsMonthColumn && !c.IsDeleted && c.MonthNumber != null)
             .Select(c => new { c.Id, c.TableDefId, c.Code, Month = c.MonthNumber!.Value })
-            .ToListAsync(ct).ConfigureAwait(false);
+            .ToListAsync(ct)).ConfigureAwait(false);
         var monthByColumn = monthColumns.ToDictionary(c => c.Id, c => (int)c.Month);
         var monthByCode = monthColumns
             .GroupBy(c => c.TableDefId)
@@ -127,10 +133,10 @@ public sealed class Hse400CompositionReader(
                     .ToDictionary(x => x.Key, x => (int)x.First().Month, StringComparer.OrdinalIgnoreCase));
         var monthColumnIds = monthByColumn.Keys.ToList();
 
-        var rowDefs = await db.RowDefs.AsNoTracking()
+        var rowDefs = await PerJobAsync($"hse400-composition:rows:{tablesKey}", () => db.RowDefs.AsNoTracking()
             .Where(r => chosenTableIds.Contains(r.TableDefId) && !r.IsDeleted)
             .Select(r => new { r.TableDefId, r.RowKeyValue, r.Ordinal, r.ExportName, r.ExportAliasesJson })
-            .ToListAsync(ct).ConfigureAwait(false);
+            .ToListAsync(ct)).ConfigureAwait(false);
         var ordinals = rowDefs
             .GroupBy(r => r.TableDefId)
             .ToDictionary(
@@ -157,10 +163,11 @@ public sealed class Hse400CompositionReader(
         // їх немає (вхід + розрахункові F_ з прогонів), тож кеш працює; поява формули вимикає його без ручних дій.
         // Комірковий агрегат замість застороги не взято: на Land він коштує стільки ж, скільки саме читання (0,84 с CPU).
         var cacheable = cache is not null
-            && !await db.FormulaDefs.AsNoTracking()
-                .AnyAsync(f => chosenTableIds.Contains(f.TableDefId) && !f.IsDeleted, ct).ConfigureAwait(false)
-            && !await db.PermitSheetBindings.AsNoTracking()
-                .AnyAsync(b => chosenTableIds.Contains(b.SheetTableDefId), ct).ConfigureAwait(false);
+            && !await PerJobAsync($"hse400-composition:unstamped-writers:{tablesKey}", async () =>
+                await db.FormulaDefs.AsNoTracking()
+                    .AnyAsync(f => chosenTableIds.Contains(f.TableDefId) && !f.IsDeleted, ct).ConfigureAwait(false)
+                || await db.PermitSheetBindings.AsNoTracking()
+                    .AnyAsync(b => chosenTableIds.Contains(b.SheetTableDefId), ct).ConfigureAwait(false)).ConfigureAwait(false);
         if (cacheable)
         {
             // Штамп рядків обраних екземплярів: кількість, найбільший RowVersion І СУМА версій. ⛔ H1 (рев'ю): версію
@@ -439,6 +446,15 @@ public sealed class Hse400CompositionReader(
             LogLevel.Warning,
             new EventId(4001, "Hse400OwnerConflict"),
             "Склад джерела: різні значення одного рівня власника для таблиці {TableDefId}, рядок {RowKey}, {Year}-{Month}; значення не взято.");
+
+    /// <summary>
+    /// ✎ debts-1216-perf: опис шаблону — з кешу задачі перерахунку (<see cref="CalculationJobCache"/>), поза задачею — читання як
+    /// доти. Дані (екземпляри, версії рядків, прогони, затвердження, комірки) сюди НЕ йдуть: задача сама їх змінює.
+    /// </summary>
+    private Task<T> PerJobAsync<T>(string key, Func<Task<T>> load)
+        => CalculationJobCache.Current is { } job
+            ? job.GetOrAddAsync($"{CacheScope(projectId: null)}|{key}", load)
+            : load();
 
     /// <summary>Штамп рядків (<c>COUNT</c>, <c>MAX</c> і сума версій) для відбитка кешу.</summary>
     private sealed record RowStamp(long Cnt, byte[]? MaxVersion, decimal? SumVersion);
