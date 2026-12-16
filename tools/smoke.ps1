@@ -230,7 +230,15 @@ function Call {
     }
     catch {
         $code = $_.Exception.Response.StatusCode.value__
-        Fail "$Method $Path повернув $code, очікувалося $($Expect -join '/')"
+        # ⚠ Тіло відмови (код помилки ECR-…) — без нього 422 нічого не пояснює; тіло не містить секретів.
+        $detail = ''
+        try {
+            $reader = New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())
+            $detail = $reader.ReadToEnd()
+            if ($detail.Length -gt 400) { $detail = $detail.Substring(0, 400) }
+        }
+        catch { }
+        Fail "$Method $Path повернув $code, очікувалося $($Expect -join '/')$(if ($detail) { ': ' + $detail })"
     }
 
     if ($response.StatusCode -notin $Expect) {
@@ -352,6 +360,8 @@ $connection = if ($Login) {
 else {
     "Server=$Server;Database=$Database;Trusted_Connection=True;TrustServerCertificate=True"
 }
+# ⚠ Свіжий worktree не має `artifacts/` (каталог не в git): без нього ні лог застосунку, ні вивантаження книги не пишуться.
+New-Item -ItemType Directory -Force (Join-Path $root 'artifacts') | Out-Null
 $log = Join-Path $root 'artifacts/smoke.api.log'
 
 $env:ECR_ConnectionStrings__Ecr = $connection
@@ -367,6 +377,21 @@ $env:ECR_Auth__RequireHttps = 'false'
 # сертифіката Data Protection застосунок не стартує. Одноразовий стенд — явна
 # згода на незахищене кільце (тоді старт пише Critical, а db — Degraded).
 $env:ECR_Auth__DataProtection__AllowUnprotectedKeys = 'true'
+
+# ⛔ Порт має бути ВІЛЬНИЙ. Інакше `/health/live` відповість чужий застосунок, і весь сценарій (вхід, роль, акаунт,
+# запис) піде в ЧУЖУ базу, а власний процес тихо не підніметься (інцидент 16.12: два прогони на порту іншого агента).
+$busy = $null
+try {
+    $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $Port)
+    $listener.Start()
+    $listener.Stop()
+}
+catch { $busy = $_.Exception.Message }
+if ($busy) { Fail "порт $Port зайнятий (чужий процес): сценарій ішов би в чужий застосунок. Задай інший -Port." }
+
+# ⚠ `-WindowsAdmin`: на localhost Negotiate іде через NTLM (Kerberos до `localhost` неможливий), а за умовчанням
+# NTLM заборонено (PT-4, `Auth:Negotiate:AllowNtlm`): вхід давав би 401. Дозвіл діє лише на цей тимчасовий процес.
+if ($WindowsAdmin) { $env:ECR_Auth__Negotiate__AllowNtlm = 'true' }
 
 Step 'старт застосунку'
 $startArgs = @{
@@ -462,7 +487,9 @@ try {
     # ⚠ Наявна база: аркуш, поданий попереднім прогоном, треба повернути в
     # роботу, а відкликати подання може лише його автор (`RecallSheetHandler`),
     # тобто не новий оператор. Тому — `Reopen`, окреме право зі своїм слідом.
-    if ($ExistingDatabase) { $permissionCodes += 'Document.Reopen' }
+    # ⚠ `Document.ViewAll`: проєкт копії live — у режимі власника, де оператор без нього не бачить чужих документів
+    # (`P-1129-ACCESS`), і крок «документ за відкритий період» падав «документів немає».
+    if ($ExistingDatabase) { $permissionCodes += @('Document.Reopen', 'Document.ViewAll') }
 
     Call POST '/api/v1/roles' @{
         code            = $roleCode
@@ -544,15 +571,71 @@ try {
     if ($tables.Count -eq 0) { Fail 'у документа немає жодної таблиці' }
 
     $instance = $tables[10].tableInstanceId
+    $docItem = $documents.items[0]
+    $numCol = 'C2'
+    $textCol = 'C1'
+    $sheetTable = $tables[10]
+    $submitSheetDefId = $tables[0].sheetDefId
+
+    # ⚠ Наявна база (копія live): шаблони не мають колонок `C1`/`C2`, а `tables[10]` бувають порожніми чи лише
+    # для читання. Тож приймач запису ШУКАЄМО за даними, без жодних кодів/ідентифікаторів: перший документ періоду
+    # й таблиця, де є рядок, придатна для запису числова (Int/Decimal) і текстова (String) колонки без формули
+    # й без заборони на комірку першого рядка.
+    if ($ExistingDatabase) {
+        Step 'пошук таблиці для запису (рядок, числова й текстова колонки без формули)'
+        $found = $null
+        $probes = 0
+        :search foreach ($doc in @($documents.items)) {
+            $docTables = @(Call GET "/api/v1/documents/$($doc.id)/tables?periodKey=$periodKey")
+            foreach ($t in $docTables) {
+                if ($probes -ge 80) { break search }
+                $probes++
+                # ⚠ Проба терпить відмову (немає доступу до таблиці, повільний великий зріз): це пошук, а не перевірка.
+                $candidate = $null
+                try {
+                    $candidate = (Invoke-WebRequest -Uri "$base/api/v1/documents/$($doc.id)/tables/$($t.tableInstanceId)?periodKey=$periodKey" `
+                        -WebSession $session -UseBasicParsing -TimeoutSec 90).Content | ConvertFrom-Json
+                }
+                catch { continue }
+                if (@($candidate.rows).Count -eq 0) { continue }
+                $denied = @()
+                if ($candidate.cellPermissions) { $denied = @($candidate.cellPermissions.PSObject.Properties.Name) }
+                $firstKey = $candidate.rows[0].rowKey
+                $writable = @($candidate.columns | Where-Object {
+                    -not $_.isReadOnly -and -not $_.expression -and -not $_.lookupRegistryDefId -and -not $_.calculatedBy `
+                        -and ($denied -notcontains "${firstKey}:$($_.code)") })
+                # Decimal — раніше за Int: ціле не бере дробового значення, яке пишемо.
+                $num = $writable | Where-Object { $_.dataType -in @('Decimal', '2') } | Select-Object -First 1
+                if (-not $num) { $num = $writable | Where-Object { $_.dataType -in @('Int', '1') } | Select-Object -First 1 }
+                $txt = $writable | Where-Object { $_.dataType -in @('String', '0') } | Select-Object -First 1
+                if ($num -and $txt) {
+                    $found = @{ doc = $doc; table = $t; num = $num.code; numInt = ($num.dataType -in @('Int', '1')); txt = $txt.code; tables = $docTables }
+                    break search
+                }
+            }
+        }
+        if (-not $found) { Fail "серед $probes таблиць документів періоду $periodKey немає жодної з рядком і придатними числовою та текстовою колонками" }
+
+        $docItem = $found.doc
+        $documentId = $docItem.id
+        $tables = $found.tables
+        $sheetTable = $found.table
+        $instance = $found.table.tableInstanceId
+        $numCol = $found.num
+        if ($found.numInt) { $writtenNumber = [decimal] [math]::Truncate($writtenNumber) }
+        $textCol = $found.txt
+        $submitSheetDefId = $found.table.sheetDefId
+        Write-Host "      документ $documentId, таблиця $($found.table.tableInstanceId): числова $numCol, текстова $textCol"
+    }
 
     # ⚠ Наявна база: аркуш міг бути поданий попереднім прогоном, і тоді запис
     # і подання нижче дали б відмову стану, а не перевірку оновлення. Стан —
     # з `sheetStates` документа за КОДОМ аркуша, як це робить екран документа.
     if ($ExistingDatabase) {
         Step 'повернення поданих аркушів у роботу (Document.Reopen)'
-        $states = $documents.items[0].sheetStates
+        $states = $docItem.sheetStates
         $reopened = 0
-        foreach ($sheet in @($tables[10], $tables[0]) | Sort-Object sheetDefId -Unique) {
+        foreach ($sheet in @($sheetTable, $tables[0]) | Sort-Object sheetDefId -Unique) {
             $state = $null
             if ($states) { $state = $states.($sheet.sheetCode) }
             if ($state -in @('Submitted', 'Approved')) {
@@ -582,8 +665,8 @@ try {
             rowKey      = $row.rowKey
             baseVersion = $row.rowVersion
             cells       = @(
-                @{ columnCode = 'C2'; value = $writtenNumber },
-                @{ columnCode = 'C1'; value = $writtenText })
+                @{ columnCode = $numCol; value = $writtenNumber },
+                @{ columnCode = $textCol; value = $writtenText })
         })
     } | Out-Null
 
@@ -596,7 +679,7 @@ try {
     # `decimal(28,10)` і рівне тому, що записали.
     Step 'читання назад'
     $after = Call GET "/api/v1/documents/$documentId/tables/$instance`?periodKey=$periodKey"
-    $written = ($after.rows | Where-Object { $_.rowKey -eq $row.rowKey }).cells.C2
+    $written = ($after.rows | Where-Object { $_.rowKey -eq $row.rowKey }).cells.$numCol
 
     if ([decimal] $written -ne $writtenNumber) { Fail "прочитано '$written' замість $writtenNumber" }
 
@@ -642,8 +725,30 @@ try {
 
     if ($calcActive -ne 0) { Fail "за 60 с лишилось $calcActive живих задач перерахунку документа — подання відмовило б ECR-SUB-4221" }
 
-    Call POST "/api/v1/documents/$documentId/submit" `
-        @{ sheetDefId = $tables[0].sheetDefId; periodKey = $periodKey } | Out-Null
+    # ⚠ Наявна база: шаблон документа може працювати БЕЗ подання й погодження (`workflowDisabled`, ECR-SUB-4221):
+    # значення йдуть у звітність одразу, тож подання там не існує — це не дефект. Так відмовляє лише цей ключ.
+    $submitBody = @{ sheetDefId = $submitSheetDefId; periodKey = $periodKey }
+    $submitSkipped = $false
+    if ($ExistingDatabase) {
+        try {
+            Invoke-WebRequest -Uri "$base/api/v1/documents/$documentId/submit" -Method POST -WebSession $session -UseBasicParsing `
+                -TimeoutSec 120 -ContentType 'application/json; charset=utf-8' `
+                -Body ([System.Text.Encoding]::UTF8.GetBytes(($submitBody | ConvertTo-Json -Compress))) | Out-Null
+        }
+        catch {
+            $submitCode = $_.Exception.Response.StatusCode.value__
+            $submitText = ''
+            try { $submitText = (New-Object System.IO.StreamReader($_.Exception.Response.GetResponseStream())).ReadToEnd() } catch { }
+            if ($submitCode -eq 422 -and $submitText -match 'ECR-SUB-4221\.workflowDisabled') {
+                $submitSkipped = $true
+                Write-Host '      шаблон без подання й погодження (workflowDisabled): подання пропущено' -ForegroundColor DarkGray
+            }
+            else { Fail "POST /api/v1/documents/$documentId/submit повернув ${submitCode}: $submitText" }
+        }
+    }
+    else {
+        Call POST "/api/v1/documents/$documentId/submit" $submitBody | Out-Null
+    }
 
     Step 'експорт у чергу'
     $job = Call POST "/api/v1/documents/$documentId/export" @{
