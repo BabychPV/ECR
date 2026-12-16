@@ -210,7 +210,7 @@ export function WaitingRow({
       {waiting.map((key) => (
         <Button
           key={key}
-          size="compact-xs"
+          size="xs"
           variant={key === selected ? 'light' : 'default'}
           aria-current={key === selected || undefined}
           aria-label={periodLabel(key)}
@@ -221,7 +221,7 @@ export function WaitingRow({
         </Button>
       ))}
       {next !== null && (
-        <Button size="compact-xs" variant="default" data-testid="document-head-next-waiting" data-next-month={next} onClick={() => onSelect(next)}>
+        <Button size="xs" variant="default" data-testid="document-head-next-waiting" data-next-month={next} onClick={() => onSelect(next)}>
           {`${t('document.head.nextWaiting')} ›`}
         </Button>
       )}

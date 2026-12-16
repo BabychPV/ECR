@@ -265,7 +265,7 @@ function ReturnCallout({
         <span data-testid={reason.length > 0 ? 'document-banner-reason' : undefined}>{text}</span>
       </span>
       <Button
-        size="compact-xs"
+        size="xs"
         variant="default"
         data-testid="document-head-reply"
         onClick={() => {
