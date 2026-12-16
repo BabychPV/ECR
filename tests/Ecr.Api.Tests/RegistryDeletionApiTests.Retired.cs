@@ -346,7 +346,7 @@ public sealed partial class RegistryDeletionApiTests
 
     private const string CleanScript = "rows from T1;\nvar x = 1;";
 
-    private static string RetiredCode => Hse400CompositionMapping.RegistryCode;
+    private const string RetiredCode = "SRC_RETIRED_COMPOSITION"; // синтетичний виведений довідник (✎ no-hardcode PR11: перелік у коді прибрано)
 
     private static string RetiredScript => $"rows from T1;\nvar x = REGFIND(\"{RetiredCode}\", \"k\", row.A);";
 

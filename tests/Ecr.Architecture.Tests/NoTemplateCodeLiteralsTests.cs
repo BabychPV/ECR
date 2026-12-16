@@ -48,7 +48,8 @@ public sealed partial class NoTemplateCodeLiteralsTests
     /// скорочується»). Кожне зменшення baseline вимагає зменшити сталу в тому ж коміті — тож «прибрав одне, додав інше пізніше»
     /// червоне: новий рядок піднімає суму над зафіксованою сталою. Підняти сталу — видима в рев'ю зміна рішення.
     /// </summary>
-    private const int MaxBaselineTotal = 30;
+    /// <remarks>✎ PR11 (16.12): baseline порожній — стала 0, будь-яке входження в src/ червоне.</remarks>
+    private const int MaxBaselineTotal = 0;
 
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Architecture)]
@@ -56,8 +57,10 @@ public sealed partial class NoTemplateCodeLiteralsTests
     [Trait("Acceptance", "AC-3")]
     public void Код_у_src_не_містить_нових_кодів_шаблонів_довідників_і_рядків()
     {
-        var found = Scan();
-        Assert.True(found.Count > 0, "Сканування нічого не знайшло — перевір обхід src/ (baseline ще не порожній).");
+        var found = Scan(out var scannedFiles);
+
+        // ✎ PR11: baseline порожній, тож «нічого не знайдено» — норма; доказ, що обхід src/ живий, — кількість файлів.
+        Assert.True(scannedFiles > 500, $"Сканування переглянуло лише {scannedFiles} файлів — перевір обхід src/.");
 
         var baselinePath = Path.Combine(SourceTree.Root, BaselineFile);
         var lines = File.ReadAllLines(baselinePath);
@@ -166,8 +169,9 @@ public sealed partial class NoTemplateCodeLiteralsTests
     }
 
     /// <summary>Кількість входжень <c>файл|код</c> у коді <c>src/</c>.</summary>
-    private static Dictionary<string, int> Scan()
+    private static Dictionary<string, int> Scan(out int scannedFiles)
     {
+        scannedFiles = 0;
         var result = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var file in SourceTree.Walk(Path.Combine(SourceTree.Root, "src")))
         {
@@ -177,6 +181,7 @@ public sealed partial class NoTemplateCodeLiteralsTests
                 continue;
             }
 
+            scannedFiles++;
             foreach (var code in AllCodes(File.ReadAllText(file)))
             {
                 var key = $"{relative}|{code}";

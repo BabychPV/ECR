@@ -200,6 +200,30 @@ public sealed class ParityModuleDbTests(SqlServerFixture sql)
 
         await db.SaveChangesAsync();
 
+        // ✎ no-hardcode PR11: розрахункові рядки модуль бере з шаблону — рядки «лише для читання» (тут — ключі F_…). Рядки
+        // опублікованої версії заморожено тригером, тож версію на час вставки знято з публікації (як SetDead в інших тестах).
+        var published = await db.TemplateVersions.AsNoTracking()
+            .AnyAsync(v => v.Id == document.TemplateVersionId && v.Status == TemplateVersionStatus.Published);
+        if (published)
+        {
+            await ExecuteAsync($"UPDATE cfg.TemplateVersion SET Status = 0, PublishedAt = NULL, PublishedByUserId = NULL WHERE Id = {document.TemplateVersionId};");
+        }
+
+        var ordinal = 1000;
+        foreach (var key in keys.Where(k => k.StartsWith("F_", StringComparison.Ordinal)))
+        {
+            var rowDef = new RowDef(document.TableDefId, RowKey.Create(key), ++ordinal,
+                new LocalizedText(new Dictionary<string, string> { ["en"] = key }), RowKind.Item);
+            rowDef.SetReadOnly(true);
+            db.RowDefs.Add(rowDef);
+        }
+
+        await db.SaveChangesAsync();
+        if (published)
+        {
+            await ExecuteAsync($"UPDATE cfg.TemplateVersion SET Status = 1, PublishedAt = SYSUTCDATETIME(), PublishedByUserId = 1 WHERE Id = {document.TemplateVersionId};");
+        }
+
         // Ввід: M1 — звичайний; M2 — Methane = 0 (замаскований нуль у діленні); M3 — Gas = 0 (нульова молекулярна вага);
         // M4 — Gas = 2; M5 — порожній (нічого не введено); M6 — лише Methane (неповний вхід).
         var inputs = new (int Month, string Row, decimal Value)[]

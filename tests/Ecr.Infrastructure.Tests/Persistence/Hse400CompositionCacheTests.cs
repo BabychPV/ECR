@@ -317,8 +317,8 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
         var month = new ColumnDef(table.Id, EcrCode.Create(MonthCode), Name(MonthCode), 1, CellDataType.Decimal);
         month.SetMonth(true, (byte)Month);
         db.ColumnDefs.Add(month);
-        db.RowDefs.Add(new RowDef(table.Id, RowKey.Create(RowKeyValue), 1, Name(RowKeyValue), RowKind.Item));
-        db.RowDefs.Add(new RowDef(table.Id, RowKey.Create(SecondRowKey), 2, Name(SecondRowKey), RowKind.Item));
+        db.RowDefs.Add(CalculatedRowFixture.Mark(new RowDef(table.Id, RowKey.Create(RowKeyValue), 1, Name(RowKeyValue), RowKind.Item)));
+        db.RowDefs.Add(CalculatedRowFixture.Mark(new RowDef(table.Id, RowKey.Create(SecondRowKey), 2, Name(SecondRowKey), RowKind.Item)));
         await db.SaveChangesAsync();
 
         var ids = new BulkCellLoader(sql.ConnectionString, 1000);

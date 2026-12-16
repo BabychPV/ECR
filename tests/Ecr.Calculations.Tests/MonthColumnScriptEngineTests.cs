@@ -114,7 +114,7 @@ public sealed class MonthColumnScriptEngineTests
         Assert.Equal(0m, cells[(InstanceC, "F_Inverse", "M01")]);
         Assert.Equal(0m, cells[(InstanceC, "F_Shifted", "M01")]);
 
-        foreach (var rowKey in RowsC.Keys.Where(MonthColumnArgumentsModule.IsCalculatedRow))
+        foreach (var rowKey in RowsC.Keys.Where(IsCalculatedKey))
         {
             var output = await module.ExecuteAsync(Input(engine, InstanceC, rowKey), CancellationToken.None);
             Assert.DoesNotContain(output.Trace, s => s.StepCode == "M01");
@@ -334,10 +334,10 @@ public sealed class MonthColumnScriptEngineTests
 
     private static MonthColumnArgumentsModule NewModule(MethodologyEngine engine, bool withScriptModule = true)
     {
-        var tableA = Table(TableA, "TA", TableLayoutKind.MonthsInColumns, firstColumnId: 100);
-        var tableB = Table(TableB, "TB", TableLayoutKind.MonthsInColumns, firstColumnId: 200);
+        var tableA = Table(TableA, "TA", TableLayoutKind.MonthsInColumns, firstColumnId: 100, rows: RowsA.Keys);
+        var tableB = Table(TableB, "TB", TableLayoutKind.MonthsInColumns, firstColumnId: 200, rows: RowsB.Keys);
         var plain = Table(TablePlain, "TP", TableLayoutKind.MonthsInColumns, firstColumnId: 300, months: false);
-        var tableC = Table(TableC, "TC", TableLayoutKind.MonthsInColumns, firstColumnId: 400);
+        var tableC = Table(TableC, "TC", TableLayoutKind.MonthsInColumns, firstColumnId: 400, rows: RowsC.Keys);
 
         var sheet = new SheetDef(TemplateVersion, EcrCode.Create("S1"), Name("S1"), 1);
         sheet.AddTable(tableA);
@@ -465,10 +465,23 @@ public sealed class MonthColumnScriptEngineTests
         return store;
     }
 
-    private static TableDef Table(int id, string code, TableLayoutKind layout, int firstColumnId, bool months = true)
+    /// <summary>Фікстура: розрахункові рядки — ключі <c>F_…</c> (дані тесту), позначені в шаблоні «лише для читання».</summary>
+    private static bool IsCalculatedKey(string rowKey) => rowKey.StartsWith("F_", StringComparison.OrdinalIgnoreCase);
+
+    private static TableDef Table(
+        int id, string code, TableLayoutKind layout, int firstColumnId, bool months = true, IEnumerable<string>? rows = null)
     {
         var table = new TableDef(1, EcrCode.Create(code), Name(code), id, layout, TableRowMode.Fixed);
         SetId(table, id);
+
+        // ✎ no-hardcode PR11: модуль бере розрахункові рядки з шаблону (IsReadOnly), а не з префікса ключа.
+        var ordinal = 0;
+        foreach (var key in rows ?? [])
+        {
+            var row = new RowDef(id, RowKey.Create(key), ++ordinal, Name(key), RowKind.Item);
+            row.SetReadOnly(IsCalculatedKey(key));
+            table.AddRow(row);
+        }
 
         for (byte month = 1; month <= 3; month++)
         {

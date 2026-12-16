@@ -197,8 +197,8 @@ public sealed class Hse400CompositionOwnerTests(SqlServerFixture sql)
         var month = new ColumnDef(table.Id, EcrCode.Create(MonthCode), Name(MonthCode), 1, CellDataType.Decimal);
         month.SetMonth(true, (byte)Month);
         db.ColumnDefs.Add(month);
-        db.RowDefs.Add(new RowDef(table.Id, RowKey.Create(InputKey), 1, Name(InputKey), RowKind.Item));
-        db.RowDefs.Add(new RowDef(table.Id, RowKey.Create(CalculatedKey), 2, Name(CalculatedKey), RowKind.Item));
+        db.RowDefs.Add(CalculatedRowFixture.Mark(new RowDef(table.Id, RowKey.Create(InputKey), 1, Name(InputKey), RowKind.Item)));
+        db.RowDefs.Add(CalculatedRowFixture.Mark(new RowDef(table.Id, RowKey.Create(CalculatedKey), 2, Name(CalculatedKey), RowKind.Item)));
         await db.SaveChangesAsync();
 
         var ids = new BulkCellLoader(sql.ConnectionString, 1000);
@@ -227,7 +227,7 @@ public sealed class Hse400CompositionOwnerTests(SqlServerFixture sql)
         await using var db = s.Builder.CreateContext();
         var rowId = await new BulkCellLoader(db.Database.GetConnectionString()!, 1000)
             .ReserveIdsAsync("doc.TableRowSeq", 1, CancellationToken.None);
-        db.RowDefs.Add(new RowDef(s.TableDefId, RowKey.Create(rowKey), 3, Name(rowKey), RowKind.Item));
+        db.RowDefs.Add(CalculatedRowFixture.Mark(new RowDef(s.TableDefId, RowKey.Create(rowKey), 3, Name(rowKey), RowKind.Item)));
         db.TableRows.Add(new TableRow(new PeriodKey(period), rowId, s.Instances[period], RowKey.Create(rowKey), 3, DateTime.UtcNow));
         await db.SaveChangesAsync();
         db.CellValues.Add(new CellValue(

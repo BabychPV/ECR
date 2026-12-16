@@ -140,17 +140,6 @@ public sealed class RegistryDeletionHandler(
         return facts.DeletionPolicy == RegistryDeletionPolicy.Protected || facts.SystemRole is not null;
     }
 
-    /// <summary>
-    /// ✎ no-hardcode-templates PR6: сховище видалення визначає «виведений» за <c>DeletionPolicy = Retired</c>; перелік лишився лише
-    /// для перевірки публікації (згадка ВЖЕ видаленого довідника — рядка з політикою немає) і зникне разом із кодом
-    /// <c>LAND_HSE400_*</c> (PR5 картки).
-    /// ✎ P4 (P-1130-ALL-IN-NEXT): довідники, які код застосунку більше НЕ читає, — видаляються штатною двокроковою функцією, коли
-    /// на них не посилається жодна ЖИВА версія (те саме визначення, що в міграції P4: <c>SourceBindingDropSql</c>). Посилання
-    /// чернеток, замінених і виведених версій показуються (<see cref="Reported"/>), але не блокують. Решта довідників — як доти.
-    /// </summary>
-    public static readonly IReadOnlySet<string> RetiredCodes = new HashSet<string>(
-        [Hse400CompositionMapping.RegistryCode], StringComparer.OrdinalIgnoreCase);
-
     /// <summary>Попередній перегляд: що зникне і що заважає.</summary>
     /// <param name="code">Код довідника.</param>
     /// <param name="ct">Скасування.</param>

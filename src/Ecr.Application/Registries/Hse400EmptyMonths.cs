@@ -24,7 +24,7 @@ public readonly record struct Hse400EmptyMonth(int Year, int Month, string Strea
 public static class Hse400EmptyMonths
 {
     /// <summary>Знаходить місяці потоків, де весь введений склад — нулі.</summary>
-    /// <param name="cells">Непорожні числові комірки документа; розрахункові рядки <c>F_&lt;X&gt;</c> не враховуються.</param>
+    /// <param name="cells">Непорожні числові комірки документа; розрахункові рядки (<see cref="Hse400DocumentCell.IsCalculated"/>) не враховуються.</param>
     /// <returns>За роком, місяцем і потоком; потік — у написанні першої комірки.</returns>
     public static IReadOnlyList<Hse400EmptyMonth> Find(IEnumerable<Hse400DocumentCell> cells)
     {
@@ -33,7 +33,7 @@ public static class Hse400EmptyMonths
         return
         [
             .. cells
-                .Where(c => c.Month is >= 1 and <= 12 && !Hse400CompositionMapping.IsCalculated(c.RowKey))
+                .Where(c => c.Month is >= 1 and <= 12 && !c.IsCalculated)
                 .GroupBy(c => (c.Year, c.Month, Stream: c.Stream.ToUpperInvariant()))
                 .Where(g => g.All(c => c.Value == 0m))
                 .OrderBy(g => g.Key.Year).ThenBy(g => g.Key.Month).ThenBy(g => g.Key.Stream, StringComparer.Ordinal)

@@ -218,7 +218,7 @@ public sealed partial class Hse400DocumentReaderTests
         var keys = cells.Select(c => c.Key).Append(CalculatedKey).Distinct().ToList();
         foreach (var (key, index) in keys.Select((k, i) => (k, i)))
         {
-            db.RowDefs.Add(new RowDef(table.Id, RowKey.Create(key), index + 1, Name(key), RowKind.Item));
+            db.RowDefs.Add(CalculatedRowFixture.Mark(new RowDef(table.Id, RowKey.Create(key), index + 1, Name(key), RowKind.Item)));
         }
 
         await db.SaveChangesAsync();

@@ -2,6 +2,8 @@
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
@@ -40,6 +42,9 @@ public sealed class MonthRowResultOverlayTests
 
     private static readonly IReadOnlyDictionary<string, int> Months =
         new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["M01"] = JanuaryId, ["M02"] = FebruaryId };
+
+    /// <summary>✎ no-hardcode PR11: розрахункові рядки — рядки шаблону «лише для читання» (F_GCV, F_DENSITY), CH4 — вхід.</summary>
+    private static readonly TableDef Table = TableOf(("CH4", false), ("F_GCV", true), ("F_DENSITY", true));
 
     private readonly IMethodologyStore _methodologies = Substitute.For<IMethodologyStore>();
     private readonly ICalculationResultStore _results = Substitute.For<ICalculationResultStore>();
@@ -167,11 +172,11 @@ public sealed class MonthRowResultOverlayTests
         var overlay = new MonthRowResultOverlay(_methodologies, _results);
 
         var noMonths = await overlay.ApplyAsync(
-            DocumentId, PeriodKeyValue, InstanceId, TableDefId, Rows, stored,
+            DocumentId, PeriodKeyValue, InstanceId, Table, Rows, stored,
             new Dictionary<string, int>(), CancellationToken.None);
         var noCalculatedRows = await overlay.ApplyAsync(
-            DocumentId, PeriodKeyValue, InstanceId, TableDefId,
-            new Dictionary<string, long> { ["CH4"] = InputRowId, ["F_"] = 9, ["FUEL"] = 10 }, stored,
+            DocumentId, PeriodKeyValue, InstanceId, TableOf(("CH4", false), ("F_X", false), ("FUEL", false)),
+            new Dictionary<string, long> { ["CH4"] = InputRowId, ["F_X"] = 9, ["FUEL"] = 10 }, stored,
             Months, CancellationToken.None);
 
         Assert.Same(stored, noMonths);
@@ -189,7 +194,7 @@ public sealed class MonthRowResultOverlayTests
         IReadOnlyList<CellRecord> stored = [Cell(GcvRowId, JanuaryId, 1m)];
 
         var cells = await new MonthRowResultOverlay(_methodologies, _results).ApplyAsync(
-            DocumentId, PeriodKeyValue, InstanceId, TableDefId, Rows, stored, Months, CancellationToken.None);
+            DocumentId, PeriodKeyValue, InstanceId, Table, Rows, stored, Months, CancellationToken.None);
 
         Assert.Same(stored, cells);
         Assert.Empty(_results.ReceivedCalls());
@@ -211,7 +216,7 @@ public sealed class MonthRowResultOverlayTests
             .Returns([new CalculationResultRow(6, "F_GCV", "M02", 40m, 8, null, InstanceId)]);
 
         var cells = await new MonthRowResultOverlay(_methodologies, store).ApplyAsync(
-            DocumentId, PeriodKeyValue, InstanceId, TableDefId, Rows, [], Months, CancellationToken.None);
+            DocumentId, PeriodKeyValue, InstanceId, Table, Rows, [], Months, CancellationToken.None);
 
         Assert.Equal(40m, Value(cells, GcvRowId, FebruaryId));
         Assert.NotNull(seen);
@@ -221,16 +226,29 @@ public sealed class MonthRowResultOverlayTests
         await store.DidNotReceive().ReadCurrentAsync(Arg.Any<long>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// ✎ no-hardcode PR11 (AC-U): розрахунковий рядок — ДАНІ шаблону («лише для читання» в таблиці «місяці в колонках»), а не
+    /// префікс ключа: синтетичний ключ без префікса розрахунковий, рядок із колишнім префіксом без позначки — вхід, видалений і
+    /// таблиця іншої розкладки — ні.
+    /// </summary>
+    /// <remarks>Мутація: <c>KeysOf</c> без умови <c>IsReadOnly</c> — червоний.</remarks>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [InlineData("F_GCV", true)]
     [InlineData("f_gcv", true)]
-    [InlineData("F_", false)]
-    [InlineData("FUEL", false)]
+    [InlineData("CALC_HEAT", true)]
+    [InlineData("F_INPUT", false)]
     [InlineData("CH4", false)]
-    [InlineData("X_F_GCV", false)]
-    public void Розрахунковий_рядок_упізнається_за_префіксом_F(string rowKey, bool expected)
-        => Assert.Equal(expected, MonthRowResultOverlay.IsCalculatedRow(rowKey));
+    [InlineData("GONE", false)]
+    public void Розрахунковий_рядок_це_рядок_шаблону_лише_для_читання(string rowKey, bool expected)
+    {
+        var table = TableOf(("CH4", false), ("F_GCV", true), ("CALC_HEAT", true), ("F_INPUT", false), ("GONE", true));
+        table.Rows.Single(r => r.RowKeyValue == "GONE").SoftDelete(1, DateTime.UtcNow);
+        Assert.Equal(expected, MonthRowResultOverlay.IsCalculatedRow(table, rowKey));
+
+        var otherLayout = TableOf(TableLayoutKind.Static, ("F_GCV", true));
+        Assert.False(MonthRowResultOverlay.IsCalculatedRow(otherLayout, "F_GCV"));
+    }
 
     /// <remarks>
     /// Мутація: позначати без огляду на причину — відмова «період закрито»/«немає гранта» підміняється
@@ -254,7 +272,7 @@ public sealed class MonthRowResultOverlayTests
             [input] = new EditDecision(true, EditDenyReason.None),
         };
 
-        var marked = MonthRowResultOverlay.MarkCalculated(decisions, Rows, Months);
+        var marked = MonthRowResultOverlay.MarkCalculated(decisions, Table, Rows, Months);
 
         Assert.Equal(decisions.Count, marked.Count);
         Assert.Equal(EditDenyReason.CalculatedCell, marked[readOnlyRow].Reason);
@@ -275,9 +293,9 @@ public sealed class MonthRowResultOverlayTests
             [new CellAddress(Period, InputRowId, JanuaryId)] = new EditDecision(true, EditDenyReason.None),
         };
 
-        Assert.Same(decisions, MonthRowResultOverlay.MarkCalculated(decisions, Rows, new Dictionary<string, int>()));
+        Assert.Same(decisions, MonthRowResultOverlay.MarkCalculated(decisions, Table, Rows, new Dictionary<string, int>()));
         Assert.Same(decisions, MonthRowResultOverlay.MarkCalculated(
-            decisions, new Dictionary<string, long> { ["CH4"] = InputRowId }, Months));
+            decisions, Table, new Dictionary<string, long> { ["CH4"] = InputRowId }, Months));
     }
 
     private void Binding(int[] versions)
@@ -289,7 +307,24 @@ public sealed class MonthRowResultOverlayTests
 
     private Task<IReadOnlyList<CellRecord>> ApplyAsync(IReadOnlyList<CellRecord> stored)
         => new MonthRowResultOverlay(_methodologies, _results).ApplyAsync(
-            DocumentId, PeriodKeyValue, InstanceId, TableDefId, Rows, stored, Months, CancellationToken.None);
+            DocumentId, PeriodKeyValue, InstanceId, Table, Rows, stored, Months, CancellationToken.None);
+
+    private static TableDef TableOf(params (string Key, bool ReadOnly)[] rows) => TableOf(TableLayoutKind.MonthsInColumns, rows);
+
+    private static TableDef TableOf(TableLayoutKind layout, params (string Key, bool ReadOnly)[] rows)
+    {
+        var table = new TableDef(1, EcrCode.Create("T"), new LocalizedText(), 1, layout, TableRowMode.Fixed);
+        typeof(Entity<int>).GetProperty(nameof(Entity<int>.Id))!.SetValue(table, TableDefId);
+        var ordinal = 0;
+        foreach (var (key, readOnly) in rows)
+        {
+            var row = new RowDef(TableDefId, RowKey.Create(key), ++ordinal, new LocalizedText(), RowKind.Item);
+            row.SetReadOnly(readOnly);
+            table.AddRow(row);
+        }
+
+        return table;
+    }
 
     private static CellRecord Cell(long rowId, int columnId, decimal value)
         => new(new CellAddress(Period, rowId, columnId), TableDefId, new CellValueData { ValueNumeric = value });

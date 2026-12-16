@@ -2611,7 +2611,7 @@ public sealed partial class DocumentVersionMigrationStore(
         GROUP BY AnchorPeriod, DocumentId, CopyId, TableDefId, RowKey, ColumnDefId;
 
         -- Рядки й екземпляри, яких бракує якорю: для КОЖНОЇ таблиці (документ × копія × таблиця × якір), куди крок копіює
-        -- хоч одне значення, — усі живі RowKey пізніших місяців, яких немає серед живих рядків якоря (фіксована T8_00
+        -- хоч одне значення, — усі живі RowKey пізніших місяців, яких немає серед живих рядків якоря (фіксована таблиця
         -- отримує всі свої рядки, а не лише заповнені). Рядки, які heavy-частина знімає, і рядки кроку нових рядків
         -- (@newRows, з'являються лише в T2) не беруться — план до й після важкої частини однаковий.
         DECLARE @needRows TABLE (AnchorPeriod int NOT NULL, DocumentId bigint NOT NULL, CopyId bigint NOT NULL, TableDefId int NOT NULL,
