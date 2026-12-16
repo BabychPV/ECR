@@ -47,8 +47,8 @@ function mockFetch(): void {
         );
       }
 
-      if (url.includes('/api/v1/campaign/summary')) {
-        return new Response(JSON.stringify({ totalProjects: 0, projects: [], totals: {} }), {
+      if (url.includes('/api/v1/campaign/documents')) {
+        return new Response(JSON.stringify({ items: [], projects: [], totals: { documents: 0 }, nextCursor: null }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });

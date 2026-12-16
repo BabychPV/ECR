@@ -32,9 +32,13 @@ How the state of months changes by the calendar (the period policy): in the stan
 The screen shows how report submission is going for the selected month across all projects. The count covers all projects of the period, not only those you have access to.
 
 1. At the top right, choose a month with the arrows or by selecting the name (“December 2026”).
-2. “Documents by state” — the number of documents: “Draft”, “Submitted”, “Rejected”, “Approved”.
-3. “Holding up the campaign” — how many projects are “Overdue”, “At risk”, “In progress”, “Done”.
-4. If nobody is holding it up, the system writes: “Nobody is holding up the campaign. No project has missed the submission deadline or come close to it. Projects in progress are counted in the totals”.
+2. The top band answers “is the campaign on track”: “Behind” (documents past their last day or with 3 days or less left), the next last day to submit, and “Approved” (documents with every sheet approved).
+3. The chips filter the list: “Needs attention” (the default), “Overdue”, “At risk”, “Returned for rework”, “On track”, “Approved”, “All”. Next to them are the search, the project filter and “Group by”: project, report type or “Who must act”.
+4. The block “Where the N required sheets are” shows sheets by state. Select a state to list the documents that have such sheets.
+5. The list shows one row per document: status, why (for example “1 returned for rework · 2 waiting for approval · 5 d”), the next step (data entry or approver, with names) and “Open document”. If you have no access to the project, the button reads “No access”.
+6. Documents on track and approved are folded into one line “Not shown: …”; “Show all” lists them. A long list loads in parts with “Load more”.
+
+The last day to submit comes from the template rule in the project: a template with its own monthly settings or open until year end can have a different last day than the project (“own last day”). There is no separate deadline for approval.
 
 The screen is available only to those who were given the special right to view the campaign. The system administrator has it by default.
 

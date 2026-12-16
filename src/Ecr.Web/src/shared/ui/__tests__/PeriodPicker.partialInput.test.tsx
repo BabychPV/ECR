@@ -14,7 +14,8 @@ import { renderWithMantine, testTheme } from '@/test/render';
  *
  * ⛔ Живий стенд (2026-09-24): набір `202608` у полі давав на `/` п'ять
  * `GET /api/v1/documents/summary?periodKey=2|20|202|2026|20260` і на
- * `/admin/campaign` п'ять `GET /api/v1/campaign/summary?periodKey=…` — усі
+ * `/admin/campaign` п'ять `GET /api/v1/campaign/summary?periodKey=…` (✎ campaign-attention: тепер
+ * `/campaign/documents`) — усі
  * `422` від `PeriodKey.Parse`. Предмет перевірки — ЛІЧИЛЬНИК запитів, а не
  * вигляд поля: поле й до виправлення показувало набране правильно.
  *
@@ -130,7 +131,9 @@ function countSummary(summaryPath: string): string[] {
       if (url.pathname === '/api/v1/documents/summary') {
         return json({ draft: 0, submitted: 0, approved: 0, rejected: 0, withIssues: 0 });
       }
-      if (url.pathname === '/api/v1/campaign/summary') return json({ totalProjects: 0, projects: [], totals: {} });
+      if (url.pathname === '/api/v1/campaign/documents') {
+        return json({ items: [], projects: [], totals: { documents: 0 }, nextCursor: null });
+      }
       if (url.pathname === '/api/v1/documents' || url.pathname === '/api/v1/projects') {
         return json({ items: [], nextCursor: null, totalCount: 0 });
       }
@@ -158,7 +161,7 @@ describe('лічильник запитів при наборі періоду',
   it(
     '`/admin/campaign`: набір 202608 поверх 202512 — жодного запиту з неповним ключем',
     async () => {
-      const seen = countSummary('/api/v1/campaign/summary');
+      const seen = countSummary('/api/v1/campaign/documents');
       const user = userEvent.setup();
       show(<CampaignOverviewPage />, '/admin/campaign?periodKey=202512');
 

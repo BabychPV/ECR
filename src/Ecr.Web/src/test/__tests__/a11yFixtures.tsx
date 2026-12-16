@@ -402,69 +402,145 @@ export const DocumentTableStatusFixture = [
 ];
 
 /**
- * Огляд кампанії (`BE-22`) — ОБРІЗАНИЙ стелею і НЕоднорідний.
- *
- * ⛔ `totalProjects` більший за довжину переліку навмисно: інакше банер
- * усічення не малюється, і гейт сканував би екран без його головного
- * попередження. Рядки різні: один проєкт завершений (у перелік відстаючих не
- * потрапляє), один прострочений із відхиленими (бейдж `danger`, тон проблеми у
- * смузі), один під загрозою без пораханого строку («строк не визначено»).
- * `totals` — по всіх п'яти проєктах, як їх рахує сервер: два невидимі за
- * стелею завершені.
+ * Кампанія по документах (✎ campaign-attention, макет ★) — НЕоднорідна: два проєкти, рядки різних класів,
+ * відхилений аркуш (тон `danger`), документ без права відкрити («No access»), обрізаний перелік імен і наступна
+ * сторінка (`nextCursor`) — гейт сканує екран з усіма його станами, а не порожній.
  */
-export const CampaignSummaryFixture = {
+export const CampaignDocumentsFixture = {
   periodKey: 202601,
-  totalProjects: 5,
+  atRiskDays: 3,
+  totals: {
+    projects: 2,
+    documents: 6,
+    draft: 2,
+    submitted: 1,
+    rejected: 1,
+    approved: 2,
+    sheetsTotal: 20,
+    sheetsDraft: 5,
+    sheetsSubmitted: 3,
+    sheetsRejected: 1,
+    sheetsApproved: 10,
+    sheetsWaived: 1,
+    overdue: 1,
+    atRisk: 1,
+    inProgress: 2,
+    done: 2,
+    attention: 3,
+    rework: 1,
+    onTrack: 1,
+  },
+  nextDeadline: { lastDay: '2026-02-15', daysLeft: 2, projectCodes: ['P-02'], documents: 2 },
   projects: [
     {
       projectId: 1,
       projectCode: '10000',
       nameL10n: { values: { en: 'North plant' } },
-      documents: 4,
-      draft: 0,
-      submitted: 0,
-      approved: 4,
-      rejected: 0,
-      progress: 'Done',
-      submissionDeadline: '2026-02-16T00:00:00+05:00',
+      documents: 3,
+      approved: 1,
+      overdue: 1,
+      atRisk: 0,
+      attention: 2,
+      lastDay: '2026-02-10',
+      daysLeft: -3,
+      windowLastDay: '2027-02-14',
+      ownerName: 'Owner One',
     },
     {
       projectId: 2,
       projectCode: 'P-02',
       nameL10n: { values: { en: 'South plant' } },
-      documents: 5,
-      draft: 1,
-      submitted: 2,
+      documents: 3,
       approved: 1,
-      rejected: 1,
-      progress: 'Overdue',
-      submissionDeadline: '2026-02-16T00:00:00+05:00',
-    },
-    {
-      projectId: 3,
-      projectCode: 'P-03',
-      nameL10n: { values: { en: 'East plant' } },
-      documents: 0,
-      draft: 0,
-      submitted: 0,
-      approved: 0,
-      rejected: 0,
-      progress: 'AtRisk',
-      submissionDeadline: null,
+      overdue: 0,
+      atRisk: 1,
+      attention: 1,
+      lastDay: '2026-02-15',
+      daysLeft: 2,
+      windowLastDay: '2027-02-14',
+      ownerName: null,
     },
   ],
-  totals: {
-    projects: 5,
-    documents: 17,
-    draft: 1,
-    submitted: 2,
-    approved: 13,
-    rejected: 1,
-    done: 3,
-    overdue: 1,
-    atRisk: 1,
-    inProgress: 0,
-  },
+  items: [
+    {
+      documentId: 11,
+      documentCode: 'DOC-11',
+      nameL10n: { values: { en: 'Emissions report' } },
+      templateId: 5,
+      templateNameL10n: { values: { en: 'Emissions' } },
+      projectId: 1,
+      projectCode: '10000',
+      state: 'Draft',
+      draft: 3,
+      submitted: 0,
+      rejected: 0,
+      approved: 1,
+      waived: 0,
+      returned: 1,
+      progress: 'Overdue',
+      attention: 'Overdue',
+      lastDay: '2026-02-10',
+      daysLeft: -3,
+      ownLastDay: false,
+      waitingSince: null,
+      waitingDays: null,
+      nextStep: { actor: 'DataEntry', names: ['Data Entry One'], namesTruncated: false },
+      canOpen: true,
+    },
+    {
+      documentId: 21,
+      documentCode: 'DOC-21',
+      nameL10n: { values: { en: 'Water report' } },
+      templateId: 6,
+      templateNameL10n: { values: { en: 'Water' } },
+      projectId: 2,
+      projectCode: 'P-02',
+      state: 'Submitted',
+      draft: 0,
+      submitted: 3,
+      rejected: 0,
+      approved: 2,
+      waived: 0,
+      returned: 0,
+      progress: 'AtRisk',
+      attention: 'AtRisk',
+      lastDay: '2026-02-12',
+      daysLeft: 1,
+      ownLastDay: true,
+      waitingSince: '2026-02-05',
+      waitingDays: 8,
+      nextStep: { actor: 'Approver', names: ['A One', 'A Two', 'A Three', 'A Four', 'A Five'], namesTruncated: true },
+      canOpen: false,
+    },
+    {
+      documentId: 12,
+      documentCode: 'DOC-12',
+      nameL10n: { values: { en: 'Waste report' } },
+      templateId: 5,
+      templateNameL10n: { values: { en: 'Emissions' } },
+      projectId: 1,
+      projectCode: '10000',
+      state: 'Rejected',
+      draft: 1,
+      submitted: 0,
+      rejected: 1,
+      approved: 2,
+      waived: 1,
+      returned: 0,
+      progress: 'InProgress',
+      attention: 'Rework',
+      lastDay: '2026-02-10',
+      daysLeft: -3,
+      ownLastDay: false,
+      waitingSince: null,
+      waitingDays: null,
+      nextStep: { actor: 'DataEntry', names: ['Data Entry One'], namesTruncated: false },
+      canOpen: true,
+    },
+  ],
+  matching: 4,
+  nextCursor: 'next',
+  filterApplied: true,
 };
 
 /** Назва довідника в описі (`/registries/<code>/definition`) — те, на що чекає тест. */
@@ -649,7 +725,7 @@ export const MethodologyCoverageFixture = {
 };
 
 export function emptyBodyFor(url: string): unknown {
-  if (url.includes('/campaign/summary')) return CampaignSummaryFixture;
+  if (url.includes('/campaign/documents')) return CampaignDocumentsFixture;
 
   // ⚠ Сирий перелік мови (`GET /ui-strings?lang=`, `UiStringListResponse`) — НЕ каталог вище:
   // панель шаблонів повідомлень (`CL-6`) читає саме його, і без цієї форми гейт сканував би

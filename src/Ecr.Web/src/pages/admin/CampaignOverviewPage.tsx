@@ -8,14 +8,15 @@ import { useUrlNumber } from '@/shared/ui/useUrlState';
 import { currentPeriodKey } from '@/shared/format/currentPeriodKey';
 
 /**
- * Огляд звітної кампанії (`BE-22`): «хто затримує кампанію періоду».
+ * Огляд звітної кампанії (`BE-22`; ✎ campaign-attention — макет ★): чи йде кампанія за планом, які документи
+ * потребують уваги й чому.
  *
  * ⚠ Маршрут закрито правом `Report.ViewCampaign` (`routes.ts`, `RouteGuard`);
  * відмову сервера на рівні запиту (право відкликали посеред сесії) малює
  * `AsyncBoundary` окремим станом «немає права».
  *
  * ⚠ Період — у тому вигляді, який приймає API: `Рік*100 + Номер`
- * (`GET /campaign/summary?periodKey`), і живе в адресі, щоб посиланням на
+ * (`GET /campaign/documents?periodKey`), і живе в адресі, щоб посиланням на
  * огляд можна було поділитися.
  */
 export function CampaignOverviewPage(): JSX.Element {

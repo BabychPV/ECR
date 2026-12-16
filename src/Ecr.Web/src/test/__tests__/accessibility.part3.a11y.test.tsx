@@ -54,9 +54,9 @@ const Pages: [string, () => JSX.Element][] = [
   // з трьох найповільніших маршрутів у ній немає.
   ['/admin/notifications', NotificationsPage],
 
-  // ⚠ Огляд кампанії (`BE-22`) — теж сюди, з тієї самої причини. Фікстура
-  // обрізана стелею (`a11yFixtures.tsx`, `CampaignSummaryFixture`), тож axe
-  // сканує і банер усічення, і смугу, і перелік відстаючих.
+  // ⚠ Огляд кампанії (`BE-22`) — теж сюди, з тієї самої причини. Фікстура неоднорідна
+  // (`a11yFixtures.tsx`, `CampaignDocumentsFixture`, ✎ campaign-attention): axe сканує вердикт, чипи,
+  // смугу потоку, секції, «No access» і «Load more».
   ['/admin/campaign', CampaignOverviewPage],
 
   // ⚠ «Дані з PI» (`D-463`) — сюди ж, з тієї самої причини (найлегша частина).

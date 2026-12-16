@@ -1,231 +1,814 @@
-import type { JSX } from 'react';
-import { Badge, Stack, Text, Title } from '@mantine/core';
+import { useMemo, useState, type JSX, type ReactNode } from 'react';
+import { Badge, Button, Group, Select, SegmentedControl, Stack, Text, TextInput, Title, Tooltip } from '@mantine/core';
+import { Link } from 'react-router-dom';
 import {
-  isCampaignTruncated,
-  useCampaignSummary,
-  type CampaignProgress,
-  type CampaignProject,
-  type CampaignSummary,
+  mergeCampaignPages,
+  useCampaignDocuments,
+  type CampaignAttention,
+  type CampaignDocumentFilter,
+  type CampaignDocumentRow,
+  type CampaignDocuments,
+  type CampaignDocumentTotals,
+  type CampaignProjectRow,
 } from '@/features/campaign/api';
-import { holdingUp, holdingUpRank, lastSubmissionDay } from '@/features/campaign/campaignView';
+import {
+  attentionTone,
+  groupRows,
+  stageFilter,
+  type CampaignGroup,
+  type CampaignGrouping,
+  type SheetStage,
+} from '@/features/campaign/campaignView';
 import { formatDate, formatPeriodKey } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { Banner } from '@/shared/ui/Banner';
 import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
-import { StatStrip } from '@/shared/ui/StatStrip';
-import { statusKey, toneFills, type StatusTone } from '@/shared/ui/StatusBadge';
+import { statusKey, toneFills } from '@/shared/ui/StatusBadge';
+import { useDebouncedFilter } from '@/shared/ui/useDebouncedFilter';
+import './campaign.css';
 
 /** За який період зводити кампанію; `null` — період не обрано. */
 interface CampaignOverviewProps {
   readonly periodKey: number | null;
 }
 
+/** Невідоме або приховане значення (R-1) — ніколи не нуль. */
+const Dash = '—';
+
 /**
- * Огляд звітної кампанії періоду (`BE-22`): хто її затримує.
+ * Огляд звітної кампанії періоду — макет ★ (`docs/design/hybrid/campaign`): вердикт із трьох фактів, смуга потоку
+ * аркушів, липка шапка (чипи, пошук, проєкт, групування) і документи, що потребують уваги, у секціях.
  *
- * ⛔ Лічильники й перелік — по ВСІХ проєктах періоду, а не лише по тих, на які
- * в користувача є грант. Це не пропущений фільтр, а рішення людини (`Q15-07`):
- * доступ дає окреме право `Report.ViewCampaign`, і без чужих проєктів питання
- * «хто затримує кампанію» не має відповіді. Фільтра проєктів тут немає й не
- * повинно бути.
+ * ⛔ Лічильники й перелік — по ВСІХ проєктах періоду, а не лише по тих, на які в користувача є грант (`Q15-07`):
+ * доступ дає окреме право `Report.ViewCampaign`. Вибір проєкту в шапці — фільтр людини, а не межа грантів.
  *
- * ⛔ Підсумки й класифікацію рахує СЕРВЕР (`totals`, `progress`). Клієнт їх не
- * складає і не виводить: перелік обрізано стелею, і сума по ньому брехала б
- * саме тоді, коли проєктів більше за стелю; а правило «хто затримує» залежить
- * від строку подання в поясі проєкту, якого клієнт не знає.
+ * ⛔ Підсумки, класи, строки, «хто має діяти» й порядок рахує СЕРВЕР (`GET /api/v1/campaign/documents`). Клієнт
+ * нічого не додає й не пересортовує: у нього лише сторінка, і сума по ній брехала б.
  *
- * ⛔ Правило `L10`: помилка → очікування → дані, саме в такому порядку
- * (`AsyncBoundary`). Відмова сервера не малює ні нульових лічильників, ні
- * порожнього переліку — «кампанія порожня» і «сервер не відповів» не можуть
- * виглядати однаково. Те саме з дублем у кеші: невдалий повторний запит
- * показує відмову, а не старий перелік під видом свіжого.
+ * ⛔ `L10`: помилка → очікування → дані (`AsyncBoundary`). Відмова сервера не малює ні нулів, ні «нічого не потребує
+ * уваги».
+ *
+ * ⛔ R-1: читач, від якого частину аркушів сховано, отримує `null` у станозалежних полях — на екрані «—», ніколи 0.
  */
 export function CampaignOverview({ periodKey }: CampaignOverviewProps): JSX.Element {
-  const summary = useCampaignSummary(periodKey);
+  const [filter, setFilter] = useState<CampaignDocumentFilter>('Attention');
+  const [projectId, setProjectId] = useState<number | null>(null);
+  const [searchInput, setSearchInput] = useState('');
+  const [grouping, setGrouping] = useState<CampaignGrouping>('project');
+  const search = useDebouncedFilter(searchInput);
+
+  const query = useCampaignDocuments(periodKey === null ? null : { periodKey, filter, projectId, search });
+  const data = useMemo(() => mergeCampaignPages(query.data?.pages), [query.data]);
 
   return (
-    <AsyncBoundary<CampaignSummary>
-      // ⚠ Вимкнений запит (періоду немає) у TanStack Query теж `isPending`;
-      // без цієї умови екран без періоду вічно показував би скелет.
-      isPending={periodKey !== null && summary.isPending}
-      error={summary.error}
-      data={summary.data}
-      isEmpty={(data) => data.totalProjects === 0}
+    <AsyncBoundary<CampaignDocuments>
+      // ⚠ Вимкнений запит (періоду немає) у TanStack Query теж `isPending`.
+      isPending={periodKey !== null && query.isPending}
+      error={query.error}
+      data={data}
+      isEmpty={(page) => page.totals.documents === 0}
       emptyTitle={periodKey === null ? t('campaign.pickPeriod') : t('campaign.emptyTitle')}
       emptyHint={periodKey === null ? undefined : t('campaign.emptyHint')}
       skeleton="table"
-      onRetry={() => void summary.refetch()}
+      onRetry={() => void query.refetch()}
     >
-      {(data) => <CampaignBody summary={data} periodKey={periodKey} />}
+      {(page) => (
+        <Stack gap="md">
+          <div className="ecr-campaign-sticky">
+            <Verdict page={page} />
+            <Filters
+              page={page}
+              filter={filter}
+              onFilter={setFilter}
+              projectId={projectId}
+              onProject={setProjectId}
+              search={searchInput}
+              onSearch={setSearchInput}
+              grouping={grouping}
+              onGrouping={setGrouping}
+            />
+          </div>
+
+          {periodKey !== null && (
+            <Text size="xs" c="dimmed" data-campaign-scope="">
+              {t('campaign.countersScope', { period: formatPeriodKey(periodKey) || String(periodKey) })}
+            </Text>
+          )}
+
+          {page.totals.attention === null ? (
+            <HiddenBlock />
+          ) : (
+            <FlowBar totals={page.totals} filter={filter} onFilter={setFilter} />
+          )}
+
+          <DocumentList
+            page={page}
+            periodKey={periodKey}
+            grouping={grouping}
+            filter={filter}
+            searching={search.trim().length > 0}
+          />
+
+          {page.nextCursor !== null && (
+            <Group gap="sm" data-testid="campaign-more">
+              <Text size="sm" c="dimmed">
+                {t('campaign.att.shownOf', {
+                  shown: page.items.length,
+                  matching: page.matching,
+                  documents: page.totals.documents,
+                })}
+              </Text>
+              <Button
+                size="xs"
+                variant="default"
+                loading={query.isFetchingNextPage}
+                onClick={() => void query.fetchNextPage()}
+              >
+                {t('campaign.att.loadMore')}
+              </Button>
+            </Group>
+          )}
+
+          {query.isFetchNextPageError && (
+            <Banner tone="danger" testId="campaign-more-error" title={t('campaign.att.moreFailed')} />
+          )}
+
+          <FoldedNote page={page} filter={filter} onFilter={setFilter} />
+        </Stack>
+      )}
     </AsyncBoundary>
   );
 }
 
-/** Зміст огляду, коли відповідь є. */
-function CampaignBody({
-  summary,
-  periodKey,
+/* ------------------------------------------------------------------ вердикт */
+
+/** Факт вердикту: підпис, велике значення, пояснення. Червоне — лише проблема й лише коли вона є (`L3`). */
+function Fact({
+  id,
+  label,
+  value,
+  sub,
+  bad = false,
 }: {
-  readonly summary: CampaignSummary;
-  readonly periodKey: number | null;
+  readonly id: string;
+  readonly label: string;
+  readonly value: string;
+  readonly sub: string;
+  readonly bad?: boolean;
 }): JSX.Element {
-  const { totals } = summary;
-  const lagging = holdingUp(summary.projects);
-
   return (
-    <Stack gap="lg">
-      {/*
-        ⛔ Головна вимога екрана. Сервер обрізає перелік стелею
-        (`GetCampaignSummaryHandler.MaxProjects`), і відстаючий може бути саме в
-        тій частині, якої не видно. Мовчки показати 200 рядків із 300 означало б
-        відповісти на «хто затримує кампанію» неправдою.
-
-        ⚠ Обрізано ЛИШЕ перелік: підсумки нижче — з `totals`, по всіх проєктах
-        періоду, і підказка банера каже саме це, а не «підсумки неповні».
-      */}
-      {isCampaignTruncated(summary) && (
-        <Banner
-          tone="warning"
-          testId="campaign-truncated"
-          title={t('campaign.truncatedTitle', { shown: summary.projects.length, total: summary.totalProjects })}
-          text={t('campaign.truncatedListHint', { total: totals.projects })}
-        />
-      )}
-
-      <Stack gap="xs">
-        <Title order={4}>{t('documents.summaryLabel')}</Title>
-        {/* ✎ UAT-p3 №3: область лічильників — місяць кампанії і ВСІ проєкти (Q15-07), щоб не «суперечити» переліку
-            документів, який рахує за обраний рік/місяць і видимі проєкти. */}
-        {periodKey !== null && (
-          <Text size="xs" c="dimmed" data-campaign-scope="">
-            {t('campaign.countersScope', { period: formatPeriodKey(periodKey) || String(periodKey) })}
-          </Text>
-        )}
-
-        {/*
-          ⚠ Підписи станів — ті самі рядки каталогу, що й у `<StatusBadge>`
-          (`status.sheet.*`), як у смузі переліку документів: число тут і бейдж
-          там мусять називати стан одним словом. Колір — лише у відхилених і
-          лише коли вони є (`L3`, `problemTone`).
-        */}
-        {/*
-          ⛔ R-1: лічильники станів — «найгірший стан серед усіх аркушів», тож сервер віддає `null` читачу, що
-          має інструменти, які ховають аркуші: число розкрило б стан прихованого. Тоді замість смуги — «—».
-        */}
-        {totals.draft === null || totals.submitted === null || totals.rejected === null || totals.approved === null ? (
-          <Text c="dimmed" data-testid="campaign-states-hidden">
-            {'—'}
-          </Text>
-        ) : (
-          <StatStrip
-            label={t('documents.summaryLabel')}
-            items={[
-              { id: 'draft', label: t(statusKey('sheet', 'Draft')), value: totals.draft, filter: false },
-              {
-                id: 'submitted',
-                label: t(statusKey('sheet', 'Submitted')),
-                value: totals.submitted,
-                filter: false,
-              },
-              {
-                id: 'rejected',
-                label: t(statusKey('sheet', 'Rejected')),
-                value: totals.rejected,
-                tone: 'danger',
-                filter: false,
-              },
-              { id: 'approved', label: t(statusKey('sheet', 'Approved')), value: totals.approved, filter: false },
-            ]}
-          />
-        )}
-        {/* ✎ project-window (етап 7, §10.2): аркуші «не подається» — окремо, не як прострочені. */}
-        {totals.waivedSheets != null && totals.waivedSheets > 0 && (
-          <Text size="xs" c="dimmed" data-campaign-waived={totals.waivedSheets}>
-            {t('campaign.waivedSheets', { count: totals.waivedSheets })}
-          </Text>
-        )}
-      </Stack>
-
-      <Stack gap="xs">
-        <Title order={4}>{t('campaign.laggingTitle')}</Title>
-
-        {/*
-          ⚠ Лічильники класів — з `totals` сервера, по всіх проєктах періоду.
-          Колір — лише у тих, що затримують, і лише коли вони є (`L3`).
-        */}
-        {/*
-          ⛔ R-1: клас «Done» («усе затверджено») залежить від станів УСІХ аркушів, тож сервер віддає `null` у
-          лічильниках класів і в `progress` читачу, що має інструменти, які ховають аркуші. Тоді — «—» замість смуги й
-          переліку: порожній перелік «ніхто не затримує» був би неправдою, а не «невідомо».
-        */}
-        {totals.overdue === null || totals.atRisk === null || totals.inProgress === null || totals.done === null ? (
-          <Text c="dimmed" data-testid="campaign-progress-hidden">
-            {'—'}
-          </Text>
-        ) : (
-          <>
-            <StatStrip
-              label={t('campaign.laggingTitle')}
-              items={[
-                { id: 'overdue', label: progressLabel('Overdue'), value: totals.overdue, tone: 'danger', filter: false },
-                { id: 'atRisk', label: progressLabel('AtRisk'), value: totals.atRisk, tone: 'warning', filter: false },
-                { id: 'inProgress', label: progressLabel('InProgress'), value: totals.inProgress, filter: false },
-                { id: 'done', label: progressLabel('Done'), value: totals.done, filter: false },
-              ]}
-            />
-
-            <DataTable<CampaignProject>
-              columns={laggingColumns()}
-              rows={lagging}
-              rowKey={(project) => String(project.projectId)}
-              emptyTitle={t('campaign.nobodyLagging')}
-              emptyHint={t('campaign.nobodyLaggingServerHint')}
-            />
-          </>
-        )}
-      </Stack>
-    </Stack>
+    <div className={bad ? 'ecr-campaign-fact bad' : 'ecr-campaign-fact'} data-fact={id} data-fact-bad={bad || undefined}>
+      <span className="fl">{label}</span>
+      <span className="fv" data-fact-value="">
+        {value}
+      </span>
+      <span className="fs">{sub}</span>
+    </div>
   );
 }
 
 /**
- * Підпис класу кампанії.
+ * Три факти: «Behind», наступний останній день, «Approved».
  *
- * ⚠ Ключі — ЛІТЕРАЛАМИ, а не шаблоном `campaign.progress.${progress}`: сторож
- * каталогу (`Кожен_рядок_якого_просить_клієнт_є_в_каталозі`) бачить лише
- * літерал, і складений ключ пройшов би повз нього.
+ * ⚠ «Behind» = прострочені + під ризиком — ті самі числа, що на чипах (числа, що повторюються, збігаються).
  */
-function progressLabel(progress: CampaignProgress): string {
-  switch (progress) {
+function Verdict({ page }: { readonly page: CampaignDocuments }): JSX.Element {
+  const { totals, atRiskDays } = page;
+  const behind = totals.overdue === null || totals.atRisk === null ? null : totals.overdue + totals.atRisk;
+  const single = page.projects.length === 1 ? page.projects[0] : undefined;
+
+  return (
+    <div className="ecr-campaign-verdict" role="region" aria-label={t('campaign.att.verdictLabel')}>
+      <Fact
+        id="behind"
+        label={t('campaign.att.behind')}
+        value={behind === null ? Dash : t('campaign.att.ofDocuments', { count: behind, documents: totals.documents })}
+        sub={
+          behind === null
+            ? t('campaign.att.hiddenSub')
+            : behind === 0
+              ? t('campaign.att.behindNone')
+              : t('campaign.att.behindSub', {
+                  overdue: totals.overdue ?? 0,
+                  atRisk: totals.atRisk ?? 0,
+                  days: atRiskDays,
+                })
+        }
+        bad={behind !== null && behind > 0}
+      />
+      {single === undefined ? <NextLastDay page={page} hidden={behind === null} /> : <SingleLastDay project={single} />}
+      <Fact
+        id="approved"
+        label={t('campaign.att.approved')}
+        value={
+          totals.approved === null
+            ? Dash
+            : t('campaign.att.ofDocuments', { count: totals.approved, documents: totals.documents })
+        }
+        sub={approvedSub(totals)}
+      />
+    </div>
+  );
+}
+
+/** Пояснення факту «Approved»: скільки потрібних аркушів подано. */
+function approvedSub(totals: CampaignDocumentTotals): string {
+  const { sheetsTotal, sheetsWaived, sheetsSubmitted, sheetsApproved } = totals;
+  if (sheetsTotal === null || sheetsWaived === null || sheetsSubmitted === null || sheetsApproved === null) {
+    return t('campaign.att.approvedHiddenSub', { documents: totals.documents, projects: totals.projects });
+  }
+
+  return t('campaign.att.approvedSub', {
+    submitted: sheetsSubmitted + sheetsApproved,
+    required: sheetsTotal - sheetsWaived,
+  });
+}
+
+/** Кілька проєктів: найближчий ще не минулий останній день. */
+function NextLastDay({ page, hidden }: { readonly page: CampaignDocuments; readonly hidden: boolean }): JSX.Element {
+  const next = page.nextDeadline;
+  const params = next === null ? {} : { projects: next.projectCodes.join(', '), documents: next.documents };
+
+  return (
+    <Fact
+      id="next"
+      label={t('campaign.att.nextLastDay')}
+      value={next === null ? Dash : `${formatDate(next.lastDay)} (${relative(next.daysLeft)})`}
+      sub={
+        next === null
+          ? t('campaign.att.noOpenDeadline')
+          : hidden
+            ? t('campaign.att.nextDueSub', params)
+            : t('campaign.att.nextLastDaySub', params)
+      }
+    />
+  );
+}
+
+/** Один проєкт: його останній день і скільки документів ще не затверджено. */
+function SingleLastDay({ project }: { readonly project: CampaignProjectRow }): JSX.Element {
+  const notApproved = project.approved === null ? null : project.documents - project.approved;
+
+  return (
+    <Fact
+      id="next"
+      label={t('campaign.lastSubmissionDay')}
+      value={
+        project.lastDay === null || project.daysLeft === null
+          ? t('campaign.deadlineUnknown')
+          : `${formatDate(project.lastDay)} — ${relative(project.daysLeft)}`
+      }
+      sub={
+        notApproved === null
+          ? t('campaign.att.documentsCount', { count: project.documents })
+          : t('campaign.att.singleSub', { count: notApproved, documents: project.documents })
+      }
+      bad={project.daysLeft !== null && project.daysLeft < 0 && notApproved !== null && notApproved > 0}
+    />
+  );
+}
+
+/** «сьогодні» / «лишилось N дн.» / «N дн. тому». */
+function relative(daysLeft: number): string {
+  if (daysLeft === 0) return t('campaign.att.today');
+
+  return daysLeft > 0 ? t('campaign.att.daysLeft', { days: daysLeft }) : t('campaign.att.daysAgo', { days: -daysLeft });
+}
+
+/* ------------------------------------------------------------------ шапка-фільтр */
+
+interface FiltersProps {
+  readonly page: CampaignDocuments;
+  readonly filter: CampaignDocumentFilter;
+  readonly onFilter: (filter: CampaignDocumentFilter) => void;
+  readonly projectId: number | null;
+  readonly onProject: (projectId: number | null) => void;
+  readonly search: string;
+  readonly onSearch: (search: string) => void;
+  readonly grouping: CampaignGrouping;
+  readonly onGrouping: (grouping: CampaignGrouping) => void;
+}
+
+/** Чип: серверний фільтр із лічильником; тон — лише коли лічильник > 0 (`L3`). */
+interface ChipDef {
+  readonly id: CampaignDocumentFilter;
+  readonly label: string;
+  readonly hint: string;
+  readonly count: number | null;
+  readonly tone?: 'danger' | 'warning' | undefined;
+}
+
+function chipDefs(totals: CampaignDocumentTotals, days: number): readonly ChipDef[] {
+  return [
+    {
+      id: 'Attention',
+      label: t('campaign.att.chip.Attention'),
+      hint: t('campaign.att.chipHint.Attention'),
+      count: totals.attention,
+      tone: 'danger',
+    },
+    {
+      id: 'Overdue',
+      label: t('campaign.progress.Overdue'),
+      hint: t('campaign.att.chipHint.Overdue'),
+      count: totals.overdue,
+      tone: 'danger',
+    },
+    {
+      id: 'AtRisk',
+      label: t('campaign.progress.AtRisk'),
+      hint: t('campaign.att.chipHint.AtRisk', { days }),
+      count: totals.atRisk,
+      tone: 'warning',
+    },
+    {
+      id: 'Rework',
+      label: t('campaign.att.chip.Rework'),
+      hint: t('campaign.att.chipHint.Rework'),
+      count: totals.rework,
+      tone: 'danger',
+    },
+    {
+      id: 'OnTrack',
+      label: t('campaign.att.chip.OnTrack'),
+      hint: t('campaign.att.chipHint.OnTrack', { days }),
+      count: totals.onTrack,
+    },
+    { id: 'Done', label: t('campaign.att.chip.Done'), hint: t('campaign.att.chipHint.Done'), count: totals.done },
+    { id: 'All', label: t('campaign.att.chip.All'), hint: t('campaign.att.chipHint.All'), count: totals.documents },
+  ];
+}
+
+function Filters({
+  page,
+  filter,
+  onFilter,
+  projectId,
+  onProject,
+  search,
+  onSearch,
+  grouping,
+  onGrouping,
+}: FiltersProps): JSX.Element {
+  const { totals } = page;
+  const behind = totals.overdue === null || totals.atRisk === null ? null : totals.overdue + totals.atRisk;
+
+  return (
+    <Stack gap={6}>
+      {/* ⛔ R-1: класи невідомі — чипів немає взагалі (сервер фільтр класу не застосує, `filterApplied = false`). */}
+      {totals.attention !== null && (
+        <Group gap={6} role="group" aria-label={t('campaign.att.filtersLabel')} data-testid="campaign-chips">
+          {chipDefs(totals, page.atRiskDays).map((chip) => {
+            const active = chip.id === filter;
+            const problem = chip.tone !== undefined && chip.count !== null && chip.count > 0;
+
+            return (
+              <Button
+                key={chip.id}
+                size="compact-sm"
+                radius="xl"
+                variant={active ? 'light' : 'default'}
+                aria-pressed={active}
+                title={chip.hint}
+                data-chip={chip.id}
+                data-chip-tone={problem ? chip.tone : undefined}
+                onClick={() => onFilter(chip.id)}
+                rightSection={
+                  <Text
+                    span
+                    size="sm"
+                    fw={700}
+                    c={problem && chip.tone !== undefined ? toneFills[chip.tone].text : 'inherit'}
+                    data-chip-count=""
+                  >
+                    {chip.count ?? Dash}
+                  </Text>
+                }
+              >
+                {chip.label}
+              </Button>
+            );
+          })}
+        </Group>
+      )}
+
+      <Group gap="sm" align="center">
+        <TextInput
+          size="xs"
+          w={260}
+          type="search"
+          aria-label={t('campaign.att.search')}
+          placeholder={t('campaign.att.search')}
+          value={search}
+          onChange={(event) => onSearch(event.currentTarget.value)}
+          data-testid="campaign-search"
+        />
+        {page.projects.length > 1 && (
+          <Select
+            size="xs"
+            w={260}
+            aria-label={t('campaign.att.project')}
+            data-testid="campaign-project"
+            value={projectId === null ? 'all' : String(projectId)}
+            allowDeselect={false}
+            data={[
+              { value: 'all', label: t('campaign.att.allProjects', { count: page.projects.length }) },
+              ...page.projects.map((project) => ({
+                value: String(project.projectId),
+                label: `${project.projectCode} — ${localized(project.nameL10n)}`,
+              })),
+            ]}
+            onChange={(value) => onProject(value === null || value === 'all' ? null : Number(value))}
+          />
+        )}
+        <Group gap={6} align="center">
+          <Text size="sm" c="dimmed">
+            {t('campaign.att.groupBy')}
+          </Text>
+          <SegmentedControl
+            size="xs"
+            value={grouping}
+            onChange={(value) => onGrouping(value as CampaignGrouping)}
+            data-testid="campaign-grouping"
+            data={[
+              { value: 'project', label: t('campaign.att.group.project') },
+              { value: 'template', label: t('campaign.att.group.template') },
+              { value: 'actor', label: t('campaign.att.group.actor') },
+            ]}
+          />
+        </Group>
+        {totals.attention !== null && behind !== null && (
+          <Text size="xs" c="dimmed" data-testid="campaign-chip-note">
+            {t('campaign.att.chipNote', {
+              attention: totals.attention,
+              behind,
+              rework: totals.attention - behind,
+            })}
+          </Text>
+        )}
+      </Group>
+    </Stack>
+  );
+}
+
+/* ------------------------------------------------------------------ смуга потоку */
+
+const Stages: readonly SheetStage[] = ['Rejected', 'Draft', 'Submitted', 'Approved'];
+
+/** Підпис «у кого» етапу. Ключі — літералами (сторож каталогу). */
+function stageWho(stage: SheetStage): string {
+  switch (stage) {
+    case 'Rejected':
+      return t('campaign.att.flow.rejected');
+    case 'Draft':
+      return t('campaign.att.flow.draft');
+    case 'Submitted':
+      return t('campaign.att.flow.submitted');
+    case 'Approved':
+      return t('campaign.att.flow.approved');
+  }
+}
+
+/**
+ * «Де потрібні аркуші»: смуга й етапи-кнопки. Клік по етапу — серверний фільтр документів, у яких є аркуші цього стану;
+ * повторний клік повертає типовий чип.
+ *
+ * ⚠ Слова станів — ті самі рядки, що бейдж стану аркуша (`status.sheet.*`). Червоний — лише відхилені й лише > 0.
+ */
+function FlowBar({
+  totals,
+  filter,
+  onFilter,
+}: {
+  readonly totals: CampaignDocumentTotals;
+  readonly filter: CampaignDocumentFilter;
+  readonly onFilter: (filter: CampaignDocumentFilter) => void;
+}): JSX.Element | null {
+  const counts: Readonly<Record<SheetStage, number | null>> = {
+    Rejected: totals.sheetsRejected,
+    Draft: totals.sheetsDraft,
+    Submitted: totals.sheetsSubmitted,
+    Approved: totals.sheetsApproved,
+  };
+  if (Stages.some((stage) => counts[stage] === null)) return null;
+
+  const total = Stages.reduce((sum, stage) => sum + (counts[stage] ?? 0), 0);
+
+  return (
+    <Stack gap="xs" data-testid="campaign-flow">
+      <Group gap="sm" align="baseline">
+        <Title order={4}>{t('campaign.att.flowTitle', { total })}</Title>
+        <Text size="sm" c="dimmed">
+          {t('campaign.att.flowHint')}
+        </Text>
+      </Group>
+      <div
+        className="ecr-campaign-fbar"
+        role="img"
+        aria-label={Stages.map((stage) => `${t(statusKey('sheet', stage))} ${String(counts[stage])}`).join(', ')}
+      >
+        {Stages.map((stage) => {
+          const n = counts[stage] ?? 0;
+          if (n === 0) return null;
+
+          return (
+            <div key={stage} className={stage} style={{ flex: n }} title={`${t(statusKey('sheet', stage))}: ${String(n)}`}>
+              {n / Math.max(total, 1) > 0.04 ? n : ''}
+            </div>
+          );
+        })}
+      </div>
+      <div className="ecr-campaign-stages">
+        {Stages.map((stage) => {
+          const n = counts[stage] ?? 0;
+          const target = stageFilter(stage);
+          const className = stage === 'Rejected' && n > 0 ? 'ecr-campaign-stage bad' : 'ecr-campaign-stage';
+          const content = (
+            <>
+              <Group gap={6} wrap="nowrap">
+                <span className={`ecr-campaign-sw ${stage}`} />
+                <Text span size="sm" fw={600}>
+                  {t(statusKey('sheet', stage))}
+                </Text>
+              </Group>
+              <span className="n" data-stage-count="">
+                {n}{' '}
+                <Text span size="xs" c="dimmed" fw={400}>
+                  {t('campaign.att.flowOf', { total })}
+                </Text>
+              </span>
+              <Text span size="xs" c="dimmed">
+                {stageWho(stage)}
+              </Text>
+            </>
+          );
+
+          return target === null ? (
+            <div key={stage} className={className} data-stage={stage}>
+              {content}
+            </div>
+          ) : (
+            <button
+              key={stage}
+              type="button"
+              className={className}
+              data-stage={stage}
+              aria-pressed={filter === target}
+              onClick={() => onFilter(filter === target ? 'Attention' : target)}
+            >
+              {content}
+            </button>
+          );
+        })}
+      </div>
+      {totals.sheetsWaived !== null && totals.sheetsWaived > 0 && (
+        <Text size="xs" c="dimmed" data-campaign-waived={totals.sheetsWaived}>
+          {t('campaign.waivedSheets', { count: totals.sheetsWaived })}
+        </Text>
+      )}
+    </Stack>
+  );
+}
+
+/** R-1: класи й стани приховані — пояснення замість нулів. */
+function HiddenBlock(): JSX.Element {
+  return (
+    <Banner tone="info" testId="campaign-hidden" title={t('campaign.att.hiddenTitle')} text={t('campaign.att.hiddenHint')} />
+  );
+}
+
+/* ------------------------------------------------------------------ перелік */
+
+function DocumentList({
+  page,
+  periodKey,
+  grouping,
+  filter,
+  searching,
+}: {
+  readonly page: CampaignDocuments;
+  readonly periodKey: number | null;
+  readonly grouping: CampaignGrouping;
+  readonly filter: CampaignDocumentFilter;
+  readonly searching: boolean;
+}): JSX.Element {
+  if (page.items.length === 0) {
+    const nothing = filter === 'Attention' && !searching && page.filterApplied;
+
+    return (
+      <Stack gap={4} align="center" py="lg" data-testid="campaign-list-empty">
+        <Title order={4}>{nothing ? t('campaign.att.nothingNeedsAttention') : t('campaign.att.noMatch')}</Title>
+        <Text size="sm" c="dimmed">
+          {nothing ? t('campaign.att.nothingNeedsAttentionHint') : t('campaign.att.noMatchHint')}
+        </Text>
+      </Stack>
+    );
+  }
+
+  const groups = groupRows(page, grouping);
+  const multi = page.projects.length > 1;
+  // Один проєкт і групування проєктом — без заголовка секції: контекст проєкту вже у вердикті.
+  const headless = grouping === 'project' && !multi;
+
+  return (
+    <Stack gap="sm" data-testid="campaign-list">
+      {groups.map((group) => (
+        <section
+          key={group.key}
+          className={`ecr-campaign-section ${sectionTone(group)}`}
+          data-group={group.key}
+          aria-label={groupTitle(group)}
+        >
+          {!headless && <SectionHead group={group} />}
+          <DataTable<CampaignDocumentRow>
+            columns={columns(periodKey, multi && grouping !== 'project')}
+            rows={group.rows}
+            rowKey={(row) => String(row.documentId)}
+          />
+        </section>
+      ))}
+    </Stack>
+  );
+}
+
+/** Лівий край секції: червоний, якщо є прострочені, жовтий — під ризиком (`L3`). */
+function sectionTone(group: CampaignGroup): string {
+  if (group.overdue > 0) return 'bad';
+  if (group.atRisk > 0) return 'warn';
+  return '';
+}
+
+function groupTitle(group: CampaignGroup): string {
+  switch (group.kind) {
+    case 'project':
+      return group.project === null ? group.key : `${group.project.projectCode} — ${localized(group.project.nameL10n)}`;
+    case 'template':
+      return group.templateName === null ? t('campaign.att.noTemplate') : localized(group.templateName);
+    case 'actor':
+      return actorTitle(group);
+  }
+}
+
+function actorTitle(group: CampaignGroup): string {
+  if (group.actor === 'DataEntry') return t('campaign.att.actor.DataEntry');
+  if (group.actor === 'Approver') return t('campaign.att.actor.Approver');
+  if (group.actor === 'None') return t('campaign.att.actor.None');
+  return Dash;
+}
+
+function SectionHead({ group }: { readonly group: CampaignGroup }): JSX.Element {
+  const project = group.kind === 'project' ? group.project : null;
+
+  return (
+    <div className="ecr-campaign-section-h">
+      <Stack gap={0}>
+        <Text fw={600}>{groupTitle(group)}</Text>
+        {group.kind === 'actor' && group.names.length > 0 && (
+          <Text size="xs" c="dimmed" data-group-names="">
+            {group.names.join(', ')}
+          </Text>
+        )}
+        {group.kind === 'actor' && (group.actor === 'DataEntry' || group.actor === 'Approver') && (
+          <Text size="xs" c="dimmed">
+            {group.actor === 'DataEntry' ? t('campaign.att.actorHint.DataEntry') : t('campaign.att.actorHint.Approver')}
+          </Text>
+        )}
+      </Stack>
+      {project !== null && (
+        <>
+          <Kv label={t('campaign.lastSubmissionDay')}>
+            {project.lastDay === null || project.daysLeft === null ? (
+              t('campaign.deadlineUnknown')
+            ) : (
+              <>
+                <b className={project.overdue !== null && project.overdue > 0 ? 'ecr-campaign-bad' : undefined}>
+                  {formatDate(project.lastDay)}
+                </b>
+                {` · ${relative(project.daysLeft)}`}
+              </>
+            )}
+          </Kv>
+          <Kv label={t('campaign.att.behind')}>
+            <b data-section-behind="">
+              {project.overdue === null || project.atRisk === null
+                ? Dash
+                : t('campaign.att.ofDocuments', {
+                    count: project.overdue + project.atRisk,
+                    documents: project.documents,
+                  })}
+            </b>
+          </Kv>
+          <Kv label={t('campaign.att.approved')}>
+            {project.approved === null
+              ? Dash
+              : t('campaign.att.ofDocuments', { count: project.approved, documents: project.documents })}
+          </Kv>
+          <Kv label={t('campaign.att.windowEnds')}>{formatDate(project.windowLastDay)}</Kv>
+        </>
+      )}
+      <Kv label={t('campaign.att.shownHere')}>
+        <b data-section-shown="">{group.rows.length}</b>
+      </Kv>
+    </div>
+  );
+}
+
+function Kv({ label, children }: { readonly label: string; readonly children: ReactNode }): JSX.Element {
+  return (
+    <div className="ecr-campaign-kv">
+      <span>{label}</span>
+      <span>{children}</span>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ колонки */
+
+/**
+ * Колонки рядка документа.
+ *
+ * ⚠ Сортування колонок вимкнено: порядок «спершу найгірші» — серверний, а клієнт має лише сторінку; пересортована
+ * сторінка видавала б себе за весь перелік.
+ */
+function columns(periodKey: number | null, showProject: boolean): readonly DataTableColumn<CampaignDocumentRow>[] {
+  return [
+    {
+      key: 'document',
+      label: t('campaign.att.col.document'),
+      sortable: false,
+      render: (row) => <DocumentName row={row} showProject={showProject} />,
+    },
+    {
+      key: 'status',
+      label: t('campaign.att.col.status'),
+      sortable: false,
+      render: (row) => (row.attention === null ? Dash : <AttentionBadge attention={row.attention} />),
+    },
+    {
+      key: 'why',
+      label: t('campaign.att.col.why'),
+      sortable: false,
+      render: (row) => <Why row={row} />,
+    },
+    {
+      key: 'nextStep',
+      label: t('campaign.att.col.nextStep'),
+      sortable: false,
+      render: (row) => <NextStep row={row} />,
+    },
+    {
+      key: 'action',
+      label: t('campaign.att.col.action'),
+      sortable: false,
+      render: (row) => <OpenAction row={row} periodKey={periodKey} />,
+    },
+  ];
+}
+
+function DocumentName({
+  row,
+  showProject,
+}: {
+  readonly row: CampaignDocumentRow;
+  readonly showProject: boolean;
+}): JSX.Element {
+  const name = row.nameL10n === null ? '' : localized(row.nameL10n);
+  const parts = [row.documentCode];
+  if (showProject) parts.push(row.projectCode);
+  if (row.ownLastDay && row.lastDay !== null && row.daysLeft !== null) {
+    parts.push(t('campaign.att.ownLastDay', { date: formatDate(row.lastDay), relative: relative(row.daysLeft) }));
+  }
+
+  return (
+    <Stack gap={0}>
+      <Text size="sm">{name.length > 0 ? name : row.documentCode}</Text>
+      <Text size="xs" c="dimmed" data-doc-sub="">
+        {parts.join(' · ')}
+      </Text>
+    </Stack>
+  );
+}
+
+/** Підпис класу уваги. Ключі — літералами. */
+function attentionLabel(attention: CampaignAttention): string {
+  switch (attention) {
     case 'Overdue':
       return t('campaign.progress.Overdue');
     case 'AtRisk':
       return t('campaign.progress.AtRisk');
-    case 'InProgress':
-      return t('campaign.progress.InProgress');
+    case 'Rework':
+      return t('campaign.att.chip.Rework');
+    case 'OnTrack':
+      return t('campaign.att.chip.OnTrack');
     case 'Done':
       return t('campaign.progress.Done');
   }
 }
 
-/**
- * Тон класу.
- *
- * ⚠ Різновиду `campaign` у `StatusBadge` немає, тому бейдж локальний, але
- * кольори — з тієї самої таблиці токенів (`toneFills`), а не власні. Тон лише
- * у тих, що затримують: прострочений — `danger`, під загрозою — `warning`.
- */
-const ProgressTone: Readonly<Record<CampaignProgress, StatusTone>> = {
-  Overdue: 'danger',
-  AtRisk: 'warning',
-  InProgress: 'neutral',
-  Done: 'neutral',
-};
-
-function ProgressBadge({ progress }: { readonly progress: CampaignProgress }): JSX.Element {
-  const tone = ProgressTone[progress];
+function AttentionBadge({ attention }: { readonly attention: CampaignAttention }): JSX.Element {
+  const tone = attentionTone(attention);
   const fill = toneFills[tone];
 
   return (
@@ -235,72 +818,145 @@ function ProgressBadge({ progress }: { readonly progress: CampaignProgress }): J
       variant="default"
       bg={fill.bg}
       c={fill.text}
-      data-campaign-progress={progress}
+      data-attention={attention}
       data-status-tone={tone}
     >
-      {progressLabel(progress)}
+      {attentionLabel(attention)}
     </Badge>
   );
 }
 
-/** Останній день подання — датою набору, або «строк не визначено». */
-function LastDay({ project }: { readonly project: CampaignProject }): JSX.Element {
-  const day = lastSubmissionDay(project.submissionDeadline);
+/** «Чому»: факти зі станів аркушів; відхилені — червоним. R-1 — «—». */
+function Why({ row }: { readonly row: CampaignDocumentRow }): JSX.Element {
+  if (row.draft === null || row.submitted === null || row.rejected === null || row.approved === null) {
+    return <Text span>{Dash}</Text>;
+  }
+
+  const parts: JSX.Element[] = [];
+  if (row.rejected > 0) {
+    parts.push(
+      <span key="rejected" className="ecr-campaign-bad">
+        {t('campaign.att.why.rejected', { count: row.rejected })}
+      </span>,
+    );
+  }
+  if (row.draft > 0) {
+    parts.push(
+      <span key="draft">
+        {row.returned !== null && row.returned > 0
+          ? t('campaign.att.why.draftReturned', { count: row.draft, returned: row.returned })
+          : t('campaign.att.why.draft', { count: row.draft })}
+      </span>,
+    );
+  }
+  if (row.submitted > 0) {
+    parts.push(
+      <span key="submitted">
+        {row.waitingDays === null
+          ? t('campaign.att.why.submitted', { count: row.submitted })
+          : t('campaign.att.why.submittedWaiting', { count: row.submitted, days: row.waitingDays })}
+      </span>,
+    );
+  }
+  if (parts.length === 0) {
+    parts.push(
+      <span key="none">
+        {row.approved > 0 || (row.waived ?? 0) > 0 ? t('campaign.att.why.allApproved') : t('campaign.att.why.noSheets')}
+      </span>,
+    );
+  }
 
   return (
-    <Text span size="sm" data-last-day={day ?? ''}>
-      {day === null ? t('campaign.deadlineUnknown') : formatDate(day)}
+    <Text span size="sm" data-why="">
+      {parts.flatMap((part, index) => (index === 0 ? [part] : [<span key={`sep-${String(index)}`}> · </span>, part]))}
     </Text>
   );
 }
 
+/** Хто має діяти: імена й роль (B2). */
+function NextStep({ row }: { readonly row: CampaignDocumentRow }): JSX.Element {
+  const step = row.nextStep;
+  if (step === null || step.actor === 'None') return <Text span>{Dash}</Text>;
+
+  const role = step.actor === 'DataEntry' ? t('campaign.att.actor.DataEntry') : t('campaign.att.actor.Approver');
+  const names = step.names.join(', ') + (step.namesTruncated ? ` ${t('campaign.att.namesMore')}` : '');
+
+  return (
+    <Stack gap={0} data-next-step={step.actor}>
+      <Text size="sm">{names.length > 0 ? names : Dash}</Text>
+      <Text size="xs" c="dimmed">
+        {role}
+      </Text>
+    </Stack>
+  );
+}
+
 /**
- * Колонки переліку відстаючих.
+ * «Open document» або вимкнене «No access» з причиною (B4).
  *
- * ⛔ Код проєкту — ІДЕНТИФІКАТОР, а не величина: без `num`, рядком як є. Код
- * `10000` на екрані `10,000` був би кодом, якого в системі немає. Лічильники —
- * величини, тому `num`.
- *
- * ⚠ Межа `L5` — сім колонок. Клас і останній день подання — відповідь на
- * питання екрана, тому вони витіснили «чернетки» й «подані»: їхні суми є в
- * смузі підсумків, а причину затримки називає клас.
- *
- * ⚠ Функція, а не константа модуля: підписи беруться з каталогу, який доїжджає
- * після завантаження модуля.
+ * ⛔ Без права відкрити кнопка не веде на 403: право кампанії — не грант проєкту (`Q15-07`).
  */
-function laggingColumns(): readonly DataTableColumn<CampaignProject>[] {
-  return [
-    {
-      key: 'projectCode',
-      label: t('campaign.projectCode'),
-      mono: true,
-      render: (project) => project.projectCode,
-    },
-    {
-      key: 'name',
-      label: t('campaign.projectName'),
-      sortValue: (project) => localized(project.nameL10n),
-      render: (project) => localized(project.nameL10n),
-    },
-    {
-      key: 'progress',
-      label: t('campaign.progressColumn'),
-      sortValue: (project) => holdingUpRank(project.progress),
-      render: (project) => (project.progress === null ? '—' : <ProgressBadge progress={project.progress} />),
-    },
-    {
-      key: 'lastDay',
-      label: t('campaign.lastSubmissionDay'),
-      sortValue: (project) => lastSubmissionDay(project.submissionDeadline),
-      render: (project) => <LastDay project={project} />,
-    },
-    { key: 'documents', label: t('campaign.documents'), num: true },
-    {
-      key: 'rejected',
-      label: t(statusKey('sheet', 'Rejected')),
-      num: true,
-      // R-1: `null` — читач не бачить частини аркушів, число розкрило б приховане.
-      render: (project) => project.rejected ?? '—',
-    },
-  ];
+function OpenAction({
+  row,
+  periodKey,
+}: {
+  readonly row: CampaignDocumentRow;
+  readonly periodKey: number | null;
+}): JSX.Element {
+  if (!row.canOpen) {
+    return (
+      <Tooltip label={t('campaign.att.noAccessHint')} multiline w={280} withArrow>
+        <Button
+          size="compact-xs"
+          variant="default"
+          data-disabled
+          aria-disabled="true"
+          title={t('campaign.att.noAccessHint')}
+          data-no-access=""
+          onClick={(event) => event.preventDefault()}
+        >
+          {t('campaign.att.noAccess')}
+        </Button>
+      </Tooltip>
+    );
+  }
+
+  const href =
+    periodKey === null
+      ? `/documents/${String(row.documentId)}`
+      : `/documents/${String(row.documentId)}?periodKey=${String(periodKey)}`;
+
+  return (
+    <Button component={Link} to={href} size="compact-xs" variant="default" data-open-document="">
+      {t('campaign.att.open')}
+    </Button>
+  );
+}
+
+/* ------------------------------------------------------------------ згорнуте */
+
+/** «Not shown: N on track · M approved — Show on track / Show all». Лише на типовому чипі. */
+function FoldedNote({
+  page,
+  filter,
+  onFilter,
+}: {
+  readonly page: CampaignDocuments;
+  readonly filter: CampaignDocumentFilter;
+  readonly onFilter: (filter: CampaignDocumentFilter) => void;
+}): JSX.Element | null {
+  const { totals } = page;
+  if (filter !== 'Attention' || totals.onTrack === null || totals.done === null) return null;
+
+  return (
+    <div className="ecr-campaign-more" data-testid="campaign-folded">
+      <span>{t('campaign.att.folded', { onTrack: totals.onTrack, done: totals.done })}</span>
+      <Button size="compact-xs" variant="default" onClick={() => onFilter('OnTrack')}>
+        {t('campaign.att.showOnTrack')}
+      </Button>
+      <Button size="compact-xs" variant="subtle" onClick={() => onFilter('All')}>
+        {t('campaign.att.showAll', { count: totals.documents })}
+      </Button>
+    </div>
+  );
 }
