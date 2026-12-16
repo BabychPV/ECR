@@ -8173,6 +8173,20 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
     `Project.Unarchive`, з підтвердженням).
     Відмова 403 без видимості всіх документів (і `POST`, і `DELETE`) — власний ключ `err.ECR-AUTH-0403.unarchiveNeedsViewAll`
     (раніше — `archiveNeedsViewAll` з текстом «can archive it»).
+  - ✎ Хвости повернення (2026-12-16, restore-tails): `GET /settings/project-archive/transfer-preview` →
+    `ArchiveTransferPreviewView` отримує нове обов'язкове поле `blocked: [{ year, projects: [{ projectId, code }], reasonKey }]`
+    — роки з чекаючим запитом повернення (`itg.ArchiveTransferRequest`, `Pending`); `reasonKey` =
+    `projects.archiveTransferPreview.restorePending` («очікує повернення з архіву»). Такий рік більше не в `years`:
+    `ArchiveTransferPlanning` читає чергу повернень, планувальник дає причину `RestorePending` (рік не кандидат і для диригента).
+    Споживач — рядок під списком «переїде» в діалозі «Archive settings…». ⚠ DTO змінено — знімок OpenAPI і `schema.d.ts`
+    перегенерувати (`schema.d.ts` правлено руками під той самий вигляд). Листи диригента (без зміни HTTP): ніч лише з
+    поверненнями теж шле `archive.transfer.restoreAnnounced` (03:45) і, якщо задачі не завершились до 04:30,
+    `archive.transfer.restoreDeferred` (запит лишається `Pending`) — тому, хто просив, і власнику проєкту (без нього — ролям з
+    керуванням); нічне повернення перевіряє вікно ще раз (П9): якщо запитане вікно закінчувалось би раніше за момент
+    повернення + 7 днів, зміщення продовжується мінімально (останній день — день повернення + 7), журнал `Project`/`Unarchive`
+    — суфікс причини й `windowExtended`/`requestedWindowOffsetDays` у `NewJson`, лист `archive.transfer.unarchivedWindowExtended`
+    замість `unarchived`. Нові коди подій — у `OutboxFlushJob.EventCodes` (через `ArchiveReadinessMailNotifier.EventCodes`).
+    Тексти — `seed/features/PROJECTS-restore-mails.sql`.
 - ✎ Етап 7, друга порція, P1 (2026-12-15) — системні налаштування архіву:
   - `GET /settings/project-archive` → `ProjectArchiveSettingsView` `{ autoMark, transferEnabled }`; `PUT` — тіло
     `{ autoMark: bool|null, transferEnabled: bool|null }` (`null` — не змінювати) → те саме. Ключі `sys_ecr.SystemSetting`:

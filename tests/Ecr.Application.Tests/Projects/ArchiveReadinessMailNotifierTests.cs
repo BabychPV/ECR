@@ -225,6 +225,8 @@ public sealed class ArchiveReadinessMailNotifierTests
                 "project.archive.notReady", "project.archive.archived",
                 "archive.transfer.announced", "archive.transfer.done", "archive.transfer.deferred", "archive.transfer.failed",
                 "archive.transfer.unarchived", "archive.transfer.restoreFailed", // ✎ P8a: повернення з архіву
+                "archive.transfer.restoreAnnounced", "archive.transfer.restoreDeferred", // ✎ restore-tails: ніч повернення
+                "archive.transfer.unarchivedWindowExtended", // ✎ restore-tails: вікно продовжено (П9)
             ],
             ArchiveReadinessMailNotifier.EventCodes);
         Assert.Equal(
@@ -254,6 +256,38 @@ public sealed class ArchiveReadinessMailNotifierTests
             ("archive.transfer.done", "Year 2060 archived", "P70, P71: 12 rows in 00:01:02", "u5@example.test"),
             (mail.Code, mail.Subject, mail.Body, mail.To));
         Assert.Equal("notifications.archiveTransfer.deferred.subject", ArchiveReadinessMailNotifier.TransferSubjectKey(ArchiveTransferMail.Deferred));
+        Assert.Empty(_notices.Rows);
+    }
+
+    /// <summary>
+    /// ✎ restore-tails: лист ночі повернення — тому, хто просив (навіть без керування проєктом), і власнику; кожному його
+    /// мовою; той, хто просив, і є власником — один лист.
+    /// </summary>
+    /// <remarks>Мутація: без <c>requestedBy</c> в адресатах — червоний (лише лист власнику).</remarks>
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Лист_ночі_повернення_тому_хто_просив_і_власнику()
+    {
+        const int requester = 12;
+        _catalog.Add("en", ArchiveReadinessMailNotifier.TransferSubjectKey(ArchiveTransferMail.RestoreAnnounced), "{projects} returns tonight")
+            .Add("en", ArchiveReadinessMailNotifier.TransferBodyKey(ArchiveTransferMail.RestoreAnnounced), "Year {year} at {startsAt}")
+            .Add("ru", ArchiveReadinessMailNotifier.TransferSubjectKey(ArchiveTransferMail.RestoreAnnounced), "{projects} возвращается")
+            .Add("ru", ArchiveReadinessMailNotifier.TransferBodyKey(ArchiveTransferMail.RestoreAnnounced), "Год {year} в {startsAt}");
+        var args = new Dictionary<string, string> { ["year"] = "2026", ["projects"] = "P70", ["startsAt"] = "2027-03-02 04:00 UTC", ["reason"] = "" };
+
+        await Notifier().RestoreAsync(ArchiveTransferMail.RestoreAnnounced, ProjectId, requester, args, CancellationToken.None);
+
+        Assert.Equal(
+            [
+                ("archive.transfer.restoreAnnounced", "P70 возвращается", "Год 2026 в 2027-03-02 04:00 UTC", "u12@example.test"),
+                ("archive.transfer.restoreAnnounced", "P70 returns tonight", "Year 2026 at 2027-03-02 04:00 UTC", "u5@example.test"),
+            ],
+            _queued.OrderBy(q => q.To, StringComparer.Ordinal));
+
+        _queued.Clear();
+        await Notifier().RestoreAsync(ArchiveTransferMail.RestoreAnnounced, ProjectId, Owner, args, CancellationToken.None);
+        Assert.Equal("u5@example.test", Assert.Single(_queued).To);
+        Assert.Equal("notifications.archiveTransfer.restoreDeferred.body", ArchiveReadinessMailNotifier.TransferBodyKey(ArchiveTransferMail.RestoreDeferred));
         Assert.Empty(_notices.Rows);
     }
 

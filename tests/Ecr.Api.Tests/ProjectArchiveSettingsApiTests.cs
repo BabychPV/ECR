@@ -153,6 +153,8 @@ public sealed class ProjectArchiveSettingsApiTests(SqlServerFixture sql)
         var project = Assert.Single(year.GetProperty("projects").EnumerateArray());
         Assert.Equal(ready.Id, project.GetProperty("projectId").GetInt32());
         Assert.Equal(ready.Code, project.GetProperty("code").GetString());
+        // ✎ restore-tails: роки з чекаючим поверненням — окремий список (тут таких немає).
+        Assert.Empty(preview.GetProperty("blocked").EnumerateArray());
 
         // Лише читання: проєкти в тому самому стані.
         Assert.Equal((long)ProjectStatus.Archived, await ScalarAsync($"SELECT Status FROM doc.Project WHERE Id = {ready.Id}"));

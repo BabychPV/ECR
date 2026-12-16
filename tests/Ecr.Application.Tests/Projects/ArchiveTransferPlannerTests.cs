@@ -41,8 +41,9 @@ public sealed class ArchiveTransferPlannerTests
         IReadOnlyList<ArchiveTransferProjectFacts> projects,
         IReadOnlyCollection<int>? bounds = null,
         IReadOnlyCollection<int>? archived = null,
-        int year = Year)
-        => new(year, projects, bounds ?? AllBounds(year), archived ?? []);
+        int year = Year,
+        IReadOnlyCollection<int>? restoring = null)
+        => new(year, projects, bounds ?? AllBounds(year), archived ?? [], restoring);
 
     [Fact]
     public void Закрите_вікно_і_позначений_архів_рік_кандидат_з_діапазоном_і_найменшим_проєктом()
@@ -167,6 +168,77 @@ public sealed class ArchiveTransferPlannerTests
 
         Assert.Equal([2061, 2062], plan.Years.Select(y => y.Year));
         Assert.Equal(2061, Assert.Single(plan.Candidates).Year);
+    }
+
+    /// <summary>
+    /// ✎ restore-tails: на рік чекає повернення з архіву — рік не кандидат і не «було б перенесено», причина
+    /// <see cref="ArchiveTransferBlocker.RestorePending"/> з проєктом запиту; у попередньому перегляді — окремим рядком.
+    /// </summary>
+    /// <remarks>Мутація: планувальник без перевірки черги — червоний (рік знову кандидат).</remarks>
+    [Fact]
+    public void Рік_із_чекаючим_поверненням_заблокований_і_в_перегляді_окремо()
+    {
+        var plan = ArchiveTransferPlanner.Plan(true, [YearFacts([Project(1), Project(2)], restoring: [2])]);
+
+        Assert.Empty(plan.Candidates);
+        Assert.Empty(plan.WouldTransfer);
+        var issue = Assert.Single(Assert.Single(plan.Years).Issues);
+        Assert.Equal((ArchiveTransferBlocker.RestorePending, (int?)2, "P2"), (issue.Kind, issue.ProjectId, issue.ProjectCode));
+
+        var view = ArchiveTransferPreviewView.Of(plan);
+        Assert.Empty(view.Years);
+        var blocked = Assert.Single(view.Blocked);
+        Assert.Equal((Year, ArchiveTransferPreviewView.RestorePendingReasonKey), (blocked.Year, blocked.ReasonKey));
+        Assert.Equal("projects.archiveTransferPreview.restorePending", blocked.ReasonKey);
+        Assert.Equal(["P1", "P2"], blocked.Projects.Select(p => p.Code));
+    }
+
+    /// <summary>
+    /// ✎ restore-tails: уже перенесений рік (історія) з чекаючим поверненням лишається в плані — заблокований лише причиною
+    /// повернення, без «частково перенесено»; без запиту — як і доти, не в плані.
+    /// </summary>
+    [Fact]
+    public void Перенесений_рік_із_чекаючим_поверненням_у_плані_лише_з_причиною_повернення()
+    {
+        IReadOnlyCollection<int> all = [.. Enumerable.Range(206001, 12)];
+
+        var plan = ArchiveTransferPlanner.Plan(true, [YearFacts([Project(1)], archived: all, restoring: [1])]);
+
+        var year = Assert.Single(plan.Years);
+        Assert.Equal([ArchiveTransferBlocker.RestorePending], year.Issues.Select(i => i.Kind));
+        Assert.Empty(ArchiveTransferPlanner.Plan(true, [YearFacts([Project(1)], archived: all)]).Years);
+    }
+
+    /// <summary>✎ restore-tails: планування читає чергу повернень і блокує рік запиту; інші роки — як доти.</summary>
+    [Fact]
+    public async Task Планування_бере_рік_із_черги_повернень()
+    {
+        var store = Substitute.For<IArchiveTransferStore>();
+        var project = ProjectBuilder.Project(timeZoneId: "UTC");
+        ProjectBuilder.Attach(project, Ecr.Domain.Services.PeriodCalendar.Build(project, ProjectBuilder.Policy(), TimeZoneInfo.Utc, []));
+        // Проєкт не заархівований (готовність тоді не читається), вікно давно закрите — рік у розгляді; причин дві:
+        // «не заархівовано» і «чекає повернення».
+        var now = new DateTime(2028, 3, 10, 3, 45, 0, DateTimeKind.Utc);
+        var year = project.Periods.Min(p => p.PeriodKeyValue) / 100;
+        store.ListProjectsWithPeriodsAsync(Arg.Any<CancellationToken>()).Returns([project]);
+        store.PartitionBoundsAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(call => (IReadOnlyList<int>)[.. Enumerable.Range(call.ArgAt<int>(0), 12), ((year + 1) * 100) + 1]);
+        var readiness = Substitute.For<IArchiveReadinessStore>();
+        var archived = Substitute.For<IArchivedYearCheck>();
+        archived.ArchivedPeriodKeysAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
+        var queue = Substitute.For<IArchiveRestoreQueue>();
+        queue.ListPendingAsync(Arg.Any<CancellationToken>())
+            .Returns([new ArchiveRestoreRequest(5, year, project.Id, 3, "потрібні правки", 400, now.AddDays(-1))]);
+
+        var plan = await new ArchiveTransferPlanning(
+                store, readiness, archived, Substitute.For<IProjectWindowStore>(), restores: queue)
+            .PlanAsync(now, CancellationToken.None);
+
+        var planned = Assert.Single(plan.Years);
+        Assert.Equal(year, planned.Year);
+        Assert.Contains(planned.Issues, i => i.Kind == ArchiveTransferBlocker.RestorePending && i.ProjectId == project.Id);
+        Assert.DoesNotContain(plan.WouldTransfer, y => y.Year == year);
+        await queue.Received(1).ListPendingAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]

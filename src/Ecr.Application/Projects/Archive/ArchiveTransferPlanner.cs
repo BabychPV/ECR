@@ -22,6 +22,12 @@ public enum ArchiveTransferBlocker
 
     /// <summary>Частина діапазону вже в архіві, частина ні — потрібна людина (процедура відмовила б 50016).</summary>
     PartiallyTransferred = 6,
+
+    /// <summary>
+    /// ✎ restore-tails: на рік чекає запит повернення з архіву (<c>itg.ArchiveTransferRequest</c>, <c>Pending</c>) — тієї ж ночі
+    /// диригент рік не переносить, а повертає (попередній перегляд показує «очікує повернення з архіву»).
+    /// </summary>
+    RestorePending = 7,
 }
 
 /// <summary>Факти одного проєкту з періодами року.</summary>
@@ -48,11 +54,15 @@ public sealed record ArchiveTransferProjectFacts(
 /// <param name="Projects">Усі проєкти, що мають <c>doc.Period</c> цього року (партиція спільна).</param>
 /// <param name="BoundKeys">Наявні межі <c>pf_ByPeriodKey</c> від початку року до місяця після кінця діапазону.</param>
 /// <param name="ArchivedKeys">Періоди діапазону, що вже лежать в архіві (<c>IArchivedYearCheck</c>).</param>
+/// <param name="RestorePendingProjectIds">
+/// ✎ restore-tails: проєкти року з чекаючим запитом повернення з архіву; <c>null</c> чи порожньо — таких немає.
+/// </param>
 public sealed record ArchiveTransferYearFacts(
     int Year,
     IReadOnlyList<ArchiveTransferProjectFacts> Projects,
     IReadOnlyCollection<int> BoundKeys,
-    IReadOnlyCollection<int> ArchivedKeys);
+    IReadOnlyCollection<int> ArchivedKeys,
+    IReadOnlyCollection<int>? RestorePendingProjectIds = null);
 
 /// <summary>Причина, з якої рік не переноситься.</summary>
 /// <param name="Kind">Вид.</param>
@@ -110,7 +120,7 @@ public sealed record ArchiveTransferPlan(bool Enabled, IReadOnlyList<ArchiveTran
 /// <para>
 /// Рік доходить до розгляду (П4), коли хоч один його проєкт має закрите вікно (кінець року + зміщення) або позначений
 /// «Архівувати»; рік, де всі вікна ще відкриті й ніхто не натискав, у план не потрапляє (поточний рік — не шум у журналі).
-/// Уже перенесений рік (усі періоди діапазону в архіві) — теж.
+/// Уже перенесений рік (усі періоди діапазону в архіві) — теж, крім року з чекаючим поверненням (✎ restore-tails).
 /// </para>
 /// <para>
 /// ⛔ Межі партицій звіряються тим самим правилом, що ЗАПОБІЖНИКИ 2 і 2а процедури (межа на кожен період діапазону і
@@ -181,13 +191,24 @@ public static class ArchiveTransferPlanner
             }
 
             var range = RangeOf(year.Year, year.Projects.Select(p => p.PeriodKind));
-            if (range is { } r && Enumerable.Range(r.From, r.To - r.From + 1).All(year.ArchivedKeys.Contains))
+            var restoring = year.RestorePendingProjectIds ?? [];
+            var fullyArchived = range is { } r && Enumerable.Range(r.From, r.To - r.From + 1).All(year.ArchivedKeys.Contains);
+            if (fullyArchived && restoring.Count == 0)
             {
-                // Уже перенесено (усі періоди діапазону в архіві) — не план, а історія.
+                // Уже перенесено (усі періоди діапазону в архіві) — не план, а історія. ✎ restore-tails: рік із чекаючим
+                // поверненням лишається в плані — заблокований причиною «очікує повернення».
                 continue;
             }
 
             var issues = new List<ArchiveTransferIssue>();
+            foreach (var projectId in restoring.Distinct().Order())
+            {
+                // ⛔ Диригент тієї ж ночі рік повертає, а не переносить — рік не кандидат (і не «було б перенесено»).
+                issues.Add(new ArchiveTransferIssue(
+                    ArchiveTransferBlocker.RestorePending, projectId,
+                    year.Projects.FirstOrDefault(p => p.ProjectId == projectId)?.Code, "restore requested"));
+            }
+
             foreach (var project in year.Projects.OrderBy(p => p.ProjectId))
             {
                 if (project.Status != ProjectStatus.Archived)
@@ -224,7 +245,7 @@ public static class ArchiveTransferPlanner
                 }
 
                 var archived = year.ArchivedKeys.Where(k => k >= bounds.From && k <= bounds.To).Order().ToList();
-                if (archived.Count > 0)
+                if (archived.Count > 0 && !fullyArchived)
                 {
                     issues.Add(new ArchiveTransferIssue(
                         ArchiveTransferBlocker.PartiallyTransferred, null, null, string.Join(", ", archived)));

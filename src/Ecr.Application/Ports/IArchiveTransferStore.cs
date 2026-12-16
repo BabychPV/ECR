@@ -38,6 +38,18 @@ public enum ArchiveTransferMail
 
     /// <summary>✎ P8a: нічне повернення року з архіву відмовило чи впало; проєкт лишається в архіві.</summary>
     RestoreFailed = 6,
+
+    /// <summary>✎ restore-tails: 03:45 — оголошено: о 04:00 почнеться повернення року з архіву, редагування на паузі.</summary>
+    RestoreAnnounced = 7,
+
+    /// <summary>✎ restore-tails: повернення відкладено (задачі не завершились до 04:30); запит лишається в черзі на наступну ніч.</summary>
+    RestoreDeferred = 8,
+
+    /// <summary>
+    /// ✎ restore-tails: те саме, що <see cref="Unarchived"/>, але нічне повернення продовжило вікно до дати повернення + 7 днів
+    /// (П9): запитане вікно на ту ніч уже закінчувалось би раніше.
+    /// </summary>
+    UnarchivedWindowExtended = 9,
 }
 
 /// <summary>
@@ -53,4 +65,17 @@ public interface IArchiveTransferNotifier
     /// <param name="ct">Токен скасування.</param>
     public Task TransferAsync(
         ArchiveTransferMail kind, IReadOnlyList<int> projectIds, IReadOnlyDictionary<string, string> args, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ restore-tails: лист про нічне повернення з архіву (<see cref="ArchiveTransferMail.RestoreAnnounced"/>,
+    /// <see cref="ArchiveTransferMail.RestoreDeferred"/>) — тому, хто попросив, і власнику проєкту (без нього — ролям з
+    /// керуванням), без повторів. Черга без власного <c>SaveChanges</c>.
+    /// </summary>
+    /// <param name="kind">Вид листа.</param>
+    /// <param name="projectId">Проєкт, який повертають.</param>
+    /// <param name="requestedBy">Хто попросив повернення.</param>
+    /// <param name="args">Підстановки: <c>year</c>, <c>projects</c>, <c>startsAt</c>, <c>reason</c>.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task RestoreAsync(
+        ArchiveTransferMail kind, int projectId, int requestedBy, IReadOnlyDictionary<string, string> args, CancellationToken ct);
 }

@@ -15,6 +15,8 @@ namespace Ecr.Application.Projects.Archive;
 /// Готовність заархівованого проєкту — правило ручної кнопки (<see cref="ArchiveMode.Manual"/>, рішення власника П4): незакриті
 /// (зокрема утримані річним вікном) місяці, винятки документів, подані-непогоджені; не подані аркуші не блокують. Факти
 /// бази (готовність, межі, архівні періоди) читаються лише для років, що дійшли до розгляду.
+/// ✎ restore-tails: рік із чекаючим запитом повернення (<see cref="IArchiveRestoreQueue"/>) — заблокований
+/// (<see cref="ArchiveTransferBlocker.RestorePending"/>): і план диригента, і попередній перегляд його не переносять.
 /// </remarks>
 public sealed class ArchiveTransferPlanning(
     IArchiveTransferStore store,
@@ -22,7 +24,8 @@ public sealed class ArchiveTransferPlanning(
     IArchivedYearCheck archived,
     IProjectWindowStore settings,
     IProjectWindowDefaults? windowDefaults = null,
-    IProjectWindowResolver? windowResolver = null)
+    IProjectWindowResolver? windowResolver = null,
+    IArchiveRestoreQueue? restores = null)
 {
     /// <summary>План на момент <paramref name="utcNow"/>.</summary>
     /// <param name="utcNow">Зараз (UTC).</param>
@@ -32,6 +35,12 @@ public sealed class ArchiveTransferPlanning(
         var enabled = ProjectArchiveSettings.ParseTransferEnabled(
             await settings.ReadSettingAsync(ProjectArchiveSettings.TransferEnabledKey, ct).ConfigureAwait(false));
         var projects = await store.ListProjectsWithPeriodsAsync(ct).ConfigureAwait(false);
+        IReadOnlyList<ArchiveRestoreRequest> pending = restores is null
+            ? []
+            : await restores.ListPendingAsync(ct).ConfigureAwait(false);
+        var restoring = pending
+            .GroupBy(r => r.Year)
+            .ToDictionary(g => g.Key, g => (IReadOnlyCollection<int>)g.Select(r => r.ProjectId).Distinct().ToList());
 
         var windows = new Dictionary<int, ProjectWindow>();
         foreach (var project in projects)
@@ -81,7 +90,7 @@ public sealed class ArchiveTransferPlanning(
                 archivedKeys = await archived.ArchivedPeriodKeysAsync(range.From, range.To, ct).ConfigureAwait(false);
             }
 
-            facts.Add(new ArchiveTransferYearFacts(group.Key, full, bounds, archivedKeys));
+            facts.Add(new ArchiveTransferYearFacts(group.Key, full, bounds, archivedKeys, restoring.GetValueOrDefault(group.Key)));
         }
 
         return ArchiveTransferPlanner.Plan(enabled, facts);
@@ -125,19 +134,43 @@ public sealed class ArchiveTransferPreviewHandler(
 /// <param name="Projects">Усі проєкти року (партиція спільна — переїжджають разом).</param>
 public sealed record ArchiveTransferPreviewYear(int Year, IReadOnlyList<ArchiveTransferProjectRef> Projects);
 
+/// <summary>✎ restore-tails: рік, який нічне перенесення НЕ забере, з причиною для людини.</summary>
+/// <param name="Year">Рік.</param>
+/// <param name="Projects">Усі проєкти року.</param>
+/// <param name="ReasonKey">
+/// Ключ тексту причини (каталог рядків): <see cref="ArchiveTransferPreviewView.RestorePendingReasonKey"/> — «очікує повернення з
+/// архіву».
+/// </param>
+public sealed record ArchiveTransferPreviewBlockedYear(int Year, IReadOnlyList<ArchiveTransferProjectRef> Projects, string ReasonKey);
+
 /// <summary>
 /// ✎ archive-tails: відповідь <c>GET /api/v1/settings/project-archive/transfer-preview</c> — що найближча ніч перенесе в
 /// архів (<see cref="ArchiveTransferPlan.WouldTransfer"/>: незалежно від перемикача, щоб адміністратор бачив план ДО ввімкнення).
 /// </summary>
 /// <param name="TransferEnabled">Чинний перемикач нічного перенесення; <c>false</c> — список «було б перенесено».</param>
 /// <param name="Years">Роки-кандидати за зростанням; порожньо — цієї ночі нічого не переїде.</param>
-public sealed record ArchiveTransferPreviewView(bool TransferEnabled, IReadOnlyList<ArchiveTransferPreviewYear> Years)
+/// <param name="Blocked">
+/// ✎ restore-tails: роки, які цієї ночі не переїдуть через чекаюче повернення з архіву (диригент їх пропускає), за зростанням.
+/// Інші причини (неготовність тощо) тут не перелічуються — вони в журналі служби.
+/// </param>
+public sealed record ArchiveTransferPreviewView(
+    bool TransferEnabled, IReadOnlyList<ArchiveTransferPreviewYear> Years, IReadOnlyList<ArchiveTransferPreviewBlockedYear> Blocked)
 {
+    /// <summary>✎ restore-tails: ключ причини «очікує повернення з архіву».</summary>
+    public const string RestorePendingReasonKey = "projects.archiveTransferPreview.restorePending";
+
     /// <summary>Вид із плану.</summary>
     /// <param name="plan">План планувальника.</param>
     public static ArchiveTransferPreviewView Of(ArchiveTransferPlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        return new(plan.Enabled, [.. plan.WouldTransfer.Select(y => new ArchiveTransferPreviewYear(y.Year, y.Projects))]);
+        return new(
+            plan.Enabled,
+            [.. plan.WouldTransfer.Select(y => new ArchiveTransferPreviewYear(y.Year, y.Projects))],
+            [
+                .. plan.Years
+                    .Where(y => y.Issues.Any(i => i.Kind == ArchiveTransferBlocker.RestorePending))
+                    .Select(y => new ArchiveTransferPreviewBlockedYear(y.Year, y.Projects, RestorePendingReasonKey)),
+            ]);
     }
 }

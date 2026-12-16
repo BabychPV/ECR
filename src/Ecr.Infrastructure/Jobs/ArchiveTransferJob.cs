@@ -52,6 +52,11 @@ public sealed record ArchiveTransferTiming(
 /// бачить його рік як <c>NotArchived</c>, доки вікно не закриється знову.
 /// </para>
 /// <para>
+/// ✎ restore-tails: ніч із поверненнями оголошується й відкладається листами і тоді, коли переносити нічого
+/// (<see cref="ArchiveTransferMail.RestoreAnnounced"/>, <see cref="ArchiveTransferMail.RestoreDeferred"/> — тому, хто просив, і
+/// власнику). Вікно повернутого проєкту перевіряється ще раз на момент повернення (<see cref="UnarchiveWindowRecheck"/>, П9).
+/// </para>
+/// <para>
 /// ⚠ Тексти помилок бази — лише в журнал служби; у <c>DetailsJson</c> і листи — номер помилки (V-03 / L2-13).
 /// </para>
 /// </remarks>
@@ -150,6 +155,13 @@ public sealed partial class ArchiveTransferJob(
                 await MailAsync(ArchiveTransferMail.Announced, year, new() { ["startsAt"] = Utc(startsAt) }, ct).ConfigureAwait(false);
             }
 
+            // ✎ restore-tails: і ніч лише з поверненнями оголошується листом — тому, хто просив, і власнику (ролям з керуванням).
+            foreach (var request in pending)
+            {
+                await RestoreMailAsync(ArchiveTransferMail.RestoreAnnounced, request, new() { ["startsAt"] = Utc(startsAt) }, ct)
+                    .ConfigureAwait(false);
+            }
+
             var wait = startsAt - clock.UtcNow;
             if (wait > TimeSpan.Zero)
             {
@@ -174,6 +186,14 @@ public sealed partial class ArchiveTransferJob(
                 foreach (var year in candidates)
                 {
                     await MailAsync(ArchiveTransferMail.Deferred, year, new() { ["reason"] = string.Join(", ", running) }, ct)
+                        .ConfigureAwait(false);
+                }
+
+                // ✎ restore-tails: запит лишається Pending — лист «відкладено, наступної ночі».
+                foreach (var request in pending)
+                {
+                    await RestoreMailAsync(
+                            ArchiveTransferMail.RestoreDeferred, request, new() { ["reason"] = string.Join(", ", running) }, ct)
                         .ConfigureAwait(false);
                 }
 
@@ -516,6 +536,35 @@ public sealed partial class ArchiveTransferJob(
             // Лист — не причина зупиняти перенесення: крок уже в журналі обслуговування.
             db.ChangeTracker.Clear();
             LogMailFailed(log, kind, year.Year, ex);
+        }
+    }
+
+    /// <summary>
+    /// ✎ restore-tails: лист про нічне повернення (оголошено / відкладено) — тому, хто просив, і власнику проєкту (ролям з
+    /// керуванням). Збій листа ніч не зупиняє: крок уже в журналі обслуговування.
+    /// </summary>
+    private async Task RestoreMailAsync(
+        ArchiveTransferMail kind, ArchiveRestoreRequest request, Dictionary<string, string> args, CancellationToken ct)
+    {
+        try
+        {
+            db.ChangeTracker.Clear();
+            var code = await db.Projects.AsNoTracking().Where(p => p.Id == request.ProjectId).Select(p => p.Code)
+                .FirstOrDefaultAsync(ct).ConfigureAwait(false) ?? request.ProjectId.ToString(CultureInfo.InvariantCulture);
+            args["year"] = request.Year.ToString(CultureInfo.InvariantCulture);
+            args["projects"] = code;
+            foreach (var key in new[] { "startsAt", "reason" })
+            {
+                args.TryAdd(key, string.Empty);
+            }
+
+            await notifier.RestoreAsync(kind, request.ProjectId, request.RequestedBy, args, ct).ConfigureAwait(false);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            db.ChangeTracker.Clear();
+            LogMailFailed(log, kind, request.Year, ex);
         }
     }
 
