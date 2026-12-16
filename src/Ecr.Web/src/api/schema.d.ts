@@ -60284,7 +60284,7 @@ export interface components {
             /**
              * Format: int32
              * @description ✎ restore-retry: невдалих нічних спроб досі (0 — ще не пробували); більше 0 — наступна ніч — повторна спроба
-             *     `Attempts + 1` з ArchiveRestoreRetry.MaxAttempts.
+             *     `Attempts + 1` з int ArchiveRestoreRetry.MaxAttempts.
              */
             attempts: number;
             /**
