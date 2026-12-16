@@ -280,7 +280,8 @@ test.describe('Знімки маршрутів (D-142)', () => {
 
         await expect(drawer, 'сторінка з\'єднання не відкрилася адресою').toBeVisible({ timeout: 30_000 });
         await expect(drawer.getByRole('tab', { selected: true })).toBeVisible();
-        await expect(drawer.getByText('https://pi.e2e.invalid/piwebapi')).toBeVisible();
+        // Адреса є і в шапці («endpoint · catalog»), і в парах вкладки Connection — точна пара — та, що у вкладці.
+        await expect(drawer.getByText('https://pi.e2e.invalid/piwebapi', { exact: true })).toBeVisible();
         await waitForSkeletons(page, 'шухляда з\'єднання');
 
         const crashed = await page.getByText(/Unhandled|TypeError|is not a function/i).count();
