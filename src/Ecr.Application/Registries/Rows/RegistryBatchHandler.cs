@@ -329,7 +329,8 @@ public sealed partial class RegistryBatchHandler(
             return;
         }
 
-        var nae = await registries.FindDefinitionAsync(naeTree?.RegistryCode ?? Nae.NaeTreeSchema.RegistryCode, ct).ConfigureAwait(false);
+        // ✎ no-hardcode: the NAE tree of role nae.tree (NaeTreeSettings, always registered by the host); no settings — no check.
+        var nae = naeTree is null ? null : await registries.FindDefinitionAsync(naeTree.RegistryCode, ct).ConfigureAwait(false);
         var naeFields = nae is null
             ? []
             : definition.Fields.Where(f => f.DataType == CellDataType.Lookup && f.RefRegistryDefId == nae.Id).ToList();

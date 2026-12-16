@@ -80,7 +80,7 @@ public static class FlertCompositionSchema
     public const string StreamExcludeInList = "EXCLUDE_IN_LIST";
 
     /// <summary>STREAM_CASE: потік (посилання).</summary>
-    public const string CaseStream = "STREAM";
+    public static string CaseStream { get; } = SystemSchema.SystemSchemaNames.Get("gas.case.streamField");
 
     /// <summary>STREAM_CASE: назва кейсу (назва кейсу в джерелі).</summary>
     public const string CaseName = "CASE_NAME";
@@ -111,7 +111,7 @@ public static class FlertCompositionSchema
     /// розійшлися з коротким кодом, — текстом <c>Колонка=значення; …</c>. Імпорт без втрат (D-NEW): у розрахунок іде
     /// короткий код (людина 11.11), а розбіжне значення FLERT лишається видимим.
     /// </summary>
-    public const string CaseFlertAliases = "FLERT_ALIASES";
+    public static string CaseFlertAliases { get; } = SystemSchema.SystemSchemaNames.Get("gas.case.sourceAliasesField");
 
     /// <summary>
     /// STREAM_CASE: складу немає (Σ = 0, кейси «No composition»). Позначка для розрахунку: такий кейс — проблема
@@ -123,7 +123,7 @@ public static class FlertCompositionSchema
     public const string RowCase = "CASE";
 
     /// <summary>GAS_COMPOSITION: компонент (посилання).</summary>
-    public const string RowComponent = "COMPONENT";
+    public static string RowComponent { get; } = SystemSchema.SystemSchemaNames.Get("gas.composition.componentField");
 
     /// <summary>GAS_COMPOSITION: мол.%.</summary>
     public const string RowMolPct = "MOL_PCT";

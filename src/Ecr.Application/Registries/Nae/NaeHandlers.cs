@@ -446,7 +446,8 @@ public sealed class ImportNaeFromAfHandler(
     NaeTreeNodeApplier applier,
     IAccessDecisionService access,
     ICurrentUser currentUser,
-    NaeAfPathRules pathRules)
+    NaeAfPathRules pathRules,
+    NaeTreeSettings settings)
 {
     /// <summary>Most issues returned in the report.</summary>
     public const int MaxIssues = 200;
@@ -471,7 +472,7 @@ public sealed class ImportNaeFromAfHandler(
                          "Anonymous requests do not change registries.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite" });
 
-        var code = EcrCode.Create(string.IsNullOrWhiteSpace(request.RegistryCode) ? NaeTreeSchema.RegistryCode : request.RegistryCode.Trim()).Value;
+        var code = EcrCode.Create(string.IsNullOrWhiteSpace(request.RegistryCode) ? settings.RegistryCode : request.RegistryCode.Trim()).Value; // ✎ no-hardcode: the tree of role nae.tree
         var root = string.IsNullOrWhiteSpace(request.RootPath) ? pathRules.DefaultRoot : request.RootPath.Trim();
         if (root is null)
         {

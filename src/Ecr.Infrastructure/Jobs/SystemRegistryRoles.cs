@@ -37,7 +37,8 @@ public static class SystemRegistryRoles
             Code(codes, configuration, NaeTreeSchema.Role),
             Code(codes, configuration, AirLimitsSchema.SubstanceRole),
             Code(codes, configuration, AirLimitsSchema.RegionRole),
-            Code(codes, configuration, AirLimitsSchema.AreaRole));
+            Code(codes, configuration, AirLimitsSchema.AreaRole),
+            configuration[SystemRegistryCodes.KeyFor(AirLimitsSchema.AreaRole)] is { Length: > 0 } areaCreate ? areaCreate : null);
     }
 
     /// <summary>Налаштування ручного дерева НАЕ: довідник за роллю, інакше — код із налаштувань.</summary>

@@ -230,7 +230,7 @@ public const string ProvisionOperation = "ProvisionFlert";
                 f => f switch
                 {
                     FlertCompositionSchema.RowCase => (caseId, true),
-                    FlertCompositionSchema.RowComponent => (componentId, false),
+                    _ when f == FlertCompositionSchema.RowComponent => (componentId, false),
                     _ => null,
                 },
                 userId, ct).ConfigureAwait(false);

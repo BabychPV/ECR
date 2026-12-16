@@ -202,7 +202,9 @@ public sealed partial class ProvisionAirLimitsHandler(
     /// </remarks>
     private async Task EnsureAreaRegistryAsync(PermitTypeActor actor, CancellationToken ct)
     {
-        if (settings.AreaRegistryCode != AirLimitsSchema.DefaultAreaRegistry
+        // ✎ no-hardcode: created only under the code of configuration SystemRegistries:air.area (AreaCreateCode), as before.
+        if (settings.AreaCreateCode is null
+            || settings.AreaRegistryCode != settings.AreaCreateCode
             || await registries.FindDefinitionAsync(settings.AreaRegistryCode, ct).ConfigureAwait(false) is not null)
         {
             return;

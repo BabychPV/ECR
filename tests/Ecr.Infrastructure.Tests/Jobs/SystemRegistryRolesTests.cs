@@ -61,7 +61,7 @@ public sealed class SystemRegistryRolesTests(SqlServerFixture sql)
 
         // Оракул — колишній пошук за кодом: той самий довідник, лише з кодом цього тесту.
         Assert.Equal(
-            new AirLimitsSettings(Tagged("NAE_TREE"), Tagged("LAND_AIR_SUBSTANCE"), Tagged("LAND_REGION"), Tagged("AIR_AREA")),
+            new AirLimitsSettings(Tagged("NAE_TREE"), Tagged("LAND_AIR_SUBSTANCE"), Tagged("LAND_REGION"), Tagged("AIR_AREA"), "AIR_AREA"),
             SystemRegistryRoles.Air(db, Production));
         Assert.Equal(new NaeTreeSettings(Tagged("NAE_TREE"), Tagged("LAND_REGION")), SystemRegistryRoles.Nae(db, Production));
         var flare = await db.RegistryDefs.AsNoTracking()
@@ -83,7 +83,7 @@ public sealed class SystemRegistryRolesTests(SqlServerFixture sql)
         await ClearRolesAsync(db);
 
         Assert.Equal(
-            new AirLimitsSettings("NAE_TREE", "LAND_AIR_SUBSTANCE", "LAND_REGION", "AIR_AREA"),
+            new AirLimitsSettings("NAE_TREE", "LAND_AIR_SUBSTANCE", "LAND_REGION", "AIR_AREA", "AIR_AREA"),
             SystemRegistryRoles.Air(db, Production));
 
         await tx.RollbackAsync();

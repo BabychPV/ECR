@@ -15,8 +15,11 @@ public sealed record NaeTreeSettings(string RegistryCode, string RegionSourceReg
 /// </remarks>
 public static class NaeTreeSchema
 {
-    /// <summary>Registry code (⚠ tests and <c>RegistryDeletionHandler</c> only; the application finds the tree by <see cref="Role"/>).</summary>
-    public const string RegistryCode = "NAE_TREE";
+    /// <summary>
+    /// The code provisioning gives the tree by default (⚠ tests and documentation only: the application finds the tree by
+    /// <see cref="Role"/>, <see cref="NaeTreeSettings.RegistryCode"/>; ✎ no-hardcode — the value is data, <c>system-schema.json</c>).
+    /// </summary>
+    public static string RegistryCode { get; } = SystemSchema.SystemSchemaNames.Get("nae.tree.registry");
 
     /// <summary>✎ no-hardcode-templates PR8: system role of the NAE tree registry (<c>cfg.RegistryDef.SystemRole</c>).</summary>
     public const string Role = "nae.tree";
@@ -55,7 +58,7 @@ public static class NaeTreeSchema
     public const string PointNameField = "PointName";
 
     /// <summary>Composite business key of an NAE: NAE code + region + area (legacy <c>CompositeKeyImport</c>).</summary>
-    public const string BusinessKeyCode = "NAE_BUSINESS";
+    public static string BusinessKeyCode { get; } = SystemSchema.SystemSchemaNames.Get("nae.tree.businessKey");
 
     /// <summary>Level codes in order.</summary>
     public static readonly IReadOnlyList<string> LevelCodes =

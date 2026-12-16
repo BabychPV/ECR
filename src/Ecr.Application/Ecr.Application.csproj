@@ -20,6 +20,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- no-hardcode: фіксовані імена системних структур — дані (SystemSchemaNames). -->
+    <EmbeddedResource Include="SystemSchema\system-schema.json" LogicalName="Ecr.Application.SystemSchema.system-schema.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Z6-02: внутрішні помічники обробників (RowWindowMapSupport) перевіряються без бази. -->
     <InternalsVisibleTo Include="Ecr.Application.Tests" />
   </ItemGroup>
