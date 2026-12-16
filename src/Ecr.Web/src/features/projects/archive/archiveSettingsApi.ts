@@ -13,9 +13,13 @@ type Schemas = components['schemas'];
  */
 export type ProjectArchiveSettingsView = Schemas['ProjectArchiveSettingsView'];
 export type SaveProjectArchiveSettingsRequest = Schemas['SaveProjectArchiveSettingsRequest'];
+export type ArchiveTransferPreviewView = Schemas['ArchiveTransferPreviewView'];
 
 /** Ключ системних перемикачів архіву — поза префіксом `['projects']` (сторож `projectsQueryKey.guard`). */
 export const projectArchiveSettingsKey = ['project-archive-settings'] as const;
+
+/** ✎ archive-tails: ключ попереднього перегляду перенесення — під ключем налаштувань (збереження його перечитує). */
+export const archiveTransferPreviewKey = ['project-archive-settings', 'transfer-preview'] as const;
 
 /** `GET /api/v1/settings/project-archive` — чинні перемикачі. */
 export function fetchProjectArchiveSettings(): Promise<ProjectArchiveSettingsView> {
@@ -28,4 +32,12 @@ export function saveProjectArchiveSettings(settings: SaveProjectArchiveSettingsR
     method: 'PUT',
     body: JSON.stringify(settings),
   });
+}
+
+/**
+ * ✎ archive-tails: `GET /api/v1/settings/project-archive/transfer-preview` — роки й проєкти, які нічне перенесення забрало б
+ * найближчої ночі (незалежно від перемикача; `transferEnabled` — чинне значення). Лише читання.
+ */
+export function fetchArchiveTransferPreview(): Promise<ArchiveTransferPreviewView> {
+  return apiFetch<ArchiveTransferPreviewView>('/api/v1/settings/project-archive/transfer-preview');
 }

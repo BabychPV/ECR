@@ -4,7 +4,7 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ProjectSummary } from '@/features/projects/projectYear';
 import { ProjectRolloverSection } from '@/features/projects/ProjectRolloverSection';
-import type { ProjectArchiveSettingsView } from '@/features/projects/archive/archiveSettingsApi';
+import type { ArchiveTransferPreviewView, ProjectArchiveSettingsView } from '@/features/projects/archive/archiveSettingsApi';
 import { loadCatalog } from '@/shared/i18n';
 import { testTheme } from '@/test/render';
 import { readSeedEnCatalog } from '@/test/seedSql';
@@ -16,6 +16,9 @@ import { readSeedEnCatalog } from '@/test/seedSql';
  *
  * ⛔ Мутації (локально): у `ArchiveSettingsDialog` слати обидва значення завжди — червоний «шле лише змінене»;
  * показати кнопку без `canManageDefault` — червоний «права».
+ * ✎ archive-tails: розділ «що буде перенесено найближчої ночі» — рік → коди проєктів, порожній стан, пояснення за
+ * вимкненого перенесення; читається лише відкритим діалогом. Мутація (локально): пояснення «вимкнено» без перевірки
+ * `transferEnabled` — червоний «рік → коди».
  */
 
 configure({ asyncUtilTimeout: 30_000 });
@@ -50,7 +53,13 @@ const RolloverView = {
 /** Рядків налаштувань немає — так їх показує сервер. */
 const Defaults: ProjectArchiveSettingsView = { autoMark: true, transferEnabled: true };
 
-function serve(current: ProjectArchiveSettingsView, options: { readonly refuse?: boolean } = {}): { sent: Sent[]; reads: string[] } {
+/** Найближчої ночі нічого не переїде. */
+const NoTransfer: ArchiveTransferPreviewView = { transferEnabled: true, years: [] };
+
+function serve(
+  current: ProjectArchiveSettingsView,
+  options: { readonly refuse?: boolean; readonly preview?: ArchiveTransferPreviewView } = {},
+): { sent: Sent[]; reads: string[] } {
   const sent: Sent[] = [];
   const reads: string[] = [];
   vi.stubGlobal(
@@ -65,6 +74,7 @@ function serve(current: ProjectArchiveSettingsView, options: { readonly refuse?:
       if (method !== 'GET') sent.push({ method, path, body });
       else reads.push(path);
 
+      if (path.endsWith('/settings/project-archive/transfer-preview')) return json(options.preview ?? NoTransfer);
       if (path.endsWith('/settings/project-archive')) {
         if (method === 'GET') return json(current);
         if (options.refuse === true) {
@@ -197,5 +207,51 @@ describe('системні перемикачі архіву', () => {
       expect(within(dialog).getAllByRole('alert').some((alert) => alert.textContent?.includes('ECR-AUTH-0403'))).toBe(true),
     );
     expect(screen.getByRole('dialog', { name: 'Archive settings' })).toBe(dialog);
+  });
+
+  it('перегляд перенесення: читається лише відкритим діалогом; рік → коди проєктів', async () => {
+    const { reads } = serve(Defaults, {
+      preview: {
+        transferEnabled: true,
+        years: [
+          { year: 2024, projects: [{ projectId: 3, code: 'LAND2024' }, { projectId: 4, code: 'AIR2024' }] },
+          { year: 2025, projects: [{ projectId: 5, code: 'LAND2025' }] },
+        ],
+      },
+    });
+    await show();
+    await screen.findByRole('button', { name: 'Archive settings…' });
+    expect(reads.filter((path) => path.endsWith('/transfer-preview'))).toEqual([]);
+
+    const dialog = await openDialog();
+    const section = dialog.querySelector('[data-archive-transfer-preview]');
+    expect(section?.textContent).toContain('What moves to the archive tonight');
+    await waitFor(() => expect(dialog.querySelector('[data-archive-transfer-preview-year="2024"]')).not.toBeNull());
+    expect(dialog.querySelector('[data-archive-transfer-preview-year="2024"]')?.textContent).toBe('Year 2024: LAND2024, AIR2024');
+    expect(dialog.querySelector('[data-archive-transfer-preview-year="2025"]')?.textContent).toBe('Year 2025: LAND2025');
+    expect(dialog.querySelector('[data-archive-transfer-preview-empty]')).toBeNull();
+    expect(dialog.querySelector('[data-archive-transfer-preview-off]')).toBeNull();
+    expect(reads.filter((path) => path.endsWith('/transfer-preview')).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('перегляд перенесення: нічого не готово — рядок порожнього стану', async () => {
+    serve(Defaults);
+    await show();
+
+    const dialog = await openDialog();
+    await waitFor(() => expect(dialog.querySelector('[data-archive-transfer-preview-empty]')).not.toBeNull());
+    expect(dialog.querySelector('[data-archive-transfer-preview-empty]')?.textContent).toBe('Nothing: no year is ready to be moved yet.');
+    expect(dialog.querySelector('[data-archive-transfer-preview-year]')).toBeNull();
+  });
+
+  it('перегляд перенесення за вимкненого перемикача: список «було б» із поясненням', async () => {
+    serve({ autoMark: true, transferEnabled: false }, {
+      preview: { transferEnabled: false, years: [{ year: 2024, projects: [{ projectId: 3, code: 'LAND2024' }] }] },
+    });
+    await show();
+
+    const dialog = await openDialog();
+    await waitFor(() => expect(dialog.querySelector('[data-archive-transfer-preview-off]')).not.toBeNull());
+    expect(dialog.querySelector('[data-archive-transfer-preview-year="2024"]')?.textContent).toBe('Year 2024: LAND2024');
   });
 });

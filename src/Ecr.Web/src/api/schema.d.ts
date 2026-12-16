@@ -24785,7 +24785,65 @@ export interface paths {
                 };
             };
         };
-        delete?: never;
+        /**
+         * ✎ archive-tails: скасовує поставлене нічне повернення — запит стає `Cancelled`, проєкт лишається в архіві.
+         * @description Права — як у `POST`. `409 ECR-PRD-0409`: `unarchiveNotPending` (нічого не поставлено),
+         *     `unarchiveCancelTooLate` (нічне обслуговування вже почалось); `404` — проєкт невидимий.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Проєкт. */
+                    projectId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -30760,6 +30818,58 @@ export interface paths {
                 };
             };
         };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/project-archive/transfer-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ✎ archive-tails: що нічне перенесення перенесло б найближчої ночі — роки й проєкти (лише читання; незалежно від
+         *     перемикача, `transferEnabled` — чинне значення).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ArchiveTransferPreviewView"];
+                        "text/json": components["schemas"]["ArchiveTransferPreviewView"];
+                        "text/plain": components["schemas"]["ArchiveTransferPreviewView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -40059,6 +40169,36 @@ export interface components {
         ArchiveReportDatasetRequest: {
             /** @description Причина — потрапляє в журнал публікацій. */
             reason: string;
+        };
+        /**
+         * @description ✎ archive-tails: відповідь `GET /api/v1/settings/project-archive/transfer-preview` — що найближча ніч перенесе в
+         *     архів (IReadOnlyList&lt;ArchiveTransferYearPlan&gt; ArchiveTransferPlan.WouldTransfer: незалежно від перемикача, щоб адміністратор бачив план ДО ввімкнення).
+         */
+        ArchiveTransferPreviewView: {
+            /** @description Чинний перемикач нічного перенесення; `false` — список «було б перенесено». */
+            transferEnabled: boolean;
+            /** @description Роки-кандидати за зростанням; порожньо — цієї ночі нічого не переїде. */
+            years: components["schemas"]["ArchiveTransferPreviewYear"][];
+        };
+        /** @description ✎ archive-tails: рік, який нічне перенесення забрало б, і його проєкти. */
+        ArchiveTransferPreviewYear: {
+            /** @description Усі проєкти року (партиція спільна — переїжджають разом). */
+            projects: components["schemas"]["ArchiveTransferProjectRef"][];
+            /**
+             * Format: int32
+             * @description Рік.
+             */
+            year: number;
+        };
+        /** @description Проєкт у плані. */
+        ArchiveTransferProjectRef: {
+            /** @description Код. */
+            code: string;
+            /**
+             * Format: int32
+             * @description Проєкт.
+             */
+            projectId: number;
         };
         /** @description Архівований довідник у переліку. */
         ArchivedRegistryDto: {

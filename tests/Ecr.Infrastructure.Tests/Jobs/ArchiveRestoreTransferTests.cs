@@ -29,6 +29,8 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// Мутації (локально, 15.12, усі червоні): <c>ClearStateAsync</c> прибрано з <c>finally</c> — червоні всі три;
 /// <see cref="ArchiveRestoreExecutor.GuardErrorNumbers"/> без 50015 — червоний «Відмова_50015…» (Failed замість Refused);
 /// <c>CompleteRestoreAsync</c> не викликається — червоний «Повернення…» (проєкт лишився <c>Archived</c>).
+/// ✎ archive-tails: без повторного читання запиту в <c>RestoreYearAsync</c> — червоний «Скасований_після_читання…»
+/// (процедура викликана, проєкт <c>Active</c>).
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
@@ -40,6 +42,8 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
     private const int OtherYear = 2071;
     private const int FailYear = 2072;
     private const int RefuseYear = 2073;
+    private const int CancelledYear = 2074;
+    private const int CancelRaceYear = 2075;
     private const int Offset = 900; // кінець 2070 + 900 днів — далеко за «сьогодні» тестів.
 
     private static readonly DateTime Now = new(2072, 1, 10, 3, 45, 0, DateTimeKind.Utc);
@@ -165,6 +169,82 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// ✎ archive-tails: скасований до ночі запит диригент не бере — ні процедури, ні паузи, проєкт в архіві, рядок
+    /// лишається <c>Cancelled</c>; архів побайтно той самий. Перенесення вимкнене — рік проєкту не переїде замість повернення.
+    /// </summary>
+    [Fact]
+    public async Task Скасований_до_ночі_запит_диригент_не_бере()
+    {
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(CancelledYear), Key(CancelledYear));
+        var doc = await ReadyProjectAsync(CancelledYear, 74m);
+        var requestId = await EnqueueAsync(doc.ProjectId, CancelledYear, Offset);
+        try
+        {
+            await using (var db = sql.CreateContext())
+            {
+                Assert.True(await new ArchiveRestoreQueue(db).CompleteAsync(
+                    requestId, ArchiveRestoreStatus.Cancelled, Now.AddHours(-1), null, CancellationToken.None));
+            }
+
+            var before = await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None);
+            var fromId = await LastStepIdAsync();
+            var run = Arrange(CancelledYear, [requestId], transferEnabled: false);
+
+            await run.Job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+
+            Assert.Empty(run.Executor.Calls);
+            Assert.Null(await StateAsync());
+            Assert.DoesNotContain(await StepsAsync(fromId), s => s.Step.StartsWith("restore", StringComparison.Ordinal) || s.Step == "paused");
+            Assert.Equal(ArchiveRestoreStatus.Cancelled, await ScalarAsync<string>($"SELECT Status FROM itg.ArchiveTransferRequest WHERE Id = {requestId}"));
+            Assert.Equal((int)ProjectStatus.Archived, await ScalarAsync<int>($"SELECT Status FROM doc.Project WHERE Id = {doc.ProjectId}"));
+            Assert.Empty(run.Mails);
+            ArchiveFingerprint.AssertUnchanged(before, await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None));
+        }
+        finally
+        {
+            await CleanupAsync(requestId);
+        }
+    }
+
+    /// <summary>
+    /// ✎ archive-tails: запит скасовано ПІСЛЯ того, як диригент прочитав чергу (до оголошення) — перед процедурою диригент
+    /// перечитує запит і пропускає його: крок <c>restoreSkipped</c>, процедури немає, проєкт в архіві, пауза знята.
+    /// </summary>
+    [Fact]
+    public async Task Скасований_після_читання_черги_запит_пропускається_перед_процедурою()
+    {
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(CancelRaceYear), Key(CancelRaceYear));
+        var doc = await ReadyProjectAsync(CancelRaceYear, 75m);
+        var requestId = await EnqueueAsync(doc.ProjectId, CancelRaceYear, Offset);
+        try
+        {
+            var before = await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None);
+            var fromId = await LastStepIdAsync();
+            var run = Arrange(
+                CancelRaceYear, [requestId], transferEnabled: false,
+                afterList: () => ExecuteAsync(
+                    $"UPDATE itg.ArchiveTransferRequest SET Status = N'{ArchiveRestoreStatus.Cancelled}', DoneAt = SYSUTCDATETIME() WHERE Id = {requestId};"));
+
+            await run.Job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+
+            Assert.Empty(run.Executor.Calls);
+            Assert.Null(await StateAsync());
+            var steps = await StepsAsync(fromId);
+            Assert.Contains(("restoreSkipped", "Succeeded"), steps);
+            Assert.DoesNotContain(steps, s => s.Step is "restored" or "unarchived" or "restoreFailed" or "restoreRefused");
+            Assert.Equal(("cleared", "Succeeded"), steps[^1]);
+            Assert.Equal(ArchiveRestoreStatus.Cancelled, await ScalarAsync<string>($"SELECT Status FROM itg.ArchiveTransferRequest WHERE Id = {requestId}"));
+            Assert.Equal((int)ProjectStatus.Archived, await ScalarAsync<int>($"SELECT Status FROM doc.Project WHERE Id = {doc.ProjectId}"));
+            Assert.Empty(run.Mails);
+            ArchiveFingerprint.AssertUnchanged(before, await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None));
+        }
+        finally
+        {
+            await CleanupAsync(requestId);
+        }
+    }
+
     // ── Збирання ─────────────────────────────────────────────────────────────
 
     private static int Key(int year) => (year * 100) + 1;
@@ -173,13 +253,20 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
         int year,
         IReadOnlyCollection<long> requestIds,
         Func<Func<int, int, int, CancellationToken, Task<ArchiveYearRun?>>, int, CancellationToken, Task<ArchiveYearRun?>>? behavior = null,
-        int batchSize = 100_000)
+        int batchSize = 100_000,
+        bool transferEnabled = true,
+        Func<Task>? afterList = null)
     {
         var clock = new TestClock(Now);
         var db = sql.CreateContext();
         var capabilities = Substitute.For<ISqlCapabilities>();
         capabilities.ArchiveBatchSize.Returns(batchSize);
         var settings = Substitute.For<IProjectWindowStore>();
+        if (!transferEnabled)
+        {
+            settings.ReadSettingAsync(ProjectArchiveSettings.TransferEnabledKey, Arg.Any<CancellationToken>()).Returns("0");
+        }
+
         var readiness = new ArchiveReadinessStore(db);
         var planning = new ArchiveTransferPlanning(new OnlyYear(new ArchiveTransferStore(db), year), readiness, readiness, settings);
         var window = Substitute.For<IMaintenanceWindow>();
@@ -191,7 +278,7 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
                 mails.Add(new Mail(call.ArgAt<ArchiveTransferMail>(0), call.ArgAt<IReadOnlyList<int>>(1)));
                 return Task.CompletedTask;
             });
-        var queue = new OnlyRequests(new ArchiveRestoreQueue(db), requestIds);
+        var queue = new OnlyRequests(new ArchiveRestoreQueue(db), requestIds, afterList);
         var unarchiving = new ProjectUnarchiving(
             new PeriodStore(db, clock), new ProjectWindowStore(db), queue, new UnitOfWork(db, clock), new AuditWriter(db), notifier);
         var executor = new ProbeRestoreExecutor(db, capabilities, sql.ConnectionString, behavior);
@@ -314,12 +401,22 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
     }
 
     /// <summary>Справжня черга, але диригент бачить лише свої запити (спільна тестова база).</summary>
-    private sealed class OnlyRequests(IArchiveRestoreQueue inner, IReadOnlyCollection<long> ids) : IArchiveRestoreQueue
+    private sealed class OnlyRequests(IArchiveRestoreQueue inner, IReadOnlyCollection<long> ids, Func<Task>? afterList = null)
+        : IArchiveRestoreQueue
     {
         public Task<ArchiveRestoreRequest?> FindPendingAsync(int projectId, CancellationToken ct) => inner.FindPendingAsync(projectId, ct);
 
+        /// <summary>Справжнє читання черги; <c>afterList</c> — подія «людина скасувала одразу після читання».</summary>
         public async Task<IReadOnlyList<ArchiveRestoreRequest>> ListPendingAsync(CancellationToken ct)
-            => [.. (await inner.ListPendingAsync(ct)).Where(r => ids.Contains(r.Id))];
+        {
+            IReadOnlyList<ArchiveRestoreRequest> list = [.. (await inner.ListPendingAsync(ct)).Where(r => ids.Contains(r.Id))];
+            if (afterList is not null)
+            {
+                await afterList();
+            }
+
+            return list;
+        }
 
         public Task<long> EnqueueAsync(ArchiveRestoreRequest request, CancellationToken ct) => inner.EnqueueAsync(request, ct);
 
@@ -337,8 +434,12 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
     {
         public List<(MaintenanceWindowState State, int Year)> SeenStates { get; } = [];
 
+        /// <summary>Виклики процедури (проєкт).</summary>
+        public List<int> Calls { get; } = [];
+
         public override async Task<ArchiveYearRun?> ExecuteAsync(int projectId, int fromPeriodKey, int toPeriodKey, CancellationToken ct)
         {
+            Calls.Add(projectId);
             await using (var connection = new SqlConnection(connectionString))
             {
                 await connection.OpenAsync(ct);

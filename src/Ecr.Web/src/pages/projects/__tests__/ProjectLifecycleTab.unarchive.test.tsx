@@ -17,6 +17,8 @@ import { testTheme } from '@/test/render';
  *
  * ⛔ Мутації (локально): рядок без перевірки `Project.Unarchive` — червоний «права»; `windowEndProblem` без межі «+7» —
  * червоний «закоротке вікно»; позначка без `pending` (завжди прихована) — червоний «позначка».
+ * ✎ archive-tails: «Скасувати повернення» біля позначки — лише з `Project.Unarchive`, з підтвердженням, `DELETE`;
+ * мутація: кнопка без перевірки `unarchives` — червоний «керівник без права».
  */
 
 configure({ asyncUtilTimeout: 20_000 });
@@ -36,8 +38,8 @@ interface Sent {
   readonly body: unknown;
 }
 
-function respond(options: Options = {}): { sent: Sent[]; stateReads: number } {
-  const state = { sent: [] as Sent[], stateReads: 0 };
+function respond(options: Options = {}): { sent: Sent[]; stateReads: number; cancels: number } {
+  const state = { sent: [] as Sent[], stateReads: 0, cancels: 0 };
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -49,6 +51,10 @@ function respond(options: Options = {}): { sent: Sent[]; stateReads: number } {
         });
 
       if (url.endsWith('/unarchive')) {
+        if (init?.method === 'DELETE') {
+          state.cancels += 1;
+          return new Response(null, { status: 204 });
+        }
         if (init?.method === 'POST') {
           state.sent.push({ url, body: JSON.parse(String(init.body)) as unknown });
           if (options.refuse === true) {
@@ -63,7 +69,7 @@ function respond(options: Options = {}): { sent: Sent[]; stateReads: number } {
         return json({
           projectId: 7,
           pending:
-            options.pending === true
+            options.pending === true && state.cancels === 0
               ? { requestId: '5', year: 2025, windowOffsetDays: 60, requestedAtUtc: '2027-03-01T08:00:00Z' }
               : null,
         });
@@ -271,6 +277,39 @@ describe('ProjectLifecycleTab: повернення з архіву (P8b)', () =
         expect(within(dialog).getAllByRole('alert').some((alert) => alert.textContent?.includes('ECR-PRD-0409'))).toBe(true),
       );
       expect(screen.getByRole('dialog', { name: '⟦projects.unarchive.title (code=LANDUI2025)⟧' })).toBe(dialog);
+    },
+    Slow,
+  );
+
+  it(
+    'скасування: кнопка біля позначки, підтвердження, DELETE — позначка зникає',
+    async () => {
+      const state = respond({ pending: true });
+      show();
+      await waitFor(() => expect(document.querySelector('[data-unarchive-pending="2025"]')).not.toBeNull());
+      const cancel = within(document.querySelector('[data-unarchive-pending="2025"]') as HTMLElement).getByRole('button', {
+        name: '⟦projects.unarchiveCancel.action⟧',
+      });
+      fireEvent.click(cancel);
+
+      const confirm = await screen.findByRole('dialog', { name: '⟦projects.unarchiveCancel.title (code=LANDUI2025)⟧' });
+      expect(confirm.textContent).toContain('⟦projects.unarchiveCancel.text⟧');
+      expect(state.cancels).toBe(0);
+      fireEvent.click(within(confirm).getByRole('button', { name: '⟦projects.unarchiveCancel.action⟧' }));
+
+      await waitFor(() => expect(state.cancels).toBe(1));
+      await waitFor(() => expect(document.querySelector('[data-unarchive-pending]')).toBeNull());
+    },
+    Slow,
+  );
+
+  it(
+    'скасування: керівник без Project.Unarchive бачить позначку без кнопки',
+    async () => {
+      respond({ pending: true, permissions: ['Project.Manage'] });
+      show();
+      await waitFor(() => expect(document.querySelector('[data-unarchive-pending="2025"]')).not.toBeNull());
+      expect(document.querySelector('[data-unarchive-cancel]')).toBeNull();
     },
     Slow,
   );

@@ -14,6 +14,9 @@ public static class ArchiveRestoreStatus
 
     /// <summary>Запобіжник процедури відмовив до будь-якого запису.</summary>
     public const string Refused = "Refused";
+
+    /// <summary>✎ archive-tails: скасовано людиною до початку ночі; диригент такого запиту не бере.</summary>
+    public const string Cancelled = "Cancelled";
 }
 
 /// <summary>Запит повернення року проєкту з архіву.</summary>

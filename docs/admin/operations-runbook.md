@@ -1772,7 +1772,7 @@ ALTER PARTITION SCHEME ps_ByPeriodKey NEXT USED [DATA_HOT]; ALTER PARTITION FUNC
 видаляється (п. 7.1) — це єдиний штатний шлях зміни `arc.*` поза архівацією. Повернення виконується і тоді, коли
 перенесення вимкнене перемикачем.
 
-**Журнал.** `itg.MaintenanceRun` з `JobCode = 'archive-transfer'`, кроки: `plan`, `restored`, `unarchived`,
+**Журнал.** `itg.MaintenanceRun` з `JobCode = 'archive-transfer'`, кроки: `plan`, `restoreSkipped` (запит скасовано), `restored`, `unarchived`,
 `restoreRefused` (запобіжник процедури відмовив до запису), `restoreFailed` (процедура чи завершальна транзакція впала;
 запит закрито `Failed`, лист «повернення не вдалося», проєкт лишається в архіві), далі кроки перенесення.
 
@@ -1784,9 +1784,14 @@ SELECT TOP (50) Id, Year, ProjectId, RequestedBy, Status, CreatedAt, DoneAt, Err
 SELECT TOP (50) * FROM itg.MaintenanceRun WHERE JobCode = N'archive-transfer' ORDER BY StartedAt DESC;
 ```
 
-- **Скасувати поставлене повернення** (до 03:45): `UPDATE itg.ArchiveTransferRequest SET Status = N'Refused',
-  DoneAt = SYSUTCDATETIME(), Error = N'cancelled' WHERE Id = <Id> AND Status = N'Pending';` — проєкт лишається в
-  архіві, позначка зникає.
+- **Скасувати поставлене повернення** (до 03:45): на вкладці Lifecycle проєкту — «Cancel return» біля позначки «Return
+  scheduled for tonight» (носій `Project.Unarchive` з грантом Manage; `DELETE /api/v1/projects/{id}/unarchive`). Запит
+  стає `Cancelled`, журнал структурних змін — `UnarchiveCancelled`, проєкт лишається в архіві, позначка зникає. Після
+  03:45 (вікно обслуговування оголошено чи пауза) дія відмовляє 409 — ніч уже почалась. Диригент перед процедурою
+  перечитує запит: скасований між читанням черги й поверненням — крок `restoreSkipped`.
+  Запасний шлях (немає носія права, застосунок недоступний) — SQL: `UPDATE itg.ArchiveTransferRequest SET Status =
+  N'Cancelled', DoneAt = SYSUTCDATETIME(), Error = N'cancelled' WHERE Id = <Id> AND Status = N'Pending';` (база до
+  цієї версії не знає `Cancelled` — там `N'Refused'`).
 - **`restoreFailed` / `restoreRefused`.** Розберіть номер помилки (50011 — не збіглась кількість рядків, п. 7.1), за
   потреби доведіть повернення ручним викликом `usp_RestoreYear` у вікні обслуговування, після чого користувач просить
   повернення ще раз (рік уже гарячий — проєкт повернеться одразу).

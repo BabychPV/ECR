@@ -115,6 +115,90 @@ public sealed class ProjectUnarchiveApiTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// ✎ archive-tails: <c>DELETE /api/v1/projects/{id}/unarchive</c> — скасувати поставлене нічне повернення: без
+    /// <c>Project.Unarchive</c> — 403, без гранта — 404, успіх — 204 (запит <c>Cancelled</c>, журнал, проєкт в архіві, стан
+    /// порожній), повтор — 409 <c>unarchiveNotPending</c>; після скасування повернення можна поставити знову.
+    /// </summary>
+    /// <remarks>Мутація (локально): маршрут <c>DELETE</c> без виклику обробника (одразу 204) — червоний (403/409/Cancelled).</remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Скасування_поставленого_повернення_права_204_повтор_409()
+    {
+        var transferred = await ArchivedProjectAsync();
+        var unarchiver = await ArrangeUserAsync([transferred], "Project.Unarchive", "Project.Manage", "Document.View");
+        var manager = await ArrangeUserAsync([transferred], "Project.Manage", "Document.View");
+        var outsider = await ArrangeUserAsync([], "Project.Unarchive", "Project.Manage", "Document.View");
+        var archived = Substitute.For<IArchivedYearCheck>();
+        archived.ArchivedPeriodKeysAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<int>>([202601]));
+
+        using var baseApp = new EcrApiFactory(sql);
+        using var app = baseApp.WithWebHostBuilder(b => b.ConfigureTestServices(services => services.AddScoped(_ => archived)));
+        var client = await SignInAsync(app, baseApp, unarchiver);
+        var plain = await SignInAsync(app, baseApp, manager);
+        var stranger = await SignInAsync(app, baseApp, outsider);
+
+        try
+        {
+            // Нічого не поставлено — 409.
+            await AssertProblemAsync(baseApp, client.DeleteAsync(Url(transferred)), HttpStatusCode.Conflict, "err.ECR-PRD-0409.unarchiveNotPending");
+
+            var pending = await JsonAsync(baseApp, await client.PostAsJsonAsync(Url(transferred), new { reason = "Звірка", windowOffsetDays = LongOffset }));
+            var requestId = pending.GetProperty("restoreRequestId").GetRawText().Trim('"');
+            Assert.Equal(1L, await PendingCountAsync(transferred));
+
+            // Без Project.Unarchive — 403; без гранта на проєкт — 404; запит чекає далі.
+            await AssertProblemAsync(baseApp, plain.DeleteAsync(Url(transferred)), HttpStatusCode.Forbidden, null);
+            Assert.Equal(HttpStatusCode.NotFound, (await stranger.DeleteAsync(Url(transferred))).StatusCode);
+            Assert.Equal(1L, await PendingCountAsync(transferred));
+
+            // Скасування: 204, рядок Cancelled, журнал, проєкт в архіві, стан порожній.
+            using (var cancelled = await client.DeleteAsync(Url(transferred)))
+            {
+                Assert.True(cancelled.StatusCode == HttpStatusCode.NoContent, $"{(int)cancelled.StatusCode}: {await cancelled.Content.ReadAsStringAsync()}\n{baseApp.ErrorsText}");
+            }
+
+            Assert.Equal(0L, await PendingCountAsync(transferred));
+            Assert.Equal("Cancelled", await StatusOfAsync(long.Parse(requestId, System.Globalization.CultureInfo.InvariantCulture)));
+            Assert.Equal(1L, await CountAsync(
+                $"SELECT COUNT(*) FROM aud.StructureChange WHERE EntityType = N'Project' AND EntityId = {transferred} AND Operation = N'UnarchiveCancelled'"));
+            Assert.Equal(("Archived", (int?)null), await ProjectAsync(transferred));
+            var state = await JsonAsync(baseApp, await plain.GetAsync(Url(transferred)));
+            Assert.Equal(JsonValueKind.Null, state.GetProperty("pending").ValueKind);
+
+            // Повтор — 409; повернення можна поставити знову.
+            await AssertProblemAsync(baseApp, client.DeleteAsync(Url(transferred)), HttpStatusCode.Conflict, "err.ECR-PRD-0409.unarchiveNotPending");
+            var again = await JsonAsync(baseApp, await client.PostAsJsonAsync(Url(transferred), new { reason = "Ще раз", windowOffsetDays = LongOffset }));
+            Assert.Equal("PendingRestore", again.GetProperty("state").GetString());
+            Assert.Equal(1L, await PendingCountAsync(transferred));
+        }
+        finally
+        {
+            await ExecuteAsync($"DELETE FROM itg.ArchiveTransferRequest WHERE ProjectId = {transferred}");
+        }
+    }
+
+    private async Task<string?> StatusOfAsync(long requestId)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Status FROM itg.ArchiveTransferRequest WHERE Id = @id";
+        command.Parameters.AddWithValue("@id", requestId);
+        return await command.ExecuteScalarAsync() as string;
+    }
+
+    private async Task<long> CountAsync(string query)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = query;
+        return Convert.ToInt64(await command.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     private static Uri Url(int projectId) => new($"/api/v1/projects/{projectId}/unarchive", UriKind.Relative);
 
     private static async Task<JsonElement> JsonAsync(EcrApiFactory app, HttpResponseMessage response)

@@ -9,7 +9,7 @@ import { hasProjectGrant } from '@/features/documents/projectGrant';
 import { useDocumentListSummary } from '@/features/documents/api';
 import { ArchiveReadinessPanel } from '@/features/projects/ArchiveReadinessPanel';
 import { archiveReadinessKey, fetchArchiveReadiness } from '@/features/projects/archiveReadinessApi';
-import { fetchUnarchiveState, unarchiveStateKey } from '@/features/projects/archive/unarchiveApi';
+import { cancelUnarchive, fetchUnarchiveState, unarchiveStateKey } from '@/features/projects/archive/unarchiveApi';
 import { projectsQuery } from '@/features/projects/allProjects';
 import { MountedLazyConfirmModal } from '@/features/projects/lazyPeriodsDialogs';
 import { projectTabPath } from '@/features/projects/projectPaths';
@@ -158,6 +158,8 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
   // ✎ P8b: діалог монтується з першим відкриттям і лишається (повторне відкриття — без миготіння чанка).
   const [unarchiveAsked, setUnarchiveAsked] = useState(false);
   const [unarchiving, setUnarchiving] = useState(false);
+  // ✎ archive-tails: «Скасувати повернення» — з підтвердженням.
+  const [cancellingUnarchive, setCancellingUnarchive] = useState(false);
 
   const refresh = async (): Promise<void> => {
     await queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey });
@@ -207,6 +209,21 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
       void navigate(projectTabPath(result.projectId, 'templates'));
     },
     onError: showApiError,
+  });
+
+  const cancelRestore = useMutation({
+    mutationFn: () => cancelUnarchive(projectId),
+    onSuccess: async () => {
+      setCancellingUnarchive(false);
+      await queryClient.invalidateQueries({ queryKey: unarchiveStateKey(projectId) });
+      showDone(t('projects.unarchiveCancel.done'));
+    },
+    onError: async (error) => {
+      setCancellingUnarchive(false);
+      // Стан міг змінитися (уже скасовано, ніч почалась) — позначку перечитати.
+      await queryClient.invalidateQueries({ queryKey: unarchiveStateKey(projectId) });
+      showApiError(error);
+    },
   });
 
   // ФВ-14.26: спінер — лише коли дія триває довше за поріг (`usePendingLoading`), а не з першого кадру.
@@ -274,6 +291,12 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
           <Text size="sm" c="dimmed">
             {t('projects.unarchive.pendingHint', { year: pending.year })}
           </Text>
+          {/* ✎ archive-tails: скасувати може той, хто може й поставити (`Project.Unarchive`); решту перевіряє сервер. */}
+          {unarchives && (
+            <Button size="xs" variant="subtle" color="statusError" onClick={() => setCancellingUnarchive(true)} data-unarchive-cancel="">
+              {t('projects.unarchiveCancel.action')}
+            </Button>
+          )}
         </Group>
       )}
       <div className="ecr-lifecycle" data-project-lifecycle="">
@@ -440,6 +463,19 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
           </Button>
         </Group>
       </Modal>
+
+      <MountedLazyConfirmModal
+        opened={cancellingUnarchive}
+        title={t('projects.unarchiveCancel.title', { code: project.code })}
+        text={t('projects.unarchiveCancel.text')}
+        verb={t('projects.unarchiveCancel.action')}
+        danger={false}
+        isPending={cancelRestore.isPending}
+        onConfirm={() => {
+          if (!cancelRestore.isPending) cancelRestore.mutate();
+        }}
+        onClose={() => setCancellingUnarchive(false)}
+      />
 
       <MountedLazyConfirmModal
         opened={confirmingActivate}
