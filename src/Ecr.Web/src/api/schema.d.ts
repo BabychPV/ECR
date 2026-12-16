@@ -13866,6 +13866,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/maintenance/archive-transfer/run-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ставить нічний диригент перенесення в чергу зараз, зі стиснутим розкладом. Право `System.RunJob`. Лише тестові
+         *     стенди.
+         * @description Той самий шлях, що вночі: план → оголошення (банер, листи) → через `Testing:ArchiveTransferManualRunAnnounceSeconds`
+         *         (типово 30 с) пауза → очікування запущених задач до `Testing:ArchiveTransferManualRunDrainSeconds` (типово 120 с)
+         *         → повернення з архіву за чергою → перенесення готових років → `finally`: стан паузи знято. Кроки журналу
+         *         `itg.MaintenanceRun` (`archive-transfer`) мають `manual: true`; подія безпеки
+         *         `ArchiveTransferManualRunRequested`. Стан — `GET /api/v1/jobs/{jobId}`.
+         *         404 — ручний запуск вимкнено конфігурацією; 403 — немає System.RunJob; 409
+         *     (ECR-JOB-0409) — диригент уже йде (вікно обслуговування оголошено чи пауза, або задача в черзі/виконується).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["JobAcceptedResponse"];
+                        "text/json": components["schemas"]["JobAcceptedResponse"];
+                        "text/plain": components["schemas"]["JobAcceptedResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/maintenance/window": {
         parameters: {
             query?: never;
