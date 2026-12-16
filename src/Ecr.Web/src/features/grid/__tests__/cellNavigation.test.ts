@@ -6,6 +6,7 @@ import {
   currentCellNavigation,
   requestCellNavigation,
   holdPageScroll,
+  keepInWindow,
   keepInUpperThird,
   revealGridCell,
   scrollIntoUpperThird,
@@ -385,5 +386,48 @@ describe('fx-live-b70-meds AC-2: holdPageScroll повертає сторінк�
     (win as { scrollY: number }).scrollY = 300;
     fire('scroll');
     expect(win.scrollTo).not.toHaveBeenCalled();
+  });
+});
+
+describe('doc-head-a2: «Show rows» з Issues — комірка під краєм вікна стає видимою (keepInWindow)', () => {
+  const win = (bottom: number, top: number) => {
+    const scrollBy = vi.fn();
+    const frames: FrameRequestCallback[] = [];
+    const w = {
+      innerHeight: 720,
+      scrollBy,
+      requestAnimationFrame: (cb: FrameRequestCallback) => {
+        frames.push(cb);
+        return frames.length;
+      },
+    } as unknown as Window;
+    const element = { getBoundingClientRect: () => ({ top, bottom, width: 100, height: bottom - top }) } as unknown as Element;
+    return { w, scrollBy, frames, element };
+  };
+
+  it('комірка нижче вікна (740–770 із 720) — утримання знято, сторінка зсунута рівно до комірки + відступ', () => {
+    const { w, scrollBy, frames, element } = win(770, 740);
+    const release = vi.fn();
+    keepInWindow(() => element, release, w);
+    expect(scrollBy).not.toHaveBeenCalled();
+    frames[0]!(0);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(scrollBy).toHaveBeenCalledWith({ top: 770 - 720 + 16 });
+  });
+
+  it('комірка вже у вікні — сторінка не рухається, утримання лишається', () => {
+    const { w, scrollBy, frames, element } = win(430, 400);
+    const release = vi.fn();
+    keepInWindow(() => element, release, w);
+    frames[0]!(0);
+    expect(release).not.toHaveBeenCalled();
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it('комірка вище за край вікна — зсув угору до неї', () => {
+    const { w, scrollBy, frames, element } = win(-10, -40);
+    keepInWindow(() => element, vi.fn(), w);
+    frames[0]!(0);
+    expect(scrollBy).toHaveBeenCalledWith({ top: -40 - 16 });
   });
 });

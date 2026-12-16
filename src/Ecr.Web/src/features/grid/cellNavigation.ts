@@ -187,7 +187,7 @@ export async function revealGridCell(
 ): Promise<boolean> {
   const grid = container.querySelector('revo-grid') as (Element & RevoGridNavigable) | null;
   if (grid === null) return false;
-  if (holdPage) holdPageScroll(window);
+  const releaseHold = holdPage ? holdPageScroll(window) : null;
 
   const target = viewportOfColumn(coordinate.x, pinnedStart);
   const local: GridCellCoordinate = { x: target.x, y: coordinate.y };
@@ -225,8 +225,34 @@ export async function revealGridCell(
   // ⚠ Не сам `revogr-focus`: його хост має нульовий прямокутник (top 0 — «уже вгорі»), і прокрутки не було
   // (доказ F13: y≈650 без змін). Ціль — підсвічена комірка переходу або видима рамка фокуса, інакше вся сітка.
   if (upperThird) keepInUpperThird(() => visibleTargetOf(grid));
+  // ✎ doc-head-a2 (e2e 49833359649, sourceChangedAfterApproval «рік»: R40 — останні рядки, сітка 70vh виходить за низ вікна,
+  // «Show rows» з Issues лишав комірку під краєм вікна, ratio 0): сторінка тримається, ЛИШЕ поки комірка й так видна; ні —
+  // мінімальний зсув сторінки до комірки (не «верхня третина», шапка не йде за екран).
+  if (releaseHold !== null) keepInWindow(() => visibleTargetOf(grid), releaseHold);
 
   return true;
+}
+
+/** Відступ від краю вікна для комірки, до якої довелося зсунути сторінку. */
+const WindowEdgeGap = 16;
+
+/**
+ * ✎ doc-head-a2: у НАСТУПНОМУ кадрі (рамка фокуса й підсвітка з'являються після кадру) — якщо ціль поза вікном (сітка
+ * вища за залишок вікна, рядок у її нижній частині), утримання сторінки знімається і сторінка зсувається рівно настільки,
+ * щоб ціль стала у вікні з відступом. Уже видима ціль — сторінка не рухається.
+ */
+export function keepInWindow(target: () => Element, release: () => void, win: Window = window): void {
+  win.requestAnimationFrame(() => {
+    const element = target();
+    const rect = element.getBoundingClientRect();
+    const height = win.innerHeight;
+    if (height <= 0 || (rect.width === 0 && rect.height === 0)) return;
+    const delta =
+      rect.bottom > height ? Math.min(rect.bottom - height + WindowEdgeGap, rect.top - WindowEdgeGap) : rect.top < 0 ? rect.top - WindowEdgeGap : 0;
+    if (delta === 0) return;
+    release();
+    win.scrollBy({ top: delta });
+  });
 }
 
 /** Скільки після переходу сторінка утримується на місці. */

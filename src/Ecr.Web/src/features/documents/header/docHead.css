@@ -418,9 +418,22 @@
   min-width: calc(7.5rem * var(--ecr-fs, 1));
 }
 
+/*
+ * ✎ doc-head-a2 (e2e 49833359649, «approver рік, 1366, текст xlarge, меню розгорнуте, Issues»: «E2E head owner · Dec 16, 202»
+ * обрізано 194 > 175): «хто · коли» — інформація, не обрізається ніколи. Коли шапці тісно (інспектор, великий текст), рядок
+ * стану переноситься (вирішує ширина шапки — контейнер doc-head, не вікно): «хто · коли», термін і роль ідуть другим рядком
+ * цілими; стискається лише назва аркуша (трикрапка, повна — у `title`; місяць видно й у смузі).
+ */
 .ecr-doc-head div.ecr-doc-status > .ecr-head-sig {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  flex: none;
+}
+
+@container doc-head (max-width: 900px) {
+  .ecr-doc-head div.ecr-doc-status {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: calc(2.125rem * var(--ecr-fs, 1));
+    overflow: visible;
+    row-gap: calc(var(--mantine-spacing-xs) / 2);
+  }
 }
