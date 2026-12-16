@@ -142,7 +142,7 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
     {
       key: 'sheet',
       label: t('projects.archiveReadiness.column.sheet'),
-      render: (row) => `${sheetLabel(row)} · ${localized(row.sheetName)}`,
+      render: (row) => [sheetLabel(row), localized(row.sheetName).trim()].filter((part) => part !== '').join(' · '),
     },
     { key: 'period', label: t('projects.archiveReadiness.column.period'), render: (row) => period(row.periodKey) },
     { key: 'status', label: t('projects.archiveReadiness.column.status'), render: (row) => sheetStatus(row.status) },
