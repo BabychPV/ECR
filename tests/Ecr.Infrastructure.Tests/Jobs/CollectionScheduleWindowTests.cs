@@ -42,6 +42,7 @@ public sealed class CollectionScheduleWindowTests(SqlServerFixture sql)
 
         var shortWindow = await ArrangeAsync(db, lookbackDays: 3);
         var longWindow = await ArrangeAsync(db, lookbackDays: 30);
+        await using var active = await ActiveSourceEntities.ActivateAsync(sql.ConnectionString, shortWindow, longWindow);
 
         var runner = Substitute.For<ICollectionRunner>();
         var job = new CollectionJob(

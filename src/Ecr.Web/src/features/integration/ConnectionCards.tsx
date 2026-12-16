@@ -9,6 +9,7 @@ import type { CalcSubject } from '@/features/calcSubjects/api';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { Hint } from '@/shared/ui/Hint';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { useUrlState } from '@/shared/ui/useUrlState';
@@ -19,6 +20,7 @@ import { DataSourcesQueryKey } from './dataSourcesKey';
 import { KindBadge } from './piWizard/KindBadge';
 import { LazyPiSourceWizard, supportsPiWizard } from './piWizard/LazyPiSourceWizard';
 import { listCollectionSchedules, type CollectionSchedule } from './scheduleApi';
+import { InactiveEntityChip } from './SourceEntityActiveToggle';
 import { sourceEntityKind, sourceEntityLabel } from './sourceEntityKind';
 import { chainIsEmpty, listStreams, readPipeline, readStream, streamReadKeys } from './streamReads';
 
@@ -206,7 +208,8 @@ export function ConnectionCards({
                           }
                         >
                           <Table.Td>
-                            <Group gap="xs" wrap="nowrap">
+                            {/* wrap: у вузькій колонці бейджі (чернетка, «Inactive») переносяться, а не стискаються до «I…». */}
+                            <Group gap="xs" wrap="wrap">
                               {kind !== null && <KindBadge kind={kind} size="xs" />}
                               {/* Посилання, а не кнопка: сторінка сутності — адреса (`?entity=`), її можна відкрити в новій вкладці. */}
                               <Anchor
@@ -222,11 +225,7 @@ export function ConnectionCards({
                                   {t('sources.cards.draft')}
                                 </Badge>
                               )}
-                              {!entity.isActive && (
-                                <Badge size="xs" variant="outline" color="gray">
-                                  {t('sources.inactive')}
-                                </Badge>
-                              )}
+                              {!entity.isActive && <InactiveEntityChip code={entity.code} />}
                             </Group>
                           </Table.Td>
                           <Table.Td data-writes-to={target.kind}>
@@ -273,7 +272,8 @@ export function ConnectionCards({
                             )}
                           </Table.Td>
                           <Table.Td>
-                            {entity.oldestGap === null ? (
+                            {/* Вимкнена сутність не збирається — її прогалина не дефект (як і в здоров'ї джерел). */}
+                            {entity.oldestGap === null || !entity.isActive ? (
                               <Text size="sm" c="dimmed">
                                 —
                               </Text>
@@ -286,14 +286,25 @@ export function ConnectionCards({
                           </Table.Td>
                           <Table.Td>
                             {mayCollect && (
-                              <Button
-                                size="xs"
-                                variant="default"
-                                loading={collectingId === entity.id}
-                                onClick={() => onCollect(entity.id)}
+                              // fx-source-entity-active-toggle: вимкнена сутність не збирається — кнопка недоступна з причиною.
+                              <Hint
+                                label={t('sources.entityActive.collectDisabled')}
+                                disabled={entity.isActive}
+                                focusable={!entity.isActive}
                               >
-                                {t('sources.collect')}
-                              </Button>
+                                <span>
+                                  <Button
+                                    size="xs"
+                                    variant="default"
+                                    loading={collectingId === entity.id}
+                                    disabled={!entity.isActive}
+                                    onClick={() => onCollect(entity.id)}
+                                    data-entity-collect={entity.code}
+                                  >
+                                    {t('sources.collect')}
+                                  </Button>
+                                </span>
+                              </Hint>
                             )}
                           </Table.Td>
                         </Table.Tr>

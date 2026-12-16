@@ -681,6 +681,7 @@ public static class DependencyInjection
         services.AddScoped<Sources.BindSourceEntityRegistryHandler>();
         services.AddScoped<Sources.SetSourceEntityRegistryPolicyHandler>(); // D-212: політика синку довідника
         services.AddScoped<Sources.SetSourceEntityKeyAttributeHandler>(); // PI-FLOW-C2: атрибут бізнес-ключа
+        services.AddScoped<Sources.SetSourceEntityActiveHandler>(); // fx-source-entity-active-toggle
         services.AddScoped<Sources.SetSourceEntityColumnsHandler>(); // integ-pi-source-wizard lane 2: колонки з ролями
         services.AddScoped<Sources.SourceDryRunHandler>(); // integ-pi-source-wizard lane 4: пробне читання по місяцях
         services.AddScoped<Sources.SourceStreamFromRolesHandler>(); // integ-pi-source-wizard lane 5: потік з ролей

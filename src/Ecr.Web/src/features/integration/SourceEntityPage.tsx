@@ -7,6 +7,7 @@ import type { RegistryDefDto, SourceEntityStatus } from '@/api/types';
 import { presetWindow } from '@/features/piData/rangePresets';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { Hint } from '@/shared/ui/Hint';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { scheduleText, useStreamsBySourceEntity, writesTo } from './ConnectionCards';
@@ -15,6 +16,7 @@ import { DataSourcesQueryKey } from './dataSourcesKey';
 import { KindBadge } from './piWizard/KindBadge';
 import { listCollectionSchedules } from './scheduleApi';
 import { SourceEntitiesQueryKey } from './sourceEntityApi';
+import { InactiveEntityChip, SourceEntityActiveToggle } from './SourceEntityActiveToggle';
 import { sourceEntityKind, sourceEntityLabel } from './sourceEntityKind';
 
 /**
@@ -148,12 +150,33 @@ export function SourceEntityPage({
             {sourceEntityLabel(entity)}
           </Title>
           {kind !== null && <KindBadge kind={kind} />}
+          {!entity.isActive && <InactiveEntityChip code={entity.code} />}
         </Group>
-        {mayCollect && (
-          <Button variant="default" loading={collecting} onClick={() => onCollect(entity.id)} data-source-entity-read="">
-            {t('sources.entityPage.readNow')}
-          </Button>
-        )}
+        <Group gap="xs" wrap="nowrap">
+          {canManage && (
+            <SourceEntityActiveToggle
+              entity={entity}
+              calcLabel={target.kind === 'Calc' ? target.label : null}
+              compact={false}
+            />
+          )}
+          {mayCollect && (
+            // fx-source-entity-active-toggle: вимкнена сутність не читається — кнопка недоступна, причина в підказці.
+            <Hint label={t('sources.entityActive.collectDisabled')} disabled={entity.isActive} focusable={!entity.isActive}>
+              <span>
+                <Button
+                  variant="default"
+                  loading={collecting}
+                  disabled={!entity.isActive}
+                  onClick={() => onCollect(entity.id)}
+                  data-source-entity-read=""
+                >
+                  {t('sources.entityPage.readNow')}
+                </Button>
+              </span>
+            </Hint>
+          )}
+        </Group>
       </Group>
 
       <Group gap="xs" wrap="wrap" align="stretch" data-source-entity-chain="">
@@ -243,7 +266,8 @@ export function SourceEntityPage({
                   </Text>
                 </Table.Th>
                 <Table.Td>
-                  {entity.oldestGap === null ? <Text size="sm">—</Text> : <Timestamp value={entity.oldestGap} />}
+                  {/* Вимкнена сутність не збирається — її прогалина не дефект (як і в здоров'ї джерел). */}
+                  {entity.oldestGap === null || !entity.isActive ? <Text size="sm">—</Text> : <Timestamp value={entity.oldestGap} />}
                 </Table.Td>
               </Table.Tr>
             </Table.Tbody>

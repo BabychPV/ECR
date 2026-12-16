@@ -489,8 +489,7 @@ public sealed partial class RecurringScheduleService(
         // решту.
         // ⚠ З відстеженням: постановка лишає на розкладі стан (`LastError`),
         // і зберігається він одним `SaveChanges` після циклу — лише змінені рядки.
-        var schedules = await db.CollectionSchedules
-            .Where(s => s.IsEnabled)
+        var schedules = await EnabledCollectionSchedules(db)
             .OrderBy(s => s.Id)
             .Take(MaxCollectionSchedules)
             .ToListAsync()
@@ -580,6 +579,19 @@ public sealed partial class RecurringScheduleService(
         Message = "Старт: стан постановки розкладів збору (LastError) НЕ збережено: {Reason}. "
             + "Розклади поставлено; в інтерфейсі стан може бути застарілим.")]
     private static partial void LogCollectionStateNotSaved(ILogger logger, string reason);
+
+    /// <summary>
+    /// Розклади збору, які старт ставить у планувальник: увімкнені й лише АКТИВНИХ сутностей (fx-source-entity-active-toggle:
+    /// сутність, вимкнену з інтерфейсу, розклад не збирає; сам розклад лишається в базі й повертається її ввімкненням).
+    /// </summary>
+    /// <param name="db">Контекст бази (з відстеженням: старт лишає на розкладі <c>LastError</c>).</param>
+    public static IQueryable<Domain.Entities.External.CollectionSchedule> EnabledCollectionSchedules(EcrDbContext db)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+
+        return db.CollectionSchedules
+            .Where(s => s.IsEnabled && db.SourceEntities.Any(e => e.Id == s.SourceEntityId && e.IsActive));
+    }
 
     /// <summary>
     /// Текст <c>LastError</c> пропущеного розкладу власної форми (ФВ-12.8).

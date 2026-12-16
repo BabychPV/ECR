@@ -422,6 +422,15 @@ public interface ICalcSubjectSyncStore
     /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<(int SubjectId, string Cron)>> ListScheduledAsync(CancellationToken ct);
 
+    /// <summary>
+    /// Потоки з розкладом, що читають сутність джерела <paramref name="sourceEntityId"/> (будь-якого її стану): їх знімають з
+    /// планувальника при вимкненні сутності й повертають при ввімкненні (fx-source-entity-active-toggle).
+    /// </summary>
+    /// <param name="sourceEntityId">Сутність джерела.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Потік і його cron.</returns>
+    public Task<IReadOnlyList<(int SubjectId, string Cron)>> ListScheduledBySourceEntityAsync(int sourceEntityId, CancellationToken ct);
+
     /// <summary>Стан синку; <c>null</c> — ще не синкався.</summary>
     /// <param name="subjectId">Потік.</param>
     /// <param name="ct">Скасування.</param>
@@ -494,7 +503,14 @@ public sealed record CalcSubjectStreamConfig(
     string ViewName,
     CalcSubjectStreamSettings Stream,
     IReadOnlyList<CalcSubjectSlotInfo> Slots,
-    IReadOnlyList<CalcSubjectProjectLink> Projects);
+    IReadOnlyList<CalcSubjectProjectLink> Projects)
+{
+    /// <summary>
+    /// Сутність джерела потоку ввімкнена (fx-source-entity-active-toggle); <c>false</c> — вимкнена з інтерфейсу: синк нічого не
+    /// читає з джерела.
+    /// </summary>
+    public bool SourceEntityActive { get; init; } = true;
+}
 
 /// <summary>Слот розпакування.</summary>
 /// <param name="Ordinal">Номер, з 0.</param>

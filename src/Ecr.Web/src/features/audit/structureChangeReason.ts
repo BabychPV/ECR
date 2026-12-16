@@ -95,6 +95,11 @@ function render(key: string, params: Record<string, string>): string | null {
     // PI-FLOW-C2: атрибут бізнес-ключа сутності збору (`SetSourceEntityKeyAttributeHandler`).
     case 'integrationAudit.keyAttributeChanged':
       return t('integrationAudit.keyAttributeChanged', params);
+    // fx-source-entity-active-toggle: сутність збору вимкнено / ввімкнено (`SetSourceEntityActiveHandler`).
+    case 'integrationAudit.sourceEntityDeactivated':
+      return t('integrationAudit.sourceEntityDeactivated', params);
+    case 'integrationAudit.sourceEntityActivated':
+      return t('integrationAudit.sourceEntityActivated', params);
     case 'integrationAudit.dataSourceCreated':
       return t('integrationAudit.dataSourceCreated', params);
     case 'integrationAudit.dataSourceChanged':

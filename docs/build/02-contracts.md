@@ -5679,6 +5679,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/sources/{id}/registry/policy` | `Integration.Manage` | 7 |
 | `PUT` | `/api/v1/sources/{id}/key-attribute` | `Integration.Manage` | 7 |
 | `PUT` | `/api/v1/sources/{id}/columns` | `Integration.Manage` | 7 |
+| `PUT` | `/api/v1/sources/{id}/active` | `Integration.Manage` (fx-source-entity-active-toggle: `{ isActive }`, вмикає/вимикає окрему сутність збору; ідемпотентно; журнал `aud.StructureChange`; вимкнена не збирається — розклад знімається з планувальника; 404 `err.ECR-INT-0404.sourceEntity`) | 7 |
 | `POST` | `/api/v1/sources/{id}/dry-run` | `Integration.Manage` (integ-pi-source-wizard lane 4: пробне читання по місяцях `yyyy-MM`, ≤ 12, місяць за Start у поясі майданчика; по одному місяцю, стеля 5000 подій на місяць; подій, суми Value, незіставлені Dimension; нічого не зберігає) | 7 |
 | `GET` | `/api/v1/sources/{id}/stream-config` | `Integration.Manage` (integ-pi-source-wizard lane 5: поля потоку розрахунку з ролей колонок; без запису) | 7 |
 | `POST` | `/api/v1/sources/{id}/collect` | `Integration.Manage` | 5 |

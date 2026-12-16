@@ -386,10 +386,11 @@ public sealed class RegistrySyncJobTests(SqlServerFixture sql)
     [Trait("Requirement", "ФВ-8.11")]
     public async Task Сутність_з_довідником_іде_в_синк_а_не_в_збір()
     {
-        // Обидві неактивні: диспетчер питає лише RegistryDefId, а збирач і синк
-        // тут — замінники.
+        // Обидві створено неактивними й увімкнено лише на прогін (задача збору вимкненої сутності пропускається,
+        // fx-source-entity-active-toggle): диспетчер питає лише RegistryDefId, а збирач і синк тут — замінники.
         var bound = await EntityAsync(await RegistryAsync(RegistrySourceKind.Local), active: false);
         var plain = await EntityAsync(registryDefId: null, active: false);
+        await using var active = await ActiveSourceEntities.ActivateAsync(sql.ConnectionString, bound, plain);
 
         await using var db = Context();
 

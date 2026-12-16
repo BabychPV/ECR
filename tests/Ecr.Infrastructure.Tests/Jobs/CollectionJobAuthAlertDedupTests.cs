@@ -40,6 +40,7 @@ public sealed class CollectionJobAuthAlertDedupTests(SqlServerFixture sql)
     {
         await using var db = Context();
         var (dataSourceId, entityIds) = await ArrangeAsync(db, entities: 5);
+        await using var active = await ActiveSourceEntities.ActivateAsync(sql.ConnectionString, [.. entityIds]);
         var tag = CollectionJob.ConnectionTag(dataSourceId);
         var clock = new TestClock(Now);
 

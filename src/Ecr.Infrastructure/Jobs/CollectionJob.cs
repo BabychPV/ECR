@@ -43,6 +43,28 @@ public sealed class CollectionJob(
         ArgumentNullException.ThrowIfNull(progress);
 
         var request = CollectionJobRequest.Parse(payload);
+
+        // fx-source-entity-active-toggle (огляд #1280): сутність вимкнено з інтерфейсу — задача (тик розкладу, що встиг
+        // спрацювати, «Зібрати» з черги, вікно наздоганяння) завершується чисто з причиною, без читання джерела, синку
+        // довідника/подій і руху розкладу. Невдача тут означала б «Failed» на кожен тик за стан, який адміністратор обрав сам.
+        if (await db.SourceEntities.AsNoTracking()
+                .AnyAsync(e => e.Id == request.SourceEntityId && !e.IsActive, ct)
+                .ConfigureAwait(false))
+        {
+            await progress
+                .ReportKeyAsync(
+                    100,
+                    "jobs.collectionEntityInactive",
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["sourceEntityId"] = request.SourceEntityId.ToString(CultureInfo.InvariantCulture),
+                    },
+                    ct)
+                .ConfigureAwait(false);
+
+            return;
+        }
+
         var schedule = await ScheduleAsync(request.SourceEntityId, ct).ConfigureAwait(false);
 
         var now = clock.UtcNow;

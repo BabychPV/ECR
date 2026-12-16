@@ -847,6 +847,42 @@ public sealed class CollectionScheduleHandlersTests
         Assert.Equal("err.ECR-REQ-0422.collectionScheduleDependencyCycle", refused.Details!["messageKey"]);
     }
 
+    /// <summary>
+    /// fx-source-entity-active-toggle (огляд #1280, MED): розклад ВИМКНЕНОЇ сутності створюється й зберігається, але в
+    /// планувальник не ставиться — інакше кожен тик давав би невдалу задачу збору. Увімкнення сутності поставить його сам.
+    /// </summary>
+    /// <remarks>Мутація: прибрати перевірку активності в обробнику створення — постановка є, червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public async Task Розклад_вимкненої_сутності_створюється_але_не_ставиться_в_планувальник()
+    {
+        _store.Entities[78] = ("ENT-78", "Entity 78");
+        _store.InactiveEntities.Add(78);
+
+        await Create().HandleAsync(78, Hourly, isEnabled: true, lookbackDays: null, dependsOnScheduleId: null, CancellationToken.None);
+
+        Assert.Single(_store.AddCalls);
+        Assert.Empty(_scheduler.Scheduled);
+    }
+
+    /// <summary>
+    /// fx-source-entity-active-toggle (огляд #1280, MED): правка розкладу вимкненої сутності зберігається, але в планувальник
+    /// не ставиться.
+    /// </summary>
+    /// <remarks>Мутація: прибрати перевірку активності в обробнику збереження — постановка є, червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    public async Task Правка_розкладу_вимкненої_сутності_зберігається_але_не_ставиться_в_планувальник()
+    {
+        var schedule = Add(Hourly);
+        _store.Rows[^1] = _store.Rows[^1] with { SourceEntityActive = false };
+
+        await Save().HandleAsync(schedule.Id, Nightly, isEnabled: true, lookbackDays: null, Version(schedule), CancellationToken.None);
+
+        Assert.Equal(Nightly, schedule.CronExpression);
+        Assert.Empty(_scheduler.Scheduled);
+    }
+
     private void Allow(string permission)
         => _access.BuildProfileAsync(Actor, Arg.Any<CancellationToken>())
             .Returns(new AccessBuilder { UserId = Actor }.Permission(permission).Build());
@@ -891,6 +927,9 @@ public sealed class CollectionScheduleHandlersTests
         /// <summary>Вид сутності (D-597) за ідентифікатором; немає — Element.</summary>
         public Dictionary<int, SourceEntityKind> EntityKinds { get; } = [];
 
+        /// <summary>Сутності, вимкнені з інтерфейсу (fx-source-entity-active-toggle).</summary>
+        public HashSet<int> InactiveEntities { get; } = [];
+
         public RegistrySourceKind KindOf(int sourceEntityId)
             => LocalEntities.Contains(sourceEntityId) ? RegistrySourceKind.Local : RegistrySourceKind.External;
 
@@ -910,7 +949,8 @@ public sealed class CollectionScheduleHandlersTests
                         3,
                         "SRC-3",
                         KindOf(sourceEntityId),
-                        EntityKinds.GetValueOrDefault(sourceEntityId, SourceEntityKind.Element))
+                        EntityKinds.GetValueOrDefault(sourceEntityId, SourceEntityKind.Element),
+                        !InactiveEntities.Contains(sourceEntityId))
                     : null);
 
         /// <summary>Узяті замки залежностей: з'єднання і чи було це всередині транзакції.</summary>
@@ -952,7 +992,8 @@ public sealed class CollectionScheduleHandlersTests
 
             var entity = Entities[schedule.SourceEntityId];
             Rows.Add(new ScheduledSourceEntity(
-                schedule, entity.Code, entity.Name, 3, "SRC-3", KindOf(schedule.SourceEntityId)));
+                schedule, entity.Code, entity.Name, 3, "SRC-3", KindOf(schedule.SourceEntityId),
+                SourceEntityActive: !InactiveEntities.Contains(schedule.SourceEntityId)));
         }
 
         public void Remove(CollectionSchedule schedule)

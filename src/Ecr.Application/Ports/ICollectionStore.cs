@@ -25,6 +25,12 @@ public interface ICollectionStore
     public Task<SourceEntity?> FindSourceEntityAsync(int sourceEntityId, CancellationToken ct);
 
     /// <summary>
+    /// Сутність джерела, активна чи вимкнена, — ВІДСТЕЖУВАНА; <c>null</c> — її немає. Лише для вмикання/вимикання
+    /// (fx-source-entity-active-toggle): решта дій вимкненої сутності не бачить (<see cref="FindSourceEntityAsync"/>).
+    /// </summary>
+    public Task<SourceEntity?> FindSourceEntityAnyStateAsync(int sourceEntityId, CancellationToken ct);
+
+    /// <summary>
     /// PI-FLOW-C2 самоогляд: чи вже є записи, зіставлені за ключем цієї сутності, — зовнішні ключі записів
     /// прив'язаного довідника в її з'єднанні або зв'язки подій її мапінгів подій.
     /// </summary>

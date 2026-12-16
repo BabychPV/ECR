@@ -1,6 +1,7 @@
 using Ecr.Application.Calculations.Subjects;
 using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
 using Ecr.Application.Common;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
@@ -240,6 +241,25 @@ public sealed class CalcSubjectStreamStatusTests
         jobs.EnqueueCoalescedAsync<ICalcSubjectSyncJob>(CalcSubjectSyncHandler.TargetKey(Id), Arg.Any<object?>(), Arg.Any<CancellationToken>(), UserId)
             .Returns("job-new");
         Assert.Equal("job-new", await service.StartSyncAsync(Id, default));
+    }
+
+    /// <summary>
+    /// fx-source-entity-active-toggle (огляд #1280, LOW): «Прочитати зараз» для потоку вимкненої сутності відмовляє одразу (409 з
+    /// причиною), а не ставить задачу, що впаде пізніше.
+    /// </summary>
+    /// <remarks>Мутація: прибрати перевірку в <c>StartSyncAsync</c> — задача ставиться, червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Синхронізація_потоку_вимкненої_сутності_відмовляє_до_постановки()
+    {
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        var (service, sync, _) = Create(Query, jobs: jobs, write: true);
+        sync.FindStreamAsync(Id, Arg.Any<CancellationToken>()).Returns(Config(Query) with { SourceEntityActive = false });
+
+        var refused = await Assert.ThrowsAsync<BusinessRuleException>(() => service.StartSyncAsync(Id, default));
+
+        Assert.Equal(CalcSubjectSyncHandler.SourceEntityInactiveKey, refused.Details!["messageKey"]);
+        await jobs.DidNotReceiveWithAnyArgs().EnqueueCoalescedAsync<ICalcSubjectSyncJob>(default!, default, default, default);
     }
 
     private static void State(ICalcSubjectSyncStore sync, string signature, string? message = null)

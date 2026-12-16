@@ -56,6 +56,17 @@ export function setSourceEntityKeyAttribute(id: number, keyAttribute: string | n
   });
 }
 
+/**
+ * Вмикає (`true`) або вимикає (`false`) окрему сутність збору (fx-source-entity-active-toggle). Вимкнена не збирається ні
+ * розкладом, ні кнопкою; повтор того самого стану — без змін. Споживач — `SourceEntityActiveToggle.tsx`.
+ */
+export function setSourceEntityActive(id: number, isActive: boolean): Promise<SourceEntity> {
+  return apiFetch<SourceEntity>(`/api/v1/sources/${id}/active`, {
+    method: 'PUT',
+    body: JSON.stringify({ isActive }),
+  });
+}
+
 /** Спосіб читання й обрані колонки з ролями сутності збору (майстер PI, крок 3; integ-pi-source-wizard). */
 export type SetSourceEntityColumnsBody = components['schemas']['SetSourceEntityColumnsRequest'];
 
