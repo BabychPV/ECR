@@ -1258,15 +1258,18 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
   // довідників (ID → код) один раз для будь-якої кількості `Lookup`-колонок,
   // потім по одному запиту записів НА ДОВІДНИК (не на колонку — кілька
   // колонок можуть ділити той самий довідник, `gridColumns` вище).
+  // ✎ debts-1216 (#2): колонки — зі зрізу цілком, а до нього з першого екрана (ті самі колонки): записи довідників
+  // питаються паралельно зі зрізом, а не після нього.
+  const lookupSourceColumns = data?.columns ?? head.data?.slice.columns;
   const lookupRegistryDefIds = useMemo(
     () => [
       ...new Set(
-        (data?.columns ?? [])
+        (lookupSourceColumns ?? [])
           .filter((column) => column.dataType === 'Lookup' && column.lookupRegistryDefId !== null)
           .map((column) => column.lookupRegistryDefId as number),
       ),
     ],
-    [data],
+    [lookupSourceColumns],
   );
 
   // ✎ Permits: колонка Lookup може вказувати на шапку типу дозволу (`PRM_<TYPE>`) — звичайний перелік довідників
@@ -1348,7 +1351,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
 
       // HSE401: усі Lookup-колонки довідника мають один фільтр `level=X` - звужуємо перелік на сервері (`?level=`);
       // інакше перелік спільний, а кожна колонка звужує його сама (`entriesOfLevel`).
-      const level = sharedLookupLevel(data?.columns ?? [], id);
+      const level = sharedLookupLevel(lookupSourceColumns ?? [], id);
 
       // ⛔ Темпоральний довідник без дати не питається взагалі: запит без
       // `asOf` сервер відхиляє (`422`), а будь-яка «здогадана» дата показала б
