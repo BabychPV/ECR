@@ -29,7 +29,8 @@ const files = [
 const used = new Set<string>();
 for (const text of files) {
   for (const match of text.matchAll(/'(projects\.(?:archiveTransferPreview|unarchiveCancel)(?:\.[A-Za-z0-9]+)+)'/g)) {
-    used.add(match[1] ?? '');
+    // ✎ restore-tails: причина `restorePending` живе в секції сіду PROJECTS-restore-mails.sql, не тут.
+    if (match[1] !== 'projects.archiveTransferPreview.restorePending') used.add(match[1] ?? '');
   }
 }
 
