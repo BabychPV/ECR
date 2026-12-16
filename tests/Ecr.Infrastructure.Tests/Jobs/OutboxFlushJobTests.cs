@@ -26,6 +26,8 @@ public sealed class OutboxFlushJobTests
                 "project.rollover.unowned", "project.archive.notReady", "project.archive.archived",
                 "archive.transfer.announced", "archive.transfer.done", "archive.transfer.deferred", "archive.transfer.failed",
                 "archive.transfer.unarchived", "archive.transfer.restoreFailed", // ✎ P8a: повернення з архіву
+                "archive.transfer.restoreAnnounced", "archive.transfer.restoreDeferred", // ✎ restore-tails: ніч повернення
+                "archive.transfer.unarchivedWindowExtended", // ✎ restore-tails: вікно продовжено (П9)
             ],
             OutboxFlushJob.EventCodes);
         Assert.True(typeof(IOutboxFlushJob).IsAssignableFrom(typeof(OutboxFlushJob)));

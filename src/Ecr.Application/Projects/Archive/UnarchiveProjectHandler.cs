@@ -102,12 +102,15 @@ public sealed class ProjectUnarchiving(
     /// <param name="actorUserId">Хто попросив.</param>
     /// <param name="correlationId">Кореляція.</param>
     /// <param name="restored">Рік повернуто з <c>arc.*</c> цієї ночі (для журналу).</param>
+    /// <param name="extension">
+    /// ✎ restore-tails: нічна перевірка П9 продовжила вікно (<paramref name="offsetDays"/> — уже продовжене); <c>null</c> — ні.
+    /// </param>
     /// <param name="now">Момент.</param>
     /// <param name="ct">Скасування.</param>
     /// <returns>Нове вікно.</returns>
     public async Task<ProjectWindowView> ApplyAsync(
-        Project project, int? offsetDays, string reason, int actorUserId, string? correlationId, bool restored, DateTime now,
-        CancellationToken ct)
+        Project project, int? offsetDays, string reason, int actorUserId, string? correlationId, bool restored,
+        UnarchiveWindowExtension? extension, DateTime now, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(project);
         var oldOffset = project.WindowOffsetDays;
@@ -118,6 +121,7 @@ public sealed class ProjectUnarchiving(
         var window = await windowResolver.ResolveAsync(windowDefaults, ProjectWindowFacts.Of(project), ct).ConfigureAwait(false);
         var view = ProjectWindowView.Of(window, offsetDays);
         var year = YearOf(project);
+        var windowEnds = view.WindowLastDay.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         await audit.WriteStructureChangeAsync(
             new StructureChangeRecord(
                 now,
@@ -134,25 +138,35 @@ public sealed class ProjectUnarchiving(
                     windowEndsAtUtc = view.WindowEndsAtUtc,
                     year,
                     restoredFromArchive = restored,
+                    windowExtended = extension is not null,
+                    requestedWindowOffsetDays = extension?.RequestedOffsetDays,
                 }),
-                ChangeReason: reason,
+                ChangeReason: extension is null ? reason : reason + ExtendedReasonSuffix(windowEnds),
                 ChangedByUserId: actorUserId,
                 CorrelationId: correlationId),
             ct).ConfigureAwait(false);
 
         await notifier.TransferAsync(
-            ArchiveTransferMail.Unarchived,
+            extension is null ? ArchiveTransferMail.Unarchived : ArchiveTransferMail.UnarchivedWindowExtended,
             [project.Id],
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["projects"] = project.Code,
                 ["year"] = year.ToString(CultureInfo.InvariantCulture),
                 ["reason"] = reason,
-                ["windowEnds"] = view.WindowLastDay.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                ["windowEnds"] = windowEnds,
             },
             ct).ConfigureAwait(false);
         return view;
     }
+
+    /// <summary>
+    /// ✎ restore-tails: суфікс причини в журналі структурних змін, коли нічна перевірка П9 продовжила вікно (мова журналу —
+    /// як у решти системних причин; людині те саме каже лист <see cref="ArchiveTransferMail.UnarchivedWindowExtended"/>).
+    /// </summary>
+    /// <param name="windowEnds">Новий останній день вікна, <c>yyyy-MM-dd</c>.</param>
+    public static string ExtendedReasonSuffix(string windowEnds)
+        => $" [window extended to {windowEnds}: the requested window would end before the return date + 7 days]";
 
     /// <summary>
     /// Нічний диригент: рік запиту вже повернуто процедурою — проєкт у роботу, запит <see cref="ArchiveRestoreStatus.Done"/>,
@@ -173,8 +187,14 @@ public sealed class ProjectUnarchiving(
                           ?? throw ProjectVisibility.NotFound(request.ProjectId);
             if (project.Status == ProjectStatus.Archived)
             {
+                // ✎ restore-tails (П9): кнопка перевіряла «≥ сьогодні + 7» у день запиту; рік повертається цієї ночі (чи пізніше,
+                // після відкладення) — тож перевірка ще раз на момент повернення, з мінімальним продовженням.
+                var systemDefault = await ProjectWindowResolution.SystemOffsetDaysAsync(windowDefaults, innerCt).ConfigureAwait(false);
+                var extension = UnarchiveWindowRecheck.Decide(
+                    ProjectWindowFacts.Of(project), request.WindowOffsetDays, systemDefault, now, windowResolver);
                 _ = await ApplyAsync(
-                        project, request.WindowOffsetDays, request.Reason, request.RequestedBy, null, restored: true, now, innerCt)
+                        project, extension?.OffsetDays ?? request.WindowOffsetDays, request.Reason, request.RequestedBy, null,
+                        restored: true, extension, now, innerCt)
                     .ConfigureAwait(false);
                 unarchived = true;
             }
@@ -352,7 +372,9 @@ public sealed class UnarchiveProjectHandler(
             if (transferred.Count == 0)
             {
                 var window = await core
-                    .ApplyAsync(project, request.WindowOffsetDays, reason, profile.UserId, currentUser.CorrelationId, restored: false, now, innerCt)
+                    .ApplyAsync(
+                        project, request.WindowOffsetDays, reason, profile.UserId, currentUser.CorrelationId, restored: false,
+                        extension: null, now, innerCt)
                     .ConfigureAwait(false);
                 await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
                 result = new UnarchiveProjectResult(projectId, ActiveState, year, null, window);

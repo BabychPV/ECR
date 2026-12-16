@@ -1,7 +1,9 @@
 using System.Globalization;
 using Ecr.Application.Ports;
+using Ecr.Application.Projects;
 using Ecr.Application.Projects.Archive;
 using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
@@ -36,6 +38,12 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// червоний «Повторна_архівація…» (знімок лишився після повернення); <c>usp_ArchiveYear</c> зі <c>@snapTaken = 1</c>
 /// (знімок не копіюється) — той самий тест червоний уже після першого перенесення.
 /// </para>
+/// <para>
+/// ✎ restore-tails: ще роки 2067 (<see cref="PreviewYear"/> — план із чергою), 2069 (<see cref="ExtendYear"/> — продовження вікна
+/// П9) і 2078 (<see cref="DeferYear"/> — відкладене повернення); не запускались при написанні (ПК зайнятий) — перевірка в CI.
+/// Мутації, що мають їх червонити: листи ночі повернення не шлються — червоні «Повернення…» і «Відкладене_повернення…»;
+/// без <c>UnarchiveWindowRecheck</c> — червоний «Закоротке_вікно…»; планування без черги — червоний «План_із_чергою…».
+/// </para>
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -50,6 +58,9 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
     private const int CancelRaceYear = 2075;
     private const int ReArchiveYear = 2076;
     private const int ReArchiveOtherYear = 2077;
+    private const int PreviewYear = 2067;
+    private const int ExtendYear = 2069;
+    private const int DeferYear = 2078;
     private const int Offset = 900; // кінець 2070 + 900 днів — далеко за «сьогодні» тестів.
 
     private static readonly DateTime Now = new(2072, 1, 10, 3, 45, 0, DateTimeKind.Utc);
@@ -62,6 +73,9 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
         var other = await ReadyProjectAsync(OtherYear, 71.5m);
         await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {other.ProjectId}, @FromPeriodKey = {Key(OtherYear)}, @ToPeriodKey = {Key(OtherYear)};");
         var target = await ReadyProjectAsync(RestoreYear, 70.25m);
+        // ✎ restore-tails: рік проєкту — 2070 (а не 2026 будівника): вікно «кінець 2070 + 900 днів» досить довге на ніч
+        // повернення, нічна перевірка П9 його не продовжує.
+        await PinYearAsync(target.ProjectId, RestoreYear);
         var hot = await HotJsonAsync(RestoreYear);
         await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {target.ProjectId}, @FromPeriodKey = {Key(RestoreYear)}, @ToPeriodKey = {Key(RestoreYear)};");
         long? requestId = null;
@@ -99,6 +113,14 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
             Assert.Equal(1, await ScalarAsync<int>(
                 $"SELECT COUNT(*) FROM aud.StructureChange WHERE EntityType = N'Project' AND EntityId = {target.ProjectId} AND Operation = N'{ProjectUnarchiving.AuditOperation}' AND ChangedByUserId = 1"));
             Assert.Equal(ArchiveTransferMail.Unarchived, Assert.Single(run.Mails).Kind);
+            Assert.DoesNotContain("window extended", await ScalarAsync<string>(
+                $"SELECT TOP 1 ChangeReason FROM aud.StructureChange WHERE EntityType = N'Project' AND EntityId = {target.ProjectId} AND Operation = N'{ProjectUnarchiving.AuditOperation}' ORDER BY Id DESC"), StringComparison.Ordinal);
+
+            // ✎ restore-tails: ніч лише з поверненням теж оголошена листом — тому, хто просив (1), про цей проєкт.
+            var announced = Assert.Single(run.RestoreMails);
+            Assert.Equal((ArchiveTransferMail.RestoreAnnounced, target.ProjectId, 1), (announced.Kind, announced.ProjectId, announced.RequestedBy));
+            Assert.Equal(RestoreYear.ToString(CultureInfo.InvariantCulture), announced.Args["year"]);
+            Assert.Equal("2072-01-10 04:00 UTC", announced.Args["startsAt"]);
 
             // ⛔ Повторної позначки/перенесення тієї ж ночі не буде: рік більше не кандидат (повернутий проєкт активний).
             var replan = await run.Planning.PlanAsync(Now.AddHours(1), CancellationToken.None);
@@ -330,6 +352,140 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// ✎ restore-tails: ніч лише з поверненням, задача не завершилась до 04:30 — «відкладено»: процедури немає, пауза знята,
+    /// запит лишається <c>Pending</c> на наступну ніч, проєкт в архіві; листи тому, хто просив: «оголошено», тоді «відкладено» з
+    /// переліком задач. Архів побайтно той самий.
+    /// </summary>
+    [Fact]
+    public async Task Відкладене_повернення_лист_оголошення_і_відкладення_запит_лишається_в_черзі()
+    {
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(DeferYear), Key(DeferYear));
+        var doc = await ReadyProjectAsync(DeferYear, 78m);
+        var requestId = await EnqueueAsync(doc.ProjectId, DeferYear, Offset);
+        var jobId = $"RecalculationJob-{Guid.NewGuid():N}";
+        const string code = "Ecr.Infrastructure.Jobs.RecalculationJob";
+        await using (var db = sql.CreateContext())
+        {
+            db.JobProgresses.Add(new JobProgress(jobId, code, Now));
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            var before = await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None);
+            var fromId = await LastStepIdAsync();
+            var run = Arrange(DeferYear, [requestId], transferEnabled: false, heartbeatJobId: jobId);
+
+            await run.Job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+
+            Assert.Empty(run.Executor.Calls);
+            Assert.Null(await StateAsync());
+            Assert.Equal(
+                [("plan", "Succeeded"), ("announced", "Succeeded"), ("paused", "Succeeded"), ("deferred", ArchiveTransferJob.DeferredStatus), ("cleared", "Succeeded")],
+                await StepsAsync(fromId));
+            Assert.Equal(ArchiveRestoreStatus.Pending, await ScalarAsync<string>($"SELECT Status FROM itg.ArchiveTransferRequest WHERE Id = {requestId}"));
+            Assert.Equal((int)ProjectStatus.Archived, await ScalarAsync<int>($"SELECT Status FROM doc.Project WHERE Id = {doc.ProjectId}"));
+            Assert.Equal(
+                [ArchiveTransferMail.RestoreAnnounced, ArchiveTransferMail.RestoreDeferred],
+                run.RestoreMails.Select(m => m.Kind));
+            Assert.All(run.RestoreMails, m => Assert.Equal((doc.ProjectId, 1), (m.ProjectId, m.RequestedBy)));
+            Assert.Contains(code, run.RestoreMails[1].Args["reason"], StringComparison.Ordinal);
+            Assert.Empty(run.Mails);
+            ArchiveFingerprint.AssertUnchanged(before, await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None));
+        }
+        finally
+        {
+            await ExecuteAsync($"DELETE FROM itg.JobProgress WHERE JobId = N'{jobId}';");
+            await CleanupAsync(requestId);
+        }
+    }
+
+    /// <summary>
+    /// ✎ restore-tails (П9, нічна перевірка): запит просив вікно «кінець 2069 + 10 днів», а рік повертається 10.01.2072 о 04:00 —
+    /// зміщення продовжено мінімально (747 днів: останній день 17.01.2072), журнал із суфіксом і прапорцем, лист «повернуто,
+    /// вікно продовжено».
+    /// </summary>
+    [Fact]
+    public async Task Закоротке_вікно_запиту_продовжується_вночі_до_дня_повернення_плюс_7()
+    {
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(ExtendYear), Key(ExtendYear));
+        var target = await ReadyProjectAsync(ExtendYear, 69.5m);
+        await PinYearAsync(target.ProjectId, ExtendYear);
+        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {target.ProjectId}, @FromPeriodKey = {Key(ExtendYear)}, @ToPeriodKey = {Key(ExtendYear)};");
+        long? requestId = null;
+        try
+        {
+            requestId = await EnqueueAsync(target.ProjectId, ExtendYear, 10);
+            var run = Arrange(ExtendYear, [requestId.Value], transferEnabled: false);
+
+            await run.Job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+
+            var restoredAt = Now + TimeSpan.FromMinutes(15);
+            Assert.Equal((int)ProjectStatus.Active, await ScalarAsync<int>($"SELECT Status FROM doc.Project WHERE Id = {target.ProjectId}"));
+            var offset = await ScalarAsync<int>($"SELECT WindowOffsetDays FROM doc.Project WHERE Id = {target.ProjectId}");
+            Assert.Equal(747, offset);
+            var facts = new ProjectWindowFacts(new DateOnly(ExtendYear, 1, 1), new DateOnly(ExtendYear, 12, 31), null, "UTC");
+            Assert.True(ProjectWindowResolver.Instance.Resolve(facts with { WindowOffsetDays = offset }, 45).EndsAtUtc >= restoredAt.AddDays(7));
+            Assert.True(ProjectWindowResolver.Instance.Resolve(facts with { WindowOffsetDays = offset - 1 }, 45).EndsAtUtc < restoredAt.AddDays(7));
+            Assert.Equal(
+                "P8a test restore" + ProjectUnarchiving.ExtendedReasonSuffix("2072-01-17"),
+                await ScalarAsync<string>(
+                    $"SELECT TOP 1 ChangeReason FROM aud.StructureChange WHERE EntityType = N'Project' AND EntityId = {target.ProjectId} AND Operation = N'{ProjectUnarchiving.AuditOperation}' ORDER BY Id DESC"));
+            Assert.Contains("\"requestedWindowOffsetDays\":10", await ScalarAsync<string>(
+                $"SELECT TOP 1 NewJson FROM aud.StructureChange WHERE EntityType = N'Project' AND EntityId = {target.ProjectId} AND Operation = N'{ProjectUnarchiving.AuditOperation}' ORDER BY Id DESC"), StringComparison.Ordinal);
+            Assert.Equal(ArchiveTransferMail.UnarchivedWindowExtended, Assert.Single(run.Mails).Kind);
+            Assert.Equal(ArchiveRestoreStatus.Done, await ScalarAsync<string>($"SELECT Status FROM itg.ArchiveTransferRequest WHERE Id = {requestId}"));
+        }
+        finally
+        {
+            await CleanupAsync(requestId);
+            await RestoreAsync(target.ProjectId, ExtendYear);
+        }
+    }
+
+    /// <summary>
+    /// ✎ restore-tails: план із чергою повернень — готовий рік, на який чекає запит повернення, не кандидат і не «було б
+    /// перенесено»: причина <see cref="ArchiveTransferBlocker.RestorePending"/>, у попередньому перегляді — окремим рядком.
+    /// Без черги той самий рік — кандидат. Нічого не змінює.
+    /// </summary>
+    [Fact]
+    public async Task План_із_чергою_повернень_рік_заблокований_у_перегляді_окремо()
+    {
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(PreviewYear), Key(PreviewYear));
+        var doc = await ReadyProjectAsync(PreviewYear, 67m);
+        var requestId = await EnqueueAsync(doc.ProjectId, PreviewYear, Offset);
+        try
+        {
+            await using var db = sql.CreateContext();
+            var readiness = new ArchiveReadinessStore(db);
+            var settings = Substitute.For<IProjectWindowStore>();
+            var store = new OnlyYear(new ArchiveTransferStore(db), PreviewYear);
+
+            var without = await new ArchiveTransferPlanning(store, readiness, readiness, settings).PlanAsync(Now, CancellationToken.None);
+            Assert.Contains(without.WouldTransfer, y => y.Year == PreviewYear);
+
+            var plan = await new ArchiveTransferPlanning(
+                    store, readiness, readiness, settings, restores: new OnlyRequests(new ArchiveRestoreQueue(db), [requestId]))
+                .PlanAsync(Now, CancellationToken.None);
+
+            Assert.DoesNotContain(plan.WouldTransfer, y => y.Year == PreviewYear);
+            Assert.DoesNotContain(plan.Candidates, y => y.Year == PreviewYear);
+            var year = Assert.Single(plan.Years, y => y.Year == PreviewYear);
+            Assert.Contains(year.Issues, i => i.Kind == ArchiveTransferBlocker.RestorePending && i.ProjectId == doc.ProjectId);
+            var view = ArchiveTransferPreviewView.Of(plan);
+            Assert.DoesNotContain(view.Years, y => y.Year == PreviewYear);
+            var blocked = Assert.Single(view.Blocked, y => y.Year == PreviewYear);
+            Assert.Equal(ArchiveTransferPreviewView.RestorePendingReasonKey, blocked.ReasonKey);
+            Assert.Contains(blocked.Projects, p => p.ProjectId == doc.ProjectId);
+            Assert.Equal(ArchiveRestoreStatus.Pending, await ScalarAsync<string>($"SELECT Status FROM itg.ArchiveTransferRequest WHERE Id = {requestId}"));
+        }
+        finally
+        {
+            await CleanupAsync(requestId);
+        }
+    }
+
     // ── Збирання ─────────────────────────────────────────────────────────────
 
     private static int Key(int year) => (year * 100) + 1;
@@ -340,7 +496,8 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
         Func<Func<int, int, int, CancellationToken, Task<ArchiveYearRun?>>, int, CancellationToken, Task<ArchiveYearRun?>>? behavior = null,
         int batchSize = 100_000,
         bool transferEnabled = true,
-        Func<Task>? afterList = null)
+        Func<Task>? afterList = null,
+        string? heartbeatJobId = null)
     {
         var clock = new TestClock(Now);
         var db = sql.CreateContext();
@@ -363,20 +520,35 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
                 mails.Add(new Mail(call.ArgAt<ArchiveTransferMail>(0), call.ArgAt<IReadOnlyList<int>>(1)));
                 return Task.CompletedTask;
             });
+        var restoreMails = new List<RestoreMail>();
+        notifier.RestoreAsync(Arg.Any<ArchiveTransferMail>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<IReadOnlyDictionary<string, string>>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                restoreMails.Add(new RestoreMail(
+                    call.ArgAt<ArchiveTransferMail>(0), call.ArgAt<int>(1), call.ArgAt<int>(2),
+                    new Dictionary<string, string>(call.ArgAt<IReadOnlyDictionary<string, string>>(3), StringComparer.Ordinal)));
+                return Task.CompletedTask;
+            });
         var queue = new OnlyRequests(new ArchiveRestoreQueue(db), requestIds, afterList);
         var unarchiving = new ProjectUnarchiving(
             new PeriodStore(db, clock), new ProjectWindowStore(db), queue, new UnitOfWork(db, clock), new AuditWriter(db), notifier);
         var executor = new ProbeRestoreExecutor(db, capabilities, sql.ConnectionString, behavior);
         var timing = new ArchiveTransferTiming(
-            TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(30), TimeSpan.FromSeconds(15), (delay, _) =>
+            TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(30), TimeSpan.FromSeconds(15), async (delay, _) =>
             {
                 clock.Advance(delay);
-                return Task.CompletedTask;
+                if (heartbeatJobId is not null)
+                {
+                    // ✎ restore-tails: задача жива — її процес підтверджує це, поки диригент чекає (відкладення).
+                    await ExecuteAsync(string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"UPDATE itg.JobProgress SET HeartbeatAt = '{clock.UtcNow:yyyy-MM-ddTHH:mm:ss}' WHERE JobId = N'{heartbeatJobId}';"));
+                }
             });
         var job = new ArchiveTransferJob(
             db, capabilities, planning, window, notifier, clock, timing: timing,
             restores: queue, unarchiving: unarchiving, restoreExecutor: executor);
-        return new Arranged(job, executor, window, mails, planning);
+        return new Arranged(job, executor, window, mails, planning, restoreMails);
     }
 
     /// <summary>Заархівований річний проєкт з однією клітинкою й рядком; закриті періоди.</summary>
@@ -441,6 +613,10 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
             new ArchiveRestoreRequest(0, year, projectId, 1, "P8a test restore", offset, Now.AddDays(-1)), CancellationToken.None);
     }
 
+    /// <summary>✎ restore-tails: рік проєкту — рік тесту (будівник ставить 2026), пояс UTC: вікно рахується від кінця цього року.</summary>
+    private Task PinYearAsync(int projectId, int year)
+        => ExecuteAsync($"UPDATE doc.Project SET PeriodStart = '{year}-01-01', PeriodEnd = '{year}-12-31', TimeZoneId = N'UTC' WHERE Id = {projectId};");
+
     private Task CleanupAsync(long? requestId)
         => requestId is null ? Task.CompletedTask : ExecuteAsync($"DELETE FROM itg.ArchiveTransferRequest WHERE Id = {requestId};");
 
@@ -497,8 +673,11 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
 
     private sealed record Mail(ArchiveTransferMail Kind, IReadOnlyList<int> Projects);
 
+    private sealed record RestoreMail(ArchiveTransferMail Kind, int ProjectId, int RequestedBy, IReadOnlyDictionary<string, string> Args);
+
     private sealed record Arranged(
-        ArchiveTransferJob Job, ProbeRestoreExecutor Executor, IMaintenanceWindow Window, List<Mail> Mails, ArchiveTransferPlanning Planning);
+        ArchiveTransferJob Job, ProbeRestoreExecutor Executor, IMaintenanceWindow Window, List<Mail> Mails, ArchiveTransferPlanning Planning,
+        List<RestoreMail> RestoreMails);
 
     /// <summary>Справжнє сховище, але бачить лише проєкти свого року.</summary>
     private sealed class OnlyYear(IArchiveTransferStore inner, int year) : IArchiveTransferStore

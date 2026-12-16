@@ -47,7 +47,10 @@ public sealed class ArchiveReadinessMailNotifier(
     /// <summary>Код події черги «проєкт заархівовано автоматично».</summary>
     public const string ArchivedEventCode = "project.archive.archived";
 
-    /// <summary>✎ P7a: префікс кодів подій нічного перенесення: <c>archive.transfer.{announced,done,deferred,failed}</c>.</summary>
+    /// <summary>
+    /// ✎ P7a: префікс кодів подій нічного перенесення: <c>archive.transfer.{announced,done,deferred,failed}</c>; ✎ P8a/restore-tails —
+    /// і повернення: <c>{unarchived,restoreFailed,restoreAnnounced,restoreDeferred,unarchivedWindowExtended}</c>.
+    /// </summary>
     public const string TransferEventPrefix = "archive.transfer.";
 
     /// <summary>Усі коди подій архіву (для «відправити зараз»).</summary>
@@ -222,6 +225,24 @@ public sealed class ArchiveReadinessMailNotifier(
             users.UnionWith(recipients.Users.Where(u => u.Email).Select(u => u.UserId));
         }
 
+        _ = await ProjectMailQueue
+            .EnqueueAsync(
+                mailboxes, catalog, outbox, TransferEventCode(kind), TransferSubjectKey(kind), TransferBodyKey(kind), users,
+                _ => new Dictionary<string, string>(args, StringComparer.Ordinal), ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// ✎ restore-tails: адресати — той, хто попросив (навіть без керування проєктом), і власник проєкту (без нього — ролі з
+    /// керуванням), без повторів; адреси без пошти відсіює <see cref="ProjectMailQueue"/>. ⚠ Без власного <c>SaveChanges</c>.
+    /// </remarks>
+    public async Task RestoreAsync(
+        ArchiveTransferMail kind, int projectId, int requestedBy, IReadOnlyDictionary<string, string> args, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        var recipients = await resolver.ResolveOwnerOrManagersAsync(projectId, ct).ConfigureAwait(false);
+        var users = new SortedSet<int>(recipients.Users.Where(u => u.Email).Select(u => u.UserId)) { requestedBy };
         _ = await ProjectMailQueue
             .EnqueueAsync(
                 mailboxes, catalog, outbox, TransferEventCode(kind), TransferSubjectKey(kind), TransferBodyKey(kind), users,

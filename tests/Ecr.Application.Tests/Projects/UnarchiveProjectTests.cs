@@ -213,6 +213,57 @@ public sealed class UnarchiveProjectTests
         await _notifier.DidNotReceiveWithAnyArgs().TransferAsync(default, default!, default!, default);
     }
 
+    /// <summary>
+    /// ✎ restore-tails (П9, нічна перевірка): запит просив вікно, яке на ніч повернення вже закінчувалось би раніше за
+    /// день повернення + 7 — зміщення продовжено мінімально (останній день — 17.03.2027), журнал із суфіксом і прапорцем,
+    /// рядок зміни вікна з причиною людини, лист «повернуто, вікно продовжено».
+    /// </summary>
+    /// <remarks>Мутація: <c>CompleteRestoreAsync</c> без перевірки — червоний (зміщення 60, лист <c>Unarchived</c>).</remarks>
+    [Fact]
+    public async Task Нічне_завершення_продовжує_закоротке_вікно_до_дня_повернення_плюс_7()
+    {
+        var project = ArrangeArchived();
+        var request = new ArchiveRestoreRequest(5, 2026, project.Id, 42, "Перерахунок", 60, Now.AddDays(-20));
+
+        Assert.True(await Core().CompleteRestoreAsync(request, Now, CancellationToken.None));
+
+        // 31.12.2026 + 76 днів = 17.03.2027: кінець вікна 18.03 00:00 UTC ≥ 10.03 09:00 + 7 днів; 75 днів уже мало.
+        Assert.Equal(76, project.WindowOffsetDays);
+        _windows.Received(1).AddChange(Arg.Is<ProjectWindowChange>(c => c.NewOffsetDays == 76 && c.Reason == "Перерахунок"));
+        await _audit.Received(1).WriteStructureChangeAsync(
+            Arg.Is<StructureChangeRecord>(r =>
+                r.Operation == ProjectUnarchiving.AuditOperation
+                && r.ChangeReason == "Перерахунок" + ProjectUnarchiving.ExtendedReasonSuffix("2027-03-17")
+                && r.NewJson!.Contains("\"windowExtended\":true", StringComparison.Ordinal)
+                && r.NewJson!.Contains("\"requestedWindowOffsetDays\":60", StringComparison.Ordinal)
+                && r.NewJson!.Contains("\"windowOffsetDays\":76", StringComparison.Ordinal)),
+            Arg.Any<CancellationToken>());
+        await _notifier.Received(1).TransferAsync(
+            ArchiveTransferMail.UnarchivedWindowExtended, Arg.Is<IReadOnlyList<int>>(ids => ids.Single() == project.Id),
+            Arg.Is<IReadOnlyDictionary<string, string>>(a => a["windowEnds"] == "2027-03-17" && a["reason"] == "Перерахунок"),
+            Arg.Any<CancellationToken>());
+        await _notifier.DidNotReceive().TransferAsync(
+            ArchiveTransferMail.Unarchived, Arg.Any<IReadOnlyList<int>>(), Arg.Any<IReadOnlyDictionary<string, string>>(), Arg.Any<CancellationToken>());
+        await _queue.Received(1).CompleteAsync(5, ArchiveRestoreStatus.Done, Now, null, Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>✎ restore-tails: досить довге вікно лишається як просили — без суфікса, прапорець <c>false</c>, лист звичайний.</summary>
+    [Fact]
+    public async Task Нічне_завершення_довгого_вікна_не_продовжує()
+    {
+        var project = ArrangeArchived();
+        var request = new ArchiveRestoreRequest(5, 2026, project.Id, 42, "Перерахунок", LongOffset, Now.AddDays(-1));
+
+        _ = await Core().CompleteRestoreAsync(request, Now, CancellationToken.None);
+
+        Assert.Equal(LongOffset, project.WindowOffsetDays);
+        await _audit.Received(1).WriteStructureChangeAsync(
+            Arg.Is<StructureChangeRecord>(r => r.ChangeReason == "Перерахунок" && r.NewJson!.Contains("\"windowExtended\":false", StringComparison.Ordinal)),
+            Arg.Any<CancellationToken>());
+        await _notifier.Received(1).TransferAsync(
+            ArchiveTransferMail.Unarchived, Arg.Any<IReadOnlyList<int>>(), Arg.Any<IReadOnlyDictionary<string, string>>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public void Домен_відмовляє_поки_рік_переноситься()
     {
