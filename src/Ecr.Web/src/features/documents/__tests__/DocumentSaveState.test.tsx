@@ -14,10 +14,10 @@ function edit(rowKey: string, columnCode: string, value: number) {
   return { rowKey, columnCode, value, isEmpty: false, baseVersion: 'V1' };
 }
 
-function show(readOnly = false): HTMLElement {
+function show(readOnly = false, quiet = false): HTMLElement {
   render(
     <MantineProvider theme={testTheme}>
-      <DocumentSaveState readOnly={readOnly} />
+      <DocumentSaveState readOnly={readOnly} quiet={quiet} />
     </MantineProvider>,
   );
 
@@ -36,6 +36,19 @@ describe('DocumentSaveState', () => {
 
     expect(state.textContent).toBe('⟦document.saveState.allSaved⟧');
     expect(state.getAttribute('aria-live')).toBe('polite');
+  });
+
+  // ✎ doc-head-a2 (вада 7): у шапці (`quiet`) «All changes saved» мовчить, «N unsaved» — видно (тон попередження).
+  it('quiet: усе збережено — без тексту; незбережені — «N unsaved»', () => {
+    openDocument(1);
+    const state = show(false, true);
+    expect(state.textContent).toBe('');
+    expect(state.getAttribute('data-silent')).toBe('true');
+    expect(state.getAttribute('role')).toBe('status');
+
+    act(() => putPendingEdit(Table, Period, edit('R1', 'C1', 1)));
+    expect(state.getAttribute('data-silent')).toBeNull();
+    expect(state.textContent).toBe('⟦document.saveState.unsaved.one (count=1)⟧');
   });
 
   it('незбережені правки документа — число словами; спорожніло — «Saved HH:MM»', () => {

@@ -33,7 +33,7 @@ afterEach(() => {
 describe('DocumentPage: шапка документа в одному рядку з Issues (AC-4)', () => {
   // ✎ doc-header-redesign: той самий рядок тепер — ряд «Next step» шапки (`document-head-tools` праворуч), окремого
   // рядка `[data-doc-headrow]` над сіткою для них немає (він лишається лише для розгорнутої шапки).
-  it('згорнута шапка і кнопки інспектора — праворуч у ряду «Next step» шапки, шапка ліворуч від кнопок', async () => {
+  it('згорнута шапка і кнопки інспектора — праворуч у рядку 2 шапки перед діями; «Document header» — окремим рядком під ним', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -101,8 +101,11 @@ describe('DocumentPage: шапка документа в одному рядку
     const headerRow = screen.getByTestId('document-head-header-row');
     expect(headerRow.contains(screen.getByTestId('document-header-toggle'))).toBe(true);
     expect(tools.contains(screen.getByTestId('document-header-toggle'))).toBe(false);
-    expect(screen.getByTestId('document-next-row').compareDocumentPosition(headerRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByTestId('document-next-row').contains(tools)).toBe(true);
+    // ✎ doc-head-a2: кнопки інспектора — у рядку 2 (стан · Issues/Discussion/History · дії), «Document header» — під ним.
+    const toolbar = screen.getByTestId('document-head');
+    expect(tools.compareDocumentPosition(headerRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(toolbar.contains(tools)).toBe(true);
+    expect(tools.compareDocumentPosition(screen.getByTestId('document-actions')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Тіло шапки — у рядку під шапкою документа; згорнуте — рядок без видимого вмісту.
     expect((panel.parentElement as HTMLElement).hasAttribute('data-doc-headrow')).toBe(true);
   }, SlowEnvTimeout);

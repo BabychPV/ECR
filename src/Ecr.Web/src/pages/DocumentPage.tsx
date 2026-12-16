@@ -48,6 +48,7 @@ import { useNarrowScreen } from '@/shared/narrowScreen';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showApiError } from '@/shared/ui/notify';
 import { PageHeader } from '@/shared/ui/PageHeader';
+import { headSlotRef } from '@/features/documents/header/headSlots';
 import { currentProjectPeriodKey, useProjectCurrentPeriodDefault } from '@/features/documents/useProjectCurrentPeriodDefault';
 import {
   isYearLayout,
@@ -999,6 +1000,33 @@ function DocumentPageBody(): JSX.Element {
       : hasCalculationIssues(unmatchedRows)
         ? [{ periodKey, rows: unmatchedRows }]
         : [];
+  // ✎ doc-head-a2 (макет A″): календар проєкту для шапки (термін, Late/замок у смузі), відкриті для документа місяці і місяці,
+  // чиє джерело змінилося після затвердження (картка документа чи причина проблем розрахунку `sourceChangedAt`).
+  const headPeriods = useMemo(
+    () =>
+      (calendar.data?.periods ?? []).map((period) => ({
+        periodKey: period.periodKey,
+        state: period.state,
+        graceEndsAt: period.graceEndsAt ?? null,
+        endsAt: period.endsAt,
+      })),
+    [calendar.data],
+  );
+  const reopenedMonths = useMemo(
+    () => (summary.data?.reopenedPeriods ?? []).map((period) => period.periodKey),
+    [summary.data?.reopenedPeriods],
+  );
+  const sourceChangedMonths = useMemo(
+    () => [
+      ...new Set([
+        ...(summary.data?.sourceChangedPeriods ?? []),
+        ...issuePanels
+          .filter((month) => (month.rows.sourceIssues ?? []).some((issue) => (issue.sourceChangedAt ?? null) !== null))
+          .map((month) => month.periodKey),
+      ]),
+    ],
+    [summary.data?.sourceChangedPeriods, issuePanels],
+  );
 
   // ✎ Огляд M4 (4): посилання на місяць річного документа — сітка переходить до колонки цього місяця в першій таблиці
   // аркуша, що її має (місяці колонок — з `submission-target` аркуша, той самий запит, що в рядку дій), на перший рядок.
@@ -1176,9 +1204,12 @@ function DocumentPageBody(): JSX.Element {
       {(summary.error ?? tables.error) !== null && (
         <ErrorAlert error={summary.error ?? tables.error} onRetry={refetchBoth} />
       )}
+      {/* ✎ doc-head-a2 (макет A″, вада 9): «← Documents» прибрано — повернення й контекст дають крихти оболонки
+          («Projects › … › Documents › <ключ>»); рядок назви віддано смузі місяців. Довга назва — один рядок із трикрапкою
+          (повна — у `title`); < 1280 px смуга переходить окремим рядком під назву (`docHeadRow.css`). */}
+      <div className="ecr-doc-page-head" data-testid="document-page-head">
       <PageHeader
-        // ✎ b4b: «← Back to Documents» (KIT §1.5, макет `screen-document.js` `back`).
-        back={{ label: t('nav.backToDocuments'), href: '/' }}
+        clampTitle
         // ⛔ Директива "людське ім'я документа": ім'я ПОРУЧ із бізнес-ключем,
         // а не замість нього — ключ лишається видимим завжди.
         title={
@@ -1199,7 +1230,9 @@ function DocumentPageBody(): JSX.Element {
               ✎ D-474, п. 5: розкладка «рік» — одна копія, перемикача місяця немає. */
           yearLayout ? (
             // CALC-RESULTS (макет, варіант A): «Year YYYY» замість перемикача місяця (L7a: меню «Calculated» прибрано).
-            <Group gap="xs" wrap="nowrap">
+            <Group gap="xs" wrap="nowrap" className="ecr-doc-page-head-right">
+              {/* ✎ doc-head-a2 (рядок 1): місце смуги місяців — її малює панель дій (порталом, `headSlots.ts`). */}
+              <div className="ecr-head-strip-slot" data-testid="document-head-strip-slot" ref={headSlotRef.strip} />
               <Suspense fallback={null}>
                 <YearLayoutChips periodKey={periodKey} />
               </Suspense>
@@ -1239,6 +1272,7 @@ function DocumentPageBody(): JSX.Element {
           )
         }
       />
+      </div>
 
       {/* ✎ UI-14 (макет `screen-document.js`, `renderActions`): одна головна
           дія, ≤ 2 другорядні, решта — у меню «More»; ліворуч — стан словами.
@@ -1285,6 +1319,10 @@ function DocumentPageBody(): JSX.Element {
             // ✎ D-6 (п. 9): `?decide` діє один раз — застосовано (чи аркуш змінився) — прибрати з адреси.
             onDecideConsumed={() => setDecideParam(null)}
             workflowOff={document.workflowMode === 'None'}
+            // ✎ doc-head-a2: термін «Due …» і стан періоду в смузі — з календаря проєкту (той самий запит, що й вибір періоду).
+            periods={headPeriods}
+            reopenedMonths={reopenedMonths}
+            sourceChangedMonths={sourceChangedMonths}
             status={
               <>
                 {/* ✎ UI-15: чип стану аркуша і заповненість одним рядком
@@ -1302,6 +1340,9 @@ function DocumentPageBody(): JSX.Element {
                   workflowOff={document.workflowMode === 'None'}
                   stateScope={sheetStateScope}
                   stateOverride={sheetYearState}
+                  // ✎ doc-head-a2: стан аркуша за місяць уже каже чип шапки — «This sheet: …» не повторюємо. Виняток — копія на
+                  // місяць, відкритий лише для ЦЬОГО документа: «Reopened for this document» чип шапки не каже.
+                  hideState={yearLayout || !periodReopenedForDocument}
                 />
                 {/* ✎ doc-header-redesign: «Changes: …» (стан збереження) — факт другого рядка шапки (`DocumentActionBar`). */}
                 {/* ✎ DOCUX L8 (№9): копія на місяць — «Reopened until …» чипом у рядку стану (рік — `ReopenedMonthsChip` у шапці). */}

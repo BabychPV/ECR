@@ -258,7 +258,7 @@ test('SHEETNAME: copy marker — подана копія після перера
   await page.goto(
     `/documents/${String(doc.documentId)}?periodKey=${String(doc.periodKey)}&sheet=${SheetCode}~${String(copy.sheetCopyId)}`,
   );
-  await expect(page.locator('[data-recalculated-after-submission]')).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('[data-warn="recalculatedAfterSubmit"]')).toBeVisible({ timeout: 60_000 });
   await shot(page, '04-submitted-copy-recalculated-marker');
 });
 

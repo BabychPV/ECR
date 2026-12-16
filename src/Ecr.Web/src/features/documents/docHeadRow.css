@@ -64,3 +64,55 @@
   /* ✎ fx-live-b64-meds AC-3: від шапки до картки аркуша було 18 px (проміжок Stack 16 + рамка) - тут до ≤ 12. */
   margin-bottom: -8px;
 }
+
+/*
+ * ✎ doc-head-a2 (макет A″, рядок 1; стан 33 «вузьке вікно»): назва документа (один рядок із трикрапкою, повна — у `title`)
+ * і праворуч смуга місяців + «Year YYYY». ≥ 1280 px — в одному рядку; вужче — смуга переходить окремим рядком під назву.
+ */
+/*
+ * ✎ doc-head-a2 (e2e 49823562970, docHeadGeometry «approver 1366, текст xlarge, відкрито Issues»: смуга 1070 > 1046): чи
+ * вміщається смуга поруч із назвою, вирішує ШИРИНА ШАПКИ, а не вікна (інспектор і розмір тексту забирають місце й на 1366).
+ * Рядок переноситься сам (flex-wrap): назва бере решту, але не менше ~16 знаків; не вміщається смуга — вона йде своїм рядком,
+ * а якщо й там тісно — переносить місяці всередині себе. Селектор із `body:has(...)` — сильніший за старе правило
+ * doc-header-1366-3 у documentToolbar.css (nowrap для 1181–1500 px).
+ */
+body:has([data-testid='document-toolbar']) .ecr-doc-page-head > .mantine-Group-root {
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: calc(var(--mantine-spacing-xs) / 2);
+}
+
+body:has([data-testid='document-toolbar']) .ecr-doc-page-head > .mantine-Group-root > :first-child {
+  flex: 1 1 calc(16rem * var(--ecr-fs, 1));
+  min-width: 0;
+}
+
+body:has([data-testid='document-toolbar']) .ecr-doc-page-head > .mantine-Group-root > :last-child {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+body:has([data-testid='document-toolbar']) .ecr-doc-page-head .ecr-doc-page-head-right {
+  flex-wrap: wrap;
+  row-gap: calc(var(--mantine-spacing-xs) / 2);
+}
+
+body:has([data-testid='document-toolbar']) .ecr-doc-page-head .ecr-month-strip {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+@media (max-width: 1279.98px) {
+  .ecr-doc-page-head > .mantine-Group-root {
+    flex-wrap: wrap;
+  }
+
+  .ecr-doc-page-head > .mantine-Group-root > :last-child {
+    flex-basis: 100%;
+  }
+
+  .ecr-doc-page-head-right {
+    flex-wrap: wrap;
+  }
+}

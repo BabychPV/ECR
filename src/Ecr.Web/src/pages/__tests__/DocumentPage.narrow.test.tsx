@@ -203,7 +203,8 @@ describe('DocumentPage: вузький екран — лише читання (U
       emulateNarrow(true);
       show({ projectStatus: 'Active', periodState: 'Open', sheetState: 'Submitted' });
 
-      expect(await screen.findByText('⟦grid.submittedReadOnlyHint⟧', {}, { timeout: SlowEnvTimeout })).toBeTruthy();
+      // ✎ doc-head-a2 (макет A″): поданий аркуш — чип стану «хто · коли» у рядку 2 шапки (речення посібника прибрано: вада 5).
+      expect((await screen.findByTestId('document-sheet-banner', {}, { timeout: SlowEnvTimeout })).getAttribute('data-sheet-state-chip')).toBe('Submitted');
       expect(screen.queryByTestId('docs-narrow-note')).toBeNull();
     },
     SlowEnvTimeout,

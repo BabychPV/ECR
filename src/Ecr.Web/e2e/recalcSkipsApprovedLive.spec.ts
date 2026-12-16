@@ -263,7 +263,7 @@ test.describe('Recalculation skips approved sheets and marks recalculated submit
     await expect(page).toHaveURL(new RegExp(`/documents/${id}\\?periodKey=${period}&sheet=`));
 
     await page.goto(`/documents/${id}?periodKey=${period}&sheet=${encodeURIComponent(submitted.sheetCode)}`);
-    await expect(page.locator('[data-recalculated-after-submission]')).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('[data-warn="recalculatedAfterSubmit"]')).toBeVisible({ timeout: 60_000 });
 
     // ── Documents: фільтр «Partly submitted» ───────────────────────────────────────────────────
     // Перелік документів живе на `/` (routes.ts: home), не на `/documents`.

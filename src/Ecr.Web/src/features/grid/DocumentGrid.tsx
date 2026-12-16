@@ -310,6 +310,7 @@ import { withRowLockMarks } from '@/features/rowLocks/gridRowLockMarks';
 import { RowLockControl } from '@/features/rowLocks/RowLockControl';
 import { activeLocksByRow, belongsTo } from '@/features/rowLocks/rowLockModel';
 import { useRowLocks } from '@/features/rowLocks/useRowLocks';
+import { GridHeight } from '@/features/grid/gridFitHeight';
 
 /** Властивості grid. */
 interface DocumentGridProps {
@@ -3922,7 +3923,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
           onBeforerangeedit={onBeforeRangeEdit}
           onAfteredit={onAfterEdit}
           onAftercolumnresize={onColumnResize}
-          style={{ height: '70vh' }}
+          style={{ height: GridHeight }}
         />
       </div>
 

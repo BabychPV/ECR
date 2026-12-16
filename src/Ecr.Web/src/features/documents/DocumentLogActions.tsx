@@ -1,7 +1,8 @@
-import { Suspense, lazy, useState, type JSX } from 'react';
+import { Suspense, lazy, useEffect, useState, type JSX } from 'react';
 import { Menu } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import type { DocumentLogKind } from './DocumentLogDialog';
+import { onCompareVersionsRequest } from './header/headSignals';
 
 /**
  * Діалог — окремим чанком (`D-132`): разом із журналом і порівнянням він не
@@ -35,6 +36,8 @@ export function useDocumentLogActions({
   readonly year?: boolean;
 }): DocumentLogActions {
   const [kind, setKind] = useState<DocumentLogKind | null>(null);
+  // ✎ doc-head-a2 (вада 3): «Recalculated after submit · Compare with submitted» у шапці відкриває це саме порівняння версій.
+  useEffect(() => onCompareVersionsRequest(() => setKind('compare')), []);
 
   return {
     menuItems: [

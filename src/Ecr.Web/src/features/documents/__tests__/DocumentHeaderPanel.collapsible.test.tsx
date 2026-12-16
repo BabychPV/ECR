@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useRequiredHeader, type RequiredHeaderSignal } from '@/features/documents/header/headSignals';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { DocumentHeaderPanel } from '@/features/documents/DocumentHeaderPanel';
@@ -70,6 +71,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+let signal: RequiredHeaderSignal | null = null;
+const current = (): RequiredHeaderSignal | null => signal;
+
+/** Підписник сигналу (як шапка документа): останнє значення — у `signal`. */
+function renderSignal(): () => { missing: number } | null {
+  function Probe(): null {
+    signal = useRequiredHeader();
+    return null;
+  }
+  render(<Probe />);
+  return () => (signal === null ? null : { missing: signal.missing });
+}
+
 describe('DocumentHeaderPanel: згорнута секція (UI-16)', () => {
   it('за замовчуванням згорнута, у заголовку — підсумок значень; кнопки «Save» не видно', async () => {
     show([field({}), field({ code: 'DATE', dataType: 'String', label: { values: { en: 'Report date' } }, value: '2026-10-05', headerFieldDefId: 2 })]);
@@ -111,6 +125,30 @@ describe('DocumentHeaderPanel: згорнута секція (UI-16)', () => {
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(await screen.findByRole('textbox', { name: 'Operator *' })).toBeDefined();
+  });
+
+  // ✎ doc-head-a2 (вада 2): шапка документа каже «Fill N required fields» біля «Submit» — сигнал від цієї секції за ЗБЕРЕЖЕНИМИ
+  // значеннями (правило сервера `RequiredHeaderCheck`); заповнили й зберегли — сигнал знято; без права редагування — теж є
+  // (сервер відмовить однаково).
+  it('сигнал «порожні обов\'язкові поля» — кількість за збереженими значеннями; reveal розгортає секцію', async () => {
+    show([
+      field({ isRequired: true, value: null }),
+      field({ code: 'DATE', headerFieldDefId: 2, isRequired: true, value: '  ' }),
+      field({ code: 'NOTE', headerFieldDefId: 3, isRequired: false, value: null }),
+    ], false);
+    const probe = renderSignal();
+    await waitFor(() => expect(probe()).toEqual({ missing: 2 }));
+    const toggle = screen.getByTestId('document-header-toggle');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    act(() => current()?.reveal());
+    await waitFor(() => expect(toggle.getAttribute('aria-expanded')).toBe('true'));
+  });
+
+  it('усі обов\'язкові заповнені — сигналу немає', async () => {
+    show([field({ isRequired: true, value: 'x' })]);
+    const probe = renderSignal();
+    await screen.findByTestId('document-header-toggle');
+    expect(probe()).toBeNull();
   });
 
   it('незбережена правка не ховається: поки поле змінене, згорнути не можна', async () => {

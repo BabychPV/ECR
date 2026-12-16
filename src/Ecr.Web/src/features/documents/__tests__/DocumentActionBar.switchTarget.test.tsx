@@ -221,12 +221,13 @@ describe.each([
     const describedBy = submit.getAttribute('aria-describedby') ?? '';
     expect(describedBy).not.toBe('');
     expect(document.getElementById(describedBy.split(' ').at(-1) ?? '')?.textContent).toContain('common.loading');
-    // ▾ теж на місці, але вибирати серед періодів попередньої відповіді не дає.
-    const pick = screen.getByTestId('submit-period-pick');
-    expect(pick.getAttribute('aria-disabled')).toBe('true');
-    fireEvent.click(pick);
+    // ✎ doc-head-a2 (вада 8): ▾ біля кнопки немає; «More» не пропонує періоди попередньої відповіді.
+    expect(screen.queryByTestId('submit-period-pick')).toBeNull();
+    fireEvent.click(screen.getByTestId('document-more'));
     await flush();
-    expect(document.querySelector('[data-submit-period]')).toBeNull();
+    expect(document.querySelector('[data-testid="document-submit-pick"]')).toBeNull();
+    fireEvent.click(screen.getByTestId('document-more'));
+    await flush();
 
     // ⛔ Клік (і Enter/Space — той самий `click`) під час перевірки НЕ шле ціль попереднього аркуша/періоду.
     fireEvent.click(submit);

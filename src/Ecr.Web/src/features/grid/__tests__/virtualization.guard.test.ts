@@ -25,7 +25,7 @@ describe('ФВ-14.29: віртуалізація сітки', () => {
     expect(code).not.toMatch(/disableVirtual[XY]/);
   });
 
-  it.each(['theme="compact"', 'rowSize={rowSize}', "style={{ height: '70vh' }}"])(
+  it.each(['theme="compact"', 'rowSize={rowSize}', 'style={{ height: GridHeight }}'])(
     'стенд і DocumentGrid мають однаковий %s',
     (prop) => {
       expect(Product).toContain(prop);

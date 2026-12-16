@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
 import { useHeadSlot } from './header/headSlots';
+import { publishRequiredHeader } from './header/headSignals';
 import {
   Alert,
   Badge,
@@ -375,6 +376,8 @@ export interface DocumentHeaderPanelProps {
  * документа шапки немає»: панель тоді не малюється ЗОВСІМ, а не показує
  * порожню картку із заголовком і без жодного поля (`D15-06`).
  */
+const FieldBoxStyle = { display: 'contents' } as const;
+
 export function DocumentHeaderPanel({
   documentId,
   canEdit,
@@ -755,6 +758,33 @@ export function DocumentHeaderPanel({
   );
   const unlistedLabelsByRegistryId = useUnlistedLookupLabels(unlistedRequests, accessDocumentId);
 
+  // ✎ doc-head-a2 (макет A″, вада 2): скільки обов'язкових полів шапки порожні ЗА ЗБЕРЕЖЕНИМИ значеннями — те саме правило,
+  // що сервер застосовує при поданні (`RequiredHeaderCheck`: `IsRequired`, значення порожнє чи пробіли → `ECR-HDR-0422`).
+  // Шапка документа показує «Fill N required fields» біля «Submit», а клік розгортає цю секцію й ставить фокус на перше поле.
+  const savedMissing = seedFields.filter((field) => field.isRequired && isEmptyHeaderValue(field.value));
+  const savedMissingRequired = savedMissing.length;
+  const firstMissingCode = savedMissing[0]?.code ?? null;
+  const revealRequired = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    revealRequired.current = () => {
+      setOpened(true);
+      const panel = document.querySelector<HTMLElement>('[data-testid="document-header-panel"]');
+      panel?.scrollIntoView?.({ block: 'nearest' });
+      // Поле з'являється після розгортання (Collapse) — фокус у наступному кадрі.
+      requestAnimationFrame(() => {
+        // `CSS.escape` є не скрізь (jsdom) — код поля в лапках атрибута досить екранувати від лапок і скісних рисок.
+        const code = firstMissingCode === null ? null : firstMissingCode.replace(/["\\]/g, '\\$&');
+        const box = code === null ? null : panel?.querySelector<HTMLElement>(`[data-header-field-box="${code}"]`);
+        box?.querySelector<HTMLElement>('input:not([type="hidden"]), textarea, button')?.focus();
+      });
+    };
+  });
+  const [stableReveal] = useState(() => () => revealRequired.current());
+  useEffect(() => {
+    publishRequiredHeader(savedMissingRequired > 0 ? { missing: savedMissingRequired, reveal: stableReveal } : null);
+  }, [savedMissingRequired, stableReveal]);
+  useEffect(() => () => publishRequiredHeader(null), []);
+
   // ⚠ Поки триває перший запит — нічого: сторінка вже показує кілька
   // одночасних завантажень (`summary`/`tables`/`validation`), і ще один
   // скелет тут додав би шуму без інформації (той самий вибір, що
@@ -871,7 +901,12 @@ export function DocumentHeaderPanel({
       : undefined;
 
   const renderField = (field: DocumentHeaderField, key: ContractKey | null): JSX.Element => {
-    const input = renderInput(field, key);
+    // ✎ doc-head-a2: обгортка без власної розкладки (`display: contents`) — «Fill N required fields» знаходить поле за кодом.
+    const input = (
+      <div key={field.code} style={FieldBoxStyle} data-header-field-box={field.code}>
+        {renderInput(field, key)}
+      </div>
+    );
     const permitRegistry = periodKey === undefined ? undefined : permitRegistryOf(field);
     if (periodKey === undefined || permitRegistry === undefined) return input;
 

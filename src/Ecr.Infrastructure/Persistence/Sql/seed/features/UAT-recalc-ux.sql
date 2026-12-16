@@ -9,15 +9,13 @@ SELECT v.[Key], v.Lang, v.Val
     (N'documents.statePartlySubmitted', N'ru', N'Подан частично'),
     (N'status.sheet.PartlySubmitted', N'ru', N'Подан частично'),
     (N'sheet.recalculatedAfterSubmission', N'ru', N'Пересчитано после подачи'),
-    (N'sheet.recalculatedAfterSubmissionHint', N'ru', N'числа этого листа изменились после подачи. Проверьте их перед утверждением.'),
     (N'jobs.recalcSheetLog', N'kz', N'Бекітілген парақтар өткізілді: {skipped}. Берілген парақтар қайта есептелді (келісушіге белгіленді): {recalculatedSubmitted}.'),
     (N'recalc.skippedSummary', N'kz', N'Бекітілген парақтар өткізілді: {count} — олардың сандары өзгертілмеді'),
     (N'recalc.skippedTruncated', N'kz', N'Тек алғашқы {shown} көрсетілген.'),
     (N'recalc.nothingToRecalculate', N'kz', N'Қайта есептейтін ештеңе жоқ: барлық парақтар бекітілген. Бекітілген сандар қайта есептелмейді.'),
     (N'documents.statePartlySubmitted', N'kz', N'Ішінара берілген'),
     (N'status.sheet.PartlySubmitted', N'kz', N'Ішінара берілген'),
-    (N'sheet.recalculatedAfterSubmission', N'kz', N'Берілгеннен кейін қайта есептелді'),
-    (N'sheet.recalculatedAfterSubmissionHint', N'kz', N'бұл парақтың сандары берілгеннен кейін өзгерді. Бекітер алдында тексеріңіз.')
+    (N'sheet.recalculatedAfterSubmission', N'kz', N'Берілгеннен кейін қайта есептелді')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -32,8 +30,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'recalc.nothingToRecalculate', N'en', N'Nothing to recalculate: all sheets are approved. Approved numbers are never recalculated.', 1),
     (N'documents.statePartlySubmitted', N'en', N'Partly submitted', 1),
     (N'status.sheet.PartlySubmitted', N'en', N'Partly submitted', 1),
-    (N'sheet.recalculatedAfterSubmission', N'en', N'Recalculated after submission', 1),
-    (N'sheet.recalculatedAfterSubmissionHint', N'en', N'numbers on this sheet changed after it was submitted. Review them before approving.', 1)
+    (N'sheet.recalculatedAfterSubmission', N'en', N'Recalculated after submission', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

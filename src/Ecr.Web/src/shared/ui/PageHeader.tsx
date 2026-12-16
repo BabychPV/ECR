@@ -132,6 +132,12 @@ export interface PageHeaderProps {
 
   /** ✎ C-14: тримати під пояснення висоту двох рядків — для сторінок, де під шапкою вкладки з різними поясненнями. */
   readonly reserveDescriptionLines?: boolean | undefined;
+
+  /**
+   * ✎ doc-head-a2 (макет A″, стан 33): довга назва — один рядок із трикрапкою, повна — у `title` (сторінка документа: справа
+   * в тому ж рядку смуга місяців). Без пропа — як було (назва переноситься).
+   */
+  readonly clampTitle?: boolean | undefined;
 }
 
 /**
@@ -207,6 +213,7 @@ export function PageHeader({
   more,
   moreLabel = 'More',
   reserveDescriptionLines = false,
+  clampTitle = false,
 }: PageHeaderProps): JSX.Element {
   const heading = useRef<HTMLHeadingElement>(null);
   const focused = useRef(false);
@@ -261,6 +268,7 @@ export function PageHeader({
       style={quietFocus ? { outline: 'none' } : undefined}
       data-quiet-focus={quietFocus ? '' : undefined}
       onBlur={() => setQuietFocus(false)}
+      {...(clampTitle ? { lineClamp: 1, title } : {})}
     >
       {title}
     </Title>
