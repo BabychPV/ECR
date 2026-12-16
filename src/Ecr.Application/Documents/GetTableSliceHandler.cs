@@ -358,7 +358,7 @@ public sealed class GetTableSliceHandler(
             cells = overlaid[tableInstanceId];
         }
 
-        // ✎ HSE400: розрахункові рядки (рядки шаблону «лише для читання») таблиці «місяці в колонках» отримують число місячного модуля в колонці місяця —
+        // ✎ HSE400: розрахункові рядки (роль рядка шаблону CalculationRole) таблиці «місяці в колонках» отримують число місячного модуля в колонці місяця —
         // тим самим посиланням (`D-69`). Таблиця іншої розкладки або без таких рядків — жодного запиту.
         var monthColumns = Calculations.MonthRowResultOverlay.MonthColumns(table);
         if (monthColumns.Count > 0)

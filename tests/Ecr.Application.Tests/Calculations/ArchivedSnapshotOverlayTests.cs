@@ -42,7 +42,7 @@ public sealed class ArchivedSnapshotOverlayTests
         typeof(Entity<int>).GetProperty(nameof(Entity<int>.Id))!.SetValue(table, TableDefId);
         table.AddRow(new RowDef(TableDefId, RowKey.Create("R1"), 1, new LocalizedText(), RowKind.Item));
         var calculated = new RowDef(TableDefId, RowKey.Create("F_GCV"), 2, new LocalizedText(), RowKind.Item);
-        calculated.SetReadOnly(true);
+        CalculatedRowFixture.Mark(calculated);
         table.AddRow(calculated);
         return table;
     }

@@ -214,7 +214,7 @@ public sealed class ParityModuleDbTests(SqlServerFixture sql)
         {
             var rowDef = new RowDef(document.TableDefId, RowKey.Create(key), ++ordinal,
                 new LocalizedText(new Dictionary<string, string> { ["en"] = key }), RowKind.Item);
-            rowDef.SetReadOnly(true);
+            Ecr.TestKit.CalculatedRowFixture.Mark(rowDef);
             db.RowDefs.Add(rowDef);
         }
 

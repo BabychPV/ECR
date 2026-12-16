@@ -129,12 +129,12 @@ public sealed class Hse400CompositionReader(
 
         var rowDefs = await db.RowDefs.AsNoTracking()
             .Where(r => chosenTableIds.Contains(r.TableDefId) && !r.IsDeleted)
-            .Select(r => new { r.TableDefId, r.RowKeyValue, r.Ordinal, r.ExportName, r.ExportAliasesJson, r.IsReadOnly })
+            .Select(r => new { r.TableDefId, r.RowKeyValue, r.Ordinal, r.ExportName, r.ExportAliasesJson, r.CalculationRole })
             .ToListAsync(ct).ConfigureAwait(false);
 
-        // ✎ no-hardcode PR11: розрахункові рядки — рядки шаблону «лише для читання» (дані, MonthColumnCalculatedRows), не префікс.
+        // ✎ no-hardcode PR11: розрахункові рядки — роль рядка в даних шаблону (RowDef.CalculationRole), не префікс і не IsReadOnly.
         var calculatedKeys = rowDefs
-            .Where(r => r.IsReadOnly)
+            .Where(r => r.CalculationRole != Domain.Enums.RowCalculationRole.None)
             .GroupBy(r => r.TableDefId)
             .ToDictionary(g => g.Key, g => g.Select(r => r.RowKeyValue).ToHashSet(StringComparer.OrdinalIgnoreCase));
         bool IsCalculated(int tableDefId, string rowKey)
@@ -314,7 +314,7 @@ public sealed class Hse400CompositionReader(
             }
 
             foreach (var rowKey in rowDefs
-                         .Where(r => r.TableDefId == tableDefId && r.IsReadOnly)
+                         .Where(r => r.TableDefId == tableDefId && r.CalculationRole != Domain.Enums.RowCalculationRole.None)
                          .Select(r => r.RowKeyValue)
                          .Distinct(StringComparer.OrdinalIgnoreCase))
             {

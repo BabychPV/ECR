@@ -285,7 +285,7 @@ public sealed class RegistryAsOfEngineTests(ITestOutputHelper output)
         foreach (var key in new[] { "EventDate", "Flow", "F_Mol" })
         {
             var row = new RowDef(GcvTable, RowKey.Create(key), ++ordinal, Text(key), RowKind.Item);
-            row.SetReadOnly(key == "F_Mol");
+            Ecr.TestKit.CalculatedRowFixture.Mark(row);
             table.AddRow(row);
         }
 

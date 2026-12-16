@@ -11,7 +11,7 @@ namespace Ecr.Application.Registries;
 /// <param name="RowKey">Ключ рядка: код компонента або ключ розрахункового рядка.</param>
 /// <param name="Value">Значення.</param>
 /// <param name="IsCalculated">
-/// Розрахунковий рядок: ✎ no-hardcode PR11 — рядок шаблону «лише для читання» (<c>MonthColumnCalculatedRows</c>), а не префікс ключа.
+/// Розрахунковий рядок: ✎ no-hardcode PR11 — роль рядка шаблону (<c>RowDef.CalculationRole</c>, <c>MonthColumnCalculatedRows</c>), а не префікс ключа.
 /// </param>
 public sealed record Hse400DocumentCell(int Year, int Month, string Stream, string RowKey, decimal Value, bool IsCalculated = false);
 
@@ -30,7 +30,7 @@ public sealed record Hse400CompositionRow(int Year, int Month, string Stream, st
 /// <remarks>
 /// ✎ no-hardcode-templates PR2 (людина 14.12): правила імен показників (канонічні імена, V2/_V2, маса, HMB, C6) перенесено в
 /// дані шаблону — <c>RowDef.ExportName</c>/<c>ExportAliases</c> (міграція NH01), розв'язувач <see cref="SourceExportNames"/>.
-/// ✎ PR11: констант більше немає — розрахункові рядки визначає шаблон (рядки «лише для читання»), виведений довідник — політика
+/// ✎ PR11: констант більше немає — розрахункові рядки визначає шаблон (роль рядка <c>CalculationRole</c>), виведений довідник — політика
 /// <c>DeletionPolicy</c> і перевірка публікації за даними (<c>PublishChecks.FindUnknownRegistryMentions</c>).
 ///
 /// Чиста логіка без БД: читання документа — <c>Hse400CompositionReader</c> (Infrastructure).

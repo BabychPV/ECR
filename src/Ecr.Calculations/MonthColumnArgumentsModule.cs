@@ -34,8 +34,8 @@ namespace Ecr.Calculations;
 /// <c>!Формула</c>, у результат НЕ потрапляє: порожня комірка з кроком-причиною, а не нуль.
 /// </para>
 /// <para>
-/// ⛔ Виняток — правило старої системи «нульова молекулярна вага»: якщо рядок-ціль <see cref="ZeroMolecularWeightTarget"/>
-/// таблиці в місяці дорівнює рівно нулю, УСІ рядки <c>F_…</c> цієї таблиці в цьому місяці — нуль (і замасковані теж),
+/// ⛔ Виняток — правило старої системи «нульова молекулярна вага»: якщо рядок-«запобіжник» таблиці (роль
+/// <see cref="RowCalculationRole.CalculatedZeroesTable"/> у даних шаблону) в місяці дорівнює рівно нулю, УСІ рядки <c>F_…</c> цієї таблиці в цьому місяці — нуль (і замасковані теж),
 /// без кроків-помилок. Стара система (<c>CalculationBaseAdv.Advanced</c>, CalculationBaseAdv.cs:292–301) так
 /// обриває розрахунок частини HSE400, щойно результат з <c>MolecularWeight</c> у ключі дорівнює «0», і звіт
 /// HSE400.Year показує нулі на весь місяць без вводу. Правило діє лише в цьому модулі (рівень <c>Module</c>), а не в
@@ -55,13 +55,6 @@ namespace Ecr.Calculations;
 /// </remarks>
 public sealed partial class MonthColumnArgumentsModule : ICalculationModule
 {
-    /// <summary>
-    /// Ціль формули (<see cref="MonthColumnCalculatedRows.TargetName"/> розрахункового рядка), чий нуль обнуляє всю таблицю
-    /// місяця (правило старої системи, див. зауваження до класу). ✎ no-hardcode PR11: розрахункові рядки — дані шаблону
-    /// (рядки «лише для читання», <see cref="MonthColumnCalculatedRows"/>), а не префікс ключа.
-    /// </summary>
-    public const string ZeroMolecularWeightTarget = "MolecularWeight";
-
     /// <summary>Код безрозмірної одиниці — запасна одиниця результату.</summary>
     private const string DimensionlessUnitCode = "one";
 
@@ -491,7 +484,8 @@ public sealed partial class MonthColumnArgumentsModule : ICalculationModule
     }
 
     /// <summary>
-    /// Таблиці, у яких рядок-ціль <see cref="ZeroMolecularWeightTarget"/> цього місяця пораховано рівно в нуль (не замаскований).
+    /// Таблиці, у яких рядок-«запобіжник» (<see cref="RowCalculationRole.CalculatedZeroesTable"/>) цього місяця пораховано рівно
+    /// в нуль (не замаскований). ✎ огляд L #1286: роль — дані шаблону, не ім'я цілі в коді.
     /// </summary>
     private static HashSet<long> ZeroMolecularWeightTables(
         CalculationOutput result, IReadOnlyList<FormulaTarget> targets, HashSet<string> tainted)
@@ -499,7 +493,7 @@ public sealed partial class MonthColumnArgumentsModule : ICalculationModule
         var zero = new HashSet<long>();
         foreach (var target in targets)
         {
-            if (!string.Equals(MonthColumnCalculatedRows.TargetName(target.RowKey), ZeroMolecularWeightTarget, StringComparison.OrdinalIgnoreCase)
+            if (!target.Table.ZeroesTableRows.Contains(target.RowKey)
                 || tainted.Contains(target.Formula.Code))
             {
                 continue;
@@ -570,21 +564,24 @@ public sealed partial class MonthColumnArgumentsModule : ICalculationModule
                 ? await _cells.ReadSliceAsync(tableInstanceId, periodKey, ct).ConfigureAwait(false)
                 : await reads.SliceAsync(tableInstanceId, periodKey, () => _cells.ReadSliceAsync(tableInstanceId, periodKey, ct)).ConfigureAwait(false);
 
-            // ✎ no-hardcode PR11: розрахункові рядки — рядки шаблону «лише для читання» (дані), ключ словника — ціль формули.
+            // ✎ no-hardcode PR11: розрахункові рядки — роль рядка в даних шаблону; ключ словника — ціль формули (повний ключ
+            // або однозначне коротке ім'я, MonthColumnCalculatedRows.Targets).
             var calculatedKeys = MonthColumnCalculatedRows.KeysOf(definition);
-            var calculated = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var present = new List<string>();
             var inputRows = new Dictionary<long, string>();
             foreach (var (rowKey, rowId) in rowIds)
             {
                 if (calculatedKeys.Contains(rowKey))
                 {
-                    calculated.TryAdd(MonthColumnCalculatedRows.TargetName(rowKey), rowKey);
+                    present.Add(rowKey);
                 }
                 else
                 {
                     inputRows[rowId] = rowKey;
                 }
             }
+
+            var calculated = MonthColumnCalculatedRows.Targets(present);
 
             var monthByColumn = monthColumns.ToDictionary(c => c.Value.Id, c => c.Key);
             var inputs = new Dictionary<int, List<(string RowKey, CellValueData Value)>>();
@@ -607,7 +604,9 @@ public sealed partial class MonthColumnArgumentsModule : ICalculationModule
                 list.Add((rowKey, cell.Value));
             }
 
-            tables.Add(new MonthTable(instance, definition.Code, monthColumns, calculated, inputs));
+            tables.Add(new MonthTable(
+                instance, definition.Code, monthColumns, calculated, inputs,
+                new HashSet<string>(MonthColumnCalculatedRows.ZeroesTableKeysOf(definition), StringComparer.OrdinalIgnoreCase)));
         }
 
         return tables;
@@ -732,7 +731,8 @@ public sealed partial class MonthColumnArgumentsModule : ICalculationModule
         string Code,
         Dictionary<int, ColumnDef> MonthColumns,
         Dictionary<string, string> CalculatedRows,
-        Dictionary<int, List<(string RowKey, CellValueData Value)>> Inputs);
+        Dictionary<int, List<(string RowKey, CellValueData Value)>> Inputs,
+        HashSet<string> ZeroesTableRows);
 
     /// <summary>Крок модуля: код, текст виразу для трейсу й одиниця результату (спільна форма формули й кроку скрипта).</summary>
     private sealed record ModuleStep(string Code, string Expression, int? OutputUnitId, bool BadUnit = false);

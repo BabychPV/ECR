@@ -55212,6 +55212,8 @@ export interface components {
             /** @description `null` — counted; `inactive` / `emptyStatus` — why not. */
             reason: null | string;
         };
+        /** @enum {unknown} */
+        RowCalculationRole: "None" | "Calculated" | "CalculatedZeroesTable" | null;
         /** @description ✎ R3 F2 (AC-8): calculation status of a row in the current run. */
         RowCalculationStatusDto: {
             /** @description Methodologies that counted the row. */
@@ -55235,6 +55237,7 @@ export interface components {
         };
         /** @description Рядок у відповіді на запис/читання через цей обробник. */
         RowDefDto: {
+            calculationRole?: components["schemas"]["RowCalculationRole"];
             cellDefaults?: null | {
                 [key: string]: string;
             };
@@ -56091,6 +56094,7 @@ export interface components {
         };
         /** @description Налаштування рядка фіксованої таблиці чернетки (`W5.2`). */
         SaveRowDefRequest: {
+            calculationRole?: null | components["schemas"]["RowCalculationRole"];
             /**
              * @description ✎ B175: значення комірок рядка за замовчуванням, код колонки → текст (Lookup — код запису; `""` — прибрати
              *     дефолт колонки). `null` — не чіпати наявні; `{}` — прибрати всі.
@@ -59884,6 +59888,7 @@ export interface components {
         };
         /** @description Рядок таблиці. */
         TemplatePackageRowDto: {
+            calculationRole?: null | components["schemas"]["RowCalculationRole"];
             cellDefaults: null | {
                 [key: string]: string;
             };
@@ -60034,6 +60039,8 @@ export interface components {
              *     прапорця (поведінка до D-461 не змінена) — прапорець для них зберігається, але на редагування не впливає.
              */
             allowManualOverride?: boolean;
+            /** @description ✎ no-hardcode PR11: роль рядка в розрахунку таблиці «місяці в колонках». */
+            calculationRole?: components["schemas"]["RowCalculationRole"];
             /** @description ✎ no-hardcode-templates: імена, які рядок дає як запасне джерело, → пріоритет; `null` — немає. */
             exportAliases?: null | {
                 [key: string]: number;

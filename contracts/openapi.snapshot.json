@@ -33184,6 +33184,14 @@
         ],
         "type": "object"
       },
+      "RowCalculationRole": {
+        "enum": [
+          "None",
+          "Calculated",
+          "CalculatedZeroesTable",
+          null
+        ]
+      },
       "RowCalculationStatusDto": {
         "description": "✎ R3 F2 (AC-8): calculation status of a row in the current run.",
         "properties": {
@@ -33245,6 +33253,9 @@
       "RowDefDto": {
         "description": "Рядок у відповіді на запис/читання через цей обробник.",
         "properties": {
+          "calculationRole": {
+            "$ref": "#/components/schemas/RowCalculationRole"
+          },
           "cellDefaults": {
             "additionalProperties": {
               "type": "string"
@@ -35108,6 +35119,17 @@
       "SaveRowDefRequest": {
         "description": "Налаштування рядка фіксованої таблиці чернетки (`W5.2`).",
         "properties": {
+          "calculationRole": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RowCalculationRole",
+                "description": "✎ no-hardcode PR11: роль рядка в розрахунку таблиці «місяці в колонках» (вхід / розрахунковий / розрахунковий-запобіжник, чий\nнуль обнуляє таблицю місяця). `null`/відсутній — НЕ чіпати наявну."
+              }
+            ]
+          },
           "cellDefaults": {
             "additionalProperties": {
               "type": "string"
@@ -43814,6 +43836,16 @@
         "additionalProperties": false,
         "description": "Рядок таблиці.",
         "properties": {
+          "calculationRole": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RowCalculationRole"
+              }
+            ]
+          },
           "cellDefaults": {
             "additionalProperties": {
               "type": "string"
@@ -44377,6 +44409,10 @@
           "allowManualOverride": {
             "description": "✎ D-461: формула рядка дозволяє ручне значення. ⚠ Цілі формули рядка в колонках вводу редагуються й без\nпрапорця (поведінка до D-461 не змінена) — прапорець для них зберігається, але на редагування не впливає.",
             "type": "boolean"
+          },
+          "calculationRole": {
+            "$ref": "#/components/schemas/RowCalculationRole",
+            "description": "✎ no-hardcode PR11: роль рядка в розрахунку таблиці «місяці в колонках»."
           },
           "exportAliases": {
             "additionalProperties": {

@@ -914,7 +914,7 @@ public sealed class TemplateVersionsController(
                 new SaveRowDefCommand(
                     request.LabelL10n, request.Ordinal, request.RowKind,
                     request.ParentRowKey, request.IsReadOnly, request.StyleId, request.CellDefaults,
-                    request.ExportName, request.ExportAliases),
+                    request.ExportName, request.ExportAliases, request.CalculationRole),
                 ct)
             .ConfigureAwait(false));
     }
@@ -1411,6 +1411,10 @@ public sealed record SaveStyleDefRequest(
 /// ✎ no-hardcode-templates: імена, які рядок дає як запасне джерело, → пріоритет (менше — раніше). <c>null</c> — не чіпати;
 /// <c>{}</c> — прибрати.
 /// </param>
+/// <param name="CalculationRole">
+/// ✎ no-hardcode PR11: роль рядка в розрахунку таблиці «місяці в колонках» (вхід / розрахунковий / розрахунковий-запобіжник, чий
+/// нуль обнуляє таблицю місяця). <c>null</c>/відсутній — НЕ чіпати наявну.
+/// </param>
 public sealed record SaveRowDefRequest(
     IReadOnlyDictionary<string, string> LabelL10n,
     int? Ordinal,
@@ -1420,7 +1424,8 @@ public sealed record SaveRowDefRequest(
     int? StyleId = null,
     IReadOnlyDictionary<string, string>? CellDefaults = null,
     string? ExportName = null,
-    IReadOnlyDictionary<string, int>? ExportAliases = null);
+    IReadOnlyDictionary<string, int>? ExportAliases = null,
+    Ecr.Domain.Enums.RowCalculationRole? CalculationRole = null);
 
 /// <summary>Налаштування формули чернетки (<c>W5.3</c>).</summary>
 /// <param name="Dialect">Діалект, за яким читається вираз.</param>

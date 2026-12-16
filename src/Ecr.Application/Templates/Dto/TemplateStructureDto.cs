@@ -289,6 +289,9 @@ public sealed record TemplateRowDto(
     /// <summary>✎ no-hardcode-templates: імена, які рядок дає як запасне джерело, → пріоритет; <c>null</c> — немає.</summary>
     public IReadOnlyDictionary<string, int>? ExportAliases { get; init; }
 
+    /// <summary>✎ no-hardcode PR11: роль рядка в розрахунку таблиці «місяці в колонках».</summary>
+    public RowCalculationRole CalculationRole { get; init; }
+
     /// <summary>
     /// ✎ D-461: формула рядка дозволяє ручне значення. ⚠ Цілі формули рядка в колонках вводу редагуються й без
     /// прапорця (поведінка до D-461 не змінена) — прапорець для них зберігається, але на редагування не впливає.

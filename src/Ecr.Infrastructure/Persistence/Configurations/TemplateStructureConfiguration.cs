@@ -271,6 +271,8 @@ public sealed class RowDefConfiguration : IEntityTypeConfiguration<RowDef>
         // неможливо прибрати скриптом, не з'ясувавши спершу його
         // випадкове ім'я на конкретній базі.
         builder.Property(x => x.IsReadOnly).HasDefaultValue(false, "DF_RowDef_RO");
+        builder.Property(x => x.CalculationRole).HasConversion<byte>()
+               .HasDefaultValue(Domain.Enums.RowCalculationRole.None, "DF_RowDef_CalcRole").ValueGeneratedNever();
         builder.Property(x => x.IsDeleted).HasDefaultValue(false, "DF_RowDef_Del");
         builder.LocalizedText(x => x.LabelL10n);
 

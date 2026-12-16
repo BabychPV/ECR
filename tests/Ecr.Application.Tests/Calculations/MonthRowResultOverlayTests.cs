@@ -227,11 +227,11 @@ public sealed class MonthRowResultOverlayTests
     }
 
     /// <summary>
-    /// ✎ no-hardcode PR11 (AC-U): розрахунковий рядок — ДАНІ шаблону («лише для читання» в таблиці «місяці в колонках»), а не
-    /// префікс ключа: синтетичний ключ без префікса розрахунковий, рядок із колишнім префіксом без позначки — вхід, видалений і
-    /// таблиця іншої розкладки — ні.
+    /// ✎ no-hardcode PR11 (AC-U): розрахунковий рядок — ДАНІ шаблону (роль рядка в таблиці «місяці в колонках»), а не префікс
+    /// ключа: синтетичний ключ без префікса розрахунковий, рядок із колишнім префіксом без ролі — вхід, видалений і таблиця
+    /// іншої розкладки — ні. ✎ огляд L #1286: рядок вводу, заблокований адміністратором («лише для читання», без ролі), — вхід.
     /// </summary>
-    /// <remarks>Мутація: <c>KeysOf</c> без умови <c>IsReadOnly</c> — червоний.</remarks>
+    /// <remarks>Мутації: <c>KeysOf</c> без умови ролі — червоний; роль замінено на <c>IsReadOnly</c> — червоний (LOCKED).</remarks>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [InlineData("F_GCV", true)]
@@ -240,9 +240,13 @@ public sealed class MonthRowResultOverlayTests
     [InlineData("F_INPUT", false)]
     [InlineData("CH4", false)]
     [InlineData("GONE", false)]
-    public void Розрахунковий_рядок_це_рядок_шаблону_лише_для_читання(string rowKey, bool expected)
+    [InlineData("LOCKED", false)]
+    public void Розрахунковий_рядок_це_роль_рядка_шаблону(string rowKey, bool expected)
     {
         var table = TableOf(("CH4", false), ("F_GCV", true), ("CALC_HEAT", true), ("F_INPUT", false), ("GONE", true));
+        var locked = new RowDef(TableDefId, RowKey.Create("LOCKED"), 99, new LocalizedText(), RowKind.Item);
+        locked.SetReadOnly(true);
+        table.AddRow(locked);
         table.Rows.Single(r => r.RowKeyValue == "GONE").SoftDelete(1, DateTime.UtcNow);
         Assert.Equal(expected, MonthRowResultOverlay.IsCalculatedRow(table, rowKey));
 
@@ -309,17 +313,18 @@ public sealed class MonthRowResultOverlayTests
         => new MonthRowResultOverlay(_methodologies, _results).ApplyAsync(
             DocumentId, PeriodKeyValue, InstanceId, Table, Rows, stored, Months, CancellationToken.None);
 
-    private static TableDef TableOf(params (string Key, bool ReadOnly)[] rows) => TableOf(TableLayoutKind.MonthsInColumns, rows);
+    private static TableDef TableOf(params (string Key, bool Calculated)[] rows) => TableOf(TableLayoutKind.MonthsInColumns, rows);
 
-    private static TableDef TableOf(TableLayoutKind layout, params (string Key, bool ReadOnly)[] rows)
+    private static TableDef TableOf(TableLayoutKind layout, params (string Key, bool Calculated)[] rows)
     {
         var table = new TableDef(1, EcrCode.Create("T"), new LocalizedText(), 1, layout, TableRowMode.Fixed);
         typeof(Entity<int>).GetProperty(nameof(Entity<int>.Id))!.SetValue(table, TableDefId);
         var ordinal = 0;
-        foreach (var (key, readOnly) in rows)
+        foreach (var (key, calculated) in rows)
         {
             var row = new RowDef(TableDefId, RowKey.Create(key), ++ordinal, new LocalizedText(), RowKind.Item);
-            row.SetReadOnly(readOnly);
+            row.SetCalculationRole(calculated ? RowCalculationRole.Calculated : RowCalculationRole.None);
+            row.SetReadOnly(calculated);
             table.AddRow(row);
         }
 

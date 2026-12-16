@@ -58,6 +58,23 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
         Assert.Equal(first.Years, second.Years);
     }
 
+    /// <summary>
+    /// ✎ огляд L #1286 (MED): рядок ВВОДУ, заблокований адміністратором («лише для читання», без ролі розрахунку), лишається вводом —
+    /// його значення читаються, а не відкидаються як «розрахунковий рядок без результату».
+    /// </summary>
+    /// <remarks>Мутація: у читачі роль замінено на <c>IsReadOnly</c> — червоний.</remarks>
+    [Fact]
+    public async Task Заблокований_рядок_вводу_лишає_введені_значення()
+    {
+        var s = await ArrangeAsync();
+        await ExecAsync($"UPDATE cfg.RowDef SET IsReadOnly = 1 WHERE TableDefId = {s.TableDefId} AND RowKey = N'{SecondRowKey}';");
+        await WriteRowAsync(s, s.SecondRowId, 3.5m, touch: true);
+
+        var read = await ReadAsync(s, cache: null, counter: null);
+
+        Assert.Contains(read.Rows, r => r.Value == 3.5m && r.Month == Month);
+    }
+
     [Fact]
     public async Task Правка_комірки_джерела_видна_наступному_читанню()
     {

@@ -474,12 +474,12 @@ public sealed class MonthColumnScriptEngineTests
         var table = new TableDef(1, EcrCode.Create(code), Name(code), id, layout, TableRowMode.Fixed);
         SetId(table, id);
 
-        // ✎ no-hardcode PR11: модуль бере розрахункові рядки з шаблону (IsReadOnly), а не з префікса ключа.
+        // ✎ no-hardcode PR11: модуль бере розрахункові рядки з шаблону (роль рядка), а не з префікса ключа.
         var ordinal = 0;
         foreach (var key in rows ?? [])
         {
             var row = new RowDef(id, RowKey.Create(key), ++ordinal, Name(key), RowKind.Item);
-            row.SetReadOnly(IsCalculatedKey(key));
+            CalculatedRowFixture.Mark(row);
             table.AddRow(row);
         }
 

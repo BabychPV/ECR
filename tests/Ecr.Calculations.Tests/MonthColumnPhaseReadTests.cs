@@ -185,12 +185,12 @@ public sealed class MonthColumnPhaseReadTests
         var table = new TableDef(1, EcrCode.Create(code), Name(code), id, TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
         SetId(table, id);
 
-        // ✎ no-hardcode PR11: розрахункові рядки — рядки шаблону «лише для читання» (у фікстурі — ключі F_…).
+        // ✎ no-hardcode PR11: розрахункові рядки — роль рядка шаблону (у фікстурі — ключі F_…).
         var ordinal = 0;
         foreach (var key in rows)
         {
             var row = new RowDef(id, RowKey.Create(key), ++ordinal, Name(key), RowKind.Item);
-            row.SetReadOnly(key.StartsWith("F_", StringComparison.Ordinal));
+            CalculatedRowFixture.Mark(row);
             table.AddRow(row);
         }
 
