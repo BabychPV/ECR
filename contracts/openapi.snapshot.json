@@ -4745,6 +4745,551 @@
           "Fixed360"
         ]
       },
+      "CampaignActor": {
+        "description": "Хто має діяти по документу.",
+        "enum": [
+          "None",
+          "DataEntry",
+          "Approver"
+        ]
+      },
+      "CampaignAttention": {
+        "enum": [
+          "Overdue",
+          "AtRisk",
+          "Rework",
+          "OnTrack",
+          "Done",
+          null
+        ]
+      },
+      "CampaignDocumentFilter": {
+        "enum": [
+          "Attention",
+          "Overdue",
+          "AtRisk",
+          "Rework",
+          "OnTrack",
+          "Done",
+          "All",
+          "HasDraft",
+          "HasSubmitted",
+          "HasRejected",
+          null
+        ]
+      },
+      "CampaignDocumentRow": {
+        "description": "Рядок кампанії — один документ.",
+        "properties": {
+          "approved": {
+            "description": "Затверджених; `null` — R-1.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "attention": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampaignAttention",
+                "description": "Причина уваги / кошик (порядок «спершу найгірші»); `null` — R-1."
+              }
+            ]
+          },
+          "canOpen": {
+            "description": "B4: чи відкриє читач цей документ (те саме рішення, що картка документа: право `Document.View` у проєкті й\nвидимість документа, звужена роль, надання учасника). `false` — клієнт показує «No access» замість переходу на 403.",
+            "type": "boolean"
+          },
+          "daysLeft": {
+            "description": "Діб до останнього дня (від'ємне — минув).",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "documentCode": {
+            "description": "Бізнес-ключ документа.",
+            "type": "string"
+          },
+          "documentId": {
+            "description": "Документ.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "draft": {
+            "description": "Аркушів у чернетці; `null` — R-1.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "lastDay": {
+            "description": "Останній день подання документа — за правилом ШАБЛОНУ, інакше проєктний; `null` — не пораховано.",
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameL10n": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedText",
+                "description": "Назва документа; `null` — не задано (клієнт показує код)."
+              }
+            ]
+          },
+          "nextStep": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampaignNextStep",
+                "description": "Хто має діяти (B2); `null` — R-1."
+              }
+            ]
+          },
+          "ownLastDay": {
+            "description": "Останній день документа відрізняється від проєктного (правило шаблону).",
+            "type": "boolean"
+          },
+          "progress": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampaignProgress",
+                "description": "Клас за строком (CampaignProgressRule); `null` — R-1."
+              }
+            ]
+          },
+          "projectCode": {
+            "description": "Код проєкту.",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "Проєкт.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rejected": {
+            "description": "Відхилених; `null` — R-1.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "returned": {
+            "description": "Повернутих у чернетку після подання; `null` — R-1.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "state": {
+            "description": "Найгірший стан аркушів (`Rejected &gt; Draft &gt; Submitted &gt; Approved`) — ім'я DocumentStatus рядком (ті самі\nслова, що бейдж стану аркуша); рядок, а не перелік, щоб `null` (R-1) не робив спільну схему `DocumentStatus`\nдопускаючою `null` для всіх інших відповідей. `null` — R-1.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "submitted": {
+            "description": "Поданих; `null` — R-1.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "templateId": {
+            "description": "Шаблон (вид звіту); групування «за шаблоном».",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "templateNameL10n": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedText",
+                "description": "Назва шаблону."
+              }
+            ]
+          },
+          "waitingDays": {
+            "description": "Скільки діб чекає найдавніший поданий аркуш; `null` — як WaitingSince.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "waitingSince": {
+            "description": "Найдавніше подання серед аркушів, що чекають погодження (дата в поясі проєкту); `null` — немає / R-1.",
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "waived": {
+            "description": "Знятих з очікування; `null` — R-1.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "documentId",
+          "documentCode",
+          "nameL10n",
+          "templateId",
+          "templateNameL10n",
+          "projectId",
+          "projectCode",
+          "state",
+          "draft",
+          "submitted",
+          "rejected",
+          "approved",
+          "waived",
+          "returned",
+          "progress",
+          "attention",
+          "lastDay",
+          "daysLeft",
+          "ownLastDay",
+          "waitingSince",
+          "waitingDays",
+          "nextStep",
+          "canOpen"
+        ],
+        "type": "object"
+      },
+      "CampaignDocumentTotals": {
+        "description": "Підсумки кампанії по документах (сервер, по всіх проєктах періоду).",
+        "properties": {
+          "approved": {
+            "description": "Документів, усі аркуші яких затверджено (або знято з очікування).",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "atRisk": {
+            "description": "… CampaignProgress.AtRisk.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "attention": {
+            "description": "Потребують уваги: прострочені, під ризиком, з відхиленими чи поверненими аркушами.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "documents": {
+            "description": "Документів у них.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "done": {
+            "description": "… CampaignProgress.Done.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "draft": {
+            "description": "Документів, найгірший стан аркушів яких — чернетка.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "inProgress": {
+            "description": "… CampaignProgress.InProgress.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "onTrack": {
+            "description": "У строку й без доопрацювання (CampaignAttention.OnTrack).",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "overdue": {
+            "description": "Документів, клас яких CampaignProgress.Overdue.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "projects": {
+            "description": "Проєктів у періоді.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rejected": {
+            "description": "… відхилено.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "rework": {
+            "description": "З відхиленими чи поверненими аркушами (документ може бути й у класі строку).",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sheetsApproved": {
+            "description": "Затверджених аркушів.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sheetsDraft": {
+            "description": "Аркушів у чернетці (смуга потоку).",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sheetsRejected": {
+            "description": "Відхилених аркушів.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sheetsSubmitted": {
+            "description": "Поданих аркушів.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sheetsTotal": {
+            "description": "Аркушів у складі.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "sheetsWaived": {
+            "description": "Знятих з очікування («не потрібні цього місяця»).",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "submitted": {
+            "description": "… подано.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "projects",
+          "documents",
+          "draft",
+          "submitted",
+          "rejected",
+          "approved",
+          "sheetsTotal",
+          "sheetsDraft",
+          "sheetsSubmitted",
+          "sheetsRejected",
+          "sheetsApproved",
+          "sheetsWaived",
+          "overdue",
+          "atRisk",
+          "inProgress",
+          "done",
+          "attention",
+          "rework",
+          "onTrack"
+        ],
+        "type": "object"
+      },
+      "CampaignDocumentsResponse": {
+        "description": "✎ campaign-attention (B1): кампанія звітності ПО ДОКУМЕНТАХ усіх проєктів періоду — підсумки, проєкти й сторінка рядків.",
+        "properties": {
+          "atRiskDays": {
+            "description": "Поріг «під ризиком» (`Campaign:AtRiskDays`) — щоб підписи клієнта називали те саме число.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "filterApplied": {
+            "description": "`false` — фільтр класів проігноровано: читач має інструменти, що ховають аркуші (R-1), і відбір за класом розкрив\n        би стан прихованого. Пошук і проєкт діють і тоді.",
+            "type": "boolean"
+          },
+          "items": {
+            "description": "Сторінка рядків за фільтром, «спершу найгірші».",
+            "items": {
+              "$ref": "#/components/schemas/CampaignDocumentRow"
+            },
+            "type": "array"
+          },
+          "matching": {
+            "description": "Скільки документів відповідає фільтру всього (усі сторінки).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "nextCursor": {
+            "description": "Курсор наступної сторінки; `null` — сторінка остання.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nextDeadline": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CampaignNextDeadline",
+                "description": "Найближчий ще не минулий останній день подання серед незатверджених документів; `null` — немає."
+              }
+            ]
+          },
+          "periodKey": {
+            "description": "Період кампанії.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "projects": {
+            "description": "Усі проєкти періоду за кодом — заголовки секцій і вибір проєкту.",
+            "items": {
+              "$ref": "#/components/schemas/CampaignProjectRow"
+            },
+            "type": "array"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/CampaignDocumentTotals",
+            "description": "Підсумки по ВСІХ документах періоду — без фільтра й сторінки."
+          }
+        },
+        "required": [
+          "periodKey",
+          "atRiskDays",
+          "totals",
+          "nextDeadline",
+          "projects",
+          "items",
+          "matching",
+          "nextCursor",
+          "filterApplied"
+        ],
+        "type": "object"
+      },
+      "CampaignNextDeadline": {
+        "description": "Найближчий останній день подання.",
+        "properties": {
+          "daysLeft": {
+            "description": "Скільки діб до нього (0 — сьогодні).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "documents": {
+            "description": "Скільки документів мають цей останній день і ще не затверджені; для читача з прихованими аркушами (R-1) — усі\nдокументи з цим днем (стан не враховано).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "lastDay": {
+            "description": "Останній день (календарна дата в поясі проєкту).",
+            "format": "date",
+            "type": "string"
+          },
+          "projectCodes": {
+            "description": "Проєкти, у яких цей день — останній для незатверджених документів, за кодом.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "lastDay",
+          "daysLeft",
+          "projectCodes",
+          "documents"
+        ],
+        "type": "object"
+      },
+      "CampaignNextStep": {
+        "description": "Хто має діяти по документу (B2).",
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/CampaignActor",
+            "description": "Роль: введення даних (є чернетки чи відхилені аркуші) або погоджувач (усе подано)."
+          },
+          "names": {
+            "description": "Імена (`D-86`), за алфавітом; порожньо — нікого не знайдено (група «Nobody»).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "namesTruncated": {
+            "description": "Імен більше за стелю — список обрізано.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "actor",
+          "names",
+          "namesTruncated"
+        ],
+        "type": "object"
+      },
       "CampaignProgress": {
         "enum": [
           "InProgress",
@@ -4754,155 +5299,11 @@
           null
         ]
       },
-      "CampaignProjectSummary": {
-        "description": "Один проєкт у огляді кампанії.",
+      "CampaignProjectRow": {
+        "description": "Проєкт кампанії — заголовок секції.",
         "properties": {
           "approved": {
-            "description": "Усі аркуші затверджено.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "documents": {
-            "description": "Скільки документів у проєкті. `0` означає «кампанія тут ще не\nпочиналася» — і це окрема відповідь, а не «все в чернетках».",
-            "format": "int32",
-            "type": "integer"
-          },
-          "draft": {
-            "description": "Документи, де є аркуш у чернетці (або ще без стану) і жодного відхиленого.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "nameL10n": {
-            "$ref": "#/components/schemas/LocalizedText",
-            "description": "Назва мовами каталогу."
-          },
-          "notSubmittedSheets": {
-            "description": "Аркушів, ще не поданих (чернетка/без стану/відхилено); `null` — як у SheetsTotal.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "progress": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/CampaignProgress",
-                "description": "Класифікація проєкту в кампанії (CampaignProgressRule)."
-              }
-            ]
-          },
-          "projectCode": {
-            "description": "Код проєкту; ним перелік і впорядковано.",
-            "type": "string"
-          },
-          "projectId": {
-            "description": "Проєкт.",
-            "format": "int32",
-            "type": "integer"
-          },
-          "rejected": {
-            "description": "Хоч один аркуш відхилено.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "sheetsTotal": {
-            "description": "Аркушів у складі документів проєкту (UI-33, D2); `null` — див. int? CampaignTotals.SheetsTotal.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "submissionDeadline": {
-            "description": "Строк подання в поясі проєкту, ВИКЛЮЧНО: це момент переходу періоду\n`Open → Grace` (`Period.ComputedGraceAt`, опівніч\n`PeriodEnd + GraceOffsetDays`), після якого правки позначаються\nпізніми (`D-70`). Останній день подання — доба ПЕРЕД цим моментом.\n`null` — межі періоду ще не пораховано.",
-            "format": "date-time",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "submitted": {
-            "description": "Усі аркуші подано або затверджено, і хоч один ще не затверджено.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "waivedSheets": {
-            "description": "Аркушів, знятих з очікування (§10.2); `null` — як у SheetsTotal.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          }
-        },
-        "required": [
-          "projectId",
-          "projectCode",
-          "nameL10n",
-          "documents",
-          "draft",
-          "submitted",
-          "approved",
-          "rejected",
-          "progress",
-          "submissionDeadline"
-        ],
-        "type": "object"
-      },
-      "CampaignSummaryResponse": {
-        "description": "Огляд кампанії звітності за один період (`BE-22`).",
-        "properties": {
-          "periodKey": {
-            "description": "Період кампанії — той самий для всіх рядків.",
-            "format": "int32",
-            "type": "integer"
-          },
-          "projects": {
-            "description": "Проєкти за кодом; лише лічильники, без значень.",
-            "items": {
-              "$ref": "#/components/schemas/CampaignProjectSummary"
-            },
-            "type": "array"
-          },
-          "totalProjects": {
-            "description": "Скільки проєктів мають цей період УСЬОГО. Більше за довжину\nProjects — перелік обрізано стелею\nint GetCampaignSummaryHandler.MaxProjects, і кампанія бачиться не\nцілком.",
-            "format": "int32",
-            "type": "integer"
-          },
-          "totals": {
-            "$ref": "#/components/schemas/CampaignTotals",
-            "description": "Підсумки по ВСІХ проєктах періоду, без стелі переліку. ⛔ Не сума\nProjects: сума по обрізаній підмножині читалася б як\nстан кампанії й брехала б саме тоді, коли проєктів більше за стелю."
-          }
-        },
-        "required": [
-          "periodKey",
-          "totalProjects",
-          "projects",
-          "totals"
-        ],
-        "type": "object"
-      },
-      "CampaignTotals": {
-        "description": "Підсумки кампанії по всіх проєктах періоду.",
-        "properties": {
-          "approved": {
-            "description": "Сума `Approved`.",
+            "description": "Затверджених документів; `null` — R-1.",
             "format": "int32",
             "type": [
               "null",
@@ -4910,7 +5311,23 @@
             ]
           },
           "atRisk": {
-            "description": "Проєктів у стані CampaignProgress.AtRisk.",
+            "description": "Під ризиком; `null` — R-1.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "attention": {
+            "description": "Потребують уваги; `null` — R-1.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "daysLeft": {
+            "description": "Діб до нього (від'ємне — минув); `null` — як LastDay.",
             "format": "int32",
             "type": [
               "null",
@@ -4918,99 +5335,65 @@
             ]
           },
           "documents": {
-            "description": "Документів у цих проєктах.",
+            "description": "Документів.",
             "format": "int32",
             "type": "integer"
           },
-          "done": {
-            "description": "Проєктів у стані CampaignProgress.Done.",
-            "format": "int32",
+          "lastDay": {
+            "description": "Останній день подання ПРОЄКТУ (`Period.ComputedGraceAt` − доба); `null` — не пораховано.",
+            "format": "date",
             "type": [
               "null",
-              "integer"
+              "string"
             ]
           },
-          "draft": {
-            "description": "Сума `Draft` по всіх проєктах.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "inProgress": {
-            "description": "Проєктів у стані CampaignProgress.InProgress.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "notSubmittedSheets": {
-            "description": "З них — ще не подано (чернетка, без стану чи відхилено); `null` за тих самих умов, що й\nSheetsTotal.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
+          "nameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Назва."
           },
           "overdue": {
-            "description": "Проєктів у стані CampaignProgress.Overdue.",
+            "description": "Прострочених; `null` — R-1.",
             "format": "int32",
             "type": [
               "null",
               "integer"
             ]
           },
-          "projects": {
-            "description": "Проєктів періоду; дорівнює `TotalProjects`.",
+          "ownerName": {
+            "description": "Власник проєкту — кому писати по доступ.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "projectCode": {
+            "description": "Код.",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "Проєкт.",
             "format": "int32",
             "type": "integer"
           },
-          "rejected": {
-            "description": "Сума `Rejected`.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "sheetsTotal": {
-            "description": "Аркушів у складі документів усіх проєктів періоду (UI-33, D2); `null` — читач має інструменти, що ховають\nаркуші (явна заборона чи грант рівня `None`), і число розкрило б приховане (R-8, `SheetVisibility`).",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "submitted": {
-            "description": "Сума `Submitted`.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          },
-          "waivedSheets": {
-            "description": "✎ project-window (етап 7, §10.2): аркушів, знятих з очікування («не подається»): не входять у\nNotSubmittedSheets і не роблять проєкт простроченим; `null` — як у SheetsTotal.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
+          "windowLastDay": {
+            "description": "Останній день вікна проєкту (B3, `IProjectWindowResolver`).",
+            "format": "date",
+            "type": "string"
           }
         },
         "required": [
-          "projects",
+          "projectId",
+          "projectCode",
+          "nameL10n",
           "documents",
-          "draft",
-          "submitted",
           "approved",
-          "rejected",
-          "done",
           "overdue",
           "atRisk",
-          "inProgress"
+          "attention",
+          "lastDay",
+          "daysLeft",
+          "windowLastDay",
+          "ownerName"
         ],
         "type": "object"
       },
@@ -51628,14 +52011,56 @@
         ]
       }
     },
-    "/api/v1/campaign/summary": {
+    "/api/v1/campaign/documents": {
       "get": {
-        "description": "⚠ Період — обов'язковий параметр запиту, а не сегмент шляху: кампанія\nне є ресурсом, який можна відкрити чи змінити, і `/campaign/202601`\nобіцяв би саме це. Сусідні зведення адресуються так само\n(`GET /documents/summary?periodKey`).\n\n⛔ Перелік проєктів НЕ звужується грантами користувача — рішення людини\n`Q15-07`. Замість межі видимості тут окреме право, яке видають\nсвідомо; докладніше — у GetCampaignSummaryHandler.",
+        "description": "⛔ Межі грантів немає (`Q15-07`); імена тих, хто має діяти, — розширення B2 (рішення власника 16.12), див.\nGetCampaignDocumentsHandler.",
         "parameters": [
           {
             "description": "Період кампанії (`Рік*100 + Номер`).",
             "in": "query",
             "name": "periodKey",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Чип: `Attention` (типово), `Overdue`, `AtRisk`, `Rework`, `OnTrack`, `Done`, `All`; смуга потоку — `HasDraft`, `HasSubmitted`, `HasRejected`.",
+            "in": "query",
+            "name": "filter",
+            "schema": {
+              "$ref": "#/components/schemas/CampaignDocumentFilter"
+            }
+          },
+          {
+            "description": "Лише цей проєкт.",
+            "in": "query",
+            "name": "projectId",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Пошук у коді й назві документа, шаблоні й коді проєкту.",
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Курсор наступної сторінки з попередньої відповіді.",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Розмір сторінки (1–100, типово 50).",
+            "in": "query",
+            "name": "limit",
             "schema": {
               "format": "int32",
               "type": "integer"
@@ -51647,17 +52072,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CampaignSummaryResponse"
+                  "$ref": "#/components/schemas/CampaignDocumentsResponse"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CampaignSummaryResponse"
+                  "$ref": "#/components/schemas/CampaignDocumentsResponse"
                 }
               },
               "text/plain": {
                 "schema": {
-                  "$ref": "#/components/schemas/CampaignSummaryResponse"
+                  "$ref": "#/components/schemas/CampaignDocumentsResponse"
                 }
               }
             },
@@ -51684,7 +52109,7 @@
             "description": "Unprocessable Entity"
           }
         },
-        "summary": "Зведення кампанії за період. Право `Report.ViewCampaign`.",
+        "summary": "✎ campaign-attention (B1/B2/B4): кампанія ПО ДОКУМЕНТАХ усіх проєктів періоду — підсумки, проєкти й сторінка рядків\n«спершу найгірші». Право `Report.ViewCampaign`.",
         "tags": [
           "Campaign"
         ]
