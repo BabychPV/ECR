@@ -20,7 +20,7 @@ namespace Ecr.Adapters.PiAf;
 /// <item>⛔ Лише читання (<c>D-44</c>): власний запит — <see cref="RequireSelectOnly"/> до з'єднання; значення — параметрами.</item>
 /// </list>
 /// </remarks>
-public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog
+public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog, IViewListingCatalogSource
 {
     /// <summary>Схема RTQP, де лежать вʼюхи й табличні функції над шаблонами.</summary>
     public const string CategorySchema = "Category";
@@ -274,6 +274,36 @@ public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog
     internal bool ReadsViewsFromMetadata(string dataSourceCode)
         => ConfiguredQuery(settings, dataSourceCode, CatalogViewsQueryKey) is null;
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// ✎ debts-1216 (огляд #1274 LOW): налаштований запит вʼюх — перелічує; інакше — чи драйвер має колекцію метаданих
+    /// <c>Views</c> (той самий виклик, що в <see cref="MetadataObjects"/>, і ті самі відмови → <c>false</c>).
+    /// </remarks>
+    public async Task<bool> ListsViewsAsync(int dataSourceId, CancellationToken ct)
+    {
+        var source = await store.FindDataSourceAsync(dataSourceId, ct).ConfigureAwait(false)
+                     ?? throw Unavailable($"Джерело {dataSourceId} не існує або вимкнене.", dataSourceId);
+        if (!ReadsViewsFromMetadata(source.Code))
+        {
+            return true;
+        }
+
+        return await WithConnectionAsync(source, connection => Task.FromResult(ViewsMetadataAvailable(connection)), ct)
+            .ConfigureAwait(false);
+    }
+
+    private static bool ViewsMetadataAvailable(OdbcConnection connection)
+    {
+        try
+        {
+            _ = connection.GetSchema("Views", [null, CategorySchema]);
+            return true;
+        }
+        catch (Exception e) when (e is OdbcException or ArgumentException or NotSupportedException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
     /// <summary>Вʼюхи схеми <see cref="CategorySchema"/> з метаданих ODBC (корінь каталогу).</summary>
     /// <remarks>
     /// ⚠ Табличні функції (<see cref="ReadMetadataObjects"/> з <see cref="SourceCatalogKinds.TableFunction"/>) у корінь поки НЕ

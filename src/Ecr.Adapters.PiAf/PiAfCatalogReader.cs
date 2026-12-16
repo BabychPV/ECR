@@ -15,7 +15,7 @@ namespace Ecr.Adapters.PiAf;
 /// не буде (<c>D-44</c>, ФВ-11.2: «адаптер не створює артефактів у базі джерела»).
 /// </remarks>
 public sealed class PiAfCatalogReader(IEnumerable<IExternalDataSource> sources, ICollectionStore store)
-    : ISearchableSourceCatalogReader
+    : ISearchableSourceCatalogReader, IViewListingSourceCatalogReader
 {
     /// <summary>Скільки вузлів одного рівня має сенс показати.</summary>
     /// <remarks>
@@ -70,6 +70,15 @@ public sealed class PiAfCatalogReader(IEnumerable<IExternalDataSource> sources, 
                 .ThenBy(d => d.Code, StringComparer.Ordinal));
     }
 
+    /// <summary>
+    /// ✎ debts-1216: чи адаптер з'єднання перелічує вʼюхи кореня. Адаптер без поняття вʼюх (<see cref="IViewListingCatalogSource"/>
+    /// не реалізує) — <c>true</c>: вʼюх у його каталозі не буває, «немає» тут правда.
+    /// </summary>
+    /// <param name="dataSourceId">З'єднання.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<bool> ListsViewsAsync(int dataSourceId, CancellationToken ct)
+        => await AdapterAsync(dataSourceId, ct).ConfigureAwait(false) is not IViewListingCatalogSource views
+           || await views.ListsViewsAsync(dataSourceId, ct).ConfigureAwait(false);
     /// <summary>Позначка «рівень обрізано» (<see cref="SourceCatalogKinds.Truncated"/>): підпис — скільки показано.</summary>
     /// <param name="shown">Скільки позицій рівня показано.</param>
     public static SourceEntityDescriptor TruncatedMarker(int shown)
@@ -234,4 +243,16 @@ public interface ISearchableCatalogSource : IHierarchicalCatalogSource
     /// <summary>Атрибути елемента, відфільтровані пошуком.</summary>
     public Task<IReadOnlyList<SourceEntityDescriptor>> AttributesAsync(
         int dataSourceId, string elementPath, string? search, CancellationToken ct);
+}
+
+/// <summary>
+/// ✎ debts-1216 (огляд #1274 LOW): адаптер, чий корінь каталогу містить вʼюхи, лише якщо драйвер їх віддає (PI SQL Client:
+/// метадані ODBC <c>Views</c>); <c>false</c> — вʼюхи невідомі, а не відсутні.
+/// </summary>
+public interface IViewListingCatalogSource
+{
+    /// <summary><c>true</c> — вʼюхи кореня перелічуються.</summary>
+    /// <param name="dataSourceId">З'єднання.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<bool> ListsViewsAsync(int dataSourceId, CancellationToken ct);
 }
