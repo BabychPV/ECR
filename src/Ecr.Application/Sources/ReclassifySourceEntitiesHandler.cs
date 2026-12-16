@@ -24,6 +24,9 @@ namespace Ecr.Application.Sources;
 /// <see cref="SourceEntityKind.TemplateAttribute"/> (власник — наявний рядок шаблону <c>x</c> або <c>null</c>);
 /// інакше → <see cref="SourceEntityKind.Attribute"/> (власник — наявний елемент <c>x</c> або <c>null</c>);
 /// каталог не прочитався — рядок лишається, причина <see cref="ReasonCatalogUnavailable"/>;</item>
+/// <item>PiSqlClient і код без <c>|</c>, що є вʼюхою кореня каталогу (не шаблоном і не елементом) →
+/// <see cref="SourceEntityKind.TemplateView"/> без власника, причина <see cref="ReasonView"/>; спосіб читання не задається —
+/// його задає крок колонок майстра (<c>ConfigureColumns</c>); каталог не прочитався — <see cref="ReasonCatalogUnavailable"/>;</item>
 /// <item>PI Web API <c>\\…|attr</c>, Sql та решта → лишається <see cref="SourceEntityKind.Element"/>.</item>
 /// </list>
 /// Цільова пара (вид, код) уже зайнята в з'єднанні (<c>UQ_SourceEntity</c>) — рядок пропускається з
@@ -73,6 +76,12 @@ public sealed class ReclassifySourceEntitiesHandler(
     /// <summary>Причина: зворотний хід — рядок повертається у вид <c>Element</c> без власника.</summary>
     public const string ReasonRevert = "revert";
 
+    /// <summary>
+    /// Причина: код рядка — вʼюха кореня каталогу PI SQL Client (той самий корінь, що показує майстер «+ Add PI data»),
+    /// а не елемент і не шаблон → <see cref="SourceEntityKind.TemplateView"/> (fx-reclassify-detect-views, рішення людини 16.12).
+    /// </summary>
+    public const string ReasonView = "view";
+
     /// <summary>Будує звіт і, якщо <paramref name="apply"/>, записує перекласифікацію.</summary>
     /// <param name="dataSourceId">З'єднання.</param>
     /// <param name="apply"><c>false</c> — лише звіт; <c>true</c> — запис.</param>
@@ -118,14 +127,14 @@ public sealed class ReclassifySourceEntitiesHandler(
 
         var candidates = all.Where(e => e.Kind == SourceEntityKind.Element).ToList();
 
-        var needsCatalog = dataSource.Transport == ExternalTransport.PiSqlClient
-                           && candidates.Any(e => !eventMapped.Contains(e.Id) && OwnerCode(e.Code) is not null);
-        var (templates, ambiguous) = needsCatalog
-            ? await TemplatesAsync(
-                dataSource.Id,
-                candidates.Where(e => !eventMapped.Contains(e.Id)).Select(e => OwnerCode(e.Code)).OfType<string>().ToHashSet(StringComparer.Ordinal),
-                ct).ConfigureAwait(false)
-            : (null, null);
+        // ✎ fx-reclassify-detect-views: каталог потрібен і рядкам без `|` — чи не вʼюха це кореня (рішення людини 16.12).
+        var catalogCandidates = candidates.Where(e => !eventMapped.Contains(e.Id)).ToList();
+        var owners = catalogCandidates.Select(e => OwnerCode(e.Code)).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var plainCodes = catalogCandidates.Where(e => OwnerCode(e.Code) is null).Select(e => e.Code).ToHashSet(StringComparer.Ordinal);
+        var needsCatalog = dataSource.Transport == ExternalTransport.PiSqlClient && catalogCandidates.Count > 0;
+        var facts = needsCatalog
+            ? await CatalogAsync(dataSource.Id, owners, plainCodes, ct).ConfigureAwait(false)
+            : null;
 
         // Зайняті пари (вид, код) — з усіх рядків з'єднання, далі поповнюються цілями цього ж прогону.
         var taken = all.Select(e => (e.Kind, e.Code)).ToHashSet();
@@ -133,7 +142,7 @@ public sealed class ReclassifySourceEntitiesHandler(
         var plan = new List<(SourceEntity Entity, SourceEntityKind To, string Reason)>();
         foreach (var entity in candidates)
         {
-            var (to, reason) = Decide(entity, dataSource.Transport, eventMapped, templates, ambiguous);
+            var (to, reason) = Decide(entity, dataSource.Transport, eventMapped, facts);
             plan.Add((entity, to, reason));
         }
 
@@ -250,32 +259,39 @@ public sealed class ReclassifySourceEntitiesHandler(
         SourceEntity entity,
         ExternalTransport transport,
         HashSet<int> eventMapped,
-        HashSet<string>? templates,
-        HashSet<string>? ambiguous)
+        CatalogFacts? facts)
     {
         if (eventMapped.Contains(entity.Id))
         {
             return (SourceEntityKind.EventTemplate, ReasonEventMap);
         }
 
-        if (transport != ExternalTransport.PiSqlClient || OwnerCode(entity.Code) is not { } owner)
+        if (transport != ExternalTransport.PiSqlClient)
         {
             return (SourceEntityKind.Element, ReasonStaysElement);
         }
 
-        if (templates is null)
+        if (facts is null)
         {
             return (SourceEntityKind.Element, ReasonCatalogUnavailable);
         }
 
+        if (OwnerCode(entity.Code) is not { } owner)
+        {
+            // ✎ fx-reclassify-detect-views: лише за каталогом (вʼюха кореня), без правила імені.
+            return facts.Views.TryGetValue(entity.Code, out var verdict)
+                ? (verdict == ReasonView ? SourceEntityKind.TemplateView : SourceEntityKind.Element, verdict)
+                : (SourceEntityKind.Element, ReasonStaysElement);
+        }
+
         // ⛔ Самоогляд #1092: є і шаблон, і елемент з іменем `x` (напр. `Constant_El_V`) — `x|y` міг означати атрибут
         // ОДНОГО елемента; атрибут шаблону розгорнувся б на всі його елементи. Не вгадуємо — лишаємо як є.
-        if (ambiguous is not null && ambiguous.Contains(owner))
+        if (facts.Ambiguous.Contains(owner))
         {
             return (SourceEntityKind.Element, ReasonConflict);
         }
 
-        return templates.Contains(owner)
+        return facts.Templates.Contains(owner)
             ? (SourceEntityKind.TemplateAttribute, ReasonElementTemplate)
             : (SourceEntityKind.Attribute, ReasonElementAttribute);
     }
@@ -288,13 +304,22 @@ public sealed class ReclassifySourceEntitiesHandler(
         return bar > 0 && bar < code.Length - 1 ? code[..bar] : null;
     }
 
+    /// <summary>Що каталог сказав про кандидатів.</summary>
+    /// <param name="Templates">Імена шаблонів елементів кореня.</param>
+    /// <param name="Ambiguous">Імена, що є і шаблоном, і елементом.</param>
+    /// <param name="Views">
+    /// Коди рядків без <c>|</c>, що є вʼюхами кореня: вердикт <see cref="ReasonView"/>, <see cref="ReasonConflict"/> (ім'я
+    /// є ще й елементом чи шаблоном) або <see cref="ReasonCatalogUnavailable"/> (перевірка не вдалася). Немає коду — не вʼюха.
+    /// </param>
+    private sealed record CatalogFacts(
+        HashSet<string> Templates, HashSet<string> Ambiguous, Dictionary<string, string> Views);
+
     /// <summary>
-    /// Імена шаблонів елементів у корені каталогу; <c>null</c> — каталог не прочитався (відмова, межа очікування
+    /// Імена шаблонів елементів і вʼюх у корені каталогу; <c>null</c> — каталог не прочитався (відмова, межа очікування
     /// або порожній корінь — «не знаємо», а не «шаблонів немає»: інакше кожен <c>x|y</c> став би атрибутом елемента).
     /// </summary>
-    /// <returns>Шаблони і неоднозначні імена (є і шаблон, і елемент кореня з тим самим іменем).</returns>
-    private async Task<(HashSet<string>? Templates, HashSet<string>? Ambiguous)> TemplatesAsync(
-        int dataSourceId, HashSet<string> owners, CancellationToken ct)
+    private async Task<CatalogFacts?> CatalogAsync(
+        int dataSourceId, HashSet<string> owners, HashSet<string> plainCodes, CancellationToken ct)
     {
         using var deadline = catalogPolicy.StartDeadline();
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
@@ -304,7 +329,7 @@ public sealed class ReclassifySourceEntitiesHandler(
             var root = await catalog.BrowseAsync(dataSourceId, null, bounded.Token).ConfigureAwait(false);
             if (root.Count == 0)
             {
-                return (null, null);
+                return null;
             }
 
             var templates = root
@@ -336,7 +361,9 @@ public sealed class ReclassifySourceEntitiesHandler(
                 }
             }
 
-            return (templates, ambiguous);
+            var views = await ViewsAsync(dataSourceId, root, templates, plainCodes, bounded.Token, ct).ConfigureAwait(false);
+
+            return new CatalogFacts(templates, ambiguous, views);
         }
 
         // ⚠ Будь-яка відмова читання — «каталог недоступний»; скасування самого запиту не ковтається.
@@ -344,8 +371,66 @@ public sealed class ReclassifySourceEntitiesHandler(
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
 #pragma warning restore CA1031
         {
-            return (null, null);
+            return null;
         }
+    }
+
+    /// <summary>
+    /// ✎ fx-reclassify-detect-views (рішення людини 16.12): які коди без <c>|</c> — вʼюхи кореня каталогу (той самий корінь
+    /// і ті самі метадані ODBC <c>[Master].[Category]</c>, що показує майстер «+ Add PI data»). Без правила імені (суфікс
+    /// <c>_V</c> нічого не означає). Корінь обрізано — точний збіг шукається пошуком на боці джерела. Ім'я, що є і вʼюхою, і
+    /// шаблоном чи елементом (корінь або запит атрибутів елемента за іменем), — <see cref="ReasonConflict"/>: не вгадуємо.
+    /// </summary>
+    private async Task<Dictionary<string, string>> ViewsAsync(
+        int dataSourceId,
+        IReadOnlyList<SourceEntityDescriptor> root,
+        HashSet<string> templates,
+        HashSet<string> plainCodes,
+        CancellationToken bounded,
+        CancellationToken ct)
+    {
+        var rootViews = root
+            .Where(i => string.Equals(i.Kind, SourceCatalogKinds.TemplateView, StringComparison.Ordinal))
+            .Select(i => i.Code)
+            .ToHashSet(StringComparer.Ordinal);
+        var rootElements = root
+            .Where(i => i.Kind is null || string.Equals(i.Kind, SourceCatalogKinds.Element, StringComparison.Ordinal))
+            .Select(i => i.Code)
+            .ToHashSet(StringComparer.Ordinal);
+        var truncated = root.Any(i => string.Equals(i.Kind, SourceCatalogKinds.Truncated, StringComparison.Ordinal));
+
+        var verdicts = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var code in plainCodes.Order(StringComparer.Ordinal))
+        {
+            try
+            {
+                var isView = rootViews.Contains(code);
+                if (!isView && truncated && catalog is ISearchableSourceCatalogReader searchable)
+                {
+                    isView = (await searchable.BrowseAsync(dataSourceId, null, code, bounded).ConfigureAwait(false))
+                        .Any(i => string.Equals(i.Kind, SourceCatalogKinds.TemplateView, StringComparison.Ordinal)
+                                  && string.Equals(i.Code, code, StringComparison.Ordinal));
+                }
+
+                if (!isView)
+                {
+                    continue;
+                }
+
+                verdicts[code] = templates.Contains(code) || rootElements.Contains(code)
+                                 || (await catalog.AttributesAsync(dataSourceId, code, bounded).ConfigureAwait(false)).Count > 0
+                    ? ReasonConflict
+                    : ReasonView;
+            }
+#pragma warning disable CA1031 // Відмова чужої системи — «не знаємо»: рядок лишається елементом із причиною каталогу.
+            catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+#pragma warning restore CA1031
+            {
+                verdicts[code] = ReasonCatalogUnavailable;
+            }
+        }
+
+        return verdicts;
     }
 }
 
@@ -366,7 +451,7 @@ public sealed record SourceEntityReclassifyReport(
 /// <param name="OwnerEntityId">Власник після; <c>null</c> — без власника.</param>
 /// <param name="Reason">
 /// <c>eventMap</c>, <c>elementTemplate</c>, <c>elementAttribute</c>, <c>staysElement</c>, <c>catalogUnavailable</c>,
-/// <c>conflict</c>, <c>revert</c>.
+/// <c>conflict</c>, <c>revert</c>, <c>view</c>.
 /// </param>
 public sealed record SourceEntityReclassifyItem(
     int Id, string Code, SourceEntityKind FromKind, SourceEntityKind ToKind, int? OwnerEntityId, string Reason);

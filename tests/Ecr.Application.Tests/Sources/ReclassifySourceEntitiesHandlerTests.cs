@@ -418,8 +418,8 @@ public sealed class ReclassifySourceEntitiesHandlerTests
             new SourceEntityDescriptor("PermitMetaDataArea", "PermitMetaDataArea", null, null, null, Kind: SourceCatalogKinds.ElementTemplate),
             new SourceEntityDescriptor(SourceCatalogKinds.TruncatedCode, "1000", null, null, null, Kind: SourceCatalogKinds.Truncated),
         ]);
-        searchable.BrowseAsync(AirId, null, Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns([]);
-        searchable.BrowseAsync(AirId, null, "ZZ_Late", Arg.Any<CancellationToken>()).Returns(
+        searchable.BrowseAsync(AirId, Arg.Is<string?>(p => p == null), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns([]);
+        searchable.BrowseAsync(AirId, Arg.Is<string?>(p => p == null), Arg.Is<string?>("ZZ_Late"), Arg.Any<CancellationToken>()).Returns(
         [
             new SourceEntityDescriptor("ZZ_Late_Old", "ZZ_Late_Old", null, null, null, Kind: SourceCatalogKinds.TemplateView),
             new SourceEntityDescriptor("ZZ_Late", "ZZ_Late", null, null, null, Kind: SourceCatalogKinds.TemplateView),
