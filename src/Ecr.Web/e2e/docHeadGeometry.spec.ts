@@ -469,7 +469,7 @@ for (const role of ['approver', 'owner'] as const) {
         const strip = page.getByTestId('document-month-strip');
         await expect(strip, 'смужка місяців').toBeVisible({ timeout: 30_000 });
 
-        const samples: { month: number; actions: Box; row2: Box; grid: number; buttons: string }[] = [];
+        const samples: { month: number; actions: Box; row2: Box; grid: number; rows: number; buttons: string }[] = [];
         for (let m = 1; m <= 12; m += 1) {
           const key = String(arranged.year * 100 + m);
           const button = strip.locator(`[data-action-month="${key}"]`);
@@ -486,12 +486,15 @@ for (const role of ['approver', 'owner'] as const) {
             actions: await boxOf(page, 'document-actions'),
             row2: await boxOf(page, 'document-toolbar'),
             grid: await gridTop(page),
+            // ✎ doc-head-a2 (A″): рядки під станом (підсумок, CHECK/PROBLEM, «Waiting for you», повернення) з'являються лише
+            // з причиною і свідомо зсувають сітку; решта шапки — ні. Тому стабільність сітки міряємо без їхньої висоти.
+            rows: await page.evaluate(() => document.querySelector('[data-testid="document-head-rows"]')?.getBoundingClientRect().height ?? 0),
             buttons: (await page.getByTestId('document-actions').locator('button, a').allInnerTexts()).join(' · '),
           });
         }
         for (const s of samples) {
           console.log(
-            `[docHead] ${role} ${String(size.width)} m${String(s.month)}: actions ${s.actions.x.toFixed(1)},${s.actions.y.toFixed(1)} ${s.actions.width.toFixed(1)}×${s.actions.height.toFixed(1)}; row2 y ${s.row2.y.toFixed(1)} h ${s.row2.height.toFixed(1)}; grid ${s.grid.toFixed(1)}; [${s.buttons}]`,
+            `[docHead] ${role} ${String(size.width)} m${String(s.month)}: actions ${s.actions.x.toFixed(1)},${s.actions.y.toFixed(1)} ${s.actions.width.toFixed(1)}×${s.actions.height.toFixed(1)}; row2 y ${s.row2.y.toFixed(1)} h ${s.row2.height.toFixed(1)}; grid ${s.grid.toFixed(1)} rows ${s.rows.toFixed(1)}; [${s.buttons}]`,
           );
         }
 
@@ -502,7 +505,7 @@ for (const role of ['approver', 'owner'] as const) {
         expect(spread(samples.map((s) => s.actions.height)), `${where}: висота блоку дій змінюється`).toBeLessThanOrEqual(1);
         expect(spread(samples.map((s) => s.row2.y)), `${where}: ряд 2 шапки зсувається`).toBeLessThanOrEqual(1);
         expect(spread(samples.map((s) => s.row2.height)), `${where}: висота ряду 2 шапки змінюється`).toBeLessThanOrEqual(1);
-        expect(spread(samples.map((s) => s.grid)), `${where}: верх сітки зсувається`).toBeLessThanOrEqual(1);
+        expect(spread(samples.map((s) => s.grid - s.rows)), `${where}: верх сітки зсувається (без рядків-причин)`).toBeLessThanOrEqual(1);
         // Сторінка без горизонтальної прокрутки (UX-чекліст, 1366 і 1600).
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${where}: горизонтальна прокрутка`).toBeLessThanOrEqual(0);
 

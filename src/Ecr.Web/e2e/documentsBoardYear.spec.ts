@@ -66,9 +66,12 @@ test.describe('documentsBoardYear: дошка року і стан аркуша'
     await expect(link, 'у переліку немає документа').toBeVisible({ timeout: 30_000 });
     await link.click();
 
-    const scope = page.getByTestId('document-sheet-state-scope');
-    await expect(scope, 'біля «Sheet:» немає періоду').toBeVisible({ timeout: 30_000 });
-    expect((await scope.innerText()).trim(), 'підпис періоду порожній').toMatch(/^·\s*\S/);
+    // ✎ doc-head-a2 (A″): «чий це стан» каже рядок 2 шапки — «аркуш · Місяць Рік» і чип стану саме цього місяця
+    // (підпис «Sheet: … · період» біля прогресу прибрано, щоб не дублювати чип).
+    const month = page.getByTestId('document-head-month');
+    await expect(month, 'у шапці немає місяця стану').toBeVisible({ timeout: 30_000 });
+    expect((await month.innerText()).trim(), 'підпис місяця порожній').toMatch(/\S+\s+\d{4}/);
+    await expect(page.getByTestId('document-head-status'), 'немає чипа стану місяця').toBeVisible();
     await test.info().attach('documentsBoardYear-sheet-1440', { body: await page.screenshot(), contentType: 'image/png' });
     if (ReportDir !== '') await page.screenshot({ path: `${ReportDir}\\documentsBoardYear-sheet-1440.png` });
   });
