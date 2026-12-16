@@ -180,6 +180,15 @@ function TransferPreview({ opened }: { readonly opened: boolean }): JSX.Element 
           })}
         </Text>
       ))}
+      {/* ✎ restore-tails: рік із чекаючим поверненням з архіву — не переїде цієї ночі (причина з сервера). */}
+      {data?.blocked.map((year) => (
+        <Text size="sm" c="dimmed" key={`blocked-${year.year}`} data-archive-transfer-preview-blocked={year.year}>
+          {t(year.reasonKey, {
+            year: year.year,
+            projects: year.projects.map((project) => project.code).join(', '),
+          })}
+        </Text>
+      ))}
     </Stack>
   );
 }

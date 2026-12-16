@@ -40170,11 +40170,31 @@ export interface components {
             /** @description Причина — потрапляє в журнал публікацій. */
             reason: string;
         };
+        /** @description ✎ restore-tails: рік, який нічне перенесення НЕ забере, з причиною для людини. */
+        ArchiveTransferPreviewBlockedYear: {
+            /** @description Усі проєкти року. */
+            projects: components["schemas"]["ArchiveTransferProjectRef"][];
+            /**
+             * @description Ключ тексту причини (каталог рядків): string ArchiveTransferPreviewView.RestorePendingReasonKey — «очікує повернення з
+             *     архіву».
+             */
+            reasonKey: string;
+            /**
+             * Format: int32
+             * @description Рік.
+             */
+            year: number;
+        };
         /**
          * @description ✎ archive-tails: відповідь `GET /api/v1/settings/project-archive/transfer-preview` — що найближча ніч перенесе в
          *     архів (IReadOnlyList&lt;ArchiveTransferYearPlan&gt; ArchiveTransferPlan.WouldTransfer: незалежно від перемикача, щоб адміністратор бачив план ДО ввімкнення).
          */
         ArchiveTransferPreviewView: {
+            /**
+             * @description ✎ restore-tails: роки, які цієї ночі не переїдуть через чекаюче повернення з архіву (диригент їх пропускає), за зростанням.
+             *     Інші причини (неготовність тощо) тут не перелічуються — вони в журналі служби.
+             */
+            blocked: components["schemas"]["ArchiveTransferPreviewBlockedYear"][];
             /** @description Чинний перемикач нічного перенесення; `false` — список «було б перенесено». */
             transferEnabled: boolean;
             /** @description Роки-кандидати за зростанням; порожньо — цієї ночі нічого не переїде. */

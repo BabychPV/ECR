@@ -54,7 +54,7 @@ const RolloverView = {
 const Defaults: ProjectArchiveSettingsView = { autoMark: true, transferEnabled: true };
 
 /** Найближчої ночі нічого не переїде. */
-const NoTransfer: ArchiveTransferPreviewView = { transferEnabled: true, years: [] };
+const NoTransfer: ArchiveTransferPreviewView = { transferEnabled: true, years: [], blocked: [] };
 
 function serve(
   current: ProjectArchiveSettingsView,
@@ -217,6 +217,7 @@ describe('системні перемикачі архіву', () => {
           { year: 2024, projects: [{ projectId: 3, code: 'LAND2024' }, { projectId: 4, code: 'AIR2024' }] },
           { year: 2025, projects: [{ projectId: 5, code: 'LAND2025' }] },
         ],
+        blocked: [],
       },
     });
     await show();
@@ -246,12 +247,37 @@ describe('системні перемикачі архіву', () => {
 
   it('перегляд перенесення за вимкненого перемикача: список «було б» із поясненням', async () => {
     serve({ autoMark: true, transferEnabled: false }, {
-      preview: { transferEnabled: false, years: [{ year: 2024, projects: [{ projectId: 3, code: 'LAND2024' }] }] },
+      preview: { transferEnabled: false, years: [{ year: 2024, projects: [{ projectId: 3, code: 'LAND2024' }] }], blocked: [] },
     });
     await show();
 
     const dialog = await openDialog();
     await waitFor(() => expect(dialog.querySelector('[data-archive-transfer-preview-off]')).not.toBeNull());
     expect(dialog.querySelector('[data-archive-transfer-preview-year="2024"]')?.textContent).toBe('Year 2024: LAND2024');
+  });
+
+  it('✎ restore-tails: рік із чекаючим поверненням — окремим рядком із причиною, не серед «переїде»', async () => {
+    serve(Defaults, {
+      preview: {
+        transferEnabled: true,
+        years: [],
+        blocked: [
+          {
+            year: 2023,
+            projects: [{ projectId: 8, code: 'LAND2023' }],
+            reasonKey: 'projects.archiveTransferPreview.restorePending',
+          },
+        ],
+      },
+    });
+    await show();
+
+    const dialog = await openDialog();
+    await waitFor(() => expect(dialog.querySelector('[data-archive-transfer-preview-blocked="2023"]')).not.toBeNull());
+    expect(dialog.querySelector('[data-archive-transfer-preview-blocked="2023"]')?.textContent).toBe(
+      'Year 2023: LAND2023 — waiting to be returned from the archive, not moved tonight',
+    );
+    expect(dialog.querySelector('[data-archive-transfer-preview-year]')).toBeNull();
+    expect(dialog.querySelector('[data-archive-transfer-preview-empty]')).not.toBeNull();
   });
 });
