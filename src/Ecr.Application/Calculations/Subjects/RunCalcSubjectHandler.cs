@@ -101,11 +101,11 @@ public sealed class RunCalcSubjectHandler(
 
         // ✎ calc-pi-2b (AC-L): довідковий потік (без методології й без правил рядка) не рахується — його рядки читають інші
         // методології функцією STREAMVALUE.
-        // ✎ debts-1216: те саме правило, що й перевірка скрипта (RuleMatcher.RunMethodologies) — порожній образ = довідковий.
+        // ✎ debts-1216: той самий предикат, що й синк і перевірка скрипта (RuleMatcher.IsReference).
         var isStream = subject.SourceEntityId is not null;
-        if (subject.MethodologyId is null && CalcSubjectSync.RuleMatcher.RunMethodologies(
+        if (subject.MethodologyId is null && CalcSubjectSync.RuleMatcher.IsReference(
                 isStream ? await streamRows.ReadMethodologyRulesAsync(subject.Id, ct).ConfigureAwait(false) : [],
-                subject.MethodologyId, isStream).Count == 0)
+                subject.MethodologyId, isStream))
         {
             throw Rule(ErrorCodes.MethodologyConflict, ReferenceKey, $"Потік {subject.Code} довідковий: методології немає, він не рахується.", subject.Code, periodKey);
         }
@@ -142,7 +142,7 @@ public sealed class RunCalcSubjectHandler(
                 var table = await ReadSourceAsync(subject, bounds, ct).ConfigureAwait(false);
                 rows = RowsOf(subject, table, periodKey);
                 evaluation = await evaluator
-                    .EvaluateAsync(new CalcSubjectEvaluationRequest(CalcSubjectSync.RuleMatcher.RunMethodologyFor([], new Dictionary<string, object?>(), subject.MethodologyId, isStream: false)!.Value, periodKey, bounds, sourceProjectId, rows), ct)
+                    .EvaluateAsync(new CalcSubjectEvaluationRequest(subject.MethodologyId!.Value, periodKey, bounds, sourceProjectId, rows), ct)
                     .ConfigureAwait(false);
             }
             else

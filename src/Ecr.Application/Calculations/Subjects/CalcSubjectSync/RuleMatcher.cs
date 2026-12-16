@@ -105,6 +105,16 @@ public static class RuleMatcher
         return image.OfType<int>().ToHashSet();
     }
 
+    /// <summary>
+    /// ✎ debts-1216 (огляд #1284 MED): довідковий суб'єкт — ЄДИНИЙ предикат для прогону (відмова 0409), синку (брудні
+    /// періоди знімаються без постановки прогону) і перевірки скрипта: прогін не може дати жодної методології.
+    /// </summary>
+    /// <param name="rules">Правила методології потоку (для суб'єкта з запитом — порожньо).</param>
+    /// <param name="defaultMethodologyId">Методологія суб'єкта.</param>
+    /// <param name="isStream">Суб'єкт — потік.</param>
+    public static bool IsReference(IReadOnlyList<CalcSubjectRuleInfo> rules, int? defaultMethodologyId, bool isStream)
+        => RunMethodologies(rules, defaultMethodologyId, isStream).Count == 0;
+
     /// <summary>Рядок проходить УСІ правила фільтра; порожній фільтр — так.</summary>
     /// <param name="filter">Правила.</param>
     /// <param name="values">Значення рядка.</param>
