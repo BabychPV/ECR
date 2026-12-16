@@ -11608,6 +11608,25 @@
         ],
         "type": "object"
       },
+      "DocumentSourceTemplateDto": {
+        "description": "✎ no-hardcode-templates PR9d: шаблон, документ якого читає документ-споживач напряму.",
+        "properties": {
+          "templateCode": {
+            "description": "Його код (фільтр `templateCode` переліку документів).",
+            "type": "string"
+          },
+          "templateId": {
+            "description": "Шаблон-джерело.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "templateId",
+          "templateCode"
+        ],
+        "type": "object"
+      },
       "DocumentStatus": {
         "description": "Стан документа у робочому процесі.",
         "enum": [
@@ -14177,6 +14196,13 @@
                 "$ref": "#/components/schemas/FormulaErrorSourceDto",
                 "description": "Комірка-причина для Blocked; `null` — для Error або джерело закрите."
               }
+            ]
+          },
+          "sourceTemplateCode": {
+            "description": "✎ no-hardcode-templates PR9d: формула читає документ шаблону-джерела напряму (ребро DOCVALUE) — код цього шаблону;\nклієнт показує причину «дані джерела» і веде до документа цього шаблону. `null` — формула документа-джерела не\nчитає або хоч один вхід читачеві закритий (як і Formula).",
+            "type": [
+              "null",
+              "string"
             ]
           },
           "tableCode": {
@@ -63432,6 +63458,78 @@
         ]
       }
     },
+    "/api/v1/documents/{id}/source-templates": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Документ.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentSourceTemplateDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentSourceTemplateDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentSourceTemplateDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Шаблони, документи яких цей документ читає напряму (`DOCVALUE` у формулах шаблону чи методологій, що в нього\nпишуть), за Id шаблону. Порожньо — документ джерел не читає. Право `Document.View`; невидимий документ — 404.",
+        "tags": [
+          "DocumentSourceTemplates"
+        ]
+      }
+    },
     "/api/v1/documents/{id}/submission-target": {
       "get": {
         "parameters": [
@@ -102654,6 +102752,9 @@
     },
     {
       "name": "DocumentSources"
+    },
+    {
+      "name": "DocumentSourceTemplates"
     },
     {
       "name": "DocumentVersions"

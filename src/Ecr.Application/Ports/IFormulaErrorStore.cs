@@ -103,7 +103,11 @@ public sealed record FormulaErrorRow(
 /// <param name="SourceTableCode">Код таблиці джерела (Blocked).</param>
 /// <param name="SourceColumnCode">Код колонки джерела (Blocked).</param>
 /// <param name="RowLabelL10n">Назва фіксованого рядка шаблону; <c>null</c> — динамічний рядок.</param>
+/// <param name="SourceTemplateCode">
+/// ✎ no-hardcode-templates PR9d: код шаблону, документ якого формула читає напряму (ребро DOCVALUE
+/// <c>cfg.FormulaDependency</c>, вид 6; кілька — найменший Id шаблону); <c>null</c> — формула документа-джерела не читає.
+/// </param>
 public sealed record FormulaErrorView(
     FormulaErrorRow Row, string TableCode, string ColumnCode, LocalizedText ColumnHeaderL10n,
     int RowOrdinal, string? Formula, string? SourceTableCode, string? SourceColumnCode,
-    LocalizedText? RowLabelL10n = null);
+    LocalizedText? RowLabelL10n = null, string? SourceTemplateCode = null);

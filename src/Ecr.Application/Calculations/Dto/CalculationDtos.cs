@@ -206,11 +206,16 @@ public sealed record SourceIssueRowDto(string TableCode, long? SheetCopyId, stri
 /// ✎ LAND-YEAR L6: місяць (1..12) періоду, у якому лежить помилка, — лише документ річної розкладки
 /// (<c>YearWithMonthColumns</c>); <c>null</c> — інша розкладка.
 /// </param>
+/// <param name="SourceTemplateCode">
+/// ✎ no-hardcode-templates PR9d: формула читає документ шаблону-джерела напряму (ребро DOCVALUE) — код цього шаблону;
+/// клієнт показує причину «дані джерела» і веде до документа цього шаблону. <c>null</c> — формула документа-джерела не
+/// читає або хоч один вхід читачеві закритий (як і <paramref name="Formula"/>).
+/// </param>
 public sealed record FormulaErrorIssueDto(
     string TableCode, long? SheetCopyId, string RowKey, int RowNumber, LocalizedText? RowLabelL10n,
     string ColumnCode, LocalizedText ColumnHeaderL10n, string Kind, string ErrorCode, string? Formula,
     IReadOnlyList<FormulaErrorInputDto>? Inputs, Documents.Dto.FormulaErrorSourceDto? Source, DateTime Since,
-    int DependentCount, int? MonthNumber = null);
+    int DependentCount, int? MonthNumber = null, string? SourceTemplateCode = null);
 
 /// <summary>✎ C-1 (D-475): вхідне значення помилки формули.</summary>
 /// <param name="TableCode">Код таблиці.</param>

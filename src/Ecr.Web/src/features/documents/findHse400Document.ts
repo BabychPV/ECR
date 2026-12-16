@@ -1,10 +1,21 @@
+import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 import { listDocuments } from '@/features/documents/api';
 
-/** Код шаблону HSE400 (склад газу для розрахунків Land, `Build-Hse400Template`). */
-export const Hse400TemplateCode = 'HSE400';
-
 type DocumentSummary = components['schemas']['DocumentSummary'];
+type DocumentSourceTemplate = components['schemas']['DocumentSourceTemplateDto'];
+
+/**
+ * ✎ no-hardcode-templates PR9d (людина 14.12: «надалі ми не маємо мати хардкоду»): шаблони-джерела документа — з сервера
+ * (ребра `DOCVALUE` графа залежностей), а не код шаблону в клієнті. За Id шаблону; порожньо — документ джерел не читає.
+ */
+async function sourceTemplatesOf(documentId: number): Promise<string[]> {
+  const templates = await apiFetch<DocumentSourceTemplate[]>(
+    `/api/v1/documents/${String(documentId)}/source-templates`,
+  );
+
+  return templates.map((template) => template.templateCode);
+}
 
 /** ✎ B109: розмір сторінки запиту — стеля сервера; документів HSE400 за рік зазвичай одиниці, тож це один запит. */
 const PageSize = 500;
@@ -31,12 +42,12 @@ function pickDocument(
   return Math.min(...pool.map((item) => item.id));
 }
 
-/** Усі видимі документи HSE400 року — фільтр сервера `templateCode` (зазвичай одна сторінка, отже один запит). */
-async function hse400DocumentsOf(year: number): Promise<DocumentSummary[]> {
+/** Усі видимі документи шаблону року — фільтр сервера `templateCode` (зазвичай одна сторінка, отже один запит). */
+async function documentsOf(templateCode: string, year: number): Promise<DocumentSummary[]> {
   const items: DocumentSummary[] = [];
   let cursor: string | null = null;
   do {
-    const page = await listDocuments({ periodKey: null, year, templateCode: Hse400TemplateCode, limit: PageSize, cursor });
+    const page = await listDocuments({ periodKey: null, year, templateCode, limit: PageSize, cursor });
     items.push(...page.items);
     cursor = page.nextCursor ?? null;
   } while (cursor !== null);
@@ -52,8 +63,12 @@ async function hse400DocumentsOf(year: number): Promise<DocumentSummary[]> {
  * видимості читача. Правило вибору незмінне (D-511): спершу проєкт поточного документа, далі решта; у межах кожного —
  * `pickDocument` (не поточний → з періодом панелі → найменший Id).
  *
+ * ✎ no-hardcode-templates PR9d: шаблон — не константа клієнта, а шаблони-джерела документа з сервера
+ * (`GET /documents/{id}/source-templates`, ребра `DOCVALUE`); кілька — за порядком сервера, перший із документом.
+ *
  * @param periodKey Період панелі — перевага документу з цим періодом (`pickDocument`); `null` — без переваги.
- * @returns Id документа; `null` — такого документа немає (або він читачеві невидимий). Відмова API — виняток.
+ * @returns Id документа; `null` — такого документа немає (або він читачеві невидимий, або джерел немає). Відмова API —
+ * виняток.
  */
 export async function findHse400Document(
   currentProjectId: number | null,
@@ -61,14 +76,19 @@ export async function findHse400Document(
   currentDocumentId: number,
   periodKey: number | null = null,
 ): Promise<number | null> {
-  const documents = await hse400DocumentsOf(year);
+  for (const templateCode of await sourceTemplatesOf(currentDocumentId)) {
+    const documents = await documentsOf(templateCode, year);
 
-  if (currentProjectId !== null) {
-    const own = pickDocument(
-      documents.filter((document) => document.projectId === currentProjectId), currentDocumentId, periodKey,
-    );
-    if (own !== null) return own;
+    if (currentProjectId !== null) {
+      const own = pickDocument(
+        documents.filter((document) => document.projectId === currentProjectId), currentDocumentId, periodKey,
+      );
+      if (own !== null) return own;
+    }
+
+    const any = pickDocument(documents, currentDocumentId, periodKey);
+    if (any !== null) return any;
   }
 
-  return pickDocument(documents, currentDocumentId, periodKey);
+  return null;
 }

@@ -44,6 +44,7 @@ function hse400Error(): FormulaErrorIssue {
     since: '2026-11-13T10:00:00Z',
     rowLabelL10n: null,
     dependentCount: 0,
+    sourceTemplateCode: 'SRC_COMPOSITION',
   };
 }
 

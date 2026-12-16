@@ -31,13 +31,14 @@ function page(items: readonly Doc[], nextCursor: string | null = null) {
   return { items, nextCursor, totalCount: null };
 }
 
-const hse400Query = { periodKey: null, year: 2026, templateCode: 'HSE400', limit: 500, cursor: null };
+const sourceQuery = { periodKey: null, year: 2026, templateCode: 'SRC_COMPOSITION', limit: 500, cursor: null };
 
 describe('findHse400Document (B78 F13 P3-2, B109)', () => {
   beforeEach(() => {
     apiFetch.mockReset();
     listDocuments.mockReset();
     fetchAllProjects.mockReset();
+    apiFetch.mockResolvedValue([{ templateId: 7, templateCode: 'SRC_COMPOSITION' }]);
   });
 
   it('один запит переліку з фільтром templateCode за рік — без шкал і переліку проєктів', async () => {
@@ -45,8 +46,10 @@ describe('findHse400Document (B78 F13 P3-2, B109)', () => {
 
     await expect(findHse400Document(1, 2026, 96)).resolves.toBe(77);
     expect(listDocuments).toHaveBeenCalledTimes(1);
-    expect(listDocuments).toHaveBeenCalledWith(hse400Query);
-    expect(apiFetch).not.toHaveBeenCalled();
+    expect(listDocuments).toHaveBeenCalledWith(sourceQuery);
+    // ✎ no-hardcode PR9d: шаблон-джерело — з сервера (один запит source-templates), не код шаблону в клієнті.
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+    expect(apiFetch).toHaveBeenCalledWith('/api/v1/documents/96/source-templates');
     expect(fetchAllProjects).not.toHaveBeenCalled();
   });
 
@@ -90,12 +93,36 @@ describe('findHse400Document (B78 F13 P3-2, B109)', () => {
 
     await expect(findHse400Document(null, 2026, 96)).resolves.toBe(12);
     expect(listDocuments).toHaveBeenCalledTimes(2);
-    expect(listDocuments.mock.calls[1]?.[0]).toEqual({ ...hse400Query, cursor: 'c1' });
+    expect(listDocuments.mock.calls[1]?.[0]).toEqual({ ...sourceQuery, cursor: 'c1' });
   });
 
   it('відмова API — виняток для панелі', async () => {
     listDocuments.mockRejectedValue(new EcrApiError({ status: 500, title: 'Boom' } as never));
 
     await expect(findHse400Document(null, 2026, 96)).rejects.toBeInstanceOf(EcrApiError);
+  });
+
+  // ✎ no-hardcode-templates PR9d (AC-U): шаблон-джерело — будь-який, що назвав сервер; клієнт кодів шаблонів не знає.
+  it('документ джерел не читає — null без переліку документів', async () => {
+    apiFetch.mockResolvedValue([]);
+
+    await expect(findHse400Document(5, 2026, 96)).resolves.toBeNull();
+    expect(listDocuments).not.toHaveBeenCalled();
+  });
+
+  it('кілька шаблонів-джерел — за порядком сервера, перший, у якого є документ року', async () => {
+    apiFetch.mockResolvedValue([
+      { templateId: 3, templateCode: 'OTHER_SRC_A' },
+      { templateId: 9, templateCode: 'OTHER_SRC_B' },
+    ]);
+    listDocuments
+      .mockResolvedValueOnce(page([{ id: 96, projectId: 5 }]))
+      .mockResolvedValueOnce(page([{ id: 61, projectId: 8 }]));
+
+    await expect(findHse400Document(5, 2026, 96)).resolves.toBe(61);
+    expect(listDocuments.mock.calls.map((call) => (call[0] as { templateCode: string }).templateCode)).toEqual([
+      'OTHER_SRC_A',
+      'OTHER_SRC_B',
+    ]);
   });
 });

@@ -36,6 +36,8 @@ function hse400(row: number, column: string, header: string, fuel: string): Form
     since: '2026-11-13T10:00:00Z',
     rowLabelL10n: null,
     dependentCount: 0,
+    // ✎ no-hardcode-templates PR9d: «читає документ-джерело» — ознака сервера (ребро DOCVALUE), не текст формули.
+    sourceTemplateCode: 'SRC_COMPOSITION',
   };
 }
 
@@ -240,7 +242,7 @@ describe('CalculationIssuesPanel (B78)', () => {
       rowsOf({
         issues: [issue(1, 2)],
         formulaErrors: [
-          { ...hse400(1, 'Ratio', 'Ratio', '0'), formula: '[A] / [B]', errorCode: '#DIV/0', inputs: [] },
+          { ...hse400(1, 'Ratio', 'Ratio', '0'), formula: '[A] / [B]', errorCode: '#DIV/0', inputs: [], sourceTemplateCode: null },
           hse400(2, 'Density', 'Gas density', 'Diesel'),
         ],
       }),

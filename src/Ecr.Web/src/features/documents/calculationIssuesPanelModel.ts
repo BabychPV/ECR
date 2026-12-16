@@ -111,9 +111,13 @@ export interface IssueCause {
   readonly cells?: readonly IssueCauseCell[];
 }
 
-/** Формула читає склад HSE400 (`LAND_HSE400_COMPOSITION`, `@GCV.HSE400_…`). */
-export function readsHse400(formula: string | null | undefined): boolean {
-  return formula !== null && formula !== undefined && /HSE400/i.test(formula);
+/**
+ * Формула читає документ шаблону-джерела (склад газу тощо). ✎ no-hardcode-templates PR9d (людина 14.12: «надалі ми не
+ * маємо мати хардкоду»): ознаку дає сервер — `sourceTemplateCode` з ребер `DOCVALUE` формули, а не пошук коду шаблону в
+ * тексті формули.
+ */
+export function readsSourceDocument(error: { readonly sourceTemplateCode?: string | null }): boolean {
+  return error.sourceTemplateCode !== null && error.sourceTemplateCode !== undefined && error.sourceTemplateCode !== '';
 }
 
 /** Перший довідник, з якого формула шукає запис (`REGFIND('КОД', …)`); `null` — немає. */
@@ -237,7 +241,7 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
       cause = causeOf('blocked', 'blocked', 'cells', null);
       cause.count += Math.max(1, error.dependentCount);
       cause.dependent += Math.max(1, error.dependentCount) - 1;
-    } else if (readsHse400(error.formula)) {
+    } else if (readsSourceDocument(error)) {
       cause = causeOf('hse400', 'hse400', 'cells', error.errorCode);
       cause.count += 1 + error.dependentCount;
       cause.dependent += error.dependentCount;

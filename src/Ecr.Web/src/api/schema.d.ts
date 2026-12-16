@@ -11228,6 +11228,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{id}/source-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Шаблони, документи яких цей документ читає напряму (`DOCVALUE` у формулах шаблону чи методологій, що в нього
+         *     пишуть), за Id шаблону. Порожньо — документ джерел не читає. Право `Document.View`; невидимий документ — 404.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Документ. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocumentSourceTemplateDto"][];
+                        "text/json": components["schemas"]["DocumentSourceTemplateDto"][];
+                        "text/plain": components["schemas"]["DocumentSourceTemplateDto"][];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{id}/submission-target": {
         parameters: {
             query?: never;
@@ -44740,6 +44795,16 @@ export interface components {
              */
             templateId: number;
         };
+        /** @description ✎ no-hardcode-templates PR9d: шаблон, документ якого читає документ-споживач напряму. */
+        DocumentSourceTemplateDto: {
+            /** @description Його код (фільтр `templateCode` переліку документів). */
+            templateCode: string;
+            /**
+             * Format: int32
+             * @description Шаблон-джерело.
+             */
+            templateId: number;
+        };
         /**
          * @description Стан документа у робочому процесі.
          * @enum {unknown}
@@ -46124,6 +46189,12 @@ export interface components {
              */
             since: string;
             source: null | components["schemas"]["FormulaErrorSourceDto"];
+            /**
+             * @description ✎ no-hardcode-templates PR9d: формула читає документ шаблону-джерела напряму (ребро DOCVALUE) — код цього шаблону;
+             *     клієнт показує причину «дані джерела» і веде до документа цього шаблону. `null` — формула документа-джерела не
+             *     читає або хоч один вхід читачеві закритий (як і Formula).
+             */
+            sourceTemplateCode?: null | string;
             /** @description Код таблиці. */
             tableCode: string;
         };
