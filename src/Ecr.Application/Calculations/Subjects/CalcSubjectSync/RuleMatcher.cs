@@ -74,14 +74,35 @@ public static class RuleMatcher
     /// <param name="methodologyId">Методологія, про яку питають.</param>
     public static bool CanRun(
         IReadOnlyList<CalcSubjectRuleInfo> rules, int? defaultMethodologyId, bool isStream, int methodologyId)
+        => RunMethodologies(rules, defaultMethodologyId, isStream).Contains(methodologyId);
+
+    /// <summary>
+    /// ✎ debts-1216 (огляд #1273): методологія рядка в прогоні суб'єкта — ЄДИНЕ правило для <c>RunCalcSubjectHandler</c> і
+    /// перевірки скрипта. Потік — <see cref="MethodologyFor"/> рядка; суб'єкт із запитом — своя методологія (правил не читає).
+    /// </summary>
+    /// <param name="rules">Правила методології потоку (для суб'єкта з запитом не читаються).</param>
+    /// <param name="values">Значення рядка.</param>
+    /// <param name="defaultMethodologyId">Методологія суб'єкта.</param>
+    /// <param name="isStream">Суб'єкт — потік (має сутність джерела).</param>
+    public static int? RunMethodologyFor(
+        IReadOnlyList<CalcSubjectRuleInfo> rules, IReadOnlyDictionary<string, object?> values, int? defaultMethodologyId, bool isStream)
+        => isStream ? MethodologyFor(rules, values, defaultMethodologyId) : defaultMethodologyId;
+
+    /// <summary>
+    /// ✎ debts-1216: методології, які може дати прогін суб'єкта, — образ <see cref="RunMethodologyFor"/> по всіх можливих
+    /// рядках. Порожньо — довідковий потік: прогін відмовляє, перевірка скрипта його не розв'язує.
+    /// </summary>
+    /// <param name="rules">Правила методології потоку.</param>
+    /// <param name="defaultMethodologyId">Методологія суб'єкта.</param>
+    /// <param name="isStream">Суб'єкт — потік.</param>
+    public static IReadOnlySet<int> RunMethodologies(
+        IReadOnlyList<CalcSubjectRuleInfo> rules, int? defaultMethodologyId, bool isStream)
     {
         ArgumentNullException.ThrowIfNull(rules);
-        if (!isStream || rules.Count == 0)
-        {
-            return defaultMethodologyId == methodologyId;
-        }
-
-        return rules.Any(rule => (rule.MethodologyId ?? defaultMethodologyId) == methodologyId);
+        IEnumerable<int?> image = !isStream || rules.Count == 0
+            ? [defaultMethodologyId]
+            : rules.Select(rule => rule.MethodologyId ?? defaultMethodologyId);
+        return image.OfType<int>().ToHashSet();
     }
 
     /// <summary>Рядок проходить УСІ правила фільтра; порожній фільтр — так.</summary>

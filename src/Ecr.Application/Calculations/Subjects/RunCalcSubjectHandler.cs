@@ -101,8 +101,11 @@ public sealed class RunCalcSubjectHandler(
 
         // ✎ calc-pi-2b (AC-L): довідковий потік (без методології й без правил рядка) не рахується — його рядки читають інші
         // методології функцією STREAMVALUE.
-        if (subject.MethodologyId is null && (subject.SourceEntityId is null
-                || (await streamRows.ReadMethodologyRulesAsync(subject.Id, ct).ConfigureAwait(false)).Count == 0))
+        // ✎ debts-1216: те саме правило, що й перевірка скрипта (RuleMatcher.RunMethodologies) — порожній образ = довідковий.
+        var isStream = subject.SourceEntityId is not null;
+        if (subject.MethodologyId is null && CalcSubjectSync.RuleMatcher.RunMethodologies(
+                isStream ? await streamRows.ReadMethodologyRulesAsync(subject.Id, ct).ConfigureAwait(false) : [],
+                subject.MethodologyId, isStream).Count == 0)
         {
             throw Rule(ErrorCodes.MethodologyConflict, ReferenceKey, $"Потік {subject.Code} довідковий: методології немає, він не рахується.", subject.Code, periodKey);
         }
@@ -139,7 +142,7 @@ public sealed class RunCalcSubjectHandler(
                 var table = await ReadSourceAsync(subject, bounds, ct).ConfigureAwait(false);
                 rows = RowsOf(subject, table, periodKey);
                 evaluation = await evaluator
-                    .EvaluateAsync(new CalcSubjectEvaluationRequest(subject.MethodologyId!.Value, periodKey, bounds, sourceProjectId, rows), ct)
+                    .EvaluateAsync(new CalcSubjectEvaluationRequest(CalcSubjectSync.RuleMatcher.RunMethodologyFor([], new Dictionary<string, object?>(), subject.MethodologyId, isStream: false)!.Value, periodKey, bounds, sourceProjectId, rows), ct)
                     .ConfigureAwait(false);
             }
             else
@@ -219,7 +222,7 @@ public sealed class RunCalcSubjectHandler(
             var values = CalcSubjectSync.CalcSubjectValues.FromJson(stored[i].ValuesJson);
             var date = stored[i].RowDate is { } d ? DateOnly.FromDateTime(d) : (DateOnly?)null;
             rows.Add(new CalcSubjectRow(stored[i].RowKey, date, [.. values.Select(v => Argument(v.Key, v.Value))]));
-            var methodology = CalcSubjectSync.RuleMatcher.MethodologyFor(rules, CalcSubjectSync.RowUnpacker.Lookup(values), subject.MethodologyId);
+            var methodology = CalcSubjectSync.RuleMatcher.RunMethodologyFor(rules, CalcSubjectSync.RowUnpacker.Lookup(values), subject.MethodologyId, isStream: true);
             if (methodology is null)
             {
                 rejections.Add(new CalcSubjectRejection(stored[i].RowKey, NoMethodologyReason, i + 1));
