@@ -8170,6 +8170,8 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
     Диригент `ArchiveTransferJob` перед процедурою перечитує запит: скасований після читання черги — крок `restoreSkipped`.
     Споживач — кнопка «Cancel return» біля позначки «Return scheduled for tonight» (вкладка Lifecycle, лише з
     `Project.Unarchive`, з підтвердженням).
+    Відмова 403 без видимості всіх документів (і `POST`, і `DELETE`) — власний ключ `err.ECR-AUTH-0403.unarchiveNeedsViewAll`
+    (раніше — `archiveNeedsViewAll` з текстом «can archive it»).
 - ✎ Етап 7, друга порція, P1 (2026-12-15) — системні налаштування архіву:
   - `GET /settings/project-archive` → `ProjectArchiveSettingsView` `{ autoMark, transferEnabled }`; `PUT` — тіло
     `{ autoMark: bool|null, transferEnabled: bool|null }` (`null` — не змінювати) → те саме. Ключі `sys_ecr.SystemSetting`:

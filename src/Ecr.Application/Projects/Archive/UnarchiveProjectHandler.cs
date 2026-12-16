@@ -480,7 +480,10 @@ public sealed class UnarchiveProjectHandler(
         }, ct).ConfigureAwait(false);
     }
 
-    /// <summary>⛔ P-1201-LIMITS: як у позначки архіву — дія стосується документів УСІХ власників.</summary>
+    /// <summary>
+    /// ⛔ P-1201-LIMITS: як у позначки архіву — дія стосується документів УСІХ власників. ✎ archive-tails: власний ключ
+    /// тексту (<c>unarchiveNeedsViewAll</c>, «повернути з архіву»), а не «архівувати».
+    /// </summary>
     private static void EnsureSeesAllDocuments(AccessProfile profile, int projectId)
     {
         if (!profile.SeesDocumentsOf(projectId))
@@ -489,7 +492,7 @@ public sealed class UnarchiveProjectHandler(
                 "ECR-AUTH-0403", $"Повернути проєкт {projectId} з архіву може лише той, хто бачить усі його документи.",
                 new Dictionary<string, object?>
                 {
-                    ["messageKey"] = "err.ECR-AUTH-0403.archiveNeedsViewAll",
+                    ["messageKey"] = "err.ECR-AUTH-0403.unarchiveNeedsViewAll",
                     ["projectId"] = projectId.ToString(CultureInfo.InvariantCulture),
                 });
         }

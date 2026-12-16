@@ -1,4 +1,4 @@
--- PROJECTS:archive-tails ── ✎ project-window (етап 7, порція 2, хвости): попередній перегляд нічного перенесення в «Archive settings…», скасування повернення ──
+-- PROJECTS:archive-tails ── ✎ project-window (етап 7, порція 2, хвости): попередній перегляд нічного перенесення в «Archive settings…», скасування повернення, текст відмови повернення ──
 -- ⚠ kz — робочий переклад, на звірку термінологу. {projects} — коди проєктів року через кому.
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
@@ -56,6 +56,22 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-PRD-0409.unarchiveNotPending', N'kz', N'{projectCode} жобасын мұрағаттан қайтару жоспарланбаған.'),
     (N'err.ECR-PRD-0409.unarchiveCancelTooLate', N'ru', N'Ночное обслуживание уже началось: возврат проекта {projectCode} из архива больше нельзя отменить.'),
     (N'err.ECR-PRD-0409.unarchiveCancelTooLate', N'kz', N'Түнгі қызмет көрсету басталып кетті: {projectCode} жобасын мұрағаттан қайтаруды енді болдырмау мүмкін емес.')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+-- ✎ Власний текст відмови «повернути з архіву» без видимості всіх документів (раніше — текст архівації).
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'err.ECR-AUTH-0403.unarchiveNeedsViewAll', N'en', N'Only someone who sees all documents of project {projectId} (the Document.ViewAll permission) or an administrator can return it from the archive.', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'err.ECR-AUTH-0403.unarchiveNeedsViewAll', N'ru', N'Вернуть проект {projectId} из архива может только тот, кто видит все его документы (право «Document.ViewAll»), или администратор.'),
+    (N'err.ECR-AUTH-0403.unarchiveNeedsViewAll', N'kz', N'{projectId} жобасын оның барлық құжаттарын көретін адам («Document.ViewAll» құқығы) немесе әкімші ғана мұрағаттан қайтара алады.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

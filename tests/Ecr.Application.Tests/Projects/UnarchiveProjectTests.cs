@@ -225,6 +225,25 @@ public sealed class UnarchiveProjectTests
         Assert.Equal(ProjectStatus.Archived, project.Status);
     }
 
+    [Fact]
+    public async Task Режим_власника_без_видимості_всіх_документів_403_з_текстом_повернення()
+    {
+        var project = ArrangeArchived();
+        _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = UserId, OwnerScopedProjects = new HashSet<int> { project.Id } }
+                .Permission("Project.Unarchive").Permission("Project.Manage")
+                .Grant(ResourceKind.Project, project.Id, GrantLevel.Manage).Build());
+
+        var denied = await Assert.ThrowsAsync<AccessDeniedException>(
+            () => Handler().HandleAsync(project.Id, new UnarchiveProjectRequest("причина", LongOffset), CancellationToken.None));
+        var cancelDenied = await Assert.ThrowsAsync<AccessDeniedException>(() => Handler().CancelAsync(project.Id, CancellationToken.None));
+
+        Assert.Equal("err.ECR-AUTH-0403.unarchiveNeedsViewAll", denied.Details!["messageKey"]);
+        Assert.Equal("err.ECR-AUTH-0403.unarchiveNeedsViewAll", cancelDenied.Details!["messageKey"]);
+        Assert.Equal(ProjectStatus.Archived, project.Status);
+        await _uow.DidNotReceiveWithAnyArgs().ExecuteInTransactionAsync(default!, default);
+    }
+
     // ── ✎ archive-tails: скасування поставленого повернення ─────────────────────
 
     [Fact]
