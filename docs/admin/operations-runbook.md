@@ -1825,6 +1825,42 @@ SELECT TOP (50) * FROM itg.MaintenanceRun WHERE JobCode = N'archive-transfer' OR
   усунена): `UPDATE itg.ArchiveTransferRequest SET Status = N'Pending', Attempts = 0, DoneAt = NULL WHERE Id = <Id> AND
   Status = N'Failed';` — лише якщо в проєкта немає іншого `Pending` запиту (унікальний індекс відмовить).
 
+**Ручний запуск диригента — ⚠ ЛИШЕ ТЕСТОВІ СТЕНДИ** (✎ 2026-12-16, рішення власника; перевірка L9 без очікування 03:45).
+На проді не вмикати: ключа немає в `appsettings.json`, і без нього ендпоінт відповідає `404` без тіла, як маршруту немає.
+Увімкнути на стенді — лише конфігурацією (не UI, не база), у `appsettings.<Environment>.json` стенда або змінними оточення
+`ECR_Testing__…`, потім перезапустити службу:
+
+```json
+"Testing": {
+  "ArchiveTransferManualRun": true,
+  "ArchiveTransferManualRunAnnounceSeconds": 30,
+  "ArchiveTransferManualRunDrainSeconds": 120
+}
+```
+
+Запуск — `POST /api/v1/maintenance/archive-transfer/run-now` (без тіла) під користувачем із `System.RunJob` (небезпечне право
+системного адміністратора; без нього — `403`). Відповідь `202 { "jobId": "IArchiveTransferJob-…" }`; стан —
+`GET /api/v1/jobs/{jobId}`. `409 ECR-JOB-0409` — диригент уже йде (вікно обслуговування оголошено чи пауза, або задача
+диригента в черзі). Далі все як уночі (план → оголошення з банером і листами → пауза через 30 с → очікування запущених задач
+до 2 хв → повернення за чергою → перенесення готових років → стан паузи знято у `finally`), лише час стиснутий. Кроки
+`itg.MaintenanceRun` (`archive-transfer`) мають `"manual":true` і `requestedBy`; подія безпеки `ArchiveTransferManualRunRequested`.
+Перемикач «Archive settings…» (`Projects.Archive.Transfer.Enabled`) діє так само, як уночі.
+
+```powershell
+# PowerShell 7 (тестовий стенд); вхід — локальний користувач із System.RunJob
+$base = 'http://localhost:5095'
+$s = $null
+Invoke-RestMethod "$base/api/v1/login/local" -Method Post -ContentType 'application/json' `
+  -Body (@{ userName = 'ux-check'; password = (Read-Host 'Password' -MaskInput) } | ConvertTo-Json) -SessionVariable s | Out-Null
+$job = Invoke-RestMethod "$base/api/v1/maintenance/archive-transfer/run-now" -Method Post -WebSession $s
+Invoke-RestMethod "$base/api/v1/jobs/$([uri]::EscapeDataString($job.jobId))" -WebSession $s
+```
+
+```sql
+SELECT TOP (50) Id, StartedAt, Status, JSON_VALUE(DetailsJson, '$.step') AS Step, JSON_VALUE(DetailsJson, '$.manual') AS Manual
+  FROM itg.MaintenanceRun WHERE JobCode = N'archive-transfer' ORDER BY Id DESC;
+```
+
 ## 8. Оновлення версії
 
 ⚠ **Перед оновленням на версію з виправленнями пентесту 2026-11** виконати перевірки з
