@@ -2663,6 +2663,24 @@ public interface IConsistencyIssueReader
 }
 ```
 
+#### `IDirectoryEmailLookup`
+
+Пошта користувача з Active Directory (integ-ad-email, 16.12): атрибут `mail` за SID при Windows-вході.
+Реалізація — `Ecr.Api/Auth/ActiveDirectoryEmailLookup` (LDAP до домену машини під службою, без
+облікових даних; межа 2 с; кеш на SID 8 год; вимикач `Auth:Windows:SyncEmailFromDirectory`). Ніколи не
+кидає: поза доменом / тайм-аут / збій → `Unavailable`, і вхід іде без змін. Записує пошту `User.ApplyDirectoryEmail`
+— лише порожню або раніше взяту з AD, ручну адміна не чіпає.
+
+```csharp
+public enum DirectoryEmailOutcome { Found, NotFound, Disabled, Unavailable }
+public sealed record DirectoryEmailResult(DirectoryEmailOutcome Outcome, string? Email = null);
+
+public interface IDirectoryEmailLookup
+{
+    public Task<DirectoryEmailResult> FindEmailAsync(string sid, CancellationToken ct);
+}
+```
+
 #### `IDocumentStore`
 
 Документ у переліку. ⛔ Статусу тут немає (D-93). Зведений стан рахується запитом до wf.ApprovalState і віддається окремим полем : скалярний статус був би другим джерелом істини і рано чи пізно показав би Approved на документі, половина аркушів якого ще в Draft. Ідентифікатор. Проєкт. Бізнес-ключ, унікальний у межах проєкту. Момент створення. Скільки аркушів у складі. Стан робочого процесу: аркуш → статус. public sealed record DocumentSummary( long Id, int ProjectId, string BusinessKey, DateTime CreatedAt, int SheetCount, IReadOnlyDictionary SheetStates); Порушення правила складу документа. Група аркушів. Вид правила: 0 RequiresAll, 1 RequiresOne, 2 Optional. Що саме не так. public sealed record CompositionViolation(string SheetGroup, byte RuleKind, string Detail); Читання і створення документів. public interface IDocumentStore { Додає документ разом зі складом аркушів. public Task AddAsync(Document document, CancellationToken ct); Документ за ідентифікатором; null — не існує. public Task FindAsync(long documentId, PeriodKeyFilter period, CancellationToken ct); Сторінка документів проєкту. public Task> ListAsync( int? projectId, PeriodKeyFilter period, CursorRequest page, CancellationToken ct); Перевіряє склад за SheetGroupRule (ФВ-3.2).

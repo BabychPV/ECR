@@ -116,6 +116,12 @@ public sealed class OutboundConnectionPolicyTests
             Before(@"\b_endpointPolicy\.IsHostAllowedAsync\s*\(", "SmtpNotificationSender.BuildClient"),
             Has(@"\bUseDefaultCredentials\s*=\s*false\b")),
 
+        new(
+            "src/Ecr.Api/Auth/ActiveDirectoryEmailLookup.cs",
+            "integ-ad-email: LDAP лише до домену самої машини (serverless, адреса не від користувача), під службою, межа 2 с",
+            Counts(("new LdapConnection", 1)),
+            Has(@"\bnew\s+LdapConnection\(new\s+LdapDirectoryIdentifier\(\(string\?\)null\)\)"),
+            Has(@"\bIPGlobalProperties\.GetIPGlobalProperties\(\)\.DomainName\b")),
         // ── Власна база ECR (рядок з'єднання EcrDbContext / конфігурації) ──────────────────────────
         OwnDb("src/Ecr.Infrastructure/Security/SimulationService.cs", 4),
         OwnDb("src/Ecr.Infrastructure/Security/SessionRevocations.cs", 2), // PT2-1: читання й запис відкликання сеансу
