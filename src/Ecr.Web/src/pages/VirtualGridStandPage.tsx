@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import { RevoGrid } from '@revolist/react-datagrid';
 import type { ColumnRegular } from '@revolist/revogrid';
 import { RevoGridDefaults } from '@/features/grid/revoGridDefaults';
+import { GridHeight } from '@/features/grid/gridFitHeight';
 import { useRowHeight } from '@/shared/theme/preferences';
 
 /**
@@ -55,7 +56,7 @@ export function VirtualGridStandPage(): JSX.Element {
         resize
         columns={columns}
         source={rows}
-        style={{ height: '70vh' }}
+        style={{ height: GridHeight }}
       />
     </div>
   );

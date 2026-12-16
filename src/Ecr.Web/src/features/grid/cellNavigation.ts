@@ -187,7 +187,7 @@ export async function revealGridCell(
 ): Promise<boolean> {
   const grid = container.querySelector('revo-grid') as (Element & RevoGridNavigable) | null;
   if (grid === null) return false;
-  const releaseHold = holdPage ? holdPageScroll(window) : null;
+  if (holdPage) holdPageScroll(window);
 
   const target = viewportOfColumn(coordinate.x, pinnedStart);
   const local: GridCellCoordinate = { x: target.x, y: coordinate.y };
@@ -225,57 +225,8 @@ export async function revealGridCell(
   // ⚠ Не сам `revogr-focus`: його хост має нульовий прямокутник (top 0 — «уже вгорі»), і прокрутки не було
   // (доказ F13: y≈650 без змін). Ціль — підсвічена комірка переходу або видима рамка фокуса, інакше вся сітка.
   if (upperThird) keepInUpperThird(() => visibleTargetOf(grid));
-  // ✎ doc-head-a2 (e2e 49833359649, sourceChangedAfterApproval «рік»: R40 — останні рядки, сітка 70vh виходить за низ вікна,
-  // «Show rows» з Issues лишав комірку під краєм вікна, ratio 0): сторінка тримається, ЛИШЕ поки комірка й так видна; ні —
-  // мінімальний зсув сторінки до комірки (не «верхня третина», шапка не йде за екран).
-  if (releaseHold !== null) keepInWindow(() => visibleTargetOf(grid), releaseHold);
 
   return true;
-}
-
-/** Відступ від краю вікна для комірки, до якої довелося зсунути сторінку. */
-const WindowEdgeGap = 16;
-
-/** Скільки кадрів після переходу стежимо, щоб ціль лишилась у вікні (сітка домальовується, RevoGrid крутить рамку фокуса). */
-const WindowWatchFrames = 45;
-
-/**
- * ✎ doc-head-a2: кілька кадрів після переходу (рамка фокуса й підсвітка з'являються не одразу, сітка може домальовуватись — e2e
- * 49860262158: перша спроба ще бачила ціль поза вікном) — якщо ціль поза вікном (сітка вища за залишок вікна, рядок у її нижній
- * частині), утримання сторінки знімається і сторінка зсувається рівно настільки, щоб ціль стала у вікні з відступом. Видима
- * ціль — сторінка не рухається. Людина прокрутила сама — стеження знімається.
- */
-export function keepInWindow(target: () => Element, release: () => void, win: Window = window): void {
-  let frames = 0;
-  let stopped = false;
-  const userScroll = ['wheel', 'touchstart', 'keydown', 'mousedown'] as const;
-  const stop = (): void => {
-    stopped = true;
-    for (const type of userScroll) win.removeEventListener?.(type, stop);
-  };
-  for (const type of userScroll) win.addEventListener?.(type, stop, { passive: true, once: true });
-  const check = (): void => {
-    if (stopped) return;
-    frames += 1;
-    const element = target();
-    const rect = element.getBoundingClientRect();
-    const height = win.innerHeight;
-    if (height > 0 && (rect.width > 0 || rect.height > 0)) {
-      const delta =
-        rect.bottom > height
-          ? Math.min(rect.bottom - height + WindowEdgeGap, rect.top - WindowEdgeGap)
-          : rect.top < 0
-            ? rect.top - WindowEdgeGap
-            : 0;
-      if (delta !== 0) {
-        release();
-        win.scrollBy({ top: delta });
-      }
-    }
-    if (frames < WindowWatchFrames) win.requestAnimationFrame(check);
-    else stop();
-  };
-  win.requestAnimationFrame(check);
 }
 
 /** Скільки після переходу сторінка утримується на місці. */
