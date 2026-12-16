@@ -31680,6 +31680,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources/{id}/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Вмикає або вимикає окрему сутність збору (fx-source-entity-active-toggle). Право `Integration.Manage`.
+         * @description ⚠ Вимкнена сутність не збирається ні розкладом, ні кнопкою, ні синком подій, довідника чи потоку розрахунку, і не
+         *     рахується у прогалинах здоров'я джерел; розклад лишається в базі й повертається ввімкненням. Повтор того самого
+         *     стану — без запису (ідемпотентно). Зміна пишеться в журнал структурних змін.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Сутність збору. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SetSourceEntityActiveRequest"];
+                    "application/json": components["schemas"]["SetSourceEntityActiveRequest"];
+                    "text/json": components["schemas"]["SetSourceEntityActiveRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceEntityDto"];
+                        "text/json": components["schemas"]["SourceEntityDto"];
+                        "text/plain": components["schemas"]["SourceEntityDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sources/{id}/collect": {
         parameters: {
             query?: never;
@@ -56590,6 +56665,11 @@ export interface components {
         SetRowActivityFilterRequest: {
             /** @description `КОД_ДОВІДНИКА:КОД_ЗАПИСУ`, наприклад `LAND_GENERIC_EQUIPSTATUS:Running`; `null` — зняти. */
             filter: null | string;
+        };
+        /** @description Стан сутності збору: увімкнено чи вимкнено (fx-source-entity-active-toggle). */
+        SetSourceEntityActiveRequest: {
+            /** @description Чи збирати з сутності. */
+            isActive: boolean;
         };
         /** @description Спосіб читання й обрані колонки сутності збору цілком (integ-pi-source-wizard lane 2). */
         SetSourceEntityColumnsRequest: {

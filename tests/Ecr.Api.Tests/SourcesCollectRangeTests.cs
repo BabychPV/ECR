@@ -167,6 +167,7 @@ public sealed class SourcesCollectRangeTests
             keyAttribute: null!,
             columns: null!,
             dryRun: null!,
-            streamFromRoles: null!);
+            streamFromRoles: null!,
+            active: null!);
     }
 }

@@ -20,6 +20,8 @@ import { ReclassifyEntitiesModal } from './ReclassifyEntitiesModal';
 import { sourceEntityKind, sourceEntityLabel } from './sourceEntityKind';
 import type { DataSource } from './dataSourceApi';
 import { bindSourceEntityRegistry, SourceEntitiesQueryKey } from './sourceEntityApi';
+import { useStreamsBySourceEntity } from './ConnectionCards';
+import { InactiveEntityChip, SourceEntityActiveToggle } from './SourceEntityActiveToggle';
 import { LazyPiSourceWizard, supportsPiWizard } from './piWizard/LazyPiSourceWizard';
 
 /** Значення «не прив'язана» у виборі довідника: `Select` не приймає `null` як опцію. */
@@ -79,6 +81,9 @@ export function SourceEntitiesTab({
     queryKey: queryKeys.registries.list(),
     queryFn: () => apiFetch<RegistryDefDto[]>('/api/v1/registries'),
   });
+
+  // fx-source-entity-active-toggle: розрахунок, що читає сутність, — у підтвердженні вимкнення (лише коли можна змінювати).
+  const streams = useStreamsBySourceEntity(!readOnly);
 
   const bind = useMutation({
     // ⚠ Відмову показує `ErrorAlert` у рендері — без `handled` сітка додала б тост (L9-01).
@@ -190,7 +195,13 @@ export function SourceEntitiesTab({
               const kind = sourceEntityKind(entity);
 
               return (
-                <Table.Tr key={entity.id} data-entity-row={entity.code}>
+                <Table.Tr
+                  key={entity.id}
+                  data-entity-row={entity.code}
+                  data-entity-active={entity.isActive ? 'true' : 'false'}
+                  // Зчитувач екрана не бачить сірого як «вимкнено» — у назві рядка слово (як у картці з'єднання).
+                  aria-label={entity.isActive ? undefined : `${label} — ${t('sources.inactive')}`}
+                >
                   <Table.Td>
                     {/* Вид — над назвою: у вузькій колонці шухляди бейдж поруч із назвою стискався до «E…». */}
                     <Stack gap="xs" align="flex-start">
@@ -201,7 +212,12 @@ export function SourceEntitiesTab({
                           </Badge>
                         </Hint>
                       )}
-                      <Text size="sm">{label}</Text>
+                      <Group gap="xs" wrap="nowrap">
+                        <Text size="sm" {...(entity.isActive ? {} : { c: 'dimmed' as const })}>
+                          {label}
+                        </Text>
+                        {!entity.isActive && <InactiveEntityChip code={entity.code} />}
+                      </Group>
                     </Stack>
                     {entity.entityPath !== null && (
                       <Text size="xs" c="dimmed" ff="monospace">
@@ -244,13 +260,18 @@ export function SourceEntitiesTab({
                     )}
                   </Table.Td>
                   <Table.Td>
-                    {entity.lastRun === null ? (
-                      <Text size="xs" c="dimmed">
-                        {t('piflow.stateNever')}
-                      </Text>
-                    ) : (
-                      <StatusBadge kind="collectionRun" state={entity.lastRun.status} />
-                    )}
+                    <Stack gap="xs" align="flex-start">
+                      {entity.lastRun === null ? (
+                        <Text size="xs" c="dimmed">
+                          {t('piflow.stateNever')}
+                        </Text>
+                      ) : (
+                        <StatusBadge kind="collectionRun" state={entity.lastRun.status} />
+                      )}
+                      {!readOnly && (
+                        <SourceEntityActiveToggle entity={entity} calcLabel={streams.get(entity.id)?.code ?? null} />
+                      )}
+                    </Stack>
                   </Table.Td>
                   <Table.Td>
                     {/* Політика — лише для прив'язаної сутності й лише з правом на дані довідника. */}

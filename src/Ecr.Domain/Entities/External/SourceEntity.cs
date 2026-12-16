@@ -129,6 +129,9 @@ public sealed class SourceEntity : Entity<int>
     /// <summary>Вимикає збір із цієї сутності.</summary>
     public void Deactivate() => IsActive = false;
 
+    /// <summary>Вмикає збір із цієї сутності знову (fx-source-entity-active-toggle).</summary>
+    public void Activate() => IsActive = true;
+
     /// <summary>Стеля імені атрибута чинності — ширина колонок <c>Valid*Attribute</c>.</summary>
     public const int MaxValidityAttributeLength = 200;
 

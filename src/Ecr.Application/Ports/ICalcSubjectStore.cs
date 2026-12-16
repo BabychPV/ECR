@@ -494,7 +494,14 @@ public sealed record CalcSubjectStreamConfig(
     string ViewName,
     CalcSubjectStreamSettings Stream,
     IReadOnlyList<CalcSubjectSlotInfo> Slots,
-    IReadOnlyList<CalcSubjectProjectLink> Projects);
+    IReadOnlyList<CalcSubjectProjectLink> Projects)
+{
+    /// <summary>
+    /// Сутність джерела потоку ввімкнена (fx-source-entity-active-toggle); <c>false</c> — вимкнена з інтерфейсу: синк нічого не
+    /// читає з джерела.
+    /// </summary>
+    public bool SourceEntityActive { get; init; } = true;
+}
 
 /// <summary>Слот розпакування.</summary>
 /// <param name="Ordinal">Номер, з 0.</param>

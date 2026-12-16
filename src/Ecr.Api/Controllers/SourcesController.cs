@@ -23,8 +23,31 @@ public sealed class SourcesController(
     Ecr.Application.Sources.SetSourceEntityKeyAttributeHandler keyAttribute,
     Ecr.Application.Sources.SetSourceEntityColumnsHandler columns,
     Ecr.Application.Sources.SourceDryRunHandler dryRun,
-    Ecr.Application.Sources.SourceStreamFromRolesHandler streamFromRoles) : ControllerBase
+    Ecr.Application.Sources.SourceStreamFromRolesHandler streamFromRoles,
+    Ecr.Application.Sources.SetSourceEntityActiveHandler active) : ControllerBase
 {
+    /// <summary>
+    /// Вмикає або вимикає окрему сутність збору (fx-source-entity-active-toggle). Право <c>Integration.Manage</c>.
+    /// </summary>
+    /// <param name="id">Сутність збору.</param>
+    /// <param name="request">Новий стан.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <remarks>
+    /// ⚠ Вимкнена сутність не збирається ні розкладом, ні кнопкою, ні синком подій, довідника чи потоку розрахунку, і не
+    /// рахується у прогалинах здоров'я джерел; розклад лишається в базі й повертається ввімкненням. Повтор того самого
+    /// стану — без запису (ідемпотентно). Зміна пишеться в журнал структурних змін.
+    /// </remarks>
+    [HttpPut("{id:int}/active")]
+    [ProducesResponseType<Ecr.Application.Sources.SourceEntityDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> SetActive(int id, [FromBody] SetSourceEntityActiveRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        return Ok(await active.HandleAsync(id, request.IsActive, ct).ConfigureAwait(false));
+    }
+
     /// <summary>
     /// Пробне читання сутності по місяцях (майстер PI, крок 4; integ-pi-source-wizard lane 4): подій, суми колонок ролі
     /// Value, незіставлені значення колонок ролі Dimension. Нічого не зберігається. Право <c>Integration.Manage</c>.
@@ -311,6 +334,10 @@ public sealed record SetRegistrySyncPolicyRequest(
     string? ValidFromAttribute,
     string? ValidToAttribute,
     bool ValidToInclusive);
+
+/// <summary>Стан сутності збору: увімкнено чи вимкнено (fx-source-entity-active-toggle).</summary>
+/// <param name="IsActive">Чи збирати з сутності.</param>
+public sealed record SetSourceEntityActiveRequest(bool IsActive);
 
 /// <summary>Атрибут бізнес-ключа сутності збору (PI-FLOW-C2, AC-8).</summary>
 /// <param name="KeyAttribute">Атрибут ключа; <c>null</c> — зіставлення за <c>ID</c> AF.</param>

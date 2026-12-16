@@ -28,6 +28,10 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         => db.SourceEntities.FirstOrDefaultAsync(e => e.Id == sourceEntityId && e.IsActive, ct);
 
     /// <inheritdoc />
+    public Task<SourceEntity?> FindSourceEntityAnyStateAsync(int sourceEntityId, CancellationToken ct)
+        => db.SourceEntities.FirstOrDefaultAsync(e => e.Id == sourceEntityId, ct);
+
+    /// <inheritdoc />
     public async Task<bool> HasSyncedKeysAsync(int sourceEntityId, CancellationToken ct)
     {
         var entity = await db.SourceEntities.AsNoTracking()

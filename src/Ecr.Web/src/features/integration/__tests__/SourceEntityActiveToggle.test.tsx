@@ -86,7 +86,7 @@ describe('fx-source-entity-active-toggle', () => {
     expect(row.getAttribute('data-entity-active')).toBe('false');
     expect(row.getAttribute('aria-label')).toContain('sources.inactive');
     expect(row.querySelector('[data-entity-inactive="Unit_Y_Element"]')).not.toBeNull();
-    expect(within(row).getByText('sources.entityActive.activate')).toBeTruthy();
+    expect(within(row).getByText('⟦sources.entityActive.activate⟧')).toBeTruthy();
     expect(document.querySelector('[data-entity-inactive="Unit_X_Element"]')).toBeNull();
 
     fireEvent.click(document.querySelector('[data-entity-active-toggle="Unit_X_Element"]') as HTMLElement);
@@ -107,7 +107,7 @@ describe('fx-source-entity-active-toggle', () => {
     serve();
     wrap(<SourceEntityActiveToggle entity={Active as unknown as SourceEntityStatus} calcLabel="CALC_FLARES" />);
 
-    fireEvent.click(screen.getByText('sources.entityActive.deactivate'));
+    fireEvent.click(screen.getByText('⟦sources.entityActive.deactivate⟧'));
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toContain('sources.entityActive.confirmCalc');
     expect(dialog.textContent).toContain('CALC_FLARES');
@@ -117,7 +117,7 @@ describe('fx-source-entity-active-toggle', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(puts).toHaveLength(0);
 
-    fireEvent.click(screen.getByText('sources.entityActive.deactivate'));
+    fireEvent.click(screen.getByText('⟦sources.entityActive.deactivate⟧'));
     fireEvent.click(within(await screen.findByRole('dialog')).getByTestId('confirm-verb'));
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0]).toEqual({ url: '/api/v1/sources/31/active', body: { isActive: false } });
@@ -140,6 +140,6 @@ describe('fx-source-entity-active-toggle', () => {
     const page = await screen.findByText((_, el) => el?.getAttribute('data-source-entity-page') === 'Unit_Y_Element');
     expect(page.querySelector('[data-entity-inactive="Unit_Y_Element"]')).not.toBeNull();
     expect((page.querySelector('[data-source-entity-read]') as HTMLButtonElement).disabled).toBe(true);
-    expect(within(page).getByText('sources.entityActive.activate')).toBeTruthy();
+    expect(within(page).getByText('⟦sources.entityActive.activate⟧')).toBeTruthy();
   });
 });

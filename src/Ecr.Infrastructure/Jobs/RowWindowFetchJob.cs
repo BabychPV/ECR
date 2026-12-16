@@ -367,6 +367,13 @@ public sealed partial class RowWindowFetchJob(
                 continue;
             }
 
+            // fx-source-entity-active-toggle: сутність джерела вимкнено з інтерфейсу — рядок не питає джерело й нічого не пише
+            // (ні значення, ні провенансу відмови): вимкнено — не збій; чинне значення лишається, увімкнення перечитає.
+            if (entities.TryGetValue(source.SourceEntityId, out var sourceEntity) && !sourceEntity.IsActive)
+            {
+                continue;
+            }
+
             // ⛔ Аудит I1-02: порівнюється не лише вікно, а й «звідки й як» — селектор, атрибут,
             // згортка, одиниця, прив'язка. Правка селектора ставила задачу (RowWindowTrigger), але
             // рядок пропускався як «уже підтягнутий», і в комірці лишався об'єм старого факела.

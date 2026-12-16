@@ -35,7 +35,7 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
         var stream = entity.Stream()!;
         var view = await db.SourceEntities.AsNoTracking()
             .Where(e => e.Id == stream.SourceEntityId)
-            .Select(e => e.Code)
+            .Select(e => new { e.Code, e.IsActive })
             .FirstAsync(ct)
             .ConfigureAwait(false);
         var slots = await db.CalcSubjectSlots.AsNoTracking()
@@ -44,7 +44,10 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
             .Select(s => new CalcSubjectSlotInfo(s.Ordinal, s.Name, s.DataType))
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        return new CalcSubjectStreamConfig(info, view, stream, slots, await ProjectsAsync(subjectId, ct).ConfigureAwait(false));
+        return new CalcSubjectStreamConfig(info, view.Code, stream, slots, await ProjectsAsync(subjectId, ct).ConfigureAwait(false))
+        {
+            SourceEntityActive = view.IsActive,
+        };
     }
 
     /// <summary>Звʼязки потоку з проєктами: періоди й пояси — з проєктів (живі), фільтри — за порядком.</summary>

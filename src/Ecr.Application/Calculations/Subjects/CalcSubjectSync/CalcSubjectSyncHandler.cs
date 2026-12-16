@@ -57,6 +57,9 @@ public sealed partial class CalcSubjectSyncHandler(
     /// <summary>Ключ: потоку немає (або суб'єкт не потік).</summary>
     public const string NotStreamKey = "err.ECR-CALC-0404.calcSubjectStream";
 
+    /// <summary>Ключ: сутність джерела потоку вимкнено з інтерфейсу (fx-source-entity-active-toggle).</summary>
+    public const string SourceEntityInactiveKey = "err.ECR-CALC-0409.calcSubjectSourceEntityInactive";
+
     /// <summary>Ключ: дельта понад стелю.</summary>
     public const string DeltaTruncatedKey = "err.ECR-CALC-0422.calcSubjectSyncTruncated";
 
@@ -123,6 +126,21 @@ public sealed partial class CalcSubjectSyncHandler(
                 ErrorCodes.MethodologyConflict,
                 $"Розрахунок {subject.Code} вимкнено.",
                 new Dictionary<string, object?> { ["messageKey"] = RunCalcSubjectHandler.InactiveKey, ["code"] = subject.Code });
+        }
+
+        // fx-source-entity-active-toggle: сутність джерела потоку вимкнено з інтерфейсу — не читаємо джерело й не чіпаємо стан
+        // потоку (як і вимкнений розрахунок вище); дані повертаються ввімкненням сутності.
+        if (!config.SourceEntityActive)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.MethodologyConflict,
+                $"Сутність джерела {config.ViewName} розрахунку {subject.Code} вимкнено.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = SourceEntityInactiveKey,
+                    ["code"] = subject.Code,
+                    ["entity"] = config.ViewName,
+                });
         }
 
         // ✎ integ-pi-sync-chunked: один синк за раз на джерело — синки інших потоків того ж джерела чекають у черзі.
