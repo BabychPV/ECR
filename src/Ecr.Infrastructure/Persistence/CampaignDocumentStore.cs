@@ -32,7 +32,9 @@ public sealed class CampaignDocumentStore(EcrDbContext db, IClock clock) : ICamp
     /// </remarks>
     private const string DocumentsTemplate = """
         SELECT x.DocumentId, dd.ProjectId,
-               COALESCE(dd.TemplateId, (SELECT tv.TemplateId FROM cfg.TemplateVersion tv WHERE tv.Id = doc.fn_VersionOf(dd.ProjectId, @periodKey))) AS TemplateId,
+               COALESCE(dd.TemplateId, (SELECT tv.TemplateId FROM cfg.TemplateVersion tv
+                                         WHERE tv.Id = CASE WHEN dd.TemplateId IS NULL THEN doc.fn_VersionOf(dd.ProjectId, @periodKey)
+                                                            ELSE doc.fn_TemplateVersionOf(dd.ProjectId, dd.TemplateId, @periodKey) END)) AS TemplateId,
                dd.BusinessKey, dd.NameL10n, dd.CreatedByUserId AS OwnerUserId,
                x.Sheets, x.Draft, x.Submitted, x.Approved, x.Rejected, x.Waived, x.Returned, x.OldestSubmittedAtUtc
         FROM (

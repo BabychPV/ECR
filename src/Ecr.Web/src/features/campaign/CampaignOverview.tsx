@@ -457,6 +457,20 @@ function Filters({
 
 const Stages: readonly SheetStage[] = ['Rejected', 'Draft', 'Submitted', 'Approved'];
 
+/** Слово стану аркуша — той самий рядок, що бейдж (`status.sheet.*`). Ключі — літералами (сторож каталогу). */
+function stageLabel(stage: SheetStage): string {
+  switch (stage) {
+    case 'Rejected':
+      return t(statusKey('sheet', 'Rejected'));
+    case 'Draft':
+      return t(statusKey('sheet', 'Draft'));
+    case 'Submitted':
+      return t(statusKey('sheet', 'Submitted'));
+    case 'Approved':
+      return t(statusKey('sheet', 'Approved'));
+  }
+}
+
 /** Підпис «у кого» етапу. Ключі — літералами (сторож каталогу). */
 function stageWho(stage: SheetStage): string {
   switch (stage) {
@@ -507,14 +521,14 @@ function FlowBar({
       <div
         className="ecr-campaign-fbar"
         role="img"
-        aria-label={Stages.map((stage) => `${t(statusKey('sheet', stage))} ${String(counts[stage])}`).join(', ')}
+        aria-label={Stages.map((stage) => `${stageLabel(stage)} ${String(counts[stage])}`).join(', ')}
       >
         {Stages.map((stage) => {
           const n = counts[stage] ?? 0;
           if (n === 0) return null;
 
           return (
-            <div key={stage} className={stage} style={{ flex: n }} title={`${t(statusKey('sheet', stage))}: ${String(n)}`}>
+            <div key={stage} className={stage} style={{ flex: n }} title={`${stageLabel(stage)}: ${String(n)}`}>
               {n / Math.max(total, 1) > 0.04 ? n : ''}
             </div>
           );
@@ -530,7 +544,7 @@ function FlowBar({
               <Group gap={6} wrap="nowrap">
                 <span className={`ecr-campaign-sw ${stage}`} />
                 <Text span size="sm" fw={600}>
-                  {t(statusKey('sheet', stage))}
+                  {stageLabel(stage)}
                 </Text>
               </Group>
               <span className="n" data-stage-count="">
