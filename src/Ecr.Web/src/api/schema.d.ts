@@ -52318,7 +52318,7 @@ export interface components {
             /**
              * Format: int32
              * @description string ProjectTaskKind.ArchiveSheets: повернуті на доопрацювання аркуші×місяці (подавали, нині чернетка чи відхилено; без
-             *     знятих з очікування); інакше 0.
+             *             знятих з очікування); інакше 0.
              */
             returned: number;
             /**

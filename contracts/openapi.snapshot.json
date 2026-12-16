@@ -1807,10 +1807,10 @@
         "type": "object"
       },
       "ArchivePendingDocument": {
-        "description": "✎ fx-lifecycle-not-submitted-grouped (тестер b75 MED-3): не подане одного документа — рядок із лічильником. Групи містять\nКОЖЕН документ (без межі int ArchiveReadinessHandlers.MaxListed): на 200 документів — 200 рядків. Аркуші групи\nприходять окремим запитом, коли групу відкрито (огляд #1257: аркуші всіх документів в одній відповіді — ~2,5 МБ на\n200 документів × 60 аркушів × 12 місяців навіть зі словником назв).",
+        "description": "✎ fx-lifecycle-not-submitted-grouped (тестер b75 MED-3): повернуте на доопрацювання одного документа — рядок із лічильником. Групи містять\nКОЖЕН документ (без межі int ArchiveReadinessHandlers.MaxListed): на 200 документів — 200 рядків. Аркуші групи\nприходять окремим запитом, коли групу відкрито (огляд #1257: аркуші всіх документів в одній відповіді — ~2,5 МБ на\n200 документів × 60 аркушів × 12 місяців навіть зі словником назв).",
         "properties": {
           "count": {
-            "description": "Не поданих аркушів×місяців документа.",
+            "description": "Повернутих на доопрацювання аркушів×місяців документа.",
             "format": "int32",
             "type": "integer"
           },
@@ -1838,7 +1838,7 @@
         "type": "object"
       },
       "ArchivePendingDocumentSheet": {
-        "description": "Аркуш групи документа: не подані місяці.",
+        "description": "Аркуш групи документа: повернуті на доопрацювання місяці.",
         "properties": {
           "copyOrdinal": {
             "description": "Номер копії; 1 — оригінал.",
@@ -1851,7 +1851,7 @@
             "type": "integer"
           },
           "periodKeys": {
-            "description": "Не подані періоди (чернетка або відхилено), за зростанням.",
+            "description": "Повернуті періоди (знову чернетка або відхилено), за зростанням.",
             "items": {
               "format": "int32",
               "type": "integer"
@@ -1889,7 +1889,7 @@
         "type": "object"
       },
       "ArchivePendingDocumentSheets": {
-        "description": "Аркуші одного документа, не подані за місяцями (відповідь на відкриття групи).",
+        "description": "Аркуші одного документа, повернуті на доопрацювання, за місяцями (відповідь на відкриття групи).",
         "properties": {
           "documentId": {
             "description": "Документ.",
@@ -1897,7 +1897,7 @@
             "type": "integer"
           },
           "documentName": {
-            "description": "Номер документа (порожньо — у документа нічого не подати).",
+            "description": "Номер документа (порожньо — у документа немає повернутого).",
             "type": "string"
           },
           "sheets": {
@@ -1954,7 +1954,7 @@
             "type": "object"
           },
           "status": {
-            "description": "`NotSubmitted`, `Rejected` або `Submitted`.",
+            "description": "`Draft` (повернуто в чернетку), `Rejected` або `Submitted`.",
             "type": "string"
           }
         },
@@ -2003,25 +2003,6 @@
             },
             "type": "array"
           },
-          "notSubmitted": {
-            "description": "Перші з них (не більше int ArchiveReadinessHandlers.MaxListed).",
-            "items": {
-              "$ref": "#/components/schemas/ArchivePendingSheet"
-            },
-            "type": "array"
-          },
-          "notSubmittedDocuments": {
-            "description": "Усі документи з не поданим — рядок із лічильником (без межі); аркуші — запитом групи.",
-            "items": {
-              "$ref": "#/components/schemas/ArchivePendingDocument"
-            },
-            "type": "array"
-          },
-          "notSubmittedTotal": {
-            "description": "Не поданих очікуваних аркушів×періодів усього.",
-            "format": "int32",
-            "type": "integer"
-          },
           "openPeriodKeys": {
             "description": "Незакриті періоди.",
             "items": {
@@ -2045,6 +2026,25 @@
           },
           "recalculationsActive": {
             "description": "Перерахунків у черзі чи в роботі.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "returned": {
+            "description": "Перші з них (не більше int ArchiveReadinessHandlers.MaxListed).",
+            "items": {
+              "$ref": "#/components/schemas/ArchivePendingSheet"
+            },
+            "type": "array"
+          },
+          "returnedDocuments": {
+            "description": "Усі документи з повернутим — рядок із лічильником (без межі); аркуші — запитом групи.",
+            "items": {
+              "$ref": "#/components/schemas/ArchivePendingDocument"
+            },
+            "type": "array"
+          },
+          "returnedTotal": {
+            "description": "Повернутих на доопрацювання аркушів×періодів усього (подавали, нині чернетка чи відхилено).",
             "format": "int32",
             "type": "integer"
           },
@@ -2098,9 +2098,9 @@
           "windowClosed",
           "openPeriodKeys",
           "documentReopenPeriodKeys",
-          "notSubmittedTotal",
-          "notSubmitted",
-          "notSubmittedDocuments",
+          "returnedTotal",
+          "returned",
+          "returnedDocuments",
           "submittedNotApprovedTotal",
           "submittedNotApproved",
           "waivedSheets",
@@ -27110,17 +27110,17 @@
             "description": "Вид (ProjectTaskKind).",
             "type": "string"
           },
-          "notSubmitted": {
-            "description": "string ProjectTaskKind.ArchiveSheets: не подані аркуші×місяці (без знятих з очікування); інакше 0.",
-            "format": "int32",
-            "type": "integer"
-          },
           "projectCode": {
             "description": "Код проєкту.",
             "type": "string"
           },
           "projectId": {
             "description": "Проєкт.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "returned": {
+            "description": "string ProjectTaskKind.ArchiveSheets: повернуті на доопрацювання аркуші×місяці (подавали, нині чернетка чи відхилено; без\n        знятих з очікування); інакше 0.",
             "format": "int32",
             "type": "integer"
           },
@@ -27145,7 +27145,7 @@
           "projectId",
           "projectCode",
           "year",
-          "notSubmitted",
+          "returned",
           "submittedNotApproved",
           "streams",
           "calcSubjectId",
@@ -81882,7 +81882,7 @@
         ]
       }
     },
-    "/api/v1/projects/{projectId}/archive-readiness/not-submitted/{documentId}": {
+    "/api/v1/projects/{projectId}/archive-readiness/returned/{documentId}": {
       "get": {
         "parameters": [
           {
@@ -81970,7 +81970,7 @@
             "description": "Not Found"
           }
         },
-        "summary": "Аркуші одного документа з не поданими місяцями (і відхиленими з них) — для відкритої групи панелі готовності.\nДокумент без не поданого — порожній перелік.",
+        "summary": "Аркуші одного документа з місяцями, повернутими на доопрацювання (і відхиленими з них), — для відкритої групи панелі\nготовності. Документ без повернутого — порожній перелік.",
         "tags": [
           "ProjectArchiveReadiness"
         ]
