@@ -1,4 +1,4 @@
-﻿// tests/Ecr.Application.Tests/Notifications/FakeNotificationStore.cs
+// tests/Ecr.Application.Tests/Notifications/FakeNotificationStore.cs
 using Ecr.Application.Common;
 using Ecr.Application.Notifications;
 using Ecr.Application.Ports;
@@ -74,6 +74,11 @@ internal sealed class FakeNotificationStore : INotificationStore
         => Task.FromResult<IReadOnlyList<NotificationRule>>([.. Rules]);
 
     public void AddRule(NotificationRule rule) => Rules.Add(rule);
+
+    /// <summary>✎ fx-workflow-mail-silent: що повертає «адресати без пошти».</summary>
+    public NotificationMailAudience Audience { get; set; } = new(0, 0);
+
+    public Task<NotificationMailAudience> MailAudienceAsync(CancellationToken ct) => Task.FromResult(Audience);
 
     /// <remarks>
     /// ⚠ Порівняння за ПОСИЛАННЯМ, не через <c>Contains</c>: <c>Entity.Equals</c>

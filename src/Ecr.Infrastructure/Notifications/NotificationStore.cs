@@ -1,4 +1,4 @@
-﻿// src/Ecr.Infrastructure/Notifications/NotificationStore.cs
+// src/Ecr.Infrastructure/Notifications/NotificationStore.cs
 using Ecr.Application.Common;
 using Ecr.Application.Notifications;
 using Ecr.Application.Ports;
@@ -14,6 +14,26 @@ public sealed class NotificationStore(EcrDbContext db) : INotificationStore
 {
     /// <summary>Стеля переліку: каналів — одиниці, але запит без межі не йде в базу взагалі.</summary>
     public const int MaxChannels = 200;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// ✎ fx-workflow-mail-silent (16.12): один агрегатний запит; службовий запис інтеграції не рахується (листів не
+    /// отримує). Пробіли як адреса — «без пошти».
+    /// </remarks>
+    public async Task<NotificationMailAudience> MailAudienceAsync(CancellationToken ct)
+    {
+        var counts = await db.Users.AsNoTracking()
+            .Where(u => u.IsActive && u.UserName != Domain.Entities.Security.User.IntegrationServiceUserName)
+            .GroupBy(_ => 1)
+            .Select(g => new
+            {
+                Active = g.Count(),
+                WithoutEmail = g.Count(u => u.Email == null || u.Email.Trim() == string.Empty),
+            })
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+
+        return new NotificationMailAudience(counts?.Active ?? 0, counts?.WithoutEmail ?? 0);
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<NotificationChannel>> ListChannelsAsync(CancellationToken ct)

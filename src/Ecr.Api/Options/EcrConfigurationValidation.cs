@@ -181,6 +181,9 @@ public static partial class EcrConfigurationValidation
         // PT-4 (пентест 2026-11): NTLM у Negotiate лише за явним true (типово false).
         Ecr.Api.Auth.AuthenticationSetup.AllowNtlmKey,
 
+        // integ-ad-email (16.12): пошта з AD під час Windows-входу (типово true).
+        Ecr.Api.Auth.ActiveDirectoryEmailLookup.SyncKey,
+
         // PT-5: секрет у заголовку джерела PI Web API по http:// лише за явним true (типово false).
         Ecr.Infrastructure.Integration.EndpointNetwork.AllowInsecureHttpKey,
 
