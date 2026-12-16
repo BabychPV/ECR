@@ -1,7 +1,8 @@
 import { clearNeedsInput, publishNeedsInput, publishUnmountedTables } from './needsInputStore';
 import { getRequiredInputs, requiredInputsKey } from './requiredInputsServer';
 import { QueryClientContext, useQueries } from '@tanstack/react-query';
-import { useContext, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { GridHeight, useGridFitHeight } from './gridFitHeight';
 import { Box, Button, Group, Skeleton, Stack, Text } from '@mantine/core';
 import type { DocumentTableDto } from '@/api/types';
 import { focusSoon } from '@/shared/a11y/focus';
@@ -160,7 +161,7 @@ export const TableSlotAttribute = 'data-table-slot';
  * людини. Тримає це число `e2e/lazyTables.spec.ts` — він порівнює висоту
  * порожнього слота з висотою змонтованого і падає, щойно вони розійшлися.
  */
-export const TableSlotMinHeight = 'calc(70vh + 160px)';
+export const TableSlotMinHeight = `calc(${GridHeight} + 160px)`;
 
 /**
  * Наскільки раніше за появу в екрані монтувати сітку.
@@ -222,6 +223,13 @@ export function SheetTables({
 
   /** Вузли слотів; заповнює React під час фіксації, ДО ефекту нижче. */
   const slots = useRef(new Map<number, HTMLDivElement>());
+  // ✎ doc-head-a2: сітка вміщується у вікно під шапкою (`gridFitHeight.ts`) — «Go to» не рухає сторінку, а ціль видно.
+  const firstSlot = useCallback((): HTMLElement | null => {
+    const first = tables.find((table) => slots.current.has(table.tableInstanceId));
+
+    return first === undefined ? null : (slots.current.get(first.tableInstanceId) ?? null);
+  }, [tables]);
+  useGridFitHeight(firstSlot, !fullScreen);
 
   // ⛔ T3-10: ліниві таблиці були недосяжні клавіатурою — у заглушці не було фокусованого елемента,
   // тож Tab проходив повз 90 слотів, і таблицю мав «відкрити» лише скрол. Тепер у заглушці є кнопка

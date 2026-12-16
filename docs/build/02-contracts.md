@@ -5312,6 +5312,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/settings/project-archive` | глобальне `Project.Manage` (`null` — не змінювати; пишеться лише змінений ключ) | 8 |
 | `GET` | `/api/v1/settings/project-archive/transfer-preview` | глобальне `Project.Manage` (✎ archive-tails: які роки й проєкти нічне перенесення забрало б найближчої ночі; лише читання) | 8 |
 | `GET` | `/api/v1/maintenance/window` | — (будь-хто, хто увійшов; ✎ project-window, етап 7, порція 2, P7b: стан вікна обслуговування нічного перенесення для банера) | 8 |
+| `POST` | `/api/v1/maintenance/archive-transfer/run-now` | `System.RunJob` (✎ integ-archive-test-trigger, 16.12: ЛИШЕ ТЕСТОВІ СТЕНДИ — ручний запуск нічного диригента перенесення зі стиснутим розкладом; вимкнено типово — `404` без тіла, вмикає лише ключ `Testing:ArchiveTransferManualRun = true`; `202` `{ jobId }`, `409 ECR-JOB-0409` (`archiveTransferRunning`) — вікно обслуговування оголошено/пауза чи диригент у черзі; подія `ArchiveTransferManualRunRequested`) | 8 |
 | `GET` | `/api/v1/me` | — | 1 |
 | `GET` | `/api/v1/me/preferences` | — | 4 |
 | `PUT` | `/api/v1/me/preferences/{key}` | — | 4 |
@@ -8203,6 +8204,18 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
     анонім — 401. Читає `IMaintenanceWindow` (кеш вузла ~5 с), `Cache-Control: no-store`. Споживач — банер в оболонці
     застосунку (`features/maintenance/MaintenanceBanner.tsx`, опитування раз на 60 с лише у видимій вкладці). Правки
     користувачів на паузі сервер не відхиляє (план не передбачає): на кроці 2 процедури вони чекають Sch-M, як і раніше.
+- ✎ integ-archive-test-trigger (2026-12-16, рішення власника) — ручний запуск диригента ЛИШЕ ДЛЯ ТЕСТОВИХ СТЕНДІВ:
+  - `POST /maintenance/archive-transfer/run-now` (без тіла) → `202` `JobAcceptedResponse` `{ jobId }` (`IArchiveTransferJob-…`).
+    Ключі (лише appsettings/змінні оточення стенда; у `appsettings.json` їх свідомо немає): `Testing:ArchiveTransferManualRun`
+    (типово `false` — тоді `404` без тіла, як маршруту немає, право не перевіряється), `Testing:ArchiveTransferManualRunAnnounceSeconds`
+    (типово 30), `Testing:ArchiveTransferManualRunDrainSeconds` (типово 120). Право `System.RunJob` (небезпечне право системного
+    адміністратора) — інакше `403`. `409 ECR-JOB-0409` (`err.ECR-JOB-0409.archiveTransferRunning`) — стан
+    `Maintenance.ArchiveTransfer` чинний (оголошено чи пауза) або задача диригента (`…ArchiveTransferJob`) `Queued`/`Running`.
+    Задача — той самий `ArchiveTransferJob` (маркер `IArchiveTransferJob`, payload `{ manual: true, requestedBy }`), той самий
+    шлях і листи; стиснуто лише час (`ArchiveTransferTiming`). Кроки `itg.MaintenanceRun` (`archive-transfer`) несуть
+    `manual: true` і `requestedBy` поруч зі `step`; ручний запуск без роботи теж пише крок `plan`. Подія безпеки
+    `ArchiveTransferManualRunRequested` (`jobId`, `announceSeconds`, `drainSeconds`). Задача з `manual: true` на вузлі без
+    ключа нічого не робить (журнал служби).
 
 ## ✎ 2026-12-14 Сповіщення переходу року (project-window, етап 6, перша порція; DESIGN-PROJECT-WINDOW-2026-12-12 §9)
 

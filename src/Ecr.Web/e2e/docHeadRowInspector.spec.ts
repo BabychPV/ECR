@@ -2,8 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 
 /**
  * ✎ integ-ux-inspector-textsize-required AC-4 і AC-0 (людина 29.11, doc 96 Other Equipment):
- * - AC-4: згорнута «▸ Document header · …» і «N on this sheet · M in document · Discussion · History» — в ОДНОМУ рядку
- *   (центри по вертикалі збігаються), без окремого порожнього рядка; знімки 1440 і 1280;
+ * - AC-4 (✎ doc-head-a2, макет A″): «N on this sheet · M in document · Discussion · History» — в ряду 2 шапки; згорнута
+ *   «▸ Document header · …» — окремий ряд під ним, від лівого краю; знімки 1440 і 1280;
  * - AC-0: інспектор розширюється перетягуванням лівого краю, ширина переживає перезавантаження.
  */
 const Operator = { user: 'e2e-admin', password: 'E2E-Adm1n-Work-2026!' };
@@ -21,11 +21,12 @@ test.describe('docHeadRowInspector: шапка в рядку з Issues; шири
     await expect(link, 'у переліку стенда немає документа').toBeVisible({ timeout: 30_000 });
     await link.click();
 
-    // ✎ doc-header-redesign: рядок — ряд «Next step» шапки; кнопки й згорнута «Document header» — праворуч у ньому.
-    const triggers = page.locator('[data-testid="document-next-row"] [data-inspector-triggers]');
+    // ✎ doc-head-a2: кнопки інспектора — в інструментах ряду 2 (`document-head-tools`); згорнута «Document header» — окремий ряд під ним.
+    const triggers = page.locator('[data-testid="document-head-tools"] [data-inspector-triggers]');
     await expect(triggers, 'кнопок Issues у рядку шапки немає').toBeVisible({ timeout: 60_000 });
     const header = page.locator('[data-testid="document-header-panel"]');
-    const headerToggle = page.locator('[data-testid="document-next-row"] [data-testid="document-header-toggle"]');
+    const headerToggle = page.locator('[data-testid="document-head-header-row"] [data-testid="document-header-toggle"]');
+    const row2 = page.locator('[data-testid="document-toolbar"]');
 
     for (const width of [1440, 1280]) {
       await page.setViewportSize({ width, height: 900 });
@@ -33,11 +34,12 @@ test.describe('docHeadRowInspector: шапка в рядку з Issues; шири
       if ((await header.count()) > 0 && (await header.getAttribute('data-expanded')) === 'false') {
         const a = await headerToggle.boundingBox();
         const b = await triggers.boundingBox();
-        expect(a !== null && b !== null, 'не виміряно').toBe(true);
-        const centerA = (a?.y ?? 0) + (a?.height ?? 0) / 2;
-        const centerB = (b?.y ?? 0) + (b?.height ?? 0) / 2;
-        expect(Math.abs(centerA - centerB), `${String(width)}: шапка й Issues — різні рядки`).toBeLessThanOrEqual(16);
-        expect((a?.x ?? 0) < (b?.x ?? 0), `${String(width)}: шапка мала б бути ліворуч`).toBe(true);
+        const r = await row2.boundingBox();
+        expect(a !== null && b !== null && r !== null, 'не виміряно').toBe(true);
+        // ✎ doc-head-a2: кнопки Issues — у ряду 2; «Document header» — окремим рядом під ним, від лівого краю.
+        expect((a?.y ?? 0) >= (r?.y ?? 0) + (r?.height ?? 0) - 1, `${String(width)}: «Document header» має бути під рядом 2`).toBe(true);
+        expect((b?.y ?? 0) + (b?.height ?? 0) <= (r?.y ?? 0) + (r?.height ?? 0) + 1, `${String(width)}: кнопки Issues мають бути в ряду 2`).toBe(true);
+        expect(Math.abs((a?.x ?? 0) - (r?.x ?? 0)), `${String(width)}: «Document header» не від лівого краю`).toBeLessThanOrEqual(4);
       }
       await test.info().attach(`docHeadRow-${String(width)}`, { body: await page.screenshot(), contentType: 'image/png' });
     }

@@ -81,7 +81,9 @@ public sealed partial class ArchiveTransferJob(
     IArchiveRestoreQueue? restores = null,
     ProjectUnarchiving? unarchiving = null,
     ArchiveRestoreExecutor? restoreExecutor = null,
-    IArchivedCalculationSnapshot? snapshots = null) : IBackgroundJob
+    IArchivedCalculationSnapshot? snapshots = null,
+    // ✎ integ-archive-test-trigger: ручний запуск (лише тестові стенди) — стиснутий розклад; без реєстрації — вимкнено.
+    ArchiveTransferManualRunOptions? manualRun = null) : IBackgroundJob, IArchiveTransferJob
 {
     /// <summary>Стан рядка журналу: відкладено до наступної ночі.</summary>
     public const string DeferredStatus = "Deferred";
@@ -99,15 +101,27 @@ public sealed partial class ArchiveTransferJob(
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    /// <summary>Задачі, що працюють і на паузі — їх не чекаємо (повні імена типів, як <c>itg.JobProgress.JobCode</c>).</summary>
+    /// <summary>
+    /// Задачі, що працюють і на паузі — їх не чекаємо (повні імена типів, як <c>itg.JobProgress.JobCode</c>). ✎ Разом із
+    /// маркерами, якими такі задачі ставлять у чергу (<see cref="IArchiveTransferJob"/> — ручний запуск диригента): інакше
+    /// диригент, поставлений маркером, чекав би сам на себе до межі й відкладав ніч.
+    /// </summary>
     private static readonly string[] ExemptJobCodes = [.. typeof(ArchiveTransferJob).Assembly.GetTypes()
         .Where(t => t is { IsClass: true, IsAbstract: false } && typeof(IBackgroundJob).IsAssignableFrom(t))
         .Where(MaintenancePause.IsExempt)
+        .SelectMany(t => t.GetInterfaces()
+            .Where(i => i != typeof(IBackgroundJob) && typeof(IBackgroundJob).IsAssignableFrom(i))
+            .Prepend(t))
         .Select(t => t.FullName ?? t.Name)
+        .Distinct(StringComparer.Ordinal)
         .Order(StringComparer.Ordinal)];
 
     private readonly ILogger log = logger ?? NullLogger<ArchiveTransferJob>.Instance;
-    private readonly ArchiveTransferTiming steps = timing ?? ArchiveTransferTiming.Default;
+    /// <summary>Розклад цього виконання: нічний, або стиснутий для ручного запуску (<see cref="ExecuteAsync"/>).</summary>
+    private ArchiveTransferTiming steps = timing ?? ArchiveTransferTiming.Default;
+
+    /// <summary>Ручний запуск (лише тестові стенди): кроки журналу позначаються <c>manual: true</c>.</summary>
+    private ArchiveTransferRunRequest run = ArchiveTransferRunRequest.Nightly;
 
     /// <summary>Код задачі в журналі обслуговування.</summary>
     public static string Code => "archive-transfer";
@@ -116,6 +130,25 @@ public sealed partial class ArchiveTransferJob(
     public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(progress);
+
+        run = ArchiveTransferRunRequest.Parse(payload);
+        if (run.Manual)
+        {
+            // ⛔ Ручний запуск — лише там, де його ввімкнено конфігурацією; поставлений в обхід ендпоінта — нічого не робить.
+            if (manualRun is not { Enabled: true } manual)
+            {
+                LogManualDisabled(log, ArchiveTransferManualRunOptions.EnabledKey);
+                await progress.ReportAsync(100, null, ct).ConfigureAwait(false);
+                return;
+            }
+
+            // Той самий шлях і те саме очікування (тести підміняють Delay годинником) — стиснуто лише час.
+            steps = steps with
+            {
+                AnnounceLead = manual.AnnounceLead, DrainTimeout = manual.DrainTimeout, PollInterval = manual.PollInterval,
+            };
+            LogManualRun(log, run.RequestedBy, manual.AnnounceLead, manual.DrainTimeout);
+        }
 
         var started = clock.UtcNow;
         var plan = await planning.PlanAsync(started, ct).ConfigureAwait(false);
@@ -126,6 +159,13 @@ public sealed partial class ArchiveTransferJob(
         LogPlan(plan);
         if (plan.Years.Count == 0 && pending.Count == 0)
         {
+            if (run.Manual)
+            {
+                // Ручний запуск без роботи теж лишає слід: тестувальник бачить, що диригент ходив і нічого не знайшов.
+                await StepAsync("plan", "Succeeded", new { enabled = plan.Enabled, years = Array.Empty<object>(), restores = Array.Empty<object>() }, ct)
+                    .ConfigureAwait(false);
+            }
+
             await progress.ReportAsync(100, null, ct).ConfigureAwait(false);
             return;
         }
@@ -530,9 +570,14 @@ public sealed partial class ArchiveTransferJob(
     {
         db.ChangeTracker.Clear();
         var now = clock.UtcNow;
-        var run = new MaintenanceRun(Code, now);
-        run.Complete(status, JsonSerializer.Serialize(new { step, details }, DetailsOptions), now);
-        db.MaintenanceRuns.Add(run);
+        var row = new MaintenanceRun(Code, now);
+        row.Complete(
+            status,
+            run.Manual
+                ? JsonSerializer.Serialize(new { step, manual = true, requestedBy = run.RequestedBy, details }, DetailsOptions)
+                : JsonSerializer.Serialize(new { step, details }, DetailsOptions),
+            now);
+        db.MaintenanceRuns.Add(row);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         LogStep(log, step, status);
     }
@@ -627,6 +672,12 @@ public sealed partial class ArchiveTransferJob(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Перенесення в архів: рік {Year} (проєкти {Projects}) не переноситься: {Issues}.")]
     private static partial void LogBlocked(ILogger logger, int year, string projects, string issues);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Перенесення в архів: РУЧНИЙ запуск (лише тестові стенди) від користувача {UserId}; оголошення → пауза {AnnounceLead}, очікування задач до {DrainTimeout}.")]
+    private static partial void LogManualRun(ILogger logger, int? userId, TimeSpan announceLead, TimeSpan drainTimeout);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Перенесення в архів: ручний запуск відхилено — його вимкнено ({Key} ≠ true); нічого не змінено.")]
+    private static partial void LogManualDisabled(ILogger logger, string key);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Перенесення в архів: крок {Step} — {Status}.")]
     private static partial void LogStep(ILogger logger, string step, string status);

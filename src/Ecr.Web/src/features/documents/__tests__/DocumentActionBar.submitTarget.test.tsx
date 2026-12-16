@@ -122,12 +122,13 @@ describe('DocumentActionBar: «Подати: <період>» (D-441)', () => {
   // що ▾ і «Next to submit» домальовуються ПІЗНІШЕ за кнопку. Так і було з лінивим `SubmitPeriodPicker`: група дій
   // розширювалась і переносилась уже після появи «Подати», «More» з'їжджав з-під курсора, клік губився (e2e-stand
   // 39994116932, 40023308269: «Edit access» не з'являвся 45 с). Тепер — один коміт: усе є в ту ж мить, що й кнопка.
-  it('▾ і «наступний — …» з\'являються в тому ж коміті, що й кнопка «Подати» (без пізнього зсуву рядка дій)', async () => {
+  // ✎ doc-head-a2 (макет A″, вада 8): ▾ біля головної дії і «Next to submit» прибрано — рядок дій не змінює ширину з ціллю.
+  it('без ▾ і без «наступний — …» поруч із «Подати» (вада 8); інший місяць — у «More»', async () => {
     show();
 
     await screen.findByRole('button', { name: /workflow\.submitPeriod/ });
-    expect(screen.getByRole('button', { name: '⟦workflow.pickSubmitPeriod⟧' })).toBeTruthy();
-    expect(screen.getByTestId('submit-next-period')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '⟦workflow.pickSubmitPeriod⟧' })).toBeNull();
+    expect(screen.queryByTestId('submit-next-period')).toBeNull();
   });
 
   it('відкритий січень (неподаний): кнопка подає СІЧЕНЬ і попереджає «наступний — лютий»', async () => {
@@ -136,7 +137,6 @@ describe('DocumentActionBar: «Подати: <період>» (D-441)', () => {
     const submit = await screen.findByRole('button', { name: /workflow\.submitPeriod/ });
     expect(submit.getAttribute('data-period-key')).toBe(String(Jan));
     expect(submit.getAttribute('data-variant')).toBe('filled');
-    expect((await screen.findByTestId('submit-next-period')).textContent).toContain('workflow.submitNextPeriod');
 
     fireEvent.click(submit);
     await confirmSubmit();
@@ -145,22 +145,18 @@ describe('DocumentActionBar: «Подати: <період>» (D-441)', () => {
     expect(submits[0]).toMatchObject({ sheetDefId: 42, periodKey: Jan });
   });
 
-  it('▾ дає вибрати інший відкритий період — кнопка подає його', async () => {
+  it('«More» → «Submit another month» дає вибрати інший відкритий період — кнопка подає його', async () => {
     show();
 
     const submit = await screen.findByRole('button', { name: /workflow\.submitPeriod/ });
-    fireEvent.click(await screen.findByRole('button', { name: '⟦workflow.pickSubmitPeriod⟧' }));
-    const february = await waitFor(() => {
-      const item = document.querySelector<HTMLElement>(`[data-submit-period="${String(Feb)}"]`);
-      expect(item).not.toBeNull();
-
-      return item as HTMLElement;
-    });
+    await waitFor(() => expect(submit.getAttribute('data-period-key')).toBe(String(Jan)));
+    fireEvent.click(screen.getByTestId('document-more'));
+    expect(await screen.findByText('⟦document.head.more.submitOther⟧')).toBeTruthy();
+    const february = await screen.findByTestId('document-submit-pick');
+    expect(february.getAttribute('data-period-key')).toBe(String(Feb));
     fireEvent.click(february);
 
     await waitFor(() => expect(submit.getAttribute('data-period-key')).toBe(String(Feb)));
-    // Лютий — останній неподаний: попередження «наступний» більше немає.
-    expect(screen.queryByTestId('submit-next-period')).toBeNull();
 
     fireEvent.click(submit);
     await confirmSubmit();
@@ -193,13 +189,15 @@ describe('DocumentActionBar: «Подати: <період>» (D-441)', () => {
 
 // ✎ fx-doc-workflow-ux AC-0 (A-04): відхилений період, який ПЕРЕГЛЯДАЮТЬ, — повторне подання саме його.
 describe('DocumentActionBar: відхилений період, що відкритий на екрані (fx-doc-workflow-ux AC-0)', () => {
-  it('лютий Rejected при неподаному січні: головна кнопка — «Подати: лютий», а не січень; ▾ лишає вибір січня', async () => {
+  it('лютий Rejected при неподаному січні: головна кнопка — «Подати: лютий», а не січень; «More» лишає вибір січня', async () => {
     show('Rejected', 'Draft', 'Rejected', Feb);
 
     const submit = await screen.findByRole('button', { name: /workflow\.submitPeriod/ });
     await waitFor(() => expect(submit.getAttribute('data-period-key')).toBe(String(Feb)));
     expect(submit.getAttribute('data-variant')).toBe('filled');
-    expect(screen.getByRole('button', { name: '⟦workflow.pickSubmitPeriod⟧' })).toBeTruthy();
+    fireEvent.click(screen.getByTestId('document-more'));
+    expect((await screen.findByTestId('document-submit-pick')).getAttribute('data-period-key')).toBe(String(Jan));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
 
     fireEvent.click(submit);
     await confirmSubmit();

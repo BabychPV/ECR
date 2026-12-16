@@ -36,6 +36,8 @@ interface CalcStatusChipProps {
   readonly recalculatedAfterInputClosed?: boolean;
   /** ✎ doc-header-redesign (макет v5): підпис факту перед чипом («Last calculation:»); немає чипа — немає й підпису. */
   readonly label?: string;
+  /** ✎ doc-head-a2: актуальний розрахунок без проблем — чипа немає (шапка мовчить про звичайне). */
+  readonly quiet?: boolean;
 }
 
 const short = (periodKey: number): string => formatMonthName(periodKey % 100).slice(0, 3);
@@ -91,6 +93,7 @@ export function CalcStatusChip({
   issuesPending = false,
   recalculatedAfterInputClosed = false,
   label: heading,
+  quiet = false,
 }: CalcStatusChipProps): JSX.Element | null {
   const server = useDocumentCalcStatus(documentId, periodKey, local.queued || local.running);
   // Пояснення — опис чипа (`aria-describedby`), не частина назви: «Recalculate» лишається назвою лише кнопки дії.
@@ -103,6 +106,8 @@ export function CalcStatusChip({
     : notesOf(view);
   if (status.kind === 'unknown' && notes.length === 0) return null;
   if (status.kind === 'upToDate' && issuesPending && notes.length === 0) return null;
+  // ✎ doc-head-a2 (макет A″): «✓ Calculated 10:42» — звичайний стан, у шапці його не видно; чип — лише коли щось не так.
+  if (quiet && status.kind === 'upToDate' && !issues && notes.length === 0) return null;
 
   // ✎ DOCUX: актуально, але з проблемами розрахунку — попередження, а не нейтральне «✓».
   const withIssues = status.kind === 'upToDate' && issues;

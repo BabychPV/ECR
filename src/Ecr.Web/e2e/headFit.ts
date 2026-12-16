@@ -23,7 +23,7 @@ export async function headClipped(page: Page): Promise<string[]> {
     const parts = [
       ...Array.from(document.querySelectorAll('[data-testid="document-actions"] button, [data-testid="document-actions"] a')),
       ...Array.from(document.querySelectorAll('[data-testid="document-month-strip"] [data-action-month]')),
-      ...Array.from(document.querySelectorAll('[data-testid="document-next-row"] [data-inspector-triggers] button')),
+      ...Array.from(document.querySelectorAll('[data-testid="document-head-tools"] [data-inspector-triggers] button')),
       ...Array.from(document.querySelectorAll('h1.ecr-route-heading')),
       ...Array.from(document.querySelectorAll('[data-testid="doc-cr-year"]')),
     ];

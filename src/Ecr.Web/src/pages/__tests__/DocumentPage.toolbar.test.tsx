@@ -260,7 +260,7 @@ describe('DocumentPage: рядок дій (UI-14)', () => {
   );
 
   it(
-    'експорт і подання в роботі не додають рядку дій елементів; «Building…» — у рядку фактів',
+    'експорт і подання в роботі не додають рядку дій елементів; «Building…» — у рядку стану',
     async () => {
       show(AllRights);
       const row = await actionsRow();
@@ -269,8 +269,8 @@ describe('DocumentPage: рядок дій (UI-14)', () => {
       fireEvent.click(within(row).getByRole('button', More));
       fireEvent.click(await screen.findByRole('menuitem', { name: '⟦document.exportFormatCsv⟧' }));
 
-      // ✎ doc-header-redesign: «Building…» — у рядку фактів шапки (поруч зі «Changes:»), а не в стані рядка дій.
-      const status = screen.getByTestId('document-facts');
+      // ✎ doc-head-a2: «Building…» — у рядку стану шапки (рядок 2), а не серед дій.
+      const status = screen.getByTestId('document-head');
       await waitFor(() =>
         expect(status.querySelector('[data-export-state]')?.getAttribute('data-export-state')).toBe('running'),
       );
@@ -343,14 +343,17 @@ describe('DocumentPage: рядок дій (UI-14)', () => {
   );
 
   it(
-    'стан збереження словами поруч із діями',
+    // ✎ doc-head-a2 (вада 7 «нормальне кричить»): «All changes saved» не показуємо — живий регіон на місці (для «N unsaved»).
+    'стан збереження: усе збережено — тихо (без тексту), живий регіон на місці',
     async () => {
       show(AllRights);
       await actionsRow();
 
       const state = screen.getByTestId('document-save-state');
       expect(state.getAttribute('role')).toBe('status');
-      expect(state.textContent).toBe('⟦document.saveState.allSaved⟧');
+      expect(state.getAttribute('data-save-state')).toBe('saved');
+      expect(state.getAttribute('data-silent')).toBe('true');
+      expect(state.textContent).toBe('');
     },
     SlowEnvTimeout,
   );
@@ -363,8 +366,9 @@ describe('DocumentPage: прогрес у шапці (UI-15)', () => {
       show(AllRights);
       await actionsRow();
 
-      const progress = screen.getByTestId('document-progress');
-      expect(within(progress).getByText('⟦status.sheet.Draft⟧')).toBeDefined();
+      // ✎ doc-head-a2: стан аркуша — ОДИН раз, чипом місяця в рядку 2 (підсумок заповнення його не повторює).
+      expect(screen.getByTestId('document-head-status').getAttribute('data-status')).toBe('Draft');
+      expect(within(screen.getByTestId('document-progress')).queryByText('⟦status.sheet.Draft⟧')).toBeNull();
       // ⛔ «Не перевіряли» ≠ «0 зауважень» (`A7-28`).
       expect(screen.queryByTestId('document-issues-link')).toBeNull();
     },

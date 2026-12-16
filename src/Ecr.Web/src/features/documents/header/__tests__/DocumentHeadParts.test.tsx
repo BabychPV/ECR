@@ -1,12 +1,11 @@
 import type { JSX } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { mantineProviderProps } from '@/shared/theme/provider';
 import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { Themes } from '@/test/__tests__/a11yFixtures';
-import { MonthHead, MonthStrip, NextStepLine, StatusLegend } from '../DocumentHeadParts';
+import { DueText, MonthHead, MonthStrip, ResultRow, RoleText, WaitingRow, WarnRow } from '../DocumentHeadParts';
 
 /**
  * ✎ doc-header-redesign AC-1 (макет v5): колір = стан — чип, смужка й легенда беруть ОДНУ клітинку палітри (`data-cell`), а
@@ -45,7 +44,7 @@ describe('смужка місяців', () => {
     const buttons = [...strip.querySelectorAll<HTMLButtonElement>('button')];
     expect(buttons.map((b) => b.getAttribute('data-cell'))).toEqual(['approved', 'submitted', 'returned', 'draft']);
     expect(buttons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false', 'false']);
-    expect(buttons[2]!.getAttribute('aria-label')).toBe('⟦document.actionMonth.option (period=March 2026, status=⟦status.sheet.Rejected⟧)⟧');
+    expect(buttons[2]!.getAttribute('aria-label')).toBe('⟦document.actionMonth.option (period=March 2026, status=⟦documents.strip.returned⟧)⟧');
 
     fireEvent.click(buttons[3]!);
     expect(onSelect).toHaveBeenCalledWith(202604);
@@ -104,87 +103,83 @@ describe('чип місяця і легенда — та сама палітра
     expect(chip.textContent).toBe('');
   });
 
-  it('легенда: Draft / Submitted / Returned / Approved — словом і клітинкою палітри', () => {
-    show(<StatusLegend />);
-    const items = [...screen.getByTestId('document-month-legend').querySelectorAll('[data-legend-state]')];
-    expect(items.map((i) => i.querySelector('[data-cell]')?.getAttribute('data-cell'))).toEqual(['draft', 'submitted', 'returned', 'approved']);
-    expect(items.map((i) => i.textContent)).toEqual([
-      '⟦status.sheet.Draft⟧',
-      '⟦status.sheet.Submitted⟧',
-      '⟦status.sheet.Rejected⟧',
-      '⟦status.sheet.Approved⟧',
-    ]);
-  });
 });
 
-describe('легенда — popup на місяці (fx-dochead-legend-popup)', () => {
-  it('hover на місяці показує легенду зі статусом цього місяця виділеним; aria-describedby; Esc закриває', async () => {
+describe('doc-head-a2 (макет A″): смуга — назви місяців і знак стану', () => {
+  it('кожна кнопка — коротка назва місяця + знак стану; Late з календаря; aria-label «May 2026 — Submitted»', () => {
+    show(
+      <MonthStrip
+        months={[...Months, { periodKey: 202605, status: 'Draft' }]}
+        selected={202602}
+        onSelect={() => undefined}
+        periods={[{ periodKey: 202605, state: 'Grace', graceEndsAt: null, endsAt: '2026-06-30T00:00:00Z' }]}
+      />,
+    );
+    const buttons = [...screen.getByTestId('document-month-strip').querySelectorAll<HTMLButtonElement>('button')];
+    expect(buttons.map((b) => b.querySelector('.ecr-month-strip-name')?.textContent)).toEqual(['Jan', 'Feb', 'Mar', 'Apr', 'May']);
+    expect(buttons.map((b) => b.getAttribute('data-strip-cell'))).toEqual(['approved', 'submitted', 'returned', 'unknown', 'late']);
+    expect(buttons.map((b) => b.querySelector('.ecr-month-strip-glyph')?.textContent ?? '')).toEqual(['✓', '●', '↩', '', '!']);
+    expect(buttons[1]!.getAttribute('title')).toBe(buttons[1]!.getAttribute('aria-label'));
+    // Календаря для квітня немає — стан аркуша словом («Draft»), а не «Unknown».
+    expect(buttons[3]!.getAttribute('aria-label')).toBe('⟦document.actionMonth.option (period=April 2026, status=⟦status.sheet.Draft⟧)⟧');
+  });
+
+  it('легенди-попапа на місяці більше немає (стан — у назві/знаку і в aria-label)', () => {
     show(<MonthStrip months={Months} selected={202602} onSelect={() => undefined} />);
-    expect(screen.queryByRole('tooltip')).toBeNull();
-
-    const march = screen.getByTestId('document-month-strip').querySelectorAll('button')[2]!;
-    await userEvent.hover(march);
-    const popup = await screen.findByRole('tooltip');
-    expect(popup.querySelectorAll('[data-legend-state]')).toHaveLength(4);
-    const active = popup.querySelectorAll('[data-active="true"]');
-    expect(active).toHaveLength(1);
-    expect(active[0]!.getAttribute('data-legend-state')).toBe('Rejected');
-    expect(march.getAttribute('aria-describedby')).toBe(popup.id);
-
-    await userEvent.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
-  });
-
-  it('клік мишею на місяці закриває легенду, і вона не лишається, поки вказівник на місяці; відведення — теж закриває', async () => {
-    const onSelect = vi.fn();
-    show(<MonthStrip months={Months} selected={null} onSelect={onSelect} />);
-    const april = screen.getByTestId('document-month-strip').querySelectorAll('button')[3]!;
-    await userEvent.hover(april);
-    await screen.findByTestId('document-month-legend-popup');
-    await userEvent.click(april);
-    expect(onSelect).toHaveBeenCalledWith(202604);
-    await waitFor(() => expect(screen.queryByTestId('document-month-legend-popup')).toBeNull());
-    await userEvent.unhover(april);
     expect(screen.queryByTestId('document-month-legend-popup')).toBeNull();
-  });
-
-  it('focus (Tab) теж показує легенду, blur — закриває', async () => {
-    show(<MonthStrip months={Months} selected={null} onSelect={() => undefined} />);
-    const january = screen.getByTestId('document-month-strip').querySelectorAll('button')[0]!;
-    await userEvent.tab();
-    const popup = await screen.findByRole('tooltip');
-    expect(popup.querySelector('[data-active="true"]')?.getAttribute('data-legend-state')).toBe('Approved');
-    expect(document.activeElement).toBe(january);
-    await userEvent.click(document.body);
-    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    expect(screen.queryByRole('tooltip')).toBeNull();
   });
 });
-describe('рядок «Next step»', () => {
-  it('заголовок + речення; «Open issues» — лише коли проблеми є', () => {
+
+describe('doc-head-a2: рядок 2 і рядки з причиною', () => {
+  it('Due: звичайний — приглушений; ≤ 2 днів — ⏰ і data-urgent; прострочено — «overdue»', () => {
     const { rerender } = render(
       <MantineProvider>
-        <NextStepLine step={{ kind: 'decision', text: 'decide' }} issues={false} />
+        <DueText due={{ day: '2026-12-20', daysLeft: 5, urgent: false }} />
       </MantineProvider>,
     );
-    const line = screen.getByTestId('document-next-step');
-    expect(line.textContent).toBe('⟦document.next.title.decision⟧⟦document.next.decide⟧');
-    expect(screen.queryByTestId('document-next-step-issues')).toBeNull();
-
+    const due = screen.getByTestId('document-head-due');
+    expect(due.getAttribute('data-urgent')).toBeNull();
+    expect(due.textContent).toMatch(/^⟦document\.head\.due \(date=/);
     rerender(
       <MantineProvider>
-        <NextStepLine step={{ kind: 'next', text: 'submit' }} issues />
+        <DueText due={{ day: '2026-12-17', daysLeft: 1, urgent: true }} />
       </MantineProvider>,
     );
-    expect(screen.getByTestId('document-next-step-issues').textContent).toBe('⟦document.next.openIssues⟧');
+    expect(screen.getByTestId('document-head-due').getAttribute('data-urgent')).toBe('true');
+    expect(screen.getByTestId('document-head-due').textContent).toContain('⏰');
+    expect(screen.getByTestId('document-head-due').textContent).toContain('document.head.dueSoon');
+    rerender(
+      <MantineProvider>
+        <DueText due={{ day: '2026-12-10', daysLeft: -6, urgent: true }} />
+      </MantineProvider>,
+    );
+    expect(screen.getByTestId('document-head-due').textContent).toContain('document.head.overdue');
   });
 
-  it('дії ще вантажаться — рядок на місці (завантаження), без вигаданого кроку', () => {
-    render(
-      <MantineProvider>
-        <NextStepLine step={null} issues={false} />
-      </MantineProvider>,
-    );
-    expect(screen.getByTestId('document-next-step').getAttribute('data-next-kind')).toBeNull();
+  it('роль: «View only — approved» замість «read-only»', () => {
+    show(<RoleText role="viewApproved" />);
+    expect(screen.getByTestId('document-head-role').textContent).toBe('⟦document.head.role.viewApproved⟧');
+  });
+
+  it('попередження: тег (PROBLEM/CHECK) + текст + дія, клік — дія', () => {
+    const onAction = vi.fn();
+    show(<WarnRow tone="problem" kind="sourceChanged" text="Source changed" action="Review changes" onAction={onAction} />);
+    const row = screen.getByTestId('document-head-warn');
+    expect(row.getAttribute('data-tone')).toBe('problem');
+    expect(row.textContent).toContain('⟦document.head.tag.problem⟧');
+    fireEvent.click(screen.getByTestId('document-head-warn-sourceChanged'));
+    expect(onAction).toHaveBeenCalledTimes(1);
+  });
+
+  it('«Waiting for you»: чипи місяців і «Next waiting ›» вибирають місяць', () => {
+    const onSelect = vi.fn();
+    show(<WaitingRow waiting={[202603, 202605]} selected={202603} next={202605} onSelect={onSelect} />);
+    const chips = [...screen.getByTestId('document-head-waiting').querySelectorAll('[data-waiting-month]')];
+    expect(chips.map((c) => c.textContent)).toEqual(['Mar', 'May']);
+    expect(chips[0]!.getAttribute('aria-current')).toBe('true');
+    fireEvent.click(screen.getByTestId('document-head-next-waiting'));
+    expect(onSelect).toHaveBeenCalledWith(202605);
   });
 });
 
@@ -194,8 +189,13 @@ describe('axe — обидві теми', () => {
       <>
         <MonthHead periodKey={202602} status="Submitted" />
         <MonthStrip months={Months} selected={202602} onSelect={() => undefined} />
-        <NextStepLine step={{ kind: 'next', text: 'submit' }} issues />
-        <StatusLegend />
+        <DueText due={{ day: '2026-12-17', daysLeft: 1, urgent: true }} />
+        <RoleText role="viewApproved" />
+        <WarnRow tone="check" kind="recalculatedAfterSubmit" text="Recalculated" action="Compare" onAction={() => undefined} />
+        <WaitingRow waiting={[202603, 202605]} selected={202603} next={202605} onSelect={() => undefined} />
+        <ResultRow>
+          <span>Mar approved.</span>
+        </ResultRow>
       </>,
       scheme,
     );

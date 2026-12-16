@@ -6,9 +6,10 @@ import { useSyncExternalStore } from 'react';
  * (`DocumentHeaderPanel`). Шапка реєструє елемент-місце ref-ом, власники малюють у нього порталом; поки місця немає
  * (чанк шапки ще вантажиться, окремий рендер у тестах), власник малює на своєму місці, як раніше.
  */
-export type HeadSlotName = 'header' | 'inspector';
+/** ✎ doc-head-a2: `strip` — місце смуги місяців у рядку назви документа (`PageHeader` сторінки). */
+export type HeadSlotName = 'header' | 'inspector' | 'strip';
 
-const slots: Record<HeadSlotName, HTMLElement | null> = { header: null, inspector: null };
+const slots: Record<HeadSlotName, HTMLElement | null> = { header: null, inspector: null, strip: null };
 const listeners = new Set<() => void>();
 
 function setSlot(name: HeadSlotName, element: HTMLElement | null): void {
@@ -21,6 +22,7 @@ function setSlot(name: HeadSlotName, element: HTMLElement | null): void {
 export const headSlotRef = {
   header: (element: HTMLElement | null): void => setSlot('header', element),
   inspector: (element: HTMLElement | null): void => setSlot('inspector', element),
+  strip: (element: HTMLElement | null): void => setSlot('strip', element),
 } as const;
 
 function subscribe(listener: () => void): () => void {

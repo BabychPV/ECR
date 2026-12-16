@@ -35,14 +35,15 @@ export async function chooseSubmitPeriod(
     return submit;
   }
 
-  const pick = page.getByTestId('submit-period-pick');
-  const item = page.locator(`[data-submit-period="${wanted}"]`);
-  await expect(pick, `період ${wanted} не серед доступних для подання`).toBeVisible({ timeout: 10_000 });
+  // ✎ doc-head-a2 (макет A″, вада 8): ▾ біля «Подати» прибрано — інший місяць вибирають у «More» → «Submit another month».
+  const pick = page.getByTestId('document-more');
+  const item = page.locator(`[data-testid="document-submit-pick"][data-period-key="${wanted}"]`);
+  await expect(pick, 'немає «More» у шапці').toBeVisible({ timeout: 10_000 });
 
   if (options.keyboard === true) {
     await pick.focus();
     await page.keyboard.press('Enter');
-    await expect(item, 'меню вибору періоду не відкрилося з клавіатури').toBeVisible({ timeout: 10_000 });
+    await expect(item, `період ${wanted} не серед доступних для подання (меню «More» з клавіатури)`).toBeVisible({ timeout: 10_000 });
     // ⚠ Фокус на пункт — так само програмно, як `expectFocusRing` ставить його на кнопки проходу;
     // активація — клавішею.
     await item.focus();
@@ -50,6 +51,7 @@ export async function chooseSubmitPeriod(
     await page.keyboard.press('Enter');
   } else {
     await pick.click();
+    await expect(item, `період ${wanted} не серед доступних для подання`).toBeVisible({ timeout: 10_000 });
     await item.click();
   }
 

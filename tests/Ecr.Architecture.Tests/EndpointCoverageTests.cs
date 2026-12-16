@@ -1530,6 +1530,11 @@ public sealed partial class EndpointCoverageTests
         "GET /api/v1/calc-subjects/{p}/pipeline",
         "GET /api/v1/sources/{p}/views/{p}/preview",
 
+        // ✎ integ-archive-test-trigger (рішення власника 16.12): ручний запуск нічного диригента перенесення — ЛИШЕ ТЕСТОВІ
+        // СТЕНДИ (ключ `Testing:ArchiveTransferManualRun`, типово 404). Кнопки свідомо немає: виклик — curl/PowerShell з
+        // runbook (`operations-runbook.md` §7.6).
+        "POST /api/v1/maintenance/archive-transfer/run-now",
+
         // ⚠ Тут стояла ще й `POST /api/v1/units/convert` з поясненням
         // «числа конвертуються там, де їх вводять». Пояснення було
         // НЕПРАВДОЮ: жодне місце клієнта нічого не конвертувало.

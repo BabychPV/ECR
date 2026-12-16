@@ -1,18 +1,25 @@
-import { useEffect, useRef, useState, type JSX } from 'react';
-import { Anchor, Text, Tooltip, UnstyledButton } from '@mantine/core';
+import type { JSX, ReactNode } from 'react';
+import { Button, UnstyledButton } from '@mantine/core';
 import { periodLabel } from '@/features/workflow/SheetActions';
+import { formatDate } from '@/shared/format/datetime';
 import { formatMonthName } from '@/shared/format/period';
 import { t } from '@/shared/i18n';
-import { requestIssuesTab } from '../notices/useOpenStatus';
-import { stateWord, type MonthStatus } from '../YearMonthsStatus';
-import { LegendStates, monthCellOf, type IdleNote, type NextStep, type NextText } from './monthStatus';
+import { stripCellLabel } from '../DocumentYearStrip';
+import { stripCell } from '../yearStripModel';
+import { stateWord } from '../YearMonthsStatus';
+import { stripGlyphOf, type HeadDue, type HeadPeriod, type RoleLine } from './headModel';
+import { monthCellOf } from './monthStatus';
 import './docHead.css';
 
 /**
- * ✎ doc-header-redesign (макет v5): частини шапки документа — місяць зі станом, смужка 12 місяців, легенда, рядок «Next step».
+ * ✎ doc-head-a2 (макет A″ `.sync-local/design/doc-head-1216`, людина 16.12: «так, реалізуй A″»): частини шапки документа.
  *
- * ⛔ «Нічого не смикається» (людина 09.12): місяць і чип мають СТАЛУ ширину (`docHead.css`), рядки — сталу висоту, а колір
- * стану — одна палітра (`monthStatus.ts`) з текстом поруч (чип, `aria-label` смужки, легенда), не лише колір (WCAG 1.4.1).
+ * Рядок 1 (назва документа й ключ) — `PageHeader` сторінки; справа в ньому — смуга місяців (`MonthStrip`, порталом у місце
+ * `strip`). Рядок 2 — «<аркуш> · <Місяць YYYY>» + стан + хто/коли + термін + роль, справа Issues · Discussion · History і дії.
+ * Нижче — лише рядки з причиною (попередження з дією, «Waiting for you», результат рішення).
+ *
+ * ⛔ «Нічого не смикається» (людина 09.12): місяць і чип мають СТАЛУ ширину (`docHead.css`), колір стану — одна палітра
+ * (`monthStatus.ts` / `yearStripModel.ts`) зі словом поруч (чип, `aria-label`/`title` смуги), не лише колір (WCAG 1.4.1).
  */
 
 /** «March 2026» + чип стану місяця (колір = стан, слово стану — текстом). `status === null` — стан ще невідомий. */
@@ -36,12 +43,12 @@ export function MonthHead({
     <>
       <span className="ecr-head-title" data-testid="document-head-title">
         {named && (
-          <>
+          <span className="ecr-head-sheet-wrap" title={sheetName}>
             <span className="ecr-head-sheet" data-testid="document-head-sheet" title={sheetName}>
               {sheetName}
             </span>
             <span className="ecr-head-sheet-sep"> · </span>
-          </>
+          </span>
         )}
         <span className="ecr-head-month" data-testid="document-head-month" data-period-key={periodKey} title={periodLabel(periodKey)}>
           {periodLabel(periodKey)}
@@ -55,187 +62,184 @@ export function MonthHead({
   );
 }
 
+/** Стан місяця для смуги: стан аркуша (сервер, `monthColumns`). */
+export interface StripMonth {
+  readonly periodKey: number;
+  readonly status: string;
+}
+
 /**
- * Смужка місяців року (Jan…Dec): колір = стан місяця, вибраний — риска знизу і `aria-pressed`. Клік вибирає місяць, над яким
- * діють кнопки поруч (те саме, що доти меню «Month: …»).
+ * Смуга місяців року (вада 1 A′): кожна клітинка — назва «Jan…Dec» + знак стану (✓ ● ↩ ! ↺ 🔒) + колір; вибраний — рамка,
+ * жирна підкреслена назва й `aria-pressed`; `aria-label`/`title` — «May 2026 — Submitted». Клік вибирає місяць, над яким
+ * діють кнопки (той самий вибір, що доти ▾ біля головної дії).
  */
 export function MonthStrip({
   months,
   selected,
   onSelect,
+  periods = [],
+  reopened = [],
 }: {
-  readonly months: readonly MonthStatus[];
+  readonly months: readonly StripMonth[];
   readonly selected: number | null;
   readonly onSelect: (periodKey: number) => void;
+  /** Календар проєкту (стан періоду: Grace → «Late», Closed → замок); порожньо — лише стан аркуша. */
+  readonly periods?: readonly HeadPeriod[];
+  /** Місяці, відкриті для ЦЬОГО документа (`reopenedPeriods`). */
+  readonly reopened?: readonly number[];
 }): JSX.Element | null {
-  // ✎ fx-dochead-legend-popup: легенда відкривається наведенням, клавіатурним фокусом (:focus-visible) і дотиком; клік мишею, відведення,
-  // blur і Esc її закривають (фокус після кліку мишею її не тримає - інакше вона виглядає постійною легендою).
-  const [open, setOpen] = useState<number | null>(null);
-  const pointerType = useRef<string>('mouse');
-  useEffect(() => {
-    if (open === null) return undefined;
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setOpen(null);
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open]);
   if (months.length === 0) return null;
   const year = Math.trunc(months[0]!.periodKey / 100);
+  const periodState = new Map(periods.map((period) => [period.periodKey, period.state]));
 
   return (
     <div className="ecr-month-strip" role="group" aria-label={t('document.strip.label', { year })} data-testid="document-month-strip">
-      {months.map((month) => (
-        <Tooltip
-          key={month.periodKey}
-          label={<StatusLegend active={monthCellOf(month.status)} testId="document-month-legend-popup" />}
-          opened={open === month.periodKey}
-          position="bottom-start"
-          offset={6}
-          withinPortal
-          classNames={{ tooltip: 'ecr-month-legend-popup' }}
-        >
-        <UnstyledButton
-          className="ecr-month-strip-btn"
-          data-cell={monthCellOf(month.status)}
-          data-action-month={month.periodKey}
-          data-month-status={month.status}
-          aria-pressed={month.periodKey === selected}
-          aria-label={t('document.actionMonth.option', { period: periodLabel(month.periodKey), status: stateWord(month.status) })}
-          onPointerEnter={(event) => {
-            pointerType.current = event.pointerType;
-            setOpen(month.periodKey);
-          }}
-          onPointerLeave={(event) => {
-            if (event.pointerType !== 'touch') setOpen(null);
-          }}
-          onFocus={(event) => {
-            let keyboard = true;
-            try {
-              keyboard = event.currentTarget.matches(':focus-visible');
-            } catch {
-              keyboard = true;
-            }
-            if (keyboard) setOpen(month.periodKey);
-          }}
-          onBlur={() => setOpen(null)}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') setOpen(null);
-          }}
-          onClick={() => {
-            if (pointerType.current !== 'touch') setOpen(null);
-            onSelect(month.periodKey);
-          }}
-        >
-          {formatMonthName(month.periodKey % 100).slice(0, 3)}
-        </UnstyledButton>
-        </Tooltip>
-      ))}
+      {months.map((month) => {
+        const cell = stripCell(month.status, periodState.get(month.periodKey) ?? null, reopened.includes(month.periodKey));
+        // Календаря ще немає (чи місяць поза ним) — стан аркуша словом, а не «Unknown».
+        const word = cell === 'unknown' ? stateWord(month.status) : stripCellLabel(cell);
+        const label = t('document.actionMonth.option', { period: periodLabel(month.periodKey), status: word });
+        const glyph = stripGlyphOf(cell);
+        return (
+          <UnstyledButton
+            key={month.periodKey}
+            className="ecr-month-strip-btn"
+            data-cell={monthCellOf(month.status)}
+            data-strip-cell={cell}
+            data-action-month={month.periodKey}
+            data-month-status={month.status}
+            aria-pressed={month.periodKey === selected}
+            aria-label={label}
+            title={label}
+            onClick={() => onSelect(month.periodKey)}
+          >
+            <span className="ecr-month-strip-name">{formatMonthName(month.periodKey % 100).slice(0, 3)}</span>
+            {glyph !== '' && (
+              <span className="ecr-month-strip-glyph" aria-hidden="true">
+                {glyph}
+              </span>
+            )}
+          </UnstyledButton>
+        );
+      })}
     </div>
   );
 }
 
-/** Легенда кольорів: Draft / Submitted / Returned / Approved — та сама палітра, що в чипі й смужці. */
-export function StatusLegend({ active, testId = 'document-month-legend' }: { readonly active?: string; readonly testId?: string } = {}): JSX.Element {
+/** «Due 20 Dec» (≤ 2 дні або прострочено — червоний, жирний, ⏰: не лише колір). */
+export function DueText({ due }: { readonly due: HeadDue }): JSX.Element {
+  const [y, m, d] = due.day.split('-').map(Number);
+  const date = formatDate(new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1)), { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const text =
+    due.daysLeft < 0
+      ? t('document.head.overdue', { date })
+      : due.urgent
+        ? t('document.head.dueSoon', { date, days: due.daysLeft })
+        : t('document.head.due', { date });
+
   return (
-    <div className="ecr-month-legend" role="group" aria-label={t('document.legend.label')} data-testid={testId}>
-      {LegendStates.map((state) => (
-        <span key={state} className="ecr-month-legend-item" data-legend-state={state} data-active={active === monthCellOf(state) ? 'true' : undefined}>
-          <span className="ecr-month-swatch" data-cell={monthCellOf(state)} aria-hidden="true" />
-          {stateWord(state)}
-        </span>
-      ))}
-    </div>
+    <span className="ecr-head-due" data-testid="document-head-due" data-urgent={due.urgent || undefined} data-due-day={due.day}>
+      {due.urgent && <span aria-hidden="true">⏰ </span>}
+      {text}
+    </span>
   );
 }
 
-function nextTitle(kind: NextStep['kind']): string {
-  switch (kind) {
-    case 'decision':
-      return t('document.next.title.decision');
-    case 'next':
-      return t('document.next.title.next');
-    case 'none':
-      return t('document.next.title.none');
-  }
-}
+/** Рядок ролі (вада 7): «You can return this month» / «View only — approved» / «View only — waiting for approver». */
+export function RoleText({ role }: { readonly role: RoleLine }): JSX.Element {
+  const text =
+    role === 'canReturn'
+      ? t('document.head.role.canReturn')
+      : role === 'viewApproved'
+        ? t('document.head.role.viewApproved')
+        : t('document.head.role.viewSubmitted');
 
-function nextText(text: NextText): string {
-  switch (text) {
-    case 'noApproval':
-      return t('document.next.noApproval');
-    case 'decide':
-      return t('document.next.decide');
-    case 'submit':
-      return t('document.next.submit');
-    case 'resubmit':
-      return t('document.next.resubmit');
-    case 'waitApprover':
-      return t('document.next.waitApprover');
-    case 'approved':
-      return t('document.next.approved');
-    case 'approvedReopen':
-      return t('document.next.approvedReopen');
-    case 'waitOwnerReturned':
-      return t('document.next.waitOwnerReturned');
-    case 'waitOwnerDraft':
-      return t('document.next.waitOwnerDraft');
-    case 'unknown':
-      return t('document.next.unknown');
-  }
-}
-
-/**
- * Третій рядок шапки СТАЛОЇ висоти: «Your decision» / «Next step» / «Nothing to do» + одне речення + «Open issues» (коли
- * проблеми розрахунку є). Без сірої заливки: сірий — лише стан Draft. `step === null` — дії ще вантажаться (рядок на місці).
- */
-export function NextStepLine({ step, issues }: { readonly step: NextStep | null; readonly issues: boolean }): JSX.Element {
   return (
-    <div className="ecr-next-step" data-testid="document-next-step" data-next-kind={step?.kind} data-next-text={step?.text}>
-      {step === null ? (
-        <Text span size="sm" c="dimmed">
-          {t('common.loading')}
-        </Text>
-      ) : (
+    <span className="ecr-head-sig" data-testid="document-head-role" data-role-line={role}>
+      {text}
+    </span>
+  );
+}
+
+/** Попередження з дією (вада 3): слово-ступінь (PROBLEM / CHECK) + текст + дія. Рядок є лише тоді, коли є причина. */
+export function WarnRow({
+  tone,
+  text,
+  action,
+  onAction,
+  kind,
+  textTestId,
+}: {
+  readonly tone: 'problem' | 'check';
+  /** Тест-ідентифікатор тексту (сталі ідентифікатори наявних підказок, напр. `submit-earlier-period`). */
+  readonly textTestId?: string;
+  readonly text: string;
+  /** Без дії (напр. раніший місяць не можна подати цій людині) — лише текст із тегом. */
+  readonly action?: string | undefined;
+  readonly onAction?: (() => void) | undefined;
+  readonly kind: string;
+}): JSX.Element {
+  return (
+    <div className="ecr-head-warn" data-testid="document-head-warn" data-warn={kind} data-tone={tone}>
+      <span className="ecr-head-warn-tag" data-tone={tone}>
+        {tone === 'problem' ? t('document.head.tag.problem') : t('document.head.tag.check')}
+      </span>
+      <span data-testid={textTestId}>{text}</span>
+      {action !== undefined && onAction !== undefined && (
         <>
-          <Text span size="sm" fw={600} className="ecr-next-step-title">
-            {nextTitle(step.kind)}
-          </Text>
-          <Text span size="sm" className="ecr-next-step-text" title={nextText(step.text)}>
-            {nextText(step.text)}
-          </Text>
-          {issues && (
-            <Anchor component="button" type="button" size="sm" className="ecr-next-step-issues" onClick={requestIssuesTab} data-testid="document-next-step-issues">
-              {t('document.next.openIssues')}
-            </Anchor>
-          )}
+          <span aria-hidden="true">·</span>
+          <UnstyledButton className="ecr-head-link" onClick={onAction} data-testid={`document-head-warn-${kind}`}>
+            {action}
+          </UnstyledButton>
         </>
       )}
     </div>
   );
 }
 
-/** Напис у блоці дій, коли дії процесу над місяцем немає («Not submitted yet», «Waiting for the owner» …). */
-export function IdleNoteText({ note }: { readonly note: IdleNote }): JSX.Element {
-  const text =
-    note === 'notSubmitted'
-      ? t('document.idle.notSubmitted')
-      : note === 'waitingOwner'
-        ? t('document.idle.waitingOwner')
-        : t('document.idle.waitingApprover');
-
+/** «Waiting for you: Mar · May» (чипи — перехід на місяць) + «Next waiting ›» (вада 4). */
+export function WaitingRow({
+  waiting,
+  selected,
+  next,
+  onSelect,
+}: {
+  readonly waiting: readonly number[];
+  readonly selected: number | null;
+  readonly next: number | null;
+  readonly onSelect: (periodKey: number) => void;
+}): JSX.Element {
   return (
-    <Text size="sm" className="ecr-idle-note" data-testid="document-idle-note" data-idle-note={note} title={text}>
-      {text}
-    </Text>
+    <div className="ecr-head-waiting" data-testid="document-head-waiting" role="group" aria-label={t('document.head.waitingForYou')}>
+      <span className="ecr-head-sig">{t('document.head.waitingForYou')}</span>
+      {waiting.map((key) => (
+        <Button
+          key={key}
+          size="xs"
+          variant={key === selected ? 'light' : 'default'}
+          aria-current={key === selected || undefined}
+          aria-label={periodLabel(key)}
+          data-waiting-month={key}
+          onClick={() => onSelect(key)}
+        >
+          {formatMonthName(key % 100).slice(0, 3)}
+        </Button>
+      ))}
+      {next !== null && (
+        <Button size="xs" variant="default" data-testid="document-head-next-waiting" data-next-month={next} onClick={() => onSelect(next)}>
+          {`${t('document.head.nextWaiting')} ›`}
+        </Button>
+      )}
+    </div>
   );
 }
 
-/** Підпис факту в другому рядку («Last calculation:», «Changes:»). */
-export function FactLabel({ children }: { readonly children: string }): JSX.Element {
+/** Короткий підсумок рішення (вада 4): «Mar 2026 approved. Opened next waiting month: May 2026.» */
+export function ResultRow({ children }: { readonly children: ReactNode }): JSX.Element {
   return (
-    <Text span size="xs" c="dimmed" className="ecr-fact-label">
+    <div className="ecr-head-result" role="status" data-testid="document-head-result">
+      <span aria-hidden="true">✓</span>
       {children}
-    </Text>
+    </div>
   );
 }

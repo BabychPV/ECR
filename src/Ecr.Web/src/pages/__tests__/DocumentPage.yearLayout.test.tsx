@@ -287,8 +287,9 @@ describe('DocumentPage: замок документа з розкладкою «
       mockFetch('YearWithMonthColumns', {}, 'Submitted');
       show(`/documents/1?periodKey=${String(Anchor)}`);
 
-      await screen.findByText(/document\.saveState\./, {}, { timeout: SlowEnvTimeout });
-      expect(screen.queryByText(/document\.saveState\.readOnly/)).toBeNull();
+      // ✎ doc-head-a2: стан збереження в шапці тихий (`quiet`) — читаємо його атрибутом, а не текстом.
+      const state = await screen.findByTestId('document-save-state', {}, { timeout: SlowEnvTimeout });
+      await waitFor(() => expect(state.getAttribute('data-save-state')).toBe('saved'), { timeout: SlowEnvTimeout });
     },
     SlowEnvTimeout,
   );
@@ -299,7 +300,8 @@ describe('DocumentPage: замок документа з розкладкою «
       mockFetch('PerMonthCopies', {}, 'Submitted');
       show(`/documents/1?periodKey=${String(Anchor)}`);
 
-      expect(await screen.findByText(/document\.saveState\.readOnly/, {}, { timeout: SlowEnvTimeout })).toBeTruthy();
+      const state = await screen.findByTestId('document-save-state', {}, { timeout: SlowEnvTimeout });
+      await waitFor(() => expect(state.getAttribute('data-save-state')).toBe('readOnly'), { timeout: SlowEnvTimeout });
     },
     SlowEnvTimeout,
   );

@@ -210,6 +210,7 @@ public static class DependencyInjection
         services.AddScoped<Ports.IArchiveTransferNotifier, Projects.Archive.ArchiveReadinessMailNotifier>(); // P7a: листи перенесення
         services.AddScoped<Projects.Archive.ArchiveTransferPlanning>(); // P7a: план нічного перенесення
         services.AddScoped<Projects.Archive.ArchiveTransferPreviewHandler>();
+        services.AddScoped<Projects.Archive.ArchiveTransferManualRunHandler>(); // лише тестові стенди (Testing:ArchiveTransferManualRun)
         services.AddScoped<Projects.Archive.ProjectUnarchiving>(); // P8a: повернення з архіву
         services.AddScoped<Projects.Archive.UnarchiveProjectHandler>();
         services.AddScoped<Projects.ChangeDocumentAccessModeHandler>(); // P-1129-ACCESS (порція 4)

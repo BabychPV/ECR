@@ -1,30 +1,29 @@
 /*
- * ✎ doc-header-redesign (макет v5, людина 09.12): шапка документа — три рядки.
- *   1) «<Month YYYY>» (стала ширина) + чип стану (стала ширина) + «This sheet: …» … праворуч блок дій СТАЛОЇ ширини;
- *   2) факти (Submitted …, Last calculation, Changes) … праворуч смужка 12 місяців;
- *   3) «Next step» / «Your decision» / «Nothing to do» + речення … праворуч легенда кольорів. Висота рядка стала.
- * ⛔ «При перемиканні місяців нічого не смикається»: ширини місяця, чипа й блоку дій та висоти рядків не залежать від
- * вибраного місяця (e2e `docHeadGeometry.spec.ts`: блок дій, рядок «Next step» і верх сітки ≤ 1 px по 12 місяцях).
+ * ✎ doc-head-a2 (макет A″ `.sync-local/design/doc-head-1216`, людина 16.12): шапка документа.
+ *   1) назва документа й ключ (`PageHeader`) … праворуч смуга місяців із назвами (`MonthStrip`) і «Year YYYY»;
+ *   2) «<аркуш> · <Місяць YYYY>» + стан + хто · коли + термін + роль … праворуч Issues · Discussion · History | дії;
+ *   3+) лише рядки з причиною: підсумок рішення, PROBLEM/CHECK з дією, «Waiting for you», повернення з «Reply».
+ * ⛔ «Нічого не смикається» (людина 09.12): ширини місяця, чипа й блоку дій не залежать від вибраного місяця.
  */
 
 /* Одна палітра стану місяця (ті самі токени, що клітинки місяців у переліку документів): сірий — лише Draft. */
-:where(.ecr-head-chip, .ecr-month-swatch, .ecr-month-strip-btn)[data-cell='draft'] {
+:where(.ecr-head-chip, .ecr-month-swatch)[data-cell='draft'] {
   --ecr-month-color: var(--ecr-muted);
 }
 
-:where(.ecr-head-chip, .ecr-month-swatch, .ecr-month-strip-btn)[data-cell='submitted'] {
+:where(.ecr-head-chip, .ecr-month-swatch)[data-cell='submitted'] {
   --ecr-month-color: var(--ecr-accent);
 }
 
-:where(.ecr-head-chip, .ecr-month-swatch, .ecr-month-strip-btn)[data-cell='returned'] {
+:where(.ecr-head-chip, .ecr-month-swatch)[data-cell='returned'] {
   --ecr-month-color: var(--ecr-warning);
 }
 
-:where(.ecr-head-chip, .ecr-month-swatch, .ecr-month-strip-btn)[data-cell='approved'] {
+:where(.ecr-head-chip, .ecr-month-swatch)[data-cell='approved'] {
   --ecr-month-color: var(--ecr-success);
 }
 
-:where(.ecr-head-chip, .ecr-month-swatch, .ecr-month-strip-btn)[data-cell='unknown'] {
+:where(.ecr-head-chip, .ecr-month-swatch)[data-cell='unknown'] {
   --ecr-month-color: transparent;
 }
 
@@ -33,20 +32,30 @@
   flex-direction: column;
   container-name: doc-head;
   container-type: inline-size;
-  /* AC-4: три ряди не вищі за дотеперішню шапку — ряди впритул (sheetBottom: +11 px при 5 px і 1.75rem). */
-  gap: 0;
+  gap: calc(var(--mantine-spacing-xs) / 2);
 }
 
 /* ✎ fx-month-state-partly: «<Назва аркуша> · <Місяць YYYY>» — назва стискається з трикрапкою, місяць стоїть на місці. */
 .ecr-head-title {
-  display: inline-flex;
+  display: inline-grid;
   flex: 0 1 auto;
+  grid-auto-columns: max-content;
+  grid-auto-flow: column;
   align-items: baseline;
   min-width: 0;
   max-width: calc(26rem * var(--ecr-fs, 1));
 }
 
-.ecr-head-sheet {
+/* Найменша ширина заголовка — рівно «Місяць YYYY»: назва аркуша з « · » стискається до нуля (minmax(0, …)), місяць — ні. */
+.ecr-head-title:has(> .ecr-head-sheet-wrap) {
+  grid-template-columns: minmax(0, max-content) max-content;
+}
+
+/*
+ * Назва аркуша разом із « · » — одна стискувана частина (трикрапка, повна назва — у `title`): у тісноті лишається лише
+ * «Місяць YYYY» (e2e 49860262158: « · » поза стискуваною частиною давало обрізаний заголовок 129 > 126 на 1366, A++).
+ */
+.ecr-head-sheet-wrap {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -58,16 +67,11 @@
 }
 
 .ecr-head-sheet-sep {
-  flex: none;
-  color: var(--ecr-text);
-  font-size: var(--mantine-font-size-sm);
-  white-space: pre;
+  font-weight: 400;
 }
 
 .ecr-head-month {
   flex: none;
-  box-sizing: border-box;
-  width: calc(8.5rem * var(--ecr-fs, 1));
   overflow: hidden;
   color: var(--ecr-text);
   font-size: var(--mantine-font-size-sm);
@@ -82,7 +86,6 @@
   box-sizing: border-box;
   align-items: center;
   gap: calc(var(--mantine-spacing-xs) / 2);
-  width: calc(7rem * var(--ecr-fs, 1));
   height: 1.375rem;
   padding-inline: calc(var(--mantine-spacing-xs) * 0.8);
   overflow: hidden;
@@ -114,36 +117,56 @@
   background: var(--ecr-month-color, transparent);
 }
 
-/* ── Рядок 2: факти ліворуч, смужка місяців праворуч ─────────────────────────────────────────────────────────── */
-.ecr-doc-head-row2 {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: calc(var(--mantine-spacing-xs) / 2) var(--mantine-spacing-md);
-}
-
-.ecr-doc-facts {
-  display: flex;
-  flex: 1 1 20rem;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: calc(var(--mantine-spacing-xs) / 2) var(--mantine-spacing-md);
-  min-width: 0;
-}
-
-/* Підпис факту — одним рядком («Last calculation:» не ламається на два під смужкою місяців). */
-.ecr-fact-label {
+/* Факт рядка 2 («D. Akhmetova · 15 Dec», роль) — дрібний, приглушений, одним рядком. */
+.ecr-head-sig {
   flex: none;
+  color: var(--ecr-muted);
+  font-size: var(--mantine-font-size-xs);
   white-space: nowrap;
 }
 
-.ecr-doc-fact {
-  display: inline-flex;
+/* «Due 20 Dec»: ≤ 2 дні або прострочено — колір небезпеки, жирний і ⏰ (не лише колір). */
+.ecr-head-due {
   flex: none;
-  align-items: center;
-  gap: calc(var(--mantine-spacing-xs) / 2);
-  min-width: 0;
+  color: var(--ecr-muted);
+  font-size: var(--mantine-font-size-xs);
   white-space: nowrap;
+}
+
+.ecr-head-due[data-urgent] {
+  color: var(--mantine-color-statusError-text);
+  font-weight: 600;
+}
+
+/* Причина недоступної головної дії — ліворуч від кнопок. */
+.ecr-head-block {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--mantine-color-statusWarning-text);
+  font-size: var(--mantine-font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ecr-head-link {
+  flex: none;
+  color: var(--ecr-accent-text, var(--ecr-accent));
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+
+.ecr-head-link:focus-visible {
+  outline: 2px solid var(--ecr-focus);
+  outline-offset: 2px;
+}
+
+/* ── Смуга місяців (рядок 1): назва + знак + колір; вибраний — рамка, жирна підкреслена назва ───────────────────── */
+.ecr-head-strip-slot:empty {
+  display: none;
 }
 
 .ecr-month-strip {
@@ -152,25 +175,48 @@
   flex-wrap: wrap;
   gap: 2px;
   max-width: 100%;
-  margin-inline-start: auto;
 }
 
 .ecr-month-strip-btn {
-  position: relative;
   display: inline-flex;
   box-sizing: border-box;
   align-items: center;
   justify-content: center;
-  width: calc(2.25rem * var(--ecr-fs, 1));
-  height: 1.25rem;
-  border: 1px solid var(--ecr-border);
-  border-top: 4px solid var(--ecr-month-color, var(--ecr-border));
+  gap: 2px;
+  width: calc(2.75rem * var(--ecr-fs, 1));
+  height: 1.375rem;
+  border: 1px solid var(--ecr-border-strong, var(--ecr-border));
   border-radius: 2px;
-  background: var(--ecr-surface);
+  background: transparent;
   color: var(--ecr-text);
   font-size: var(--mantine-font-size-xs);
-  font-weight: 500;
   line-height: 1;
+}
+
+.ecr-month-strip-btn[data-strip-cell='submitted'],
+.ecr-month-strip-btn[data-strip-cell='reopened'] {
+  border-color: var(--ecr-accent);
+}
+
+.ecr-month-strip-btn[data-strip-cell='approved'] {
+  border-color: var(--ecr-success);
+}
+
+.ecr-month-strip-btn[data-strip-cell='returned'] {
+  border-color: var(--ecr-warning);
+}
+
+.ecr-month-strip-btn[data-strip-cell='late'] {
+  border-color: var(--ecr-warning);
+  box-shadow: inset 0 0 0 1px var(--ecr-warning);
+}
+
+.ecr-month-strip-btn[data-strip-cell='locked'] {
+  background: var(--ecr-hover);
+}
+
+.ecr-month-strip-btn[data-strip-cell='notOpen'] {
+  border-style: dashed;
 }
 
 .ecr-month-strip-btn:hover {
@@ -182,66 +228,127 @@
   outline-offset: 1px;
 }
 
-/* Вибраний — риска знизу поза рамкою (не змінює розміру кнопки) і жирний підпис у тій самій сталій ширині. */
+/* Вибраний — рамка 2 px кольором тексту (поза розміром кнопки), жирна підкреслена назва. */
 .ecr-month-strip-btn[aria-pressed='true'] {
   font-weight: 700;
+  outline: 2px solid var(--ecr-text);
+  outline-offset: 1px;
 }
 
-.ecr-month-strip-btn[aria-pressed='true']::after {
-  position: absolute;
-  right: 1px;
-  bottom: -3px;
-  left: 1px;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--ecr-text);
-  content: '';
+.ecr-month-strip-btn[aria-pressed='true'] .ecr-month-strip-name {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
-/* ── Рядок 3: «Next step» ліворуч, легенда праворуч; стала висота ─────────────────────────────────────────────── */
-.ecr-doc-head-row3 {
+.ecr-month-strip-glyph {
+  font-size: 0.625rem;
+}
+
+/* Смуга без місця в рядку назви (окремий рендер) — над рядком 2, праворуч. */
+.ecr-head-strip-inline {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: calc(var(--mantine-spacing-xs) / 2) var(--mantine-spacing-md);
+  justify-content: flex-end;
 }
 
-.ecr-next-step {
-  display: flex;
-  flex: 1 1 20rem;
-  align-items: baseline;
-  gap: calc(var(--mantine-spacing-xs) / 2);
-  min-width: 0;
-  white-space: nowrap;
-}
-
-.ecr-next-step-title {
+/* ── Рядок 2: інструменти й дії ───────────────────────────────────────────────────────────────────────────────── */
+.ecr-doc-head .ecr-doc-tools {
   flex: none;
 }
 
-.ecr-next-step-text {
+/* Межа між «Issues · Discussion · History» і діями. */
+.ecr-doc-head .ecr-doc-tools + .ecr-doc-actions {
+  padding-inline-start: var(--mantine-spacing-xs);
+  border-inline-start: 1px solid var(--ecr-border);
+}
+
+.ecr-head-tools-inspector {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+}
+
+.ecr-head-tools-inspector :is(button, a) {
+  flex-shrink: 0;
+}
+
+.ecr-head-tools-inspector:empty {
+  display: none;
+}
+
+/* ── Рядки з причиною ─────────────────────────────────────────────────────────────────────────────────────────── */
+.ecr-doc-head-rows {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--mantine-spacing-xs) / 2);
+  /*
+   * ✎ doc-head-a2 (e2e 49815735160, docHeadGeometry owner @ 1366: сітка −21 px при рядку 19 px): порожній контейнер прихований
+   * (`:empty`), тож із першим рядком-причиною з'являвся ще й проміжок шапки (`gap` .ecr-doc-head). Контейнер забирає цей проміжок
+   * собі (від'ємний відступ + такий самий внутрішній): сітка зсувається рівно на висоту рядків, решта шапки — ні на піксель.
+   */
+  margin-top: calc(var(--mantine-spacing-xs) / -2);
+  padding-top: calc(var(--mantine-spacing-xs) / 2);
+}
+
+.ecr-doc-head-rows:empty {
+  display: none;
+}
+
+.ecr-head-warn,
+.ecr-head-waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--mantine-spacing-xs) / 2) var(--mantine-spacing-xs);
+  font-size: var(--mantine-font-size-xs);
+}
+
+.ecr-head-warn-tag {
+  padding: 1px 4px;
+  border: 1px solid var(--ecr-warning);
+  border-radius: 2px;
+  color: var(--ecr-text);
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.ecr-head-warn-tag[data-tone='problem'] {
+  border-color: var(--ecr-danger);
+}
+
+.ecr-head-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  padding: 2px var(--mantine-spacing-sm);
+  border: 1px solid var(--ecr-success);
+  border-radius: var(--mantine-radius-xs);
+  font-size: var(--mantine-font-size-sm);
+}
+
+/* Повернення з причиною: один рядок, «Reply» праворуч; довга причина — з трикрапкою (повна — у `title`). */
+.ecr-head-callout {
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-sm);
+  padding: 4px var(--mantine-spacing-sm);
+  border: 1px solid var(--ecr-warning);
+  border-radius: var(--mantine-radius-xs);
+  font-size: var(--mantine-font-size-sm);
+}
+
+.ecr-head-callout-text {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.ecr-next-step-issues {
+.ecr-head-callout > button {
   flex: none;
-}
-
-/*
- * ✎ doc-header-redesign: праворуч у ряду 3 — «Document header» (згорнута, обрізається) і кнопки інспектора в місці СТАЛОЇ
- * ширини (лічильники Issues змінюються — кнопки рухаються лише всередині місця, нічого поруч не зсувається).
- */
-.ecr-head-tools {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  max-width: 100%;
-  gap: var(--mantine-spacing-sm);
-  margin-inline-start: auto;
 }
 
 .ecr-head-header-row {
@@ -274,180 +381,58 @@
   white-space: nowrap;
 }
 
-/* Не вужче за 22rem (лічильники Issues не зсувають сусідів), але росте за вмістом — великі числа не обрізаються. */
-.ecr-head-tools-inspector {
-  display: flex;
-  flex: none;
-  justify-content: flex-end;
-  min-width: min(calc(22rem * var(--ecr-fs, 1)), 100%);
-}
-
-.ecr-head-tools-inspector :is(button, a) {
-  flex-shrink: 0;
-}
-
-.ecr-head-tools-inspector:empty {
-  display: none;
-}
-
-/* Як випадне меню / popover застосунку (Mantine Popover dropdown): поверхня, межа, текст, радіус і тінь - токени теми, без літералів. */
-div.ecr-month-legend-popup {
-  max-width: calc(100vw - 1rem);
-  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
-  color: var(--mantine-color-text);
-  background: var(--mantine-color-body);
-  border: 1px solid var(--mantine-color-default-border);
-  border-radius: var(--mantine-radius-default);
-  box-shadow: var(--mantine-shadow-md);
-}
-
-/* ✎ fx-dochead-legend-popup: легенда статусів — popup на місяці (hover / focus / tap); статус цього місяця виділено. */
-.ecr-month-legend {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
-  font-size: var(--mantine-font-size-xs);
-}
-
-.ecr-month-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: calc(var(--mantine-spacing-xs) / 2);
-  white-space: nowrap;
-}
-
-.ecr-month-legend-item[data-active='true'] {
-  font-weight: 700;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.ecr-idle-note {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /*
- * Широкий екран (як `documentToolbar.css`, ≥1181 px): рядки не переносяться й мають сталу висоту; блок дій — сталої ширини,
- * кнопки міняються ВСЕРЕДИНІ нього (притиснуті праворуч), а сам блок, «More» поруч зі станом і сітка не рухаються.
- * Ширина — під найширший набір дій за шкалою кнопок (`controls.css`, sm): місячний документ «Validate · More ·
- * Submit: September 2026 · ▾» ≈ 390 px (20rem обрізало «Validat» / «Submit: November 2», e2e 48277068105).
+ * Широкий екран (як `documentToolbar.css`, ≥1181 px): блок дій не вужчий за 22rem і притиснутий праворуч — кнопки міняються
+ * ВСЕРЕДИНІ нього, а сам блок між місяцями не рухається; ширший набір стискає стан ліворуч, а не обрізає дію.
  */
-/*
- * ✎ fx-ux-b48-meds AC-6 (тестер b48, live b74, A++ на 1366): підказки подання («An earlier period is still not submitted…», «Next
- * to submit: …») стоять ПОЗА потоком під блоком дій (`documentToolbar.css`, `.ecr-submit-hints`: інакше їхня ширина зсувала б
- * «More»), а ряд дій впритул до ряду фактів (відступ 0) віддавав їм ряд фактів — підказки лягали на «Last calculation» / «Changes».
- * Тепер між рядами постійна смуга під рядок підказки (2 px + рядок xs; шкала Mantine росте з розміром тексту): підказки є чи
- * немає — ряд фактів і сітка не рухаються (місяці перемикаються без стрибка), а накладання немає за жодного розміру тексту.
- */
-@media (min-width: 641px) {
-  .ecr-doc-head div[data-testid='document-toolbar'] {
-    margin-bottom: calc(2px + 1.6 * var(--mantine-font-size-xs, 0.75rem));
-  }
-}
-
 @media (min-width: 1181px) {
-  /*
-   * ✎ рев'ю #1083: НЕ стала ширина з обрізанням, а не вужча за 25rem і росте за вмістом (погоджувач місячного документа:
-   * «Return for edits: November 2026 · More · Approve: November 2026» ≈ 500 px). Правий край притиснутий, тож за звичайних
-   * наборів (≤ 25rem) блок між місяцями не рухається; ширший набір стискає стан ліворуч, а не обрізає дію.
-   */
   .ecr-doc-head div.ecr-doc-actions--fixed {
     flex: none;
     justify-content: flex-end;
     width: auto;
-    min-width: calc(25rem * var(--ecr-fs, 1));
+    min-width: min(calc(22rem * var(--ecr-fs, 1)), 100%);
+    max-width: 100%;
+  }
+
+  /*
+   * ✎ doc-head-a2 (e2e 49823562970: «approver 1366 xlarge, Issues» — дії 1062 > 1046): інструменти + дії не вміщаються в ширину
+   * ряду 2 (інспектор, великий текст) — дії переходять своїм рядком під стан, а не виходять за край. Рішення — за шириною ряду
+   * (flex-wrap), не вікна; у звичайних випадках усе вміщається й рядок один, як і був.
+   */
+  .ecr-doc-head div[data-testid='document-toolbar'] {
+    flex-wrap: wrap;
+    row-gap: calc(var(--mantine-spacing-xs) / 2);
   }
 
   .ecr-doc-head div.ecr-doc-actions--fixed :is(button, a, .ecr-action-group) {
     flex-shrink: 0;
   }
 
-  /*
-   * Блок дій 25rem звузив стан: на 1440 він < 800 px, і `documentToolbar.css` ховав увесь прогрес разом із «This sheet: <стан> ·
-   * <період>» (e2e 48301542868, documentsBoardYear). У шапці місяць і чип уже стоять ліворуч сталої ширини, тож за 560–900 px (поріг main — 900, ux-typing-1366)
-   * лишається перший елемент прогресу (стан аркуша й період), а підсумок заповнення й лічильник — лише коли є місце (без уламків).
-   */
-  @container doc-status (max-width: 900px) {
-    .ecr-doc-head div.ecr-doc-status > [data-testid='document-progress'] {
-      display: flex;
-    }
-
-    .ecr-doc-head div.ecr-doc-status > [data-testid='document-progress'] > :not(:first-child) {
-      display: none;
-    }
-  }
-
+  /* Стан тісно — спершу ховається підсумок заповнення (без уламків); місяць, стан і хто/коли лишаються. */
   @container doc-status (max-width: 560px) {
     .ecr-doc-head div.ecr-doc-status > [data-testid='document-progress'] {
       display: none;
     }
   }
+}
 
-  /*
-   * ✎ fx-doc-header-overlap (людина 10.12, live b62 ~1730 px і масштаб сторінки 125-150%): ряди мали СТАЛУ `height` і `nowrap`,
-   * тож коли вміст не вміщався (відкрита панель, довга «Document header · Area …», збільшений масштаб) смужка місяців, легенда й
-   * кнопки лізли одне на одного й під сусідній ряд. Тепер ряд має `min-height` (стала висота, поки все вміщається - місяці не
-   * смикають шапку) і ПЕРЕНОСИТЬСЯ: смужка місяців / легенда / кнопки інспектора йдуть на власний рядок, а не навшарюються.
-   */
-  /*
-   * ✎ fx-e2e-b63 (A-10, e2e 48753526676: верх сітки stale 379.3 проти 377.3 px): у цьому ряду стоїть чип розрахунку, і в стані
-   * «застаріло» / «збій» він несе кнопку xs (`controls.css`: 24px × --ecr-fs). Поки ряд мав сталу `height`, кнопка вилазила за
-   * ряд; з `min-height: 1.375rem` (22px) ряд ріс на 2px лише в цих станах і смикав сітку. Мінімум ряду = висота кнопки xs:
-   * висота однакова для всіх станів чипа, і нічого не вилазить.
-   */
-  .ecr-doc-head-row2 {
-    flex-wrap: wrap;
-    min-height: max(1.375rem, calc(24px * var(--ecr-fs, 1)));
-  }
+/*
+ * ✎ doc-head-a2 (знімок 1366, погоджувач, інспектор із довгим підписом Issues): рядку стану тісно — спершу стискається назва
+ * аркуша (трикрапка; «Місяць YYYY» лишається), далі «хто · коли» (трикрапка, повний текст — у `title`); чип стану, термін,
+ * роль і чип розрахунку не обрізаються.
+ */
+.ecr-doc-head div.ecr-doc-status > .ecr-head-title {
+  flex: 0 1000 auto;
+  min-width: min-content;
+}
 
-  .ecr-doc-facts {
-    flex: 1 1 30rem;
-    flex-wrap: nowrap;
-    overflow: hidden;
-  }
-
-  /* Ряд 3 — мінімум висоти кнопки xs (кнопки інспектора тут), сталої, поки все в одному рядку. */
-  .ecr-doc-head-row3 {
-    flex-wrap: wrap;
-    min-height: var(--button-height-xs, 1.875rem);
-  }
-
-  .ecr-next-step {
-    flex: 1 1 20rem;
-    overflow: hidden;
-  }
-
-  /*
-   * ✎ fx-dochead-b63 (людина 11.12, live b63 ~1885 px, doc 96, погоджувач: «знов помилка»): місце кнопок інспектора мало
-   * `min-width: min(22rem, 100%)`. Відсоток у власну (max-content) ширину блоку кнопок не входить, тож блок отримував ширину
-   * «Document header» + фактичні кнопки (~283 px), а при розкладці мінімум 22rem (352 px) уже не вміщався — і «Document header»
-   * з кнопками ламалися на ДВА рядки: згорнута шапка напівпорожнім рядком праворуч, кнопки під нею, ряд рішення вдвічі вищий,
-   * зліва порожня смуга. Тут: мінімум — довжиною (входить у ширину блоку), блок НЕ переноситься всередині, а «Document header»
-   * стискається (трикрапка; повний підсумок - у розгорнутій шапці).
-   * Ряд не має переносити блок кнопок на власний рядок, щойно відкрито панель (Discussion 400 px на 1366 - сітка стрибала б,
-   * e2e doc-header-1366-3/4): база рішення й блоку - 0 (у перенос рахується лише мінімум блоку: кнопки + «▸»), а місце
-   * роздається спершу рішенню до його повної ширини (`max-width: max-content`, ріст 100), решта - блоку («Document header» до
-   * 14rem; ріст 1 - НЕ дробовий: за сумою ростів < 1 flex роздає лише цю частку місця, і «Document header» лишався «▸ Doc»).
-   * Перенос лишається запобіжником, коли не влазить навіть мінімум (≤ ~420 px ряду).
-   */
-  .ecr-next-step {
-    flex: 100 1 0;
-    max-width: max-content;
-  }
-
-  .ecr-head-tools {
-    flex: 1 1 0;
-    flex-wrap: nowrap;
-    min-width: calc(22rem * var(--ecr-fs, 1));
-    max-width: max-content;
-  }
-
-  .ecr-head-tools-inspector {
-    min-width: calc(22rem * var(--ecr-fs, 1));
-  }
+/*
+ * ✎ doc-head-a2 (e2e 49833359649, «approver рік, 1366, текст xlarge, меню розгорнуте, Issues»: «E2E head owner · Dec 16, 202»
+ * обрізано 194 > 175): «хто · коли» — інформація, не обрізається ніколи. Місце дає назва аркуша: вона стискається першою
+ * (трикрапка, повна — у `title`; місяць видно й у смузі) аж до ~4 знаків.
+ * ⚠ Без переносу рядка стану (e2e 49845842322, docHeaderBannerJump: перенос за @container ≤ 900px давав +11.5 px сітці при
+ * відкритті Issues/Discussion/History на 1366): flex-wrap переносить елементи ДО стискання назви, тож висоту ряду 2 тримаємо сталою.
+ */
+.ecr-doc-head div.ecr-doc-status > .ecr-head-sig {
+  flex: none;
 }

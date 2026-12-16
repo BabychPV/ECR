@@ -9,7 +9,7 @@ import { needsInputSummary, publishNeedsInput, publishUnmountedTables, resetNeed
 import { guardSubmitNeedsInput } from '../submitGuide';
 import { NoticeLine } from '@/features/documents/notices/NoticeLine';
 import { resetNotices } from '@/features/documents/notices/noticeStore';
-import { SheetActions } from '../SheetActions';
+import { SheetActions, useSheetActions } from '../SheetActions';
 
 /**
  * ✎ DOCUX L9 (AC L9-1, рішення людини Q6): «Submit» із порожніми обов'язковими комірками — запиту немає й діалогу немає,
@@ -227,6 +227,36 @@ describe('b47: Submit недоступний, поки йде власний п�
     await waitFor(() => expect(screen.getByRole('button', { name: /workflow\.submitPeriod/ }).getAttribute('aria-disabled')).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: /workflow\.submitPeriod/ }));
     expect(await screen.findByRole('dialog')).toBeTruthy();
+  });
+
+  // ✎ doc-head-a2 (вада 2): причина недоступності — коротко поруч із кнопкою: «Wait: recalculating N of M» (крок із calc-status),
+  // «Wait: queued, position N» у черзі; задача скінчилась — причини немає.
+  it('waitText: «recalculating N of M» з кроку задачі; у черзі — позиція; без задачі — немає', async () => {
+    function Probe(): JSX.Element {
+      const model = useSheetActions({ documentId: 1, sheetDefId: 42, periodKey: 202601, state: 'Draft', lock: null });
+      return <span data-testid="wait">{model.submit?.waitText ?? 'none'}</span>;
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => (String(input).includes('/api/v1/me') ? json(CurrentUser) : json(null))),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['document', 1, 202601], { businessKey: 'DOC-1', createdAt: '2026-01-01T00:00:00Z', id: 1, nameL10n: null, projectId: 7, sheetCount: 1, sheetStates: { S1: 'Draft' } });
+    client.setQueryData(['document', 1, 202601, 'calc-status'], status([{ ...job('auto'), stepDone: 3, stepTotal: 12 }]));
+    render(
+      <MantineProvider>
+        <MemoryRouter>
+          <QueryClientProvider client={client}>
+            <Probe />
+          </QueryClientProvider>
+        </MemoryRouter>
+      </MantineProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('wait').textContent).toBe('⟦document.head.waitRecalculating (done=3, total=12)⟧'));
+    act(() => client.setQueryData(['document', 1, 202601, 'calc-status'], status([{ ...job('auto'), state: 'Queued', queuePosition: 2 }])));
+    await waitFor(() => expect(screen.getByTestId('wait').textContent).toBe('⟦document.head.waitQueued (position=2)⟧'));
+    act(() => client.setQueryData(['document', 1, 202601, 'calc-status'], status([])));
+    await waitFor(() => expect(screen.getByTestId('wait').textContent).toBe('none'));
   });
 
   it('каскад від джерела кнопку не вимикає (для нього своя відмова сервера)', async () => {

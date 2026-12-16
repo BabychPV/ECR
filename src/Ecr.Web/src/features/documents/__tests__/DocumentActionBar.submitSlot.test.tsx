@@ -144,17 +144,16 @@ describe('DocumentActionBar: місце «Подати» зарезервова�
     expect(screen.queryByTestId('document-submit-placeholder')).toBeNull();
     expect(submit.getAttribute('data-period-key')).toBe(String(Jan));
 
-    // ▾ і «Next to submit» — у тому ж коміті, що й кнопка: остаточна форма одразу.
-    expect(within(actions).getByTestId('submit-period-pick')).toBeTruthy();
-    expect(within(actions).getByTestId('submit-next-period')).toBeTruthy();
+    // ✎ doc-head-a2 (вада 8): ▾ і «Next to submit» біля кнопки немає — остаточна форма одразу, ширина не залежить від цілі.
+    expect(within(actions).queryByTestId('submit-period-pick')).toBeNull();
+    expect(within(actions).queryByTestId('submit-next-period')).toBeNull();
 
-    // Порядок макета (UI-14): Validate · More · Подати (▾ поруч із нею).
+    // Порядок макета A″: Validate · More · Подати.
     const buttons = within(actions).getAllByRole('button');
     expect(buttons.map((button) => button.getAttribute('data-testid') ?? button.textContent)).toEqual([
       '⟦document.validate⟧',
       'document-more',
       'document-submit',
-      'submit-period-pick',
     ]);
   });
 

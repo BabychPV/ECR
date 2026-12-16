@@ -37,6 +37,8 @@ interface DocumentProgressProps {
    * «September 2026», «September 2026 · Reopened for this document» або «Year 2026» для документа «рік».
    */
   readonly stateScope?: string | undefined;
+  /** ✎ doc-head-a2 (макет A″): стан аркуша вже каже чип шапки (`MonthHead`) — «This sheet: …» тут не показувати. */
+  readonly hideState?: boolean | undefined;
   /** ✎ b14: стан, який показати замість стану вкладки (документ «рік» — зведений за розпочаті місяці). */
   readonly stateOverride?: string | undefined;
 }
@@ -63,6 +65,7 @@ export function DocumentProgress({
   workflowOff = false,
   stateScope,
   stateOverride,
+  hideState = false,
 }: DocumentProgressProps): JSX.Element {
   const active = sheets.find((sheet) => sheet.code === activeCode);
 
@@ -70,7 +73,7 @@ export function DocumentProgress({
     <Group gap="sm" wrap="wrap" data-testid="document-progress" style={{ rowGap: 'var(--mantine-spacing-xs)' }}>
       {workflowOff && <NoApprovalChip />}
 
-      {!workflowOff && active !== undefined && (
+      {!workflowOff && !hideState && active !== undefined && (
         <Group gap="xs" wrap="nowrap">
           <Text size="xs" c="dimmed">
             {t('document.sheetStateLabel')}

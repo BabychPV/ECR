@@ -1,5 +1,5 @@
 ﻿import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { testTheme } from '@/test/render';
@@ -53,14 +53,14 @@ function job(over: Partial<CalcActiveJob> = {}): CalcActiveJob {
 
 const json = (body: unknown): Response => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
-function show(responses: DocumentCalcStatus[], local: LocalRecalc = Idle, run = vi.fn(), issues = false, issuesPending = false, inputClosed = false): { run: typeof run; calls: () => number } {
+function show(responses: DocumentCalcStatus[], local: LocalRecalc = Idle, run = vi.fn(), issues = false, issuesPending = false, inputClosed = false, quiet = false): { run: typeof run; calls: () => number } {
   let index = 0;
   const fetchMock = vi.fn(async (_input: RequestInfo | URL) => json(responses[Math.min(index++, responses.length - 1)]));
   vi.stubGlobal('fetch', fetchMock);
   render(
     <MantineProvider theme={testTheme}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <CalcStatusChip documentId={96} periodKey={202601} card={NoCard} local={local} recalculate={{ run, loading: false, blockedReason: null }} issues={issues} issuesPending={issuesPending} recalculatedAfterInputClosed={inputClosed} />
+        <CalcStatusChip documentId={96} periodKey={202601} card={NoCard} local={local} recalculate={{ run, loading: false, blockedReason: null }} issues={issues} issuesPending={issuesPending} recalculatedAfterInputClosed={inputClosed} quiet={quiet} />
       </QueryClientProvider>
     </MantineProvider>,
   );
@@ -197,6 +197,15 @@ describe('CalcStatusChip', () => {
     // вікном проєкту, тож довідка каже про вікно (новий ключ тексту).
     expect(screen.getByTestId('calc-status-locked').textContent).toContain('calcStatus.windowClosedMonths');
     expect(screen.queryByTestId('calc-status-action')).toBeNull();
+  });
+
+  // ✎ doc-head-a2 (вада 7 «нормальне кричить»): у шапці (`quiet`) актуальний розрахунок без проблем — нічого; застаріло — чип на місці.
+  it('quiet: «Calculated» без проблем не показується; застаріло — показується', async () => {
+    show([dto({})], Idle, vi.fn(), false, false, false, true);
+    await waitFor(() => expect(screen.queryByTestId('calc-status')).toBeNull());
+    cleanup();
+    show([dto({ resultsStale: true, staleMonths: [{ periodKey: 202601, since: null, recalculable: true, lockedReason: null }] })], Idle, vi.fn(), false, false, false, true);
+    await waitFor(() => expect(kind()).toBe('stale'));
   });
 
   it('✎ recalc-window: чернетку перераховано після закриття вводу — рядок довідки чипа; без факту його немає', async () => {

@@ -124,13 +124,16 @@ function renderPage(): void {
 
 describe('DocumentPage: «← Back» і смуга аркушів за макетом (b4b)', () => {
   it(
-    'посилання «← Back to Documents» веде на перелік',
+    // ✎ doc-head-a2 (макет A″, вада 9): «← Back to Documents» прибрано — повернення дають крихти оболонки; назва — один рядок
+    // із трикрапкою, повна — у `title`.
+    'без «← Back to Documents»; назва документа — один рядок, повна назва в title',
     async () => {
       mockFetch('Draft');
       renderPage();
 
-      const back = await screen.findByRole('link', { name: '← ⟦nav.backToDocuments⟧' }, { timeout: SlowEnvTimeout });
-      expect(back.getAttribute('href')).toBe('/');
+      const heading = await screen.findByRole('heading', { level: 1 }, { timeout: SlowEnvTimeout });
+      expect(heading.getAttribute('title')).toBe(heading.textContent);
+      expect(screen.queryByRole('link', { name: '← ⟦nav.backToDocuments⟧' })).toBeNull();
     },
     SlowEnvTimeout,
   );
