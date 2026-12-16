@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { createQueryClient } from '@/app/queryClient';
 import { SourcesPage } from '@/pages/admin/SourcesPage';
+import { findConnectionPage } from './connectionPage';
 
 /*
  * ⛔ Вкладка Entities у ТЕСТІ монтується без `React.lazy` (12–13.10.2026, `client` у CI:
@@ -175,7 +176,7 @@ function show(client: QueryClient = new QueryClient({ defaultOptions: { queries:
 }
 
 async function openEntitiesTab(): Promise<HTMLElement> {
-  const drawer = await screen.findByRole('dialog');
+  const drawer = await findConnectionPage();
   fireEvent.click(await within(drawer).findByRole('tab', { name: /sources\.tabEntities/ }));
 
   return drawer;
@@ -196,7 +197,7 @@ describe("Шухляда з'єднання: вкладка Entities", () => {
     respond({ permissions: ['Integration.View', 'Integration.EditSchedule'] });
     show();
 
-    const drawer = await screen.findByRole('dialog');
+    const drawer = await findConnectionPage();
     await within(drawer).findByRole('tab', { name: /sources\.tabSchedule/ });
 
     expect(within(drawer).queryByRole('tab', { name: /sources\.tabEntities/ })).toBeNull();

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SourceEntitiesTab } from '@/features/integration/SourceEntitiesTab';
 import type { DataSource } from '@/features/integration/dataSourceApi';
 import { testTheme } from '@/test/render';
+import { MemoryRouter } from 'react-router-dom';
 
 /**
  * Вкладка «Entities» шухляди з'єднання: стани «помилка», «немає права»,
@@ -82,7 +83,9 @@ function show(): void {
   render(
     <MantineProvider theme={testTheme}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <SourceEntitiesTab source={Source} />
+        <MemoryRouter>
+          <SourceEntitiesTab source={Source} />
+        </MemoryRouter>
       </QueryClientProvider>
     </MantineProvider>,
   );
