@@ -557,7 +557,7 @@ public sealed partial class SupersededResultsSweepJob(
             // ✎ fx-purge-logfull-degraded: журнал тримає копія журналу (FULL/BULK_LOGGED без BACKUP LOG) — паузи його не
             // звільнять; стоп одразу з причиною, яку адміністратор може виправити (копії журналу або SIMPLE).
             if (pause == 0
-                && string.Equals(await ReadLogReuseWaitAsync(ct).ConfigureAwait(false), "LOG_BACKUP", StringComparison.OrdinalIgnoreCase))
+                && string.Equals(await ReadLogReuseWaitAsync(ct).ConfigureAwait(false), TransactionLogState.LogBackupWait, StringComparison.OrdinalIgnoreCase))
             {
                 budget.StopReason = SupersededSweepOutcome.LogBackupRequired;
                 LogLogBackupRequired(logger, used, options.LogPauseThresholdPercent);
@@ -578,30 +578,9 @@ public sealed partial class SupersededResultsSweepJob(
 
     private async Task<double?> ReadLogUsedPercentAsync(CancellationToken ct)
     {
-        if (logUsedPercent is not null)
-        {
-            return await logUsedPercent(ct).ConfigureAwait(false);
-        }
-
-        // ✎ H2: `sys.database_files` + FILEPROPERTY — доступні користувачу бази (db_datareader); `sys.dm_db_log_space_usage`
-        // вимагає VIEW SERVER STATE і для служби давав збій → null → прохід продовжував наосліп.
-        try
-        {
-            await using var command = db.Database.GetDbConnection().CreateCommand();
-            command.CommandText = """
-                SELECT CAST(SUM(CAST(FILEPROPERTY(name, 'SpaceUsed') AS bigint)) AS float) * 100.0
-                       / NULLIF(SUM(CAST(size AS bigint)), 0)
-                  FROM sys.database_files
-                 WHERE type = 1;
-                """;
-            command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
-            var value = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
-            return value is null or DBNull ? null : Convert.ToDouble(value, CultureInfo.InvariantCulture);
-        }
-        catch (DbException)
-        {
-            return null;
-        }
+        return logUsedPercent is not null
+            ? await logUsedPercent(ct).ConfigureAwait(false)
+            : await TransactionLogState.UsedPercentAsync(db, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -610,23 +589,9 @@ public sealed partial class SupersededResultsSweepJob(
     /// </summary>
     private async Task<string?> ReadLogReuseWaitAsync(CancellationToken ct)
     {
-        if (logReuseWait is not null)
-        {
-            return await logReuseWait(ct).ConfigureAwait(false);
-        }
-
-        try
-        {
-            await using var command = db.Database.GetDbConnection().CreateCommand();
-            command.CommandText = "SELECT log_reuse_wait_desc FROM sys.databases WHERE database_id = DB_ID();";
-            command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
-            var value = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
-            return value as string;
-        }
-        catch (DbException)
-        {
-            return null;
-        }
+        return logReuseWait is not null
+            ? await logReuseWait(ct).ConfigureAwait(false)
+            : await TransactionLogState.ReuseWaitAsync(db, ct).ConfigureAwait(false);
     }
 
     private async Task CheckpointAsync(SupersededResultsPurger purger, CancellationToken ct)

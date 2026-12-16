@@ -247,12 +247,30 @@ public sealed class CalcSubjectSyncGate
             return true;
         }
 
+        Remember(dataSourceId, read);
+        ct.ThrowIfCancellationRequested();
+        return false;
+    }
+
+    /// <summary>
+    /// ✎ debts-1216-pi: читання джерела, яке синк покинув БЕЗ очікування (синк скасовано ззовні), — джерело памʼятає його
+    /// (<see cref="WaitIdleAsync"/>), доки воно не завершиться: черга й лок джерела вже звільнені, і наступний синк інакше
+    /// відкрив би новий запит поверх ще живого (два сеанси PI SQL на одне джерело).
+    /// </summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="read">Покинуте читання.</param>
+    public void Remember(int dataSourceId, Task read)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        if (read.IsCompleted)
+        {
+            return;
+        }
+
         abandoned[dataSourceId] = read;
         _ = read.ContinueWith(
             t => abandoned.TryRemove(KeyValuePair.Create(dataSourceId, t)), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
-        ct.ThrowIfCancellationRequested();
-        return false;
     }
 
     /// <summary>Чекає завершення покинутого читання джерела до <paramref name="limit"/>; <c>false</c> — воно ще триває.</summary>

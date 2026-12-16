@@ -52,7 +52,12 @@ namespace Ecr.Infrastructure.Jobs;
 /// </para>
 /// </remarks>
 public sealed partial class SubmissionSnapshotRetentionJob(
-    EcrDbContext db, IClock clock, IConfiguration configuration, ILogger<SubmissionSnapshotRetentionJob> logger)
+    EcrDbContext db,
+    IClock clock,
+    IConfiguration configuration,
+    ILogger<SubmissionSnapshotRetentionJob> logger,
+    Func<CancellationToken, Task<double?>>? logUsedPercent = null,
+    Func<CancellationToken, Task<string?>>? logReuseWait = null)
     : IBackgroundJob
 {
     /// <summary>Код задачі в журналі обслуговування.</summary>
@@ -161,7 +166,9 @@ public sealed partial class SubmissionSnapshotRetentionJob(
                 outcome = SnapshotRetentionOutcome.Disabled(options);
             }
 
-            run.Complete("Succeeded", outcome.ToJson(), clock.UtcNow);
+            // ✎ debts-1216 (огляд #1272): зупинка на журналі — Degraded, як у прибиранні прогонів; її показує картка
+            // snapshotpurge на /health/ready.
+            run.Complete(outcome.LogBlocked ? "Degraded" : "Succeeded", outcome.ToJson(), clock.UtcNow);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             await progress.ReportAsync(100, null, ct).ConfigureAwait(false);
         }
@@ -201,8 +208,11 @@ public sealed partial class SubmissionSnapshotRetentionJob(
                 LogFullRecovery(logger, options.BatchSize, options.MaxBatchesPerRun);
             }
 
+            // ✎ debts-1216: журнал перевіряється, коли його не звільняють контрольні точки (не SIMPLE; модель не прочитано —
+            // теж перевіряється, fail closed), — та сама умова, що в прибиранні прогонів.
+            var checkLog = !string.Equals(recovery, "SIMPLE", StringComparison.OrdinalIgnoreCase);
             var outcome = options.DeleteEnabled
-                ? await DeleteAsync(options, progress, ct).ConfigureAwait(false)
+                ? await DeleteAsync(options, checkLog, progress, ct).ConfigureAwait(false)
                 : await CountAsync(options, ct).ConfigureAwait(false);
             return outcome with { RecoveryModel = recovery };
         }
@@ -251,14 +261,21 @@ public sealed partial class SubmissionSnapshotRetentionJob(
     }
 
     private async Task<SnapshotRetentionOutcome> DeleteAsync(
-        SnapshotRetentionOptions options, IJobProgress? progress, CancellationToken ct)
+        SnapshotRetentionOptions options, bool checkLog, IJobProgress? progress, CancellationToken ct)
     {
         long deleted = 0, bytes = 0;
         var batches = 0;
         var listed = new List<DeletedSnapshot>();
+        string? stopReason = null;
 
         while (batches < options.MaxBatchesPerRun)
         {
+            if (checkLog && await LogStopReasonAsync(options.LogStopThresholdPercent, ct).ConfigureAwait(false) is { } reason)
+            {
+                stopReason = reason;
+                break;
+            }
+
             var (batchDeleted, batchBytes, ids) = await DeleteBatchAsync(options, MaxListedSnapshots - listed.Count, ct)
                 .ConfigureAwait(false);
 
@@ -303,6 +320,7 @@ public sealed partial class SubmissionSnapshotRetentionJob(
             Batches: batches)
         {
             DeletedSnapshots = listed,
+            StopReason = stopReason,
         };
 
         LogDeleted(logger, deleted, bytes, batches, options.RetainSnapshots);
@@ -367,6 +385,38 @@ public sealed partial class SubmissionSnapshotRetentionJob(
         {
             // З'єднання зламане — пул однаково скине його; маскувати початкову помилку не можна.
         }
+    }
+
+    /// <summary>
+    /// ✎ debts-1216 (огляд #1272): чи зупинити видалення ДО пакета через журнал транзакцій. Без пауз: пакет зрізів —
+    /// ~100 МБ журналу, наступна ніч продовжить. Заповненість не прочитано — <see cref="SupersededSweepOutcome.LogUnknown"/>
+    /// (fail closed); понад поріг і журнал тримає копія журналу — <see cref="SupersededSweepOutcome.LogBackupRequired"/>
+    /// (звільнять лише копії журналу або SIMPLE); інакше понад поріг — <see cref="SupersededSweepOutcome.LogFull"/>.
+    /// </summary>
+    private async Task<string?> LogStopReasonAsync(int thresholdPercent, CancellationToken ct)
+    {
+        var percent = logUsedPercent is not null
+            ? await logUsedPercent(ct).ConfigureAwait(false)
+            : await TransactionLogState.UsedPercentAsync(db, ct).ConfigureAwait(false);
+        if (percent is not { } used)
+        {
+            LogLogStopped(logger, SupersededSweepOutcome.LogUnknown, -1, thresholdPercent);
+            return SupersededSweepOutcome.LogUnknown;
+        }
+
+        if (used <= thresholdPercent)
+        {
+            return null;
+        }
+
+        var wait = logReuseWait is not null
+            ? await logReuseWait(ct).ConfigureAwait(false)
+            : await TransactionLogState.ReuseWaitAsync(db, ct).ConfigureAwait(false);
+        var reason = string.Equals(wait, TransactionLogState.LogBackupWait, StringComparison.OrdinalIgnoreCase)
+            ? SupersededSweepOutcome.LogBackupRequired
+            : SupersededSweepOutcome.LogFull;
+        LogLogStopped(logger, reason, used, thresholdPercent);
+        return reason;
     }
 
     private DbCommand CreateCommand(string sql, SnapshotRetentionOptions options, int? batch)
@@ -434,6 +484,12 @@ public sealed partial class SubmissionSnapshotRetentionJob(
         Message = "Прибирання зрізів подання (mode=delete): видалено {Deleted} зрізів, {Bytes} байт, пакетів — {Batches}; "
             + "лишається останніх — {Retain} і всі зрізи погодження.")]
     private static partial void LogDeleted(ILogger logger, long deleted, long bytes, int batches, int retain);
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Прибирання зрізів подання зупинено ({Reason}): журнал {Used:F0} % (поріг {Threshold} %; -1 — не прочитано). "
+            + "logBackupRequired — потрібні копії журналу або модель SIMPLE (runbook §8); наступний прохід продовжить.")]
+    private static partial void LogLogStopped(ILogger logger, string reason, double used, int threshold);
 }
 
 /// <summary>Підсумок проходу прибирання зрізів (лічильники для журналу та <c>MaintenanceRun.DetailsJson</c>).</summary>
@@ -463,6 +519,17 @@ public sealed record SnapshotRetentionOutcome(
     /// <summary>Recovery model бази на момент проходу (<c>null</c> — не вдалося прочитати).</summary>
     public string? RecoveryModel { get; init; }
 
+    /// <summary>
+    /// ✎ debts-1216 (огляд #1272): чому видалення зупинилось на журналі транзакцій —
+    /// <see cref="SupersededSweepOutcome.LogBackupRequired"/>, <see cref="SupersededSweepOutcome.LogFull"/> або
+    /// <see cref="SupersededSweepOutcome.LogUnknown"/> (ті самі причини, що в прибиранні прогонів); <c>null</c> — не зупинялось.
+    /// </summary>
+    public string? StopReason { get; init; }
+
+    /// <summary><c>true</c> — прохід зупинив журнал транзакцій: задача закривається <c>Degraded</c>, а не <c>Succeeded</c>.</summary>
+    public bool LogBlocked => StopReason is SupersededSweepOutcome.LogFull or SupersededSweepOutcome.LogBackupRequired
+        or SupersededSweepOutcome.LogUnknown;
+
     /// <summary>Видалені зрізи (Id і трійка) для відновлення з бекапу; не більше <see cref="SubmissionSnapshotRetentionJob.MaxListedSnapshots"/>.</summary>
     public IReadOnlyList<DeletedSnapshot> DeletedSnapshots { get; init; } = [];
 
@@ -488,6 +555,7 @@ public sealed record SnapshotRetentionOutcome(
                 deletedBytes = DeletedBytes,
                 batches = Batches,
                 recoveryModel = RecoveryModel,
+                stopReason = StopReason,
                 deletedSnapshots = DeletedSnapshots,
             },
             System.Text.Json.JsonSerializerOptions.Web);

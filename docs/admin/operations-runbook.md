@@ -893,6 +893,9 @@ Server Agent немає — завдання обслуговування НЕ �
   статусом `Degraded`, а не `Succeeded`; картка `calcpurge` на `/health/ready` і `/admin/health` жовта за ОСТАННІМ
   завершеним проходом (з причиною й часом) і гасне сама після звичайного проходу. Дія: регулярні `BACKUP LOG` (FULL)
   або модель `SIMPLE` (`ALTER DATABASE … SET RECOVERY SIMPLE`), якщо відновлення на момент часу не потрібне.
+- Те саме правило журналу (поріг `LogPauseThresholdPercent`, без пауз; `logBackupRequired`/`logFull`/`logUnknown` →
+  `Degraded`) діє для прибирання зрізів подання (`SubmissionSnapshotRetentionJob`): його стан показує сусідня картка
+  `snapshotpurge` на `/health/ready` і `/admin/health`; дія та сама.
 - SIMPLE: `CHECKPOINT` кожні `CheckpointEveryBatches` пакетів — лише якщо в служби є право (db_owner/db_backupoperator);
   інакше пропуск із попередженням у журналі й `checkpointSkipped=true` (журнал звільняють автоматичні контрольні
   точки). `RebuildAfter` без права `ALTER` — пропуск з `rebuildSkipped=true`; перебудову виконує DBA.

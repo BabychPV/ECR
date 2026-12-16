@@ -97,12 +97,9 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
                             command.Parameters.Add(Parameter(i, values[i]));
                         }
 
-                        // ✎ integ-pi-sync-live-load (live b67: покинутий запит жив на AF після тайм-ауту ECR): базовий
-                        // ExecuteReaderAsync скасовує команду лише під час виконання, а ReadAsync драйвера ODBC синхронний і токена
-                        // не чує — скасування має зупиняти команду (SQLCancel) і поки читаються рядки.
-                        using var cancel = ct.Register(static c => CancelQuietly((OdbcCommand)c!), command);
-                        using var reader = await ExecuteNamedAsync(command, source.Code, null, ct, IsTransientTableFailure).ConfigureAwait(false);
-                        return await ReadTableRowsAsync(reader, maxRows, ct).ConfigureAwait(false);
+                        return await ReadCancellableAsync(
+                                command, () => ExecuteNamedAsync(command, source.Code, null, ct, IsTransientTableFailure), maxRows, ct)
+                            .ConfigureAwait(false);
                     },
                     ct)
                 .ConfigureAwait(false);
@@ -157,14 +154,35 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
     private static bool IsTransientTableFailure(Exception ex)
         => IsTransientOdbcFailure(ex) && !(ex is OdbcException odbc && IsQueryTimeoutOf(ErrorsOf(odbc)));
 
+    /// <summary>
+    /// Виконання команди й читання рядків під скасуванням. ✎ integ-pi-sync-live-load (live b67: покинутий запит жив на AF після
+    /// тайм-ауту ECR): базовий <c>ExecuteReaderAsync</c> скасовує команду лише під час виконання, а <c>ReadAsync</c> драйвера ODBC
+    /// синхронний і токена не чує — скасування зупиняє команду (SQLCancel) і поки читаються рядки; результат закривається до
+    /// повернення (з'єднання закриває <see cref="ConnectionSlot{TConnection}"/>: скасоване читання в оренду не повертає).
+    /// Внутрішній для тестів (підробка повільного драйвера, debts-1216-pi).
+    /// </summary>
+    /// <param name="command">Команда (CommandTimeout уже задано).</param>
+    /// <param name="execute">Виконання команди.</param>
+    /// <param name="maxRows">Стеля рядків.</param>
+    /// <param name="ct">Скасування (тайм-аут шматка синку).</param>
+    internal static async Task<ExternalTable> ReadCancellableAsync(
+        DbCommand command, Func<Task<DbDataReader>> execute, int maxRows, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(execute);
+        using var cancel = ct.Register(static c => CancelQuietly((DbCommand)c!), command);
+        using var reader = await execute().ConfigureAwait(false);
+        return await ReadTableRowsAsync(reader, maxRows, ct).ConfigureAwait(false);
+    }
+
     /// <summary>SQLCancel команди; відмова скасування (команда вже завершилась, з'єднання закрито) не важлива.</summary>
-    private static void CancelQuietly(OdbcCommand command)
+    private static void CancelQuietly(DbCommand command)
     {
         try
         {
             command.Cancel();
         }
-        catch (Exception ex) when (ex is OdbcException or InvalidOperationException or ObjectDisposedException)
+        catch (Exception ex) when (ex is DbException or InvalidOperationException or ObjectDisposedException)
         {
             // Скасовувати вже нічого.
         }

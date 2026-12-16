@@ -432,14 +432,105 @@ public sealed class ReclassifySourceEntitiesHandlerTests
         Assert.Equal(ReclassifySourceEntitiesHandler.ReasonStaysElement, Item(report, 11).Reason);
     }
 
+    /// <summary>
+    /// ✎ debts-1216 (огляд #1274 MED): пробний прогін і запис рахують одним правилом, а відповідь, що прийшла вже ПІСЛЯ межі
+    /// очікування (читач проковтнув скасування й віддав порожньо), — «не знаємо» (catalogUnavailable, без змін), а не інша
+    /// класифікація: інакше вʼюха з елементом-двійником у записі стала б TemplateView, хоча перегляд показав conflict.
+    /// </summary>
+    [Fact]
+    [Trait("Card", "fx-reclassify-detect-views")]
+    public async Task Відповідь_після_межі_очікування_не_дає_іншої_класифікації_ніж_перегляд()
+    {
+        const int otherId = 9;
+        Source(otherId, "PI_OTHER", ExternalTransport.PiSqlClient);
+        var twin = Entity(43, otherId, "Boiler");
+        _sources.ListSourceEntitiesForReclassifyAsync(otherId, Arg.Any<CancellationToken>()).Returns([twin]);
+        _sources.ListEventMappedSourceEntityIdsAsync(otherId, Arg.Any<CancellationToken>()).Returns([]);
+        _catalog.BrowseAsync(otherId, null, Arg.Any<CancellationToken>()).Returns(
+            [new SourceEntityDescriptor("Boiler", "Boiler", null, null, null, Kind: SourceCatalogKinds.TemplateView)]);
+        var time = new Ecr.Application.Tests.Integration.ManualTimeProvider();
+        var policy = new SourceCatalogPolicy(TimeSpan.FromSeconds(10)) { Time = time };
+        var late = false;
+        _catalog.AttributesAsync(otherId, "Boiler", Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            if (!late)
+            {
+                return Task.FromResult<IReadOnlyList<SourceEntityDescriptor>>([new SourceEntityDescriptor("Temp", "Temp", null, null, null)]);
+            }
+
+            time.Advance(policy.Timeout);
+            return Task.FromResult<IReadOnlyList<SourceEntityDescriptor>>([]);
+        });
+
+        var preview = await Handler(policy: policy).HandleAsync(otherId, apply: false, CancellationToken.None);
+        late = true;
+        var applied = await Handler(policy: policy).HandleAsync(otherId, apply: true, CancellationToken.None);
+
+        Assert.Equal(ReclassifySourceEntitiesHandler.ReasonConflict, Item(preview, 43).Reason);
+        Assert.Equal((SourceEntityKind.Element, ReclassifySourceEntitiesHandler.ReasonCatalogUnavailable), (Item(applied, 43).ToKind, Item(applied, 43).Reason));
+        Assert.Equal(SourceEntityKind.Element, twin.Kind);
+        Assert.Empty(_changes);
+    }
+
+    /// <summary>✎ debts-1216 (огляд #1274 LOW): імена PI нечутливі до регістру — код рядка й вʼюха каталогу з іншим регістром збігаються.</summary>
+    [Fact]
+    [Trait("Card", "fx-reclassify-detect-views")]
+    public async Task Вʼюха_каталогу_збігається_з_кодом_без_урахування_регістру()
+    {
+        const int otherId = 9;
+        Source(otherId, "PI_OTHER", ExternalTransport.PiSqlClient);
+        var summary = Entity(41, otherId, "emissions summary");
+        var twin = Entity(43, otherId, "BOILER");
+        _sources.ListSourceEntitiesForReclassifyAsync(otherId, Arg.Any<CancellationToken>()).Returns([summary, twin]);
+        _sources.ListEventMappedSourceEntityIdsAsync(otherId, Arg.Any<CancellationToken>()).Returns([]);
+        _catalog.BrowseAsync(otherId, null, Arg.Any<CancellationToken>()).Returns(
+        [
+            new SourceEntityDescriptor("Emissions Summary", "Emissions Summary", null, null, null, Kind: SourceCatalogKinds.TemplateView),
+            new SourceEntityDescriptor("Boiler", "Boiler", null, null, null, Kind: SourceCatalogKinds.TemplateView),
+            new SourceEntityDescriptor("Boiler", "Boiler", null, null, null, Kind: SourceCatalogKinds.ElementTemplate),
+        ]);
+        _catalog.AttributesAsync(otherId, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns([]);
+
+        var report = await Handler().HandleAsync(otherId, apply: false, CancellationToken.None);
+
+        Assert.Equal((SourceEntityKind.TemplateView, ReclassifySourceEntitiesHandler.ReasonView), (Item(report, 41).ToKind, Item(report, 41).Reason));
+        Assert.Equal((SourceEntityKind.Element, ReclassifySourceEntitiesHandler.ReasonConflict), (Item(report, 43).ToKind, Item(report, 43).Reason));
+    }
+
+    /// <summary>
+    /// ✎ debts-1216 (огляд #1274 LOW): драйвер без метаданих Views віддає корінь без вʼюх — рядок без <c>|</c> отримує явне
+    /// «не знаємо» (catalogUnavailable), а не staysElement; рядки <c>x|y</c> класифікуються як і раніше.
+    /// </summary>
+    [Fact]
+    [Trait("Card", "fx-reclassify-detect-views")]
+    public async Task Драйвер_без_метаданих_вʼюх_дає_catalogUnavailable_для_рядка_без_риски()
+    {
+        var viewless = Substitute.For<IViewListingSourceCatalogReader>();
+        viewless.BrowseAsync(AirId, null, Arg.Any<CancellationToken>()).Returns(
+        [
+            new SourceEntityDescriptor("PermitMetaDataArea", "PermitMetaDataArea", null, null, null, Kind: SourceCatalogKinds.ElementTemplate),
+        ]);
+        viewless.AttributesAsync(AirId, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns([]);
+        viewless.ListsViewsAsync(AirId, Arg.Any<CancellationToken>()).Returns(false);
+
+        var report = await Handler(viewless).HandleAsync(AirId, apply: false, CancellationToken.None);
+
+        Assert.Equal((SourceEntityKind.Element, ReclassifySourceEntitiesHandler.ReasonCatalogUnavailable), (Item(report, 11).ToKind, Item(report, 11).Reason));
+        Assert.Equal(ReclassifySourceEntitiesHandler.ReasonElementTemplate, Item(report, 14).Reason);
+
+        viewless.ListsViewsAsync(AirId, Arg.Any<CancellationToken>()).Returns(true);
+        var listed = await Handler(viewless).HandleAsync(AirId, apply: false, CancellationToken.None);
+        Assert.Equal(ReclassifySourceEntitiesHandler.ReasonStaysElement, Item(listed, 11).Reason);
+    }
+
     private static SourceEntityReclassifyItem Item(SourceEntityReclassifyReport report, int id)
         => Assert.Single(report.Items, i => i.Id == id);
 
-    private ReclassifySourceEntitiesHandler Handler(ISourceCatalogReader? catalog = null)
+    private ReclassifySourceEntitiesHandler Handler(ISourceCatalogReader? catalog = null, SourceCatalogPolicy? policy = null)
         => new(
             _sources, _dataSources, _access, _user, _uow, _audit,
             new TestClock(new DateTime(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc)), catalog ?? _catalog,
-            new SourceCatalogPolicy(TimeSpan.FromSeconds(30)));
+            policy ?? new SourceCatalogPolicy(TimeSpan.FromSeconds(30)));
 
     private void Source(int id, string code, ExternalTransport transport)
     {

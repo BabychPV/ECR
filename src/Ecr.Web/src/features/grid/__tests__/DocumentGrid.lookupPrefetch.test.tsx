@@ -55,7 +55,10 @@ function renderWithHead(dataType: 'Lookup' | 'Decimal'): string[] {
       requested.push(url);
       const json = (body: unknown): Response =>
         new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
-      if (url.includes('/api/v1/registries?')) return json([]);
+      if (url.includes('/api/v1/registries?')) {
+        return json([{ id: 42, code: 'REG_A', nameL10n: { en: 'A' }, kind: 'Dictionary', isTemporal: false }]);
+      }
+      if (url.includes('/api/v1/registries/REG_A/entries')) return json([]);
       if (url.includes('/tables/1/compact?rows=')) return json({ ...compactSlice(headOf(dataType)), totalRows: 500 });
 
       // Зріз цілком (і решта) не відповідає: перевірка — що перелік не чекає на нього.
@@ -89,6 +92,14 @@ describe('DocumentGrid: перелік цілей Lookup — паралельн�
 
     await waitFor(() => expect(requested.some((u) => u.includes('/api/v1/registries?includePermitHeaders=true'))).toBe(true));
     expect(requested.some((u) => u.endsWith('/tables/1/compact'))).toBe(true);
+  });
+
+  // debts-1216 (#2): записи довідника теж не чекають зрізу — колонки відомі з першого екрана. Мутація: брати Lookup-колонки
+  // лише зі зрізу цілком (`data?.columns`) → записи питаються після зрізу → червоне.
+  it('записи довідника Lookup-колонки питаються, поки зріз цілком ще не прийшов', async () => {
+    const requested = renderWithHead('Lookup');
+
+    await waitFor(() => expect(requested.some((u) => u.includes('/api/v1/registries/REG_A/entries'))).toBe(true));
   });
 
   it('таблиця без Lookup переліку довідників не питає', async () => {

@@ -6,6 +6,7 @@ import type { JSX } from 'react';
 import { SourceEntitiesTab } from '@/features/integration/SourceEntitiesTab';
 import type { DataSource } from '@/features/integration/dataSourceApi';
 import { testTheme } from '@/test/render';
+import { MemoryRouter } from 'react-router-dom';
 
 /**
  * AN-40 / L9-27: стежка каталогу у формі «Додати сутність» належить ОДНОМУ з'єднанню. Шухляду (і вкладку в ній)
@@ -90,7 +91,12 @@ function serve(): void {
 }
 
 function Tab({ source }: { readonly source: DataSource }): JSX.Element {
-  return <SourceEntitiesTab source={source} />;
+  // ux-sources-panel: назва сутності — посилання на її сторінку (?entity=), тож вкладці потрібен маршрутизатор.
+  return (
+    <MemoryRouter>
+      <SourceEntitiesTab source={source} />
+    </MemoryRouter>
+  );
 }
 
 afterEach(() => {

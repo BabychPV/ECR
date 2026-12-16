@@ -328,7 +328,9 @@ public sealed class MethodologyScriptAuthoringStoreTests(SqlServerFixture sql)
             seed.SourceEntities.Add(entity);
             await seed.SaveChangesAsync();
 
-            seed.CalcSubjects.Add(new CalcSubject($"SCS_Q_{tag}", "query", source.Id, "SELECT 1 AS X", "X", null, a.Id, CalcSubjectGrain.Event));
+            var querySubject = new CalcSubject($"SCS_Q_{tag}", "query", source.Id, "SELECT 1 AS X", "X", null, a.Id, CalcSubjectGrain.Event);
+            querySubject.Update("query", source.Id, "SELECT 1 AS X", "X", null, a.Id, CalcSubjectGrain.Event, null, isActive: false);
+            seed.CalcSubjects.Add(querySubject);
             var streamSubject = new CalcSubject(
                 $"SCS_S_{tag}", "stream", source.Id, string.Empty, "EFID", null, null, CalcSubjectGrain.Event, null,
                 new CalcSubjectStreamSettings(entity.Id, "EFID", null, null, null, null, null, CalcSubjectUnpackKind.None, null, null, false, null));
@@ -348,6 +350,7 @@ public sealed class MethodologyScriptAuthoringStoreTests(SqlServerFixture sql)
         Assert.Equal(own, query.MethodologyId);
         Assert.True(query.Runs(own));
         Assert.False(query.Runs(byRule));
+        Assert.False(query.IsActive); // ✎ debts-1216: вимкнений суб'єкт перевірка скрипта не розв'язує
 
         var stream = Assert.Single(await store.FindCalcSubjectsByCodeAsync($"SCS_S_{tag}", default));
         Assert.True(stream.IsStream);
@@ -355,6 +358,7 @@ public sealed class MethodologyScriptAuthoringStoreTests(SqlServerFixture sql)
         Assert.Equal(byRule, Assert.Single(stream.Rules).MethodologyId);
         Assert.True(stream.Runs(byRule));
         Assert.False(stream.Runs(own));
+        Assert.True(stream.IsActive);
 
         Assert.Empty(await store.FindCalcSubjectsByCodeAsync($"SCS_NONE_{tag}", default));
     }

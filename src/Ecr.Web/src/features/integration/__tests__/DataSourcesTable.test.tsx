@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { JSX } from 'react';
 import { SourcesPage } from '@/pages/admin/SourcesPage';
+import { findConnectionPage } from './connectionPage';
 
 /**
  * Перелік З'ЄДНАНЬ на `/admin/sources` (директива №15 §3 `UI-09`).
@@ -177,7 +178,8 @@ describe("SourcesPage: перелік з'єднань (UI-09)", () => {
     fireEvent.click(screen.getByRole('button', { name: 'Main PI server' }));
 
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('?panel=PI-MAIN'));
-    expect(await screen.findByRole('dialog')).toBeTruthy();
+    // ux-sources-panel: замість шухляди — повноширинна сторінка з'єднання за тим самим `?panel=`.
+    expect(await findConnectionPage('PI-MAIN')).toBeTruthy();
   });
 
   it("застарілий ?panel= без такого з'єднання не відкриває порожньої шухляди", async () => {

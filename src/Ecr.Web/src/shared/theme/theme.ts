@@ -3,6 +3,9 @@ import { closeModalButtonProps, closeNotificationButtonProps } from '@/shared/ui
 import { menuDefaults } from './menuDefaults';
 import { dialogComponents } from './dialogDefaults';
 
+/** `z-index` шторок: нижче за `Modal` Mantine (200), вище за панелі сторінок (≤ 150). */
+export const DrawerZIndex = 190;
+
 /**
  * Основний колір — кортеж макета `--brand-50…900`
  * (`docs/design/hybrid/index.html:9`), крок `UI-01` директиви №15.
@@ -511,7 +514,12 @@ export const theme = createTheme({
     // ✎ `X-26`: напис — із каталогу, з англійським запасним (`a11yLabels.ts`);
     // геттер читає каталог у момент рендера тоста, а не імпорту теми.
     Notification: { defaultProps: { closeButtonProps: closeNotificationButtonProps } },
-    Drawer: { defaultProps: { transitionProps: { duration: 150 } } },
+    /*
+     * ⛔ Шторка лежить НИЖЧЕ за `Modal` (200): діалог, відкритий зі шторки («Cancel job» на `/admin/jobs`), мусить
+     * бути зверху. З однаковим `z-index` порядок вирішує порядок порталів, а портал `Modal` сторінки монтується
+     * раніше за шторку, тож шторка накривала підтвердження (живий дефект 16.12, 1024 і 1600 px).
+     */
+    Drawer: { defaultProps: { transitionProps: { duration: 150 }, zIndex: DrawerZIndex } },
     Tooltip: { defaultProps: { transitionProps: { duration: 80 } } },
     // G3 (A-09, C-06, C-07): списки й меню закриваються прокруткою, Enter/Esc у пошуку — `menuDefaults.ts`.
     ...menuDefaults,

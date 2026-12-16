@@ -430,6 +430,39 @@ public sealed partial class CalcSubjectSyncHandlerTests
     }
 
     /// <summary>
+    /// ✎ debts-1216 (огляд #1284 MED): потік без своєї методології, чиї правила (лише фільтри) теж без методології, — довідковий
+    /// за тим самим предикатом, що й прогін (<c>RuleMatcher.IsReference</c>): синк знімає брудні періоди й НЕ ставить прогонів,
+    /// які всі впали б 0409. До виправлення синк дивився лише на «правил немає» і ставив прогін.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Потік_з_правилами_без_методології_довідковий_і_синк_не_ставить_прогонів_що_впадуть()
+    {
+        var (handler, store, source, jobs) = Create(
+            subject: Subject with { MethodologyId = null },
+            rules: [new CalcSubjectRuleInfo(0, "Value", CalcSubjectRuleOp.Equals, "1")]);
+        source.Rows = [["E1", new DateTime(2026, 3, 5, 0, 0, 0, DateTimeKind.Utc), null, 1m]];
+
+        var result = await handler.SyncAsync(SubjectId, 7, default);
+
+        Assert.Empty(result.EnqueuedPeriods);
+        await store.Received(1).ClearDirtyPeriodsAsync(SubjectId, Arg.Is<IReadOnlyList<int>>(p => p.Count == 1 && p[0] == 202603), Arg.Any<CancellationToken>());
+        await jobs.DidNotReceiveWithAnyArgs().EnqueueCoalescedAsync<ICalcSubjectStreamRunJob>(default!, default, default, default);
+    }
+
+    private static ICalcSubjectRowSource? RulesOf(IReadOnlyList<CalcSubjectRuleInfo>? rules)
+    {
+        if (rules is null)
+        {
+            return null;
+        }
+
+        var source = Substitute.For<ICalcSubjectRowSource>();
+        source.ReadMethodologyRulesAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(rules);
+        return source;
+    }
+
+    /// <summary>
     /// ✎ fx-calc-streams-live-ready (AC-1, AC-2): запит потоку — з його визначення (SourceQuery); і ID-звірка, і дельта йдуть
     /// ним (той самий ключ перевизначення), ID — з колонки ID потоку результату. Подія з іншої вʼюхи запиту (ручна) не
     /// вважається зниклою; зникла — видаляється.
@@ -853,6 +886,45 @@ public sealed partial class CalcSubjectSyncHandlerTests
         await Assert.ThrowsAsync<Ecr.Application.Errors.SourceReadTimeoutException>(() => handler.SyncAsync(SubjectId, null, default));
         Assert.Single(source.Calls);
         Assert.Equal(1, source.MaxConcurrent);
+
+        release.SetResult();
+    }
+
+    /// <summary>
+    /// ✎ debts-1216-pi (live 16.12, потік 16: два сеанси PIFD на одне джерело): синк скасовано ЗЗОВНІ, поки читання джерела живе
+    /// (драйвер не чує SQLCancel), — наступний синк того ж джерела не відкриває новий запит поверх живого, а чекає його до межі
+    /// і зупиняється без запиту.
+    /// </summary>
+    /// <remarks>Мутація: не памʼятати покинуте при зовнішньому скасуванні — другий синк читає лютий поверх живого (2 виклики, MaxConcurrent 2).</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Зовнішнє_скасування_синку_не_дає_наступному_запиту_накластися_на_живе_читання()
+    {
+        var february = new SyncInterval(Utc(2026, 2, 1, 0), Utc(2026, 3, 1, 0));
+        var fromFebruary = new CalcSubjectProjectLink(1, "PX", new DateOnly(2026, 2, 1), new DateOnly(2026, 12, 31), "UTC", 0, 0, 0, []);
+        var (handler, _, source, _) = Create(links: [fromFebruary], options: new CalcSubjectSyncOptions(TimeSpan.FromMinutes(5), TimeSpan.Zero)
+        {
+            AbandonLimit = TimeSpan.FromMilliseconds(200),
+        });
+        var release = new TaskCompletionSource();
+        var reading = new TaskCompletionSource();
+        source.BeforeRead = (_, interval, _) =>
+        {
+            reading.TrySetResult();
+            return interval == february ? release.Task : Task.CompletedTask; // скасування не чує
+        };
+        using var cancel = new CancellationTokenSource();
+
+        var first = handler.SyncAsync(SubjectId, null, cancel.Token);
+        await reading.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+
+        var error = await Assert.ThrowsAsync<Ecr.Application.Errors.SourceReadTimeoutException>(() => handler.SyncAsync(SubjectId, null, default));
+
+        Assert.Single(source.Calls);
+        Assert.Equal(1, source.MaxConcurrent);
+        Assert.Contains("нового запиту не відкрито", error.Message, StringComparison.Ordinal);
 
         release.SetResult();
     }
@@ -1901,7 +1973,7 @@ public sealed partial class CalcSubjectSyncHandlerTests
 
     private static (CalcSubjectSyncHandler Handler, ICalcSubjectSyncStore Store, FakeView Source, IBackgroundJobScheduler Jobs) Create(
         IReadOnlyList<CalcSubjectProjectLink>? links = null, CalcSubjectInfo? subject = null, CalcSubjectSyncOptions? options = null,
-        Func<DateTime>? now = null)
+        Func<DateTime>? now = null, IReadOnlyList<CalcSubjectRuleInfo>? rules = null)
     {
         var store = Substitute.For<ICalcSubjectSyncStore>();
         store.FindStreamAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
@@ -1929,7 +2001,7 @@ public sealed partial class CalcSubjectSyncHandlerTests
         clock.UtcNow.Returns(_ => now?.Invoke() ?? Now);
         var source = new FakeView { IdQueryText = IdText };
         var handler = new CalcSubjectSyncHandler(
-            store, [source], [source], jobs, clock, null, null, options ?? new CalcSubjectSyncOptions(TimeSpan.FromSeconds(30), TimeSpan.Zero),
+            store, [source], [source], jobs, clock, RulesOf(rules), null, options ?? new CalcSubjectSyncOptions(TimeSpan.FromSeconds(30), TimeSpan.Zero),
             new CalcSubjectSyncGate());
         return (handler, store, source, jobs);
     }

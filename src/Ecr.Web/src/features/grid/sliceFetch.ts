@@ -87,6 +87,21 @@ export async function fetchTableSlice(documentId: number, tableInstanceId: numbe
 /** Рядків першого екрана (≈ два екрани сітки `70vh` у щільній темі): решта зрізу ще читається. */
 export const HeadRows = 100;
 
+/**
+ * ✎ debts-1216-perf: чи перший екран (`rows` рядків) — уже весь зріз таблиці за станом таблиць документа (`GET …/tables/status`,
+ * `rowCount` — більше з рядків бази й шаблону). Стану ще немає чи таблиця в ньому не одна (копії) — `false`: як доти.
+ */
+export function headCoversSlice(
+  statuses: readonly { readonly tableDefId: number; readonly rowCount: number }[] | undefined,
+  tableDefId: number,
+  rows: number = HeadRows,
+): boolean {
+  if (!Array.isArray(statuses)) return false;
+  const own = statuses.filter((status) => status.tableDefId === tableDefId);
+
+  return own.length === 1 && own[0].rowCount <= rows;
+}
+
 /** Перший екран зрізу: перші рядки в порядку сітки й скільки рядків у зрізі всього. */
 export interface TableSliceHead {
   readonly slice: TableSliceDto;

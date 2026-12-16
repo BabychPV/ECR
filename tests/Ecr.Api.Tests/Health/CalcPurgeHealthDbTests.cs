@@ -58,16 +58,65 @@ public sealed class CalcPurgeHealthDbTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// ✎ debts-1216 (огляд #1272): прибирання зрізів подання, зупинене журналом (Degraded, stopReason), — жовта картка
+    /// snapshotpurge з причиною; картку calcpurge воно не чіпає; dry-run її не гасить, наступне видалення — гасить.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Картка_snapshotpurge_жовта_за_зупиненим_журналом_прибиранням_зрізів()
+    {
+        await ClearAsync();
+        try
+        {
+            Assert.Equal(HealthStatus.Healthy, (await SnapshotCheckAsync()).Status);
+
+            await AddRunAsync(Night, "Degraded", "{\"mode\":\"delete\",\"deleted\":0,\"batches\":0,\"stopReason\":\"logBackupRequired\"}",
+                SubmissionSnapshotRetentionJob.Code);
+            var stopped = await SnapshotCheckAsync();
+            Assert.Equal(HealthStatus.Degraded, stopped.Status);
+            Assert.Equal(SupersededSweepOutcome.LogBackupRequired, stopped.Data["reason"]);
+            Assert.Contains("submission snapshots", stopped.Description, StringComparison.Ordinal);
+            Assert.Equal(HealthStatus.Healthy, (await CheckAsync()).Status);
+
+            await AddRunAsync(Night.AddHours(8), "Succeeded", "{\"mode\":\"dryRun\",\"deleted\":0}", SubmissionSnapshotRetentionJob.Code);
+            Assert.Equal(HealthStatus.Degraded, (await SnapshotCheckAsync()).Status);
+
+            await AddRunAsync(Night.AddDays(1), "Succeeded", "{\"mode\":\"delete\",\"deleted\":3,\"stopReason\":null}", SubmissionSnapshotRetentionJob.Code);
+            Assert.Equal(HealthStatus.Healthy, (await SnapshotCheckAsync()).Status);
+        }
+        finally
+        {
+            await ClearAsync();
+        }
+    }
+
     private async Task ClearAsync()
     {
         await using var db = sql.CreateContext();
-        await db.MaintenanceRuns.Where(r => r.JobCode == SupersededResultsSweepJob.Code).ExecuteDeleteAsync();
+        await db.MaintenanceRuns
+            .Where(r => r.JobCode == SupersededResultsSweepJob.Code || r.JobCode == SubmissionSnapshotRetentionJob.Code)
+            .ExecuteDeleteAsync();
     }
 
-    private async Task AddRunAsync(DateTime startedAt, string status, string details)
+    private async Task<HealthCheckResult> SnapshotCheckAsync()
     {
         await using var db = sql.CreateContext();
-        var run = new MaintenanceRun(SupersededResultsSweepJob.Code, startedAt);
+        var check = new SnapshotPurgeHealthCheck(
+            db, Substitute.For<IUiStringCatalog>(), Substitute.For<ICurrentUser>(), NullLogger<SnapshotPurgeHealthCheck>.Instance);
+        return await check.CheckHealthAsync(
+            new HealthCheckContext
+            {
+                Registration = new HealthCheckRegistration("snapshotpurge", Substitute.For<IHealthCheck>(), null, null),
+            },
+            CancellationToken.None);
+    }
+
+    private async Task AddRunAsync(DateTime startedAt, string status, string details, string? jobCode = null)
+    {
+        await using var db = sql.CreateContext();
+        var run = new MaintenanceRun(jobCode ?? SupersededResultsSweepJob.Code, startedAt);
         run.Complete(status, details, startedAt.AddMinutes(10));
         db.MaintenanceRuns.Add(run);
         await db.SaveChangesAsync();

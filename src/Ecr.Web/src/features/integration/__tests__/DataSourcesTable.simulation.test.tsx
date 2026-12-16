@@ -130,7 +130,8 @@ describe('SourcesPage під симуляцією (L9-18)', () => {
     await openEntities();
 
     expect(document.querySelector('[data-sources-simulation-read-only]')).toBeNull();
-    expect(document.querySelector('[data-new-connection]')).not.toBeNull();
+    // ux-sources-panel: «New connection» — у переліку, а не на сторінці з'єднання; тут — її власне керування.
+    expect(document.querySelector('[data-test-connection]')).not.toBeNull();
     expect(document.querySelector('[data-edit-connection]')).not.toBeNull();
     expect(document.querySelector('[data-add-entity-open]')).not.toBeNull();
     // Довідники вантажаться окремим запитом — до відповіді вибір вимкнений і поза симуляцією.

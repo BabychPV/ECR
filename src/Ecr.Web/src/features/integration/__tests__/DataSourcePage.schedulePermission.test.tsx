@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, waitFor, within } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -129,10 +129,15 @@ function show(): void {
   );
 }
 
-/** Шухляда, коли профіль уже доїхав (вкладка Connection намальована з даними з'єднання). */
+/** Сторінка з'єднання (колишня шухляда), коли профіль уже доїхав (вкладка «Connection» є завжди). */
 async function readyDrawer(): Promise<HTMLElement> {
-  const drawer = await screen.findByRole('dialog');
-  await within(drawer).findByText('https://pi.example.invalid/piwebapi');
+  const drawer = await waitFor(() => {
+    const page = document.querySelector<HTMLElement>('[data-connection-page="PI-MAIN"]');
+    expect(page).not.toBeNull();
+    return page as HTMLElement;
+  });
+  await within(drawer).findByRole('tab', { name: /sources\.connection/ });
+  await waitFor(() => expect(within(drawer).queryAllByText(/pi\.example\.invalid/).length).toBeGreaterThan(0));
 
   return drawer;
 }
@@ -145,7 +150,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("Шухляда з'єднання: вкладка Schedule і Integration.EditSchedule", () => {
+describe("Сторінка з'єднання: вкладка Schedule і Integration.EditSchedule", () => {
   it('Manage без EditSchedule — вкладки немає, розклади не читаються', async () => {
     respond(['Integration.View', 'Integration.Manage']);
     show();

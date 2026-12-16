@@ -1341,6 +1341,28 @@ export function useSheetActions({
 
   const recalcRunning = recalcIsHere && outcome === 'running';
 
+  /*
+   * ✎ debts-1216-perf: кінець задачі видно в `calc-status` (чип опитує його щосекунди, поки задача йде), а стан самої задачі —
+   * з відкладанням PERF-08 (у черзі 2→4→8→15 с). Задача, що постояла в черзі кілька секунд і завершилась, показувала
+   * «Recalculating…» ще до 15 с (живий замір: 12–14 с від кліку до «Calculated» на крихітному документі, POST — 0,3 с).
+   * Тепер: свіжіший за останню відповідь задачі `calc-status` документа без цієї задачі серед активних — одразу перепитати
+   * задачу (кінець видно за ≈ 1 с). Опитування задачі як таке не частішає.
+   */
+  const recalcJobAnsweredAt = recalcJob.dataUpdatedAt;
+  useEffect(() => {
+    if (recalc === null || outcome !== 'running' || recalcJobAnsweredAt === 0) return undefined;
+    const { jobId, documentId: recalcDocumentId } = recalc;
+    return queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== 'updated' || event.action.type !== 'success') return;
+      const { queryKey, state } = event.query;
+      if (queryKey[0] !== 'document' || queryKey[1] !== recalcDocumentId || queryKey[3] !== 'calc-status') return;
+      const status = state.data as { readonly activeJobs?: readonly { readonly jobId: string }[] } | undefined;
+      if (!Array.isArray(status?.activeJobs) || state.dataUpdatedAt <= recalcJobAnsweredAt) return;
+      if (status.activeJobs.some((job) => job.jobId === jobId)) return;
+      void queryClient.refetchQueries({ queryKey: ['job', jobId], exact: true });
+    });
+  }, [recalc, outcome, recalcJobAnsweredAt, queryClient]);
+
   // ⛔ Про КІНЕЦЬ повідомляється рівно один раз на задачу: опитування триває
   // кілька тактів після завершення (React Query віддає ті самі дані з кешу), і
   // без цієї позначки оператор отримав би серію однакових сповіщень.

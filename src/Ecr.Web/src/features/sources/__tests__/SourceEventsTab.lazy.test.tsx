@@ -35,6 +35,7 @@ vi.mock('@/features/sources/SourceEventMapModal', async (importOriginal) => {
 });
 
 import { SourcesPage } from '@/pages/admin/SourcesPage';
+import { findConnectionPage } from '@/features/integration/__tests__/connectionPage';
 
 /**
  * ⛔ Прогрів `@mantine/dates` — не прискорення, а причина зависання гейта `client` (2026-10-01: воркер vitest
@@ -147,7 +148,7 @@ describe('«Події з PI» — ліниво', () => {
       </MantineProvider>,
     );
 
-    const drawer = await screen.findByRole('dialog');
+    const drawer = await findConnectionPage();
     const tab = await within(drawer).findByRole('tab', { name: '⟦sourceEvents.tab⟧' });
     expect(probe.table).toBe(false);
     expect(probe.modal).toBe(false);

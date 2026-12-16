@@ -237,6 +237,36 @@ public sealed class CalculationJobCacheTests
         await store.Received(1).FindEntriesByCodesAsync(11, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// ✎ debts-1216 (огляд #1284 LOW, Hse400CompositionReader.PerJobAsync): спільне завантаження почала гілка A своїм токеном;
+    /// A скасовано — гілка B (свій токен живий) не падає слідом, а дочитує значення своїм завантажувачем.
+    /// </summary>
+    [Fact]
+    public async Task Скасована_гілка_не_валить_іншу_що_чекає_того_самого_ключа()
+    {
+        using var scope = CalculationJobCache.Begin();
+        var cache = scope.Cache;
+        using var a = new CancellationTokenSource();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var first = cache.GetOrAddAsync(
+            "template",
+            async () =>
+            {
+                started.SetResult();
+                await Task.Delay(Timeout.Infinite, a.Token).ConfigureAwait(false);
+                return "з гілки A";
+            },
+            a.Token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var second = cache.GetOrAddAsync("template", () => Task.FromResult("з гілки B"), CancellationToken.None);
+
+        await a.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        Assert.Equal("з гілки B", await second.WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
     private static IRegistrySnapshotLoader Loader(out IRegistrySnapshotSource source)
     {
         var built = Substitute.For<IRegistrySnapshotSource>();
