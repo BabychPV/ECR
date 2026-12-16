@@ -138,6 +138,9 @@ public sealed class ListMyProjectTasksHandlerTests
                 Sheet(3, 202603, SheetPeriodStatus.SubmittedStatus),
                 Sheet(4, 202604, SheetPeriodStatus.NotSubmittedStatus) with { Waived = true },
                 Sheet(5, 202605, SheetPeriodStatus.NotSubmittedStatus) with { NoWorkflow = true },
+
+                // ✎ 16.12: ніколи не поданий не рахується (рішення власника — блокують лише подані колись).
+                Sheet(6, 202606, SheetPeriodStatus.NotSubmittedStatus) with { EverSubmitted = false },
             ],
             [], 0, 0));
 
@@ -410,5 +413,6 @@ public sealed class ListMyProjectTasksHandlerTests
         => new(StreamProjectId, "S-2027", ProjectStatus.Active, new DateOnly(2027, 1, 1), new DateOnly(2027, 12, 31), 0, "Asia/Almaty", null);
 
     private static SheetPeriodStatus Sheet(long id, int periodKey, int status)
-        => new(id, $"DOC-{id}", id, "S1", new LocalizedText(new Dictionary<string, string> { ["en"] = "Sheet" }), 1, periodKey, status, false, false);
+        => new(id, $"DOC-{id}", id, "S1", new LocalizedText(new Dictionary<string, string> { ["en"] = "Sheet" }), 1, periodKey, status, false, false,
+            EverSubmitted: true);
 }

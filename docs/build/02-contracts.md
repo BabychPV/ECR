@@ -8252,3 +8252,22 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
 - Межі запиту: проєктів ≤ 2000, перевірок отримувачів ≤ 20, оцінок готовності ≤ 10, рядків потоків ≤ 1000.
 - Клієнт: `features/jobs/useProjectTasks.ts`, лінивий блок `ProjectTasksSection.tsx` у шухляді «My tasks», доданок у
   позначку «чекають на вас». Тексти — `seed/features/PROJECTS-my-tasks.sql`.
+
+## ✎ 2026-12-16 Готовність року до архіву — блокують лише подані аркуші (рішення власника 16.12)
+
+- Правило `ArchiveReadinessRule` (єдине джерело для панелі готовності, автопозначки, листа «рік не готовий», завдання
+  «Мої завдання» `ArchiveSheets`): рік готовий, коли кожен ПОДАНИЙ аркуш×період погоджений або знятий з очікування.
+  Аркуш, який ніколи не подавали, рік не тримає й у переліках не з'являється.
+- Сигнал «подавали колись» — `wf.ApprovalState.SubmittedAt IS NOT NULL` (подання ставить, повернення в роботу,
+  відкликання й відхилення не стирають) або стан, у який без подання не потрапити (1/2/3). Нове поле
+  `SheetPeriodStatus.EverSubmitted` порту `IArchiveReadinessStore` (колонка запиту сховища, без міграції).
+- Блокують: подані й не погоджені (`SubmittedNotApproved`, як і раніше — і ручну кнопку) та повернуті на доопрацювання —
+  відхилені чи знову в чернетці після подання (`NotSubmitted`; знімаються з очікування, як і раніше).
+- Форма DTO не змінилась: `GET /projects/{id}/archive-readiness` — `notSubmittedTotal`/`notSubmitted`/`notSubmittedDocuments`
+  і перешкода `NotSubmitted` тепер означають «повернуто на доопрацювання» (назви історичні);
+  `…/archive-readiness/not-submitted/{documentId}` і `GET /me/project-tasks` (`notSubmitted`) — те саме. Ручна архівація й
+  план перенесення архіву (ручні перешкоди) не змінились.
+- Тексти: змінені значення наявних ключів (`projects.archiveReadiness.ready`, `…blocker.NotSubmitted`, `…notSubmitted`,
+  `…docCount`, `notifications.projectArchiveNotReady.statusNotSubmitted`, `….reason.notSubmitted`, `….body`,
+  `notifications.projectArchived.body`) — у джерелах MERGE і рядками `#UiChanged` у
+  `Sql/seed/features/PROJECTS-archive-submitted-only.sql`.

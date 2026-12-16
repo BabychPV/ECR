@@ -42,7 +42,7 @@ public sealed class ArchiveReadinessMailTests(SqlServerFixture sql) : IAsyncLife
         .Add("en", ArchiveReadinessMailNotifier.NotReadySubjectKey, "Project {code} not ready")
         .Add("en", ArchiveReadinessMailNotifier.NotReadyBodyKey, "Reasons: {reasons}. Sheets ({count}):{sheets}Open {link}")
         .Add("en", ArchiveReadinessMailNotifier.SheetLineKey, "- {document} / {sheet} ({period}): {status} - {link}")
-        .Add("en", ArchiveReadinessMailNotifier.StatusNotSubmittedKey, "not submitted")
+        .Add("en", ArchiveReadinessMailNotifier.StatusNotSubmittedKey, "returned for rework")
         .Add("en", ArchiveReadinessMailNotifier.StatusSubmittedKey, "submitted, not approved")
         .Add("en", ArchiveReadinessMailNotifier.ArchivedSubjectKey, "Project {code} archived")
         .Add("en", ArchiveReadinessMailNotifier.ArchivedBodyKey, "Archived {code}: {link}");
@@ -75,7 +75,7 @@ public sealed class ArchiveReadinessMailTests(SqlServerFixture sql) : IAsyncLife
         Assert.Equal(1L, await MailsAsync(s.Email, ArchiveReadinessMailNotifier.NotReadyEventCode));
         Assert.Equal(1L, await ScalarAsync($"""
             SELECT COUNT(*) FROM itg.NotificationOutbox
-             WHERE Recipients = N'{s.Email}' AND Body LIKE N'%{s.BusinessKey} / {s.SheetCode}%not submitted - /documents/{s.DocumentId}?periodKey=%'
+             WHERE Recipients = N'{s.Email}' AND Body LIKE N'%{s.BusinessKey} / {s.SheetCode}%returned for rework - /documents/{s.DocumentId}?periodKey=%'
             """));
         Assert.Equal(1L, await ScalarAsync($"SELECT COUNT(*) FROM sys_ecr.ArchiveNotice WHERE ProjectId = {s.ProjectId} AND Kind = 1 AND DATALENGTH(BlockersHash) = 32"));
 
@@ -86,10 +86,10 @@ public sealed class ArchiveReadinessMailTests(SqlServerFixture sql) : IAsyncLife
         await RunAsync(s, clock);
         Assert.Equal(1L, await MailsAsync(s.Email, ArchiveReadinessMailNotifier.NotReadyEventCode));
 
-        // Аркуш подано (причини змінились) — лист одразу.
+        // Аркуш подано знову (причини змінились) — лист одразу.
         await ExecuteAsync($"""
-            INSERT wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, SubmittedAt, SubmittedByUserId)
-            VALUES ({s.DocumentId}, {s.SheetDefId}, {s.PeriodKey}, {(byte)DocumentStatus.Submitted}, SYSUTCDATETIME(), {s.OwnerId})
+            UPDATE wf.ApprovalState SET Status = {(byte)DocumentStatus.Submitted}, SubmittedAt = SYSUTCDATETIME()
+             WHERE DocumentId = {s.DocumentId} AND SheetDefId = {s.SheetDefId} AND PeriodKey = {s.PeriodKey}
             """);
         await RunAsync(s, clock);
         Assert.Equal(2L, await MailsAsync(s.Email, ArchiveReadinessMailNotifier.NotReadyEventCode));
@@ -216,6 +216,12 @@ public sealed class ArchiveReadinessMailTests(SqlServerFixture sql) : IAsyncLife
         await ExecuteAsync($"""
             UPDATE doc.Project SET Status = {(int)ProjectStatus.Active}, OwnerUserId = {ownerId} WHERE Id = {doc.ProjectId};
             UPDATE doc.Period SET State = {(int)PeriodState.Closed} WHERE ProjectId = {doc.ProjectId};
+            """);
+
+        // ✎ 16.12 (рішення власника): блокує лише поданий колись аркуш — тут повернутий у чернетку (подання є, стан Draft).
+        await ExecuteAsync($"""
+            INSERT wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, SubmittedAt, SubmittedByUserId)
+            VALUES ({doc.DocumentId}, {doc.SheetDefId}, {doc.PeriodKey.Value}, {(byte)DocumentStatus.Draft}, SYSUTCDATETIME(), {ownerId})
             """);
         var businessKey = (string)(await RawScalarAsync($"SELECT BusinessKey FROM doc.Document WHERE Id = {doc.DocumentId}"))!;
         return new Scenario(doc.ProjectId, doc.DocumentId, doc.SheetDefId, doc.SheetCode, doc.PeriodKey.Value, businessKey, ownerId, email);

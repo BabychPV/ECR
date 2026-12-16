@@ -81,7 +81,7 @@ public sealed class ArchiveReadinessMailNotifierTests
     private static SheetPeriodStatus Sheet(int status, long documentId = 1, long sheetId = 100, int periodKey = 202601, short copy = 1)
         => new(
             documentId, $"DOC-{documentId}", sheetId, "F1", new LocalizedText(new Dictionary<string, string> { ["en"] = "F1" }),
-            copy, periodKey, status, NoWorkflow: false, Waived: false);
+            copy, periodKey, status, NoWorkflow: false, Waived: false, EverSubmitted: true);
 
     private static ArchiveReadiness Readiness(IReadOnlyList<SheetPeriodStatus> sheets, int recalcs = 0)
         => ArchiveReadinessRule.Evaluate(new ArchiveReadinessFacts(Now, WindowEnd, [], new ArchiveReadinessData(sheets, [], recalcs, 0)));
