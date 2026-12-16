@@ -1,7 +1,7 @@
-﻿<#
+<#
 .SYNOPSIS
     Nightly heavy-data run on a FRESH COPY of live: restores the newest COPY_ONLY backup of EcrLandUi as EcrNightlyHeavy,
-    starts the live build against it and measures: PI sync of one source for one month, recalculation of documents 93 and 96,
+    starts the live build against it and measures: PI sync of one calc-subject stream (chosen from data), recalculation of documents 93 and 96,
     opening the largest document, an export (report). Always DROPs its copy at the end.
 
 .DESCRIPTION
@@ -16,7 +16,7 @@
       * The copy lives on C:\EcrData (-DataPath); free space is checked first.
       * Refuses to run inside the live-forbidden windows 02:00-02:45 and 03:15-04:15 (-IgnoreWindow for a daytime proof run).
       * Heavy: takes one slot of the shared machine budget (gates\slot.ps1) when it exists.
-      * On the copy, before the app starts: every data source except the one under test is deactivated, collection schedules are
+      * On the copy, before the app starts: every data source except the stream's one is deactivated, collection schedules are
         disabled, pending notifications cancelled. The PI sync itself is a READ from the PI server into the copy.
       * Login is the current Windows account (Negotiate) on the copy; no password is read, stored or printed.
 
@@ -42,9 +42,8 @@ param(
     [string]$DataPath = 'C:\EcrData',
     [double]$RequireFreeGb = 20,
     [int]$ApiPort = 5199,
-    [string]$SourceName = 'Flert_real',
-    [string]$SourceEntityCode = 'FlareDailyReport_V',   # the entity with the ECR-INT-0503 history on live (13.12)
-    [string]$Month = '',                 # yyyyMM of the PI month; default = previous calendar month
+    [string]$StreamCode = '',            # calc-subject stream to sync; '' = the active stream with a source and the most rows (Select-NightlyStream)
+    [string]$PlanDatabase = 'EcrLandUi', # -DryRun only: READ-only SELECT of the streams, to show which one a real run would pick
     [int[]]$RecalcDocuments = @(93, 96),
     [long]$OpenDocumentId = 0,           # 0 = the document with the most table rows
     [int]$JobTimeoutMin = 90,
@@ -88,10 +87,14 @@ $win = Get-NightlyForbiddenWindow -Now $now
 if ($win -and -not $IgnoreWindow -and -not $DryRun) { Log "REFUSED: now $($now.ToString('HH:mm')) is inside the live-forbidden window $win (start after 04:15)."; exit 1 }
 if ($win) { Log "note: inside forbidden window $win (allowed only because -DryRun / -IgnoreWindow)" }
 
-if (-not $Month) { $Month = $now.AddMonths(-1).ToString('yyyyMM') }
-if ($Month -notmatch '^\d{6}$') { throw "-Month must be yyyyMM (got '$Month')" }
-$monthFrom = [datetime]::new([int]$Month.Substring(0, 4), [int]$Month.Substring(4, 2), 1, 0, 0, 0, [DateTimeKind]::Utc)
-$monthTo = $monthFrom.AddMonths(1)
+# streams (calc.CalcSubject) with the rows already synced - the input of Select-NightlyStream; SELECT only
+function Get-NightlyStreams([string]$db) {
+    $raw = Sql $db "SELECT CONCAT(cs.Id,'|',CAST(cs.IsActive AS int),'|',ISNULL(CAST(cs.DataSourceId AS varchar(12)),''),'|',(SELECT COUNT_BIG(*) FROM calc.CalcSubjectSourceRow r WHERE r.CalcSubjectId=cs.Id),'|',cs.Code) FROM calc.CalcSubject cs"
+    return ,@($raw | ForEach-Object {
+            $p = $_ -split '\|', 5
+            [pscustomobject]@{ Id = [int]$p[0]; IsActive = [int]$p[1]; DataSourceId = $(if ($p[2]) { [int]$p[2] } else { $null }); Rows = [long]$p[3]; Code = $p[4] }
+        })
+}
 
 # backup: newest COPY_ONLY full backup of EcrLandUi in msdb (read only), the file must exist
 if (-not $Backup) {
@@ -124,8 +127,12 @@ if ($freeGb -lt $RequireFreeGb) { throw "REFUSED: $drive has $freeGb GB free, ne
 if ($DataPath -notmatch '^C:\\EcrData') { throw "REFUSED: the copy goes on C:\EcrData (got $DataPath)" }
 
 $exists = [int](Sql 'master' "SELECT COUNT(*) FROM sys.databases WHERE name=N'$Database'")[0]
-Log "plan: restore $Database from backup ; PI '$SourceName'/'$SourceEntityCode' month $Month ; recalc docs $($RecalcDocuments -join ',') ; open largest document ; export ; DROP $Database ; copy already present: $exists"
+Log "plan: restore $Database from backup ; PI stream sync $(if ($StreamCode) { "'$StreamCode'" } else { '(largest active stream)' }) ; recalc docs $($RecalcDocuments -join ',') ; open largest document ; export ; DROP $Database ; copy already present: $exists"
 if ($DryRun) {
+    if (-not $SkipPiSync) {
+        $pick = Select-NightlyStream -Streams (Get-NightlyStreams $PlanDatabase) -Code $StreamCode
+        Log "DryRun: pi_sync would sync stream $($pick.Code) (id $($pick.Id), data source $($pick.DataSourceId), $($pick.Rows) rows in $PlanDatabase, read only)"
+    }
     Log "DryRun: guards passed, nothing restored, nothing started. Limits: $((@($limits.Keys | ForEach-Object { "$_=$($limits[$_])" })) -join ' ')"
     exit 0
 }
@@ -225,16 +232,14 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "RESTORE rc $LASTEXITCODE (see $Work\restore.out)" }
     Log ("restored $Database in {0:0} s" -f ((Get-Date) - $t0).TotalSeconds)
 
-    # source under test
-    $ent = @(Sql $Database "SELECT TOP 1 CONCAT(se.Id,'|',ds.Id) FROM ext.SourceEntity se JOIN ext.DataSource ds ON ds.Id=se.DataSourceId WHERE se.Code=N'$SourceEntityCode' AND ds.Code=N'$SourceName' ORDER BY se.Id")
-    if (-not $SkipPiSync -and $ent.Count -ne 1) { throw "source entity '$SourceEntityCode' of source '$SourceName' not found on the copy" }
-    $entityId = $null; $dsId = $null
-    if ($ent.Count -eq 1) { $entityId, $dsId = $ent[0] -split '\|' }
+    # stream under test: chosen from the copy's data (Select-NightlyStream), never a fixed id
+    $stream = $null; $dsId = $null
+    if (-not $SkipPiSync) { $stream = Select-NightlyStream -Streams (Get-NightlyStreams $Database) -Code $StreamCode; $dsId = $stream.DataSourceId }
 
     # neutralise everything except the source under test (copy only)
     $keep = if ($dsId) { "AND Id<>$dsId" } else { '' }
     Sql $Database "UPDATE ext.DataSource SET IsActive=0 WHERE IsActive=1 $keep; UPDATE ext.CollectionSchedule SET IsEnabled=0 WHERE IsEnabled=1; UPDATE itg.NotificationOutbox SET State='Cancelled' WHERE State='Pending';" | Out-Null
-    Log "neutralised copy: other data sources off, collection schedules off, pending notifications cancelled; source under test id=$dsId entity id=$entityId"
+    Log "neutralised copy: other data sources off, collection schedules off, pending notifications cancelled; stream under test $(if ($stream) { "$($stream.Code) id=$($stream.Id)" }) data source id=$dsId"
 
     # documents
     $periods = @{}
@@ -289,14 +294,14 @@ try {
 
     # ---------------- measures ----------------
     if (-not $SkipPiSync) {
-        Measure-JobCall 'pi_sync' "/api/v1/sources/$entityId/collect" @{ fromUtc = $monthFrom.ToString('o'); toUtc = $monthTo.ToString('o') } "$SourceName/$SourceEntityCode $Month"
-        # the job can succeed while the run is Degraded (source unreachable): the run row on the copy tells the truth
-        $run = @(Sql $Database "SELECT TOP 1 CONCAT(Status,'|',ISNULL(PointsRetrieved,0),'|',ISNULL(JSON_VALUE(ErrorMessage,'`$.p.code'),''),'|',DATEDIFF(SECOND,StartedAt,FinishedAt)) FROM itg.CollectionRun WHERE SourceEntityId=$entityId ORDER BY Id DESC")
+        # stream sync (the same job as the "Synchronise" button): rows of the stream before/after tell what the read brought
+        $before = [long](Sql $Database "SELECT COUNT_BIG(*) FROM calc.CalcSubjectSourceRow WHERE CalcSubjectId=$($stream.Id)")[0]
+        Measure-JobCall 'pi_sync' "/api/v1/calc-subjects/$($stream.Id)/sync" $null "stream $($stream.Code) (id $($stream.Id))"
+        $after = Sql $Database "SELECT CONCAT(COUNT_BIG(*),'|',SUM(CASE WHEN SyncedAt >= DATEADD(HOUR,-3,SYSUTCDATETIME()) THEN 1 ELSE 0 END)) FROM calc.CalcSubjectSourceRow WHERE CalcSubjectId=$($stream.Id)"
         $pi = $rows | Where-Object { $_.Metric -eq 'pi_sync' } | Select-Object -Last 1
-        if ($run.Count -eq 1 -and $pi) {
-            $rp = $run[0] -split '\|'
-            $pi.Detail = "$($pi.Detail) ; run $($rp[0]) points $($rp[1]) code $($rp[2]) run-time $($rp[3]) s"
-            if ($pi.Status -eq 'OK' -and $rp[0] -in @('Degraded', 'Failed')) { $pi.Status = "run $($rp[0]) $($rp[2])".Trim() }
+        if ($pi -and $after.Count -eq 1) {
+            $ap = $after[0] -split '\|'
+            $pi.Detail = "$($pi.Detail) ; rows before $before after $($ap[0]) touched by this sync $($ap[1])"
         }
     }
     if (-not $SkipRecalc) {

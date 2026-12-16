@@ -287,21 +287,9 @@ public sealed partial class PiSqlClientDataSource(
         {
             var lookup = await TemplateAsync(connection, source.Code, element, ct).ConfigureAwait(false);
 
-            if (lookup.Ambiguous)
-            {
-                throw ElementNameAmbiguous(source.Code, request.SourcePath);
-            }
-
-            if (lookup.Template is null)
-            {
-                // Елемента за таким іменем немає. Порожній результат тут був би
-                // гіршим за відмову: він записав би покриття за інтервал, у якому
-                // даних не буде ніколи.
-                return new CollectionResult(
-                    [], [new TimeInterval(request.FromUtc, request.ToUtc)], SourceUnavailable);
-            }
-
-            template = lookup.Template;
+            // Елемента за таким іменем немає — відмова шляху, не порожній результат: той записав би покриття за
+            // інтервал, у якому даних не буде ніколи (fx-pi-sync-int0503).
+            template = RequireTemplate(lookup, source.Code, request.SourcePath);
             templates[(source.Id, element)] = template;
         }
 
@@ -408,18 +396,8 @@ public sealed partial class PiSqlClientDataSource(
     {
         var lookup = await TemplateAsync(connection, source.Code, element, ct).ConfigureAwait(false);
 
-        if (lookup.Ambiguous)
-        {
-            throw ElementNameAmbiguous(source.Code, request.SourcePath);
-        }
-
-        var template = lookup.Template;
-        if (template is null)
-        {
-            return new WindowResult(
-                null, null, 0, null, WindowComputedBy.Server,
-                [new TimeInterval(request.FromUtc, request.ToUtc)], SourceUnavailable);
-        }
+        // Те саме правило, що й у сторінці збору: відсутній елемент — відмова шляху `0404` (fx-pi-sync-int0503).
+        var template = RequireTemplate(lookup, source.Code, request.SourcePath);
 
         using var command = NewCommand(connection);
         command.CommandText = SummaryQuery(configured, template, attribute, request.Summary);
@@ -1736,6 +1714,33 @@ public sealed partial class PiSqlClientDataSource(
         /// <summary>Кілька елементів із таким іменем.</summary>
         public static TemplateLookup AmbiguousName => new(null, true);
     }
+
+    /// <summary>Шаблон елемента для читання за шляхом: неоднозначне ім'я чи відсутній елемент — відмова шляху.</summary>
+    /// <remarks>
+    /// ⛔ fx-pi-sync-int0503: відсутній елемент раніше повертав результат із кодом <c>ECR-INT-0503</c> без причини, і
+    /// прогін збору показував «джерело недоступне», хоча джерело відповідало (live: сутність з ім'ям вʼюхи замість
+    /// елемента AF). Тепер — та сама відмова шляху, що в читанні поточних значень (<see cref="ReadCurrentPathsAsync"/>):
+    /// <c>ECR-INT-0404 sourcePathNotFound</c>. Інтервал так само лишається непокритим (виняток, не порожній результат).
+    /// </remarks>
+    /// <param name="lookup">Результат пошуку шаблона.</param>
+    /// <param name="dataSource">Код джерела.</param>
+    /// <param name="sourcePath">Шлях, що читається.</param>
+    internal static string RequireTemplate(TemplateLookup lookup, string dataSource, string sourcePath)
+        => lookup.Ambiguous
+            ? throw ElementNameAmbiguous(dataSource, sourcePath)
+            : lookup.Template ?? throw SourcePathNotFound(dataSource, sourcePath);
+
+    /// <summary>Відмова «шляху (елемента) немає в джерелі» — ключ і параметри ті самі, що в перевірці шляху.</summary>
+    private static BusinessRuleException SourcePathNotFound(string dataSource, string sourcePath)
+        => new(
+            "ECR-INT-0404",
+            $"У джерелі {dataSource} немає елемента зі шляху «{sourcePath}»: інтервал не зібрано.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-INT-0404.sourcePathNotFound",
+                ["path"] = sourcePath,
+                ["code"] = dataSource,
+            });
 
     /// <summary>Відмова «ім'я елемента неоднозначне» для шляхів, що читаються цілим запитом.</summary>
     private static BusinessRuleException ElementNameAmbiguous(string dataSource, string sourcePath)
