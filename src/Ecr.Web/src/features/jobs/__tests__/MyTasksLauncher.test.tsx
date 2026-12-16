@@ -346,6 +346,41 @@ describe('лічильник «чекають на вас» (D-449)', () => {
   });
 });
 
+describe('лічильник: завдання проєктів (project-window, етап 6)', () => {
+  it('завдання проєктів додаються до позначки «чекають на вас» одним запитом першої сторінки', async () => {
+    mockFetch();
+    const calls: string[] = [];
+    const inner = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        calls.push(url);
+        if (url.includes('/api/v1/me/project-tasks')) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                items: [
+                  { kind: 'ActivateProject', projectId: 21, projectCode: 'AIR-2027', year: 2027, notSubmitted: 0, submittedNotApproved: 0, streams: 0, calcSubjectId: null, calcSubjectCode: null },
+                  { kind: 'AssignYearSource', projectId: 40, projectCode: 'AIR-2027', year: 2027, notSubmitted: 0, submittedNotApproved: 0, streams: 2, calcSubjectId: null, calcSubjectCode: null },
+                ],
+                nextCursor: null,
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            ),
+          );
+        }
+        return inner(input);
+      }),
+    );
+    mount();
+
+    // 4 (передачі, погодження, повернуті) + 2 завдання проєктів.
+    expect(await screen.findByLabelText('⟦myTasks.waitingBadge (n=6)⟧')).toBeTruthy();
+    expect(calls.filter((url) => url.includes('/api/v1/me/project-tasks'))).toHaveLength(1);
+  });
+});
+
 describe('перехід із блоку «До погодження»', () => {
   it('клік «Review» закриває шухляду, щоб вона не лишалась поверх документа', async () => {
     mockFetch();

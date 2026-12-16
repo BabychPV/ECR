@@ -66,6 +66,37 @@ describe('чип місяця і легенда — та сама палітра
     expect(chip.textContent).toBe('⟦status.sheet.Rejected⟧');
   });
 
+  it('назва аркуша — перед місяцем: «Dust Producing Activities · January 2026»; повна назва — у title (fx-month-state-partly)', () => {
+    show(<MonthHead periodKey={202601} status="Submitted" sheetName="Dust Producing Activities" />);
+    const sheet = screen.getByTestId('document-head-sheet');
+    expect(sheet.textContent).toBe('Dust Producing Activities');
+    expect(sheet.getAttribute('title')).toBe('Dust Producing Activities');
+    expect(screen.getByTestId('document-head-month').textContent).toBe('January 2026');
+    expect(screen.getByTestId('document-head-status').getAttribute('data-status')).toBe('Submitted');
+    expect(screen.getByTestId('document-head-title').textContent).toBe('Dust Producing Activities · January 2026');
+  });
+
+  it('копія аркуша — назва копії (та сама, що на вкладці)', () => {
+    show(<MonthHead periodKey={202601} status="Draft" sheetName="Stationary (copy 2)" />);
+    expect(screen.getByTestId('document-head-sheet').textContent).toBe('Stationary (copy 2)');
+  });
+
+  it('довга назва — обрізається трикрапкою (CSS), повний текст у title, місяць і стан лишаються', () => {
+    const long = 'Very long sheet name '.repeat(8).trim();
+    show(<MonthHead periodKey={202601} status="Submitted" sheetName={long} />);
+    const sheet = screen.getByTestId('document-head-sheet');
+    expect(sheet.textContent).toBe(long);
+    expect(sheet.getAttribute('title')).toBe(long);
+    expect(sheet.className).toContain('ecr-head-sheet');
+    expect(screen.getByTestId('document-head-month').textContent).toBe('January 2026');
+  });
+
+  it('без назви аркуша — як було: лише місяць', () => {
+    show(<MonthHead periodKey={202601} status="Submitted" />);
+    expect(screen.queryByTestId('document-head-sheet')).toBeNull();
+    expect(screen.getByTestId('document-head-title').textContent).toBe('January 2026');
+  });
+
   it('стан невідомий — порожній чип без кольору стану', () => {
     show(<MonthHead periodKey={202603} status={null} />);
     const chip = screen.getByTestId('document-head-status');

@@ -14,7 +14,10 @@ public enum ArchiveBlocker
     /// <summary>Є діючі винятки «місяць відкрито для документа».</summary>
     DocumentReopens = 3,
 
-    /// <summary>Є очікувані аркуші, які не подано (і не знято з очікування).</summary>
+    /// <summary>
+    /// Є аркуші, повернуті на доопрацювання (подавали, нині чернетка чи відхилено) і не зняті з очікування. ✎ 16.12: назва
+    /// історична — аркуш, якого ніколи не подавали, не блокує.
+    /// </summary>
     NotSubmitted = 4,
 
     /// <summary>Є подані, але не погоджені аркуші.</summary>
@@ -55,7 +58,7 @@ public sealed record ArchiveReadinessFacts(
 /// <param name="WindowClosed">Вікно закрите.</param>
 /// <param name="OpenPeriodKeys">Незакриті періоди.</param>
 /// <param name="DocumentReopenPeriodKeys">Місяці діючих винятків документів.</param>
-/// <param name="NotSubmitted">Не подані очікувані аркуші (без знятих з очікування).</param>
+/// <param name="NotSubmitted">Повернуті на доопрацювання аркуші (без знятих з очікування й без ніколи не поданих).</param>
 /// <param name="SubmittedNotApproved">Подані, але не погоджені аркуші.</param>
 /// <param name="WaivedSheets">Скільки аркушів×періодів знято з очікування.</param>
 /// <param name="RecalculationsActive">Перерахунків у черзі чи в роботі.</param>
@@ -124,12 +127,18 @@ public sealed record ArchiveReadiness(
 /// </summary>
 /// <remarks>
 /// Правило плану (рішення людини 12.12, уточнення 1): вікно закрите ∧ немає повторно відкритих місяців і винятків на
-/// документ ∧ кожен очікуваний аркуш×період погоджений або знятий з очікування ∧ немає перерахунків у черзі чи в роботі ∧
+/// документ ∧ кожен ПОДАНИЙ аркуш×період погоджений або знятий з очікування ∧ немає перерахунків у черзі чи в роботі ∧
 /// немає синхронізацій потоків проєкту в роботі. Ручна позначка (кнопка) з цього правила бере лише незакриті періоди,
 /// винятки документів і подані-непогоджені (§10.1, останній пункт).
 /// <para>
 /// ⚠ Знятий з очікування аркуш («не подається», §10.2) не блокує; поданий чи погоджений аркуш зняття не змінює —
 /// позначку <see cref="SheetPeriodStatus.Waived"/> сховище ставить лише не поданому (0/3).
+/// </para>
+/// <para>
+/// ⛔ Рішення власника 16.12: готовність = усі ПОДАНІ аркуші погоджені. Чернетка, яку ніколи не подавали
+/// (<see cref="SheetPeriodStatus.WasSubmitted"/> хибне), архів не тримає й у переліках не з'являється. Блокують лише подані
+/// й не погоджені (<see cref="ArchiveReadiness.SubmittedNotApproved"/>) і повернуті на доопрацювання — відхилені чи знову
+/// в чернетці після подання (<see cref="ArchiveReadiness.NotSubmitted"/>, знімаються з очікування, як і раніше).
 /// </para>
 /// </remarks>
 public static class ArchiveReadinessRule
@@ -142,7 +151,7 @@ public static class ArchiveReadinessRule
 
         var sheets = facts.Data.Sheets;
         var notSubmitted = sheets
-            .Where(s => !s.NoWorkflow && s.IsNotSubmitted && !s.Waived)
+            .Where(s => !s.NoWorkflow && s.IsReturned && !s.Waived)
             .OrderBy(s => s.PeriodKey).ThenBy(s => s.DocumentName, StringComparer.Ordinal).ThenBy(s => s.DocumentSheetId)
             .ToList();
         var submitted = sheets

@@ -7,6 +7,7 @@ import { useMyEditAssignments } from '@/features/editAssignments/api';
 import { pendingEditAssignmentCount } from '@/features/editAssignments/model';
 import { useApprovalQueue } from './useApprovalQueue';
 import { useReturnedSheets } from './useReturnedSheets';
+import { useProjectTasks } from './useProjectTasks';
 
 /**
  * Вхід у шухляду «My tasks» із шапки застосунку (`UI-07`, `UX-09`).
@@ -45,6 +46,11 @@ const ApprovalQueueSection = lazy(async () => ({
 // ✎ D-449: «Повернуто на доопрацювання» - окремий чанк, як і сусідні блоки.
 const ReturnedSheetsSection = lazy(async () => ({
   default: (await import('./ReturnedSheetsSection')).ReturnedSheetsSection,
+}));
+
+// ✎ project-window (етап 6, §9 п.5): «Завдання проєктів» - окремий чанк, як і сусідні блоки.
+const ProjectTasksSection = lazy(async () => ({
+  default: (await import('./ProjectTasksSection')).ProjectTasksSection,
 }));
 
 // ✎ AC-22: дозволи, що закінчуються, - окремий чанк (модель переліку дозволів потрібна лише відкритій шухляді).
@@ -97,8 +103,11 @@ export function MyTasksLauncher(): JSX.Element {
    */
   const approvals = useApprovalQueue(opened);
   const returned = useReturnedSheets(opened);
-  const waiting = pendingEdits + loadedItemCount(approvals.data) + loadedItemCount(returned.data);
-  const waitingMore = approvals.hasNextPage || returned.hasNextPage;
+  // ✎ project-window (етап 6): завдання проєктів - той самий доданок «чекають на вас».
+  const projectTasks = useProjectTasks(opened);
+  const waiting =
+    pendingEdits + loadedItemCount(approvals.data) + loadedItemCount(returned.data) + loadedItemCount(projectTasks.data);
+  const waitingMore = approvals.hasNextPage || returned.hasNextPage || projectTasks.hasNextPage;
   const waitingText = `${String(waiting)}${waitingMore ? '+' : ''}`;
 
   const label = t('jobs.myTasks');
@@ -185,6 +194,9 @@ export function MyTasksLauncher(): JSX.Element {
                 </Suspense>
                 <Suspense fallback={null}>
                   <EditAssignmentsSection opened={opened} onNavigate={() => setOpened(false)} />
+                </Suspense>
+                <Suspense fallback={null}>
+                  <ProjectTasksSection opened={opened} onNavigate={() => setOpened(false)} />
                 </Suspense>
                 <Suspense fallback={null}>
                   <StaleDocumentsSection opened={opened} onNavigate={() => setOpened(false)} />

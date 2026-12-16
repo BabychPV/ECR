@@ -2,7 +2,7 @@
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'projects.archiveReadiness.docCount',          N'en', N'{count} sheet-month(s) not submitted', 1),
+    (N'projects.archiveReadiness.docCount',          N'en', N'{count} sheet-month(s) returned for rework', 1),
     (N'projects.archiveReadiness.findDocument',      N'en', N'Find document', 1),
     (N'projects.archiveReadiness.noMatch',           N'en', N'No document matches.', 1),
     (N'projects.archiveReadiness.month',             N'en', N'Month', 1),
@@ -14,8 +14,8 @@ GO
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'projects.archiveReadiness.docCount',          N'ru', N'Не подано листов×месяцев: {count}'),
-    (N'projects.archiveReadiness.docCount',          N'kz', N'Тапсырылмаған парақ×ай: {count}'),
+    (N'projects.archiveReadiness.docCount',          N'ru', N'Возвращено на доработку листов×месяцев: {count}'),
+    (N'projects.archiveReadiness.docCount',          N'kz', N'Пысықтауға қайтарылған парақ×ай: {count}'),
     (N'projects.archiveReadiness.findDocument',      N'ru', N'Найти документ'),
     (N'projects.archiveReadiness.findDocument',      N'kz', N'Құжатты табу'),
     (N'projects.archiveReadiness.noMatch',           N'ru', N'Документов не найдено.'),

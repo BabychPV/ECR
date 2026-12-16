@@ -16,13 +16,36 @@ import './docHead.css';
  */
 
 /** «March 2026» + чип стану місяця (колір = стан, слово стану — текстом). `status === null` — стан ще невідомий. */
-export function MonthHead({ periodKey, status }: { readonly periodKey: number; readonly status: string | null }): JSX.Element {
+export function MonthHead({
+  periodKey,
+  status,
+  sheetName,
+}: {
+  readonly periodKey: number;
+  readonly status: string | null;
+  /**
+   * ✎ fx-month-state-partly (людина 16.12): назва АКТИВНОГО аркуша (та сама, що на вкладці; копія — назва копії) перед місяцем:
+   * чип стану — про цей аркуш за місяць, а не про весь документ. Довга назва — з трикрапкою, повна — у `title`.
+   */
+  readonly sheetName?: string;
+}): JSX.Element {
   const cell = monthCellOf(status);
+  const named = sheetName !== undefined && sheetName.length > 0;
 
   return (
     <>
-      <span className="ecr-head-month" data-testid="document-head-month" data-period-key={periodKey} title={periodLabel(periodKey)}>
-        {periodLabel(periodKey)}
+      <span className="ecr-head-title" data-testid="document-head-title">
+        {named && (
+          <>
+            <span className="ecr-head-sheet" data-testid="document-head-sheet" title={sheetName}>
+              {sheetName}
+            </span>
+            <span className="ecr-head-sheet-sep"> · </span>
+          </>
+        )}
+        <span className="ecr-head-month" data-testid="document-head-month" data-period-key={periodKey} title={periodLabel(periodKey)}>
+          {periodLabel(periodKey)}
+        </span>
       </span>
       <span className="ecr-head-chip" data-testid="document-head-status" data-cell={cell} data-status={status ?? undefined}>
         <span className="ecr-month-swatch" data-cell={cell} aria-hidden="true" />

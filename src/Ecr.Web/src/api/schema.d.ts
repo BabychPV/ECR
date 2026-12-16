@@ -14380,6 +14380,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/project-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Завдання проєктів, рахуються на льоту (зникають, щойно умову виконано): `ActivateProject` — чернетка наступного
+         *     року, викликач — отримувач сповіщень переходу року з каналом «Мої завдання»; `ArchiveSheets` — вікно закрите,
+         *     а рік не архівується через не подані чи не погоджені аркуші (викликач керує проєктом і бачить усі документи);
+         *     `AssignYearSource` — потоку проєкту бракує проєкту-джерела документів на рік (викликач керує проєктом).
+         *     Лише проєкти, які викликач бачить; без заборонених.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Розмір сторінки 1..200 (за замовчуванням 50). */
+                    limit?: number;
+                    /** @description Курсор попередньої відповіді. */
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectTasksDto"];
+                        "text/json": components["schemas"]["ProjectTasksDto"];
+                        "text/plain": components["schemas"]["ProjectTasksDto"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/returned-sheets": {
         parameters: {
             query?: never;
@@ -52161,6 +52221,52 @@ export interface components {
             windowOffsetDays?: null | number;
             /** @description ✎ project-window (етап 2): звідки чинне зміщення. */
             windowOffsetSource?: components["schemas"]["ProjectWindowSource"];
+        };
+        /** @description ✎ project-window (етап 6, §9 п.5): завдання проєкту, що чекає ПОТОЧНОГО користувача («Мої завдання»). */
+        ProjectTaskItemDto: {
+            /** @description Код єдиного потоку; `null` — кілька або інший вид. */
+            calcSubjectCode: null | string;
+            /**
+             * Format: int32
+             * @description Єдиний такий потік (посилання одразу на нього); `null` — кілька або інший вид.
+             */
+            calcSubjectId: null | number;
+            /** @description Вид (ProjectTaskKind). */
+            kind: string;
+            /**
+             * Format: int32
+             * @description string ProjectTaskKind.ArchiveSheets: не подані аркуші×місяці (без знятих з очікування); інакше 0.
+             */
+            notSubmitted: number;
+            /** @description Код проєкту. */
+            projectCode: string;
+            /**
+             * Format: int32
+             * @description Проєкт.
+             */
+            projectId: number;
+            /**
+             * Format: int32
+             * @description string ProjectTaskKind.AssignYearSource: потоків без джерела на рік; інакше 0.
+             */
+            streams: number;
+            /**
+             * Format: int32
+             * @description string ProjectTaskKind.ArchiveSheets: подані, але не погоджені; інакше 0.
+             */
+            submittedNotApproved: number;
+            /**
+             * Format: int32
+             * @description Рік проєкту (для чернетки — рік, який вона відкриє).
+             */
+            year: number;
+        };
+        /** @description Сторінка блоку «Завдання проєктів»: вид за видом, у межах виду — за проєктом. */
+        ProjectTasksDto: {
+            /** @description Завдання. */
+            items: components["schemas"]["ProjectTaskItemDto"][];
+            /** @description Непрозорий курсор наступної сторінки; `null` — кінець. */
+            nextCursor: null | string;
         };
         /** @description B74 P3 (D-576): шаблон проєкту для вкладки «Templates» і кроку «Template» майстра документа. */
         ProjectTemplateDto: {

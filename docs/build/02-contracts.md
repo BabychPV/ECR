@@ -5519,6 +5519,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/me/table-discussion-mentions` | — (TC: лише непрочитані згадки самого викликача в таблицях, які він досі бачить; ✎ TC02: елемент несе `sheetCopyId` (`null` — чат оригінала)) | 8 |
 | `GET` | `/api/v1/me/approval-queue` | — (лише аркуші, які викликач може затвердити зараз; обробник) | 8 |
 | `GET` | `/api/v1/me/returned-sheets` | — (✎ D-449: лише аркуші, повернені на доопрацювання власнику документа, учаснику з наданням ≥ Write або останньому подавачу з правом писати; обробник) | 8 |
+| `GET` | `/api/v1/me/project-tasks` | — (✎ project-window етап 6: лише завдання проєктів самого викликача, і лише ті, чию сторінку він відкриє: активація й аркуші архівації — `Period.Configure` + `Project.Manage` глобально, `Document.View` і `Project.Manage` у проєкті з грантом `Manage` (для активації — ще й отримувач переходу року з «Мої завдання»); джерело на рік — `Calculation.View` + `Integration.Manage` + `Calculation.ManageSourceBinding`, видимий проєкт; обробник) | 8 |
 | `GET` | `/api/v1/me/editor-sets` | — (лише власні набори) | 8 |
 | `POST` | `/api/v1/me/editor-sets` | — (лише власні набори) | 8 |
 | `PUT` | `/api/v1/me/editor-sets/{setId}` | — (лише власні набори; чужий — 404) | 8 |
@@ -8236,3 +8237,51 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   листи лишаються в черзі.
 - Клієнт: `features/projects/rollover/rolloverRecipientsApi.ts`, редактор `RolloverRecipientsEditor.tsx` (ще не вбудований
   у налаштування проєкту), попередження про чергу в `SmtpSettingsPanel`.
+
+## ✎ 2026-12-16 «Мої завдання» — завдання проєктів (project-window, етап 6, §9 п.5; DESIGN-PROJECT-WINDOW-2026-12-12 §14 р. 0.1)
+
+- `GET /api/v1/me/project-tasks?limit=&cursor=` → `ProjectTasksDto { items: ProjectTaskItemDto[], nextCursor: string | null }`.
+  Елемент: `kind` (`ActivateProject` | `ArchiveSheets` | `AssignYearSource`), `projectId`, `projectCode`, `year`,
+  `notSubmitted` / `submittedNotApproved` (лише `ArchiveSheets`, інакше 0), `streams` (лише `AssignYearSource`),
+  `calcSubjectId` / `calcSubjectCode` (єдиний потік без джерела; кілька чи інший вид — `null`). Порядок — вид, далі
+  `projectId`; `limit` 1..200 (50; поза межами стискається), зіпсований `cursor` → `422`
+  `err.ECR-REQ-0422.projectTasksCursorInvalid`. Симуляція й профіль інтеграції — порожньо. Таблиці й міграції немає:
+  рахується на льоту, тож завдання зникає, щойно умову виконано.
+- `ActivateProject`: чернетка з попередником (проєкт наступного року), викликач — отримувач сповіщень переходу року
+  попередника з `MyTasks = 1` (`ProjectRolloverRecipientResolver`: перелік → системні → власник → носії `Project.Manage`)
+  і може активувати чернетку на вкладці «Lifecycle» (див. правило цілі нижче).
+- `ArchiveSheets`: активний проєкт, вікно закрите (резолвер вікна), за `ArchiveReadinessRule` є не подані (без знятих
+  з очікування) чи подані-непогоджені аркуші; викликач діє на вкладці «Lifecycle» і бачить усі документи проєкту (як
+  панель готовності).
+- `AssignYearSource`: активний потік, прив'язаний до проєкту (чернетка чи активний, один календарний рік), читає
+  документи-джерела (є запис `calc.CalcSubjectSourceProject` на інший рік), а на рік проєкту запису немає; викликач
+  може записати рік (див. нижче). `Project.Manage` тут не потрібне.
+- ✎ 16.12 Правило цілі: завдання показується, лише якщо сторінку посилання викликач відкриє без 403 і зможе на ній
+  діяти. `/projects/{id}/lifecycle` — охорона маршруту `Period.Configure` (глобальне право, як `can` клієнта), перелік і
+  календар — `Document.View` у проєкті, кнопки Activate / панель готовності — `Project.Manage` глобально і в проєкті з
+  грантом `Manage`. `/admin/external-calculations` — `Calculation.View`; запис року — `Integration.Manage` і
+  `Calculation.ManageSourceBinding` (як `CalcSubjectService` і `canWrite` сторінки), проєкт року видимий викликачу.
+- Порт `IMyProjectTasksStore` (лише читання: проєкти-кандидати; потоки проєктів без запису джерела на рік); готовність —
+  чинний `IArchiveReadinessStore.ReadAsync`, отримувачі — чинний `IProjectRolloverRecipientStore`.
+- Межі запиту: проєктів ≤ 2000, перевірок отримувачів ≤ 20, оцінок готовності ≤ 10, рядків потоків ≤ 1000.
+- Клієнт: `features/jobs/useProjectTasks.ts`, лінивий блок `ProjectTasksSection.tsx` у шухляді «My tasks», доданок у
+  позначку «чекають на вас». Тексти — `seed/features/PROJECTS-my-tasks.sql`.
+
+## ✎ 2026-12-16 Готовність року до архіву — блокують лише подані аркуші (рішення власника 16.12)
+
+- Правило `ArchiveReadinessRule` (єдине джерело для панелі готовності, автопозначки, листа «рік не готовий», завдання
+  «Мої завдання» `ArchiveSheets`): рік готовий, коли кожен ПОДАНИЙ аркуш×період погоджений або знятий з очікування.
+  Аркуш, який ніколи не подавали, рік не тримає й у переліках не з'являється.
+- Сигнал «подавали колись» — `wf.ApprovalState.SubmittedAt IS NOT NULL` (подання ставить, повернення в роботу,
+  відкликання й відхилення не стирають) або стан, у який без подання не потрапити (1/2/3). Нове поле
+  `SheetPeriodStatus.EverSubmitted` порту `IArchiveReadinessStore` (колонка запиту сховища, без міграції).
+- Блокують: подані й не погоджені (`SubmittedNotApproved`, як і раніше — і ручну кнопку) та повернуті на доопрацювання —
+  відхилені чи знову в чернетці після подання (`NotSubmitted`; знімаються з очікування, як і раніше).
+- Форма DTO не змінилась: `GET /projects/{id}/archive-readiness` — `notSubmittedTotal`/`notSubmitted`/`notSubmittedDocuments`
+  і перешкода `NotSubmitted` тепер означають «повернуто на доопрацювання» (назви історичні);
+  `…/archive-readiness/not-submitted/{documentId}` і `GET /me/project-tasks` (`notSubmitted`) — те саме. Ручна архівація й
+  план перенесення архіву (ручні перешкоди) не змінились.
+- Тексти: змінені значення наявних ключів (`projects.archiveReadiness.ready`, `…blocker.NotSubmitted`, `…notSubmitted`,
+  `…docCount`, `notifications.projectArchiveNotReady.statusNotSubmitted`, `….reason.notSubmitted`, `….body`,
+  `notifications.projectArchived.body`) — у джерелах MERGE і рядками `#UiChanged` у
+  `Sql/seed/features/PROJECTS-archive-submitted-only.sql`.

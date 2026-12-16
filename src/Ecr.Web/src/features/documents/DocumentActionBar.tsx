@@ -389,7 +389,7 @@ export function DocumentActionBar({
         status={
           <>
             {/* ✎ doc-header-redesign (макет v5, рядок 1): «<Month YYYY>» + чип стану місяця (стала ширина), далі — аркуш. */}
-            {shownMonth !== null && !workflowOff && <MonthHead periodKey={shownMonth} status={shownStatus} />}
+            {shownMonth !== null && !workflowOff && <MonthHead periodKey={shownMonth} status={shownStatus} sheetName={sheetName} />}
             {status}
           </>
         }

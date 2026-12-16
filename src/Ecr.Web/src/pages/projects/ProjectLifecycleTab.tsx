@@ -166,6 +166,8 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
     await queryClient.invalidateQueries({ queryKey: ['periods', projectId] });
     // ✎ §8.5: активація чернетки наступного року знімає попередження і змінює стан сусіда в блоці «Next year».
     await queryClient.invalidateQueries({ queryKey: ['project-rollover'] });
+    // ✎ етап 6: активація чи архівація прибирає завдання проєкту з «Моїх завдань».
+    void queryClient.invalidateQueries({ queryKey: ['project-tasks'] });
     // ⚠ Сторінка документа бере статус проєкту з `['document', id, …]` (PSS-19a), а staleTime глобальний (30 с):
     // без цього після архівації документ ще до 30 с без банера, з увімкненими діями.
     await queryClient.invalidateQueries({ queryKey: ['document'] });
