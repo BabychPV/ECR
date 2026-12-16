@@ -45081,6 +45081,11 @@
       "UnarchivePendingView": {
         "description": "✎ P8b: поставлене нічне повернення року проєкту з архіву.",
         "properties": {
+          "attempts": {
+            "description": "✎ restore-retry: невдалих нічних спроб досі (0 — ще не пробували); більше 0 — наступна ніч — повторна спроба\n`Attempts + 1` з int ArchiveRestoreRetry.MaxAttempts.",
+            "format": "int32",
+            "type": "integer"
+          },
           "requestId": {
             "description": "Запит черги.",
             "format": "int64",
@@ -45109,7 +45114,8 @@
           "requestId",
           "year",
           "windowOffsetDays",
-          "requestedAtUtc"
+          "requestedAtUtc",
+          "attempts"
         ],
         "type": "object"
       },

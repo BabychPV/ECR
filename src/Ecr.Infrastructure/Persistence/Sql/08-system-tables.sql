@@ -169,7 +169,10 @@ GO
 -- не треба: звичайна таблиця (`db_datareader`/`db_datawriter`). `arc.*` таблиця не стосується.
 --   Direction: `Restore` (інших напрямів черга поки не має). Status: Pending | Done | Failed | Refused | Cancelled
 --   (✎ archive-tails: скасовано людиною до ночі, `DELETE /projects/{id}/unarchive`; диригент не бере).
---   Error — лише номер помилки бази («SQL 50011») чи тип винятку, без тексту (V-03 / L2-13).
+--   Error — лише номер помилки бази («SQL 50011») чи тип винятку, без тексту (V-03 / L2-13); ✎ restore-retry — ОСТАННЯ
+--   помилка (лишається й після повтору, що вдався чи скасованого).
+--   ✎ restore-retry: Attempts — невдалих (технічний збій) нічних спроб; після збою запит знову `Pending`, доки
+--   Attempts < 3 (`ArchiveRestoreRetry.MaxAttempts`), третій збій — `Failed` остаточно. `Refused`/`Cancelled` не повторюються.
 -- ⚠ Один `Pending` на проєкт (фільтрований унікальний індекс): повторне натискання не ставить другого повернення.
 -- ⚠ FK на проєкт із каскадом: видалення проєкту прибирає його запити.
 IF OBJECT_ID(N'itg.ArchiveTransferRequest', N'U') IS NULL
@@ -187,6 +190,7 @@ BEGIN
         CreatedAt        datetime2(3)   NOT NULL,
         DoneAt           datetime2(3)   NULL,
         Error            nvarchar(400)  NULL,
+        Attempts         int            NOT NULL CONSTRAINT DF_ArchiveTransferRequest_Attempts DEFAULT (0),
         CONSTRAINT PK_ArchiveTransferRequest PRIMARY KEY (Id),
         CONSTRAINT FK_ArchiveTransferRequest_Project FOREIGN KEY (ProjectId)
             REFERENCES doc.Project (Id) ON DELETE CASCADE,
@@ -209,5 +213,14 @@ BEGIN
     ALTER TABLE itg.ArchiveTransferRequest DROP CONSTRAINT CK_ArchiveTransferRequest_Status;
     ALTER TABLE itg.ArchiveTransferRequest WITH CHECK ADD CONSTRAINT CK_ArchiveTransferRequest_Status
         CHECK (Status IN (N'Pending', N'Done', N'Failed', N'Refused', N'Cancelled'));
+END
+GO
+
+-- ✎ restore-retry (2026-12-16): лічильник невдалих нічних спроб для бази, створеної до нього. Ідемпотентно: стовпець
+-- додається, лише коли його немає; наявні рядки отримують 0 (значення за замовчуванням, NOT NULL).
+IF COL_LENGTH(N'itg.ArchiveTransferRequest', N'Attempts') IS NULL
+BEGIN
+    ALTER TABLE itg.ArchiveTransferRequest
+        ADD Attempts int NOT NULL CONSTRAINT DF_ArchiveTransferRequest_Attempts DEFAULT (0);
 END
 GO

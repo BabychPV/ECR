@@ -19,6 +19,8 @@ import { testTheme } from '@/test/render';
  * червоний «закоротке вікно»; позначка без `pending` (завжди прихована) — червоний «позначка».
  * ✎ archive-tails: «Скасувати повернення» біля позначки — лише з `Project.Unarchive`, з підтвердженням, `DELETE`;
  * мутація: кнопка без перевірки `unarchives` — червоний «керівник без права».
+ * ✎ restore-retry: запит після технічного збою (`attempts > 0`) — позначка «повторна спроба N з 3»; мутація: позначка без
+ * перевірки `attempts` — червоний «позначка повторної спроби».
  */
 
 configure({ asyncUtilTimeout: 20_000 });
@@ -31,6 +33,7 @@ interface Options {
   readonly permissions?: readonly string[];
   readonly pending?: boolean;
   readonly refuse?: boolean;
+  readonly attempts?: number;
 }
 
 interface Sent {
@@ -70,7 +73,7 @@ function respond(options: Options = {}): { sent: Sent[]; stateReads: number; can
           projectId: 7,
           pending:
             options.pending === true && state.cancels === 0
-              ? { requestId: '5', year: 2025, windowOffsetDays: 60, requestedAtUtc: '2027-03-01T08:00:00Z' }
+              ? { requestId: '5', year: 2025, windowOffsetDays: 60, requestedAtUtc: '2027-03-01T08:00:00Z', attempts: options.attempts ?? 0 }
               : null,
         });
       }
@@ -207,6 +210,21 @@ describe('ProjectLifecycleTab: повернення з архіву (P8b)', () =
       expect(document.querySelector('[data-unarchive-pending]')?.textContent).toContain('⟦projects.unarchive.pendingHint (year=2025)⟧');
       expect(button.hasAttribute('disabled')).toBe(true);
       expect(reason('unarchive')).toBe('⟦projects.unarchive.pendingReason⟧');
+    },
+    Slow,
+  );
+
+  it(
+    'позначка повторної спроби: після збою (attempts=1) — «повторна спроба 2 з 3», скасувати можна, як і звичайне повернення',
+    async () => {
+      respond({ pending: true, attempts: 1 });
+      show();
+      await waitFor(() => expect(document.querySelector('[data-unarchive-pending="2025"]')).not.toBeNull());
+      const badge = document.querySelector('[data-unarchive-pending="2025"]') as HTMLElement;
+      expect(badge.textContent).toContain('⟦projects.unarchiveRetry.pending (attempt=2, max=3)⟧');
+      expect(badge.textContent).not.toContain('⟦projects.unarchive.pending⟧');
+      expect(badge.textContent).toContain('⟦projects.unarchive.pendingHint (year=2025)⟧');
+      expect(within(badge).getByRole('button', { name: '⟦projects.unarchiveCancel.action⟧' })).toBeTruthy();
     },
     Slow,
   );

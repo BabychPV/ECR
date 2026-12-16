@@ -295,6 +295,108 @@ public sealed class UnarchiveProjectTests
         await _uow.DidNotReceiveWithAnyArgs().ExecuteInTransactionAsync(default!, default);
     }
 
+    // ── ✎ restore-retry: автоматичний повтор нічного повернення ──────────────────
+
+    /// <summary>
+    /// ✎ restore-retry: перший технічний збій — запит НЕ закривається (повтор, спроба + 1, остання помилка), лист «буде повтор»
+    /// тому, хто просив, і власнику — наступна ніч буде спробою 2 з 3; листа «не вдалося» немає.
+    /// </summary>
+    /// <remarks>Мутація: <c>WillRetry</c> завжди <c>false</c> — червоний (запит <c>Failed</c> після першого збою).</remarks>
+    [Fact]
+    public async Task Перший_збій_повернення_запит_лишається_в_черзі_лист_про_повтор()
+    {
+        var request = new ArchiveRestoreRequest(5, 2026, 11, 42, "Перерахунок", LongOffset, Now.AddDays(-1));
+        _queue.RetryAsync(5, "SQL 1205", Arg.Any<CancellationToken>()).Returns(true);
+
+        var retried = await Core().FailRestoreAsync(request, ArchiveRestoreStatus.Failed, "SQL 1205", "LAND2026", Now, CancellationToken.None);
+
+        Assert.True(retried);
+        await _queue.Received(1).RetryAsync(5, "SQL 1205", Arg.Any<CancellationToken>());
+        await _queue.DidNotReceiveWithAnyArgs().CompleteAsync(default, default!, default, default, default);
+        await _notifier.Received(1).RestoreAsync(
+            ArchiveTransferMail.RestoreRetrying, 11, 42,
+            Arg.Is<IReadOnlyDictionary<string, string>>(a =>
+                a["attempt"] == "2" && a["maxAttempts"] == "3" && a["error"] == "SQL 1205" && a["projects"] == "LAND2026" && a["year"] == "2026"),
+            Arg.Any<CancellationToken>());
+        await _notifier.DidNotReceiveWithAnyArgs().TransferAsync(default, default!, default!, default);
+        await _uow.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>✎ restore-retry: третій збій (дві спроби вже були) — остаточний <c>Failed</c> і лист «не вдалося» зі спробами.</summary>
+    [Fact]
+    public async Task Третій_збій_повернення_остаточний_Failed_і_лист_зі_спробами()
+    {
+        var request = new ArchiveRestoreRequest(5, 2026, 11, 42, "Перерахунок", LongOffset, Now.AddDays(-3), Attempts: 2);
+
+        var retried = await Core().FailRestoreAsync(request, ArchiveRestoreStatus.Failed, "TimeoutException", "LAND2026", Now, CancellationToken.None);
+
+        Assert.False(retried);
+        await _queue.DidNotReceiveWithAnyArgs().RetryAsync(default, default!, default);
+        await _queue.Received(1).CompleteAsync(5, ArchiveRestoreStatus.Failed, Now, "TimeoutException", Arg.Any<CancellationToken>());
+        await _notifier.Received(1).TransferAsync(
+            ArchiveTransferMail.RestoreFailed,
+            Arg.Is<IReadOnlyList<int>>(p => p.Count == 1 && p[0] == 11),
+            Arg.Is<IReadOnlyDictionary<string, string>>(a => a["attempts"] == "3" && a["error"] == "TimeoutException"),
+            Arg.Any<CancellationToken>());
+        await _notifier.DidNotReceiveWithAnyArgs().RestoreAsync(default, default, default, default!, default);
+    }
+
+    /// <summary>✎ restore-retry: відмова запобіжника (50015) не повторюється — навіть перша: <c>Refused</c> і лист «не вдалося».</summary>
+    [Fact]
+    public async Task Відмова_запобіжника_не_повторюється()
+    {
+        var request = new ArchiveRestoreRequest(5, 2026, 11, 42, "Перерахунок", LongOffset, Now.AddDays(-1));
+
+        var retried = await Core().FailRestoreAsync(request, ArchiveRestoreStatus.Refused, "SQL 50015", "LAND2026", Now, CancellationToken.None);
+
+        Assert.False(retried);
+        await _queue.DidNotReceiveWithAnyArgs().RetryAsync(default, default!, default);
+        await _queue.Received(1).CompleteAsync(5, ArchiveRestoreStatus.Refused, Now, "SQL 50015", Arg.Any<CancellationToken>());
+        await _notifier.Received(1).TransferAsync(
+            ArchiveTransferMail.RestoreFailed, Arg.Any<IReadOnlyList<int>>(),
+            Arg.Is<IReadOnlyDictionary<string, string>>(a => a["attempts"] == "1"), Arg.Any<CancellationToken>());
+        await _notifier.DidNotReceiveWithAnyArgs().RestoreAsync(default, default, default, default!, default);
+    }
+
+    /// <summary>✎ restore-retry: запит скасовано, поки ніч падала, — повтору немає, листа теж.</summary>
+    [Fact]
+    public async Task Збій_скасованого_запиту_без_повтору_й_листа()
+    {
+        var request = new ArchiveRestoreRequest(5, 2026, 11, 42, "Перерахунок", LongOffset, Now.AddDays(-1), Attempts: 1);
+        _queue.RetryAsync(5, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(false);
+
+        Assert.False(await Core().FailRestoreAsync(request, ArchiveRestoreStatus.Failed, "SQL 1205", "LAND2026", Now, CancellationToken.None));
+
+        await _notifier.DidNotReceiveWithAnyArgs().RestoreAsync(default, default, default, default!, default);
+        await _notifier.DidNotReceiveWithAnyArgs().TransferAsync(default, default!, default!, default);
+        await _uow.DidNotReceiveWithAnyArgs().SaveChangesAsync(default);
+    }
+
+    [Theory]
+    [InlineData(ArchiveRestoreStatus.Failed, 0, true)]
+    [InlineData(ArchiveRestoreStatus.Failed, 1, true)]
+    [InlineData(ArchiveRestoreStatus.Failed, 2, false)]
+    [InlineData(ArchiveRestoreStatus.Refused, 0, false)]
+    [InlineData(ArchiveRestoreStatus.Cancelled, 0, false)]
+    public void Повтор_лише_технічного_збою_до_трьох_спроб(string status, int attemptsBefore, bool expected)
+    {
+        Assert.Equal(3, ArchiveRestoreRetry.MaxAttempts);
+        Assert.Equal(expected, ArchiveRestoreRetry.WillRetry(status, attemptsBefore));
+    }
+
+    /// <summary>✎ restore-retry: стан для вкладки — чекаючий запит після збою показує кількість спроб.</summary>
+    [Fact]
+    public async Task Стан_повернення_показує_спроби_чекаючого_запиту()
+    {
+        var project = ArrangeArchived();
+        _queue.FindPendingAsync(project.Id, Arg.Any<CancellationToken>())
+            .Returns(new ArchiveRestoreRequest(5, 2026, project.Id, 3, "раніше", LongOffset, Now.AddDays(-2), Attempts: 1));
+
+        var state = await Handler().GetStateAsync(project.Id, CancellationToken.None);
+
+        Assert.Equal(new UnarchivePendingView(5, 2026, LongOffset, Now.AddDays(-2), 1), state.Pending);
+    }
+
     // ── ✎ archive-tails: скасування поставленого повернення ─────────────────────
 
     [Fact]

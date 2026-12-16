@@ -24,7 +24,7 @@ public sealed class ArchiveRestoreQueue(EcrDbContext db) : IArchiveRestoreQueue
         var rows = await db.Database
             .SqlQuery<Row>(
                 $"""
-                 SELECT Id, Year, ProjectId, RequestedBy, Reason, WindowOffsetDays, CreatedAt
+                 SELECT Id, Year, ProjectId, RequestedBy, Reason, WindowOffsetDays, CreatedAt, Attempts
                    FROM itg.ArchiveTransferRequest WITH (UPDLOCK, HOLDLOCK)
                   WHERE ProjectId = {projectId} AND Direction = {Restore} AND Status = {ArchiveRestoreStatus.Pending}
                  """)
@@ -43,7 +43,7 @@ public sealed class ArchiveRestoreQueue(EcrDbContext db) : IArchiveRestoreQueue
         var rows = await db.Database
             .SqlQuery<Row>(
                 $"""
-                 SELECT Id, Year, ProjectId, RequestedBy, Reason, WindowOffsetDays, CreatedAt
+                 SELECT Id, Year, ProjectId, RequestedBy, Reason, WindowOffsetDays, CreatedAt, Attempts
                    FROM itg.ArchiveTransferRequest
                   WHERE Direction = {Restore} AND Status = {ArchiveRestoreStatus.Pending}
                  """)
@@ -81,7 +81,23 @@ public sealed class ArchiveRestoreQueue(EcrDbContext db) : IArchiveRestoreQueue
         var changed = await db.Database
             .ExecuteSqlAsync(
                 $"""
-                 UPDATE itg.ArchiveTransferRequest SET Status = {status}, DoneAt = {at}, Error = {errorCode}
+                 UPDATE itg.ArchiveTransferRequest
+                    SET Status = {status}, DoneAt = {at}, Error = COALESCE({errorCode}, Error),
+                        Attempts = Attempts + CASE WHEN {status} = {ArchiveRestoreStatus.Failed} THEN 1 ELSE 0 END
+                  WHERE Id = {id} AND Status = {ArchiveRestoreStatus.Pending}
+                 """,
+                ct)
+            .ConfigureAwait(false);
+        return changed == 1;
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> RetryAsync(long id, string errorCode, CancellationToken ct)
+    {
+        var changed = await db.Database
+            .ExecuteSqlAsync(
+                $"""
+                 UPDATE itg.ArchiveTransferRequest SET Attempts = Attempts + 1, Error = {errorCode}
                   WHERE Id = {id} AND Status = {ArchiveRestoreStatus.Pending}
                  """,
                 ct)
@@ -106,9 +122,11 @@ public sealed class ArchiveRestoreQueue(EcrDbContext db) : IArchiveRestoreQueue
 
         public DateTime CreatedAt { get; set; }
 
+        public int Attempts { get; set; }
+
         /// <summary>Запит; <paramref name="createdAtUtc"/> — <see cref="CreatedAt"/> з <c>Kind = Utc</c> (ставить викликач, L3-01).</summary>
         /// <param name="createdAtUtc">Момент створення, UTC.</param>
         public ArchiveRestoreRequest ToRequest(DateTime createdAtUtc)
-            => new(Id, Year, ProjectId, RequestedBy, Reason, WindowOffsetDays, createdAtUtc);
+            => new(Id, Year, ProjectId, RequestedBy, Reason, WindowOffsetDays, createdAtUtc, Attempts);
     }
 }

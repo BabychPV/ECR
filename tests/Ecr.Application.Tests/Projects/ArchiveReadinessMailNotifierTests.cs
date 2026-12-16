@@ -227,6 +227,7 @@ public sealed class ArchiveReadinessMailNotifierTests
                 "archive.transfer.unarchived", "archive.transfer.restoreFailed", // ✎ P8a: повернення з архіву
                 "archive.transfer.restoreAnnounced", "archive.transfer.restoreDeferred", // ✎ restore-tails: ніч повернення
                 "archive.transfer.unarchivedWindowExtended", // ✎ restore-tails: вікно продовжено (П9)
+                "archive.transfer.restoreRetrying", // ✎ restore-retry: збій, буде повтор наступної ночі
             ],
             ArchiveReadinessMailNotifier.EventCodes);
         Assert.Equal(

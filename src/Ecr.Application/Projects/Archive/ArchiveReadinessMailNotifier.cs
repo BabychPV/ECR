@@ -49,7 +49,8 @@ public sealed class ArchiveReadinessMailNotifier(
 
     /// <summary>
     /// ✎ P7a: префікс кодів подій нічного перенесення: <c>archive.transfer.{announced,done,deferred,failed}</c>; ✎ P8a/restore-tails —
-    /// і повернення: <c>{unarchived,restoreFailed,restoreAnnounced,restoreDeferred,unarchivedWindowExtended}</c>.
+    /// і повернення: <c>{unarchived,restoreFailed,restoreAnnounced,restoreDeferred,unarchivedWindowExtended}</c>; ✎ restore-retry —
+    /// <c>restoreRetrying</c>.
     /// </summary>
     public const string TransferEventPrefix = "archive.transfer.";
 

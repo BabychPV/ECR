@@ -44,6 +44,12 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// Мутації, що мають їх червонити: листи ночі повернення не шлються — червоні «Повернення…» і «Відкладене_повернення…»;
 /// без <c>UnarchiveWindowRecheck</c> — червоний «Закоротке_вікно…»; планування без черги — червоний «План_із_чергою…».
 /// </para>
+/// <para>
+/// ✎ restore-retry: роки 2068 (<see cref="FinalFailYear"/> — третій збій остаточний) і 2079 (<see cref="RetryCancelledYear"/> —
+/// скасований запит, що чекав повтору); «Збій_повернення…» тепер чекає повтору. Не запускались при написанні (ПК зайнятий) —
+/// перевірка в CI. Мутації: <c>ArchiveRestoreRetry.WillRetry</c> завжди <c>false</c> — червоний «Збій_повернення…»; завжди
+/// <c>true</c> — червоні «Третій_збій…» і «Відмова_50015…».
+/// </para>
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -61,6 +67,8 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
     private const int PreviewYear = 2067;
     private const int ExtendYear = 2069;
     private const int DeferYear = 2078;
+    private const int FinalFailYear = 2068;
+    private const int RetryCancelledYear = 2079;
     private const int Offset = 900; // кінець 2070 + 900 днів — далеко за «сьогодні» тестів.
 
     private static readonly DateTime Now = new(2072, 1, 10, 3, 45, 0, DateTimeKind.Utc);
@@ -134,8 +142,12 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// ✎ restore-retry: перший технічний збій — запит лишається <c>Pending</c> (спроба 1, остання помилка), лист «буде повтор,
+    /// спроба 2 з 3» тому, хто просив; листа «не вдалося» немає; решта ночі не робиться, пауза знята, архів той самий.
+    /// </summary>
     [Fact]
-    public async Task Збій_повернення_пауза_знята_запит_Failed_проєкт_в_архіві_архів_не_змінено()
+    public async Task Збій_повернення_пауза_знята_запит_у_черзі_на_повтор_проєкт_в_архіві_архів_не_змінено()
     {
         await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(FailYear), Key(FailYear));
         var doc = await ReadyProjectAsync(FailYear, 72m);
@@ -153,10 +165,103 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
             Assert.Equal(
                 [("plan", "Succeeded"), ("announced", "Succeeded"), ("paused", "Succeeded"), ("restoreFailed", "Failed"), ("cleared", "Succeeded")],
                 await StepsAsync(fromId));
-            Assert.Equal(ArchiveRestoreStatus.Failed, await ScalarAsync<string>($"SELECT Status FROM itg.ArchiveTransferRequest WHERE Id = {requestId}"));
+            Assert.Equal(1, await ScalarAsync<int>(
+                $"SELECT COUNT(*) FROM itg.MaintenanceRun WHERE Id > {fromId} AND JobCode = N'{ArchiveTransferJob.Code}' AND JSON_VALUE(DetailsJson, '$.step') = N'restoreFailed' AND JSON_VALUE(DetailsJson, '$.details.attempt') = N'1' AND JSON_VALUE(DetailsJson, '$.details.retryNextNight') = N'true'"));
+            Assert.Equal(ArchiveRestoreStatus.Pending, await ScalarAsync<string>($"SELECT Status FROM itg.ArchiveTransferRequest WHERE Id = {requestId}"));
+            Assert.Equal(1, await ScalarAsync<int>($"SELECT Attempts FROM itg.ArchiveTransferRequest WHERE Id = {requestId}"));
             Assert.Equal(nameof(InvalidOperationException), await ScalarAsync<string>($"SELECT Error FROM itg.ArchiveTransferRequest WHERE Id = {requestId}"));
+            Assert.Null(await ScalarAsync<DateTime?>($"SELECT DoneAt FROM itg.ArchiveTransferRequest WHERE Id = {requestId}"));
+            Assert.Equal((int)ProjectStatus.Archived, await ScalarAsync<int>($"SELECT Status FROM doc.Project WHERE Id = {doc.ProjectId}"));
+            Assert.Empty(run.Mails);
+            Assert.Equal([ArchiveTransferMail.RestoreAnnounced, ArchiveTransferMail.RestoreRetrying], run.RestoreMails.Select(m => m.Kind));
+            var retrying = run.RestoreMails[^1];
+            Assert.Equal((doc.ProjectId, 1), (retrying.ProjectId, retrying.RequestedBy));
+            Assert.Equal(("2", "3", nameof(InvalidOperationException)), (retrying.Args["attempt"], retrying.Args["maxAttempts"], retrying.Args["error"]));
+            ArchiveFingerprint.AssertUnchanged(before, await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None));
+
+            // Наступна ніч бачить той самий запит у черзі — зі спробою.
+            await using var db = sql.CreateContext();
+            var again = await new ArchiveRestoreQueue(db).FindPendingAsync(doc.ProjectId, CancellationToken.None);
+            Assert.Equal((requestId, 1), (again!.Id, again.Attempts));
+        }
+        finally
+        {
+            await CleanupAsync(requestId);
+        }
+    }
+
+    /// <summary>
+    /// ✎ restore-retry: третій технічний збій (дві спроби вже були) — запит <c>Failed</c> остаточно (спроб 3), лист «не вдалося»
+    /// зі спробами власнику; листа «буде повтор» немає; архів той самий, проєкт в архіві.
+    /// </summary>
+    [Fact]
+    public async Task Третій_збій_повернення_остаточний_Failed_і_лист_не_вдалося()
+    {
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(FinalFailYear), Key(FinalFailYear));
+        var doc = await ReadyProjectAsync(FinalFailYear, 68m);
+        var requestId = await EnqueueAsync(doc.ProjectId, FinalFailYear, Offset);
+        try
+        {
+            await ExecuteAsync($"UPDATE itg.ArchiveTransferRequest SET Attempts = 2, Error = N'SQL 1205' WHERE Id = {requestId};");
+            var before = await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None);
+            var fromId = await LastStepIdAsync();
+            var run = Arrange(FinalFailYear, [requestId], behavior: (_, _, _) => throw new TimeoutException("boom"));
+
+            await run.Job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+
+            Assert.Single(run.Executor.Calls);
+            Assert.Null(await StateAsync());
+            Assert.Equal(1, await ScalarAsync<int>(
+                $"SELECT COUNT(*) FROM itg.MaintenanceRun WHERE Id > {fromId} AND JobCode = N'{ArchiveTransferJob.Code}' AND JSON_VALUE(DetailsJson, '$.step') = N'restoreFailed' AND JSON_VALUE(DetailsJson, '$.details.attempt') = N'3' AND JSON_VALUE(DetailsJson, '$.details.retryNextNight') = N'false'"));
+            Assert.Equal(ArchiveRestoreStatus.Failed, await ScalarAsync<string>($"SELECT Status FROM itg.ArchiveTransferRequest WHERE Id = {requestId}"));
+            Assert.Equal(3, await ScalarAsync<int>($"SELECT Attempts FROM itg.ArchiveTransferRequest WHERE Id = {requestId}"));
+            Assert.Equal(nameof(TimeoutException), await ScalarAsync<string>($"SELECT Error FROM itg.ArchiveTransferRequest WHERE Id = {requestId}"));
             Assert.Equal((int)ProjectStatus.Archived, await ScalarAsync<int>($"SELECT Status FROM doc.Project WHERE Id = {doc.ProjectId}"));
             Assert.Equal(ArchiveTransferMail.RestoreFailed, Assert.Single(run.Mails).Kind);
+            Assert.DoesNotContain(run.RestoreMails, m => m.Kind == ArchiveTransferMail.RestoreRetrying);
+            ArchiveFingerprint.AssertUnchanged(before, await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None));
+        }
+        finally
+        {
+            await CleanupAsync(requestId);
+        }
+    }
+
+    /// <summary>
+    /// ✎ restore-retry: запит, що чекав повтору (спроба 1), людина скасувала до ночі — скасування проходить, остання помилка
+    /// лишається для історії, диригент запит не бере: ні процедури, ні паузи, ні листів.
+    /// </summary>
+    [Fact]
+    public async Task Скасований_запит_що_чекав_повтору_диригент_не_бере()
+    {
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(RetryCancelledYear), Key(RetryCancelledYear));
+        var doc = await ReadyProjectAsync(RetryCancelledYear, 79m);
+        var requestId = await EnqueueAsync(doc.ProjectId, RetryCancelledYear, Offset);
+        try
+        {
+            await ExecuteAsync($"UPDATE itg.ArchiveTransferRequest SET Attempts = 1, Error = N'SQL 1205' WHERE Id = {requestId};");
+            await using (var db = sql.CreateContext())
+            {
+                var queue = new ArchiveRestoreQueue(db);
+                Assert.Equal(1, (await queue.FindPendingAsync(doc.ProjectId, CancellationToken.None))!.Attempts);
+                Assert.True(await queue.CompleteAsync(requestId, ArchiveRestoreStatus.Cancelled, Now.AddHours(-1), null, CancellationToken.None));
+            }
+
+            var before = await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None);
+            var fromId = await LastStepIdAsync();
+            var run = Arrange(RetryCancelledYear, [requestId], transferEnabled: false);
+
+            await run.Job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+
+            Assert.Empty(run.Executor.Calls);
+            Assert.Null(await StateAsync());
+            Assert.DoesNotContain(await StepsAsync(fromId), s => s.Step.StartsWith("restore", StringComparison.Ordinal) || s.Step == "paused");
+            Assert.Equal(ArchiveRestoreStatus.Cancelled, await ScalarAsync<string>($"SELECT Status FROM itg.ArchiveTransferRequest WHERE Id = {requestId}"));
+            Assert.Equal(1, await ScalarAsync<int>($"SELECT Attempts FROM itg.ArchiveTransferRequest WHERE Id = {requestId}"));
+            Assert.Equal("SQL 1205", await ScalarAsync<string>($"SELECT Error FROM itg.ArchiveTransferRequest WHERE Id = {requestId}"));
+            Assert.Equal((int)ProjectStatus.Archived, await ScalarAsync<int>($"SELECT Status FROM doc.Project WHERE Id = {doc.ProjectId}"));
+            Assert.Empty(run.Mails);
+            Assert.Empty(run.RestoreMails);
             ArchiveFingerprint.AssertUnchanged(before, await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None));
         }
         finally
@@ -187,6 +292,9 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
             Assert.Equal(("cleared", "Succeeded"), steps[^1]);
             Assert.Equal(ArchiveRestoreStatus.Refused, await ScalarAsync<string>($"SELECT Status FROM itg.ArchiveTransferRequest WHERE Id = {requestId}"));
             Assert.Equal("SQL 50015", await ScalarAsync<string>($"SELECT Error FROM itg.ArchiveTransferRequest WHERE Id = {requestId}"));
+            // ✎ restore-retry: відмова запобіжника не повторюється й спробою не рахується.
+            Assert.Equal(0, await ScalarAsync<int>($"SELECT Attempts FROM itg.ArchiveTransferRequest WHERE Id = {requestId}"));
+            Assert.DoesNotContain(run.RestoreMails, m => m.Kind == ArchiveTransferMail.RestoreRetrying);
             Assert.Equal((int)ProjectStatus.Archived, await ScalarAsync<int>($"SELECT Status FROM doc.Project WHERE Id = {doc.ProjectId}"));
             Assert.Equal(ArchiveTransferMail.RestoreFailed, Assert.Single(run.Mails).Kind);
             ArchiveFingerprint.AssertUnchanged(before, await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None));
@@ -711,6 +819,8 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
 
         public Task<bool> CompleteAsync(long id, string status, DateTime at, string? errorCode, CancellationToken ct)
             => inner.CompleteAsync(id, status, at, errorCode, ct);
+
+        public Task<bool> RetryAsync(long id, string errorCode, CancellationToken ct) => inner.RetryAsync(id, errorCode, ct);
     }
 
     /// <summary>Справжній виконавець повернення; запам'ятовує стан вікна на момент виклику й дає підмінити поведінку.</summary>

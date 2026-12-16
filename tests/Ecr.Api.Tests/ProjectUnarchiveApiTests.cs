@@ -99,6 +99,7 @@ public sealed class ProjectUnarchiveApiTests(SqlServerFixture sql)
             Assert.Equal(2026, shown.GetProperty("year").GetInt32());
             Assert.Equal(LongOffset, shown.GetProperty("windowOffsetDays").GetInt32());
             Assert.Equal(pending.GetProperty("restoreRequestId").GetRawText(), shown.GetProperty("requestId").GetRawText());
+            Assert.Equal(0, shown.GetProperty("attempts").GetInt32()); // ✎ restore-retry: ще не пробували.
 
             // 5. Повтор — 409, другого рядка черги немає.
             await AssertProblemAsync(

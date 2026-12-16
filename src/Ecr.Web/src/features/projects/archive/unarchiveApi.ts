@@ -26,6 +26,12 @@ export const SuggestedDaysAhead = 30;
 /** Найбільше зміщення вікна (`ProjectWindowSettings.MaxOffsetDays`). */
 export const MaxOffsetDays = 3660;
 
+/**
+ * ✎ restore-retry: скільки нічних спроб повернення робить сервер, перш ніж здатися (`ArchiveRestoreRetry.MaxAttempts`) —
+ * для позначки «повторна спроба N з 3».
+ */
+export const MaxRestoreAttempts = 3;
+
 /** Ключ стану — під префіксом проєкту: перечитування переліку проєктів (`['projects']`) перечитує й його. */
 export function unarchiveStateKey(projectId: number): readonly unknown[] {
   return ['projects', projectId, 'unarchive'];

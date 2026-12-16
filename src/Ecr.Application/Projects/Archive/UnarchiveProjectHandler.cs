@@ -29,7 +29,11 @@ public sealed record UnarchiveProjectResult(int ProjectId, string State, int Yea
 /// <param name="Year">Рік, який повернеться (партиція спільна — для всіх проєктів року).</param>
 /// <param name="WindowOffsetDays">Нове власне зміщення вікна; <c>null</c> — «як у системі».</param>
 /// <param name="RequestedAtUtc">Коли попросили (UTC).</param>
-public sealed record UnarchivePendingView(long RequestId, int Year, int? WindowOffsetDays, DateTime RequestedAtUtc);
+/// <param name="Attempts">
+/// ✎ restore-retry: невдалих нічних спроб досі (0 — ще не пробували); більше 0 — наступна ніч — повторна спроба
+/// <c>Attempts + 1</c> з <see cref="ArchiveRestoreRetry.MaxAttempts"/>.
+/// </param>
+public sealed record UnarchivePendingView(long RequestId, int Year, int? WindowOffsetDays, DateTime RequestedAtUtc, int Attempts);
 
 /// <summary>✎ P8b: стан повернення проєкту з архіву для вкладки Lifecycle.</summary>
 /// <param name="ProjectId">Проєкт.</param>
@@ -205,32 +209,60 @@ public sealed class ProjectUnarchiving(
         return unarchived;
     }
 
-    /// <summary>Нічний диригент: повернення не вдалося — запит закрито станом, лист тим, хто чекав. Проєкт лишається в архіві.</summary>
+    /// <summary>
+    /// Нічний диригент: повернення не вдалося — запит закрито станом, лист тим, хто чекав. Проєкт лишається в архіві.
+    /// ✎ restore-retry: технічний збій (<see cref="ArchiveRestoreStatus.Failed"/>), поки спроби ще є
+    /// (<see cref="ArchiveRestoreRetry.WillRetry"/>), запит НЕ закривається — лишається <see cref="ArchiveRestoreStatus.Pending"/>
+    /// зі спробою + 1, лист <see cref="ArchiveTransferMail.RestoreRetrying"/> тому, хто просив, і власнику; наступна ніч пробує
+    /// знову. Відмова запобіжника й останній збій — як раніше, <see cref="ArchiveTransferMail.RestoreFailed"/> (з кількістю спроб).
+    /// </summary>
     /// <param name="request">Запит.</param>
     /// <param name="status"><see cref="ArchiveRestoreStatus.Failed"/> чи <see cref="ArchiveRestoreStatus.Refused"/>.</param>
     /// <param name="error">Номер помилки чи тип винятку.</param>
     /// <param name="projectCode">Код проєкту для листа.</param>
     /// <param name="now">Момент.</param>
     /// <param name="ct">Скасування.</param>
-    public async Task FailRestoreAsync(
+    /// <returns><c>true</c> — запит лишився в черзі на повтор наступної ночі.</returns>
+    public async Task<bool> FailRestoreAsync(
         ArchiveRestoreRequest request, string status, string error, string projectCode, DateTime now, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
+        var retry = ArchiveRestoreRetry.WillRetry(status, request.Attempts);
+        var attempts = request.Attempts + 1; // ця ніч — теж спроба.
+        var retried = false;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
-            _ = await queue.CompleteAsync(request.Id, status, now, error, innerCt).ConfigureAwait(false);
-            await notifier.TransferAsync(
-                ArchiveTransferMail.RestoreFailed,
-                [request.ProjectId],
-                new Dictionary<string, string>(StringComparer.Ordinal)
+            retried = false;
+            var args = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["projects"] = projectCode,
+                ["year"] = request.Year.ToString(CultureInfo.InvariantCulture),
+                ["error"] = error,
+                ["attempts"] = attempts.ToString(CultureInfo.InvariantCulture),
+                ["maxAttempts"] = ArchiveRestoreRetry.MaxAttempts.ToString(CultureInfo.InvariantCulture),
+            };
+            if (retry)
+            {
+                // Скасовано людиною між читанням і цією миттю — ні повтору, ні листа.
+                if (!await queue.RetryAsync(request.Id, error, innerCt).ConfigureAwait(false))
                 {
-                    ["projects"] = projectCode,
-                    ["year"] = request.Year.ToString(CultureInfo.InvariantCulture),
-                    ["error"] = error,
-                },
-                innerCt).ConfigureAwait(false);
+                    return;
+                }
+
+                // Номер НАСТУПНОЇ спроби (наступна ніч): після першого збою — 2 з 3.
+                args["attempt"] = (attempts + 1).ToString(CultureInfo.InvariantCulture);
+                await notifier.RestoreAsync(ArchiveTransferMail.RestoreRetrying, request.ProjectId, request.RequestedBy, args, innerCt)
+                    .ConfigureAwait(false);
+                await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+                retried = true;
+                return;
+            }
+
+            _ = await queue.CompleteAsync(request.Id, status, now, error, innerCt).ConfigureAwait(false);
+            await notifier.TransferAsync(ArchiveTransferMail.RestoreFailed, [request.ProjectId], args, innerCt).ConfigureAwait(false);
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
+        return retried;
     }
 }
 
@@ -299,7 +331,9 @@ public sealed class UnarchiveProjectHandler(
         var pending = await queue.FindPendingAsync(projectId, ct).ConfigureAwait(false);
         return new UnarchiveStateView(
             projectId,
-            pending is null ? null : new UnarchivePendingView(pending.Id, pending.Year, pending.WindowOffsetDays, pending.CreatedAt));
+            pending is null
+                ? null
+                : new UnarchivePendingView(pending.Id, pending.Year, pending.WindowOffsetDays, pending.CreatedAt, pending.Attempts));
     }
 
     /// <summary>Повертає проєкт у роботу або ставить нічне повернення року.</summary>
