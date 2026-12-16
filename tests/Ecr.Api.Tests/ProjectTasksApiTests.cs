@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
@@ -164,6 +165,80 @@ public sealed class ProjectTasksApiTests(SqlServerFixture sql)
         Assert.DoesNotContain(
             await ItemsAsync(app, managerClient).ConfigureAwait(true), i => i.GetProperty("kind").GetString() == "AssignYearSource");
     }
+
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Проєкт_джерело_без_наступника_після_переходу_року_і_зникає_після_запису_нового_року()
+    {
+        // ✎ §7.7: потік НЕ прив'язаний до проєкту нового року; останній рік із джерелом — поточний (від годинника, щоб
+        // тест не старів), проєкт-джерело наступника не має.
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync().ConfigureAwait(true);
+        var admin = await NewUserAsync(doc.ProjectId, GrantLevel.Read, SourceRights).ConfigureAwait(true);
+        var reader = await NewUserAsync(doc.ProjectId, GrantLevel.Manage, LifecycleRights).ConfigureAwait(true);
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var lastYear = (short)DateTime.UtcNow.Year;
+        var newYear = (short)(lastYear + 1);
+
+        int subjectId;
+        await using (var db = Context())
+        {
+            var source = new DataSource(EcrCode.Create("MTNS_" + tag), Name("source"), ExternalTransport.Sql, "sql://test", "secret-" + tag);
+            db.DataSources.Add(source);
+            var methodology = new Methodology(EcrCode.Create("MTN_" + tag), Name("my tasks"));
+            db.Methodologies.Add(methodology);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            var subject = new CalcSubject(
+                "MTN_" + tag, "No successor " + tag, source.Id,
+                "SELECT EFID, StartTime FROM t WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd",
+                "EFID", "StartTime", methodology.Id, CalcSubjectGrain.Event);
+            db.CalcSubjects.Add(subject);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+
+            db.CalcSubjectSourceProjects.Add(new CalcSubjectSourceProject(subject.Id, lastYear, doc.ProjectId));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            subjectId = subject.Id;
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var adminClient = await SignedInAsync(app, admin.UserName).ConfigureAwait(true);
+        using var readerClient = await SignedInAsync(app, reader.UserName).ConfigureAwait(true);
+
+        // Новий рік не почався, переходу року ще не було — наступник ще може з'явитися сам.
+        Assert.DoesNotContain(
+            await ItemsAsync(app, adminClient).ConfigureAwait(true), i => IsNoSuccessor(i, doc.ProjectId));
+
+        // Перехід року відбувся без наступника (рядок doc.ProjectRollover, «пропущено»).
+        await using (var db = Context())
+        {
+            db.ProjectRollovers.Add(new ProjectRollover(doc.ProjectId, newYear, DateTime.UtcNow));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        var item = Assert.Single(await ItemsAsync(app, adminClient).ConfigureAwait(true), i => IsNoSuccessor(i, doc.ProjectId));
+        Assert.Equal((int)newYear, item.GetProperty("year").GetInt32());
+        Assert.Equal(1, item.GetProperty("streams").GetInt32());
+        Assert.Equal(subjectId, item.GetProperty("calcSubjectId").GetInt32());
+        Assert.Equal("MTN_" + tag, item.GetProperty("calcSubjectCode").GetString());
+        Assert.False(string.IsNullOrEmpty(item.GetProperty("projectCode").GetString()));
+
+        // ⛔ Без прав запису року — завдання немає.
+        Assert.DoesNotContain(
+            await ItemsAsync(app, readerClient).ConfigureAwait(true), i => IsNoSuccessor(i, doc.ProjectId));
+
+        await using (var db = Context())
+        {
+            db.CalcSubjectSourceProjects.Add(new CalcSubjectSourceProject(subjectId, newYear, doc.ProjectId));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        Assert.DoesNotContain(
+            await ItemsAsync(app, adminClient).ConfigureAwait(true), i => IsNoSuccessor(i, doc.ProjectId));
+    }
+
+    private static bool IsNoSuccessor(JsonElement item, int projectId)
+        => item.GetProperty("kind").GetString() == "SourceProjectNoSuccessor"
+           && item.GetProperty("projectId").GetInt32() == projectId;
 
     private EcrDbContext Context() => new TestDocumentBuilder(sql.ConnectionString).CreateContext();
 

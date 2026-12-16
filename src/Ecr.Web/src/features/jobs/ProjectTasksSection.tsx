@@ -7,7 +7,8 @@ import { projectTaskHref, projectTaskItems, useProjectTasks, type ProjectTaskIte
 
 /**
  * ✎ project-window (етап 6, §9 п.5): блок «Завдання проєктів» у шухляді «My tasks» - активувати чернетку наступного
- * року, подати/погодити аркуші для архівації, призначити проєкт-джерело на рік.
+ * року, подати/погодити аркуші для архівації, призначити проєкт-джерело на рік (також коли торішній проєкт-джерело
+ * потоку не має наступника, §7.7).
  *
  * Прецедент - `ReturnedSheetsSection`: порожній і завантажувальний стани мовчать, відмова видима з повтором. Рядок
  * зникає сам, щойно умову виконано (живий запит на сервері).
@@ -111,6 +112,16 @@ function describe(item: ProjectTaskItem, year: string): { title: string; details
           submitted: String(item.submittedNotApproved),
         }),
         action: t('myTasks.projectTasks.openReadiness'),
+      };
+    case 'SourceProjectNoSuccessor':
+      // ✎ §7.7: projectCode - торішній проєкт-джерело без наступника, year - новий рік без джерела.
+      return {
+        title: t('myTasks.projectTasks.noSuccessor', { year }),
+        details:
+          item.calcSubjectCode === null || item.calcSubjectCode === undefined
+            ? t('myTasks.projectTasks.noSuccessorStreams', { project: item.projectCode, count: String(item.streams) })
+            : t('myTasks.projectTasks.noSuccessorStream', { project: item.projectCode, stream: item.calcSubjectCode }),
+        action: t('myTasks.projectTasks.openStreams'),
       };
     default:
       return {
