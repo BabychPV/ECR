@@ -5310,6 +5310,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/settings/project-rollover/recipients` | глобальне `Project.Manage` (перелік замінюється цілком; 422 — рядок не «рівно користувач або роль», без каналу, невідомий, >100) | 8 |
 | `GET` | `/api/v1/settings/project-archive` | глобальне `Project.Manage` (✎ project-window, етап 7, порція 2: перемикачі автопозначки й нічного перенесення) | 8 |
 | `PUT` | `/api/v1/settings/project-archive` | глобальне `Project.Manage` (`null` — не змінювати; пишеться лише змінений ключ) | 8 |
+| `GET` | `/api/v1/settings/project-archive/transfer-preview` | глобальне `Project.Manage` (✎ archive-tails: які роки й проєкти нічне перенесення забрало б найближчої ночі; лише читання) | 8 |
 | `GET` | `/api/v1/maintenance/window` | — (будь-хто, хто увійшов; ✎ project-window, етап 7, порція 2, P7b: стан вікна обслуговування нічного перенесення для банера) | 8 |
 | `GET` | `/api/v1/me` | — | 1 |
 | `GET` | `/api/v1/me/preferences` | — | 4 |
@@ -8156,6 +8157,11 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
     пропозиція +30 — П9) і шле зміщення від кінця року; позначка «Return scheduled for tonight». Тексти —
     `seed/features/PROJECTS-unarchive-ui.sql`. ⚠ Виправлено `ArchiveRestoreQueue.FindPendingAsync` (P8a): `Take(1)` без
     `OrderBy` давав попередження EF (у тестах — 500).
+  - ✎ Хвости порції 2 (2026-12-16, archive-tails): `GET /settings/project-archive/transfer-preview` →
+    `ArchiveTransferPreviewView` `{ transferEnabled, years: [{ year, projects: [{ projectId, code }] }] }` — кандидати плану
+    `ArchiveTransferPreviewHandler` (`WouldTransfer`: незалежно від перемикача), глобальне `Project.Manage`, 403 без нього.
+    Споживач — розділ «What moves to the archive tonight» діалогу «Archive settings…» (`ArchiveSettingsDialog.tsx`, запит
+    лише відкритим діалогом). Тексти — `seed/features/PROJECTS-archive-tails.sql`.
 - ✎ Етап 7, друга порція, P1 (2026-12-15) — системні налаштування архіву:
   - `GET /settings/project-archive` → `ProjectArchiveSettingsView` `{ autoMark, transferEnabled }`; `PUT` — тіло
     `{ autoMark: bool|null, transferEnabled: bool|null }` (`null` — не змінювати) → те саме. Ключі `sys_ecr.SystemSetting`:

@@ -119,3 +119,25 @@ public sealed class ArchiveTransferPreviewHandler(
         return await planning.PlanAsync(clock.UtcNow, ct).ConfigureAwait(false);
     }
 }
+
+/// <summary>✎ archive-tails: рік, який нічне перенесення забрало б, і його проєкти.</summary>
+/// <param name="Year">Рік.</param>
+/// <param name="Projects">Усі проєкти року (партиція спільна — переїжджають разом).</param>
+public sealed record ArchiveTransferPreviewYear(int Year, IReadOnlyList<ArchiveTransferProjectRef> Projects);
+
+/// <summary>
+/// ✎ archive-tails: відповідь <c>GET /api/v1/settings/project-archive/transfer-preview</c> — що найближча ніч перенесе в
+/// архів (<see cref="ArchiveTransferPlan.WouldTransfer"/>: незалежно від перемикача, щоб адміністратор бачив план ДО ввімкнення).
+/// </summary>
+/// <param name="TransferEnabled">Чинний перемикач нічного перенесення; <c>false</c> — список «було б перенесено».</param>
+/// <param name="Years">Роки-кандидати за зростанням; порожньо — цієї ночі нічого не переїде.</param>
+public sealed record ArchiveTransferPreviewView(bool TransferEnabled, IReadOnlyList<ArchiveTransferPreviewYear> Years)
+{
+    /// <summary>Вид із плану.</summary>
+    /// <param name="plan">План планувальника.</param>
+    public static ArchiveTransferPreviewView Of(ArchiveTransferPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        return new(plan.Enabled, [.. plan.WouldTransfer.Select(y => new ArchiveTransferPreviewYear(y.Year, y.Projects))]);
+    }
+}

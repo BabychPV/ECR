@@ -2124,6 +2124,68 @@
         ],
         "type": "object"
       },
+      "ArchiveTransferPreviewView": {
+        "description": "✎ archive-tails: відповідь `GET /api/v1/settings/project-archive/transfer-preview` — що найближча ніч перенесе в\nархів (IReadOnlyList&lt;ArchiveTransferYearPlan&gt; ArchiveTransferPlan.WouldTransfer: незалежно від перемикача, щоб адміністратор бачив план ДО ввімкнення).",
+        "properties": {
+          "transferEnabled": {
+            "description": "Чинний перемикач нічного перенесення; `false` — список «було б перенесено».",
+            "type": "boolean"
+          },
+          "years": {
+            "description": "Роки-кандидати за зростанням; порожньо — цієї ночі нічого не переїде.",
+            "items": {
+              "$ref": "#/components/schemas/ArchiveTransferPreviewYear"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "transferEnabled",
+          "years"
+        ],
+        "type": "object"
+      },
+      "ArchiveTransferPreviewYear": {
+        "description": "✎ archive-tails: рік, який нічне перенесення забрало б, і його проєкти.",
+        "properties": {
+          "projects": {
+            "description": "Усі проєкти року (партиція спільна — переїжджають разом).",
+            "items": {
+              "$ref": "#/components/schemas/ArchiveTransferProjectRef"
+            },
+            "type": "array"
+          },
+          "year": {
+            "description": "Рік.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "projects"
+        ],
+        "type": "object"
+      },
+      "ArchiveTransferProjectRef": {
+        "description": "Проєкт у плані.",
+        "properties": {
+          "code": {
+            "description": "Код.",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "Проєкт.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "projectId",
+          "code"
+        ],
+        "type": "object"
+      },
       "ArchivedRegistryDto": {
         "description": "Архівований довідник у переліку.",
         "properties": {
@@ -90280,6 +90342,56 @@
           }
         },
         "summary": "Зберігає системні налаштування архіву; `null` — значення не змінювати.",
+        "tags": [
+          "ProjectArchiveSettings"
+        ]
+      }
+    },
+    "/api/v1/settings/project-archive/transfer-preview": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveTransferPreviewView"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveTransferPreviewView"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveTransferPreviewView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "✎ archive-tails: що нічне перенесення перенесло б найближчої ночі — роки й проєкти (лише читання; незалежно від\nперемикача, `transferEnabled` — чинне значення).",
         "tags": [
           "ProjectArchiveSettings"
         ]

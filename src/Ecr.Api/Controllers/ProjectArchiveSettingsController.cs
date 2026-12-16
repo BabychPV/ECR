@@ -12,7 +12,8 @@ namespace Ecr.Api.Controllers;
 [ApiController]
 [Route("api/v1/settings/project-archive")]
 [Authorize]
-public sealed class ProjectArchiveSettingsController(ProjectArchiveSettingsHandlers handlers) : ControllerBase
+public sealed class ProjectArchiveSettingsController(
+    ProjectArchiveSettingsHandlers handlers, ArchiveTransferPreviewHandler preview) : ControllerBase
 {
     /// <summary>Чинні системні налаштування архіву.</summary>
     /// <param name="ct">Скасування.</param>
@@ -30,4 +31,15 @@ public sealed class ProjectArchiveSettingsController(ProjectArchiveSettingsHandl
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> Put([FromBody] SaveProjectArchiveSettingsRequest request, CancellationToken ct)
         => Ok(await handlers.SaveAsync(request, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// ✎ archive-tails: що нічне перенесення перенесло б найближчої ночі — роки й проєкти (лише читання; незалежно від
+    /// перемикача, <c>transferEnabled</c> — чинне значення).
+    /// </summary>
+    /// <param name="ct">Скасування.</param>
+    [HttpGet("transfer-preview")]
+    [ProducesResponseType<ArchiveTransferPreviewView>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> TransferPreview(CancellationToken ct)
+        => Ok(ArchiveTransferPreviewView.Of(await preview.GetAsync(ct).ConfigureAwait(false)));
 }

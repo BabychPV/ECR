@@ -116,6 +116,73 @@ public sealed class ProjectArchiveSettingsApiTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// ✎ archive-tails: <c>GET /api/v1/settings/project-archive/transfer-preview</c> — лише роки-кандидати (усі проєкти року
+    /// заархівовані й готові) з усіма їхніми проєктами; рік, де є активний проєкт, не показується; 403 без глобального
+    /// <c>Project.Manage</c>. Нічого не змінює.
+    /// </summary>
+    /// <remarks>
+    /// Сховище фактів — справжнє, але бачить лише проєкти тесту (спільна база), межі партицій «є» (заглушка: SPLIT тут не
+    /// предмет). Мутації (локально): маршрут без <c>WouldTransfer</c> (усі роки плану) — червоний (блокований рік у списку);
+    /// без перевірки права в обробнику — червоний (403).
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Попередній_перегляд_перенесення_лише_кандидати_з_проєктами_й_право()
+    {
+        var ready = await ReadyProjectAsync(2084, archived: true);
+        var blockedArchived = await ReadyProjectAsync(2083, archived: true);
+        var blockedActive = await ReadyProjectAsync(2083, archived: false);
+        int[] ids = [ready.Id, blockedArchived.Id, blockedActive.Id];
+        var manager = await ArrangeUserAsync("Project.Manage", "Document.View");
+        var plain = await ArrangeUserAsync("Security.ManageUsers", "Document.View");
+        using var baseApp = new EcrApiFactory(sql);
+        using var app = baseApp.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+            services.AddScoped<IArchiveTransferStore>(sp => new OnlyProjects(new ArchiveTransferStore(sp.GetRequiredService<EcrDbContext>()), ids))));
+        var client = await SignInAsync(app, baseApp, manager.UserName);
+        var other = await SignInAsync(app, baseApp, plain.UserName);
+        var previewUrl = new Uri("/api/v1/settings/project-archive/transfer-preview", UriKind.Relative);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.GetAsync(previewUrl)).StatusCode);
+
+        var preview = await JsonAsync(baseApp, await client.GetAsync(previewUrl));
+        Assert.True(preview.GetProperty("transferEnabled").ValueKind is JsonValueKind.True or JsonValueKind.False);
+        var year = Assert.Single(preview.GetProperty("years").EnumerateArray());
+        Assert.Equal(2084, year.GetProperty("year").GetInt32());
+        var project = Assert.Single(year.GetProperty("projects").EnumerateArray());
+        Assert.Equal(ready.Id, project.GetProperty("projectId").GetInt32());
+        Assert.Equal(ready.Code, project.GetProperty("code").GetString());
+
+        // Лише читання: проєкти в тому самому стані.
+        Assert.Equal((long)ProjectStatus.Archived, await ScalarAsync($"SELECT Status FROM doc.Project WHERE Id = {ready.Id}"));
+        Assert.Equal((long)ProjectStatus.Active, await ScalarAsync($"SELECT Status FROM doc.Project WHERE Id = {blockedActive.Id}"));
+    }
+
+    /// <summary>Річний проєкт року <paramref name="year"/> із закритими періодами; заархівований або активний.</summary>
+    private async Task<(int Id, string Code)> ReadyProjectAsync(int year, bool archived)
+    {
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: (year * 100) + 1, rowCount: 1);
+        await ExecuteAsync($"""
+            UPDATE doc.Project SET Status = {(int)(archived ? ProjectStatus.Archived : ProjectStatus.Active)},
+                   PeriodKind = {(int)PeriodKind.Yearly}, ClosedAt = {(archived ? "SYSUTCDATETIME()" : "NULL")} WHERE Id = {doc.ProjectId};
+            UPDATE doc.Period SET State = {(int)PeriodState.Closed} WHERE ProjectId = {doc.ProjectId};
+            """);
+        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+        var code = await db.Projects.AsNoTracking().Where(p => p.Id == doc.ProjectId).Select(p => p.Code).SingleAsync();
+        return (doc.ProjectId, code);
+    }
+
+    /// <summary>Справжнє сховище, але бачить лише проєкти тесту; межі партицій — усі потрібні.</summary>
+    private sealed class OnlyProjects(IArchiveTransferStore inner, IReadOnlyCollection<int> ids) : IArchiveTransferStore
+    {
+        public async Task<IReadOnlyList<Ecr.Domain.Entities.Documents.Project>> ListProjectsWithPeriodsAsync(CancellationToken ct)
+            => [.. (await inner.ListProjectsWithPeriodsAsync(ct)).Where(p => ids.Contains(p.Id))];
+
+        public Task<IReadOnlyList<int>> PartitionBoundsAsync(int fromKey, int toKey, CancellationToken ct)
+            => Task.FromResult<IReadOnlyList<int>>([.. Enumerable.Range(fromKey, toKey - fromKey + 1)]);
+    }
+
     private Task<ArchiveFingerprintSnapshot> FingerprintAsync()
         => ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None, ["doc.Project", "doc.Period"]);
 

@@ -6,7 +6,13 @@ import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { DialogFooter, DisabledReason, FormModal } from '@/shared/ui/FormModal';
 import { showDone } from '@/shared/ui/notify';
-import { fetchProjectArchiveSettings, projectArchiveSettingsKey, saveProjectArchiveSettings } from './archiveSettingsApi';
+import {
+  archiveTransferPreviewKey,
+  fetchArchiveTransferPreview,
+  fetchProjectArchiveSettings,
+  projectArchiveSettingsKey,
+  saveProjectArchiveSettings,
+} from './archiveSettingsApi';
 
 /**
  * ✎ project-window (етап 7, порція 2, P1): системні перемикачі архіву — автопозначка «заархівовано» після закриття вікна
@@ -16,6 +22,7 @@ import { fetchProjectArchiveSettings, projectArchiveSettingsKey, saveProjectArch
  * ⚠ Перемикачі діють на ВСІ проєкти: попередження видно завжди. Типові, коли значення ще не задавали: обидва
  * увімкнені (рішення власника 15.12) — їх показує сервер, клієнт не вгадує.
  * Сервер шле лише змінене (`null` — не змінювати), тож випадкове збереження не створює рядка перенесення.
+ * ✎ archive-tails: розділ «що буде перенесено найближчої ночі» — `GET …/transfer-preview`, лише відкритим діалогом.
  */
 export function ArchiveSettingsDialog({
   opened,
@@ -100,6 +107,8 @@ export function ArchiveSettingsDialog({
           </Text>
         )}
 
+        <TransferPreview opened={opened} />
+
         {save.error !== null && <ErrorAlert error={save.error} />}
 
         <DialogFooter wrap="nowrap">
@@ -126,5 +135,51 @@ export function ArchiveSettingsDialog({
         </DialogFooter>
       </Stack>
     </FormModal>
+  );
+}
+
+/**
+ * ✎ archive-tails: що нічне перенесення забрало б найближчої ночі — рік → проєкти (усі проєкти року переїжджають разом).
+ * Лише читання; запит — щоразу, як діалог відкривають (план залежить від готовності, що змінюється протягом дня).
+ */
+function TransferPreview({ opened }: { readonly opened: boolean }): JSX.Element {
+  const preview = useQuery({
+    queryKey: archiveTransferPreviewKey,
+    queryFn: fetchArchiveTransferPreview,
+    enabled: opened,
+    staleTime: 0,
+  });
+  const data = preview.data;
+
+  return (
+    <Stack gap="xs" data-archive-transfer-preview="">
+      <Text size="sm" fw={600}>
+        {t('projects.archiveTransferPreview.title')}
+      </Text>
+      {preview.error !== null && <ErrorAlert error={preview.error} onRetry={() => void preview.refetch()} />}
+      {data === undefined && preview.error === null && (
+        <Text size="sm" c="dimmed">
+          {t('projects.archiveTransferPreview.loading')}
+        </Text>
+      )}
+      {data !== undefined && data.years.length === 0 && (
+        <Text size="sm" c="dimmed" data-archive-transfer-preview-empty="">
+          {t('projects.archiveTransferPreview.empty')}
+        </Text>
+      )}
+      {data !== undefined && data.years.length > 0 && !data.transferEnabled && (
+        <Text size="sm" c="dimmed" data-archive-transfer-preview-off="">
+          {t('projects.archiveTransferPreview.off')}
+        </Text>
+      )}
+      {data?.years.map((year) => (
+        <Text size="sm" key={year.year} data-archive-transfer-preview-year={year.year}>
+          {t('projects.archiveTransferPreview.year', {
+            year: year.year,
+            projects: year.projects.map((project) => project.code).join(', '),
+          })}
+        </Text>
+      ))}
+    </Stack>
   );
 }
