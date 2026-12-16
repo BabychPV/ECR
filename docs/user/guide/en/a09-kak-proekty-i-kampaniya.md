@@ -242,7 +242,7 @@ Goal: get the draft of the next-year project with settings, templates, routes an
 
 To change the automatic creation, open the “General” tab, the “Next-year project” block: “Change year rollover…” for this project, “Year rollover system defaults…” for all projects (the “Manage projects” permission in general).
 
-<!-- project-window: етап 6/7 — додати після злиття -->
+**Who is notified.** The letter about the created draft and the reminder go to the recipients of the project: the block “Year rollover notifications” (“General” tab, “Next-year project”): add users (“Add a user”) or roles, tick “Email” and/or “My tasks”, click “Save recipients”. An empty list means the system defaults (“Year rollover system defaults…”), then the project owner, then the holders of a role with the “Manage projects” permission. A user without an email address gets no letters; an inactive user is not notified.
 
 **If it does not work:**
 - The button is missing, and the block says the project does not cover a single calendar year. A next-year project is not created for such a project; clone it (A9.6).
