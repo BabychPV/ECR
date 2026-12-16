@@ -108,6 +108,28 @@ public sealed class RowWindowFetchJobTests(SqlServerFixture sql)
         Assert.False((await CellsAsync(stand, "R1")).ContainsKey(stand.VolumeColumn));
     }
 
+    /// <summary>
+    /// fx-source-entity-active-toggle: сутність джерела прив'язки вимкнено з інтерфейсу — рядок не питає джерело і не пише ні
+    /// значення, ні провенансу відмови (вимкнено — не збій). До правки — запит до джерела й значення в комірці.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Directive", "HSE301-A1")]
+    public async Task Вимкнена_сутність_джерела_не_питається_і_нічого_не_пише()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await ExecuteAsync($"UPDATE ext.SourceEntity SET IsActive = 0 WHERE Id = {stand.SourceEntityId}");
+        var source = new FakeWindowSource(Result(5m));
+
+        await RunAsync(stand, source);
+
+        Assert.Empty(source.Requests);
+        Assert.Empty(await ValuesAsync(stand));
+        Assert.False((await CellsAsync(stand, "R1")).ContainsKey(stand.VolumeColumn));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -505,7 +527,8 @@ public sealed class RowWindowFetchJobTests(SqlServerFixture sql)
         int StdCubicId,
         int PerHourId,
         int HumanId,
-        int RoleId) : IAsyncDisposable
+        int RoleId,
+        int SourceEntityId = 0) : IAsyncDisposable
     {
         public ValueTask DisposeAsync() => Cleanup();
     }
@@ -573,7 +596,8 @@ public sealed class RowWindowFetchJobTests(SqlServerFixture sql)
             stdCubic.Id,
             perHour.Id,
             humanId,
-            roleId);
+            roleId,
+            entity.Id);
     }
 
     private sealed record UnitIds(int StdCubicId, int PerHourId);
