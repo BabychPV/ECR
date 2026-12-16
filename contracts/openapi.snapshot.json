@@ -38312,7 +38312,7 @@
             ]
           },
           "reason": {
-            "description": "`eventMap`, `elementTemplate`, `elementAttribute`, `staysElement`, `catalogUnavailable`,\n        `conflict`, `revert`.",
+            "description": "`eventMap`, `elementTemplate`, `elementAttribute`, `staysElement`, `catalogUnavailable`,\n        `conflict`, `revert`, `view`.",
             "type": "string"
           },
           "toKind": {

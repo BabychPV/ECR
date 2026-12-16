@@ -61,6 +61,29 @@ public static class RuleMatcher
         return null;
     }
 
+    /// <summary>
+    /// ✎ fx-script-check-external-streams: чи прогін суб'єкта може дати рядки методології <paramref name="methodologyId"/> — те
+    /// саме правило, що й прогін (<c>RunCalcSubjectHandler</c>): суб'єкт із запитом (не потік) рахує лише свою методологію;
+    /// потік — методологію <see cref="MethodologyFor"/> рядка, тобто будь-яку з образу цієї функції (правил немає — методологія
+    /// потоку; є — методологія кожного правила, без своєї — методологія потоку). Ним перевірка скрипта розв'язує
+    /// <c>rows from &lt;код потоку&gt;</c>, а не другим переліком.
+    /// </summary>
+    /// <param name="rules">Правила методології потоку.</param>
+    /// <param name="defaultMethodologyId">Методологія суб'єкта.</param>
+    /// <param name="isStream">Суб'єкт — потік (має сутність джерела); інакше правила прогін не читає.</param>
+    /// <param name="methodologyId">Методологія, про яку питають.</param>
+    public static bool CanRun(
+        IReadOnlyList<CalcSubjectRuleInfo> rules, int? defaultMethodologyId, bool isStream, int methodologyId)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        if (!isStream || rules.Count == 0)
+        {
+            return defaultMethodologyId == methodologyId;
+        }
+
+        return rules.Any(rule => (rule.MethodologyId ?? defaultMethodologyId) == methodologyId);
+    }
+
     /// <summary>Рядок проходить УСІ правила фільтра; порожній фільтр — так.</summary>
     /// <param name="filter">Правила.</param>
     /// <param name="values">Значення рядка.</param>

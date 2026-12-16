@@ -444,4 +444,90 @@ public sealed class ScriptEnvironmentCheckerTests
     }
 
     private static Ecr.Domain.ValueObjects.LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });
+
+    // ✎ fx-script-check-external-streams: `rows from <код>` методології, яку рахує суб'єкт зовнішнього розрахунку (потік), —
+    // не таблиця шаблону. Таблиця розв'язується тим самим правилом, що й прогін (RuleMatcher.CanRun).
+
+    private static CalcStreamSource Subject(
+        string code, int? methodologyId, bool isStream = false, params CalcSubjectRuleInfo[] rules)
+        => new(500 + code.Length, code, methodologyId, isStream, rules);
+
+    private static CalcSubjectRuleInfo MethodologyRule(short ordinal, int? methodologyId)
+        => new(ordinal, "Kind", CalcSubjectRuleOp.Equals, "A", methodologyId);
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "MS-T3.1")]
+    public async Task Суб_єкт_із_запитом_що_рахує_цю_методологію_розв_язує_rows_from_без_unknownTable()
+    {
+        // Випадок людини 16.12 (FLERT_CONT_FG 2.0): суб'єкт без сутності джерела, методологія — його власна; поля рядка
+        // дає запит джерела, статичної схеми немає — і unknownColumn теж немає.
+        var store = ScriptTestKit.Store([Subject("EXT_FLOW_Q", methodologyId: 41)]);
+
+        var environment = await CheckAsync(
+            "rows from EXT_FLOW_Q where row.Kind == \"A\";\nvar x = row.Total * row.Duration;\noutput O : t = x;",
+            ScriptTestKit.Checker(store),
+            methodologyId: 41);
+
+        Assert.Empty(environment.Diagnostics);
+        Assert.Empty(environment.RowTables);
+    }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "MS-T3.1")]
+    [InlineData(77, true)] // правило потоку веде на методологію
+    [InlineData(76, true)] // правило без своєї методології — методологія потоку
+    [InlineData(78, false)] // потік цієї методології не рахує
+    public async Task Потік_розв_язується_за_правилами_методології_як_у_прогоні(int methodologyId, bool resolves)
+    {
+        var store = ScriptTestKit.Store(
+            [Subject("EXT_STREAM_R", methodologyId: 76, isStream: true, MethodologyRule(1, 77), MethodologyRule(2, null))]);
+
+        var environment = await CheckAsync(
+            "rows from EXT_STREAM_R;\nvar x = row.Anything;\noutput O : t = x;", ScriptTestKit.Checker(store), methodologyId);
+
+        Assert.Equal(resolves ? [] : [ScriptDiagnosticCodes.UnknownTable], Codes(environment));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "MS-T3.1")]
+    public async Task Суб_єкт_із_запитом_правил_методології_не_читає_і_чужий_код_лишається_unknownTable()
+    {
+        // Прогін суб'єкта без сутності джерела рахує лише його методологію: правило в БД для нього нічого не значить.
+        var store = ScriptTestKit.Store([Subject("EXT_FLOW_X", methodologyId: 51, isStream: false, MethodologyRule(1, 52))]);
+
+        var other = await CheckAsync("rows from EXT_FLOW_X;\noutput O : t = 1;", ScriptTestKit.Checker(store), methodologyId: 52);
+        Assert.Equal([ScriptDiagnosticCodes.UnknownTable], Codes(other));
+
+        // Код із шаблоном — завжди таблиця шаблону, не потік.
+        var qualified = await CheckAsync("rows from TPL.EXT_FLOW_X;\noutput O : t = 1;", ScriptTestKit.Checker(store), methodologyId: 51);
+        Assert.Equal([ScriptDiagnosticCodes.UnknownTable], Codes(qualified));
+
+        var missing = await CheckAsync("rows from NO_SUCH_FLOW;\noutput O : t = 1;", ScriptTestKit.Checker(store), methodologyId: 51);
+        Assert.Equal([ScriptDiagnosticCodes.UnknownTable], Codes(missing));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "MS-T3.1")]
+    public async Task Таблиця_шаблону_з_кодом_потоку_лишається_таблицею_шаблону_а_змішане_rows_from_не_дає_хибних_колонок()
+    {
+        var template = ScriptTestKit.Table("SHARED_T", [ScriptTestKit.Column(1, "Hours")], tableId: 7);
+        var store = ScriptTestKit.Store([Subject("SHARED_T", methodologyId: 61), Subject("EXT_FLOW_M", methodologyId: 61)], template);
+
+        // Документний прогін читає таблицю шаблону: як і раніше, її колонки перевіряються.
+        var same = await CheckAsync("rows from SHARED_T;\nvar x = row.Missing;\noutput O : t = x;", ScriptTestKit.Checker(store), methodologyId: 61);
+        Assert.Equal([ScriptDiagnosticCodes.UnknownColumn], Codes(same));
+        Assert.Equal(7, Assert.Single(same.RowTables).TableDefId);
+
+        // Таблиця шаблону + потік: поле рядка може прийти з потоку — unknownColumn не дається; колонка в where речення, де є
+        // потік, — теж.
+        var mixed = await CheckAsync(
+            "rows from SHARED_T, EXT_FLOW_M where row.Kind == \"A\";\nvar x = row.Hours + row.FromStream;\noutput O : t = x;",
+            ScriptTestKit.Checker(store),
+            methodologyId: 61);
+        Assert.Empty(mixed.Diagnostics);
+    }
 }

@@ -57414,7 +57414,7 @@ export interface components {
             ownerEntityId: null | number;
             /**
              * @description `eventMap`, `elementTemplate`, `elementAttribute`, `staysElement`, `catalogUnavailable`,
-             *             `conflict`, `revert`.
+             *             `conflict`, `revert`, `view`.
              */
             reason: string;
             /** @description Вид після (дорівнює FromKind — рядок не змінюється). */

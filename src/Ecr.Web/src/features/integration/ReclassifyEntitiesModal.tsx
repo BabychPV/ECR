@@ -29,6 +29,8 @@ function reasonText(reason: string): string {
       return t('piflow.reasonConflict');
     case 'revert':
       return t('piflow.reasonRevert');
+    case 'view':
+      return t('piflow.reasonView');
     default:
       return reason;
   }

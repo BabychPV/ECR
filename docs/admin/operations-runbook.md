@@ -887,13 +887,18 @@ Server Agent немає — завдання обслуговування НЕ �
   читається з `sys.database_files` (`FILEPROPERTY`; право VIEW SERVER STATE не потрібне) ПЕРЕД першим пакетом і після
   кожного. Не вдалося прочитати — прохід зупиняється (`stopReason=logUnknown`), а не видаляє наосліп; понад
   `LogPauseThresholdPercent` (60 %) — пауза по `LogPauseSeconds`, після `MaxLogPauses` пауз — `logFull`. Задача журнал
-  не звільняє: при FULL це роблять лише резервні копії журналу (DBA).
+  не звільняє: при FULL це роблять лише резервні копії журналу (DBA). Якщо журнал тримає саме копія журналу
+  (`sys.databases.log_reuse_wait_desc = LOG_BACKUP`), паузи марні: прохід зупиняється одразу з `stopReason=logBackupRequired`.
+- Зупинка на журналі (`logBackupRequired`, `logFull`, `logUnknown`) і `mode=aborted` закривають запис `MaintenanceRun`
+  статусом `Degraded`, а не `Succeeded`; картка `calcpurge` на `/health/ready` і `/admin/health` жовта за ОСТАННІМ
+  завершеним проходом (з причиною й часом) і гасне сама після звичайного проходу. Дія: регулярні `BACKUP LOG` (FULL)
+  або модель `SIMPLE` (`ALTER DATABASE … SET RECOVERY SIMPLE`), якщо відновлення на момент часу не потрібне.
 - SIMPLE: `CHECKPOINT` кожні `CheckpointEveryBatches` пакетів — лише якщо в служби є право (db_owner/db_backupoperator);
   інакше пропуск із попередженням у журналі й `checkpointSkipped=true` (журнал звільняють автоматичні контрольні
   точки). `RebuildAfter` без права `ALTER` — пропуск з `rebuildSkipped=true`; перебудову виконує DBA.
 - `MaintenanceRun` `superseded-results-sweep`, `DetailsJson`: `mode` (`delete`/`dryRun`/`disabled`/`aborted`),
   `deleteDeferred`, `statusHistogram`, `runCandidates`, `candidates` (dry-run) / `deleted` (за таблицями й
-  `calc.CalculationRun`), `batches`, `complete`, `stopReason` (`maxBatches`/`windowEnd`/`logFull`/`logUnknown`),
+  `calc.CalculationRun`), `batches`, `complete`, `stopReason` (`maxBatches`/`windowEnd`/`logFull`/`logBackupRequired`/`logUnknown`),
   `elapsedSeconds`, `recoveryModel`, `runIndexes`, `checkpointSkipped`, `rebuildSkipped`. Журнал Api: прогін прибрано
   (Information), підсумок проходу (Warning).
 - `runIndexes=false` — у базі немає індексів `*_Run` (не виконано `07-partition-tables.sql` цієї версії): прохід
