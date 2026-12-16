@@ -413,6 +413,8 @@ describe('doc-head-a2: «Show rows» з Issues — комірка під кра�
     frames[0]!(0);
     expect(release).toHaveBeenCalledTimes(1);
     expect(scrollBy).toHaveBeenCalledWith({ top: 770 - 720 + 16 });
+    // Стеження триває кілька кадрів (сітка домальовується) і закінчується саме.
+    expect(frames.length).toBe(2);
   });
 
   it('комірка вже у вікні — сторінка не рухається, утримання лишається', () => {

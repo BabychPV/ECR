@@ -43,12 +43,12 @@ export function MonthHead({
     <>
       <span className="ecr-head-title" data-testid="document-head-title">
         {named && (
-          <>
+          <span className="ecr-head-sheet-wrap" title={sheetName}>
             <span className="ecr-head-sheet" data-testid="document-head-sheet" title={sheetName}>
               {sheetName}
             </span>
             <span className="ecr-head-sheet-sep"> · </span>
-          </>
+          </span>
         )}
         <span className="ecr-head-month" data-testid="document-head-month" data-period-key={periodKey} title={periodLabel(periodKey)}>
           {periodLabel(periodKey)}

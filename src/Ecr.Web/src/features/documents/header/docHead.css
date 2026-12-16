@@ -37,14 +37,25 @@
 
 /* ✎ fx-month-state-partly: «<Назва аркуша> · <Місяць YYYY>» — назва стискається з трикрапкою, місяць стоїть на місці. */
 .ecr-head-title {
-  display: inline-flex;
+  display: inline-grid;
   flex: 0 1 auto;
+  grid-auto-columns: max-content;
+  grid-auto-flow: column;
   align-items: baseline;
   min-width: 0;
   max-width: calc(26rem * var(--ecr-fs, 1));
 }
 
-.ecr-head-sheet {
+/* Найменша ширина заголовка — рівно «Місяць YYYY»: назва аркуша з « · » стискається до нуля (minmax(0, …)), місяць — ні. */
+.ecr-head-title:has(> .ecr-head-sheet-wrap) {
+  grid-template-columns: minmax(0, max-content) max-content;
+}
+
+/*
+ * Назва аркуша разом із « · » — одна стискувана частина (трикрапка, повна назва — у `title`): у тісноті лишається лише
+ * «Місяць YYYY» (e2e 49860262158: « · » поза стискуваною частиною давало обрізаний заголовок 129 > 126 на 1366, A++).
+ */
+.ecr-head-sheet-wrap {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -56,10 +67,7 @@
 }
 
 .ecr-head-sheet-sep {
-  flex: none;
-  color: var(--ecr-text);
-  font-size: var(--mantine-font-size-sm);
-  white-space: pre;
+  font-weight: 400;
 }
 
 .ecr-head-month {
@@ -415,7 +423,7 @@
  */
 .ecr-doc-head div.ecr-doc-status > .ecr-head-title {
   flex: 0 1000 auto;
-  min-width: calc(4rem * var(--ecr-fs, 1));
+  min-width: min-content;
 }
 
 /*
