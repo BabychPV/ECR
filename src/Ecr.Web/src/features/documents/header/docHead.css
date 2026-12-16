@@ -382,7 +382,18 @@
     flex: none;
     justify-content: flex-end;
     width: auto;
-    min-width: calc(22rem * var(--ecr-fs, 1));
+    min-width: min(calc(22rem * var(--ecr-fs, 1)), 100%);
+    max-width: 100%;
+  }
+
+  /*
+   * ✎ doc-head-a2 (e2e 49823562970: «approver 1366 xlarge, Issues» — дії 1062 > 1046): інструменти + дії не вміщаються в ширину
+   * ряду 2 (інспектор, великий текст) — дії переходять своїм рядком під стан, а не виходять за край. Рішення — за шириною ряду
+   * (flex-wrap), не вікна; у звичайних випадках усе вміщається й рядок один, як і був.
+   */
+  .ecr-doc-head div[data-testid='document-toolbar'] {
+    flex-wrap: wrap;
+    row-gap: calc(var(--mantine-spacing-xs) / 2);
   }
 
   .ecr-doc-head div.ecr-doc-actions--fixed :is(button, a, .ecr-action-group) {
