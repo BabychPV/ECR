@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { SourceEntityStatus } from '@/api/types';
 import { t } from '@/shared/i18n';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { setSourceEntityActive, SourceEntitiesQueryKey } from './sourceEntityApi';
 import { sourceEntityLabel } from './sourceEntityKind';
 
@@ -41,12 +42,14 @@ export function SourceEntityActiveToggle({
     },
   });
 
+  const toggleLoading = usePendingLoading(toggle.isPending);
+
   return (
     <>
       <Button
         {...sizeProps}
         variant="default"
-        loading={toggle.isPending}
+        loading={toggleLoading}
         onClick={() => (entity.isActive && calcLabel !== null ? setConfirming(true) : toggle.mutate(!entity.isActive))}
         data-entity-active-toggle={entity.code}
       >
