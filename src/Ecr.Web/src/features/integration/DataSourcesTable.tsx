@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState, type JSX, type MouseEvent } from 'react';
+import { Suspense, useEffect, useState, type JSX, type MouseEvent } from 'react';
 import { Alert, Anchor, Badge, Button, Group, Stack, Title } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
@@ -13,12 +13,10 @@ import { CredentialsStateBadge } from './CredentialsStateBadge';
 import { DataSourcesQueryKey } from './dataSourcesKey';
 
 /**
- * Шухляда з'єднання — окремим чанком (`D-132`): відкривається кліком по рядку, а тягнула в маршрут Mantine
- * `Drawer`/`Tabs`, підтвердження, пробу з'єднання (`Textarea`). Вантажиться заздалегідь, щойно приїхав перелік
- * (див. `useEffect` нижче). Стиль — `loadX`/`lazy(async () => ...)`, як `GroupsPage.tsx`.
+ * Сторінка з'єднання — окремим чанком (`D-132`; її показує `SourcesPage` за `?panel=<code>`). Вантажиться заздалегідь,
+ * щойно приїхав перелік (див. `useEffect` нижче): перший клік відкриває її без очікування мережі.
  */
-const loadDataSourceDrawer = () => import('./DataSourceDrawer');
-const DataSourceDrawer = lazy(async () => ({ default: (await loadDataSourceDrawer()).DataSourceDrawer }));
+export const loadDataSourcePage = () => import('./DataSourcePage');
 
 /**
  * Перелік З'ЄДНАНЬ (джерел даних, `ФВ-14.3`) на екрані `/admin/sources`
@@ -28,13 +26,13 @@ const DataSourceDrawer = lazy(async () => ({ default: (await loadDataSourceDrawe
  * тобто що саме збирається; тут — звідки й через що. Одна сутність належить
  * одному з'єднанню, тож лічильник `sourceEntities` — міст між двома таблицями.
  *
- * ⚠ Подробиці рядка — у шухляді за `?panel=<code>` (`useUrlState('panel')`), а не в
+ * ⚠ Подробиці рядка — на сторінці з'єднання за `?panel=<code>` (`useUrlState('panel')`), а не в
  * локальному стані: посилання на з'єднання можна надіслати колезі.
  */
 export function DataSourcesTable(): JSX.Element {
   const session = useSession();
   // ⚠ `?panel=` — через `useUrlState`, а не `useDetailPanel` з `DetailDrawer`: той тягнув Mantine `Drawer` у
-  // маршрут, хоча шухляда лінива. Ключ той самий — `panel`.
+  // маршрут. Ключ той самий — `panel`; сторінку з'єднання за ним показує `SourcesPage`.
   const [panel, setPanel] = useUrlState('panel');
   const [creating, setCreating] = useState(false);
 
@@ -49,22 +47,13 @@ export function DataSourcesTable(): JSX.Element {
   const simulated = session.data?.isSimulation === true;
   const canManage = canView && !simulated;
 
-  // ⛔ `Integration.EditSchedule`: сервер вимагає його й на ПЕРЕЛІК розкладів, тож без нього вкладки
-  // «Schedule» НЕМАЄ (а не вкладка з `403`). Під симуляцією перелік читається, а зміни — ні.
-  const canSchedule = can(session.data, 'Integration.EditSchedule');
-  const canEditSchedule = canSchedule && !simulated;
-
   const sources = useQuery({ queryKey: DataSourcesQueryKey, queryFn: listDataSources });
 
-  // Чанк шухляди — заздалегідь, щойно є перелік: перший клік відкриває її без очікування мережі.
+  // Чанк сторінки з'єднання — заздалегідь, щойно є перелік: перший клік відкриває її без очікування мережі.
   const listed = sources.data !== undefined;
   useEffect(() => {
-    if (listed) void loadDataSourceDrawer();
+    if (listed) void loadDataSourcePage();
   }, [listed]);
-
-  // ⛔ Шухляда відкривається лише для з'єднання, яке справді є в переліку:
-  // застарілий `?panel=` не дає порожньої шухляди з назвою-кодом.
-  const opened = panel === null ? undefined : sources.data?.find((source) => source.code === panel);
 
   const open = (source: DataSource): void => {
     setPanel(source.code);
@@ -170,23 +159,6 @@ export function DataSourcesTable(): JSX.Element {
           source.isActive ? null : `${dataSourceName(source)} — ${t('sources.inactive')}`
         }
       />
-
-      {opened !== undefined && (
-        <Suspense fallback={null}>
-          <DataSourceDrawer
-            // AN-40 / L9-27: інше з'єднання — інша шухляда. Без ключа React перевикористовував її разом зі станом
-            // вкладок і форми «Додати сутність», і шлях каталогу A їхав на сервер із `dataSourceId` B.
-            key={opened.code}
-            source={opened}
-            canView={canView}
-            canManage={canManage}
-            canSchedule={canSchedule}
-            canEditSchedule={canEditSchedule}
-            // Видалене з'єднання — закрита шухляда, а не застарілий `?panel=`.
-            onDeleted={() => setPanel(null)}
-          />
-        </Suspense>
-      )}
 
       {canManage && creating && (
         <Suspense fallback={null}>

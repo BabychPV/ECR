@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import type { JSX } from 'react';
 import { SourcesPage } from '@/pages/admin/SourcesPage';
 import { useCollectionSchedules } from '@/features/integration/useCollectionSchedules';
+import { findConnectionPage } from './connectionPage';
 
 /**
  * Вкладка «Schedule» шухляди з'єднання (`UI-09`).
@@ -147,7 +148,7 @@ function show(entry = '/admin/sources?panel=PI-MAIN'): void {
 }
 
 async function openScheduleTab(): Promise<HTMLElement> {
-  const drawer = await screen.findByRole('dialog');
+  const drawer = await findConnectionPage();
   fireEvent.click(await within(drawer).findByRole('tab', { name: /sources\.tabSchedule/ }));
 
   return drawer;
@@ -176,7 +177,7 @@ describe("Шухляда з'єднання: вкладка Schedule", () => {
     respond();
     show();
 
-    const drawer = await screen.findByRole('dialog');
+    const drawer = await findConnectionPage();
     const tab = await within(drawer).findByRole('tab', { name: /sources\.tabSchedule/ });
 
     // Відкрита саме Connection: її вміст на екрані, вкладка розкладу не обрана.

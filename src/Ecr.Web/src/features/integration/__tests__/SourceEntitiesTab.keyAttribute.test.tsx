@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SourceEntitiesTab } from '@/features/integration/SourceEntitiesTab';
 import type { DataSource } from '@/features/integration/dataSourceApi';
 import { testTheme } from '@/test/render';
+import { MemoryRouter } from 'react-router-dom';
 
 /**
  * PI-FLOW-C2 (AC-8): атрибут ключа вʼюхи / шаблону видно у вкладці Entities і можна змінити після заведення —
@@ -80,7 +81,9 @@ function show(readOnly = false): void {
   render(
     <MantineProvider theme={testTheme}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <SourceEntitiesTab source={Source} readOnly={readOnly} />
+        <MemoryRouter>
+          <SourceEntitiesTab source={Source} readOnly={readOnly} />
+        </MemoryRouter>
       </QueryClientProvider>
     </MantineProvider>,
   );

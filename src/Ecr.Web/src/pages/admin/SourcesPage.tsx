@@ -7,7 +7,7 @@ import { apiEnqueue, apiFetch } from '@/api/client';
 import { notificationCloseButtonProps, showApiError, showDone } from '@/shared/ui/notify';
 import { CollectionRunsPanel } from '@/features/integration/CollectionRunsPanel';
 import { CoverageEventsPanel } from '@/features/integration/CoverageEventsPanel';
-import { DataSourcesTable } from '@/features/integration/DataSourcesTable';
+import { DataSourcesTable, loadDataSourcePage } from '@/features/integration/DataSourcesTable';
 import { listDataSources } from '@/features/integration/dataSourceApi';
 import { DataSourcesQueryKey } from '@/features/integration/dataSourcesKey';
 import type { CollectRequest, SourceEntityStatus } from '@/api/types';
@@ -15,12 +15,13 @@ import { can, useSession } from '@/shared/session/useSession';
 import { ListPage } from '@/shared/ui/ListPage';
 import { t } from '@/shared/i18n';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
-import { useUrlState } from '@/shared/ui/useUrlState';
+import { useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
 import { humanizeJobId } from '@/features/workflow/jobLabel';
 
 // ⚠ Бюджет маршруту (D-132, 250 КБ gzip): картки з'єднань тягнуть потоки розрахунків (`calcSubjects`) — окремим чанком.
 const ConnectionCards = lazy(async () => ({ default: (await import('@/features/integration/ConnectionCards')).ConnectionCards }));
 const SourceEntityPage = lazy(async () => ({ default: (await import('@/features/integration/SourceEntityPage')).SourceEntityPage }));
+const DataSourcePage = lazy(async () => ({ default: (await loadDataSourcePage()).DataSourcePage }));
 
 // ✎ Людський вигляд `jobId` для тосту збору — статично: лінивий варіант (~0.8 КБ виграшу) тримав спінер «Collect»
 // до підвантаження чанка, тобто змінював поведінку. Маршрут і так під ціллю (≈237.4 КБ при межі 250, `D-132`).
@@ -40,6 +41,9 @@ export function SourcesPage(): JSX.Element {
   const session = useSession();
   const navigate = useNavigate();
   const [entityParam, setEntityParam] = useUrlState('entity');
+  const [panelParam] = useUrlState('panel');
+  // Назад до переліку — і ?panel=, і вкладка сторінки з'єднання (?tab=) однією зміною адреси.
+  const setUrl = useUrlParamsSetter();
 
   /*
    * ⚠ З'єднання (`UI-09`) — СЕКЦІЄЮ під сутностями, а не вкладкою `?tab=`:
@@ -160,6 +164,24 @@ export function SourcesPage(): JSX.Element {
         />
       </Suspense>
     );
+  }
+
+  /*
+   * ✎ ux-sources-panel (людина 16.12: «це вікно … не зручне»): з'єднання — повноширинна сторінка за тією самою адресою
+   * `?panel=<code>`, а не шухляда 520 px. ⛔ Лише для з'єднання, яке справді є в переліку: застарілий `?panel=` дає
+   * перелік, а не порожню сторінку з назвою-кодом.
+   */
+  if (panelParam !== null) {
+    if (connections.isPending) return <Skeleton h={240} />;
+    const opened = connections.data?.find((connection) => connection.code === panelParam);
+    if (opened !== undefined) {
+      return (
+        <Suspense fallback={<Skeleton h={240} />}>
+          {/* AN-40 / L9-27: інше з'єднання — інша сторінка (стан вкладок і форм не переїжджає). */}
+          <DataSourcePage key={opened.code} source={opened} onBack={() => setUrl({ panel: null, tab: null })} />
+        </Suspense>
+      );
+    }
   }
 
   return (

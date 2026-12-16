@@ -1,6 +1,7 @@
 import { Fragment, lazy, Suspense, useMemo, type JSX } from 'react';
 import { Anchor, Box, Button, Group, Paper, Skeleton, Stack, Table, Tabs, Text, Title } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { RegistryDefDto, SourceEntityStatus } from '@/api/types';
@@ -142,7 +143,12 @@ export function SourceEntityPage({
         <Anchor component="button" type="button" size="sm" onClick={onBack} data-source-entity-back="">
           {t('sources.title')}
         </Anchor>
-        {` › ${connection?.code ?? entity.dataSourceCode} › ${entity.code}`}
+        {' › '}
+        {/* ux-sources-panel: з'єднання в ланцюжку — посилання на його сторінку (`?panel=`), звідки сутність і відкрили. */}
+        <Anchor component={Link} to={`?panel=${encodeURIComponent(connection?.code ?? entity.dataSourceCode)}`} size="sm" data-source-entity-connection="">
+          {connection?.code ?? entity.dataSourceCode}
+        </Anchor>
+        {` › ${entity.code}`}
       </Text>
       <Group justify="space-between" wrap="nowrap">
         <Group gap="sm" wrap="nowrap" miw={0}>

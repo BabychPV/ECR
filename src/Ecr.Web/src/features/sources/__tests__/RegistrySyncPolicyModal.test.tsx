@@ -4,6 +4,7 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { SourcesPage } from '@/pages/admin/SourcesPage';
+import { findConnectionPage } from '@/features/integration/__tests__/connectionPage';
 
 /**
  * Політика синку довідника з AF (`D-212` PR-8): кнопка у вкладці Entities
@@ -174,7 +175,7 @@ function show(): void {
 }
 
 async function openEntitiesTab(): Promise<HTMLElement> {
-  const drawer = await screen.findByRole('dialog');
+  const drawer = await findConnectionPage();
   fireEvent.click(await within(drawer).findByRole('tab', { name: /sources\.tabEntities/ }));
   await waitFor(() => expect(drawer.querySelector('[data-entity-row="STACK-1"]')).not.toBeNull());
 

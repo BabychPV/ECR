@@ -6,7 +6,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { EcrApiError } from '@/api/client';
 import { language, t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
-import { dataSourceName, freshVersionOf } from './DataSourceDrawer';
+import { dataSourceName, freshVersionOf } from './DataSourcePage';
 import {
   createDataSource,
   updateDataSource,

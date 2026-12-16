@@ -99,10 +99,10 @@ describe('DataSourcesTable — стани', () => {
     expect(screen.queryByText(/⟦sources\.notConfiguredHint⟧/)).toBeTruthy();
     expect(screen.queryByRole('table')).toBeNull();
 
-    // ⛔ Перелік є (хай і порожній) — таблиця вже тягне чанк шухляди (`void loadDataSourceDrawer()`). Без цього
+    // ⛔ Перелік є (хай і порожній) — таблиця вже тягне чанк шухляди (`void loadDataSourcePage()`). Без цього
     // очікування файл міг завершитись раніше за той `import()`: «Vite module runner has been closed»
     // (`sourceTest.tsx`) — необроблена відмова, що червонить job `shuffle` (seed 23107).
-    await import('@/features/integration/DataSourceDrawer');
+    await import('@/features/integration/DataSourcePage');
   });
 
   it('у дорозі: «завантаження», а не «з\'єднань немає»', async () => {
