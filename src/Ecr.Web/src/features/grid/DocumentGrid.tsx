@@ -7,7 +7,8 @@ import type { ColumnRegular } from '@revolist/revogrid';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { apiFetch, EcrApiError, isSessionClosed, type RequiredInputCell } from '@/api/client';
-import { fetchTableSlice, fetchTableSliceHead } from './sliceFetch';
+import { fetchTableSlice, fetchTableSliceHead, headCoversSlice } from './sliceFetch';
+import { tableStatusKey } from '@/features/documents/tableStatusKey';
 import { SliceHeadPreview } from './SliceHeadPreview';
 import { queryKeys } from '@/api/queryKeys';
 import type {
@@ -545,10 +546,15 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
   // ✎ perf-doc93: перший екран таблиці з додаваними рядками (HSE401 — 6 430 рядків, ~2,7 с на зріз цілком) — паралельно
   // зі зрізом, лише поки його ще немає в кеші. Фіксовані таблиці обмежені шаблоном — їм вистачає одного запиту.
   // ⛔ Лише показ (`SliceHeadPreview`): усе, що рахує, правиться чи шукає, чекає зрізу цілком.
+  // ✎ debts-1216-perf: таблиця, що вміщається в перший екран (стан таблиць уже прочитано деревом), — перший екран і є зрізом
+  // цілком: два однакові запити паралельно лише ділили сервер (Land: 2 × 387 КБ на відкритті). Тоді — лише зріз.
+  const statusClient = useQueryClient();
+  const headIsWhole =
+    sheetCopyId === null && headCoversSlice(statusClient.getQueryData(tableStatusKey(documentId, periodKey)), tableDefId);
   const head = useQuery({
     queryKey: ['table-slice-head', tableInstanceId, periodKey],
     queryFn: () => fetchTableSliceHead(documentId, tableInstanceId),
-    enabled: allowsDynamicRows && !hidden && slice.data === undefined,
+    enabled: allowsDynamicRows && !hidden && slice.data === undefined && !headIsWhole,
     structuralSharing: false,
     staleTime: Infinity,
     gcTime: 0,

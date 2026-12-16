@@ -6,7 +6,8 @@ import type { TableSliceDto } from '@/api/types';
 import { cancelAutosave } from '../autosave';
 import { resetPending } from '../pendingStore';
 import { DocumentGrid, forgetAsOfRequired } from '../DocumentGrid';
-import { compactSlice } from '../sliceFetch';
+import { compactSlice, headCoversSlice } from '../sliceFetch';
+import { tableStatusKey } from '@/features/documents/tableStatusKey';
 
 /**
  * ✎ perf-doc93: таблиця з додаваними рядками (HSE401, 6 430 рядків) показує ПЕРШИЙ ЕКРАН (`…/compact?rows=N`), поки
@@ -130,5 +131,47 @@ describe('DocumentGrid: перший екран великої таблиці', 
 
     await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe('2'));
     expect(requested.some((u) => u.includes('?rows='))).toBe(false);
+  });
+  /**
+   * ✎ debts-1216-perf: таблиця з додаваними рядками, що за станом таблиць документа вміщається в перший екран, — один запит
+   * зрізу цілком: перший екран був би тим самим зрізом (Land: два однакові запити по 387 КБ паралельно на відкритті).
+   * Мутація: прибрати `headIsWhole` з `enabled` — червоне (питає `?rows=`).
+   */
+  it.each([
+    ['вміщається — лише зріз цілком', 40, false],
+    ['більша за перший екран — перший екран теж', 500, true],
+  ])('стан таблиць: %s', async (_name, rowCount, headAsked) => {
+    const requested: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        requested.push(url);
+        if (url.includes('/tables/1/compact?rows=')) return json({ ...compactSlice(sliceOf(3)), totalRows: rowCount });
+        if (url.endsWith('/tables/1/compact')) return json(compactSlice(sliceOf(rowCount)));
+        return json([]);
+      }),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(tableStatusKey(1, 202609), [
+      { tableDefId: 1, rowCount, sheetCode: 'S', errorCount: null, warningCount: null, filledCells: 0, inputCells: 0, isClosed: false },
+    ]);
+
+    renderGrid(true, client);
+
+    await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe(String(rowCount)));
+    expect(requested.some((u) => u.includes('/tables/1/compact?rows='))).toBe(headAsked);
+  });
+});
+
+describe('headCoversSlice', () => {
+  it('лише одна таблиця з цим описом і не більше рядків, ніж перший екран', () => {
+    expect(headCoversSlice(undefined, 1)).toBe(false);
+    expect(headCoversSlice([], 1)).toBe(false);
+    expect(headCoversSlice([{ tableDefId: 1, rowCount: 100 }], 1)).toBe(true);
+    expect(headCoversSlice([{ tableDefId: 1, rowCount: 101 }], 1)).toBe(false);
+    expect(headCoversSlice([{ tableDefId: 2, rowCount: 5 }], 1)).toBe(false);
+    // Дві таблиці з тим самим описом (копії аркуша) — чия це, невідомо: як доти.
+    expect(headCoversSlice([{ tableDefId: 1, rowCount: 5 }, { tableDefId: 1, rowCount: 900 }], 1)).toBe(false);
   });
 });
