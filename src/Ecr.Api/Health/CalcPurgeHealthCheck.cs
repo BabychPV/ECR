@@ -16,11 +16,18 @@ namespace Ecr.Api.Health;
 /// <remarks>
 /// fx-purge-logfull-degraded (live 11–16.12): прохід шість ночей поспіль зупинявся на журналі транзакцій (FULL без
 /// копій журналу) і нічого не видаляв, а журнал обслуговування писав <c>Succeeded</c>, і жодна картка цього не
-/// показувала. Тепер такий прохід закривається <c>Degraded</c>, а ця картка — жовта за ОСТАННІМ завершеним проходом,
-/// з причиною й дією для адміністратора. Окрема картка, а не <c>db</c>: та віддає лише першу причину, і на стенді її
-/// вже займають ключі сесій — зупинене прибирання сховалося б за ними. Лише <c>Degraded</c>, ніколи <c>Unhealthy</c>:
+/// показувала. Тепер такий прохід закривається <c>Degraded</c>, а ця картка — жовта за останнім ЗНАЧУЩИМ проходом
+/// (пробував видаляти або завершився не <c>Succeeded</c>), з причиною й дією для адміністратора. Окрема картка,
+/// а не <c>db</c>: та віддає лише першу причину, і на стенді її вже займають ключі сесій — зупинене прибирання
+/// сховалося б за ними. Лише <c>Degraded</c>, ніколи <c>Unhealthy</c>:
 /// тло не виводить інстанс із ротації (той самий принцип, що в <see cref="JobsHealthCheck"/>). Жовтий гасне сам,
-/// щойно наступний прохід завершиться звичайно.
+/// щойно наступний прохід ВИДАЛЕННЯ завершиться звичайно.
+/// <para>
+/// ⛔ Огляд #1272 (MED): проходи, що журнал не перевіряють, — dry-run удень і на старті служби
+/// (<c>deleteDeferred=outsideWindow</c>), другий у вікні (<c>nightBudgetSpent</c>), вимкнений, <c>DeleteEnabled=false</c> —
+/// закриваються <c>Succeeded</c> і жовтий не гасять: інакше перший денний запуск знову ховав би зупинене прибирання.
+/// Ознака «пробував видаляти» — та сама, що в нічному бюджеті задачі (<c>"mode":"delete"</c> у подробицях).
+/// </para>
 /// </remarks>
 public sealed partial class CalcPurgeHealthCheck(
     Ecr.Infrastructure.Persistence.EcrDbContext db,
@@ -31,6 +38,9 @@ public sealed partial class CalcPurgeHealthCheck(
     /// <summary>Причина: прохід завершився не <c>Succeeded</c> з іншої причини (невідомий статус, збій).</summary>
     public const string Stopped = "stopped";
 
+    /// <summary>Ознака проходу, що пробував видаляти (той самий маркер, що в нічному бюджеті задачі).</summary>
+    private const string DeleteModeMarker = "\"mode\":\"delete\"";
+
     /// <inheritdoc />
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken)
     {
@@ -39,6 +49,7 @@ public sealed partial class CalcPurgeHealthCheck(
         {
             last = await db.MaintenanceRuns.AsNoTracking()
                 .Where(r => r.JobCode == SupersededResultsSweepJob.Code && r.FinishedAt != null)
+                .Where(r => r.Status != "Succeeded" || (r.DetailsJson != null && r.DetailsJson.Contains(DeleteModeMarker)))
                 .OrderByDescending(r => r.StartedAt)
                 .Select(r => new LastRun(r.Status, r.DetailsJson, r.StartedAt))
                 .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
