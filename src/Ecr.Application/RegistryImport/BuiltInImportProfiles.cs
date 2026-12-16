@@ -6,7 +6,7 @@ namespace Ecr.Application.RegistryImport;
 public static class BuiltInImportProfiles
 {
     /// <summary>Code of the ERA table 3.3 profile.</summary>
-    public static string EraTable33Code { get; } = SystemSchema.SystemSchemaNames.Get("air.permit.importProfile");
+    public const string EraTable33Code = "ERA_TABLE_33";
 
     /// <summary>
     /// "Parameters of emissions of pollutants into the atmosphere" (ERA v3.0, table 3.3) - the file the legacy

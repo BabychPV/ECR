@@ -58,16 +58,16 @@ public static class AirLimitsSchema
     public const string KindList = "List";
 
     /// <summary>Table of sources (one row per NAE in the permit).</summary>
-    public static string SourcesTable { get; } = SystemSchema.SystemSchemaNames.Get("air.permit.sourcesTable");
+    public const string SourcesTable = "AIR_SOURCES";
 
     /// <summary>Table of substances (one row per NAE and substance).</summary>
-    public static string SubstancesTable { get; } = SystemSchema.SystemSchemaNames.Get("air.permit.substancesTable");
+    public const string SubstancesTable = "AIR_SOURCE_SUBSTANCES";
 
     /// <summary>Field of the substance registry that holds the numeric substance code.</summary>
     public const string SubstanceCodeField = "SUBSTANCE_CODE";
 
     /// <summary>Built-in import profile code.</summary>
-    public static string ProfileCode { get; } = SystemSchema.SystemSchemaNames.Get("air.permit.importProfile");
+    public const string ProfileCode = RegistryImport.BuiltInImportProfiles.EraTable33Code;
 
     /// <summary>Area code of a region without areas.</summary>
     public const string NoArea = NaeAfTreeBuilder.NoArea;

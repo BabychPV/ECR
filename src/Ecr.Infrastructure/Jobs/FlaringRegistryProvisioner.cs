@@ -83,11 +83,11 @@ public sealed class FlaringRegistryProvisioner(
     /// <summary>Операція рядка <c>aud.StructureChange</c> створеного довідника.</summary>
     public const string ProvisionOperation = "ProvisionFlaring";
 
-    // ✎ no-hardcode (людина 14.12): коди полів, які провізія створює, — дані (system-schema.json). Оголошені ДО масивів полів:
-    // статичні ініціалізатори виконуються в порядку тексту.
-    private static string FlareUnitField { get; } = Application.SystemSchema.SystemSchemaNames.Get("flare.location.unitField");
+    // ✎ no-hardcode (людина 14.12): коди полів, які ця провізія САМА створює (схема системного довідника, не шаблон замовника);
+    // переглянутий виняток сторожа — NoTemplateCodeLiteralsTests.SystemCreated.
+    private const string FlareUnitField = "FLARE_UNIT";
 
-    private static string StreamField { get; } = Application.SystemSchema.SystemSchemaNames.Get("flare.streamField");
+    private const string StreamField = "STREAM";
 
     private static readonly (string Code, string En, string Ru, CellDataType Type, bool Required)[] LocationFields =
     [

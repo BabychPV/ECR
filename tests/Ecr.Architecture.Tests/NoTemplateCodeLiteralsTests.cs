@@ -12,9 +12,30 @@ namespace Ecr.Architecture.Tests;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Сканується код <c>src/**/*.cs|ts|tsx</c> без коментарів (рядкові літерали лишаються — саме в них коди і живуть).
-/// Поза скануванням — дані й тести: міграції, <c>Sql/</c> (сід), <c>schema.d.ts</c> (згенерований), <c>e2e/</c>,
-/// <c>__tests__/</c>, <c>src/test/</c>, <c>*.test.ts(x)</c>.
+/// ✎ L-огляд #1286 (MED-2) — що сканується: усе під <c>src/</c> з розширенням <c>.cs</c>, <c>.ts</c>, <c>.tsx</c> (без коментарів),
+/// <c>.json</c> (увесь текст) і <c>.sql</c> (без коментарів <c>--</c> і <c>/* */</c>); рядкові літерали лишаються — саме в них коди
+/// і живуть. Перенести код із <c>.cs</c> у вбудований <c>.json</c>/<c>.sql</c> — те саме входження, червоне.
+/// </para>
+/// <para>
+/// Винятки зі сканування, кожен з причиною:
+/// <list type="bullet">
+/// <item><c>/Migrations/</c> — історія схеми EF: незмінна після випуску, правка = нова міграція.</item>
+/// <item><c>appsettings*.json</c>, <c>worker.settings.json</c> — конфігурація: саме туди правило посилає коди
+/// (<c>SystemRegistries:&lt;роль&gt;</c>, налаштування проєкту); оператор змінює їх без збірки.</item>
+/// <item>У <c>Sql/seed/</c> — лише рядки текстів інтерфейсу <c>(N'ключ', N'en|ru|kz', …)</c>: це дані (адміністратор править їх у
+/// <c>/admin/ui-strings</c>), код їх не читає як ідентифікатор. Решта сіду (вставки шаблонів, довідників, прав) сканується.</item>
+/// <item><c>schema.d.ts</c> (згенерований), <c>e2e/</c>, <c>__tests__/</c>, <c>src/test/</c>, <c>*.test.ts(x)</c> — тести.</item>
+/// </list>
+/// </para>
+/// <para>
+/// Обхід склеюванням: префікс коду без хвоста (<c>"LAND_" + x</c>, <c>$"AIR_{x}"</c>, <c>`HSE400_${x}`</c>) — теж код (див.
+/// <see cref="CodePattern"/>).
+/// </para>
+/// <para>
+/// ✎ L-огляд #1286 (MED-1): коди структур, які система СТВОРЮЄ сама (таблиці типу дозволу AIR, поля системних довідників складу
+/// газу й факелів, ключ дерева НАЕ, вбудований профіль імпорту), — звичайні C#-константи у явному переглянутому списку
+/// <see cref="SystemCreated"/> (файл + рядок-якір + причина). Це не baseline: кожен запис — рівно одне входження в якорі; якір
+/// зник — запис застарів, червоне. Коди шаблонів/таблиць/рядків/довідників ЗАМОВНИКА в цей список не потрапляють.
 /// </para>
 /// <para>
 /// Храповик: наявні входження — у <c>NoTemplateCodeLiterals.baseline.txt</c> (<c>файл|код|кількість</c>). Нова пара чи ще
@@ -43,6 +64,159 @@ public sealed partial class NoTemplateCodeLiteralsTests
         Assert.Empty(Codes("var x = \"FLERTING STREAMS COMPONENTS HSE40 T1\";"));
     }
 
+    /// <summary>Переглянутий виняток: код, який система створює сама (не шаблон замовника).</summary>
+    /// <param name="File">Файл відносно кореня репозиторію.</param>
+    /// <param name="Code">Код.</param>
+    /// <param name="Anchor">Рядок, що мусить бути у файлі дослівно; дозволене число входжень коду — скільки їх у якорі.</param>
+    /// <param name="Reason">Чому це код системи, а не замовника.</param>
+    private sealed record SystemCreatedCode(string File, string Code, string Anchor, string Reason);
+
+    /// <summary>
+    /// ✎ L-огляд #1286 (MED-1): явний переглянутий список кодів, які система створює сама. Додати запис — видима в рев'ю зміна
+    /// з причиною; код шаблону/довідника замовника сюди не додається (його місце — дані: роль, <c>ExportName</c>, налаштування).
+    /// </summary>
+    private static readonly SystemCreatedCode[] SystemCreated =
+    [
+        new("src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs", "AIR_SOURCES",
+            "public const string SourcesTable = \"AIR_SOURCES\";",
+            "таблицю джерел типу дозволу AIR створює ProvisionAirLimitsHandler (AirLimitsSchema.WithSourcesTables)"),
+        new("src/Ecr.Application/Permits/AirLimits/AirLimitsSchema.cs", "AIR_SOURCE_SUBSTANCES",
+            "public const string SubstancesTable = \"AIR_SOURCE_SUBSTANCES\";",
+            "таблицю речовин типу дозволу AIR створює ProvisionAirLimitsHandler"),
+        new("src/Ecr.Application/RegistryImport/BuiltInImportProfiles.cs", "ERA_TABLE_33",
+            "public const string EraTable33Code = \"ERA_TABLE_33\";",
+            "вбудований профіль імпорту, який система постачає й відновлює провізією AIR"),
+        new("src/Ecr.Application/Registries/Nae/NaeTreeSchema.cs", "NAE_TREE",
+            "public const string RegistryCode = \"NAE_TREE\";",
+            "код, яким система створює дерево НАЕ (NaeTreeProvisioner); застосунок шукає дерево за роллю nae.tree"),
+        new("src/Ecr.Application/Registries/Nae/NaeTreeSchema.cs", "NAE_BUSINESS",
+            "public const string BusinessKeyCode = \"NAE_BUSINESS\";",
+            "складений ключ, який NaeTreeProvisioner створює на дереві НАЕ"),
+        new("src/Ecr.Application/Registries/Flert/FlertCompositionSchema.cs", "STREAM",
+            "public const string CaseStream = \"STREAM\";",
+            "поле довідника кейсів, яке створює FlertRegistryProvisioner"),
+        new("src/Ecr.Application/Registries/Flert/FlertCompositionSchema.cs", "FLERT_ALIASES",
+            "public const string CaseFlertAliases = \"FLERT_ALIASES\";",
+            "поле довідника кейсів, яке створює FlertRegistryProvisioner (значення-дублі джерела)"),
+        new("src/Ecr.Application/Registries/Flert/FlertCompositionSchema.cs", "COMPONENT",
+            "public const string RowComponent = \"COMPONENT\";",
+            "поле довідника складу газу, яке створює FlertRegistryProvisioner"),
+        new("src/Ecr.Infrastructure/Jobs/FlaringRegistryProvisioner.cs", "FLARE_UNIT",
+            "private const string FlareUnitField = \"FLARE_UNIT\";",
+            "поле довідника місць факелів, яке створює FlaringRegistryProvisioner"),
+        new("src/Ecr.Infrastructure/Jobs/FlaringRegistryProvisioner.cs", "STREAM",
+            "private const string StreamField = \"STREAM\";",
+            "поле-посилання на потік у довідниках розподілу й прив'язки, які створює FlaringRegistryProvisioner"),
+        new("src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql", "AIR_SOURCES",
+            "ptt.Code = N'AIR_SOURCES'",
+            "звітний вид читає системну таблицю джерел типу AIR (SQL не бачить C#-константи)"),
+        new("src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql", "AIR_SOURCE_SUBSTANCES",
+            "ptt.Code = N'AIR_SOURCE_SUBSTANCES'",
+            "звітний вид читає системну таблицю речовин типу AIR"),
+    ];
+
+    /// <summary>
+    /// ✎ L-огляд #1286 (MED-2): кожна форма обходу червона, переглянутий системний код — зелений. Синтетичний текст іде через ту
+    /// саму функцію, що й обхід <c>src/</c> (<see cref="Verdict"/>), — разом із вибором області сканування.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [Trait(TestCategories.Check, TestCategories.Static)]
+    [Trait("Acceptance", "AC-3")]
+    public void Обхід_через_json_sql_склеювання_й_інтерполяцію_червоний_системний_код_зелений()
+    {
+        // Літерал у вбудованому .json — червоне.
+        AssertRed("src/Ecr.Application/X/names.json", "{ \"k\": \"LAND_X\" }", "LAND_X");
+
+        // Літерал у .sql — червоне; той самий код у коментарі (з апострофом перед ним) — ні.
+        AssertRed("src/Ecr.Infrastructure/Persistence/Sql/05-x.sql",
+            "-- don't: HSE400\nSELECT 1 FROM t WHERE c = N'LAND_X'; /* FG_Y */", "LAND_X");
+        Assert.Equal(["LAND_X"], Verdict(new() { ["src/Ecr.Infrastructure/Persistence/Sql/05-x.sql"] =
+            "-- don't: HSE400\nSELECT 1 FROM t WHERE c = N'LAND_X'; /* FG_Y */" }, []).Codes);
+
+        // Сід: вставка шаблону з кодом — червоне; рядок тексту інтерфейсу (дані /admin/ui-strings) — ні.
+        AssertRed("src/Ecr.Infrastructure/Persistence/Sql/seed/features/X-y.sql",
+            "INSERT INTO cfg.TemplateDef (Code) VALUES (N'HSE400');", "HSE400");
+        Assert.Empty(Verdict(new() { ["src/Ecr.Infrastructure/Persistence/Sql/seed/features/X-y.sql"] =
+            "    (N'help.x', N'en', N'Template HSE400 reads FLERT', 1)," }, []).Violations);
+
+        // Склеювання й інтерполяція префікса — червоне (C# і TS).
+        AssertRed("src/Ecr.Application/X.cs", "var c = \"LAND_\" + x;", "LAND_");
+        AssertRed("src/Ecr.Application/X.cs", "var c = $\"AIR_{x}\";", "AIR_");
+        AssertRed("src/Ecr.Web/src/x.ts", "const c = `HSE400_${x}`;", "HSE400_");
+
+        // Конфігурація — поза скануванням (причина — у remarks).
+        Assert.Empty(Verdict(new() { ["src/Ecr.Api/appsettings.json"] = "{ \"nae.tree\": \"NAE_TREE\" }" }, []).Violations);
+
+        // Переглянутий системний код у своєму якорі — зелене.
+        SystemCreatedCode[] allow = [new("src/A.cs", "STREAM", "private const string StreamField = \"STREAM\";", "test")];
+        const string Declared = "class A { private const string StreamField = \"STREAM\"; void M() => Use(StreamField); }";
+        Assert.Empty(Verdict(new() { ["src/A.cs"] = Declared }, allow).Violations);
+
+        // Той самий код ще й літералом поза якорем — червоне.
+        Assert.NotEmpty(Verdict(new() { ["src/A.cs"] = Declared + " var s = \"STREAM\";" }, allow).Violations);
+
+        // Якір зник (константу перейменовано/прибрано) — запис застарів, червоне.
+        Assert.Contains(Verdict(new() { ["src/A.cs"] = "class A { }" }, allow).Violations,
+            v => v.Contains("застар", StringComparison.Ordinal));
+
+        // Дозвіл діє лише у своєму файлі.
+        Assert.NotEmpty(Verdict(new() { ["src/B.cs"] = Declared }, allow).Violations);
+    }
+
+    private static void AssertRed(string file, string text, string code)
+    {
+        var (violations, codes) = Verdict(new() { [file] = text }, []);
+        Assert.Contains(code, codes);
+        Assert.Contains(violations, v => v.Contains($"{file}|{code}", StringComparison.Ordinal));
+    }
+
+    /// <summary>Вердикт сторожа на наборі файлів: область сканування → входження → переглянутий список → храповик (baseline 0).</summary>
+    private static (List<string> Violations, List<string> Codes) Verdict(
+        Dictionary<string, string> files, IReadOnlyList<SystemCreatedCode> allow)
+    {
+        var found = Find(files.Select(f => (f.Key, (Func<string>)(() => f.Value))), out _);
+        var codes = found.Keys.Select(k => k[(k.LastIndexOf('|') + 1)..]).Distinct().ToList();
+        var violations = ApplySystemCreated(found, f => files.GetValueOrDefault(f), allow);
+        violations.AddRange(Compare(found, new Dictionary<string, int>(StringComparer.Ordinal), 0));
+        return (violations, codes);
+    }
+
+    /// <summary>
+    /// Віднімає переглянуті системні коди від знайденого. Порушення: якоря немає у файлі (запис застарів) або входжень менше,
+    /// ніж у якорі (константа вже не літерал). Більше входжень, ніж у якорі, лишається у <paramref name="found"/> — і храповик
+    /// його ловить.
+    /// </summary>
+    private static List<string> ApplySystemCreated(
+        Dictionary<string, int> found, Func<string, string?> read, IReadOnlyList<SystemCreatedCode> allow)
+    {
+        var result = new List<string>();
+        foreach (var entry in allow)
+        {
+            var key = $"{entry.File}|{entry.Code}";
+            var text = read(entry.File);
+            var inAnchor = AllCodes(entry.File, entry.Anchor).Count(c => c == entry.Code);
+            if (text is null || !text.Contains(entry.Anchor, StringComparison.Ordinal) || inAnchor == 0
+                || found.GetValueOrDefault(key) < inAnchor)
+            {
+                result.Add($"Запис SystemCreated застарів: {key} — у файлі немає якоря «{entry.Anchor}» (прибери або виправ запис).");
+                continue;
+            }
+
+            var left = found[key] - inAnchor;
+            if (left == 0)
+            {
+                found.Remove(key);
+            }
+            else
+            {
+                found[key] = left;
+            }
+        }
+
+        return result;
+    }
+
     /// <summary>
     /// ✎ L-огляд #1206 (MED): сума входжень baseline — РІВНО ця стала, і стала лише ЗМЕНШУЄТЬСЯ (людина 14.12: «лише
     /// скорочується»). Кожне зменшення baseline вимагає зменшити сталу в тому ж коміті — тож «прибрав одне, додав інше пізніше»
@@ -57,10 +231,19 @@ public sealed partial class NoTemplateCodeLiteralsTests
     [Trait("Acceptance", "AC-3")]
     public void Код_у_src_не_містить_нових_кодів_шаблонів_довідників_і_рядків()
     {
-        var found = Scan(out var scannedFiles);
+        var files = SourceTree.Walk(Path.Combine(SourceTree.Root, "src"))
+            .Select(f => (Relative: Path.GetRelativePath(SourceTree.Root, f).Replace('\\', '/'), Full: f))
+            .ToList();
+        var found = Find(files.Select(f => (f.Relative, (Func<string>)(() => File.ReadAllText(f.Full)))), out var scannedFiles);
+        var allowViolations = ApplySystemCreated(found, Read, SystemCreated);
 
         // ✎ PR11: baseline порожній, тож «нічого не знайдено» — норма; доказ, що обхід src/ живий, — кількість файлів.
         Assert.True(scannedFiles > 500, $"Сканування переглянуло лише {scannedFiles} файлів — перевір обхід src/.");
+
+        // ✎ L-огляд #1286: обхід бачить .json і .sql (і сід поза текстами інтерфейсу).
+        Assert.Contains(files, f => InScope(f.Relative) && f.Relative.EndsWith(".json", StringComparison.Ordinal));
+        Assert.Contains(files, f => InScope(f.Relative) && f.Relative.Contains("/Sql/seed/", StringComparison.Ordinal));
+        Assert.True(allowViolations.Count == 0, string.Join(Environment.NewLine, allowViolations));
 
         var baselinePath = Path.Combine(SourceTree.Root, BaselineFile);
         var lines = File.ReadAllLines(baselinePath);
@@ -168,21 +351,20 @@ public sealed partial class NoTemplateCodeLiteralsTests
         return result;
     }
 
-    /// <summary>Кількість входжень <c>файл|код</c> у коді <c>src/</c>.</summary>
-    private static Dictionary<string, int> Scan(out int scannedFiles)
+    /// <summary>Кількість входжень <c>файл|код</c> у файлах області сканування.</summary>
+    private static Dictionary<string, int> Find(IEnumerable<(string Relative, Func<string> Text)> files, out int scannedFiles)
     {
         scannedFiles = 0;
         var result = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var file in SourceTree.Walk(Path.Combine(SourceTree.Root, "src")))
+        foreach (var (relative, text) in files)
         {
-            var relative = Path.GetRelativePath(SourceTree.Root, file).Replace('\\', '/');
             if (!InScope(relative))
             {
                 continue;
             }
 
             scannedFiles++;
-            foreach (var code in AllCodes(File.ReadAllText(file)))
+            foreach (var code in AllCodes(relative, text()))
             {
                 var key = $"{relative}|{code}";
                 result[key] = result.GetValueOrDefault(key) + 1;
@@ -192,40 +374,113 @@ public sealed partial class NoTemplateCodeLiteralsTests
         return result;
     }
 
+    private static string? Read(string relative)
+    {
+        var full = Path.Combine(SourceTree.Root, relative);
+        return File.Exists(full) ? File.ReadAllText(full) : null;
+    }
+
     /// <summary>Чи файл — код, що сканується (не дані, не згенероване, не тест).</summary>
     private static bool InScope(string relative)
     {
         if (!(relative.EndsWith(".cs", StringComparison.Ordinal)
               || relative.EndsWith(".ts", StringComparison.Ordinal)
-              || relative.EndsWith(".tsx", StringComparison.Ordinal)))
+              || relative.EndsWith(".tsx", StringComparison.Ordinal)
+              || relative.EndsWith(".json", StringComparison.Ordinal)
+              || relative.EndsWith(".sql", StringComparison.Ordinal)))
         {
             return false;
         }
 
-        string[] excludedParts = ["/Migrations/", "/Sql/", "/e2e/", "/__tests__/", "/src/test/"];
+        // Конфігурація — місце, куди правило й посилає коди (remarks).
+        var name = relative[(relative.LastIndexOf('/') + 1)..];
+        if ((name.StartsWith("appsettings", StringComparison.Ordinal) && name.EndsWith(".json", StringComparison.Ordinal))
+            || name == "worker.settings.json")
+        {
+            return false;
+        }
+
+        string[] excludedParts = ["/Migrations/", "/e2e/", "/__tests__/", "/src/test/"];
         return !excludedParts.Any(p => relative.Contains(p, StringComparison.Ordinal))
                && !relative.EndsWith("schema.d.ts", StringComparison.Ordinal)
                && !relative.EndsWith(".test.ts", StringComparison.Ordinal)
                && !relative.EndsWith(".test.tsx", StringComparison.Ordinal);
     }
 
-    /// <summary>Коди в тексті без коментарів, у порядку першої появи, без повторів.</summary>
-    private static List<string> Codes(string text) => AllCodes(text).Distinct().ToList();
+    /// <summary>Коди в C#-тексті без коментарів, у порядку першої появи, без повторів.</summary>
+    private static List<string> Codes(string text) => AllCodes("src/X.cs", text).Distinct().ToList();
 
-    /// <summary>Усі входження кодів у тексті без коментарів (з повторами).</summary>
-    private static IEnumerable<string> AllCodes(string text)
-        => Token().Matches(CodeOnly(text)).Select(m => m.Value).Where(t => CodePattern().IsMatch(t));
+    /// <summary>
+    /// Усі входження кодів у тексті (з повторами): <c>.json</c> — увесь текст; <c>.sql</c> — без коментарів, а в сіді ще й без
+    /// рядків текстів інтерфейсу; решта — без коментарів C#/TS.
+    /// </summary>
+    private static IEnumerable<string> AllCodes(string relative, string text)
+    {
+        var code = relative.EndsWith(".json", StringComparison.Ordinal) ? text
+            : relative.EndsWith(".sql", StringComparison.Ordinal)
+                ? SqlCodeOnly(relative.Contains("/Sql/seed/", StringComparison.Ordinal) ? UiStringRow().Replace(text, "") : text)
+                : CodeOnly(text);
+        return Token().Matches(code).Select(m => m.Value).Where(t => CodePattern().IsMatch(t));
+    }
 
     [GeneratedRegex("[A-Za-z0-9_]+")]
     private static partial Regex Token();
+
+    /// <summary>Рядок тексту інтерфейсу в сіді: <c>(N'ключ', N'en|ru|kz', …</c> до кінця рядка.</summary>
+    [GeneratedRegex(@"^[ \t]*\(N'[^'\r\n]*',[ \t]*N'(?:en|ru|kz)',.*$", RegexOptions.Multiline)]
+    private static partial Regex UiStringRow();
+
+    /// <summary>SQL без коментарів <c>--</c> і <c>/* */</c>; рядки <c>'…'</c> лишаються (у них <c>--</c> — не коментар).</summary>
+    private static string SqlCodeOnly(string text)
+    {
+        var result = new StringBuilder(text.Length);
+        var i = 0;
+        while (i < text.Length)
+        {
+            var c = text[i];
+            if (c == '\'')
+            {
+                var end = text.IndexOf('\'', i + 1);
+                end = end < 0 ? text.Length - 1 : end;
+                result.Append(text, i, end - i + 1);
+                i = end + 1;
+                continue;
+            }
+
+            if (c == '-' && i + 1 < text.Length && text[i + 1] == '-')
+            {
+                while (i < text.Length && text[i] != '\n')
+                {
+                    i++;
+                }
+
+                continue;
+            }
+
+            if (c == '/' && i + 1 < text.Length && text[i + 1] == '*')
+            {
+                var end = text.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                end = end < 0 ? text.Length : end + 2;
+                result.Append('\n', text.AsSpan(i, end - i).Count('\n'));
+                i = end;
+                continue;
+            }
+
+            result.Append(c);
+            i++;
+        }
+
+        return result.ToString();
+    }
 
     /// <summary>
     /// Коди замовника: префікси шаблонів/довідників/таблиць (<c>LAND_</c>, <c>HSE400</c>, <c>FG_</c>, <c>AIR_</c>, <c>NAE_</c>,
     /// <c>FLARE_</c>, <c>GAS_</c>, <c>STREAM…</c>), коди системних довідників складу (<c>STREAM</c>, <c>COMPONENT</c>),
     /// рядок-формула <c>F_…</c> і адреси рядків старих книг (<c>S3_9</c>, <c>T7_00</c>). Регістр значущий: ідентифікатори
-    /// коду (<c>Hse400Reader</c>, <c>streamCase</c>) — не коди.
+    /// коду (<c>Hse400Reader</c>, <c>streamCase</c>) — не коди. ✎ L-огляд #1286: хвіст після префікса може бути порожнім —
+    /// <c>"LAND_" + x</c> і <c>$"AIR_{x}"</c> дають токен <c>LAND_</c>/<c>AIR_</c>, і це теж код.
     /// </summary>
-    [GeneratedRegex(@"^(?:(?:LAND|FLERT|FG|LPG|LP|ERA|AIR|NAE|TOX|FLARE|GAS|STREAM|HSE\d{3})_[A-Za-z0-9_]+|HSE\d{3}|FLERT|STREAM|COMPONENT|F_[A-Za-z0-9_]*|[ST]\d+[a-z]?_\d+)$")]
+    [GeneratedRegex(@"^(?:(?:LAND|FLERT|FG|LPG|LP|ERA|AIR|NAE|TOX|FLARE|GAS|STREAM|HSE\d{3})_[A-Za-z0-9_]*|HSE\d{3}|FLERT|STREAM|COMPONENT|F_[A-Za-z0-9_]*|[ST]\d+[a-z]?_\d+)$")]
     private static partial Regex CodePattern();
 
     /// <summary>

@@ -17,9 +17,9 @@ public static class NaeTreeSchema
 {
     /// <summary>
     /// The code provisioning gives the tree by default (⚠ tests and documentation only: the application finds the tree by
-    /// <see cref="Role"/>, <see cref="NaeTreeSettings.RegistryCode"/>; ✎ no-hardcode — the value is data, <c>system-schema.json</c>).
+    /// <see cref="Role"/>, <see cref="NaeTreeSettings.RegistryCode"/>; ✎ no-hardcode: a system-created code, allow-listed in <c>NoTemplateCodeLiteralsTests</c>).
     /// </summary>
-    public static string RegistryCode { get; } = SystemSchema.SystemSchemaNames.Get("nae.tree.registry");
+    public const string RegistryCode = "NAE_TREE";
 
     /// <summary>✎ no-hardcode-templates PR8: system role of the NAE tree registry (<c>cfg.RegistryDef.SystemRole</c>).</summary>
     public const string Role = "nae.tree";
@@ -58,7 +58,7 @@ public static class NaeTreeSchema
     public const string PointNameField = "PointName";
 
     /// <summary>Composite business key of an NAE: NAE code + region + area (legacy <c>CompositeKeyImport</c>).</summary>
-    public static string BusinessKeyCode { get; } = SystemSchema.SystemSchemaNames.Get("nae.tree.businessKey");
+    public const string BusinessKeyCode = "NAE_BUSINESS";
 
     /// <summary>Level codes in order.</summary>
     public static readonly IReadOnlyList<string> LevelCodes =
