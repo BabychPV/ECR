@@ -1,0 +1,88 @@
+// tests/Ecr.Api.Tests/Health/CalcPurgeHealthDbTests.cs
+using Ecr.Api.Health;
+using Ecr.Application.Common;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Integration;
+using Ecr.Infrastructure.Jobs;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Api.Tests.Health;
+
+/// <summary>
+/// fx-purge-logfull-degraded (огляд #1272, MED): картку <c>calcpurge</c> визначає останній прохід, що СПРАВДІ пробував
+/// видаляти (<c>mode=delete</c>) або завершився не <c>Succeeded</c>. Проходи, що журнал не перевіряють (dry-run
+/// вдень/на старті служби — <c>outsideWindow</c>, другий у вікні — <c>nightBudgetSpent</c>, вимкнений), її не гасять:
+/// інакше зупинене прибирання знову ховалося б за першим денним «Succeeded».
+/// Мутація: прибрати фільтр «delete або не Succeeded» у запиті — після dry-run картка зелена, тест червоніє.
+/// </summary>
+[Collection("SqlServer")]
+public sealed class CalcPurgeHealthDbTests(SqlServerFixture sql)
+{
+    private static readonly DateTime Night = new(2026, 12, 16, 0, 15, 0, DateTimeKind.Utc);
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Зупинку_на_журналі_гасить_лише_наступний_прохід_видалення_а_не_dry_run()
+    {
+        await ClearAsync();
+        try
+        {
+            Assert.Equal(HealthStatus.Healthy, (await CheckAsync()).Status);
+
+            await AddRunAsync(Night, "Degraded", "{\"mode\":\"delete\",\"runCandidates\":52,\"batches\":0,\"stopReason\":\"logBackupRequired\"}");
+            var stopped = await CheckAsync();
+            Assert.Equal(HealthStatus.Degraded, stopped.Status);
+            Assert.Equal(SupersededSweepOutcome.LogBackupRequired, stopped.Data["reason"]);
+
+            // Пізніші проходи, що журнал не перевіряли: денний (наздоганяння/ручний), другий у вікні, вимкнений.
+            await AddRunAsync(Night.AddHours(8), "Succeeded", "{\"mode\":\"dryRun\",\"deleteDeferred\":\"outsideWindow\",\"runCandidates\":52}");
+            await AddRunAsync(Night.AddHours(1), "Succeeded", "{\"mode\":\"dryRun\",\"deleteDeferred\":\"nightBudgetSpent\",\"runCandidates\":52}");
+            await AddRunAsync(Night.AddHours(9), "Succeeded", "{\"mode\":\"disabled\"}");
+            var stillStopped = await CheckAsync();
+            Assert.Equal(HealthStatus.Degraded, stillStopped.Status);
+            Assert.Equal(SupersededSweepOutcome.LogBackupRequired, stillStopped.Data["reason"]);
+
+            // Наступна ніч: прохід видалення відпрацював звичайно — картка зелена.
+            await AddRunAsync(Night.AddDays(1), "Succeeded", "{\"mode\":\"delete\",\"runCandidates\":52,\"batches\":289,\"complete\":true,\"stopReason\":null}");
+            Assert.Equal(HealthStatus.Healthy, (await CheckAsync()).Status);
+        }
+        finally
+        {
+            await ClearAsync();
+        }
+    }
+
+    private async Task ClearAsync()
+    {
+        await using var db = sql.CreateContext();
+        await db.MaintenanceRuns.Where(r => r.JobCode == SupersededResultsSweepJob.Code).ExecuteDeleteAsync();
+    }
+
+    private async Task AddRunAsync(DateTime startedAt, string status, string details)
+    {
+        await using var db = sql.CreateContext();
+        var run = new MaintenanceRun(SupersededResultsSweepJob.Code, startedAt);
+        run.Complete(status, details, startedAt.AddMinutes(10));
+        db.MaintenanceRuns.Add(run);
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<HealthCheckResult> CheckAsync()
+    {
+        await using var db = sql.CreateContext();
+        var check = new CalcPurgeHealthCheck(
+            db, Substitute.For<IUiStringCatalog>(), Substitute.For<ICurrentUser>(), NullLogger<CalcPurgeHealthCheck>.Instance);
+        return await check.CheckHealthAsync(
+            new HealthCheckContext
+            {
+                Registration = new HealthCheckRegistration("calcpurge", Substitute.For<IHealthCheck>(), null, null),
+            },
+            CancellationToken.None);
+    }
+}
