@@ -56,6 +56,7 @@ public sealed class ActiveDirectoryEmailLookupTests
         var line = Assert.Single(_log.Records);
         Assert.Equal(LogLevel.Information, line.Level);
         Assert.Contains(ActiveDirectoryEmailLookup.SyncKey, line.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(Sid, line.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Каталог «висить» — через межу 2 с <c>Unavailable</c>, а не очікування входу без кінця.</summary>
@@ -91,13 +92,50 @@ public sealed class ActiveDirectoryEmailLookupTests
     public async Task Збій_і_вимкнення_не_кидають(bool disabled)
     {
         var lookup = Lookup(
-            (_, _) => throw new InvalidOperationException("ldap down"), "corp.example",
+            (_, _) => throw new InvalidOperationException("ldap down at dc01.corp.example"), "corp.example",
             disabled ? "false" : null);
 
         var result = await lookup.FindEmailAsync(Sid, CancellationToken.None);
 
         Assert.Equal(disabled ? DirectoryEmailOutcome.Disabled : DirectoryEmailOutcome.Unavailable, result.Outcome);
         Assert.Equal(disabled ? 0 : 1, _queries);
+
+        // ✎ огляд #1289 (MED, PII): у журналі — тип винятку, без його тексту (там бувають імена серверів і облікових
+        // записів) і без SID.
+        Assert.DoesNotContain(_log.Records, r => r.Message.Contains("dc01", StringComparison.Ordinal));
+        Assert.DoesNotContain(_log.Records, r => r.Message.Contains(Sid, StringComparison.Ordinal));
+        if (!disabled)
+        {
+            Assert.Contains(_log.Records, r => r.Message.Contains(nameof(InvalidOperationException), StringComparison.Ordinal));
+        }
+    }
+
+    /// <summary>
+    /// ✎ огляд #1289 (LOW): знайдена адреса тримається довго, «немає» й «недоступно» — коротко: адмін заповнив <c>mail</c>
+    /// в AD чи домен ожив — наступний вхід за кілька хвилин уже бачить це.
+    /// </summary>
+    /// <remarks>⛔ ДОКАЗ (мутація): кешувати всі результати на <see cref="ActiveDirectoryEmailLookup.CacheFor"/> — червоніють «немає» й «недоступно».</remarks>
+    [Theory]
+    [InlineData("found")]
+    [InlineData("not-found")]
+    [InlineData("unavailable")]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Requirement", "integ-ad-email")]
+    public async Task Невдача_кешується_коротко_знахідка_довго(string outcome)
+    {
+        var cache = new RecordingCache();
+        var lookup = ActiveDirectoryEmailLookup.WithSeams(
+            new ConfigurationBuilder().Build(), cache, _log,
+            (_, _) => Task.FromResult<string?>(outcome == "found" ? "a@corp.example" : null),
+            () => outcome == "unavailable" ? null : "corp.example");
+
+        await lookup.FindEmailAsync(Sid, CancellationToken.None);
+
+        var entry = Assert.Single(cache.Entries);
+        Assert.Equal(
+            outcome == "found" ? ActiveDirectoryEmailLookup.CacheFor : ActiveDirectoryEmailLookup.MissCacheFor,
+            entry.AbsoluteExpirationRelativeToNow);
+        Assert.True(ActiveDirectoryEmailLookup.MissCacheFor <= TimeSpan.FromMinutes(5));
     }
 
     /// <summary>Двійковий SID для фільтра LDAP — еталон BUILTIN\Administrators.</summary>
@@ -128,5 +166,26 @@ public sealed class ActiveDirectoryEmailLookupTests
                 return query(sid, ct);
             },
             () => domain);
+    }
+
+    /// <summary>Справжній кеш, що запам'ятовує створені записи (строк задає <c>Set</c> уже після <c>CreateEntry</c>).</summary>
+    private sealed class RecordingCache : IMemoryCache
+    {
+        private readonly MemoryCache _inner = new(new MemoryCacheOptions());
+
+        public List<ICacheEntry> Entries { get; } = [];
+
+        public ICacheEntry CreateEntry(object key)
+        {
+            var entry = _inner.CreateEntry(key);
+            Entries.Add(entry);
+            return entry;
+        }
+
+        public void Remove(object key) => _inner.Remove(key);
+
+        public bool TryGetValue(object key, out object? value) => _inner.TryGetValue(key, out value);
+
+        public void Dispose() => _inner.Dispose();
     }
 }

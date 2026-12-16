@@ -82,8 +82,8 @@ public sealed class SheetWorkflowNotifierSilentExitTests
     [Theory]
     [InlineData("submitted-no-candidates", "no-candidates", "кандидатів 0, бачать аркуш 0, без пошти 0")]
     [InlineData("submitted-nobody-sees", "nobody-sees-sheet", "кандидатів 2, бачать аркуш 0, без пошти 0")]
-    [InlineData("submitted-no-email", "no-email", "кандидатів 2, бачать аркуш 2, без пошти 2")]
-    [InlineData("returned-no-email", "no-email", "кандидатів 1, бачать аркуш 1, без пошти 1")]
+    [InlineData("submitted-no-email", "no-email", "кандидатів 2, бачать аркуш 0, без пошти 2")]
+    [InlineData("returned-no-email", "no-email", "кандидатів 1, бачать аркуш 0, без пошти 1")]
     [InlineData("returned-workflow-none", "workflow-none", "кандидатів 0, бачать аркуш 0, без пошти 0")]
     [InlineData("returned-no-facts", "no-facts", "кандидатів 0, бачать аркуш 0, без пошти 0")]
     [InlineData("approved-no-candidates", "no-candidates", "кандидатів 0, бачать аркуш 0, без пошти 0")]
@@ -123,6 +123,33 @@ public sealed class SheetWorkflowNotifierSilentExitTests
         var line = Assert.Single(_log.Records);
         Assert.Equal(LogLevel.Information, line.Level);
         Assert.Contains("без пошти 2", line.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// ✎ огляд #1289 (LOW): кандидати без пошти не займають місць у межі <see cref="SheetWorkflowNotifier.MaxCandidates"/>
+    /// і не коштують перевірки права — лист доходить тому, в кого адреса є, хоч би скільки перед ним було людей без неї.
+    /// </summary>
+    /// <remarks>⛔ ДОКАЗ: до виправлення межа бере перших 200 за Id (усі без пошти) — адресат з поштою за межею, листа немає.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "D-451")]
+    public async Task Кандидати_без_пошти_не_витісняють_адресата_з_межі()
+    {
+        const int WithEmail = 5000;
+        var holders = Enumerable.Range(100, SheetWorkflowNotifier.MaxCandidates + 1).Append(WithEmail).ToList();
+        _store.RoleHoldersAsync(StepRoleId, Arg.Any<CancellationToken>()).Returns<IReadOnlyList<int>>(holders);
+        _store.MailboxesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(call => (IReadOnlyList<SheetMailbox>)[.. call.Arg<IReadOnlyCollection<int>>()
+                .Where(id => id == WithEmail).Select(id => new SheetMailbox(id, "approver@x.kz", "en"))]);
+
+        await Notifier().SubmittedAsync(DocumentId, SheetId, Period, Actor, At, CancellationToken.None);
+
+        await _outbox.Received(1).EnqueueAsync(
+            SheetWorkflowNotifier.SubmittedEventCode, Arg.Any<string>(), Arg.Any<string>(), "approver@x.kz",
+            Arg.Any<CancellationToken>());
+        await _access.DidNotReceive().BuildProfileAsync(100, Arg.Any<CancellationToken>());
+        Assert.Contains(_log.Records, r => r.Message.Contains(
+            $"без пошти {SheetWorkflowNotifier.MaxCandidates + 1}", StringComparison.Ordinal));
     }
 
     /// <summary>AC-1: вимкнене правило — ні звернень до сховища, ні рядка журналу.</summary>

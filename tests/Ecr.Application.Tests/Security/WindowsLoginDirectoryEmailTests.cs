@@ -52,8 +52,13 @@ public sealed class WindowsLoginDirectoryEmailTests
 
         var user = Assert.Single(_users.Users, u => u.WindowsSid == Sid);
         Assert.Equal("olena@corp.example", user.Email);
-        Assert.True(user.EmailFromDirectory);
-        Assert.Contains(_log.Records, r => r.Level == LogLevel.Information && r.Message.Contains("AD", StringComparison.Ordinal));
+        Assert.True(user.EmailFromDirectory == true);
+        var line = Assert.Single(_log.Records, r => r.Level == LogLevel.Information && r.Message.Contains("AD", StringComparison.Ordinal));
+
+        // ✎ огляд #1289 (MED, PII): у журналі — Id користувача, без імені й адреси (навіть маскованої).
+        Assert.Contains(user.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), line.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("olena", line.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("@", line.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Адреса з AD змінилася в AD — оновлюється; ручна адреса — ніколи, і каталог навіть не питається.</summary>
@@ -82,7 +87,7 @@ public sealed class WindowsLoginDirectoryEmailTests
             .HandleWindowsAsync(manualSid, "iryna", "iryna", [], "10.0.0.1", CancellationToken.None);
 
         Assert.Equal("iryna.admin@corp.example", manual.Email);
-        Assert.False(manual.EmailFromDirectory);
+        Assert.False(manual.EmailFromDirectory == true);
         await _directory.DidNotReceiveWithAnyArgs().FindEmailAsync(default!, default);
     }
 
@@ -121,7 +126,15 @@ public sealed class WindowsLoginDirectoryEmailTests
         Assert.Equal("petro", result.UserName);
         var user = Assert.Single(_users.Users, u => u.WindowsSid == Sid);
         Assert.Null(user.Email);
-        Assert.False(user.EmailFromDirectory);
+        Assert.False(user.EmailFromDirectory == true);
+
+        // ✎ огляд #1289 (MED, PII): рядок збою — без імені користувача й тексту винятку, лише тип.
+        Assert.DoesNotContain(_log.Records, r => r.Message.Contains("petro", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(_log.Records, r => r.Message.Contains("ldap", StringComparison.Ordinal));
+        if (mode == "throws")
+        {
+            Assert.Contains(_log.Records, r => r.Message.Contains(nameof(InvalidOperationException), StringComparison.Ordinal));
+        }
     }
 
     /// <summary>Правило сутності: ручна адреса недоторканна, порожній чи некоректний <c>mail</c> нічого не стирає.</summary>
@@ -147,6 +160,33 @@ public sealed class WindowsLoginDirectoryEmailTests
         // Адміністратор перезаписав адресу з AD — тепер вона ручна, і AD її більше не чіпає.
         synced.SetEmail("b.manual@corp.example");
         Assert.False(synced.ApplyDirectoryEmail("b.new@corp.example"));
+    }
+
+    /// <summary>
+    /// ✎ огляд #1289 (LOW): адмін зберіг ту саму адресу з AD — джерело лишається «AD»; адмін стер адресу з AD — це ручна
+    /// порожня, і вхід її НЕ заповнює знову; новий запис, якому адмін нічого не вписував, заповнюється.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Requirement", "integ-ad-email")]
+    public void Повторне_збереження_і_стирання_адреси_з_AD()
+    {
+        var same = FakeUserStore.DomainUser("c", "S-1-5-21-11");
+        Assert.True(same.ApplyDirectoryEmail("c@corp.example"));
+        same.SetEmail(" C@corp.example ");
+        Assert.True(same.EmailFromDirectory == true);
+        Assert.True(same.ApplyDirectoryEmail("c.new@corp.example"));
+
+        var cleared = FakeUserStore.DomainUser("d", "S-1-5-21-12");
+        Assert.True(cleared.ApplyDirectoryEmail("d@corp.example"));
+        cleared.SetEmail(null);
+        Assert.Null(cleared.Email);
+        Assert.False(cleared.ApplyDirectoryEmail("d@corp.example"));
+        Assert.Null(cleared.Email);
+
+        var untouched = FakeUserStore.DomainUser("e", "S-1-5-21-13");
+        untouched.SetEmail(null);
+        Assert.True(untouched.ApplyDirectoryEmail("e@corp.example"));
     }
 
     private void Found(string email)
