@@ -71,7 +71,7 @@ export function SourceEntityActiveToggle({
 /** Сірий чип «Вимкнено» поруч із назвою сутності (той самий текст, що й у картці з'єднання). */
 export function InactiveEntityChip({ code }: { readonly code: string }): JSX.Element {
   return (
-    <Badge size="xs" variant="outline" color="gray" tt="none" data-entity-inactive={code}>
+    <Badge size="xs" variant="outline" color="gray" tt="none" style={{ flexShrink: 0 }} data-entity-inactive={code}>
       {t('sources.inactive')}
     </Badge>
   );

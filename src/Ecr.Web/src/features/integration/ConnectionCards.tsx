@@ -20,6 +20,7 @@ import { DataSourcesQueryKey } from './dataSourcesKey';
 import { KindBadge } from './piWizard/KindBadge';
 import { LazyPiSourceWizard, supportsPiWizard } from './piWizard/LazyPiSourceWizard';
 import { listCollectionSchedules, type CollectionSchedule } from './scheduleApi';
+import { InactiveEntityChip } from './SourceEntityActiveToggle';
 import { sourceEntityKind, sourceEntityLabel } from './sourceEntityKind';
 import { chainIsEmpty, listStreams, readPipeline, readStream, streamReadKeys } from './streamReads';
 
@@ -207,7 +208,8 @@ export function ConnectionCards({
                           }
                         >
                           <Table.Td>
-                            <Group gap="xs" wrap="nowrap">
+                            {/* wrap: у вузькій колонці бейджі (чернетка, «Inactive») переносяться, а не стискаються до «I…». */}
+                            <Group gap="xs" wrap="wrap">
                               {kind !== null && <KindBadge kind={kind} size="xs" />}
                               {/* Посилання, а не кнопка: сторінка сутності — адреса (`?entity=`), її можна відкрити в новій вкладці. */}
                               <Anchor
@@ -223,11 +225,7 @@ export function ConnectionCards({
                                   {t('sources.cards.draft')}
                                 </Badge>
                               )}
-                              {!entity.isActive && (
-                                <Badge size="xs" variant="outline" color="gray">
-                                  {t('sources.inactive')}
-                                </Badge>
-                              )}
+                              {!entity.isActive && <InactiveEntityChip code={entity.code} />}
                             </Group>
                           </Table.Td>
                           <Table.Td data-writes-to={target.kind}>
