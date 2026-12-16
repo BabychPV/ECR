@@ -415,25 +415,16 @@
  */
 .ecr-doc-head div.ecr-doc-status > .ecr-head-title {
   flex: 0 1000 auto;
-  min-width: calc(7.5rem * var(--ecr-fs, 1));
+  min-width: calc(4rem * var(--ecr-fs, 1));
 }
 
 /*
  * ✎ doc-head-a2 (e2e 49833359649, «approver рік, 1366, текст xlarge, меню розгорнуте, Issues»: «E2E head owner · Dec 16, 202»
- * обрізано 194 > 175): «хто · коли» — інформація, не обрізається ніколи. Коли шапці тісно (інспектор, великий текст), рядок
- * стану переноситься (вирішує ширина шапки — контейнер doc-head, не вікно): «хто · коли», термін і роль ідуть другим рядком
- * цілими; стискається лише назва аркуша (трикрапка, повна — у `title`; місяць видно й у смузі).
+ * обрізано 194 > 175): «хто · коли» — інформація, не обрізається ніколи. Місце дає назва аркуша: вона стискається першою
+ * (трикрапка, повна — у `title`; місяць видно й у смузі) аж до ~4 знаків.
+ * ⚠ Без переносу рядка стану (e2e 49845842322, docHeaderBannerJump: перенос за @container ≤ 900px давав +11.5 px сітці при
+ * відкритті Issues/Discussion/History на 1366): flex-wrap переносить елементи ДО стискання назви, тож висоту ряду 2 тримаємо сталою.
  */
 .ecr-doc-head div.ecr-doc-status > .ecr-head-sig {
   flex: none;
-}
-
-@container doc-head (max-width: 900px) {
-  .ecr-doc-head div.ecr-doc-status {
-    flex-wrap: wrap;
-    height: auto;
-    min-height: calc(2.125rem * var(--ecr-fs, 1));
-    overflow: visible;
-    row-gap: calc(var(--mantine-spacing-xs) / 2);
-  }
 }
