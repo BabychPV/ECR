@@ -86,7 +86,15 @@ public sealed class ArchiveReadinessStoreTests(SqlServerFixture sql)
         await db.SaveChangesAsync();
         var revoked = ArchiveReadinessRule.Evaluate(Facts(await store.ReadAsync(chain.ProjectId, Now, CancellationToken.None)));
         Assert.Equal([draft], revoked.NotSubmitted.Select(s => s.DocumentId));
-        Assert.Single(await store.ListActiveWaiversAsync(chain.ProjectId, CancellationToken.None), w => w.DocumentId == rejected);
+        var listed = Assert.Single(await store.ListActiveWaiversAsync(chain.ProjectId, CancellationToken.None), w => w.DocumentId == rejected);
+        // Назва аркуша — локалізований словник каталогу (а не лише код), код лишається окремо без суфікса копії.
+        var expectedSheet = await (from ds in db.Set<DocumentSheet>().AsNoTracking()
+                                   join sd in db.Set<Ecr.Domain.Entities.Configuration.SheetDef>().AsNoTracking() on ds.SheetDefId equals sd.Id
+                                   where ds.Id == rejectedSheet
+                                   select new { sd.Code, sd.NameL10n, ds.NameOverrideL10n, ds.CopyOrdinal }).SingleAsync();
+        Assert.Equal(expectedSheet.Code, listed.SheetCode);
+        Assert.Equal((expectedSheet.NameOverrideL10n ?? expectedSheet.NameL10n).Values, listed.SheetName);
+        Assert.Equal(expectedSheet.CopyOrdinal, listed.CopyOrdinal);
         Assert.False(await store.ActiveWaiverExistsAsync(draft, null, null, CancellationToken.None));
 
         // Друге діюче зняття тієї самої цілі база не приймає (UQ_SheetPeriodWaiver_Active).
