@@ -287,12 +287,7 @@ public sealed partial class PiSqlClientDataSource(
         {
             var lookup = await TemplateAsync(connection, source.Code, element, ct).ConfigureAwait(false);
 
-            if (lookup.Ambiguous)
-            {
-                throw ElementNameAmbiguous(source.Code, request.SourcePath);
-            }
-
-            if (lookup.Template is null)
+            if (RequireTemplate(lookup, source.Code, request.SourcePath) is not { } found)
             {
                 // Елемента за таким іменем немає. Порожній результат тут був би
                 // гіршим за відмову: він записав би покриття за інтервал, у якому
@@ -301,7 +296,7 @@ public sealed partial class PiSqlClientDataSource(
                     [], [new TimeInterval(request.FromUtc, request.ToUtc)], SourceUnavailable);
             }
 
-            template = lookup.Template;
+            template = found;
             templates[(source.Id, element)] = template;
         }
 
@@ -1736,6 +1731,13 @@ public sealed partial class PiSqlClientDataSource(
         /// <summary>Кілька елементів із таким іменем.</summary>
         public static TemplateLookup AmbiguousName => new(null, true);
     }
+
+    /// <summary>Шаблон елемента для читання за шляхом: неоднозначне ім'я — відмова; <c>null</c> — елемента немає.</summary>
+    /// <param name="lookup">Результат пошуку шаблона.</param>
+    /// <param name="dataSource">Код джерела.</param>
+    /// <param name="sourcePath">Шлях, що читається.</param>
+    internal static string? RequireTemplate(TemplateLookup lookup, string dataSource, string sourcePath)
+        => lookup.Ambiguous ? throw ElementNameAmbiguous(dataSource, sourcePath) : lookup.Template;
 
     /// <summary>Відмова «ім'я елемента неоднозначне» для шляхів, що читаються цілим запитом.</summary>
     private static BusinessRuleException ElementNameAmbiguous(string dataSource, string sourcePath)
