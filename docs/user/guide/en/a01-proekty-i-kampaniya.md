@@ -62,7 +62,14 @@ After the last day of the window, the same limit applies to everything at once:
 
 To go on working, the administrator extends the window (section [A9](a09-kak-proekty-i-kampaniya.md), A9.10): the limit moves for all of the above at once. An archived project cannot be changed at all.
 
-<!-- project-window: етап 6/7 — додати після злиття -->
+### Archive of the year
+
+When the window of a project has closed and its year is ready, the project goes to the archive. The “Lifecycle” tab shows the panel “Year readiness for archive” and the “Archive project…” button (A8.5). A year is ready when all months are locked, there are no reopened documents, and every expected sheet is approved. A sheet that was never submitted does not stop the archive; a rejected sheet can be marked “Not submitted…” with a reason (you can undo it with “Expect again”).
+
+- The system marks a ready project archived by itself, and at night moves a whole year to the archive storage once every project of that year is archived. Both switches are **on** by default and can be changed in “Archive settings…” (the “Manage projects” permission in general).
+- The owner (or, without an owner, the managers) gets a letter when the project cannot be archived yet, with the reasons, and when it is archived.
+- Archived data stays readable everywhere: sheets, the year overview, exports, report views and datasets (they are marked “in archive”). Any change to an archived year is refused.
+- A project can be returned to work with “Return from archive…” (see A8.5).
 
 ## Frequently asked questions
 

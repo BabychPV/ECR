@@ -155,7 +155,14 @@ While the project window is open, recalculation works in any month of the projec
 - The nightly recalculation covers every year of the project while its window is open.
 - The “what will be recalculated” dialog (on approval, return or edit of a source document) shows a closed month of a dependent document as one that will be recalculated while the window is open.
 
-<!-- project-window: етап 6/7 — додати після злиття -->
+### Archive of the year
+
+- **Readiness.** On the “Lifecycle” tab of an active project, the panel “Year readiness for archive” lists what still stops the archive: an open window, unlocked months, reopened documents, submitted sheets that are not approved yet, queued recalculations or stream synchronisations. Expected sheets that were never submitted are listed separately and do not stop the archive. A rejected sheet can be waived with “Not submitted…” (reason required; the sheet is then counted separately in the campaign, not as overdue); “Expect again” undoes it. The “Archive project…” button works as before.
+- **Automatic archive.** “Archive settings…” (the “Manage projects” permission in general; it applies to all projects) has two switches, both on by default: “Mark projects archived automatically” and “Move archived years to the archive at night”. When every project of a year is archived and the year is ready, the data of that year is moved to the archive storage at night.
+- **Letters.** The owner (or the managers if there is no owner) receives “project cannot be archived yet” with the reasons and “project is archived”.
+- **At night.** At 03:45 a banner announces “Archive transfer scheduled” for everyone; from 04:00 the banner says “Archive transfer in progress”, background calculations and data collection are paused, and saving may wait for a while.
+- **After the transfer nothing changes for readers.** Sheets, the year overview, exports, report views and datasets read the archived year as before (marked “in archive”). Writing to an archived year is refused.
+- **Return from archive.** On the “Lifecycle” tab of an archived project, “Return from archive…” (the permission “Return a project from the archive to work”, given to no role by default): enter a reason and the new last day of the window, at least 7 days from today. If the year has not been moved yet, the project is in work at once. Otherwise “Return scheduled for tonight” is shown and the data comes back at night; the archive copy of the year is removed, and this affects all projects of that year (the others stay archived).
 
 ### PI data under the project window
 
@@ -180,7 +187,7 @@ Before the year ends the system creates the project for the next year as a **dra
 - Draft → activation. The draft takes no data. Open it and read the block “Before activation, check”: no templates, no approval routes, fewer stream links than the year before, no source project of documents for the year. These are warnings; activation is still allowed. When it is ready, activate it with “Activate project…” on the “Lifecycle” tab. After activation the synchronization of the streams linked to the project is queued at once.
 - Settings: the “General” tab, the “Next-year project” block. “Change year rollover…” turns automatic creation on or off for this project and sets the days before the end of the year (or “As in the system”). “Year rollover system defaults…” (the “Manage projects” permission in general) sets the same for all projects that follow the system, and the reminder, in days before January 1, for a draft that is still not activated.
 
-<!-- project-window: етап 6/7 — додати після злиття -->
+- Notifications: the draft created by the job is announced by letter, and while it is still not activated, a reminder letter comes (days before January 1, see above). A draft you create by hand sends no letter. Who is notified is set in the block “Year rollover notifications” of the project (“General” tab, “Next-year project”) and, for all projects without their own list, in “Year rollover system defaults…”. A recipient is a user or a role; for each, choose the channel: “Email”, “My tasks” or both. The line “Notified now” shows who is notified at the moment. With an empty list the system defaults apply; without them, the project owner; without an owner, the users who hold a role with the “Manage projects” permission. If mail is not configured, letters wait in the queue.
 
 ### Source project of documents by year
 
