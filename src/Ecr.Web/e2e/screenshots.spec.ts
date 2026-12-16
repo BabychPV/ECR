@@ -226,7 +226,7 @@ test.describe('Знімки маршрутів (D-142)', () => {
   }
 
   /*
-   * Шухляда з'єднання (`/admin/sources?panel=<code>`, вкладка Connection).
+   * Сторінка з'єднання (`/admin/sources?panel=<code>&tab=connection`, вкладка Connection; до 16.12 — шухляда).
    *
    * ⚠ На стенді з'єднань немає, і сідом його не заводимо: це дані, а не
    * конфігурація. Тож з'єднання створюється через API тим самим входом, що й
@@ -273,11 +273,12 @@ test.describe('Знімки маршрутів (D-142)', () => {
       const source = (await created.json()) as { id: number; rowVersion: string };
 
       try {
-        await page.goto(`/admin/sources?panel=${code}`);
+        // ux-sources-panel (16.12): замість шухляди — повноширинна сторінка з'єднання за тим самим `?panel=`.
+        await page.goto(`/admin/sources?panel=${code}&tab=connection`);
 
-        const drawer = page.getByRole('dialog');
+        const drawer = page.locator(`[data-connection-page="${code}"]`);
 
-        await expect(drawer, 'шухляда не відкрилася адресою').toBeVisible({ timeout: 30_000 });
+        await expect(drawer, 'сторінка з\'єднання не відкрилася адресою').toBeVisible({ timeout: 30_000 });
         await expect(drawer.getByRole('tab', { selected: true })).toBeVisible();
         await expect(drawer.getByText('https://pi.e2e.invalid/piwebapi')).toBeVisible();
         await waitForSkeletons(page, 'шухляда з\'єднання');

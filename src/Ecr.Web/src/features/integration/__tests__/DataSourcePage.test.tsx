@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, waitFor, within } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { SourcesPage } from '@/pages/admin/SourcesPage';
 
 /**
- * Шухляда з'єднання, вкладка Connection (директива №15 §3 `UI-09`).
+ * Сторінка з'єднання (колишня шухляда), вкладка Connection (директива №15 §3 `UI-09`).
  *
  * ⛔ Відкривається АДРЕСОЮ (`?panel=<code>`), а не кліком: стан шухляди живе в
  * адресі, і саме так нею діляться.
@@ -71,7 +71,7 @@ function show(): void {
   render(
     <MantineProvider>
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={['/admin/sources?panel=PI-MAIN']}>
+        <MemoryRouter initialEntries={['/admin/sources?panel=PI-MAIN&tab=connection']}>
           <SourcesPage />
         </MemoryRouter>
       </QueryClientProvider>
@@ -79,7 +79,16 @@ function show(): void {
   );
 }
 
-/** Підписи пар `KeyValue` у шухляді. */
+/** Сторінка з'єднання (ux-sources-panel: замість шухляди — повноширинна сторінка за тим самим `?panel=`). */
+async function findPage(): Promise<HTMLElement> {
+  return waitFor(() => {
+    const page = document.querySelector<HTMLElement>('[data-connection-page="PI-MAIN"]');
+    expect(page).not.toBeNull();
+    return page as HTMLElement;
+  });
+}
+
+/** Підписи пар `KeyValue` на сторінці. */
 function labelsIn(drawer: HTMLElement): string[] {
   return Array.from(drawer.querySelectorAll('dt')).map((node) => node.textContent ?? '');
 }
@@ -88,16 +97,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("DataSourceDrawer: вкладка Connection", () => {
+describe("DataSourcePage: вкладка Connection", () => {
   it('показує поля з\'єднання парами «підпис → значення»', async () => {
     respond(connection(), ['Integration.Manage']);
     show();
 
-    const drawer = await screen.findByRole('dialog');
+    const drawer = await findPage();
 
-    expect(within(drawer).getByText('https://pi.example.invalid/piwebapi')).toBeTruthy();
+    expect(within(drawer).getAllByText('https://pi.example.invalid/piwebapi').length).toBeGreaterThan(0);
     expect(within(drawer).getByText('ProdAF')).toBeTruthy();
-    expect(within(drawer).getByText('PiWebApi')).toBeTruthy();
+    // Транспорт — і в шапці сторінки, і в парах вкладки.
+    expect(within(drawer).getAllByText('PiWebApi').length).toBeGreaterThan(0);
 
     // ⛔ `secondaryEndpoint: null` — пари немає зовсім, а не прочерк.
     expect(labelsIn(drawer).some((label) => label.includes('sources.secondaryEndpoint'))).toBe(false);
@@ -108,7 +118,7 @@ describe("DataSourceDrawer: вкладка Connection", () => {
     respond(connection({ hasSecret: false }), ['Integration.Manage']);
     show();
 
-    const drawer = await screen.findByRole('dialog');
+    const drawer = await findPage();
 
     expect(labelsIn(drawer).some((label) => label.includes('sources.hasSecret'))).toBe(false);
     expect(drawer.querySelector('input[type="password"]')).toBeNull();
@@ -118,7 +128,7 @@ describe("DataSourceDrawer: вкладка Connection", () => {
     respond(connection({ hasSecret: true }), ['Integration.Manage']);
     show();
 
-    const drawer = await screen.findByRole('dialog');
+    const drawer = await findPage();
 
     expect(labelsIn(drawer).some((label) => label.includes('sources.hasSecret'))).toBe(true);
     expect(drawer.querySelector('input')).toBeNull();
@@ -128,7 +138,7 @@ describe("DataSourceDrawer: вкладка Connection", () => {
     respond(connection(), ['Integration.View']);
     show();
 
-    const drawer = await screen.findByRole('dialog');
+    const drawer = await findPage();
 
     // Шухляда вже намальована — отже, профіль і перелік доїхали.
     expect(within(drawer).getByText('ProdAF')).toBeTruthy();
@@ -139,15 +149,15 @@ describe("DataSourceDrawer: вкладка Connection", () => {
     respond(connection(), ['Integration.Manage']);
     show();
 
-    const drawer = await screen.findByRole('dialog');
+    const drawer = await findPage();
 
     expect(await within(drawer).findByRole('button', { name: /sources\.testConnection/ })).toBeTruthy();
   });
 });
 
-describe("DataSourceDrawer: видалення з'єднання, що використовується", () => {
+describe("DataSourcePage: видалення з'єднання, що використовується", () => {
   async function deleteButton(): Promise<HTMLButtonElement> {
-    const drawer = await screen.findByRole('dialog');
+    const drawer = await findPage();
 
     return within(drawer).findByRole<HTMLButtonElement>('button', {
       name: /sources\.deleteConnection/,
@@ -181,8 +191,8 @@ describe("DataSourceDrawer: видалення з'єднання, що вико�
     expect(reason?.textContent).toContain('err.ECR-JOB-0409.dataSourceInUse');
     expect(reason?.textContent).toContain('sourceEntities=12');
     expect(reason?.textContent).toContain('collectionSchedules=3');
-    // Видимий текст у шухляді, а не атрибут кнопки.
-    expect(reason?.closest('[role="dialog"]')).not.toBeNull();
+    // Видимий текст на сторінці з'єднання, а не атрибут кнопки.
+    expect(reason?.closest('[data-connection-page]')).not.toBeNull();
     expect(button.contains(reason)).toBe(false);
   });
 
@@ -191,7 +201,7 @@ describe("DataSourceDrawer: видалення з'єднання, що вико�
     show();
 
     const button = await deleteButton();
-    const drawer = await screen.findByRole('dialog');
+    const drawer = await findPage();
 
     expect(button.disabled).toBe(false);
     expect(button.hasAttribute('aria-describedby')).toBe(false);

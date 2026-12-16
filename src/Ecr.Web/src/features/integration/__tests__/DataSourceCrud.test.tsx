@@ -6,6 +6,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { JSX } from 'react';
 import { SourcesPage } from '@/pages/admin/SourcesPage';
 import { language } from '@/shared/i18n';
+import { findConnectionPage } from './connectionPage';
 
 /**
  * Створення, правка й видалення з'єднань на `/admin/sources` (`UI-09`, крок 2).
@@ -182,7 +183,7 @@ async function openCreate(): Promise<HTMLElement> {
 }
 
 async function openEdit(): Promise<HTMLElement> {
-  const drawer = await screen.findByRole('dialog');
+  const drawer = await findConnectionPage();
   fireEvent.click(await within(drawer).findByRole('button', { name: /sources\.editConnection/ }));
 
   return form();
@@ -436,7 +437,7 @@ describe("З'єднання: правка", () => {
     respond({ permissions: ['Integration.View'] });
     show('/admin/sources?panel=PI-MAIN');
 
-    const drawer = await screen.findByRole('dialog');
+    const drawer = await findConnectionPage();
     expect(within(drawer).getByText('ProdAF')).toBeTruthy();
 
     expect(drawer.querySelector('[data-edit-connection]')).toBeNull();
@@ -758,7 +759,7 @@ describe("З'єднання: видалення", () => {
     respond({ change: () => new Response(null, { status: 204 }) });
     show('/admin/sources?panel=PI-MAIN');
 
-    const drawer = await screen.findByRole('dialog');
+    const drawer = await findConnectionPage();
     fireEvent.click(await within(drawer).findByRole('button', { name: /sources\.deleteConnection/ }));
 
     const cancel = await screen.findByTestId('confirm-cancel');
@@ -794,7 +795,7 @@ describe("З'єднання: видалення", () => {
     });
     show('/admin/sources?panel=PI-MAIN');
 
-    const drawer = await screen.findByRole('dialog');
+    const drawer = await findConnectionPage();
     fireEvent.click(await within(drawer).findByRole('button', { name: /sources\.deleteConnection/ }));
 
     const before = listReads();
@@ -810,7 +811,8 @@ describe("З'єднання: видалення", () => {
 
     // Перечитано: шухляда показує чинний рядок, а не той, що бачили до відмови.
     await waitFor(() => expect(listReads()).toBeGreaterThan(before));
-    await within(drawer).findByText('MovedAF');
+    // Каталог — у шапці сторінки поруч з адресою («endpoint · catalog»).
+    await within(drawer).findByText(/MovedAF/);
 
     // ⛔ Сам повтор не пішов: підтвердження закрите, DELETE був один.
     await waitFor(() => expect(screen.queryByTestId('confirm-verb')).toBeNull());
@@ -844,7 +846,7 @@ describe("З'єднання: видалення", () => {
     });
     show('/admin/sources?panel=PI-MAIN');
 
-    const drawer = await screen.findByRole('dialog');
+    const drawer = await findConnectionPage();
     fireEvent.click(await within(drawer).findByRole('button', { name: /sources\.deleteConnection/ }));
     fireEvent.click(await screen.findByTestId('confirm-verb'));
 

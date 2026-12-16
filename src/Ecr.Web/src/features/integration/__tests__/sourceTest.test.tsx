@@ -4,7 +4,7 @@ import { MantineProvider } from '@mantine/core';
 import { Notifications, notifications, notificationsStore } from '@mantine/notifications';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { DataSourceDrawer } from '@/features/integration/DataSourceDrawer';
+import { DataSourcePage } from '@/features/integration/DataSourcePage';
 import { DataSourceFormModal } from '@/features/integration/DataSourceFormModal';
 import type { DataSource, DataSourceTestResult } from '@/features/integration/dataSourceApi';
 import { runSourceTest, SourceTestClientTimeoutSeconds } from '@/features/integration/sourceTest';
@@ -63,6 +63,12 @@ function serveHeld(): { sent: Sent[]; reply: (body: unknown, status?: number) =>
       const path = new URL(String(input), 'http://localhost').pathname;
       const method = String(init?.method ?? 'GET').toUpperCase();
 
+      // Профіль з Integration.Manage: сторінка з'єднання бере права з сесії (ux-sources-panel), а не з пропсів.
+      if (method === 'GET' && path.endsWith('/api/v1/me')) {
+        return Promise.resolve(
+          json({ denies: [], grants: {}, isSimulation: false, language: 'en', mustChangePassword: false, permissions: ['Integration.Manage'], simulatedForUserId: null, userId: 1, userName: 'tester' }),
+        );
+      }
       if (method === 'GET') return Promise.resolve(json([]));
 
       sent.push({ path, body: init?.body === undefined ? null : JSON.parse(String(init.body)), signal: init?.signal ?? null });
@@ -102,7 +108,7 @@ function renderDrawer(): { unmount: () => void } {
     <MantineProvider theme={testTheme}>
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={[`/admin/sources?panel=${Code}`]}>
-          <DataSourceDrawer source={Source} canView={false} canManage canSchedule={false} canEditSchedule={false} onDeleted={() => undefined} />
+          <DataSourcePage source={Source} onBack={() => undefined} />
         </MemoryRouter>
       </QueryClientProvider>
     </MantineProvider>,
