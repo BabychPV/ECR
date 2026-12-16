@@ -31,6 +31,40 @@ public sealed class ArchiveReadinessStoreTests(SqlServerFixture sql)
     /// Мутація: у <c>SheetWaiverSql.OuterApply</c> умову рядка складу замінити на <c>w.DocumentSheetId = s.Id</c> (без
     /// «весь документ») — червоний перший <c>Assert.Empty(…NotSubmitted)</c>.
     /// </remarks>
+    /// <summary>
+    /// ✎ Рішення власника 16.12: готовність = усі ПОДАНІ погоджені. Ніколи не поданий аркуш (без рядка стану чи з рядком без
+    /// подання) рік не тримає; повернутий у чернетку (поданий колись) і відкликаний — тримають, позначка з <c>SubmittedAt</c>.
+    /// </summary>
+    /// <remarks>Мутація: у <c>SheetsTemplate</c> віддати <c>EverSubmitted</c> = 0 завжди — червоніє «повернутий тримає».</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "project-window §10.1")]
+    public async Task Ніколи_не_поданий_не_блокує_повернутий_і_відкликаний_блокують()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var chain = await builder.BuildAsync(ct: CancellationToken.None);
+        await using var db = builder.CreateContext();
+
+        var fresh = chain.DocumentId;
+        await SheetAsync(db, chain, fresh, status: null);
+        var returned = await DocumentAsync(db, chain, DocumentStatus.Draft);
+        var recalled = await NeverOpenedDocumentAsync(db, chain);
+        var recalledState = new ApprovalState(recalled, chain.SheetDefId, chain.PeriodKey.Value);
+        recalledState.Submit(1, Now);
+        recalledState.Recall("PW7", null);
+        db.ApprovalStates.Add(recalledState);
+        await db.SaveChangesAsync();
+
+        var data = await new ArchiveReadinessStore(db).ReadAsync(chain.ProjectId, Now, CancellationToken.None);
+        Assert.False(data.Sheets.Single(s => s.DocumentId == fresh).EverSubmitted);
+        Assert.True(data.Sheets.Single(s => s.DocumentId == returned).EverSubmitted);
+
+        var readiness = ArchiveReadinessRule.Evaluate(Facts(data));
+        Assert.Equal([returned, recalled], readiness.NotSubmitted.Select(s => s.DocumentId).Order());
+        Assert.DoesNotContain(fresh, readiness.SubmittedNotApproved.Select(s => s.DocumentId));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -42,8 +76,9 @@ public sealed class ArchiveReadinessStoreTests(SqlServerFixture sql)
         await using var db = builder.CreateContext();
         var key = chain.PeriodKey.Value;
 
+        // ✎ 16.12: «чернетка» тут — повернута в роботу після подання (блокує); ніколи не подану — див. окремий тест.
         var draft = chain.DocumentId;
-        await SheetAsync(db, chain, draft, status: null);
+        await SheetAsync(db, chain, draft, DocumentStatus.Draft);
         var submitted = await DocumentAsync(db, chain, DocumentStatus.Submitted);
         var approved = await DocumentAsync(db, chain, DocumentStatus.Approved);
         var rejected = await DocumentAsync(db, chain, DocumentStatus.Rejected);
@@ -302,7 +337,10 @@ public sealed class ArchiveReadinessStoreTests(SqlServerFixture sql)
         return document.Id;
     }
 
-    /// <summary>Аркуш у складі документа і, за потреби, його стан у періоді (як у <c>CampaignSummaryStoreTests</c>).</summary>
+    /// <summary>
+    /// Аркуш у складі документа і, за потреби, його стан у періоді (як у <c>CampaignSummaryStoreTests</c>); <c>Draft</c> — подано
+    /// й повернуто в роботу, <c>null</c> — ніколи не подавали (рядка стану немає).
+    /// </summary>
     private static async Task SheetAsync(EcrDbContext db, TestDocument chain, long documentId, DocumentStatus? status)
     {
         db.DocumentSheets.Add(new DocumentSheet(documentId, chain.SheetDefId));
@@ -310,7 +348,11 @@ public sealed class ArchiveReadinessStoreTests(SqlServerFixture sql)
         {
             var state = new ApprovalState(documentId, chain.SheetDefId, chain.PeriodKey.Value);
             state.Submit(1, Now);
-            if (target == DocumentStatus.Approved)
+            if (target == DocumentStatus.Draft)
+            {
+                state.Reopen(1, "PW7", Now);
+            }
+            else if (target == DocumentStatus.Approved)
             {
                 state.Approve(1, Now);
             }

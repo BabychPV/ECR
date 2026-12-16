@@ -83,6 +83,11 @@ public interface IArchiveReadinessStore
 /// <param name="Status">Стан: 0 — не подано (чернетка, без рядка стану), 1 — подано, 2 — погоджено, 3 — відхилено.</param>
 /// <param name="NoWorkflow">Версія без подання й затвердження: аркуш фінальний (<see cref="Status"/> = 2).</param>
 /// <param name="Waived">Знято з очікування (лише для не поданого: 0 чи 3).</param>
+/// <param name="EverSubmitted">
+/// ✎ 16.12 (рішення власника): аркуш хоч раз подавали — <c>wf.ApprovalState.SubmittedAt</c> не порожній. Подання ставить
+/// його, а повернення в роботу, відкликання й відхилення не стирають, тож повернутий у чернетку аркуш лишається «поданим
+/// колись»; аркуш без рядка стану чи без подання — ні.
+/// </param>
 public sealed record SheetPeriodStatus(
     long DocumentId,
     string DocumentName,
@@ -93,7 +98,8 @@ public sealed record SheetPeriodStatus(
     int PeriodKey,
     int Status,
     bool NoWorkflow,
-    bool Waived)
+    bool Waived,
+    bool EverSubmitted = false)
 {
     /// <summary>Стан «не подано».</summary>
     public const int NotSubmittedStatus = 0;
@@ -109,6 +115,16 @@ public sealed record SheetPeriodStatus(
 
     /// <summary>Не подано: чернетка, без рядка стану або відхилено.</summary>
     public bool IsNotSubmitted => Status is NotSubmittedStatus or RejectedStatus;
+
+    /// <summary>
+    /// Аркуш колись подавали: позначка сховища або стан, у який без подання не потрапити (подано, погоджено, відхилено).
+    /// </summary>
+    public bool WasSubmitted => EverSubmitted || Status is SubmittedStatus or ApprovedStatus or RejectedStatus;
+
+    /// <summary>
+    /// Повернуто на доопрацювання: подавали, а нині чернетка (повернення в роботу, відкликання) чи відхилено.
+    /// </summary>
+    public bool IsReturned => IsNotSubmitted && WasSubmitted;
 
     /// <summary>Подано й ще не погоджено.</summary>
     public bool IsSubmittedNotApproved => Status == SubmittedStatus;

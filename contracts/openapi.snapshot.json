@@ -27053,6 +27053,95 @@
         ],
         "type": "object"
       },
+      "ProjectTaskItemDto": {
+        "description": "✎ project-window (етап 6, §9 п.5): завдання проєкту, що чекає ПОТОЧНОГО користувача («Мої завдання»).",
+        "properties": {
+          "calcSubjectCode": {
+            "description": "Код єдиного потоку; `null` — кілька або інший вид.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "calcSubjectId": {
+            "description": "Єдиний такий потік (посилання одразу на нього); `null` — кілька або інший вид.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "kind": {
+            "description": "Вид (ProjectTaskKind).",
+            "type": "string"
+          },
+          "notSubmitted": {
+            "description": "string ProjectTaskKind.ArchiveSheets: не подані аркуші×місяці (без знятих з очікування); інакше 0.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "projectCode": {
+            "description": "Код проєкту.",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "Проєкт.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "streams": {
+            "description": "string ProjectTaskKind.AssignYearSource: потоків без джерела на рік; інакше 0.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "submittedNotApproved": {
+            "description": "string ProjectTaskKind.ArchiveSheets: подані, але не погоджені; інакше 0.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "year": {
+            "description": "Рік проєкту (для чернетки — рік, який вона відкриє).",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "projectId",
+          "projectCode",
+          "year",
+          "notSubmitted",
+          "submittedNotApproved",
+          "streams",
+          "calcSubjectId",
+          "calcSubjectCode"
+        ],
+        "type": "object"
+      },
+      "ProjectTasksDto": {
+        "description": "Сторінка блоку «Завдання проєктів»: вид за видом, у межах виду — за проєктом.",
+        "properties": {
+          "items": {
+            "description": "Завдання.",
+            "items": {
+              "$ref": "#/components/schemas/ProjectTaskItemDto"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "description": "Непрозорий курсор наступної сторінки; `null` — кінець.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object"
+      },
       "ProjectTemplateDto": {
         "description": "B74 P3 (D-576): шаблон проєкту для вкладки «Templates» і кроку «Template» майстра документа.",
         "properties": {
@@ -67361,6 +67450,75 @@
         ]
       }
     },
+    "/api/v1/me/project-tasks": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Розмір сторінки 1..200 (за замовчуванням 50).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Курсор попередньої відповіді.",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectTasksDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectTasksDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectTasksDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Завдання проєктів, рахуються на льоту (зникають, щойно умову виконано): `ActivateProject` — чернетка наступного\nроку, викликач — отримувач сповіщень переходу року з каналом «Мої завдання»; `ArchiveSheets` — вікно закрите,\nа рік не архівується через не подані чи не погоджені аркуші (викликач керує проєктом і бачить усі документи);\n`AssignYearSource` — потоку проєкту бракує проєкту-джерела документів на рік (викликач керує проєктом).\nЛише проєкти, які викликач бачить; без заборонених.",
+        "tags": [
+          "MeProjectTasks"
+        ]
+      }
+    },
     "/api/v1/me/returned-sheets": {
       "get": {
         "parameters": [
@@ -102382,6 +102540,9 @@
     },
     {
       "name": "MeEditorSets"
+    },
+    {
+      "name": "MeProjectTasks"
     },
     {
       "name": "MeReturnedSheets"

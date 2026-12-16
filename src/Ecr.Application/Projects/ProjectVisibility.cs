@@ -74,7 +74,10 @@ public static class ProjectVisibility
         }
     }
 
-    private static bool IsKnownByRole(AccessProfile profile, int projectId)
+    /// <summary>Чи відомий проєкт за роллю (<see cref="RequireKnownByRole"/>) — без винятку.</summary>
+    /// <param name="profile">Профіль користувача.</param>
+    /// <param name="projectId">Проєкт.</param>
+    public static bool IsKnownByRole(AccessProfile profile, int projectId)
         => IsVisible(profile, projectId)
            || (profile.IsOwnerScoped(projectId) && !profile.DeniesProject(projectId) && profile.MayOwnDocumentsIn(projectId));
 

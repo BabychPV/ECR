@@ -59,11 +59,13 @@ public sealed class ArchiveReadinessTests
 
     // ───────────────────────── оцінювач ─────────────────────────
 
+    /// <remarks>✎ 16.12: типово аркуш колись подавали (<paramref name="everSubmitted"/>): стан 0 — повернутий у чернетку.</remarks>
     private static SheetPeriodStatus Sheet(
-        int status, bool waived = false, bool noWorkflow = false, long documentId = 1, long sheetId = 100, int periodKey = 202601)
+        int status, bool waived = false, bool noWorkflow = false, long documentId = 1, long sheetId = 100, int periodKey = 202601,
+        bool everSubmitted = true)
         => new(
             documentId, $"DOC-{documentId}", sheetId, "F1", new LocalizedText(new Dictionary<string, string> { ["en"] = "F1" }),
-            1, periodKey, status, noWorkflow, waived);
+            1, periodKey, status, noWorkflow, waived, everSubmitted);
 
     private static ArchiveReadinessData Data(
         IReadOnlyList<SheetPeriodStatus>? sheets = null, IReadOnlyList<int>? reopens = null, int recalcs = 0, int syncs = 0)
@@ -95,6 +97,9 @@ public sealed class ArchiveReadinessTests
     [Trait("Decision", "project-window §10.1")]
     [InlineData("waived-draft", true)]
     [InlineData("draft", false)]
+    [InlineData("never-submitted", true)]
+    [InlineData("waived-never-submitted", true)]
+    [InlineData("rejected-without-flag", false)]
     [InlineData("rejected", false)]
     [InlineData("waived-rejected", true)]
     [InlineData("submitted", false)]
@@ -106,6 +111,10 @@ public sealed class ArchiveReadinessTests
         {
             "waived-draft" => Sheet(0, waived: true),
             "draft" => Sheet(0),
+            "never-submitted" => Sheet(0, everSubmitted: false),
+            "waived-never-submitted" => Sheet(0, waived: true, everSubmitted: false),
+            // ⚠ Відхилений без позначки сховища (дані до позначки) — все одно поданий колись.
+            "rejected-without-flag" => Sheet(3, everSubmitted: false),
             "rejected" => Sheet(3),
             "waived-rejected" => Sheet(3, waived: true),
             "submitted" => Sheet(1),
@@ -119,7 +128,38 @@ public sealed class ArchiveReadinessTests
 
         Assert.Equal(ready, readiness.IsReady);
         Assert.Equal(kind is "submitted" or "waived-submitted", readiness.SubmittedNotApproved.Count == 1);
-        Assert.Equal(kind is "draft" or "rejected", readiness.NotSubmitted.Count == 1);
+        Assert.Equal(kind is "draft" or "rejected" or "rejected-without-flag", readiness.NotSubmitted.Count == 1);
+    }
+
+    /// <summary>
+    /// ✎ Рішення власника 16.12: готовність = усі ПОДАНІ аркуші погоджені. Ніколи не поданий не блокує ні автоматичну, ні
+    /// ручну позначку й не потрапляє в переліки; повернутий у чернетку блокує, знімається; відхилений знімається; поданий
+    /// і не погоджений блокує обидві.
+    /// </summary>
+    /// <remarks>
+    /// Мутації (написано, локально не прогнано — ПК зайнятий): у <c>Evaluate</c> замінити <c>s.IsReturned</c> на
+    /// <c>s.IsNotSubmitted</c> → червоніє перший рядок; <c>WasSubmitted</c> без <c>EverSubmitted</c> → червоніє другий.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Decision", "project-window §10.1")]
+    public void Блокують_лише_подані_колись_аркуші()
+    {
+        var never = Evaluate(Data([Sheet(0, everSubmitted: false), Sheet(0, everSubmitted: false, documentId: 2)]));
+        Assert.True(never.IsReady);
+        Assert.Empty(never.NotSubmitted);
+        Assert.Empty(never.Blockers(ArchiveMode.Manual));
+
+        var returned = Evaluate(Data([Sheet(0, everSubmitted: true), Sheet(0, everSubmitted: false, documentId: 2)]));
+        Assert.Equal([ArchiveBlocker.NotSubmitted], returned.Blockers(ArchiveMode.Automatic));
+        Assert.Equal([1L], returned.NotSubmitted.Select(s => s.DocumentId));
+        Assert.True(Evaluate(Data([Sheet(0, waived: true)])).IsReady);
+
+        Assert.True(Evaluate(Data([Sheet(3, waived: true)])).IsReady);
+
+        var submitted = Evaluate(Data([Sheet(1, everSubmitted: true)]));
+        Assert.Equal([ArchiveBlocker.SubmittedNotApproved], submitted.Blockers(ArchiveMode.Automatic));
+        Assert.Equal([ArchiveBlocker.SubmittedNotApproved], submitted.Blockers(ArchiveMode.Manual));
     }
 
     [Fact]

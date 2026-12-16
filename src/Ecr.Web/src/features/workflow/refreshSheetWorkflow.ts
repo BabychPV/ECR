@@ -42,4 +42,6 @@ export async function refreshSheetWorkflow(client: QueryClient, documentId: numb
   ]);
   void client.invalidateQueries({ queryKey: ['approval-queue'] });
   void client.invalidateQueries({ queryKey: ['returned-sheets'] });
+  // ✎ project-window (етап 6): «Завдання проєктів» (аркуші для архівації) теж міняє подання/погодження.
+  void client.invalidateQueries({ queryKey: ['project-tasks'] });
 }

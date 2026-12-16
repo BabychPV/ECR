@@ -38,7 +38,8 @@ public sealed class ArchiveReadinessStore(EcrDbContext db) : IArchiveReadinessSt
                s.CopyOrdinal AS CopyOrdinal, p.PeriodKey AS PeriodKey,
                CAST(CASE WHEN nv.Id IS NOT NULL THEN 2 ELSE COALESCE(a.Status, 0) END AS int) AS Status,
                CAST(CASE WHEN nv.Id IS NOT NULL THEN 1 ELSE 0 END AS bit) AS NoWorkflow,
-               CAST(CASE WHEN nv.Id IS NULL AND COALESCE(a.Status, 0) IN (0, 3) AND wv.Waived IS NOT NULL THEN 1 ELSE 0 END AS bit) AS Waived
+               CAST(CASE WHEN nv.Id IS NULL AND COALESCE(a.Status, 0) IN (0, 3) AND wv.Waived IS NOT NULL THEN 1 ELSE 0 END AS bit) AS Waived,
+               CAST(CASE WHEN a.SubmittedAt IS NOT NULL THEN 1 ELSE 0 END AS bit) AS EverSubmitted
         FROM doc.Period p
         JOIN doc.Document d ON d.ProjectId = p.ProjectId
         LEFT JOIN cfg.TemplateVersion nv
@@ -278,7 +279,8 @@ public sealed class ArchiveReadinessStore(EcrDbContext db) : IArchiveReadinessSt
             r.PeriodKey,
             r.Status,
             r.NoWorkflow,
-            r.Waived));
+            r.Waived,
+            r.EverSubmitted));
     }
 
     /// <summary>Рядок аркуша×періоду; імена колонок — імена властивостей.</summary>
@@ -292,7 +294,8 @@ public sealed class ArchiveReadinessStore(EcrDbContext db) : IArchiveReadinessSt
         int PeriodKey,
         int Status,
         bool NoWorkflow,
-        bool Waived);
+        bool Waived,
+        bool EverSubmitted);
 
     /// <summary>Рядок лічильників задач.</summary>
     public sealed record JobsRow(int Recalculations, int StreamSyncs);
