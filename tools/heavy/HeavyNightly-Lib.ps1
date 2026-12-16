@@ -24,6 +24,19 @@ function Get-NightlyForbiddenWindow {
     return $null
 }
 
+# The calc-subject stream the pi_sync metric syncs: chosen from data, never a fixed id.
+# Streams: objects with Id, Code, IsActive, DataSourceId, Rows (rows already synced on the copy).
+# -Code given: that stream (must be active with a source). Otherwise the active stream with a source and the most rows
+# (ties: the lower Id) - the heaviest PI read on the copy. fx-pi-sync-int0503: /sources/<id>/collect on a view-named
+# entity measured an AF element that does not exist (0 points, every night).
+function Select-NightlyStream {
+    param([Parameter(Mandatory)][AllowEmptyCollection()]$Streams, [string]$Code = '')
+    $ok = @(@($Streams) | Where-Object { $null -ne $_ -and [int]$_.IsActive -eq 1 -and $null -ne $_.DataSourceId -and "$($_.DataSourceId)" -ne '' })
+    if ($Code) { $ok = @($ok | Where-Object { [string]$_.Code -eq $Code }) }
+    if ($ok.Count -eq 0) { throw "no active stream with a data source$(if ($Code) { " named '$Code'" }) on the copy" }
+    return @($ok | Sort-Object @{ Expression = { [long]$_.Rows }; Descending = $true }, @{ Expression = { [int]$_.Id }; Descending = $false })[0]
+}
+
 # Metric -> limit in seconds (initial values; the coordinator tunes them after the first nights).
 function Get-NightlyDefaultLimits {
     return [ordered]@{ pi_sync = 900; recalc_93 = 600; recalc_96 = 600; open_doc = 15; report = 120 }
