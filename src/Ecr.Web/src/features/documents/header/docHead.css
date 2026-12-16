@@ -37,6 +37,33 @@
   gap: 0;
 }
 
+/* ✎ fx-month-state-partly: «<Назва аркуша> · <Місяць YYYY>» — назва стискається з трикрапкою, місяць стоїть на місці. */
+.ecr-head-title {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: baseline;
+  min-width: 0;
+  max-width: calc(26rem * var(--ecr-fs, 1));
+}
+
+.ecr-head-sheet {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ecr-text);
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.ecr-head-sheet-sep {
+  flex: none;
+  color: var(--ecr-text);
+  font-size: var(--mantine-font-size-sm);
+  white-space: pre;
+}
+
 .ecr-head-month {
   flex: none;
   box-sizing: border-box;
