@@ -25,6 +25,7 @@ The “My tasks” panel collects everything that is waiting for you. It can hav
 - “Awaiting my approval” — months that executors filled in and that wait for your check as the owner (the “Approve…” button);
 - “Returned for edits” — sheets returned by an approver (as in the screenshot);
 - “You were mentioned” — discussions where you were mentioned with “@” (section 4.16);
+- “Project tasks” — what a project waits from you as its manager or notification recipient: activate the next-year project, submit or approve sheets so that a closed year can be archived, assign a document source project for the year to a stream. A task disappears by itself when it is done;
 - “Background jobs” — your exports, imports and recalculations;
 - “Permits ending soon” — a warning about permits that are about to expire.
 

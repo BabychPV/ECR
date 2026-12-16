@@ -5519,6 +5519,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/me/table-discussion-mentions` | — (TC: лише непрочитані згадки самого викликача в таблицях, які він досі бачить; ✎ TC02: елемент несе `sheetCopyId` (`null` — чат оригінала)) | 8 |
 | `GET` | `/api/v1/me/approval-queue` | — (лише аркуші, які викликач може затвердити зараз; обробник) | 8 |
 | `GET` | `/api/v1/me/returned-sheets` | — (✎ D-449: лише аркуші, повернені на доопрацювання власнику документа, учаснику з наданням ≥ Write або останньому подавачу з правом писати; обробник) | 8 |
+| `GET` | `/api/v1/me/project-tasks` | — (✎ project-window етап 6: лише завдання проєктів самого викликача — отримувач переходу року з каналом «Мої завдання» для активації чернетки; `Project.Manage` у проєкті з грантом `Manage` для аркушів архівації й джерела на рік; обробник) | 8 |
 | `GET` | `/api/v1/me/editor-sets` | — (лише власні набори) | 8 |
 | `POST` | `/api/v1/me/editor-sets` | — (лише власні набори) | 8 |
 | `PUT` | `/api/v1/me/editor-sets/{setId}` | — (лише власні набори; чужий — 404) | 8 |
@@ -8222,3 +8223,26 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   листи лишаються в черзі.
 - Клієнт: `features/projects/rollover/rolloverRecipientsApi.ts`, редактор `RolloverRecipientsEditor.tsx` (ще не вбудований
   у налаштування проєкту), попередження про чергу в `SmtpSettingsPanel`.
+
+## ✎ 2026-12-16 «Мої завдання» — завдання проєктів (project-window, етап 6, §9 п.5; DESIGN-PROJECT-WINDOW-2026-12-12 §14 р. 0.1)
+
+- `GET /api/v1/me/project-tasks?limit=&cursor=` → `ProjectTasksDto { items: ProjectTaskItemDto[], nextCursor: string | null }`.
+  Елемент: `kind` (`ActivateProject` | `ArchiveSheets` | `AssignYearSource`), `projectId`, `projectCode`, `year`,
+  `notSubmitted` / `submittedNotApproved` (лише `ArchiveSheets`, інакше 0), `streams` (лише `AssignYearSource`),
+  `calcSubjectId` / `calcSubjectCode` (єдиний потік без джерела; кілька чи інший вид — `null`). Порядок — вид, далі
+  `projectId`; `limit` 1..200 (50; поза межами стискається), зіпсований `cursor` → `422`
+  `err.ECR-REQ-0422.projectTasksCursorInvalid`. Симуляція й профіль інтеграції — порожньо. Таблиці й міграції немає:
+  рахується на льоту, тож завдання зникає, щойно умову виконано.
+- `ActivateProject`: чернетка з попередником (проєкт наступного року), викликач — отримувач сповіщень переходу року
+  попередника з `MyTasks = 1` (`ProjectRolloverRecipientResolver`: перелік → системні → власник → носії `Project.Manage`)
+  і знає чернетку за роллю без заборони.
+- `ArchiveSheets`: активний проєкт, вікно закрите (резолвер вікна), за `ArchiveReadinessRule` є не подані (без знятих
+  з очікування) чи подані-непогоджені аркуші; викликач керує проєктом і бачить усі його документи (як панель готовності).
+- `AssignYearSource`: активний потік, прив'язаний до проєкту (чернетка чи активний, один календарний рік), читає
+  документи-джерела (є запис `calc.CalcSubjectSourceProject` на інший рік), а на рік проєкту запису немає; викликач
+  керує проєктом.
+- Порт `IMyProjectTasksStore` (лише читання: проєкти-кандидати; потоки проєктів без запису джерела на рік); готовність —
+  чинний `IArchiveReadinessStore.ReadAsync`, отримувачі — чинний `IProjectRolloverRecipientStore`.
+- Межі запиту: проєктів ≤ 2000, перевірок отримувачів ≤ 20, оцінок готовності ≤ 10, рядків потоків ≤ 1000.
+- Клієнт: `features/jobs/useProjectTasks.ts`, лінивий блок `ProjectTasksSection.tsx` у шухляді «My tasks», доданок у
+  позначку «чекають на вас». Тексти — `seed/features/PROJECTS-my-tasks.sql`.

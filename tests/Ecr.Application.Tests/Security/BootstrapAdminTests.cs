@@ -153,6 +153,7 @@ public sealed class BootstrapAdminTests
     [InlineData("GET", "/api/v1/me/table-discussion-mentions")]
     [InlineData("GET", "/api/v1/me/approval-queue")]
     [InlineData("GET", "/api/v1/me/returned-sheets")]
+    [InlineData("GET", "/api/v1/me/project-tasks")]
     [InlineData("GET", "/api/v1/me/edit-assignments")]
     [InlineData("GET", "/API/V1/ME/Preferences")]
     [InlineData("GET", "/api/v1/me/")]
