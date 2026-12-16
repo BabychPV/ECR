@@ -113,6 +113,30 @@ public sealed class RowUnpackerAndRulesTests
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Методології_потоку_це_образ_MethodologyFor_а_суб_єкт_із_запитом_рахує_лише_свою()
+    {
+        // ✎ fx-script-check-external-streams: CanRun — те, що дає прогін; ним перевірка скрипта розв'язує `rows from <потік>`.
+        var rules = new[]
+        {
+            new CalcSubjectRuleInfo(1, "Form", CalcSubjectRuleOp.StartsWith, "F-30", 11),
+            new CalcSubjectRuleInfo(2, "Kind", CalcSubjectRuleOp.Any, null),
+        };
+        var rows = new[] { Values(("Form", "F-301")), Values(("Form", "Q")) };
+
+        foreach (var candidate in new[] { 11, 99, 22 })
+        {
+            var reachable = rows.Any(r => RuleMatcher.MethodologyFor(rules, r, 99) == candidate);
+            Assert.Equal(reachable, RuleMatcher.CanRun(rules, 99, isStream: true, candidate));
+        }
+
+        Assert.True(RuleMatcher.CanRun([], 99, isStream: true, 99));
+        Assert.False(RuleMatcher.CanRun([], null, isStream: true, 99));
+        Assert.True(RuleMatcher.CanRun(rules, 99, isStream: false, 99));
+        Assert.False(RuleMatcher.CanRun(rules, 99, isStream: false, 11));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public void Рівність_числа_інваріантно_і_фільтр_усі_правила_разом()
     {
         Assert.True(RuleMatcher.Matches(CalcSubjectRuleOp.Equals, "12.5", 12.5m));

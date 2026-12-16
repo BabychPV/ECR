@@ -307,6 +307,61 @@ public sealed class MethodologyScriptAuthoringStoreTests(SqlServerFixture sql)
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Суб_єкти_зовнішнього_розрахунку_за_кодом_з_методологією_ознакою_потоку_й_правилами()
+    {
+        // ✎ fx-script-check-external-streams: джерело розв'язання `rows from <код суб'єкта>` перевірки скрипта.
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        int own;
+        int byRule;
+        await using (var seed = builder.CreateContext())
+        {
+            var source = new Ecr.Domain.Entities.External.DataSource(
+                EcrCode.Create($"SCS_{tag}"), Name("src"), ExternalTransport.Sql, "sql://test", "secret-" + tag);
+            seed.DataSources.Add(source);
+            var a = new Methodology(EcrCode.Create($"SCS_A_{tag}"), Name("a"));
+            var b = new Methodology(EcrCode.Create($"SCS_B_{tag}"), Name("b"));
+            seed.Methodologies.AddRange(a, b);
+            await seed.SaveChangesAsync();
+            var entity = new Ecr.Domain.Entities.External.SourceEntity(
+                source.Id, $"Scs_V_{tag}", RegistrySourceKind.External, SourceEntityKind.TemplateView);
+            seed.SourceEntities.Add(entity);
+            await seed.SaveChangesAsync();
+
+            seed.CalcSubjects.Add(new CalcSubject($"SCS_Q_{tag}", "query", source.Id, "SELECT 1 AS X", "X", null, a.Id, CalcSubjectGrain.Event));
+            var streamSubject = new CalcSubject(
+                $"SCS_S_{tag}", "stream", source.Id, string.Empty, "EFID", null, null, CalcSubjectGrain.Event, null,
+                new CalcSubjectStreamSettings(entity.Id, "EFID", null, null, null, null, null, CalcSubjectUnpackKind.None, null, null, false, null));
+            seed.CalcSubjects.Add(streamSubject);
+            await seed.SaveChangesAsync();
+            seed.CalcSubjectMethodologyRules.Add(new CalcSubjectMethodologyRule(streamSubject.Id, 1, "Kind", CalcSubjectRuleOp.Equals, "B", b.Id));
+            await seed.SaveChangesAsync();
+            own = a.Id;
+            byRule = b.Id;
+        }
+
+        await using var read = builder.CreateContext();
+        var store = new MethodologyStore(read);
+
+        var query = Assert.Single(await store.FindCalcSubjectsByCodeAsync($"SCS_Q_{tag}", default));
+        Assert.False(query.IsStream);
+        Assert.Equal(own, query.MethodologyId);
+        Assert.True(query.Runs(own));
+        Assert.False(query.Runs(byRule));
+
+        var stream = Assert.Single(await store.FindCalcSubjectsByCodeAsync($"SCS_S_{tag}", default));
+        Assert.True(stream.IsStream);
+        Assert.Null(stream.MethodologyId);
+        Assert.Equal(byRule, Assert.Single(stream.Rules).MethodologyId);
+        Assert.True(stream.Runs(byRule));
+        Assert.False(stream.Runs(own));
+
+        Assert.Empty(await store.FindCalcSubjectsByCodeAsync($"SCS_NONE_{tag}", default));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
     public async Task Чернетка_шаблону_не_є_живою_таблицею()
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);

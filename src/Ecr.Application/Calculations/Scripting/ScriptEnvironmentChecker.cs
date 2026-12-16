@@ -49,7 +49,7 @@ public sealed class ScriptEnvironmentChecker(
         CheckOutputCodes(script, text, diagnostics);
         await CheckSubstancesAsync(script, text, methodologyId, diagnostics, ct).ConfigureAwait(false);
 
-        var resolved = await ResolveTablesAsync(script, diagnostics, ct).ConfigureAwait(false);
+        var (resolved, streams) = await ResolveTablesAsync(script, methodologyId, diagnostics, ct).ConfigureAwait(false);
         var rowTables = script.Rows
             .SelectMany(r => r.Tables)
             .Select(t => resolved.GetValueOrDefault(t.ToString()))
@@ -58,8 +58,8 @@ public sealed class ScriptEnvironmentChecker(
             .ToList();
 
         var used = new List<UsedCalculated>();
-        CheckMatchColumns(script, resolved, diagnostics);
-        CheckRowFields(script, rowTables, diagnostics, used);
+        CheckMatchColumns(script, resolved, streams, diagnostics);
+        CheckRowFields(script, rowTables, streams.Count > 0, diagnostics, used);
         CheckAliasColumns(script, resolved, diagnostics, used);
 
         await CheckEntriesAsync(script, diagnostics, ct).ConfigureAwait(false);
@@ -134,11 +134,18 @@ public sealed class ScriptEnvironmentChecker(
         }
     }
 
-    private async Task<Dictionary<string, LiveTable>> ResolveTablesAsync(
-        CompiledScript script, List<ScriptDiagnostic> diagnostics, CancellationToken ct)
+    /// <summary>
+    /// Таблиці скрипта: таблиця останньої опублікованої версії шаблону; немає — для <c>rows from</c> без коду шаблону —
+    /// суб'єкт зовнішнього розрахунку з цим кодом, що рахує цю методологію (<see cref="CalcStreamSource.Runs"/>, правило
+    /// прогону). Таблиця шаблону має перевагу: документний прогін читає саме її, а прогін суб'єкта коду речення не читає.
+    /// </summary>
+    private async Task<(Dictionary<string, LiveTable> Resolved, HashSet<string> Streams)> ResolveTablesAsync(
+        CompiledScript script, int methodologyId, List<ScriptDiagnostic> diagnostics, CancellationToken ct)
     {
         var resolved = new Dictionary<string, LiveTable>(StringComparer.Ordinal);
+        var streams = new HashSet<string>(StringComparer.Ordinal);
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var rowRefs = script.Rows.SelectMany(r => r.Tables).Select(t => t.ToString()).ToHashSet(StringComparer.Ordinal);
 
         var refs = script.Rows.SelectMany(r => r.Tables).Concat(script.Tables.Values);
         foreach (var reference in refs)
@@ -153,7 +160,15 @@ public sealed class ScriptEnvironmentChecker(
                 .FindLiveTablesByCodeAsync(reference.TableCode, reference.TemplateCode, ct)
                 .ConfigureAwait(false);
 
-            if (live.Count == 0)
+            if (live.Count == 0 && reference.TemplateCode is null && rowRefs.Contains(key)
+                && (await methodologies.FindCalcSubjectsByCodeAsync(reference.TableCode, ct).ConfigureAwait(false))
+                    .Any(s => s.Runs(methodologyId)))
+            {
+                // ✎ fx-script-check-external-streams: поля рядка дає джерело суб'єкта (запит чи сутність, розпаковка) —
+                // статичної схеми немає, тож колонки речень із потоком не перевіряються (як і в прогоні без документа).
+                streams.Add(key);
+            }
+            else if (live.Count == 0)
             {
                 diagnostics.Add(ScriptDiagnostic.At(
                     ScriptDiagnosticCodes.UnknownTable, reference.Span,
@@ -175,16 +190,16 @@ public sealed class ScriptEnvironmentChecker(
             }
         }
 
-        return resolved;
+        return (resolved, streams);
     }
 
     private static void CheckMatchColumns(
-        CompiledScript script, Dictionary<string, LiveTable> resolved, List<ScriptDiagnostic> diagnostics)
+        CompiledScript script, Dictionary<string, LiveTable> resolved, HashSet<string> streams, List<ScriptDiagnostic> diagnostics)
     {
         foreach (var clause in script.Rows)
         {
             var tables = clause.Tables.Select(t => resolved.GetValueOrDefault(t.ToString())).OfType<LiveTable>().ToList();
-            if (tables.Count == 0)
+            if (tables.Count == 0 || clause.Tables.Any(t => streams.Contains(t.ToString())))
             {
                 continue;
             }
@@ -238,7 +253,7 @@ public sealed class ScriptEnvironmentChecker(
     }
 
     private static void CheckRowFields(
-        CompiledScript script, List<LiveTable> rowTables, List<ScriptDiagnostic> diagnostics, List<UsedCalculated> used)
+        CompiledScript script, List<LiveTable> rowTables, bool readsStream, List<ScriptDiagnostic> diagnostics, List<UsedCalculated> used)
     {
         if (rowTables.Count == 0)
         {
@@ -265,8 +280,9 @@ public sealed class ScriptEnvironmentChecker(
                 }
             }
 
-            // Необов'язкове поле (`row.X?`) — як у публікації формул: описка в його імені не відмова.
-            if (hit is null && !field.IsOptional)
+            // Необов'язкове поле (`row.X?`) — як у публікації формул: описка в його імені не відмова. Поле, якого немає в
+            // таблицях шаблону, коли скрипт читає й потік, може прийти з потоку (його схема статично невідома).
+            if (hit is null && !field.IsOptional && !readsStream)
             {
                 diagnostics.Add(UnknownColumn(field.Span, field.Name, names));
             }

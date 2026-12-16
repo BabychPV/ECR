@@ -842,6 +842,40 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<CalcStreamSource>> FindCalcSubjectsByCodeAsync(string code, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(code);
+
+        var subjects = await db.CalcSubjects
+            .AsNoTracking()
+            .Where(s => s.Code == code)
+            .OrderBy(s => s.Id)
+            .Select(s => new { s.Id, s.Code, s.MethodologyId, IsStream = s.SourceEntityId != null })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (subjects.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = subjects.Select(s => s.Id).ToList();
+        var rules = await db.CalcSubjectMethodologyRules
+            .AsNoTracking()
+            .Where(r => ids.Contains(r.CalcSubjectId))
+            .OrderBy(r => r.Ordinal)
+            .Select(r => new { r.CalcSubjectId, Rule = new CalcSubjectRuleInfo(r.Ordinal, r.Column, r.Op, r.Value, r.MethodologyId, null) })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return
+        [
+            .. subjects.Select(s => new CalcStreamSource(
+                s.Id, s.Code, s.MethodologyId, s.IsStream,
+                [.. rules.Where(r => r.CalcSubjectId == s.Id).Select(r => r.Rule)])),
+        ];
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> GetMethodologyDependenciesAsync(
         IReadOnlyCollection<int> fromMethodologyIds, CancellationToken ct)
     {
