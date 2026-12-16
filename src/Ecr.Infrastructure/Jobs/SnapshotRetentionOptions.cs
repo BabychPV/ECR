@@ -33,6 +33,12 @@ public sealed record SnapshotRetentionOptions(
     TimeSpan PauseBetweenBatches,
     int MaxBatchesPerRun)
 {
+    /// <summary>
+    /// ✎ debts-1216: поріг заповненості журналу транзакцій (%), понад який видалення зупиняється (не SIMPLE). Журнал той
+    /// самий, що в прибиранні прогонів, тож і поріг той самий — ключ <see cref="Persistence.SupersededPurgeOptions.LogPauseThresholdPercentKey"/>.
+    /// </summary>
+    public int LogStopThresholdPercent { get; init; } = Persistence.SupersededPurgeOptions.DefaultLogPauseThresholdPercent;
+
     /// <summary>Ключ: чи виконувати прохід.</summary>
     public const string EnabledKey = "Retention:SubmissionSnapshots:Enabled";
 
@@ -78,7 +84,10 @@ public sealed record SnapshotRetentionOptions(
             RetainSnapshots: Math.Max(MinRetainSnapshots, Number(configuration, RetainSnapshotsKey, DefaultRetainSnapshots)),
             BatchSize: Math.Max(1, Number(configuration, BatchSizeKey, DefaultBatchSize)),
             PauseBetweenBatches: TimeSpan.FromMilliseconds(Math.Max(0, Number(configuration, PauseMillisecondsKey, DefaultPauseMilliseconds))),
-            MaxBatchesPerRun: Math.Max(1, Number(configuration, MaxBatchesPerRunKey, DefaultMaxBatchesPerRun)));
+            MaxBatchesPerRun: Math.Max(1, Number(configuration, MaxBatchesPerRunKey, DefaultMaxBatchesPerRun)))
+        {
+            LogStopThresholdPercent = Persistence.SupersededPurgeOptions.Read(configuration).LogPauseThresholdPercent,
+        };
     }
 
     private static bool Flag(IConfiguration configuration, string key, bool defaultValue)

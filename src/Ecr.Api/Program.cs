@@ -300,6 +300,7 @@ builder.Services.AddHealthChecks()
     .AddCheck<Ecr.Api.Health.TimeZoneDatabaseHealthCheck>("tzdata", tags: ["ready"])
     // Нічне прибирання прогонів (D-560), що зупинилось на журналі чи з іншої причини, — жовтим (fx-purge-logfull-degraded).
     .AddCheck<Ecr.Api.Health.CalcPurgeHealthCheck>("calcpurge", tags: ["ready"])
+    .AddCheck<Ecr.Api.Health.SnapshotPurgeHealthCheck>("snapshotpurge", tags: ["ready"])
     // D14-08: Production по HTTP без Secure-cookie і строк сертифіката HTTPS — жовтим, не 503.
     .AddCheck<Ecr.Api.Health.TransportHealthCheck>("transport", tags: ["ready"]);
 
