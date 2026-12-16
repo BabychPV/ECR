@@ -2124,9 +2124,43 @@
         ],
         "type": "object"
       },
+      "ArchiveTransferPreviewBlockedYear": {
+        "description": "✎ restore-tails: рік, який нічне перенесення НЕ забере, з причиною для людини.",
+        "properties": {
+          "projects": {
+            "description": "Усі проєкти року.",
+            "items": {
+              "$ref": "#/components/schemas/ArchiveTransferProjectRef"
+            },
+            "type": "array"
+          },
+          "reasonKey": {
+            "description": "Ключ тексту причини (каталог рядків): string ArchiveTransferPreviewView.RestorePendingReasonKey — «очікує повернення з\nархіву».",
+            "type": "string"
+          },
+          "year": {
+            "description": "Рік.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "projects",
+          "reasonKey"
+        ],
+        "type": "object"
+      },
       "ArchiveTransferPreviewView": {
         "description": "✎ archive-tails: відповідь `GET /api/v1/settings/project-archive/transfer-preview` — що найближча ніч перенесе в\nархів (IReadOnlyList&lt;ArchiveTransferYearPlan&gt; ArchiveTransferPlan.WouldTransfer: незалежно від перемикача, щоб адміністратор бачив план ДО ввімкнення).",
         "properties": {
+          "blocked": {
+            "description": "✎ restore-tails: роки, які цієї ночі не переїдуть через чекаюче повернення з архіву (диригент їх пропускає), за зростанням.\nІнші причини (неготовність тощо) тут не перелічуються — вони в журналі служби.",
+            "items": {
+              "$ref": "#/components/schemas/ArchiveTransferPreviewBlockedYear"
+            },
+            "type": "array"
+          },
           "transferEnabled": {
             "description": "Чинний перемикач нічного перенесення; `false` — список «було б перенесено».",
             "type": "boolean"
@@ -2141,7 +2175,8 @@
         },
         "required": [
           "transferEnabled",
-          "years"
+          "years",
+          "blocked"
         ],
         "type": "object"
       },
