@@ -15,7 +15,7 @@ namespace Ecr.Api.Controllers;
 [ApiController]
 [Route("api/v1/campaign")]
 [Authorize]
-public sealed class CampaignController(GetCampaignSummaryHandler summary) : ControllerBase
+public sealed class CampaignController(GetCampaignSummaryHandler summary, GetCampaignDocumentsHandler documents) : ControllerBase
 {
     /// <summary>
     /// Зведення кампанії за період. Право <c>Report.ViewCampaign</c>.
@@ -37,4 +37,34 @@ public sealed class CampaignController(GetCampaignSummaryHandler summary) : Cont
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> Summary([FromQuery] int periodKey, CancellationToken ct)
         => Ok(await summary.HandleAsync(periodKey, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// ✎ campaign-attention (B1/B2/B4): кампанія ПО ДОКУМЕНТАХ усіх проєктів періоду — підсумки, проєкти й сторінка рядків
+    /// «спершу найгірші». Право <c>Report.ViewCampaign</c>.
+    /// </summary>
+    /// <param name="periodKey">Період кампанії (<c>Рік*100 + Номер</c>).</param>
+    /// <param name="filter">Чип: <c>Attention</c> (типово), <c>Overdue</c>, <c>AtRisk</c>, <c>Rework</c>, <c>OnTrack</c>, <c>Done</c>, <c>All</c>; смуга потоку — <c>HasDraft</c>, <c>HasSubmitted</c>, <c>HasRejected</c>.</param>
+    /// <param name="projectId">Лише цей проєкт.</param>
+    /// <param name="search">Пошук у коді й назві документа, шаблоні й коді проєкту.</param>
+    /// <param name="cursor">Курсор наступної сторінки з попередньої відповіді.</param>
+    /// <param name="limit">Розмір сторінки (1–100, типово 50).</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <remarks>
+    /// ⛔ Межі грантів немає (<c>Q15-07</c>); імена тих, хто має діяти, — розширення B2 (рішення власника 16.12), див.
+    /// <see cref="GetCampaignDocumentsHandler"/>.
+    /// </remarks>
+    [HttpGet("documents")]
+    [ProducesResponseType<CampaignDocumentsResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> Documents(
+        [FromQuery] int periodKey,
+        [FromQuery] CampaignDocumentFilter? filter,
+        [FromQuery] int? projectId,
+        [FromQuery] string? search,
+        [FromQuery] string? cursor,
+        [FromQuery] int? limit,
+        CancellationToken ct)
+        => Ok(await documents.HandleAsync(
+                new CampaignDocumentsQuery(periodKey, filter ?? CampaignDocumentFilter.Attention, projectId, search, cursor, limit), ct)
+            .ConfigureAwait(false));
 }
