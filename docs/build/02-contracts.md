@@ -4274,6 +4274,22 @@ public interface ICampaignSummaryStore
 }
 ```
 
+#### `ICampaignDocumentStore`
+
+✎ campaign-attention (B1/B2): кампанія **по документах** усіх проєктів періоду — проєкти (поля вікна, строк періоду,
+власник), правила шаблонів (`doc.ProjectTemplate` + набір зсувів) і лічильники аркушів кожного документа одним агрегатом
+(те саме правило станів, що в `ICampaignSummaryStore`, плюс «повернуто» й найдавніше подання); для сторінки — хто має
+діяти (B2, передфільтр без рішення на кожного кандидата). Межі грантів немає (`Q15-07`). Звернень — стала кількість.
+
+```csharp
+public interface ICampaignDocumentStore
+{
+    public Task<CampaignPeriodFacts> LoadAsync(int periodKey, CancellationToken ct);
+    public Task<IReadOnlyDictionary<long, CampaignResponsible>> ResponsibleAsync(
+        int periodKey, IReadOnlyCollection<long> documentIds, CancellationToken ct);
+}
+```
+
 #### `ICollectionRunReader`
 
 Журнал прогонів збору (`itg.CollectionRun`, ФВ-5.23) — лише читання: сторінка
@@ -5761,7 +5777,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/row-window-maps` | `Integration.Manage` | 7 |
 | `PUT` | `/api/v1/row-window-maps/{id}` | `Integration.Manage` | 7 |
 | `DELETE` | `/api/v1/row-window-maps/{id}` | `Integration.Manage` | 7 |
-| `GET` | `/api/v1/campaign/summary` | `Report.ViewCampaign` | 5 |
+| `GET` | `/api/v1/campaign/documents` | `Report.ViewCampaign` | 5 |
 | — | ~~`/api/v1/reports*`~~ (описи звітів, зрізи: перелік, побудова, перевірка, рядки, XLSX) | ✎ 2026-11-24, `D-NEW` (P-1124-3): прибрано разом із конструктором звітів; звітність — SSRS над сирим шаром `rpt.*` | — |
 | `GET` | `/api/v1/languages` | — (будь-який автентифікований) | 3 |
 | `GET` | `/api/v1/public/bootstrap` | — (анонімний) | 7 |
@@ -6349,6 +6365,10 @@ public sealed class NotFoundException(string errorCode, string message)
 > отримує, але явним окремим рядком seed; позначка `IsDangerous = 1` лишається,
 > і шаблони інших ролей його не роздають.
 >
+> ✎ 2026-12-16 (campaign-attention): `GET /api/v1/campaign/summary` ПРИБРАНО — екран перейшов на
+> `GET /api/v1/campaign/documents` (нижче); `ICampaignSummaryStore.ListAsync` лишився як еталон правила станів у
+> тестах сховищ. Нижче — історія рішення, правила класів і строку чинні для нового кінця.
+>
 > ⛔ `GET /api/v1/campaign/summary?periodKey=` (`BE-22`) — огляд кампанії по
 > ВСІХ проєктах періоду: лічильники етапів (`documents`, `draft`, `submitted`,
 > `approved`, `rejected`) і скільки побудовано поточних зрізів. **Межі грантів
@@ -6370,6 +6390,30 @@ public sealed class NotFoundException(string errorCode, string message)
 > ризиком» — до останнього дня подання ≤ `Campaign:AtRiskDays` (типово 3) діб
 > поясу проєкту. Рішення людини, підтверджене в чаті клієнтської сесії
 > 2026-09-21; правило — `CampaignProgressRule`.
+>
+> ✎ 2026-12-16 (campaign-attention, макет ★ `docs/design/hybrid/campaign`): `GET /api/v1/campaign/documents?periodKey=
+> &filter=&projectId=&search=&cursor=&limit=` — кампанія **по документах** усіх проєктів періоду (`B1`), право те саме.
+> Відповідь: `totals` (документи за найгіршим станом, аркуші за станами для смуги потоку, класи
+> `overdue/atRisk/inProgress/done`, `attention/rework/onTrack`) по ВСІХ документах; `nextDeadline`; `projects` (останній
+> день, діб до нього, затверджено, прострочено, під ризиком, кінець вікна — `B3`, власник); `items` — сторінка рядків
+> «спершу найгірші» (`attention`: `Overdue` → `AtRisk` → `Rework` → `OnTrack` → `Done`, далі менше діб, більше
+> відхилених, довше очікування), `matching`, `nextCursor` (курсор — ключ порядку; зіпсований — перша сторінка), `limit`
+> 1–100 (типово 50). Фільтр (чип, проєкт, пошук) — сервер. **Строк документа** — за правилом ЙОГО шаблону в проєкті
+> (`ProjectTemplate.RuleKind`: помісячне з власним набором зсувів — опівніч `PeriodEnd + GraceOffsetDays` набору, обрізана
+> вікном шаблону; «усе вікно, всі дані» — кінець року вікна; лише в активному проєкті), інакше проєктний
+> `Period.ComputedGraceAt` (`TemplatePeriodRule.SubmissionDeadlineUtc`; `ownLastDay` — відрізняється від проєктного).
+> Строку погодження ні шаблон, ні проєкт не задають, тож критерію «чекає погодження задовго» немає (рішення власника
+> 16.12: без нових налаштувань); скільки чекає поданий аркуш (`waitingSince/waitingDays`, `ApprovalState.SubmittedAt`) —
+> лише факт. `canOpen` (`B4`) — те саме рішення, що картка документа (`Document.View` у проєкті ∧ видимість / звужена роль
+> / надання учасника). R-1: усе, що залежить від станів аркушів, — `null`, фільтр класів не застосовується
+> (`filterApplied = false`), порядок — за кодами.
+>
+> ⛔ **B2 — розширення `Q15-07`** (рішення власника 16.12): «лише лічильники» доповнено **іменами тих, хто має діяти**
+> по документу (`nextStep { actor: DataEntry | Approver | None, names, namesTruncated }`), і для проєктів, на які в
+> читача кампанії немає гранту. Лише відображувані імена (`D-86`), не більше 5 на роль: введення даних — подавачі
+> відхилених аркушів і автор документа; погоджувачі — носії ролі поточного кроку маршруту з грантом `Approve` на проєкт
+> (дійсні сьогодні, область охоплює проєкт), без маршруту — будь-яка роль з таким грантом, режим власника — автор.
+> Це передфільтр (як `IStepApproverStore`), без рішення `CanApprove` на кожного: точний список — у картці документа.
 
 > **Опис довідника і його записи — різні маршрути** (`ФВ-8.12`).
 > `GET /registries` віддає перелік для вибору: десятки довідників, самі

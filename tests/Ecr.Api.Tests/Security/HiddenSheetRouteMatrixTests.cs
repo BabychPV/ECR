@@ -43,7 +43,7 @@ namespace Ecr.Api.Tests.Security;
 /// фільтр <c>hasLateEdits</c> — R-7; фільтр <c>state</c> — R-1; зведення — R-1/Н-4; <c>/validation</c> — R-10/S0
 /// (заглушка «є приховані зауваження» дозволена рішенням <c>HiddenValidationIssues</c> і вирізається перед
 /// порівнянням); <c>/tables</c>, <c>/tables/status</c> — S0; <c>calculation-results</c> — Н-1 (рядки) і Н-2
-/// (свіжість), окремими варіантами; <c>audit/cells</c> — R-11; <c>campaign/summary</c> — R-8;
+/// (свіжість), окремими варіантами; <c>audit/cells</c> — R-11; <c>campaign/documents</c> — R-8;
 /// <c>document-template</c> — R-6 (окремий тест: метадані шаблону, порівнювати «до/після» нема з чим).
 ///
 /// ⚠ Писалося в хмарі без .NET SDK: не компілювалось і не виконувалось. Очікувано червоні, доки відкриті
@@ -353,7 +353,7 @@ public sealed class HiddenSheetRouteMatrixTests(SqlServerFixture sql)
                              + $"?from={Uri.EscapeDataString(s.AuditFrom.ToString("O", CultureInfo.InvariantCulture))}"
                              + $"&to={Uri.EscapeDataString(s.AuditTo.ToString("O", CultureInfo.InvariantCulture))}"
                              + $"&documentId={id}&limit=50",
-            "campaign" => $"/api/v1/campaign/summary?periodKey={period}",
+            "campaign" => $"/api/v1/campaign/documents?periodKey={period}&projectId={project}&filter=All&limit=100",
             _ => throw new ArgumentOutOfRangeException(nameof(route), route, null),
         };
     }
@@ -374,9 +374,13 @@ public sealed class HiddenSheetRouteMatrixTests(SqlServerFixture sql)
 
         if (string.Equals(route, "campaign", StringComparison.Ordinal))
         {
-            var row = JsonNode.Parse(body)?["projects"]?.AsArray()
+            // Кампанія по документах (#1287): рядок свого проєкту і рядок свого документа.
+            var root = JsonNode.Parse(body);
+            var row = root?["projects"]?.AsArray()
                 .FirstOrDefault(p => p?["projectId"]?.GetValue<int>() == s.ProjectId);
-            return $"200 {row?.ToJsonString() ?? "<проєкту немає в огляді>"}";
+            var doc = root?["items"]?.AsArray()
+                .FirstOrDefault(d => d?["documentId"]?.GetValue<long>() == s.DocumentId);
+            return $"200 {row?.ToJsonString() ?? "<проєкту немає в огляді>"} {doc?.ToJsonString() ?? "<документа немає в огляді>"}";
         }
 
         if (string.Equals(route, "validation", StringComparison.Ordinal))

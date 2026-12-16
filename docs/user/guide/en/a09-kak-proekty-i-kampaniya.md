@@ -176,8 +176,10 @@ Goal: see how report submission is going for a month across all projects.
 
 1. In the menu, open the “Work” group and the “Reporting campaign” item.
 2. Choose a month with “Previous period”, “Choose a period” or “Next period”.
-3. Read the “Documents by state” block: the number of documents in “Draft”, “Submitted”, “Rejected” and “Approved”.
-4. Read the “Holding up the campaign” block: how many projects are “Overdue”, “At risk”, “In progress” and “Done”.
+3. Read the top band: “Behind”, the next last day and “Approved”.
+4. Leave the “Needs attention” chip on, or select another chip or a sheet state in the block “Where the N required sheets are”.
+5. To see whom to chase, set “Group by” to “Who must act”.
+6. Select “Open document” in a row. “No access” means that you can see the document in the campaign but have no access to the project.
 
 ![The reporting campaign: documents by state and the “Holding up the campaign” block](img/admin-howto/a09-campaign.webp)
 
@@ -186,6 +188,7 @@ Goal: see how report submission is going for a month across all projects.
 **If it does not work:**
 - “Reporting campaign” is missing from the menu. Your role has no permission to view the campaign.
 - The summary is empty. The selected month has no projects. Switch the period with the arrows.
+- Numbers show “—”. Some sheets are hidden from you, and a number would reveal them.
 
 ## A9.10. How to change the project window
 

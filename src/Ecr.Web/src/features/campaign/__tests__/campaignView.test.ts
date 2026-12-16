@@ -1,74 +1,135 @@
 import { describe, expect, it } from 'vitest';
-import type { CampaignProgress, CampaignProject } from '@/features/campaign/api';
-import { holdingUp, lastSubmissionDay } from '@/features/campaign/campaignView';
+import type { CampaignDocumentRow, CampaignDocuments } from '@/features/campaign/api';
+import { attentionTone, groupRows, stageFilter } from '@/features/campaign/campaignView';
 
 /**
- * Подання серверної класифікації кампанії.
+ * Розкладка кампанії по секціях (макет ★).
  *
- * ⛔ `lastSubmissionDay` рахує дату за годинником ЗСУВУ з рядка. Кейси біля
- * півночі зі зсувом на схід від UTC і Києва падають, якщо дату взяти в поясі
- * браузера; кейси на межі місяця й року — якщо «мінус доба» зроблено
- * рядковими маніпуляціями, а не календарем.
- *
- * ⚠ Зсуви `+05:00`/`+06:00` тут — довільні зсуви на схід від UTC, а не пояси
- * Казахстану: функція читає зсув із рядка й не знає бази поясів, тож тест не
- * залежить від її редакції (F-4).
+ * ⛔ Клієнт НЕ пересортовує: порядок рядків усередині секції й порядок секцій — з серверного порядку
+ * (перша поява). Пересортована сторінка видавала б себе за весь перелік.
  */
 
-describe('останній день подання', () => {
-  it.each([
-    ['2026-06-16T00:00:00+05:00', '2026-06-15'],
-    ['2026-06-16T00:00:00+06:00', '2026-06-15'],
-    ['2026-03-01T00:00:00+05:00', '2026-02-28'],
-    ['2027-01-01T00:00:00+06:00', '2026-12-31'],
-    ['2026-06-16T00:00:00-05:00', '2026-06-15'],
-    ['2026-06-16T00:00:00Z', '2026-06-15'],
-    ['2026-06-16T00:00:00.000+05:00', '2026-06-15'],
-    ['2026-06-16T00:00+05:00', '2026-06-15'],
-  ])('%s → %s', (deadline, day) => {
-    expect(lastSubmissionDay(deadline)).toBe(day);
+function row(id: number, projectId: number, extra: Partial<CampaignDocumentRow> = {}): CampaignDocumentRow {
+  return {
+    documentId: id,
+    documentCode: `D${String(id)}`,
+    nameL10n: null,
+    templateId: null,
+    templateNameL10n: null,
+    projectId,
+    projectCode: `P${String(projectId)}`,
+    state: 'Draft',
+    draft: 1,
+    submitted: 0,
+    rejected: 0,
+    approved: 0,
+    waived: 0,
+    returned: 0,
+    progress: 'InProgress',
+    attention: 'OnTrack',
+    lastDay: null,
+    daysLeft: null,
+    ownLastDay: false,
+    waitingSince: null,
+    waitingDays: null,
+    nextStep: null,
+    canOpen: true,
+    ...extra,
+  };
+}
+
+function page(items: CampaignDocumentRow[]): CampaignDocuments {
+  return {
+    periodKey: 202601,
+    atRiskDays: 3,
+    totals: {
+      projects: 2,
+      documents: items.length,
+      draft: 0,
+      submitted: 0,
+      rejected: 0,
+      approved: 0,
+      sheetsTotal: 0,
+      sheetsDraft: 0,
+      sheetsSubmitted: 0,
+      sheetsRejected: 0,
+      sheetsApproved: 0,
+      sheetsWaived: 0,
+      overdue: 0,
+      atRisk: 0,
+      inProgress: 0,
+      done: 0,
+      attention: 0,
+      rework: 0,
+      onTrack: 0,
+    },
+    nextDeadline: null,
+    projects: [],
+    items,
+    matching: items.length,
+    nextCursor: null,
+    filterApplied: true,
+  };
+}
+
+describe('campaignView: секції', () => {
+  it('за проєктом — у порядку першої появи, рядки в серверному порядку, лічильники позаду', () => {
+    const groups = groupRows(
+      page([
+        row(1, 20, { attention: 'Overdue' }),
+        row(2, 10, { attention: 'AtRisk' }),
+        row(3, 20, { attention: 'AtRisk' }),
+        row(4, 10),
+      ]),
+      'project',
+    );
+
+    expect(groups.map((g) => g.key)).toEqual(['p:20', 'p:10']);
+    expect(groups[0]?.rows.map((r) => r.documentId)).toEqual([1, 3]);
+    expect(groups[0]?.overdue).toBe(1);
+    expect(groups[0]?.atRisk).toBe(1);
+    expect(groups[1]?.rows.map((r) => r.documentId)).toEqual([2, 4]);
   });
 
-  it('межі ще немає (null) — дати немає', () => {
-    expect(lastSubmissionDay(null)).toBeNull();
+  it('за тим, хто діє, — роль і ті самі люди; імена секції без повторів', () => {
+    const alice = { actor: 'DataEntry' as const, names: ['Alice'], namesTruncated: false };
+    const groups = groupRows(
+      page([
+        row(1, 10, { nextStep: alice }),
+        row(2, 10, { nextStep: { actor: 'Approver', names: ['Bob'], namesTruncated: false } }),
+        row(3, 11, { nextStep: alice }),
+        row(4, 11, { nextStep: null }),
+      ]),
+      'actor',
+    );
+
+    expect(groups.map((g) => g.key)).toEqual(['a:DataEntry|Alice', 'a:Approver|Bob', 'a:-|']);
+    expect(groups[0]?.rows.map((r) => r.documentId)).toEqual([1, 3]);
+    expect(groups[0]?.names).toEqual(['Alice']);
+    expect(groups[2]?.actor).toBeNull();
   });
 
-  it('рядок без зсуву чи не момент — дати немає, а не вгадана', () => {
-    expect(lastSubmissionDay('2026-06-16T00:00:00')).toBeNull();
-    expect(lastSubmissionDay('2026-06-16')).toBeNull();
-    expect(lastSubmissionDay('не дата')).toBeNull();
+  it('за типом звіту — документ без шаблону окремою секцією', () => {
+    const groups = groupRows(page([row(1, 10, { templateId: 5 }), row(2, 10), row(3, 11, { templateId: 5 })]), 'template');
+
+    expect(groups.map((g) => g.key)).toEqual(['t:5', 't:-']);
+    expect(groups[0]?.rows.map((r) => r.documentId)).toEqual([1, 3]);
   });
 });
 
-describe('хто затримує', () => {
-  function p(id: number, progress: CampaignProgress): CampaignProject {
-    return {
-      projectId: id,
-      projectCode: `P${String(id)}`,
-      nameL10n: { values: { en: `P${String(id)}` } },
-      documents: 1,
-      draft: 0,
-      submitted: 0,
-      approved: 0,
-      rejected: 0,
-      progress,
-      submissionDeadline: null,
-    };
-  }
-
-  it('лише Overdue і AtRisk; прострочені вище; всередині класу — порядок сервера', () => {
-    const rows = holdingUp([p(1, 'AtRisk'), p(2, 'Done'), p(3, 'Overdue'), p(4, 'InProgress'), p(5, 'AtRisk'), p(6, 'Overdue')]);
-
-    expect(rows.map((row) => row.projectId)).toEqual([3, 6, 1, 5]);
+describe('campaignView: тони й етапи', () => {
+  it('L3: колір лише в проблеми', () => {
+    expect(attentionTone('Overdue')).toBe('danger');
+    expect(attentionTone('Rework')).toBe('danger');
+    expect(attentionTone('AtRisk')).toBe('warning');
+    expect(attentionTone('OnTrack')).toBe('neutral');
+    expect(attentionTone('Done')).toBe('neutral');
   });
 
-  it('R-1: клас null (прихований від читача) — не потрапляє в перелік затримуючих', () => {
-    const hiddenProgress: CampaignProject = { ...p(1, 'Overdue'), progress: null };
-
-    expect(holdingUp([hiddenProgress, p(2, 'AtRisk')]).map((row) => row.projectId)).toEqual([2]);
-  });
-
-  it('дзеркало: лише Done і InProgress — не затримує ніхто', () => {
-    expect(holdingUp([p(1, 'Done'), p(2, 'InProgress')])).toEqual([]);
+  it('етапи смуги — серверні фільтри; затверджені не фільтрують', () => {
+    expect(stageFilter('Rejected')).toBe('HasRejected');
+    expect(stageFilter('Draft')).toBe('HasDraft');
+    expect(stageFilter('Submitted')).toBe('HasSubmitted');
+    expect(stageFilter('Approved')).toBeNull();
   });
 });
