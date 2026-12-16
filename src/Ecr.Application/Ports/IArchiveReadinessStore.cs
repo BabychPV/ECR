@@ -139,7 +139,9 @@ public sealed record SheetWaiverTarget(long DocumentId, int ProjectId, string Bu
 /// <param name="DocumentId">Документ.</param>
 /// <param name="DocumentName">Номер документа.</param>
 /// <param name="DocumentSheetId">Рядок складу; <c>null</c> — увесь документ.</param>
-/// <param name="SheetCode">Код аркуша; <c>null</c> — увесь документ.</param>
+/// <param name="SheetCode">Код аркуша (без номера копії); <c>null</c> — увесь документ.</param>
+/// <param name="SheetName">Назва аркуша мовами каталогу (або власна назва копії); порожній словник — увесь документ.</param>
+/// <param name="CopyOrdinal">Номер копії аркуша; 1 — оригінал й увесь документ.</param>
 /// <param name="PeriodKey">Період; <c>null</c> — увесь рік.</param>
 /// <param name="Reason">Причина.</param>
 /// <param name="CreatedByName">Хто зняв; <c>null</c> — невідомо.</param>
@@ -150,6 +152,8 @@ public sealed record SheetPeriodWaiverView(
     string DocumentName,
     long? DocumentSheetId,
     string? SheetCode,
+    IReadOnlyDictionary<string, string> SheetName,
+    short CopyOrdinal,
     int? PeriodKey,
     string Reason,
     string? CreatedByName,

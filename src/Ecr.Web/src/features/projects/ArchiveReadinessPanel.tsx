@@ -148,7 +148,14 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
     {
       key: 'sheet',
       label: t('projects.archiveReadiness.column.sheet'),
-      render: (row) => row.sheetCode ?? t('projects.archiveReadiness.wholeDocument'),
+      render: (row) =>
+        row.sheetCode === null || row.sheetCode === undefined ? (
+          t('projects.archiveReadiness.wholeDocument')
+        ) : (
+          <span title={sheetCodeLabel({ sheetCode: row.sheetCode, copyOrdinal: row.copyOrdinal })}>
+            {sheetDisplayName({ sheetCode: row.sheetCode, sheetName: row.sheetName, copyOrdinal: row.copyOrdinal })}
+          </span>
+        ),
     },
     { key: 'period', label: t('projects.archiveReadiness.column.period'), render: (row) => period(row.periodKey) },
     { key: 'reason', label: t('projects.archiveReadiness.column.reason'), render: (row) => row.reason },

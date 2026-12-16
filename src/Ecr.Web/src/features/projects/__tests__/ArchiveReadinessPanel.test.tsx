@@ -30,6 +30,9 @@ const pending: ArchivePendingSheet = {
 /** ✎ fx-pending-sheet-dangling-dot: подані-непогоджені рядки, якщо тест їх задає (інакше перелік порожній). */
 let submittedPending: ArchivePendingSheet[] = [];
 
+/** ✎ fx-waivers-sheet-name: перелік зняттів, якщо тест його задає (інакше одне зняття всього документа). */
+let waiverRows: unknown[] | null = null;
+
 function view(): unknown {
   return {
     projectId: 7,
@@ -55,13 +58,15 @@ function view(): unknown {
     waivedSheets: 1,
     recalculationsActive: 0,
     streamSyncsActive: 0,
-    waivers: [
+    waivers: waiverRows ?? [
       {
         id: 5,
         documentId: 71,
         documentName: 'DOC-2',
         documentSheetId: null,
         sheetCode: null,
+        sheetName: {},
+        copyOrdinal: 1,
         periodKey: null,
         reason: 'Site closed',
         createdByName: 'Admin',
@@ -122,6 +127,7 @@ function show(): void {
 
 afterEach(() => {
   submittedPending = [];
+  waiverRows = null;
   vi.unstubAllGlobals();
 });
 
@@ -336,4 +342,27 @@ describe('ArchiveReadinessPanel', () => {
       expect(text.includes('S1 #2')).toBe(false);
     },
     Slow,
-  );});
+  );
+  it(
+    'зняття: колонка аркуша - локалізована назва (два різні аркуші), код у підказці й запасом (fx-waivers-sheet-name)',
+    async () => {
+      const base = { documentId: 71, documentName: 'DOC-2', periodKey: 202603, reason: 'Idle', createdByName: 'Admin', createdAt: '2026-12-01T00:00:00Z' };
+      waiverRows = [
+        { ...base, id: 11, documentSheetId: 800, sheetCode: 'S03_STATIONARY_EQUIPMENT', sheetName: { en: 'Stationary Equipment' }, copyOrdinal: 1 },
+        { ...base, id: 12, documentSheetId: 801, sheetCode: 'S1', sheetName: { en: 'Fuel Combustion' }, copyOrdinal: 2 },
+        { ...base, id: 13, documentSheetId: 802, sheetCode: 'S9_NONAME', sheetName: {}, copyOrdinal: 1 },
+      ];
+      respond();
+      show();
+
+      const first = await screen.findByText('Stationary Equipment');
+      expect(first.getAttribute('title')).toBe('S03_STATIONARY_EQUIPMENT');
+      const second = screen.getByText('Fuel Combustion #2');
+      expect(second.getAttribute('title')).toBe('S1 #2');
+      expect(screen.getByText('S9_NONAME')).toBeTruthy();
+      const text = document.body.textContent ?? '';
+      expect(text.includes('S03_STATIONARY_EQUIPMENT')).toBe(false);
+    },
+    Slow,
+  );
+});
