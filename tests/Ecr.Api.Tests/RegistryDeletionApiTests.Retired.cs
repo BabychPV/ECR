@@ -26,7 +26,7 @@ namespace Ecr.Api.Tests;
 /// </remarks>
 public sealed partial class RegistryDeletionApiTests
 {
-    private const string RetiredTestJson = """{"registry":"LAND_HSE400_COMPOSITION"}""";
+    private const string RetiredTestJson = """{"registry":"SRC_RETIRED_COMPOSITION"}""";
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
