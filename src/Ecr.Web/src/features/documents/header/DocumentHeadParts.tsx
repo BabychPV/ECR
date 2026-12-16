@@ -97,7 +97,7 @@ export function MonthStrip({
       {months.map((month) => {
         const cell = stripCell(month.status, periodState.get(month.periodKey) ?? null, reopened.includes(month.periodKey));
         // Календаря ще немає (чи місяць поза ним) — стан аркуша словом, а не «Unknown».
-        const word = cell === 'unknown' ? t(`status.sheet.${month.status}`) : stripCellLabel(cell);
+        const word = cell === 'unknown' ? stateWord(month.status) : stripCellLabel(cell);
         const label = t('document.actionMonth.option', { period: periodLabel(month.periodKey), status: word });
         const glyph = stripGlyphOf(cell);
         return (
@@ -174,8 +174,9 @@ export function WarnRow({
   /** Тест-ідентифікатор тексту (сталі ідентифікатори наявних підказок, напр. `submit-earlier-period`). */
   readonly textTestId?: string;
   readonly text: string;
-  readonly action: string;
-  readonly onAction: () => void;
+  /** Без дії (напр. раніший місяць не можна подати цій людині) — лише текст із тегом. */
+  readonly action?: string | undefined;
+  readonly onAction?: (() => void) | undefined;
   readonly kind: string;
 }): JSX.Element {
   return (
@@ -184,10 +185,14 @@ export function WarnRow({
         {tone === 'problem' ? t('document.head.tag.problem') : t('document.head.tag.check')}
       </span>
       <span data-testid={textTestId}>{text}</span>
-      <span aria-hidden="true">·</span>
-      <UnstyledButton className="ecr-head-link" onClick={onAction} data-testid={`document-head-warn-${kind}`}>
-        {action}
-      </UnstyledButton>
+      {action !== undefined && onAction !== undefined && (
+        <>
+          <span aria-hidden="true">·</span>
+          <UnstyledButton className="ecr-head-link" onClick={onAction} data-testid={`document-head-warn-${kind}`}>
+            {action}
+          </UnstyledButton>
+        </>
+      )}
     </div>
   );
 }

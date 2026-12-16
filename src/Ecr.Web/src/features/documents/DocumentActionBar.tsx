@@ -218,7 +218,19 @@ export function DocumentActionBar({
   // ✎ doc-head-a2 (вада 4): місяці, що чекають рішення ЦІЄЇ людини (річна розкладка) — чипи й «Next waiting ›».
   const waiting = month.active && !workflowOff ? (actions.approve?.options ?? []) : [];
   const nextWaiting = nextWaitingOf(waiting, month.selected);
-  const [result, setResult] = useState<{ readonly sheetDefId: number; readonly approved: number; readonly next: number | null } | null>(null);
+  const acceptsSubmit = (key: number): boolean => {
+    if (!(actions.submit?.options ?? []).includes(key)) return false;
+    const state = periods.find((period) => period.periodKey === key)?.state ?? null;
+    return state === null || state === 'Open' || state === 'Grace' || reopenedMonths.includes(key);
+  };
+  // ✎ doc-head-a2 (огляд L): підсумок рішення живе, доки людина на тому місяці, куди її привело рішення; будь-яка зміна місяця
+  // (смуга, маркер колонки, `?decide`, «Waiting for you») його прибирає — `at` звіряємо з `month.selected`.
+  const [result, setResult] = useState<{
+    readonly sheetDefId: number;
+    readonly approved: number;
+    readonly next: number | null;
+    readonly at: number | null;
+  } | null>(null);
   const choose = (key: number): void => {
     setResult(null);
     month.choose(key);
@@ -232,9 +244,12 @@ export function DocumentActionBar({
     // Після «Approve» — наступний місяць, що чекає цієї людини (затвердження не скасувати, тож без Undo: лише підсумок).
     const next = month.active ? afterApproveOf(actions.approve?.options ?? [], last.periodKey) : null;
     if (next !== null) month.choose(next);
-    setResult({ sheetDefId, approved: last.periodKey, next });
+    setResult({ sheetDefId, approved: last.periodKey, next, at: next ?? month.selected });
   }, [approvedSeq]);
-  const shownResult = result !== null && result.sheetDefId === sheetDefId ? result : null;
+  const shownResult =
+    result !== null && result.sheetDefId === sheetDefId && (!month.active || result.at === month.selected) ? result : null;
+  // «Повернути можна через Return for edits» — лише тому, кому сервер дає повернення цього місяця.
+  const canUndoResult = shownResult !== null && (actions.reopen?.options ?? []).includes(shownResult.approved);
   const requiredHeader = useRequiredHeader();
   const stripSlot = useHeadSlot('strip');
   // «Submitted … by …» / «Approved … by …» — про місяць шапки (річний документ), а не про найраніший поданий.
@@ -332,7 +347,7 @@ export function DocumentActionBar({
     ) : null,
     // ✎ doc-head-a2 (вада 8): замість ▾ біля головної дії — інший місяць тут (для клавіатури й рідкісних випадків); пункт лише
     // ВИБИРАЄ місяць (головна кнопка називає його), саму дію людина підтверджує кнопкою, як і доти.
-    ...otherMonthItems(month.active, eff),
+    ...otherMonthItems(month.active, eff, acceptsSubmit),
     actions.recalculate !== null || eff.recall.length > 0 ? <Menu.Divider key="workflow-divider" /> : null,
     actions.recalculate !== null ? (
       <Menu.Item
@@ -424,6 +439,7 @@ export function DocumentActionBar({
         variant="filled"
         monthFirst={month.active}
         requiredMissing={requiredHeader?.missing ?? 0}
+        describedBy={blockReason !== null ? whyId : undefined}
       />
     ) : eff.approve !== null ? (
       <>
@@ -442,6 +458,7 @@ export function DocumentActionBar({
             data-blocked={eff.approve.blockedReason !== null || undefined}
             {...staleProps}
             {...(eff.approve.blockedReason !== null ? { 'data-disabled': true, 'aria-disabled': true } : {})}
+            {...(approveWait !== null ? { 'aria-describedby': whyId } : {})}
           >
             {decisionLabel('approve', labelPeriod(eff.approve.periodKey))}
           </Button>
@@ -454,6 +471,10 @@ export function DocumentActionBar({
     recalculatedAfterSubmission && shownStatus === 'Submitted' && (!month.active || shownMonth === periodKey);
   const sourceChangedShown = shownMonth !== null && shownStatus === 'Approved' && sourceChangedMonths.includes(shownMonth);
   const earlierPeriod = eff.submit !== null && !eff.submit.checking ? eff.submit.earlierPeriodKey : null;
+  // ✎ doc-head-a2 (огляд L): «Submit <month> first» — лише коли той місяць можна подати: є серед варіантів сервера І його
+  // період приймає подання (`SubmissionPeriodSelector.AcceptsSubmission`: Open/Grace) або відкритий для цього документа.
+  // Замкнений місяць (`Submittable` у DTO не зважає на стан періоду) — рядок CHECK без дії.
+  const earlierSubmittable = earlierPeriod !== null && acceptsSubmit(earlierPeriod);
   const strip = month.active ? (
     <MonthStrip months={actions.monthStates} selected={shownMonth} onSelect={choose} periods={periods} reopened={reopenedMonths} />
   ) : null;
@@ -575,7 +596,11 @@ export function DocumentActionBar({
                 ? t('document.head.approvedDone', { month: periodLabel(shownResult.approved) })
                 : t('document.head.approvedNext', { month: periodLabel(shownResult.approved), next: periodLabel(shownResult.next) })}
             </span>
-            <span className="ecr-head-sig">{t('document.head.approvedUndoHint', { month: periodLabel(shownResult.approved) })}</span>
+            {canUndoResult && (
+              <span className="ecr-head-sig" data-testid="document-head-undo-hint">
+                {t('document.head.approvedUndoHint', { month: periodLabel(shownResult.approved) })}
+              </span>
+            )}
           </ResultRow>
         )}
         {recalculatedShown && (
@@ -604,8 +629,12 @@ export function DocumentActionBar({
             kind="earlierPeriod"
             textTestId="submit-earlier-period"
             text={t('workflow.submitEarlierPeriod', { period: periodLabel(earlierPeriod) })}
-            action={t('document.head.submitEarlierFirst', { month: periodLabel(earlierPeriod) })}
-            onAction={() => (month.active ? choose(earlierPeriod) : eff.submit?.pick(earlierPeriod))}
+            {...(earlierSubmittable
+              ? {
+                  action: t('document.head.submitEarlierFirst', { month: periodLabel(earlierPeriod) }),
+                  onAction: () => (month.active ? choose(earlierPeriod) : eff.submit?.pick(earlierPeriod)),
+                }
+              : {})}
           />
         )}
         {waiting.length > 0 && <WaitingRow waiting={waiting} selected={month.selected} next={nextWaiting} onSelect={choose} />}
@@ -702,8 +731,11 @@ function SubmitAction({
   variant,
   monthFirst = false,
   requiredMissing = 0,
+  describedBy,
 }: {
   readonly submit: NonNullable<SheetActionsModel['submit']>;
+  /** ✎ doc-head-a2: id видимої причини блоку поруч (Hint додає свій опис до цього). */
+  readonly describedBy?: string | undefined;
   readonly variant: 'filled' | 'default';
   /** ✎ P-1204-ACTION-BAR-A: місяць уже вибрано зверху — кнопка без його назви. */
   readonly monthFirst?: boolean;
@@ -740,6 +772,7 @@ function SubmitAction({
         data-disabled={inert}
         aria-disabled={inert || undefined}
         aria-busy={checking || undefined}
+        aria-describedby={inert ? describedBy : undefined}
         data-testid="document-submit"
         data-period-key={checking ? undefined : submit.periodKey}
         data-checking={checking || undefined}
@@ -767,11 +800,12 @@ interface MonthTargets {
  * лише поза річною розкладкою (там місяць вибирають у смузі). Пункт ВИБИРАЄ місяць (той самий `pick`, що доти ▾); головна
  * кнопка називає його, а дію людина підтверджує нею.
  */
-function otherMonthItems(yearStrip: boolean, eff: MonthTargets): JSX.Element[] {
+function otherMonthItems(yearStrip: boolean, eff: MonthTargets, acceptsSubmit: (key: number) => boolean): JSX.Element[] {
   if (yearStrip) return [];
   const items: JSX.Element[] = [];
   const submit = eff.submit;
-  const submitOthers = submit === null || submit.checking ? [] : submit.options.filter((key) => key !== submit.periodKey);
+  const submitOthers =
+    submit === null || submit.checking ? [] : submit.options.filter((key) => key !== submit.periodKey && acceptsSubmit(key));
   if (submit !== null && submitOthers.length > 0) {
     items.push(<Menu.Label key="submit-other-label">{t('document.head.more.submitOther')}</Menu.Label>);
     for (const key of submitOthers) {

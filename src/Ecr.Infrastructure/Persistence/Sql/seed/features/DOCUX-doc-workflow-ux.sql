@@ -4,8 +4,6 @@ SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'workflow.submitEarlierPeriod', N'ru', N'Ещё не подан более ранний период — {period}'),
     (N'workflow.submitEarlierPeriod', N'kz', N'Одан бұрынғы кезең әлі тапсырылмаған — {period}'),
-    (N'document.banner.reasonLabel', N'ru', N'Причина'),
-    (N'document.banner.reasonLabel', N'kz', N'Себеп'),
     (N'document.banner.returnedBy', N'ru', N'Возвращено в работу {date}, {name}'),
     (N'document.banner.returnedBy', N'kz', N'{date} жұмысқа қайтарылды, {name}'),
     (N'document.banner.returnedNext', N'ru', N'Исправьте цифры с учётом причины, проверьте лист и отправьте его снова.'),
@@ -39,7 +37,6 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'workflow.submitEarlierPeriod', N'en', N'An earlier period is still not submitted: {period}', 1),
-    (N'document.banner.reasonLabel', N'en', N'Reason', 1),
     (N'document.banner.returnedBy', N'en', N'Returned for edits {date} by {name}', 1),
     (N'document.banner.returnedNext', N'en', N'Correct the figures as the reason says, validate the sheet and submit it again.', 1),
     (N'workflow.confirmIssues', N'en', N'The sheet is calculated with issues ({count}): some figures may be missing or outdated. You can continue; check Issues first.', 1),

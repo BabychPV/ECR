@@ -99,6 +99,12 @@ GO
 INSERT INTO #UiRemoved ([Key], Lang, OldVal)
 SELECT v.[Key], v.Lang, v.OldVal
   FROM (VALUES
+    (N'document.banner.reasonLabel', N'ru', N'Причина'),
+    (N'document.banner.reasonLabel', N'kz', N'Себеп'),
+    (N'document.banner.reasonLabel', N'en', N'Reason'),
+    (N'sheet.recalculatedAfterSubmissionHint', N'ru', N'числа этого листа изменились после подачи. Проверьте их перед утверждением.'),
+    (N'sheet.recalculatedAfterSubmissionHint', N'kz', N'бұл парақтың сандары берілгеннен кейін өзгерді. Бекітер алдында тексеріңіз.'),
+    (N'sheet.recalculatedAfterSubmissionHint', N'en', N'numbers on this sheet changed after it was submitted. Review them before approving.'),
     (N'document.banner.monthSubmitted', N'ru', N'{period} отправлен на утверждение; его столбец доступен только для чтения.'),
     (N'document.banner.monthSubmitted', N'kz', N'{period} бекітуге жіберілді; оның бағаны тек оқуға арналған.'),
     (N'document.banner.monthApproved', N'ru', N'{period} утверждён; его столбец доступен только для чтения, пока его не вернут в работу.'),

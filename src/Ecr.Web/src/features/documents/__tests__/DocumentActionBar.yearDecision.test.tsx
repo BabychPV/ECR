@@ -1,6 +1,6 @@
 import { createElement, type JSX, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -708,8 +708,9 @@ describe('«Submit» і місяць джерела HSE400 (рецензія №
     expect(submit.getAttribute('aria-disabled')).toBe('true');
     expect(submit.getAttribute('data-blocked')).toBe('true');
     // Опис для читача — причина (підказка `Hint` описує кнопку завжди).
-    const describedBy = submit.getAttribute('aria-describedby') ?? '';
-    expect(document.getElementById(describedBy)?.textContent).toContain(
+    // ✎ doc-head-a2: опис може посилатися й на видиму причину поруч — збираємо текст усіх вузлів опису.
+    const describedBy = (submit.getAttribute('aria-describedby') ?? '').split(' ');
+    expect(describedBy.map((id) => document.getElementById(id)?.textContent ?? '').join(' ')).toContain(
       'workflow.submitSourceNotApproved (period=February 2026, source=February 2026)',
     );
 
@@ -744,7 +745,10 @@ describe('«Submit» і місяць джерела HSE400 (рецензія №
 
 describe('«Approve» і місяць джерела HSE400 (борг координатора)', () => {
   const describedText = (element: HTMLElement): string =>
-    document.getElementById(element.getAttribute('aria-describedby') ?? '')?.textContent ?? '';
+    (element.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent ?? '')
+      .join(' ');
 
   it('річний документ: джерело місяця-цілі не затверджено — «Approve» недоступна з поясненням, «Reject» доступна', async () => {
     show({ 4: { status: 'Submitted', decide: true, source: Apr }, 5: 'Submitted' });
@@ -1268,6 +1272,57 @@ describe('шапка документа за макетом A″ (doc-head-a2)',
     expect(result.textContent).toContain('document.head.approvedNext (month=February 2026, next=April 2026)');
     await approveButton('April 2026');
     expect(selectedMonth()).toBe(String(Apr));
+  });
+
+  it('огляд L: підсумок рішення — «Return for edits» лише тому, хто може повернути; зміна місяця прибирає підсумок', async () => {
+    const months: Record<number, string | MonthSpec> = { 2: 'Submitted', 4: 'Submitted' };
+    show(months, { submit: { targetPeriodKey: null, periods: [] } });
+
+    fireEvent.click(await approveButton('February 2026'));
+    months[2] = 'Approved';
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^⟦workflow\.approve⟧$/ }));
+    await screen.findByTestId('document-head-result');
+    await waitFor(() => expect(screen.queryByTestId('document-head-undo-hint')).not.toBeNull());
+
+    // Будь-яка зміна місяця (смуга, маркер колонки, `?decide`) — підсумок зникає.
+    await chooseMonth('February 2026');
+    await waitFor(() => expect(screen.queryByTestId('document-head-result')).toBeNull());
+  });
+
+  it('огляд L: без права повернути затверджений місяць — підсумок без підказки про повернення', async () => {
+    const months: Record<number, string | MonthSpec> = { 2: 'Submitted', 4: 'Submitted' };
+    show(months, { submit: { targetPeriodKey: null, periods: [] } });
+
+    fireEvent.click(await approveButton('February 2026'));
+    months[2] = { status: 'Approved', ret: false };
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^⟦workflow\.approve⟧$/ }));
+    await screen.findByTestId('document-head-result');
+    await waitFor(() => expect(approvePosts()).toHaveLength(1));
+    expect(screen.queryByTestId('document-head-undo-hint')).toBeNull();
+  });
+
+  it('огляд L: раніший неподаний місяць відкритий — CHECK з дією «Submit January 2026 first»; замкнений — CHECK без дії', async () => {
+    const Owner2 = { ...CurrentUser, grants: { 'Project:7': 'Write' }, permissions: ['Document.View'], userName: 'owner' };
+    const options = (janState: string) => ({
+      user: Owner2,
+      submit: draftOpen([Jan, Feb]),
+      periods: [
+        { periodKey: Jan, state: janState, graceEndsAt: null, endsAt: null },
+        { periodKey: Feb, state: 'Open', graceEndsAt: null, endsAt: null },
+      ],
+    });
+
+    show({}, options('Open'));
+    await chooseMonth('February 2026');
+    await screen.findByTestId('submit-earlier-period');
+    expect(screen.getByTestId('document-head-warn-earlierPeriod').textContent).toContain('document.head.submitEarlierFirst');
+    cleanup();
+
+    show({}, options('Closed'));
+    await chooseMonth('February 2026');
+    const text = await screen.findByTestId('submit-earlier-period');
+    expect(text.textContent).toContain('workflow.submitEarlierPeriod');
+    expect(screen.queryByTestId('document-head-warn-earlierPeriod')).toBeNull();
   });
 
   it('вада 8: біля «Approve» немає ▾ (ні річна, ні звичайна розкладка)', async () => {
