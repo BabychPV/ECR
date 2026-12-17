@@ -604,7 +604,7 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
 
     /// <summary>
     /// P2-1 (перф): синтетичний шаблон ≥ 200 колонок × 12 місяців × 40 рядків. Читання вʼюхи з прапором (ON) проти
-    /// вимкненого (OFF) за детермінованими логічними читаннями (CPU лише у звіті): <c>SELECT *</c> не гірше 3x; вибірка 8 колонок - не
+    /// вимкненого (OFF) за детермінованими логічними читаннями (CPU лише у звіті): <c>SELECT *</c> не гірше 5x (до F-9 — 3x від дорожчого OFF); вибірка 8 колонок - не
     /// гірше 10x за читаннями (до P2-1: ~25x на цьому наборі й ~340x за часом на T9_04 Land - один apply рахував усі
     /// місяці для кожної колонки; після: ~7x). Мутація: повернути один спільний apply на всі місяці - межа 8 колонок
     /// червоніє.
@@ -670,7 +670,9 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
         var onStar = await MeasureAsync(star);
 
         var report = $"8 колонок: ON {onEight} OFF {offEight}; SELECT *: ON {onStar} OFF {offStar}";
-        Assert.True(onStar.Reads <= 3 * offStar.Reads, report);
+        // F-9 (RPT-VIEWS-2026-12): гаряча гілка OFF перейшла на один apply замість з'єднання на кожну колонку — OFF
+        // подешевшав, а ON не змінився (CI: SELECT * ON 1370 / OFF 336 читань ≈ 4.1x); тож межа SELECT * — 5x від нового OFF.
+        Assert.True(onStar.Reads <= 5 * offStar.Reads, report);
         Assert.True(onEight.Reads <= 10 * offEight.Reads, report);
     }
 
