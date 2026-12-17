@@ -120,12 +120,13 @@ public sealed class ArchiveTransferPreviewHandler(
     /// <summary>Право.</summary>
     public const string Permission = ProjectArchiveSettingsHandlers.Permission;
 
-    /// <summary>План на зараз.</summary>
+    /// <summary>План на зараз — проєкти, яких користувач не бачить, лише лічильником (S-1).</summary>
     /// <param name="ct">Скасування.</param>
-    public async Task<ArchiveTransferPlan> GetAsync(CancellationToken ct)
+    public async Task<ArchiveTransferPreviewView> GetAsync(CancellationToken ct)
     {
-        await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
-        return await planning.PlanAsync(clock.UtcNow, ct).ConfigureAwait(false);
+        var profile = await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        var plan = await planning.PlanAsync(clock.UtcNow, ct).ConfigureAwait(false);
+        return ArchiveTransferPreviewView.Of(plan, projectId => ProjectVisibility.IsVisible(profile, projectId));
     }
 }
 
@@ -161,16 +162,38 @@ public sealed record ArchiveTransferPreviewView(
 
     /// <summary>Вид із плану.</summary>
     /// <param name="plan">План планувальника.</param>
-    public static ArchiveTransferPreviewView Of(ArchiveTransferPlan plan)
+    /// <param name="visible">
+    /// ⛔ S-1 (аудит 17.12): чи бачить користувач проєкт; невидимі не називаються — один рядок <c>+N</c> (ідентифікатор 0) у
+    /// кінці переліку року. <c>null</c> — без фільтра (журнал служби).
+    /// </param>
+    public static ArchiveTransferPreviewView Of(ArchiveTransferPlan plan, Func<int, bool>? visible = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         return new(
             plan.Enabled,
-            [.. plan.WouldTransfer.Select(y => new ArchiveTransferPreviewYear(y.Year, y.Projects))],
+            [.. plan.WouldTransfer.Select(y => new ArchiveTransferPreviewYear(y.Year, Redact(y.Projects, visible)))],
             [
                 .. plan.Years
                     .Where(y => y.Issues.Any(i => i.Kind == ArchiveTransferBlocker.RestorePending))
-                    .Select(y => new ArchiveTransferPreviewBlockedYear(y.Year, y.Projects, RestorePendingReasonKey)),
+                    .Select(y => new ArchiveTransferPreviewBlockedYear(y.Year, Redact(y.Projects, visible), RestorePendingReasonKey)),
             ]);
+    }
+
+    private static IReadOnlyList<ArchiveTransferProjectRef> Redact(
+        IReadOnlyList<ArchiveTransferProjectRef> projects, Func<int, bool>? visible)
+    {
+        if (visible is null)
+        {
+            return projects;
+        }
+
+        var shown = projects.Where(p => visible(p.ProjectId)).ToList();
+        var hidden = projects.Count - shown.Count;
+        if (hidden > 0)
+        {
+            shown.Add(new ArchiveTransferProjectRef(0, ProjectWindowSettingsHandlers.HiddenCode(hidden)));
+        }
+
+        return shown;
     }
 }

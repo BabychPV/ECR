@@ -41,5 +41,5 @@ public sealed class ProjectArchiveSettingsController(
     [ProducesResponseType<ArchiveTransferPreviewView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> TransferPreview(CancellationToken ct)
-        => Ok(ArchiveTransferPreviewView.Of(await preview.GetAsync(ct).ConfigureAwait(false)));
+        => Ok(await preview.GetAsync(ct).ConfigureAwait(false));
 }

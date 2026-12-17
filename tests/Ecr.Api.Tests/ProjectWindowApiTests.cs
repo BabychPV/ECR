@@ -319,6 +319,11 @@ public sealed class ProjectWindowApiTests(SqlServerFixture sql)
         var s = await ArrangeAsync(["Project.Manage", "Document.View"], GrantLevel.Manage);
         var ended = await ArrangeAsync(Manager, GrantLevel.Manage);
         await ExecuteAsync($"UPDATE doc.Project SET PeriodStart = '2024-01-01', PeriodEnd = '2024-12-31' WHERE Id = {ended.ProjectId}");
+        await GrantReadAsync(s.UserId, ended.ProjectId);
+
+        // ⛔ S-1 (аудит 17.12): проєкт, якого користувач не бачить, — у переліках лише лічильником (id 0, код «+N»).
+        var hidden = await ArrangeAsync(Manager, GrantLevel.Manage);
+        await ExecuteAsync($"UPDATE doc.Project SET PeriodStart = '2099-01-01', PeriodEnd = '2099-12-31' WHERE Id = {hidden.ProjectId}");
 
         // Рік «що рухається» — далеко в майбутньому: тест не залежить від дати прогону. Проєкт активний, а збережений стан
         // його місяця розійшовся з годинником (Grace, хоча за строками він Open): зміна системного типового станів НЕ веде.
@@ -351,6 +356,10 @@ public sealed class ProjectWindowApiTests(SqlServerFixture sql)
             Assert.Contains(Ids(preview.GetProperty("moving")), id => id == s.ProjectId);
             Assert.Contains(Ids(preview.GetProperty("frozen")), id => id == ended.ProjectId);
             Assert.Empty(preview.GetProperty("blocking").EnumerateArray());
+            int[] seen = [0, s.ProjectId, ended.ProjectId];
+            Assert.All(Ids(preview.GetProperty("moving")).Concat(Ids(preview.GetProperty("frozen"))), id => Assert.Contains(id, seen));
+            var counter = Assert.Single(preview.GetProperty("moving").EnumerateArray(), p => p.GetProperty("projectId").GetInt32() == 0);
+            Assert.StartsWith("+", counter.GetProperty("code").GetString(), StringComparison.Ordinal);
 
             // Причина обов'язкова — нічого не змінено.
             await AssertErrorAsync(
@@ -491,14 +500,13 @@ public sealed class ProjectWindowApiTests(SqlServerFixture sql)
             return;
         }
 
-        var ids = string.Join(',', frozen);
+        // ⚠ S-1: відповідь називає лише видимі проєкти (решта — лічильником), тож прибираємо за журналом вікна, а не за списком.
         await ExecuteAsync(
             $"""
             UPDATE p SET WindowOffsetDays = NULL
               FROM doc.Project p
-             WHERE p.Id IN ({ids})
-               AND EXISTS (SELECT 1 FROM doc.ProjectWindowChange c WHERE c.ProjectId = p.Id AND c.Reason LIKE N'{FreezeReason}%');
-            DELETE FROM doc.ProjectWindowChange WHERE ProjectId IN ({ids}) AND Reason LIKE N'{FreezeReason}%';
+             WHERE EXISTS (SELECT 1 FROM doc.ProjectWindowChange c WHERE c.ProjectId = p.Id AND c.Reason LIKE N'{FreezeReason}%');
+            DELETE FROM doc.ProjectWindowChange WHERE Reason LIKE N'{FreezeReason}%';
             """);
     }
 
@@ -572,6 +580,15 @@ public sealed class ProjectWindowApiTests(SqlServerFixture sql)
         await db.SaveChangesAsync();
 
         return new Scenario(doc.ProjectId, projectTemplateId.Value, userName, user.Id);
+    }
+
+    /// <summary>Грант <c>Read</c> на проєкт ролі користувача (проєкт видимий).</summary>
+    private async Task GrantReadAsync(int userId, int projectId)
+    {
+        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+        var roleId = await db.RoleAssignments.Where(a => a.UserId == userId).Select(a => a.RoleId).FirstAsync();
+        db.ResourceGrants.Add(new ResourceGrant(roleId, ResourceKind.Project, projectId, GrantLevel.Read));
+        await db.SaveChangesAsync();
     }
 
     private async Task<string?> RawSettingAsync(string key)

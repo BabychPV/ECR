@@ -115,10 +115,10 @@ public sealed class ProjectWindowSettingsHandlers(
     public async Task<ProjectWindowSettingsPreview> PreviewAsync(ProjectWindowSettingsInput input, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(input);
-        await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        var profile = await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
         Ensure(input.OffsetDays);
 
-        return (await PlanAsync(input.OffsetDays, clock.UtcNow, ct).ConfigureAwait(false)).Preview;
+        return Redact((await PlanAsync(input.OffsetDays, clock.UtcNow, ct).ConfigureAwait(false)).Preview, profile);
     }
 
     /// <summary>
@@ -156,7 +156,7 @@ public sealed class ProjectWindowSettingsHandlers(
             // ⛔ Шаблон ширший за нове вікно свого проєкту — те саме правило, що в зміні вікна одного проєкту.
             if (plan.Preview.Blocking.Count > 0)
             {
-                throw Wider(plan.Preview.Blocking);
+                throw Wider(RedactBlocking(plan.Preview.Blocking, profile));
             }
 
             // ⛔ Рік завершився — вікно не рухається: чинне (старе системне) число стає власним (§5.2 п. 5, рішення 5-A).
@@ -223,7 +223,7 @@ public sealed class ProjectWindowSettingsHandlers(
                 token).ConfigureAwait(false);
 
             await uow.SaveChangesAsync(token).ConfigureAwait(false);
-            result = plan.Preview with
+            result = Redact(plan.Preview, profile) with
             {
                 Current = current with
                 {
@@ -249,6 +249,53 @@ public sealed class ProjectWindowSettingsHandlers(
                 ["templates"] = string.Join(", ", blocking.Select(b => $"{b.ProjectCode}: {b.TemplateCode}")),
                 ["widerTemplates"] = blocking,
             });
+
+    /// <summary>
+    /// ⛔ S-1 (аудит 17.12): проєкти, яких користувач не бачить (<see cref="ProjectVisibility.IsVisible"/>), не називаються ні
+    /// ідентифікатором, ні кодом — лише одним рядком-лічильником <c>+N</c> (ідентифікатор 0) у кінці кожного переліку. Що
+    /// блокує й що рухається, не змінюється: рядок-лічильник у <c>Blocking</c> так само вимикає збереження.
+    /// </summary>
+    private static ProjectWindowSettingsPreview Redact(ProjectWindowSettingsPreview preview, AccessProfile profile)
+        => preview with
+        {
+            Moving = RedactProjects(preview.Moving, profile),
+            Frozen = RedactProjects(preview.Frozen, profile),
+            Blocking = RedactBlocking(preview.Blocking, profile),
+        };
+
+    private static List<ProjectWindowSettingsProject> RedactProjects(
+        IReadOnlyList<ProjectWindowSettingsProject> rows, AccessProfile profile)
+    {
+        var visible = rows.Where(r => ProjectVisibility.IsVisible(profile, r.ProjectId)).ToList();
+        var hidden = rows.Count - visible.Count;
+        if (hidden > 0)
+        {
+            var rest = rows.Where(r => !ProjectVisibility.IsVisible(profile, r.ProjectId)).ToList();
+            visible.Add(new ProjectWindowSettingsProject(
+                0, HiddenCode(hidden), rest.Max(r => r.WindowEndsAtBeforeUtc), rest.Max(r => r.WindowEndsAtAfterUtc)));
+        }
+
+        return visible;
+    }
+
+    private static List<ProjectWindowSettingsBlockingTemplate> RedactBlocking(
+        IReadOnlyList<ProjectWindowSettingsBlockingTemplate> rows, AccessProfile profile)
+    {
+        var visible = rows.Where(r => ProjectVisibility.IsVisible(profile, r.ProjectId)).ToList();
+        var rest = rows.Where(r => !ProjectVisibility.IsVisible(profile, r.ProjectId)).ToList();
+        if (rest.Count > 0)
+        {
+            visible.Add(new ProjectWindowSettingsBlockingTemplate(
+                0, HiddenCode(rest.Select(r => r.ProjectId).Distinct().Count()), 0, 0, HiddenCode(rest.Count),
+                rest.Max(r => r.WindowOffsetDays)));
+        }
+
+        return visible;
+    }
+
+    /// <summary>Підпис рядка-лічильника невидимих проєктів (S-1): <c>+N</c>.</summary>
+    /// <param name="count">Скільки приховано.</param>
+    public static string HiddenCode(int count) => "+" + count.ToString(CultureInfo.InvariantCulture);
 
     private async Task<ProjectWindowSettingsView> ReadAsync(CancellationToken ct)
     {
