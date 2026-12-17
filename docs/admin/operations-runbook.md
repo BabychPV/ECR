@@ -409,6 +409,7 @@ IF @@ROWCOUNT = 0
 | `Calculations:SupersededPurge:MaxBatchesPerRun` | ні | `5000` | Ціле число, не менше 1. |
 | `Calculations:SupersededPurge:MaxLogPauses` | ні | `20` | Ціле число, не менше 0. |
 | `Calculations:SupersededPurge:NightWindow` | ні | `02:15-05:00` | Значення на старті не перевіряється. |
+| `Calculations:SupersededPurge:NotDeletingAfterHours` | ні | — | Ціле число, не менше 1. |
 | `Calculations:SupersededPurge:PauseMilliseconds` | ні | `50` | Ціле число, не менше 0. |
 | `Calculations:SupersededPurge:RebuildAfter` | ні | `false` | `true` або `false`. |
 | `Campaign:AtRiskDays` | ні | `3` | Ціле число, не менше 0. |
