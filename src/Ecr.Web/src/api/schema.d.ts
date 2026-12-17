@@ -13982,11 +13982,7 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content: {
-                        "application/json": components["schemas"]["ProblemDetails"];
-                        "text/json": components["schemas"]["ProblemDetails"];
-                        "text/plain": components["schemas"]["ProblemDetails"];
-                    };
+                    content?: never;
                 };
                 /** @description Conflict */
                 409: {
@@ -41796,7 +41792,7 @@ export interface components {
              */
             waived: null | number;
         };
-        /** @description Підсумки кампанії по документах (сервер, по всіх проєктах періоду). */
+        /** @description Підсумки кампанії по документах (сервер; обсяг — період, вибраний проєкт і пошук). */
         CampaignDocumentTotals: {
             /**
              * Format: int32
@@ -41923,7 +41919,7 @@ export interface components {
             periodKey: number;
             /** @description Усі проєкти періоду за кодом — заголовки секцій і вибір проєкту. */
             projects: components["schemas"]["CampaignProjectRow"][];
-            /** @description Підсумки по ВСІХ документах періоду — без фільтра й сторінки. */
+            /** @description Підсумки в обсязі «період ∩ проєкт ∩ пошук» (F-6): фільтр чипа/смуги й сторінка їх не звужують. */
             totals: components["schemas"]["CampaignDocumentTotals"];
         };
         /** @description Найближчий останній день подання. */
