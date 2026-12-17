@@ -37,7 +37,7 @@ public sealed class ArchiveTransferManualRunController(ArchiveTransferManualRunH
     [HttpPost("run-now")]
     [ProducesResponseType<Contracts.JobAcceptedResponse>(StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(void), StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> RunNow(CancellationToken ct)
     {
