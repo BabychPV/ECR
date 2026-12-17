@@ -54,20 +54,6 @@ export function updateDataSource(
 }
 
 /**
- * Прибирає джерело, на яке ніщо не спирається.
- *
- * ⛔ Джерело із сутностями збору або розкладами сервер НЕ видаляє — `409`
- * (`ECR-JOB-0409`) із лічильниками. Таке джерело вимикають:
- * `updateDataSource(id, { ...body, isActive: false }, rowVersion)`.
- */
-export function deleteDataSource(id: number, rowVersion: string): Promise<void> {
-  return apiFetch<void>(`/api/v1/data-sources/${id}`, {
-    method: 'DELETE',
-    headers: ifMatch(rowVersion),
-  });
-}
-
-/**
  * Перевіряє з'єднання з джерелом.
  *
  * ⚠ Тіло порожнє: причина більше не вводиться (source-test-hang, 2026-12-09); подію в журнал безпеки сервер пише сам.

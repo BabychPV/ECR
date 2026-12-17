@@ -135,8 +135,9 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
     {
         var row = await (
                 from e in db.SourceEntities.AsNoTracking()
-                where e.Id == sourceEntityId && e.DataSourceId == dataSourceId
+                where e.Id == sourceEntityId && e.DataSourceId == dataSourceId && e.DeletedAt == null
                 join d in db.DataSources.AsNoTracking() on e.DataSourceId equals d.Id
+                where d.DeletedAt == null // ✎ L-рев'ю #1300: потік не створюється й не перев'язується на об'єкт у кошику
                 select new { d.Transport, e.Code })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);

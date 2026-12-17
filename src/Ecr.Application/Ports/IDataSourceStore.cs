@@ -35,9 +35,6 @@ public interface IDataSourceStore
     /// <summary>Додає джерело.</summary>
     public void Add(DataSource source);
 
-    /// <summary>Прибирає джерело.</summary>
-    public void Remove(DataSource source);
-
     /// <summary>
     /// Забуває стан джерела в одиниці роботи (не видаляє з бази): повтор транзакції після
     /// транзієнтного збою має будувати чи перечитувати джерело наново (ent4 P2-2).

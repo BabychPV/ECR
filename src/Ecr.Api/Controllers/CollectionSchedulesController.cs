@@ -2,6 +2,8 @@ using Ecr.Application.Integration;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Net.Http.Headers;
+using Ecr.Api.Security;
+using Ecr.Domain.Entities.External;
 
 namespace Ecr.Api.Controllers;
 
@@ -41,6 +43,7 @@ public sealed class CollectionSchedulesController(
     /// (ФВ-12.8) — <c>422 ECR-REQ-0422</c> ДО запису; сутності немає —
     /// <c>404 ECR-INT-0404</c>; розклад у неї вже є — <c>409 ECR-JOB-0409</c>.
     /// </remarks>
+    [RejectTrashedSource(SourceDeletionKind.SourceEntity, Body = "SourceEntityId")]
     [HttpPost]
     [ProducesResponseType<CollectionScheduleView>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

@@ -1168,7 +1168,7 @@ public sealed class CalcSubjectStore(
     /// <summary>Суб'єкти з кодами джерела й методології; фільтр за Id — до проєкції (record EF не транслює).</summary>
     private IQueryable<SubjectRow> Query(int? id = null)
         => from s in db.CalcSubjects.AsNoTracking()
-           where id == null || s.Id == id
+           where (id == null && s.DeletedAt == null) || s.Id == id // ✎ integ-source-delete-cascade: у переліку видалених немає
            join d in db.DataSources.AsNoTracking() on s.DataSourceId equals d.Id
            join m0 in db.Methodologies.AsNoTracking() on s.MethodologyId equals (int?)m0.Id into ms
            from m in ms.DefaultIfEmpty()

@@ -3,6 +3,8 @@ using Ecr.Application.Ports;
 using Ecr.Application.Registries;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Ecr.Api.Security;
+using Ecr.Domain.Entities.External;
 
 namespace Ecr.Api.Controllers;
 
@@ -61,6 +63,7 @@ public sealed class RegistryExternalKeysController(
     /// елемент джерела не може вказувати на два записи. Запис чужого довідника або
     /// видалений — <c>404</c>.
     /// </remarks>
+    [RejectTrashedSource(SourceDeletionKind.DataSource, Body = "DataSourceId")] // ✎ #1300: з'єднання з кошика — не ціль
     [HttpPost]
     [ProducesResponseType<RegistryExternalKeyView>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

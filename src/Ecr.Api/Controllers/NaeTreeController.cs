@@ -3,6 +3,8 @@ using Ecr.Application.Errors;
 using Ecr.Application.Registries.Nae;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Ecr.Api.Security;
+using Ecr.Domain.Entities.External;
 
 namespace Ecr.Api.Controllers;
 
@@ -33,6 +35,7 @@ public sealed class NaeTreeController(
     /// <c>dryRun</c> builds the report without writing anything (not even the registry). The first applied call also creates
     /// the registry <c>NAE_TREE</c> (levels, fields, composite key) when it does not exist.
     /// </remarks>
+    [RejectTrashedSource(SourceDeletionKind.DataSource, Body = "DataSourceId")] // ✎ #1300: з'єднання з кошика — не ціль
     [HttpPost("nae-tree/af-import")]
     [ProducesResponseType<NaeAfImportReport>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]

@@ -3,6 +3,7 @@ using Ecr.Application.Sources;
 using Ecr.Domain.Entities.External;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Ecr.Api.Security;
 
 namespace Ecr.Api.Controllers;
 
@@ -33,6 +34,7 @@ public sealed class EntityFieldMapsController(
     /// </summary>
     /// <param name="request">Сутність джерела разом із налаштуванням мапінгу.</param>
     /// <param name="ct">Скасування.</param>
+    [RejectTrashedSource(SourceDeletionKind.SourceEntity, Body = "SourceEntityId")]
     [HttpPost]
     [ProducesResponseType<EntityFieldMapDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

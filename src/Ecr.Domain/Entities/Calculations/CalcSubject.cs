@@ -118,6 +118,13 @@ public sealed class CalcSubject : Entity<int>
     /// <summary>Вимкнений суб'єкт не рахується й не показується в переліку для запуску.</summary>
     public bool IsActive { get; private set; }
 
+    /// <summary>
+    /// ✎ integ-source-delete-cascade: коли об'єкт видалено м'яко (кошик, <c>ext.SourceDeletion</c>); <c>null</c> — не видалено.
+    /// Видалений зникає з переліків і не збирається; у межах утримання його повертає «Відновити», після — фонове стирання.
+    /// Пишеться лише сховищем видалення (SQL, одна транзакція з вимкненням збору).
+    /// </summary>
+    public DateTime? DeletedAt { get; private set; }
+
     /// <summary>Колонки ключа рядка.</summary>
     /// <returns>Імена колонок у порядку ключа.</returns>
     public IReadOnlyList<string> KeyColumns()

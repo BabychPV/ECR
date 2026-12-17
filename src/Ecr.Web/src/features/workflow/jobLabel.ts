@@ -43,6 +43,7 @@ const KindKeys: Record<string, string> = {
   ICalcSubjectStreamRunJob: 'jobs.kind.calcSubjectRun',
   // ✎ integ-calc-pi-1: синк потоку розрахунку з PI (розклад потоку і кнопка «Синхронізувати»).
   ICalcSubjectSyncJob: 'jobs.kind.calcSubjectSync',
+  ISourceDeletionPurgeJob: 'jobs.kind.sourceDeletionPurge', // ✎ integ-source-delete-cascade: стирання з кошика
   // ✎ integ-flert-ui (AC-4): прохід штампів складу газу — сам ставить відкриті періоди на перерахунок.
   ICalcSubjectCompositionJob: 'jobs.kind.calcSubjectComposition',
   // ✎ P-4b (D-479): вʼюхи SSRS після публікації версії шаблону — у фоні.

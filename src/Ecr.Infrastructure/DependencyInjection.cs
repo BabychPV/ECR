@@ -157,6 +157,19 @@ public static class DependencyInjection
         services.AddSingleton(new Application.Integration.SourceTestPolicy(TimeSpan.FromSeconds(Math.Clamp(
             ReadInt(configuration, Application.Integration.SourceTestPolicy.TimeoutSecondsKey, Application.Integration.SourceTestPolicy.DefaultTimeoutSeconds),
             1, Application.Integration.SourceTestPolicy.MaxTimeoutSeconds))));
+        // ✎ integ-source-delete-cascade: строк кошика (днів, 0 — стерти при найближчому проході) і порція стирання.
+        services.AddSingleton(new Application.Sources.Deletion.SourceDeletionPolicy(
+            Math.Clamp(ReadInt(configuration, Application.Sources.Deletion.SourceDeletionPolicy.RetentionDaysKey, Application.Sources.Deletion.SourceDeletionPolicy.DefaultRetentionDays), 0, 3650),
+            Math.Clamp(ReadInt(configuration, Application.Sources.Deletion.SourceDeletionPolicy.BatchSizeKey, Application.Sources.Deletion.SourceDeletionPolicy.DefaultBatchSize), 100, 100_000)));
+        services.AddScoped<Application.Sources.Deletion.ISourceDeletionStore, Persistence.Deletion.SourceDeletionStore>();
+        services.AddScoped<Application.Sources.Deletion.ISourceDeleteImpactProvider, Persistence.Deletion.ScopeImpactProvider>();
+        services.AddScoped<Application.Sources.Deletion.ISourceDeleteImpactProvider, Persistence.Deletion.RowCountImpactProvider>();
+        services.AddScoped<Application.Sources.Deletion.ISourceDeleteImpactProvider, Persistence.Deletion.StreamImpactProvider>();
+        services.AddScoped<Application.Sources.Deletion.ISourceDeleteImpactProvider, Persistence.Deletion.DocumentImpactProvider>();
+        services.AddScoped<Application.Sources.Deletion.ISourceDeleteImpactProvider, Persistence.Deletion.ArchiveImpactProvider>();
+        services.AddScoped<Application.Sources.Deletion.ISourceDeleteImpactProvider, Persistence.Deletion.StreamValueImpactProvider>();
+        services.AddScoped<Application.Sources.Deletion.ISourceDeleteImpactProvider, Persistence.Deletion.ConfigurationImpactProvider>();
+        services.AddScoped<Application.Sources.Deletion.ISourceDeleteImpactProvider, Persistence.Deletion.RunningImpactProvider>();
         services.AddScoped<ITemplateVersionStore, TemplateVersionStore>();
         services.AddScoped<TemplatePackageReader>(); // пакет шаблону (експорт і стан для імпорту)
         services.AddScoped<ITemplatePackageReader>(sp => sp.GetRequiredService<TemplatePackageReader>());
@@ -691,6 +704,7 @@ public static class DependencyInjection
         // ✎ PERF-1: прогін потоку — окремий маркер лейна recalc (JobLaneMap); резолвиться й у дочірньому процесі воркера.
         services.AddScoped<Application.Calculations.Subjects.ICalcSubjectStreamRunJob, Jobs.CalcSubjectStreamRunJob>();
         services.AddScoped<Application.Calculations.Subjects.ICalcSubjectSyncJob, Jobs.CalcSubjectSyncJob>(); // ✎ integ-calc-pi-1
+        services.AddScoped<Application.Sources.Deletion.ISourceDeletionPurgeJob, Jobs.SourceDeletionPurgeJob>(); // ✎ integ-source-delete-cascade
         services.AddScoped<ICalcSubjectSourceLock, Jobs.CalcSubjectSourceLock>(); // ✎ integ-pi-sync-own-query (D-32)
         // ✎ integ-flert-ui (AC-4): перерахунок суб'єктів за зміною складу — маркер (постановка після правки складу) і клас (розклад).
         services.AddScoped<Jobs.CalcSubjectCompositionJob>();

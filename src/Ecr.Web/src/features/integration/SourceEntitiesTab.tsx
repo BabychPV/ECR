@@ -25,6 +25,8 @@ import { bindSourceEntityRegistry, SourceEntitiesQueryKey } from './sourceEntity
 import { useStreamsBySourceEntity } from './ConnectionCards';
 import { InactiveEntityChip, SourceEntityActiveToggle } from './SourceEntityActiveToggle';
 import { LazyPiSourceWizard, supportsPiWizard } from './piWizard/LazyPiSourceWizard';
+import { SourceDeleteDialog } from './SourceDeleteDialog';
+import type { SourceDeletionKind } from './sourceDeletionApi';
 
 /** Значення «не прив'язана» у виборі довідника: `Select` не приймає `null` як опцію. */
 const Unbound = '';
@@ -78,6 +80,10 @@ export function SourceEntitiesTab({
   const session = useSession();
   const [policyFor, setPolicyFor] = useState<number | null>(null);
   const [keyFor, setKeyFor] = useState<number | null>(null);
+  // ✎ integ-source-delete-cascade: видалення сутності (рядок) чи потоку (колонка «Feeds») — діалог наслідків.
+  const [deleting, setDeleting] = useState<{ kind: SourceDeletionKind; id: number } | null>(null);
+  // Потік видаляє лише той, хто ним керує (сервер вимагає ще й Calculation.ManageSourceBinding).
+  const mayDeleteStream = !readOnly && can(session.data, 'Calculation.ManageSourceBinding');
 
   const entities = useQuery({
     queryKey: SourceEntitiesQueryKey,
@@ -312,6 +318,18 @@ export function SourceEntitiesTab({
                         ) : (
                           <Text size="sm">{`→ ${view.feeds.code}`}</Text>
                         )}
+                        {mayDeleteStream && (
+                          <Button
+                            size="xs"
+                            variant="subtle"
+                            color="statusError"
+                            onClick={() => setDeleting({ kind: 'CalcSubject', id: view.feeds!.id })}
+                            aria-label={t('sources.delete.streamAction', { code: view.feeds.code })}
+                            data-stream-delete={view.feeds.code}
+                          >
+                            {t('sources.delete.action')}
+                          </Button>
+                        )}
                         {view.feeds.methodology !== null && (
                           <Text size="xs" c="dimmed" truncate="end" maw={120} title={t('sources.cards.methodology', { code: view.feeds.methodology })}>
                             {`· ${view.feeds.methodology}`}
@@ -330,6 +348,18 @@ export function SourceEntitiesTab({
                         <StatusBadge kind="collectionRun" state={entity.lastRun.status} />
                       )}
                       {!readOnly && <SourceEntityActiveToggle entity={entity} calcLabel={view.feeds?.code ?? null} />}
+                      {!readOnly && (
+                        <Button
+                          size="xs"
+                          variant="subtle"
+                          color="statusError"
+                          onClick={() => setDeleting({ kind: 'SourceEntity', id: entity.id })}
+                          aria-label={t('sources.delete.entityAction', { code: view.code })}
+                          data-entity-delete={view.code}
+                        >
+                          {t('sources.delete.action')}
+                        </Button>
+                      )}
                     </Group>
                   </Table.Td>
                   <Table.Td>
@@ -396,6 +426,10 @@ export function SourceEntitiesTab({
           onClose={() => setPolicyFor(null)}
           onSaved={() => void queryClient.invalidateQueries({ queryKey: SourceEntitiesQueryKey })}
         />
+      )}
+
+      {deleting !== null && (
+        <SourceDeleteDialog key={`:${deleting.id}`} kind={deleting.kind} id={deleting.id} opened onClose={() => setDeleting(null)} />
       )}
     </Stack>
   );
