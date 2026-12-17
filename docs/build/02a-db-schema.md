@@ -3480,6 +3480,10 @@ CREATE TABLE arc.CalculationResult
     INDEX CCI_arc_CalculationResult CLUSTERED COLUMNSTORE
 ) ON [DATA_ARCHIVE];
 GO
+-- ✎ F-11 (17.12): знімок результатів актуальних прогонів документів заархівованого періоду (P4). Після запису маркера
+-- arc.CalcSnapshotPeriod гарячі копії в calc.CalculationResult видаляє arc.usp_PurgeArchivedCalcResults — у транзакції
+-- кроку 2 usp_ArchiveYear і лише рядки з тотожним двійником тут (ключ PeriodKey, Id + усі колонки); usp_RestoreYear
+-- повертає їх з тими самими Id перед прибиранням знімка. Читачі року з маркером — arc.v_CalcResultEff.
 
 CREATE TABLE arc.CalculationStep
 (

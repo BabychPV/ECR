@@ -284,8 +284,16 @@ internal sealed class CalculationConsistencyChecks(
     {
         var context = await ContextAsync(ct).ConfigureAwait(false);
 
+        // ⛔ F-11: результати прогону документа в періоді зі знімком перенесення прибрало в arc.CalculationResult —
+        // «без жодного результату» в calc.* там норма, а не мовчання (і без фільтра такі прогони з'їдали б стелю вибірки).
+        var snapshotPeriods = await db.Database
+            .SqlQueryRaw<int>("SELECT PeriodKey AS Value FROM arc.CalcSnapshotPeriod")
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
         var silent = await db.CalculationRuns.AsNoTracking()
             .Where(r => r.Status == CalculationRun.CurrentStatus && r.PeriodKey != null
+                        && (r.ProjectId == null || !snapshotPeriods.Contains(r.PeriodKey.Value))
                         && !db.CalculationResults.Any(x => x.CalculationRunId == r.Id)
                         && !db.CalculationIssues.Any(i => i.CalculationRunId == r.Id))
             .OrderBy(r => r.Id)

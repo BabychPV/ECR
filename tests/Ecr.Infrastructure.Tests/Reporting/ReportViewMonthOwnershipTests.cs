@@ -247,14 +247,15 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
 
     /// <summary>
     /// GOLDEN проти main: процедура з origin/main 55f6f8010 (до Q-17.7) лежить у тестових даних без змін (окрім імені) і
-    /// будує вʼюху еталонної таблиці MonthsInColumns; нова процедура з ВИМКНЕНИМ прапором мусить дати той самий текст
-    /// байт-у-байт (інакше вона перебудувала б вʼюху — ALTER — і текст відрізнявся б від еталона), а з увімкненим — ні.
+    /// будує вʼюху еталонної таблиці MonthsInColumns. ✎ F-9 (RPT-VIEWS-2026-12): еталон читає комірки приєднанням
+    /// <c>LEFT JOIN doc.CellValue</c> на колонку (у Land - ~200 приєднань і компіляція 15-150+ с), нова процедура з ВИМКНЕНИМ
+    /// прапором - одним apply <c>pc</c>; текст тепер інший, а ВМІСТ спільних колонок (значення і їхні типи) - той самий.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-10.2")]
-    public async Task Прапор_вимкнено_DDL_вʼюхи_байт_у_байт_як_у_процедури_main()
+    public async Task Прапор_вимкнено_вʼюха_дає_той_самий_вміст_що_й_процедура_main_але_одним_apply()
     {
         var f = await BuildAsync();
 
@@ -275,50 +276,45 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
 
         var golden = await ViewDefinitionAsync(f.View);
         Assert.DoesNotContain("COALESCE(o", golden, StringComparison.Ordinal);
+        Assert.Contains("LEFT JOIN doc.CellValue AS c1 ", golden, StringComparison.Ordinal);
+        await using (var connection = new SqlConnection(sql.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var fill = connection.CreateCommand();
+            // Значення в кожній введеній колонці рядків еталона (різні типи - тип вʼюхи теж порівнюється через текст значення).
+            fill.CommandText = """
+                INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, ValueString, ValueBool, ValueDate)
+                SELECT r.PeriodKey, r.Id, c.Id, @td,
+                       CASE WHEN c.DataType IN (1, 2) THEN CAST(r.Ordinal * 10 + c.Ordinal AS decimal(18, 4)) END,
+                       CASE WHEN c.DataType = 0 THEN CONCAT(N's', r.Ordinal, N'.', c.Ordinal) END,
+                       CASE WHEN c.DataType = 3 THEN CAST(r.Ordinal % 2 AS bit) END,
+                       CASE WHEN c.DataType = 4 THEN DATEADD(day, r.Ordinal, '2026-10-01') END
+                  FROM doc.TableRow AS r
+                  JOIN cfg.ColumnDef AS c ON c.TableDefId = @td AND c.IsDeleted = 0 AND c.DataType IN (0, 1, 2, 3, 4)
+                 WHERE r.TableInstanceId = @ti AND r.PeriodKey = 202610
+                   AND NOT EXISTS (SELECT 1 FROM doc.CellValue AS x WHERE x.PeriodKey = r.PeriodKey AND x.TableRowId = r.Id AND x.ColumnDefId = c.Id);
+                """;
+            fill.Parameters.AddWithValue("@td", f.Doc.TableDefId);
+            fill.Parameters.AddWithValue("@ti", f.Doc.TableInstanceId);
+            await fill.ExecuteNonQueryAsync();
+        }
 
-        // AN-147: еталон main не знає колонок-супутників <Код>_Text (адитивні, у кінці списку) - вони єдина допустима
-        // різниця; після їх вилучення текст байт-у-байт той самий.
+        var goldenColumns = await ViewColumnsAsync(f.View);
+        var goldenContent = await ContentHashAsync(f, goldenColumns);
+
         await GenerateAsync(f, routing: false);
         var current = await ViewDefinitionAsync(f.View);
+        var hot = HotBranch(current);
         Assert.Contains("_Text]", current, StringComparison.Ordinal);
-        // P5 (project-window §10.4): архівна гілка (UNION ALL до кінця тексту) і службова колонка _IsArchived (остання) - адитивні;
-        // гаряча гілка до них - байт-у-байт еталон.
-        const string archiveBranch = @"\r?\nUNION ALL\r?\n[\s\S]*$";
-        const string archivedColumn = @",\r?\n\s+CAST\(0 AS bit\) AS _IsArchived";
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(current, @"\r?\nUNION ALL\r?\n"));
-        current = System.Text.RegularExpressions.Regex.Replace(current, archiveBranch, ";");
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(current, archivedColumn));
-        current = System.Text.RegularExpressions.Regex.Replace(current, archivedColumn, "");
-        // RS (копії аркушів): службові колонки _SheetCopyOrdinal/_SheetDisplayName, умова копії у приєднанні стану й
-        // приєднання doc.DocumentSheet — теж адитивні (стан і колонки копії), текст до них незмінний.
-        // B138: службова колонка _WorkflowMode (константа версії, остання в списку) — теж адитивна; рівно одна.
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(current, @",\r?\n\s+CAST\(0 AS tinyint\) AS _WorkflowMode"));
-        current = System.Text.RegularExpressions.Regex.Replace(current, @",\r?\n\s+CAST\(0 AS tinyint\) AS _WorkflowMode", "");
-        // B138: колонка _RecalculatedAfterSubmission (остання) і приєднання її функції за станом аркуша — теж адитивні; по одному.
-        const string markColumn = @",\r?\n\s+ISNULL\(ras\.Marked, 0\) AS _RecalculatedAfterSubmission";
-        const string markJoin = @"\r?\nLEFT JOIN rpt\.fn_RecalculatedAfterSubmission\(\) AS ras ON ras\.ApprovalStateId = a\.Id";
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(current, markColumn));
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(current, markJoin));
-        current = System.Text.RegularExpressions.Regex.Replace(current, markColumn, "");
-        current = System.Text.RegularExpressions.Regex.Replace(current, markJoin, "");
-        var withoutCopies = System.Text.RegularExpressions.Regex.Replace(
-            current,
-            @",\r?\n\s+CAST\(COALESCE\(dsh\.CopyOrdinal, 1\) AS smallint\) AS _SheetCopyOrdinal,[\s\S]*?AS _SheetDisplayName", "");
-        withoutCopies = System.Text.RegularExpressions.Regex.Replace(
-            withoutCopies,
-            @"\r?\n\s+AND \(a\.SheetCopyId = ti\.SheetCopyId OR \(a\.SheetCopyId IS NULL AND ti\.SheetCopyId IS NULL\)\)", "");
-        withoutCopies = System.Text.RegularExpressions.Regex.Replace(
-            withoutCopies, @"\r?\nLEFT JOIN doc\.DocumentSheet AS dsh ON dsh\.Id = ti\.SheetCopyId", "");
-        // b29 (rpt-sheetname-perf): наборове приєднання групи аркушів (gsn) замість корельованого підзапиту — теж адитивне:
-        // рівно одне, службова колонка _SheetDisplayName його читає.
-        Assert.Single(System.Text.RegularExpressions.Regex.Matches(withoutCopies, @"\) AS gsn ON gsn\.DocumentId = d\.Id"));
-        withoutCopies = System.Text.RegularExpressions.Regex.Replace(
-            withoutCopies, @"\r?\nLEFT JOIN \(SELECT g\.DocumentId,[\s\S]*?\) AS gsn ON gsn\.DocumentId = d\.Id", "");
-        Assert.Equal(golden, System.Text.RegularExpressions.Regex.Replace(
-            withoutCopies, @",\r?\n\s+CASE WHEN c\d+\.ValueNumeric IS NULL THEN c\d+\.ValueString END AS \[[^\]]+_Text\]", ""));
+        // F-9: жодного приєднання комірки на колонку; усі нероутовані колонки - один apply pc.
+        Assert.DoesNotContain("LEFT JOIN doc.CellValue AS c", hot, StringComparison.Ordinal);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(hot, @"\) AS pc\b"));
+        // AN-147 / RS / B138 / P5: нові колонки (супутники _Text, службові) - адитивні; спільні - той самий вміст.
+        Assert.Empty(goldenColumns.Except(await ViewColumnsAsync(f.View), StringComparer.Ordinal));
+        Assert.Equal(goldenContent, await ContentHashAsync(f, goldenColumns));
 
         await GenerateAsync(f, routing: true);
-        Assert.NotEqual(golden, await ViewDefinitionAsync(f.View));
+        Assert.NotEqual(current, await ViewDefinitionAsync(f.View));
     }
 
     [Fact]
@@ -608,7 +604,7 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
 
     /// <summary>
     /// P2-1 (перф): синтетичний шаблон ≥ 200 колонок × 12 місяців × 40 рядків. Читання вʼюхи з прапором (ON) проти
-    /// вимкненого (OFF) за детермінованими логічними читаннями (CPU лише у звіті): <c>SELECT *</c> не гірше 3x; вибірка 8 колонок - не
+    /// вимкненого (OFF) за детермінованими логічними читаннями (CPU лише у звіті): <c>SELECT *</c> не гірше 5x (до F-9 — 3x від дорожчого OFF); вибірка 8 колонок - не
     /// гірше 10x за читаннями (до P2-1: ~25x на цьому наборі й ~340x за часом на T9_04 Land - один apply рахував усі
     /// місяці для кожної колонки; після: ~7x). Мутація: повернути один спільний apply на всі місяці - межа 8 колонок
     /// червоніє.
@@ -674,7 +670,9 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
         var onStar = await MeasureAsync(star);
 
         var report = $"8 колонок: ON {onEight} OFF {offEight}; SELECT *: ON {onStar} OFF {offStar}";
-        Assert.True(onStar.Reads <= 3 * offStar.Reads, report);
+        // F-9 (RPT-VIEWS-2026-12): гаряча гілка OFF перейшла на один apply замість з'єднання на кожну колонку — OFF
+        // подешевшав, а ON не змінився (CI: SELECT * ON 1370 / OFF 336 читань ≈ 4.1x); тож межа SELECT * — 5x від нового OFF.
+        Assert.True(onStar.Reads <= 5 * offStar.Reads, report);
         Assert.True(onEight.Reads <= 10 * offEight.Reads, report);
     }
 
@@ -945,6 +943,53 @@ public sealed class ReportViewMonthOwnershipTests(SqlServerFixture sql)
         }
         while (await reader.NextResultAsync());
         return last;
+    }
+
+    /// <summary>F-9: колонки вʼюхи в порядку column_id.</summary>
+    private async Task<List<string>> ViewColumnsAsync(string view)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT name FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.' + QUOTENAME(@v)) ORDER BY column_id";
+        command.Parameters.AddWithValue("@v", view);
+        var names = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            names.Add(reader.GetString(0));
+        }
+
+        return names;
+    }
+
+    /// <summary>F-9: хеш вмісту лише названих колонок (імена, типи CLR і значення), рядки за _RowOrdinal.</summary>
+    private async Task<string> ContentHashAsync(Fixture f, IReadOnlyList<string> columns)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 600;
+        command.CommandText = "SELECT " + string.Join(", ", columns.Select(c => "[" + c.Replace("]", "]]", StringComparison.Ordinal) + "]"))
+            + $" FROM rpt.[{f.View}] WHERE _DocumentId = @d AND _PeriodKey = 202610 ORDER BY _RowOrdinal";
+        command.Parameters.AddWithValue("@d", f.Doc.DocumentId);
+        await using var reader = await command.ExecuteReaderAsync();
+        var text = new System.Text.StringBuilder();
+        var rows = 0;
+        while (await reader.ReadAsync())
+        {
+            rows++;
+            for (var i = 0; i < reader.FieldCount; i++)
+            {
+                text.Append(reader.GetName(i)).Append(':').Append(reader.GetFieldType(i).Name).Append('=')
+                    .Append(reader.IsDBNull(i) ? "~" : Convert.ToString(reader.GetValue(i), System.Globalization.CultureInfo.InvariantCulture)).Append(';');
+            }
+
+            text.Append('\n');
+        }
+
+        Assert.True(rows > 0, "вʼюха порожня - порівнювати нічого");
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text.ToString())))[..16];
     }
 
     private async Task<string> ContentHashAsync(Fixture f)
