@@ -94,6 +94,20 @@ public sealed class DbJobQueueLongDelayTests(SqlServerFixture sql) : DbJobQueueT
         await AssertAvailableAtAsync(claimed.Claim.JobId, before, TimeSpan.FromDays(60));
     }
 
+    /// <summary>Межа — явна помилка аргументу ще до бази, не 500 з переповнення і не «запарковано» (9999-12-31).</summary>
+    [Fact]
+    public async Task Затримка_понад_межу_черги_відбивається_явною_помилкою_аргументу()
+    {
+        await using var host = NewHost();
+
+        var ex = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => host.Queue.EnqueueAsync(
+            Request(Target(), JobQueueLimits.MaxDelay + TimeSpan.FromMilliseconds(1)), CancellationToken.None));
+        Assert.Contains("MaxDelay", ex.Message, StringComparison.Ordinal);
+
+        var atLimit = await EnqueueAsync(Target(), JobQueueLimits.MaxDelay);
+        Assert.NotNull(await RowAsync(atLimit));
+    }
+
     private async Task AssertAvailableAtAsync(string jobId, DateTime before, TimeSpan delay)
     {
         var after = await DbNowAsync();

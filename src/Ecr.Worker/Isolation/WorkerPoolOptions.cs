@@ -36,6 +36,13 @@ public sealed class WorkerPoolOptions
     /// <summary>Стеля всього пулу, МБ (≈22 ГБ: лишає ~4 ГБ застосунку й ~3 ГБ ОС).</summary>
     public int JobMemoryLimitMb { get; init; } = 22528;
 
+    /// <summary>
+    /// Стеля <see cref="MaxDuration"/> (fx-delayed-job-overflow): воркер ставить на неї таймери <c>CancelAfter</c>, а ті
+    /// приймають лише до ~49,7 доби — довше значення валило б кожну задачу <c>ArgumentOutOfRangeException</c>. Тепер —
+    /// відмова старту з ім'ям ключа.
+    /// </summary>
+    public static readonly TimeSpan MaxMaxDuration = TimeSpan.FromDays(30);
+
     /// <summary>Найдовша тривалість однієї задачі; застосовується з I1 (оренда черги).</summary>
     public TimeSpan MaxDuration { get; init; } = TimeSpan.FromMinutes(30);
 
@@ -64,9 +71,10 @@ public sealed class WorkerPoolOptions
 
         var duration = defaults.MaxDuration;
         if (Value(section, nameof(MaxDuration)) is { } text
-            && (!TimeSpan.TryParse(text, CultureInfo.InvariantCulture, out duration) || duration <= TimeSpan.Zero))
+            && (!TimeSpan.TryParse(text, CultureInfo.InvariantCulture, out duration) || duration <= TimeSpan.Zero
+                || duration > MaxMaxDuration))
         {
-            problems.Add(Describe(nameof(MaxDuration), text, "додатний інтервал hh:mm:ss"));
+            problems.Add(Describe(nameof(MaxDuration), text, "додатний інтервал hh:mm:ss, не довше 30 діб"));
             duration = defaults.MaxDuration;
         }
 
