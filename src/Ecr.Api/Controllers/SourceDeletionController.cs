@@ -45,7 +45,11 @@ public sealed class SourceDeletionController(SourceDeleteHandler handler) : Cont
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> DeleteDataSource(
         int id, [FromBody] SourceDeleteRequest? request, CancellationToken ct)
-        => Accepted(await handler.DeleteAsync(SourceDeletionKind.DataSource, id, IfMatch(), request ?? EmptyRequest, ct).ConfigureAwait(false));
+    {
+        var accepted = await handler.DeleteAsync(SourceDeletionKind.DataSource, id, IfMatch(), request ?? EmptyRequest, ct).ConfigureAwait(false);
+        var jobId = accepted.JobId; // задача стирання: клієнт опитує її за Location
+        return Accepted(JobLocation(jobId), accepted);
+    }
 
     /// <summary>Відновлює з'єднання з кошика.</summary>
     /// <param name="id">З'єднання.</param>
@@ -80,7 +84,11 @@ public sealed class SourceDeletionController(SourceDeleteHandler handler) : Cont
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> DeleteEntity(
         int id, [FromBody] SourceDeleteRequest? request, CancellationToken ct)
-        => Accepted(await handler.DeleteAsync(SourceDeletionKind.SourceEntity, id, IfMatch(), request ?? EmptyRequest, ct).ConfigureAwait(false));
+    {
+        var accepted = await handler.DeleteAsync(SourceDeletionKind.SourceEntity, id, IfMatch(), request ?? EmptyRequest, ct).ConfigureAwait(false);
+        var jobId = accepted.JobId; // задача стирання: клієнт опитує її за Location
+        return Accepted(JobLocation(jobId), accepted);
+    }
 
     /// <summary>Відновлює сутність збору з кошика.</summary>
     /// <param name="id">Сутність.</param>
@@ -115,7 +123,11 @@ public sealed class SourceDeletionController(SourceDeleteHandler handler) : Cont
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> DeleteStream(
         int id, [FromBody] SourceDeleteRequest? request, CancellationToken ct)
-        => Accepted(await handler.DeleteAsync(SourceDeletionKind.CalcSubject, id, IfMatch(), request ?? EmptyRequest, ct).ConfigureAwait(false));
+    {
+        var accepted = await handler.DeleteAsync(SourceDeletionKind.CalcSubject, id, IfMatch(), request ?? EmptyRequest, ct).ConfigureAwait(false);
+        var jobId = accepted.JobId; // задача стирання: клієнт опитує її за Location
+        return Accepted(JobLocation(jobId), accepted);
+    }
 
     /// <summary>Відновлює потік з кошика.</summary>
     /// <param name="id">Потік.</param>
@@ -145,4 +157,9 @@ public sealed class SourceDeletionController(SourceDeleteHandler handler) : Cont
     }
 
     private string IfMatch() => Request.Headers[HeaderNames.IfMatch].ToString();
+
+    /// <summary>Адреса задачі стирання (заголовок <c>Location</c> відповіді 202).</summary>
+    /// <param name="jobId">Задача.</param>
+    private static Uri JobLocation(string jobId)
+        => new($"/api/v1/jobs/{Uri.EscapeDataString(jobId)}", UriKind.Relative);
 }

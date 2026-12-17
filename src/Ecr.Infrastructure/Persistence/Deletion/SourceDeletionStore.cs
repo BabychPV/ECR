@@ -219,6 +219,7 @@ public sealed class SourceDeletionStore(EcrDbContext db, IClock? clock = null) :
         // маркер конкурентності, тож розминутий перехід дає конфлікт, а не два записи.
         var deletion = (await db.SourceDeletions
                 .FromSqlRaw("SELECT * FROM [ext].[SourceDeletion] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = @id", new SqlParameter("@id", deletionId))
+                .Where(d => d.Id == deletionId) // межа явно (правило 6): рядок за ключем
                 .ToListAsync(ct).ConfigureAwait(false))
             .SingleOrDefault();
         if (deletion is null || !deletion.CanRestore(utcNow))
