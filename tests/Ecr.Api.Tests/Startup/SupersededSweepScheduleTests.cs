@@ -167,6 +167,12 @@ public sealed class SupersededSweepScheduleTests
 
         Assert.Equal(new DateTime(2026, 10, 24, 23, 15, 0, DateTimeKind.Utc), start);
         Assert.Null(options.NightWindowStartUtc(new DateTime(2026, 10, 25, 12, 0, 0, DateTimeKind.Utc), kyiv));
+
+        // Сам початок у повторній годині (03:30 буває двічі): перше входження — 03:30 +03:00 = 00:30Z, а не 01:30Z.
+        // Мутація: брати менше зміщення для початку — червоніє.
+        Assert.Equal(
+            new DateTime(2026, 10, 25, 0, 30, 0, DateTimeKind.Utc),
+            Options("03:30-05:00").NightWindowStartUtc(new DateTime(2026, 10, 25, 2, 0, 0, DateTimeKind.Utc), kyiv));
     }
 
     private static string RepositoryRoot()
