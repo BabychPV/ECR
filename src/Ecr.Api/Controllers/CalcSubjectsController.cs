@@ -37,6 +37,7 @@ public sealed class CalcSubjectsController(
     /// <param name="id">Потік.</param>
     /// <param name="body">Сутність збору.</param>
     /// <param name="ct">Скасування.</param>
+    [RejectTrashedSource(SourceDeletionKind.SourceEntity, Body = "SourceEntityId")]
     [HttpPost("{id:int}/inputs")]
     [ProducesResponseType<CalcSubjectStreamDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -59,6 +60,8 @@ public sealed class CalcSubjectsController(
     /// <summary>✎ integ-calc-pi-1: створює потік (<c>Integration.Manage</c> + <c>Calculation.ManageSourceBinding</c>, SRC-4); колонки перевіряються на перших рядках вʼюхи.</summary>
     /// <param name="body">Конфігурація.</param>
     /// <param name="ct">Скасування.</param>
+    [RejectTrashedSource(SourceDeletionKind.DataSource, Body = "DataSourceId")]
+    [RejectTrashedSource(SourceDeletionKind.SourceEntity, Body = "SourceEntityId")]
     [HttpPost("streams")]
     [ProducesResponseType<CalcSubjectStreamDto>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -74,6 +77,8 @@ public sealed class CalcSubjectsController(
     /// <param name="id">Потік.</param>
     /// <param name="body">Конфігурація.</param>
     /// <param name="ct">Скасування.</param>
+    [RejectTrashedSource(SourceDeletionKind.DataSource, Body = "DataSourceId")]
+    [RejectTrashedSource(SourceDeletionKind.SourceEntity, Body = "SourceEntityId")]
     [HttpPut("{id:int}/stream")]
     [ProducesResponseType<CalcSubjectStreamDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

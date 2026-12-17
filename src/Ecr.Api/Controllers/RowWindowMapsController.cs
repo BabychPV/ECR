@@ -2,6 +2,8 @@
 using Ecr.Application.Sources;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Ecr.Api.Security;
+using Ecr.Domain.Entities.External;
 
 namespace Ecr.Api.Controllers;
 
@@ -53,6 +55,7 @@ public sealed class RowWindowMapsController(
     /// Вікно — колонки типу <c>Date</c>, ціль — <c>Decimal</c> (<c>422 ECR-INT-0422</c>); друга прив'язка на ту саму
     /// колонку-ціль — <c>409 ECR-INT-0409</c>. Слід — у журналі структурних змін.
     /// </remarks>
+    [RejectTrashedSource(SourceDeletionKind.SourceEntity, Body = "SourceEntityId")]
     [HttpPost]
     [ProducesResponseType<RowWindowMapDto>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -73,6 +76,7 @@ public sealed class RowWindowMapsController(
     /// <param name="id">Прив'язка.</param>
     /// <param name="request">Нові налаштування; <c>rowVersion</c> — версія, яку бачив клієнт.</param>
     /// <param name="ct">Скасування.</param>
+    [RejectTrashedSource(SourceDeletionKind.SourceEntity, Body = "SourceEntityId")]
     [HttpPut("{id:int}")]
     [ProducesResponseType<RowWindowMapDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

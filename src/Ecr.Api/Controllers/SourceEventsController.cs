@@ -166,6 +166,7 @@ public sealed class SourceEventsController(
     /// Поля обов'язково містять <c>$start</c> і <c>$end</c> на Date-колонки (<c>422 ECR-INT-0422</c>). Слід — у
     /// журналі структурних змін.
     /// </remarks>
+    [RejectTrashedSource(SourceDeletionKind.SourceEntity, Body = "SourceEntityId")]
     [HttpPost("source-event-maps")]
     [ProducesResponseType<SourceEventMapDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

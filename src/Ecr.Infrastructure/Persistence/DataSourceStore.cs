@@ -69,7 +69,7 @@ public sealed class DataSourceStore(EcrDbContext db) : IDataSourceStore
     /// зараз правитимуть, і вимкнене джерело — саме те, яке вмикають назад.
     /// </remarks>
     public async Task<DataSource?> FindAsync(int dataSourceId, CancellationToken ct)
-        => await db.DataSources.FirstOrDefaultAsync(s => s.Id == dataSourceId, ct).ConfigureAwait(false);
+        => await db.DataSources.FirstOrDefaultAsync(s => s.Id == dataSourceId && s.DeletedAt == null, ct).ConfigureAwait(false); // ✎ #1300: кошик — не ціль
 
     /// <inheritdoc />
     public async Task<bool> IsCodeTakenAsync(string code, int? exceptId, CancellationToken ct)

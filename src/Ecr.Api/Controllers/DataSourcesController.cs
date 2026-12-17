@@ -230,6 +230,7 @@ public sealed class DataSourcesController(
     /// (<c>429 tooManySourceTests</c>); після 3 відмов входу поспіль ціль на паузі 15 хв (<c>429 sourceTestTargetPaused</c>).
     /// Відповідь — як у <c>POST …/{id}/test</c>: лише категорія; у журналі безпеки — без адреси й пароля.
     /// </remarks>
+    [RejectTrashedSource(SourceDeletionKind.DataSource, Body = "SourceId")]
     [HttpPost("test-connection")]
     [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(Ecr.Api.Security.SourceTestRateLimitPolicy.PolicyName)]
     [ProducesResponseType<DataSourceTestResult>(StatusCodes.Status200OK)]
