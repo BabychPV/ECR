@@ -156,9 +156,6 @@ test.describe('Нижній рядок під таблицею (ui-sheet-bottom)
       const title = page.locator('h1, h2').first();
       await title.hover();
       for (let k = 0; k < 6; k += 1) await page.mouse.wheel(0, 800);
-      // ✎ fx-sheetbottom-regress: мірити лише коли режим «на весь екран» справді застосовано (адреса міняється раніше за клас). Раніше
-      // вимір ловив незмінений макет сторінки, де рядок стояв під вікном; після #1294 сторінка вміщується у вікно і рядок стоїть вище.
-      await expect(page.locator('.ecr-doc-work--full')).toBeVisible({ timeout: 15_000 });
       const bar = page.locator('.ecr-sheet-panel .doc-sheet-bar');
       await expect(bar).toBeVisible();
       await expect.poll(async () => {
@@ -294,6 +291,9 @@ test.describe('Нижній рядок під таблицею (ui-sheet-bottom)
         if (!/[?&]full=1/.test(page.url())) await page.getByTestId('sheet-full-toggle').click();
         await expect(page).toHaveURL(/[?&]full=1/, { timeout: 2_000 });
       }).toPass({ timeout: 20_000 });
+      // ✎ fx-sheetbottom-regress: мірити лише коли режим «на весь екран» справді застосовано (адреса міняється раніше за клас). Раніше
+      // вимір ловив незмінений макет сторінки, де рядок стояв під вікном; після #1294 сторінка вміщується у вікно і рядок стоїть вище.
+      await expect(page.locator('.ecr-doc-work--full')).toBeVisible({ timeout: 15_000 });
       const bar = page.locator('.ecr-sheet-panel .doc-sheet-bar');
       await expect(bar).toBeVisible();
 
