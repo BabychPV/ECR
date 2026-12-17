@@ -16,6 +16,7 @@ import {
   copyEditAssignment,
   createEditorSet,
   deleteEditAssignment,
+  reassignEditAssignmentIssuer,
   getEditAssignments,
   getEditorSets,
   upsertEditAssignment,
@@ -141,6 +142,17 @@ export function EditAssignmentsDrawer({ documentId, sheets }: EditAssignmentsDra
     onSettled: refresh,
   });
 
+  // ✎ access-gaps AC-19: видавець вимкнений — переприв'язка однією дією (сервер пише подію аудиту).
+  const reassignIssuer = useMutation({
+    meta: handled,
+    mutationFn: (a: EditAssignment) => reassignEditAssignmentIssuer(documentId, a.id),
+    onSuccess: (_, a) => {
+      done(t('editAssign.done.issuerReassigned', { slice: sliceLabel(a.slice) }));
+    },
+    onError: showApiError,
+    onSettled: refresh,
+  });
+
   const repeat = useMutation({
     meta: handled,
     mutationFn: (a: EditAssignment) => {
@@ -230,6 +242,7 @@ export function EditAssignmentsDrawer({ documentId, sheets }: EditAssignmentsDra
     onValidate: (a: EditAssignment) => setValidating(a),
     onReturn: (a: EditAssignment) => setReturning(a),
     onRemove: (a: EditAssignment) => setRemoving(a),
+    onReassignIssuer: (a: EditAssignment) => reassignIssuer.mutate(a),
     onRepeat: (a: EditAssignment) => repeat.mutate(a),
     onEdit: (a: EditAssignment) =>
       openWizard({

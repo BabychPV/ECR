@@ -436,6 +436,20 @@ public sealed class EditAssignment : Entity<long>
     }
 
     /// <summary>
+    /// ✎ access-gaps AC-19 (17.12): переприв'язує видавця передачі, чий видавець вимкнений (R7 — така передача не діє), до
+    /// нового видавця явною дією власника чи адміністратора. Зріз, виконавці, стан і термін не змінюються; змінив —
+    /// <paramref name="byUserId"/>.
+    /// </summary>
+    /// <param name="issuerUserId">Новий видавець (власник документа або менеджер Legacy).</param>
+    /// <param name="byUserId">Хто виконав дію.</param>
+    /// <param name="utcNow">Час дії (UTC).</param>
+    public void ReanchorIssuer(int issuerUserId, int byUserId, DateTime utcNow)
+    {
+        DelegatedByUserId = issuerUserId;
+        Touch(byUserId, utcNow);
+    }
+
+    /// <summary>
     /// Канонічний ключ зрізу з рівнем: для <see cref="GrantLevel.Write"/> — рівно <see cref="EditAssignmentSlice.Key"/>
     /// (ключі наявних передач не змінюються), для решти — з суфіксом <c>|L=&lt;рівень&gt;</c>, щоб на тій самій
     /// області могли співіснувати, наприклад, читачі й погоджувачі.

@@ -5550,6 +5550,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/documents/{id}/edit-assignments/apply-set` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `POST` | `/api/v1/documents/{id}/edit-assignments/copy` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `GET` | `/api/v1/me/edit-assignments` | — (лише рядки самого викликача) | 8 |
+| `POST` | `/api/v1/documents/{id}/edit-assignments/{assignmentId}/reassign-issuer` | — (той, хто видає передачі документа: власник у режимі власника / `SysAdmin`; Legacy — автор ∨ `Manage`; обробник) | 8 |
 | `POST` | `/api/v1/documents/{id}/owner` | — (власник документа ∨ `Manage` проєкту; обробник; D-443: передача власника, подія `DocumentOwnerTransferred`; ✎ аудит BL-3: поки хоч один аркуш×період документа `Submitted` — 409 `ECR-DOC-0409` `err.ECR-DOC-0409.documentOwnerTransferSubmitted` з `count`, перевірка під `UPDLOCK, HOLDLOCK` у транзакції передачі) | 8 |
 | `GET` | `/api/v1/documents/{id}/discussions/summary` | `Document.View` (чат таблиці, TC: лічильники всіх таблиць документа одним запитом; лише таблиці, які викликач бачить, і лише з повідомленнями; невидимий документ — 404; рядок несе `revision` чату; `ETag` з усіх полів → `If-None-Match` дає 304; ✎ WEB-5: `Cache-Control: no-store`; ✎ TC02: чат копії аркуша — окремий рядок із `sheetCopyId` і ключем `key` = `КОД` (оригінал) / `КОД#<sheetCopyId>` (копія), як `sheetStates`) | 8 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableCode}/messages` | `Document.View` (TC: те саме рішення про доступ, що й зріз таблиці — схована таблиця = 404 `ECR-DOC-0404`; `before`/`after`/`limit`/`periodKey`; `ETag` → 304; ✎ WEB-5: `Cache-Control: no-store`; ✎ TC02: необов'язковий query `sheetCopyId` (`doc.DocumentSheet.Id` копії; немає — оригінал) на КОЖНОМУ маршруті чату таблиці нижче; `sheetCopyId`, що не є копією аркуша цієї таблиці у цьому документі, — та сама 404, що й схована таблиця; копія видима, коли видима таблиця; права `Document.Discuss`/`DiscussModerate` ті самі) | 8 |
@@ -5704,6 +5705,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/consistency/run` | `System.RunJob` | 5 |
 | `GET` | `/api/v1/health/facts` | `System.ViewHealth` | 5 |
 | `GET` | `/api/v1/health/partitions/script` | `System.ViewHealth` | 5 |
+| `GET` | `/api/v1/health/orphaned-edit-assignments` | `System.ViewHealth` | 8 |
+| `POST` | `/api/v1/health/orphaned-edit-assignments/reassign` | `Document.AdministerAll` (обробник) | 8 |
 | `GET` | `/api/v1/document-sources` | `Calculation.ManageSourceBinding` (✎ P4: замінює `/document-source-bindings`) | 5 |
 | `PUT` | `/api/v1/document-sources/{templateId}/source-state` | `Calculation.ManageSourceBinding` | 5 |
 | `PUT` | `/api/v1/document-sources/{templateId}/flags` | `Calculation.ManageSourceBinding` (тіло: лише `recalculateDependents`; біта `readFromDocument` немає; порт `IDocumentSourceStore` замінює `IDocumentSourceBindingStore`) | 5 |
@@ -7014,6 +7017,10 @@ public sealed record RowDto(
 #### `IDocumentAccessModeStore`
 
 P-1129-ACCESS (порція 4): перемикання режиму доступу до документів проєкту (`PUT /projects/{id}/document-access-mode`). `FindForUpdateAsync` — проєкт під блоком рядка (`UPDLOCK, HOLDLOCK`, той самий, що бере створення документа); `ListBusyAsync` — причини `409 accessModeBusy` (подані аркуші, надіслані й не погоджені передачі, діючі передачі не від власника). Усе — в транзакції викликача.
+
+#### `IOrphanedEditAssignmentStore`
+
+integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прострочені), чий видавець (`DelegatedByUserId`) вимкнений — за R7 вони не діють. `CountAsync` і `ListAsync(limit)` — один запит (передача ⋈ видавець ⋈ документ ⋈ власник), без N+1; рядок несе `OwnerActive`, щоб масова переприв'язка пропускала документ із вимкненим власником. Дії: `POST …/edit-assignments/{assignmentId}/reassign-issuer` — переприв'язати видавця (режим власника — до власника документа, Legacy — до викликача; `409 ECR-DOC-0409 editAssignmentState` зі `state` = `IssuerActive` | `OwnerInactive`; подія `EditAssignmentIssuerReassigned` {documentId, assignmentId, fromIssuerUserId, toIssuerUserId, via}); `GET /health/orphaned-edit-assignments` (`System.ViewHealth`, count + до 200 рядків) і `POST …/reassign` (`Document.AdministerAll`, до власників документів, відповідь `{reassigned, skippedOwnerInactive, remaining}`). `EditAssignmentDto.issuerActive` = `false` — панель документа показує «не діє: видавець вимкнений». R7 не змінюється: вимкнення людини гасить її повноваження, відновлює їх лише явна дія з аудитом.
 
 #### `IEditAssignmentStore`, `IEditorSetStore`, `IEditAssignmentManagementStore`
 

@@ -231,7 +231,8 @@ internal static class EditAssignmentMapper
             EditAssignmentVersion.Of(a),
             a.ExpiresAt,
             (EditAssignmentLevel)(byte)a.Level,
-            a.Scope);
+            a.Scope,
+            !users.TryGetValue(a.DelegatedByUserId, out var issuer) || issuer.IsActive);
     }
 
     /// <summary>Текст листа: подробиці зрізу людською мовою (англійська — базова мова каталогу).</summary>

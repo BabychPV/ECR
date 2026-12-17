@@ -6685,6 +6685,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/edit-assignments/{assignmentId}/reassign-issuer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Валідація власником: усі виконавці мають бути «Заповнено». */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Документ. */
+                    documentId: number;
+                    /** @description Передача. */
+                    assignmentId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EditAssignmentDto"];
+                        "text/json": components["schemas"]["EditAssignmentDto"];
+                        "text/plain": components["schemas"]["EditAssignmentDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/edit-assignments/{assignmentId}/recall": {
         parameters: {
             query?: never;
@@ -6862,7 +6938,6 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Валідація власником: усі виконавці мають бути «Заповнено». */
         post: {
             parameters: {
                 query?: never;
@@ -13601,6 +13676,110 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/health/orphaned-edit-assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ✎ access-gaps AC-19: передачі з вимкненим видавцем (за R7 не діють) — лічильник і перелік до 200. Право
+         *     `System.ViewHealth`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OrphanedEditAssignmentsDto"];
+                        "text/json": components["schemas"]["OrphanedEditAssignmentsDto"];
+                        "text/plain": components["schemas"]["OrphanedEditAssignmentsDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/health/orphaned-edit-assignments/reassign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * ✎ access-gaps AC-19: переприв'язати всі такі передачі (порцією до 200) до власників документів; вимкнений власник —
+         *     пропуск. Право `Document.AdministerAll`; кожна — подія аудиту `EditAssignmentIssuerReassigned`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OrphanedReassignResultDto"];
+                        "text/json": components["schemas"]["OrphanedReassignResultDto"];
+                        "text/plain": components["schemas"]["OrphanedReassignResultDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -46712,6 +46891,12 @@ export interface components {
             id: number;
             /** @description Інші за ролями не можуть писати в зріз. */
             isExclusive: boolean;
+            /**
+             * @description ✎ access-gaps AC-19: видавець (`DelegatedByUserId`) активний; `false` — передача за R7 не діє, панель показує
+             *     «неактивна: видавець вимкнений» і дію переприв'язки.
+             * @default true
+             */
+            issuerActive: boolean;
             /** @description Рівень учасника (D-443); наявні передачі місяця — `Write`. */
             level?: components["schemas"]["EditAssignmentLevel"];
             /**
@@ -50992,6 +51177,64 @@ export interface components {
             periodKey: number;
             /** @description Причина; обов'язкова, потрапляє в журнал. */
             reason: string;
+        };
+        /** @description Рядок переліку. */
+        OrphanedEditAssignmentDto: {
+            /**
+             * Format: int64
+             * @description Передача.
+             */
+            assignmentId: number;
+            /**
+             * Format: int64
+             * @description Документ.
+             */
+            documentId: number;
+            /**
+             * Format: int32
+             * @description Вимкнений видавець.
+             */
+            issuerUserId: number;
+            /** @description Власник активний. */
+            ownerActive: boolean;
+            /**
+             * Format: int32
+             * @description Власник документа.
+             */
+            ownerUserId: number;
+            /**
+             * Format: int32
+             * @description Проєкт.
+             */
+            projectId: number;
+        };
+        /** @description Передачі з вимкненим видавцем. */
+        OrphanedEditAssignmentsDto: {
+            /**
+             * Format: int32
+             * @description Усього.
+             */
+            count: number;
+            /** @description Перші int ListOrphanedEditAssignmentsHandler.MaxItems. */
+            items: components["schemas"]["OrphanedEditAssignmentDto"][];
+        };
+        /** @description Підсумок масової переприв'язки. */
+        OrphanedReassignResultDto: {
+            /**
+             * Format: int32
+             * @description Переприв'язано.
+             */
+            reassigned: number;
+            /**
+             * Format: int32
+             * @description Лишилось після дії.
+             */
+            remaining: number;
+            /**
+             * Format: int32
+             * @description Пропущено: власник документа вимкнений.
+             */
+            skippedOwnerInactive: number;
         };
         /**
          * @description Поведінка поза вікном доступу до періоду (ФВ-2.16).

@@ -26,7 +26,8 @@ public sealed class DocumentEditAssignmentsController(
     ReturnEditAssignmentHandler returnBack,
     ListEditAssignmentCandidatesHandler candidates,
     BatchEditAssignmentsHandler batch,
-    RecallEditAssignmentHandler recall) : ControllerBase
+    RecallEditAssignmentHandler recall,
+    ReassignEditAssignmentIssuerHandler reassignIssuer) : ControllerBase
 {
     /// <summary>Передачі документа (для автора й менеджера проєкту).</summary>
     [HttpGet]
@@ -80,6 +81,22 @@ public sealed class DocumentEditAssignmentsController(
         => Ok(await recall.HandleAsync(documentId, assignmentId, ct).ConfigureAwait(false));
 
     /// <summary>Валідація власником: усі виконавці мають бути «Заповнено».</summary>
+    /// <summary>
+    /// ✎ access-gaps AC-19: переприв'язати передачу, чий видавець вимкнений (R7 — вона не діє), до власника документа
+    /// (режим власника) або до себе (Legacy). Видавець активний — 409 <c>IssuerActive</c>; власник вимкнений — 409
+    /// <c>OwnerInactive</c>. Подія аудиту <c>EditAssignmentIssuerReassigned</c>.
+    /// </summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="assignmentId">Передача.</param>
+    /// <param name="ct">Токен скасування.</param>
+    [HttpPost("{assignmentId:long}/reassign-issuer")]
+    [ProducesResponseType<EditAssignmentDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> ReassignIssuer(long documentId, long assignmentId, CancellationToken ct)
+        => Ok(await reassignIssuer.HandleAsync(documentId, assignmentId, ct).ConfigureAwait(false));
+
     [HttpPost("{assignmentId:long}/validate")]
     [ProducesResponseType<EditAssignmentDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

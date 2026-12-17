@@ -13221,6 +13221,11 @@
             "description": "Інші за ролями не можуть писати в зріз.",
             "type": "boolean"
           },
+          "issuerActive": {
+            "default": true,
+            "description": "✎ access-gaps AC-19: видавець (`DelegatedByUserId`) активний; `false` — передача за R7 не діє, панель показує\n«неактивна: видавець вимкнений» і дію переприв'язки.",
+            "type": "boolean"
+          },
           "level": {
             "$ref": "#/components/schemas/EditAssignmentLevel",
             "description": "Рівень учасника (D-443); наявні передачі місяця — `Write`."
@@ -22311,6 +22316,97 @@
           "periodKey",
           "reason",
           "openUntil"
+        ],
+        "type": "object"
+      },
+      "OrphanedEditAssignmentDto": {
+        "description": "Рядок переліку.",
+        "properties": {
+          "assignmentId": {
+            "description": "Передача.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "documentId": {
+            "description": "Документ.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "issuerUserId": {
+            "description": "Вимкнений видавець.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "ownerActive": {
+            "description": "Власник активний.",
+            "type": "boolean"
+          },
+          "ownerUserId": {
+            "description": "Власник документа.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "projectId": {
+            "description": "Проєкт.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assignmentId",
+          "documentId",
+          "projectId",
+          "issuerUserId",
+          "ownerUserId",
+          "ownerActive"
+        ],
+        "type": "object"
+      },
+      "OrphanedEditAssignmentsDto": {
+        "description": "Передачі з вимкненим видавцем.",
+        "properties": {
+          "count": {
+            "description": "Усього.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "description": "Перші int ListOrphanedEditAssignmentsHandler.MaxItems.",
+            "items": {
+              "$ref": "#/components/schemas/OrphanedEditAssignmentDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "items"
+        ],
+        "type": "object"
+      },
+      "OrphanedReassignResultDto": {
+        "description": "Підсумок масової переприв'язки.",
+        "properties": {
+          "reassigned": {
+            "description": "Переприв'язано.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "remaining": {
+            "description": "Лишилось після дії.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "skippedOwnerInactive": {
+            "description": "Пропущено: власник документа вимкнений.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reassigned",
+          "skippedOwnerInactive",
+          "remaining"
         ],
         "type": "object"
       },
@@ -57856,6 +57952,120 @@
         ]
       }
     },
+    "/api/v1/documents/{documentId}/edit-assignments/{assignmentId}/reassign-issuer": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Документ.",
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Передача.",
+            "in": "path",
+            "name": "assignmentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditAssignmentDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditAssignmentDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditAssignmentDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Валідація власником: усі виконавці мають бути «Заповнено».",
+        "tags": [
+          "DocumentEditAssignments"
+        ]
+      }
+    },
     "/api/v1/documents/{documentId}/edit-assignments/{assignmentId}/recall": {
       "post": {
         "description": "Повтор — 200 без змін; уже погоджено — `409 editAssignmentState`.",
@@ -58267,7 +58477,6 @@
             "description": "Unprocessable Entity"
           }
         },
-        "summary": "Валідація власником: усі виконавці мають бути «Заповнено».",
         "tags": [
           "DocumentEditAssignments"
         ]
@@ -68042,6 +68251,106 @@
           }
         },
         "summary": "Версія, час старту, середовище, транспорт сповіщень, тека журналу. Право `System.ViewHealth`.",
+        "tags": [
+          "SystemHealth"
+        ]
+      }
+    },
+    "/api/v1/health/orphaned-edit-assignments": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrphanedEditAssignmentsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrphanedEditAssignmentsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrphanedEditAssignmentsDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "✎ access-gaps AC-19: передачі з вимкненим видавцем (за R7 не діють) — лічильник і перелік до 200. Право\n`System.ViewHealth`.",
+        "tags": [
+          "SystemHealth"
+        ]
+      }
+    },
+    "/api/v1/health/orphaned-edit-assignments/reassign": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrphanedReassignResultDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrphanedReassignResultDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrphanedReassignResultDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "✎ access-gaps AC-19: переприв'язати всі такі передачі (порцією до 200) до власників документів; вимкнений власник —\nпропуск. Право `Document.AdministerAll`; кожна — подія аудиту `EditAssignmentIssuerReassigned`.",
         "tags": [
           "SystemHealth"
         ]

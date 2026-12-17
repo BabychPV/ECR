@@ -17,6 +17,7 @@ import { Timestamp } from '@/shared/ui/Timestamp';
 import { hasText, t } from '@/shared/i18n';
 import { formatNumber } from '@/shared/format/number';
 import { fetchReadiness, type Readiness } from '@/pages/admin/healthReadiness';
+import { OrphanedAssignmentsBanner } from '@/pages/admin/OrphanedAssignmentsBanner';
 import './healthPage.css';
 
 type SystemFacts = components['schemas']['SystemFactsResponse'];
@@ -412,6 +413,9 @@ export function HealthPage(): JSX.Element {
             незатверджене) або `approvedOnly`, але місяць із даними не затверджений (Land цього місяця без складу).
             Текст — за станом воріт; без прапора сервера банера немає. */}
         {hse400SourceBanner((facts.data as Partial<SystemFacts> | undefined)?.calculations)}
+
+        {/* ✎ access-gaps AC-19: передачі з вимкненим видавцем не діють — кількість і переприв'язка до власників. */}
+        <OrphanedAssignmentsBanner />
 
         {/* ⚠ Довідкові факти, не вміст екрана: доки їх немає (ще вантажаться,
             відмова, відповідь не тієї форми) — секція не малюється взагалі

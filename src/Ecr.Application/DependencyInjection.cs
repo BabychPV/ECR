@@ -361,6 +361,9 @@ public static class DependencyInjection
         services.AddScoped<Documents.EditAssignments.ListEditAssignmentsHandler>();
         services.AddScoped<Documents.EditAssignments.UpsertEditAssignmentHandler>();
         services.AddScoped<Documents.EditAssignments.DeleteEditAssignmentHandler>();
+        services.AddScoped<Documents.EditAssignments.ReassignEditAssignmentIssuerHandler>();
+        services.AddScoped<Documents.EditAssignments.ListOrphanedEditAssignmentsHandler>();
+        services.AddScoped<Documents.EditAssignments.ReassignOrphanedEditAssignmentsHandler>();
         services.AddScoped<Documents.EditAssignments.FillEditAssignmentHandler>();
         services.AddScoped<Documents.EditAssignments.RecallEditAssignmentHandler>();
         services.AddScoped<Documents.EditAssignments.ValidateEditAssignmentHandler>();
