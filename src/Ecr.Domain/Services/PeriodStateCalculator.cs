@@ -63,12 +63,18 @@ public sealed class PeriodStateCalculator
             return PeriodState.Scheduled;
         }
 
-        if (utcNow < period.ComputedGraceAt)
+        // ✎ F-1 (рішення власника 17.12): «шаблон не може бути ширшим за проєкт» — кінець вікна проєкту закриває
+        // місяць і тоді, коли політика довша (LAND_OPEN, закриття +900 днів). Ефективна межа = min(політика, кінець
+        // вікна); коротша політика — без змін. Лише за переданим вікном: без нього — межі самого періоду, як доти.
+        var graceAt = yearGrace is { } clip ? clip.Clip(period.ComputedGraceAt) : period.ComputedGraceAt;
+        var closeAt = yearGrace is { } clipClose ? clipClose.Clip(period.ComputedCloseAt) : period.ComputedCloseAt;
+
+        if (utcNow < graceAt)
         {
             return PeriodState.Open;
         }
 
-        if (utcNow < period.ComputedCloseAt)
+        if (utcNow < closeAt)
         {
             return PeriodState.Grace;
         }
@@ -351,6 +357,19 @@ public readonly record struct YearGraceWindow(DateTime YearEndUtc, DateTime Ends
     public bool Contains(DateTime utcNow) => YearEndUtc <= utcNow && utcNow < EndsAtUtc;
 
     /// <summary>
+    /// ✎ F-1 (рішення власника 17.12): чи тримає вікно місяці року в <c>Grace</c> (автоповернення після кінця року,
+    /// <c>Projects.YearEndAutoReopen</c>). Вимкнено — вікно лише обрізає межі (<see cref="Clip"/>), місяців не тримає.
+    /// </summary>
+    public bool HoldsYear { get; init; } = true;
+
+    /// <summary>
+    /// ✎ F-1 (рішення власника 17.12, «шаблон не може бути ширшим за проєкт»): ефективний момент межі періоду —
+    /// <c>min(момент політики, кінець вікна)</c>. Коротша політика лишається як є; рівність — кінець вікна.
+    /// </summary>
+    /// <param name="momentUtc">Момент за політикою (UTC).</param>
+    public DateTime Clip(DateTime momentUtc) => momentUtc <= EndsAtUtc ? momentUtc : EndsAtUtc;
+
+    /// <summary>
     /// Чи тримає вікно період у <c>Grace</c> у вказаний момент — ЄДИНЕ місце
     /// правила «які періоди відкриває вікно року» (D-204).
     /// </summary>
@@ -367,7 +386,7 @@ public readonly record struct YearGraceWindow(DateTime YearEndUtc, DateTime Ends
     {
         ArgumentNullException.ThrowIfNull(period);
 
-        return Contains(utcNow) && period.PeriodEnd <= ProjectEnd;
+        return HoldsYear && Contains(utcNow) && period.PeriodEnd <= ProjectEnd;
     }
 
     /// <summary>
