@@ -151,7 +151,7 @@ public sealed class TeamsWebhookSenderTests
         Assert.Equal(0, handler.Calls);
     }
 
-    private static WebhookUrlPolicy Policy() => new(["webhook.office.com"]);
+    private static WebhookUrlPolicy Policy() => new([".webhook.office.com"]);
 
     private static NotificationChannel Channel(
         EphemeralDataProtectionProvider protection, string url, string settingsJson = "{}")

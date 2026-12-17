@@ -878,7 +878,7 @@ NetBIOS-ім'я) завжди дає `422 ECR-REQ-0422` `dataSourceEndpointMalfo
 |---|---|
 | Пошта (транспорт) | панель «SMTP (outgoing mail)»: сервер, порт (587), STARTTLS або без шифрування, відправник, логін і пароль (write-only). Поки вона вимкнена чи неповна — запасний шлях `Smtp:*` конфігурації процесу |
 | Поштовий канал | адресати: явні адреси та/або ролі (активні користувачі ролі з поштою, кожному — його мовою) |
-| Teams / вебхук | URL, чий хост закінчується на один із суфіксів `Notifications:WebhookAllowedHostSuffixes` |
+| Teams / вебхук | `https`-URL, чий хост — точний запис або під суфіксом (`.domain`) із `Notifications:WebhookAllowedHostSuffixes`; типово лише `.webhook.office.com`, хост Logic Apps свого тенанта — точним записом (`operations-runbook.md` п. 2.1) |
 | Правила | матриця «подія × канал» з межею серйозності |
 | Шаблони листів | панель «Message templates» (право `System.ManageLocalization`) |
 | Алерти адміністраторам (`ReceivesAlerts`) | перемикач «Alerts» користувача на `/admin/security` (право `Security.ManageUsers`; лише з поштою, очищення пошти його вимикає) — щогодинне зведення збоїв і алерт про відмову автентифікації джерела (`notifications-runbook.md` п. 6) |

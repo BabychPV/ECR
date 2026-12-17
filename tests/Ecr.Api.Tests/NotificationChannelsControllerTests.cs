@@ -89,7 +89,7 @@ public sealed class NotificationChannelsControllerTests(SqlServerFixture sql)
         using var client = await SignedInAsync(app, "System.ManageNotifications").ConfigureAwait(true);
 
         var name = $"teams-{Guid.NewGuid():N}";
-        var url = $"https://prod-17.westeurope.logic.azure.com/workflows/abc?sig={Marker}";
+        var url = $"https://contoso.webhook.office.com/webhookb2/abc/IncomingWebhook/xyz?sig={Marker}";
         var seen = new StringBuilder();
 
         var created = await client.PostAsJsonAsync(
@@ -136,7 +136,8 @@ public sealed class NotificationChannelsControllerTests(SqlServerFixture sql)
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "BE-33")]
     [InlineData("https://evil.example/workflows/abc")]
-    [InlineData("http://prod-17.westeurope.logic.azure.com/workflows/abc")]
+    [InlineData("http://contoso.webhook.office.com/webhookb2/abc")]
+    [InlineData("https://prod-17.westeurope.logic.azure.com/workflows/abc")] // C-4: чужий тенант Logic Apps — поза дефолтом
     [InlineData("https://169.254.169.254/latest/meta-data")]
     public async Task Вебхук_на_недозволений_хост_http_або_IP_дає_422_і_секрет_не_зберігається(string url)
     {
@@ -265,7 +266,7 @@ public sealed class NotificationChannelsControllerTests(SqlServerFixture sql)
 
         var id = teams.GetProperty("id").GetInt32();
         var replaced = await client.PutAsJsonAsync(
-            At($"{id}/secret"), new { secret = "https://prod-17.westeurope.logic.azure.com/workflows/abc" })
+            At($"{id}/secret"), new { secret = "https://contoso.webhook.office.com/webhookb2/abc/IncomingWebhook/xyz" })
             .ConfigureAwait(true);
         Assert.True((await BodyAsync(replaced, null).ConfigureAwait(true)).GetProperty("transportConfigured").GetBoolean());
 
