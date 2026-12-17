@@ -32,6 +32,7 @@ public static class SourceDeleteImpactProviders
         new StreamImpactProvider(db),
         new DocumentImpactProvider(db),
         new ArchiveImpactProvider(db),
+        new ArchiveTransferRunningProvider(db, clock),
         new StreamValueImpactProvider(db),
         new ConfigurationImpactProvider(db),
         new RunningImpactProvider(db, clock),
@@ -213,6 +214,48 @@ public sealed class ArchiveImpactProvider(EcrDbContext db) : ISourceDeleteBlocke
     /// <param name="CalcSubjectId">Потік.</param>
     /// <param name="Rows">Архівних результатів.</param>
     public sealed record ArchivedStream(int CalcSubjectId, long Rows);
+}
+
+/// <summary>
+/// ✎ fx-source-delete-followups AC-3 (огляд L #1300): поки йде перенесення року в архів чи з архіву (<c>itg.ArchiveRun</c>
+/// у стані <c>Running</c>), стирання з кошика не йде — блок «архів» із діапазоном прогону; прогін скінчився — наступний
+/// щогодинний прохід продовжує (або стає під звичайний блок «архів», якщо дані вже там).
+/// </summary>
+/// <remarks>
+/// ⛔ Архів НЕ вимагає погодження (проєкт архівують і з чернетками), тож без цієї пари він «заморожував» би напівстерте:
+/// запит бере <c>UPDLOCK, HOLDLOCK</c> на рядки <c>Running</c> — у транзакції порції стирання (і видалення) вставка рядка
+/// журналу <c>arc.usp_ArchiveYear</c> чекає коміту порції, а сама процедура (ЗАПОБІЖНИК 4) відмовляє 50021, поки є
+/// стирання, що почалося. Поза транзакцією (перегляд) замок знімається одразу. Рядок <c>Running</c>, старший за
+/// <see cref="StaleAfter"/>, — слід обірваного прогону, не блок.
+/// </remarks>
+public sealed class ArchiveTransferRunningProvider(EcrDbContext db, IClock clock) : ISourceDeleteBlockerProvider
+{
+    /// <summary>Скільки рядок <c>Running</c> вважається живим прогоном.</summary>
+    public static readonly TimeSpan StaleAfter = TimeSpan.FromHours(24);
+
+    /// <inheritdoc />
+    public async Task ContributeAsync(SourceDeleteImpactBuilder impact, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(impact);
+        var since = new SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = clock.UtcNow - StaleAfter };
+        var running = new SqlParameter("@running", System.Data.SqlDbType.NVarChar, 20) { Value = "Running" };
+        var runs = await db.Database.SqlQueryRaw<RunningTransfer>(
+                "SELECT [Direction], [FromPeriodKey], [ToPeriodKey] FROM [itg].[ArchiveRun] "
+                + "WHERE 1 = 0 AND [Status] = @running AND [StartedAt] > @since",
+                running, since)
+            .ToListAsync(ct).ConfigureAwait(false);
+        impact.Block(
+            SourceDeleteKeys.Archived,
+            [.. runs.Select(r => (r.Direction, r.FromPeriodKey, r.ToPeriodKey)).Distinct().OrderBy(r => r.FromPeriodKey)
+                .Select(r => new SourceDeleteImpactItem(
+                    string.Create(CultureInfo.InvariantCulture, $"{r.FromPeriodKey}..{r.ToPeriodKey}"), null, "Running", r.Direction))]);
+    }
+
+    /// <summary>Рядок запиту.</summary>
+    /// <param name="Direction">Напрям прогону.</param>
+    /// <param name="FromPeriodKey">Перший період.</param>
+    /// <param name="ToPeriodKey">Останній період.</param>
+    public sealed record RunningTransfer(string Direction, int FromPeriodKey, int ToPeriodKey);
 }
 
 /// <summary>
