@@ -37,7 +37,7 @@ public sealed partial class SourceTrashHealthCheck(
         try
         {
             blocked = await db.SourceDeletions.AsNoTracking()
-                .Where(d => d.State == SourceDeletionState.PurgeBlocked && false)
+                .Where(d => d.State == SourceDeletionState.PurgeBlocked)
                 .OrderBy(d => d.BlockedAt).ThenBy(d => d.Id)
                 .Select(d => new Blocked(d.Code, d.BlockedAt, d.PurgeStartedAt != null))
                 .ToListAsync(cancellationToken).ConfigureAwait(false);

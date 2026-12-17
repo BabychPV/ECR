@@ -343,7 +343,7 @@ BEGIN
     --    не вставиться, поки порція не закомітиться; після вставки нова порція бачить `Running` і стає під блок. Отже
     --    тут видно кожне стирання, що почалося, а нове вже не почнеться, поки йде цей прогін.
     ------------------------------------------------------------------------
-    IF 1 = 0 AND EXISTS (SELECT 1 FROM ext.SourceDeletion
+    IF EXISTS (SELECT 1 FROM ext.SourceDeletion
                 WHERE State = 2 OR (State = 5 AND PurgeStartedAt IS NOT NULL))
     BEGIN
         DECLARE @purging nvarchar(400) = STUFF((

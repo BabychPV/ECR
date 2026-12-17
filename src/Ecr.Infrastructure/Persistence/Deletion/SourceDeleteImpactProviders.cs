@@ -240,8 +240,8 @@ public sealed class ArchiveTransferRunningProvider(EcrDbContext db, IClock clock
         var since = new SqlParameter("@since", System.Data.SqlDbType.DateTime2) { Value = clock.UtcNow - StaleAfter };
         var running = new SqlParameter("@running", System.Data.SqlDbType.NVarChar, 20) { Value = "Running" };
         var runs = await db.Database.SqlQueryRaw<RunningTransfer>(
-                "SELECT [Direction], [FromPeriodKey], [ToPeriodKey] FROM [itg].[ArchiveRun] "
-                + "WHERE 1 = 0 AND [Status] = @running AND [StartedAt] > @since",
+                "SELECT [Direction], [FromPeriodKey], [ToPeriodKey] FROM [itg].[ArchiveRun] WITH (UPDLOCK, HOLDLOCK) "
+                + "WHERE [Status] = @running AND [StartedAt] > @since",
                 running, since)
             .ToListAsync(ct).ConfigureAwait(false);
         impact.Block(

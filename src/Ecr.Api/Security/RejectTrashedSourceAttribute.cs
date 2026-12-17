@@ -60,7 +60,7 @@ public sealed class RejectTrashedSourceAttribute(SourceDeletionKind kind) : Attr
 
         var request = context.HttpContext.Request;
         if (!HttpMethods.IsGet(request.Method) && !HttpMethods.IsHead(request.Method)
-            && context.RouteData.Values.TryGetValue("id", out var raw)
+            && context.RouteData.Values.TryGetValue(Route, out var raw)
             && int.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out var id))
         {
             await RejectAsync(store, id, context.HttpContext.RequestAborted).ConfigureAwait(false);
