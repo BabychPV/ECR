@@ -52,6 +52,20 @@ public sealed class NightlyRecalculationTests(SqlServerFixture sql)
 {
     private const int Year = 2026;
 
+    /// <summary>
+    /// Останній день типового вікна проєкту 2026 (31.12.2026 + <see cref="ProjectWindowSettings.DefaultOffsetDays"/>), на
+    /// майданчику Asia/Atyrau. Дати «пільгового строку» виводяться звідси, а не з літерала типового зміщення.
+    /// </summary>
+    private static readonly DateOnly DefaultWindowLastDay = new DateOnly(Year, 12, 31).AddDays(ProjectWindowSettings.DefaultOffsetDays);
+
+    /// <summary>23:59 на майданчику (UTC+5) останнього дня типового вікна, у UTC.</summary>
+    private static DateTime DefaultWindowLastMomentUtc()
+        => DefaultWindowLastDay.ToDateTime(new TimeOnly(18, 59), DateTimeKind.Utc);
+
+    /// <summary>00:30 UTC наступного дня після типового вікна — нічний прогін уже поза строком.</summary>
+    private static DateTime AfterDefaultWindowUtc()
+        => DefaultWindowLastDay.AddDays(1).ToDateTime(new TimeOnly(0, 30), DateTimeKind.Utc);
+
     private static readonly PeriodKey January = new(202601);
 
     private static readonly PeriodKey February = new(202602);
@@ -147,9 +161,9 @@ public sealed class NightlyRecalculationTests(SqlServerFixture sql)
                 r.ProjectId == arranged.Document.ProjectId && r.PeriodKey == december.Value));
         }
 
-        // Проєкт 2026 у 2027 ПІСЛЯ пільгового строку (45 днів: останній день — 14.02) — жодної дитини, усе пояснено в
+        // Проєкт 2026 у 2027 ПІСЛЯ пільгового строку (типове зміщення: останній день — DefaultWindowLastDay) — жодної дитини, усе пояснено в
         // журналі обслуговування. Строк — Минулорічний_проєкт_у_пільговому_строку_*.
-        var nextYear = await NightlyAsync(arranged, new DateTime(2027, 2, 15, 0, 30, 0, DateTimeKind.Utc), year: null);
+        var nextYear = await NightlyAsync(arranged, AfterDefaultWindowUtc(), year: null);
         Assert.Empty(nextYear.Children);
         Assert.Equal(2027, nextYear.Details.GetProperty("year").GetInt32());
         Assert.Equal(0, nextYear.Details.GetProperty("queued").GetInt32());
@@ -600,8 +614,7 @@ public sealed class NightlyRecalculationTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// Проєкт, межі якого не зачіпають поточного року (2026 у 2027) і чий пільговий строк минув (45 днів: останній день —
-    /// 14.02.2027), — жодної дитини й жодного рішення про документи.
+    /// Проєкт, межі якого не зачіпають поточного року (2026 у 2027) і чий пільговий строк минув (типове зміщення: останній день вікна — DefaultWindowLastDay), — жодної дитини й жодного рішення про документи.
     /// </summary>
     [Fact]
     public async Task Проєкт_поза_поточним_роком_нічого_не_ставить()
@@ -609,7 +622,7 @@ public sealed class NightlyRecalculationTests(SqlServerFixture sql)
         var arranged = await ArrangeAsync();
         var decided = 0;
         var result = await NightlyAsync(
-            arranged, new DateTime(2027, 2, 15, 0, 30, 0, DateTimeKind.Utc), year: null,
+            arranged, AfterDefaultWindowUtc(), year: null,
             probe: _ =>
             {
                 Interlocked.Increment(ref decided);
@@ -685,8 +698,8 @@ public sealed class NightlyRecalculationTests(SqlServerFixture sql)
                 $"UPDATE doc.Period SET State = {(byte)PeriodState.Closed} WHERE ProjectId = {arranged.Document.ProjectId} AND PeriodKey = {december.Value}");
         }
 
-        // 14.02.2027 23:59 на майданчику — останній день строку.
-        var lastDay = new DateTime(2027, 2, 14, 18, 59, 0, DateTimeKind.Utc);
+        // 23:59 на майданчику останнього дня типового вікна (31.12.2026 + типове зміщення) — останній день строку.
+        var lastDay = DefaultWindowLastMomentUtc();
         var decided = new ConcurrentBag<int>();
         var inGrace = await NightlyAsync(arranged, lastDay, year: null, probe: c =>
         {
