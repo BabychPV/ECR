@@ -518,8 +518,6 @@ public static class DependencyInjection
         services.AddScoped<Calculations.ListMethodologyPublicationsHandler>();
         services.AddScoped<Calculations.CreateMethodologyVersionHandler>();
         services.AddScoped<Calculations.ListMethodologyFormulasHandler>();
-        services.AddScoped<Calculations.SaveMethodologyFormulaHandler>();
-        services.AddScoped<Calculations.DeleteMethodologyFormulaHandler>();
 
         // B-07: версія з маршруту мусить належати методології з маршруту.
         services.AddScoped<Calculations.MethodologyVersionScope>();
@@ -546,27 +544,16 @@ public static class DependencyInjection
         // константи, правила відбору, виходи, золотий набір, режими і прив'язка
         // до колонки документа.
         services.AddScoped<Calculations.CreateMethodologyHandler>();
-        services.AddScoped<Calculations.ImportMethodologyPackageHandler>();
         services.AddScoped<Calculations.Package.ExportMethodologyPackageHandler>(); // пакет скриптових методологій v2
         services.AddScoped<Calculations.Package.ImportMethodologyScriptPackageHandler>();
-        services.AddScoped<Calculations.ListMethodologyConstantsHandler>();
-        services.AddScoped<Calculations.SaveMethodologyConstantHandler>();
         services.AddScoped<Calculations.ListMethodologyRulesHandler>();
         services.AddScoped<Calculations.SaveMethodologyRuleHandler>();
-        services.AddScoped<Calculations.GetMethodologyCategoryRuleHandler>();
-        services.AddScoped<Calculations.SaveMethodologyCategoryRuleHandler>();
-        services.AddScoped<Calculations.DeleteMethodologyCategoryRuleHandler>();
         services.AddScoped<Calculations.ListMethodologySubstancesHandler>();
         services.AddScoped<Calculations.SaveMethodologySubstancesHandler>();
-        services.AddScoped<Calculations.ListMethodologyCategoriesHandler>();
-        services.AddScoped<Calculations.SaveMethodologyCategoryHandler>();
-        services.AddScoped<Calculations.DeleteMethodologyCategoryHandler>();
         services.AddScoped<Calculations.ListMethodologyRequiredInputsHandler>();
         services.AddScoped<Calculations.ListDerivedRequiredInputsHandler>(); // D-578
         services.AddScoped<Calculations.SaveMethodologyRequiredInputHandler>();
         services.AddScoped<Calculations.DeleteMethodologyRequiredInputHandler>();
-        services.AddScoped<Calculations.ListMethodologyOutputsHandler>();
-        services.AddScoped<Calculations.SaveMethodologyOutputHandler>();
         services.AddScoped<Calculations.ListMethodologyTestCasesHandler>();
         services.AddScoped<Calculations.SaveMethodologyTestCaseHandler>();
         services.AddScoped<Calculations.SetMethodologyModesHandler>();

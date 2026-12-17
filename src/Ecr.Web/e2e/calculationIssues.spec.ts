@@ -11,8 +11,8 @@ import { revealCalcPanels } from './notices';
  *
  * Фікстура — повністю через публічний API (сід методологій не містить):
  *   шаблон з аркушем S1 і двома таблицями (TPLAIN — без методології, TCALC — A Decimal, KIND String, OUT Calculated) ->
- *   проєкт -> документ -> два рядки TCALC (KIND = Gas, KIND = Coal) -> методологія з правилом `{KIND: "Gas"}`,
- *   виходом EMISSION, формулою `@A * 2`, золотим тестом і прив'язкою до OUT -> публікація -> перерахунок документа.
+ *   проєкт -> документ -> два рядки TCALC (KIND = Gas, KIND = Coal) -> методологія-скрипт `where row.KIND == "Gas"`,
+ *   виходом EMISSION = A × 2, золотим тестом і прив'язкою до OUT -> публікація -> перерахунок документа.
  * Рядок «Coal» (№ 2) правилу не підходить -> проблема `NoMatchingRule`.
  *
  * Спершу перевіряється ВІДПОВІДЬ СЕРВЕРА (`GET /documents/{id}/calculation-issues`), потім клієнт: червоний тест
@@ -252,9 +252,7 @@ async function arrange(page: Page, editor: APIRequestContext): Promise<Arranged>
     'значення рядків',
   );
 
-  // 4. Методологія: вихід, формула, правило «KIND = Gas», золотий тест, прив'язка до OUT, публікація.
-  const units = await ok<{ id: number; code: string }[]>(await editor.get('/api/v1/units'), 'одиниці');
-  const unitId = (units.find((unit) => unit.code === 't') ?? units[0])?.id ?? 0;
+  // 4. Методологія-скрипт: вихід EMISSION = A × 2 лише для KIND = Gas, золотий тест, прив'язка до OUT, публікація.
   const methodologyCode = `E2ECI_${stamp}`;
   const methodology = await ok<{ id: number }>(
     await editor.post('/api/v1/methodologies', {
@@ -264,26 +262,21 @@ async function arrange(page: Page, editor: APIRequestContext): Promise<Arranged>
   );
   const draftVersion = await ok<{ id: number }>(
     await editor.post(`/api/v1/methodologies/${String(methodology.id)}/versions`, {
-      data: { versionNumber: '1.0', copyFromVersionId: null, level: 'Configuration' },
+      data: { versionNumber: '1.0', copyFromVersionId: null, level: 'Configuration', engine: 'Script' },
     }),
     'чернетка методології',
   );
   const mBase = `/api/v1/methodologies/${String(methodology.id)}`;
   const vBase = `${mBase}/versions/${String(draftVersion.id)}`;
-  await ok(await editor.put(`${vBase}/outputs/EMISSION`, { data: { unitId, ordinal: 1 } }), 'вихід EMISSION');
-  await ok(
-    await editor.put(`${vBase}/formulas/EMISSION`, {
-      // ⛔ Без argumentsCsv звірка списку аргументів мовчить, а золотий тест читає аргумент A.
-      data: { expression: '@A * 2', resultType: 'Number', outputUnitId: unitId, argumentsCsv: 'A' },
+  // ✎ 17.12 (integ-ms-formulas-api-retire): методологія — скриптом (формульного авторингу немає); `where` за KIND —
+  // те саме, що правило ONLY_GAS: рядок Coal не охоплено -> NoMatchingRule.
+  const script = await ok<{ diagnostics: unknown[] }>(
+    await editor.put(`${vBase}/script`, {
+      data: { text: `rows from E2ECi${stamp}.${TableCalc} where row.KIND == "Gas";\noutput EMISSION : t = row.A * 2;` },
     }),
-    'формула EMISSION',
+    'скрипт методології',
   );
-  await ok(
-    await editor.put(`${vBase}/rules/ONLY_GAS`, {
-      data: { matchJson: JSON.stringify({ [String(columnId('KIND'))]: 'Gas' }), priority: 1, isActive: true },
-    }),
-    'правило ONLY_GAS',
-  );
+  expect(script.diagnostics, 'діагностики скрипта').toEqual([]);
   await ok(
     await editor.put(`${vBase}/tests/GOLDEN`, {
       data: {

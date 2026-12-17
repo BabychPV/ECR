@@ -142,56 +142,6 @@ public sealed record MethodologySummaryDto(
     string? Group,
     bool IsActive);
 
-/// <summary>Константа версії методології (ФВ-16.1, ФВ-16.5).</summary>
-/// <remarks>
-/// ⚠ Число і текст віддаються ОБИДВА, і обидва нульовні: константа не завжди
-/// число (поправка 2-біс директиви ПК-1 №05), а числова константа з
-/// нерозібраним рядком джерела має <c>value = null</c> при
-/// <c>kind = Numeric</c> — саме це й показує <paramref name="IsResolved"/>.
-/// </remarks>
-/// <param name="Id">Ідентифікатор константи.</param>
-/// <param name="Code">Код — те, що стоїть після <c>CST.</c>.</param>
-/// <param name="Kind">Число, текст або мітка категорії.</param>
-/// <param name="Value">Число; <c>null</c> — нечислова або нерозібрана.</param>
-/// <param name="TextValue">Текст або сирий рядок джерела.</param>
-/// <param name="UnitId">Одиниця; <c>null</c> — нечислова.</param>
-/// <param name="ValidFrom">Перший чинний день; <c>null</c> — від початку.</param>
-/// <param name="ValidTo">Перший НЕчинний день (виключно); <c>null</c> — без межі.</param>
-/// <param name="Category">Категорія звуження; <c>null</c> — спільна.</param>
-/// <param name="Source">Звідки взято значення.</param>
-/// <param name="IsResolved">Чи придатна константа до підстановки у вираз.</param>
-/// <param name="SubstanceEntryId">
-/// Речовина звуження (запис довідника); <c>null</c> — спільна. Код речовини — з <c>GET …/substances</c> версії.
-/// </param>
-public sealed record MethodologyConstantDto(
-    int Id,
-    string Code,
-    ConstantKind Kind,
-    decimal? Value,
-    string? TextValue,
-    int? UnitId,
-    DateOnly? ValidFrom,
-    DateOnly? ValidTo,
-    string? Category,
-    string? Source,
-    bool IsResolved,
-    long? SubstanceEntryId = null);
-
-/// <summary>Категорія констант версії (план CONST-CATEGORY).</summary>
-/// <param name="Id">Ідентифікатор.</param>
-/// <param name="Code">Код — значення <c>category</c> константи і ключ, який повертає правило категорії.</param>
-/// <param name="Description">Опис; <c>null</c> — немає.</param>
-/// <param name="Ordinal">Порядок у переліку.</param>
-/// <param name="IsRetired">Виведена з ужитку: нова константа її не вибирає.</param>
-/// <param name="ConstantCount">Скільки рядків констант версії стоїть під цією категорією.</param>
-public sealed record MethodologyCategoryDto(
-    int Id,
-    string Code,
-    string? Description,
-    int Ordinal,
-    bool IsRetired,
-    int ConstantCount);
-
 /// <summary>Правило відбору рядків документа (ФВ-13.3, ФВ-13.4).</summary>
 /// <param name="Id">Ідентифікатор правила.</param>
 /// <param name="Code">Код, унікальний у межах версії.</param>
@@ -204,16 +154,6 @@ public sealed record MethodologyRuleDto(
     string MatchJson,
     int Priority,
     bool IsActive);
-
-/// <summary>
-/// Правило категорії константи версії (L-2, <c>calc.CategoryRule</c>): вираз «рядок → ключ категорії».
-/// </summary>
-/// <param name="Expression">
-/// Вираз діалекту Methodology (<c>!ECW_Location</c>, <c>if(@Land_TypeFuel = …, 'Diesel', …)</c>);
-/// <c>null</c> — у версії правила немає, і константи резолвляться без категорії.
-/// </param>
-/// <param name="UpdatedAt">Коли правило востаннє змінювали (UTC); <c>null</c> — правила немає.</param>
-public sealed record MethodologyCategoryRuleDto(string? Expression, DateTime? UpdatedAt);
 
 /// <summary>Речовина, яку рахує версія методології (<c>calc.MethodologySubstance</c>).</summary>
 /// <param name="SubstanceEntryId">Запис довідника речовин.</param>
@@ -259,13 +199,6 @@ public sealed record MethodologyRequiredInputDto(
     bool HasActiveBinding,
     string? ColumnCode = null,
     Ecr.Domain.ValueObjects.LocalizedText? NameL10n = null);
-
-/// <summary>Оголошений вихід версії — те, що методологія повертає (ФВ-16.6).</summary>
-/// <param name="Id">Ідентифікатор виходу.</param>
-/// <param name="Code">Код виходу — адреса, на яку посилається прив'язка.</param>
-/// <param name="UnitId">Одиниця результату; обов'язкова.</param>
-/// <param name="Ordinal">Порядок у переліку.</param>
-public sealed record MethodologyOutputDto(int Id, string Code, int UnitId, int Ordinal);
 
 /// <summary>Тест золотого набору версії (ФВ-13.7, ФВ-9.12).</summary>
 /// <remarks>
