@@ -264,6 +264,32 @@ public sealed class UnarchiveProjectTests
             ArchiveTransferMail.Unarchived, Arg.Any<IReadOnlyList<int>>(), Arg.Any<IReadOnlyDictionary<string, string>>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// F-10 (нічний прогін L9, 16.12): журнал <c>Unarchive</c> без автопродовження писав <c>requestedWindowOffsetDays:null</c>,
+    /// хоча людина просила 400 і вікно стало 400. Запитане зміщення — в журналі завжди; <c>windowExtended</c> лишається
+    /// <c>false</c> (продовження перевіркою П9 не було), старе зміщення — в <c>OldJson</c>.
+    /// </summary>
+    /// <remarks>Мутація: повернути <c>extension?.RequestedOffsetDays</c> — червоний на обох шляхах.</remarks>
+    [Fact]
+    public async Task Журнал_повернення_без_продовження_пише_запитане_зміщення()
+    {
+        var project = ArrangeArchived();
+        _ = await Handler().HandleAsync(project.Id, new UnarchiveProjectRequest("Виправлення", LongOffset), CancellationToken.None);
+
+        var nightly = ArrangeArchived();
+        var request = new ArchiveRestoreRequest(5, 2026, nightly.Id, 42, "Перерахунок", LongOffset, Now.AddDays(-1));
+        _ = await Core().CompleteRestoreAsync(request, Now, CancellationToken.None);
+
+        await _audit.Received(2).WriteStructureChangeAsync(
+            Arg.Is<StructureChangeRecord>(r =>
+                r.Operation == ProjectUnarchiving.AuditOperation
+                && r.NewJson!.Contains("\"windowExtended\":false", StringComparison.Ordinal)
+                && r.NewJson!.Contains("\"requestedWindowOffsetDays\":400", StringComparison.Ordinal)
+                && r.NewJson!.Contains("\"windowOffsetDays\":400", StringComparison.Ordinal)
+                && r.OldJson!.Contains("\"windowOffsetDays\":null", StringComparison.Ordinal)),
+            Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public void Домен_відмовляє_поки_рік_переноситься()
     {

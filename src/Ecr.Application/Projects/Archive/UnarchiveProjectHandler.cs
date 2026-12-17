@@ -142,8 +142,11 @@ public sealed class ProjectUnarchiving(
                     windowEndsAtUtc = view.WindowEndsAtUtc,
                     year,
                     restoredFromArchive = restored,
+                    // ⚠ `windowExtended` — лише АВТОПРОДОВЖЕННЯ нічною перевіркою П9 (зміщення більше за запитане), а не «вікно
+                    // стало довшим, ніж до архіву»: старе зміщення — в OldJson. `requestedWindowOffsetDays` — що просила людина
+                    // ЗАВЖДИ (F-10, нічний прогін 16.12: при запиті 400 без продовження тут писався null); null — «як у системі».
                     windowExtended = extension is not null,
-                    requestedWindowOffsetDays = extension?.RequestedOffsetDays,
+                    requestedWindowOffsetDays = extension is null ? offsetDays : extension.RequestedOffsetDays,
                 }),
                 ChangeReason: extension is null ? reason : reason + ExtendedReasonSuffix(windowEnds),
                 ChangedByUserId: actorUserId,
