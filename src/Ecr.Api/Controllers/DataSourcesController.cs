@@ -27,7 +27,6 @@ namespace Ecr.Api.Controllers;
 public sealed class DataSourcesController(
     ListDataSourcesHandler list,
     SaveDataSourceHandler save,
-    DeleteDataSourceHandler delete,
     TestDataSourceConnectionHandler test,
     TestDataSourceFormHandler testForm,
     BrowseSourceCatalogHandler catalog,
@@ -182,31 +181,6 @@ public sealed class DataSourcesController(
     /// <summary>Облікові дані з тіла: відсутні поля — «не змінювати» (R-08).</summary>
     private static SourceCredentialsInput Credentials(SaveDataSourceRequest request)
         => new(request.AuthMode, request.UserName, request.Password, request.ClearPassword);
-
-    /// <summary>
-    /// Прибирає джерело, на яке ніщо не спирається. Право <c>Integration.Manage</c>.
-    /// </summary>
-    /// <remarks>
-    /// ⛔ Каскаду немає: джерело із сутностями збору або розкладами — це
-    /// <c>409 ECR-JOB-0409</c> із лічильниками в деталях. Видалення потягнуло б
-    /// за собою зібрані точки й журнал покриття, за якими вже пораховані
-    /// документи. Джерело, з якого більше не збирають, вимикається
-    /// (<c>isActive = false</c>). Потребує <c>If-Match</c>, як і зміна.
-    /// </remarks>
-    [HttpDelete("{id:int}")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<IActionResult> Delete(int id, CancellationToken ct)
-    {
-        var ifMatch = Request.Headers[HeaderNames.IfMatch].ToString();
-
-        await delete.HandleAsync(id, ifMatch, ct).ConfigureAwait(false);
-
-        return NoContent();
-    }
 
     /// <summary>
     /// Перевіряє з'єднання з джерелом. Право <c>Integration.Manage</c>.

@@ -380,7 +380,8 @@ public sealed record SourceRestored(IReadOnlyList<int> EntityIds, IReadOnlyList<
 /// <param name="Done">Стирання завершено.</param>
 /// <param name="RowsPurged">Стерто всього.</param>
 /// <param name="StreamIds">Потоки, рядки яких прибрано (для вʼюх <c>rpt.cs_*</c>); заповнено лише на останній порції.</param>
-public sealed record SourcePurgeStep(long Deleted, string? Table, bool Done, long RowsPurged, IReadOnlyList<int> StreamIds);
+/// <param name="DeletedByUserId">Хто видаляв (для журналу на останній порції).</param>
+public sealed record SourcePurgeStep(long Deleted, string? Table, bool Done, long RowsPurged, IReadOnlyList<int> StreamIds, int DeletedByUserId = 0);
 
 /// <summary>Маркер фонової задачі стирання з кошика.</summary>
 public interface ISourceDeletionPurgeJob : IBackgroundJob;

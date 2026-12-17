@@ -308,7 +308,7 @@ public sealed class SourceDeleteHandlerTests
         await _scheduling.Received(1).RescheduleAsync(
             Arg.Is<IReadOnlyList<int>>(e => e.SequenceEqual(new[] { EntityId })),
             Arg.Is<IReadOnlyList<int>>(s => s.SequenceEqual(new[] { StreamId })), Arg.Any<CancellationToken>());
-        await _jobs.Received(1).CancelQueuedAsync<ISourceDeletionPurgeJob>(Arg.Any<string>(), null, Arg.Any<CancellationToken>());
+        await _jobs.Received(1).CancelQueuedAsync<ISourceDeletionPurgeJob>(SourceDeleteHandler.TargetKey(301), Arg.Is<string?>(x => x == null), Arg.Any<CancellationToken>());
         await _audit.Received(1).WriteSecurityEventAsync(
             Arg.Is<SecurityEventRecord>(e => e.EventType == SourceDeleteKeys.RestoredEvent), Arg.Any<CancellationToken>());
     }

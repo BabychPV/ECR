@@ -804,6 +804,7 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         // звернень до бази.
         var entities = await db.SourceEntities
             .AsNoTracking()
+            .Where(e => e.DeletedAt == null) // ✎ integ-source-delete-cascade: видалені — у кошику
             .OrderBy(e => e.Code)
             .Take(MaxSourceEntities)
             .Select(e => new

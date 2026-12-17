@@ -66,8 +66,6 @@ public sealed class DataSourceHandlersTests
         await Assert.ThrowsAsync<AccessDeniedException>(
             () => Save().CreateAsync("NEW", Named(), ExternalTransport.PiWebApi, Endpoint, null, null, null, null, default));
         await Assert.ThrowsAsync<AccessDeniedException>(
-            () => Delete().HandleAsync(source.Id, Version(source), default));
-        await Assert.ThrowsAsync<AccessDeniedException>(
             () => Test().HandleAsync(source.Id, default));
 
         // …а перелік `Integration.View` відкриває.
@@ -80,7 +78,6 @@ public sealed class DataSourceHandlersTests
         Assert.Equal("Integration.View", denied.Details!["permission"]);
 
         Assert.Single(_store.Sources);
-        Assert.Empty(_store.Removed);
         await _uow.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
@@ -253,39 +250,6 @@ public sealed class DataSourceHandlersTests
         Assert.True(details.GetProperty("ok").GetBoolean());
         Assert.False(details.GetProperty("timedOut").GetBoolean());
         Assert.Equal("PI_MAIN", details.GetProperty("code").GetString());
-    }
-
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage7)]
-    [Trait("Requirement", "BE-21")]
-    public async Task Джерело_із_сутностями_збору_не_видаляється_а_вимикається()
-    {
-        var source = Add("PI_MAIN");
-        _store.Usage[source.Id] = new DataSourceUsage(SourceEntities: 12, CollectionSchedules: 3);
-
-        var refused = await Assert.ThrowsAsync<BusinessRuleException>(
-            () => Delete().HandleAsync(source.Id, Version(source), default));
-
-        // ⛔ Заборона, а не каскад: каскад стер би `ext.RawDataPoint` і журнал
-        // покриття, за якими вже пораховані й підписані документи.
-        Assert.Equal("ECR-JOB-0409", refused.ErrorCode);
-        Assert.Equal("err.ECR-JOB-0409.dataSourceInUse", refused.Details!["messageKey"]);
-        Assert.Equal("12", refused.Details!["sourceEntities"]);
-        Assert.Equal("3", refused.Details!["collectionSchedules"]);
-        Assert.Empty(_store.Removed);
-
-        // Оборотна дія на її місці: збір спиняє `isActive = false`.
-        var disabled = await Save().UpdateAsync(
-            source.Id, Named(), ExternalTransport.PiWebApi, Endpoint, null, null, null, false, Version(source), null, false, default);
-
-        Assert.False(disabled.IsActive);
-        Assert.Equal(12, disabled.SourceEntities);
-
-        // А джерело, на яке ніщо не спирається, прибирається.
-        _store.Usage[source.Id] = new DataSourceUsage(0, 0);
-        await Delete().HandleAsync(source.Id, Version(source), default);
-
-        Assert.Same(source, Assert.Single(_store.Removed));
     }
 
     [Fact]
@@ -645,7 +609,6 @@ public sealed class DataSourceHandlersTests
 
     private SaveDataSourceHandler Save() => new(_store, _secrets, _access, _uow, _audit, _user, Clock());
 
-    private DeleteDataSourceHandler Delete() => new(_store, _access, _uow, _audit, _user, Clock());
 
     private TestDataSourceConnectionHandler Test()
         => new(_store, [_adapter], _gate, _access, _audit, _user, Clock(), _log);
@@ -676,8 +639,6 @@ public sealed class DataSourceHandlersTests
 
         public List<DataSource> Added { get; } = [];
 
-        public List<DataSource> Removed { get; } = [];
-
         public Dictionary<int, DataSourceUsage> Usage { get; } = [];
 
         public Task<IReadOnlyList<DataSourceRow>> ListAsync(CancellationToken ct)
@@ -699,12 +660,6 @@ public sealed class DataSourceHandlersTests
             typeof(Entity<int>).GetProperty("Id")!.SetValue(source, Sources.Count + 1);
             Sources.Add(source);
             Added.Add(source);
-        }
-
-        public void Remove(DataSource source)
-        {
-            Removed.Add(source);
-            Sources.RemoveAll(s => s.Id == source.Id);
         }
 
         public void Forget(DataSource source)

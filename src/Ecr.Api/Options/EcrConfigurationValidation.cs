@@ -111,6 +111,8 @@ public static partial class EcrConfigurationValidation
         ("Campaign:AtRiskDays", 0),
         ("Integration:CatalogTimeoutSeconds", 1),
         (Ecr.Application.Integration.SourceTestPolicy.TimeoutSecondsKey, 1), // Не більше 90: дедлайн перевірки з'єднання з джерелом, с (source-test-hang).
+        (Ecr.Application.Sources.Deletion.SourceDeletionPolicy.RetentionDaysKey, 0), // ✎ integ-source-delete-cascade: 0 — стерти при найближчому проході.
+        (Ecr.Application.Sources.Deletion.SourceDeletionPolicy.BatchSizeKey, 100),
         ("Integration:RawDataExportMaxRows", 1), // D-463: нуль — кожен експорт «Даних з PI» відмовою, а не «без стелі».
 
         // D-462: 0 — без нарізки (інтервал цілком); від'ємне — помилка. Тайм-аут команди ODBC — від секунди.

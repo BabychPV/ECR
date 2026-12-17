@@ -1,13 +1,41 @@
 // src/Ecr.Application/Sources/Deletion/SourceDeleteHandler.cs
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
 using Ecr.Application.Common;
+using Ecr.Application.Errors;
+using Ecr.Application.Integration;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.External;
+using Ecr.Domain.Errors;
 
 namespace Ecr.Application.Sources.Deletion;
 
-/// <summary>Видалення з'єднання, сутності збору чи потоку (заглушка до реалізації).</summary>
+/// <summary>
+/// ✎ integ-source-delete-cascade (людина 17.12: «всі хто їх використовував мають бути зібрані в список і показані користувачу
+/// до видалення»; квіз — «Кошик 30 днів + блок», підтвердження назвою): видалення з'єднання, сутності збору й потоку.
+/// </summary>
+/// <remarks>
+/// <para>
+/// ⛔ Порядок: права → перегляд наслідків (усі збирачі <see cref="ISourceDeleteImpactProvider"/>) → назва точно (з регістром) і
+/// причина (422) → <c>If-Match</c> (422 без нього, 409 чужий) → хеш наслідків той самий, що бачила людина (409
+/// <c>deleteImpactChanged</c>) → блок (погоджене, архів, <c>STREAMVALUE</c>: 409 з переліком) → «зайнято» (збір, синк,
+/// розрахунок, замок синку джерела: 409 <c>deleteBusy</c>) → ОДНА транзакція: м'яке видалення, журнал безпеки, задача
+/// стирання з затримкою утримання. Розклади знімаються з планувальника ПІСЛЯ коміту (як у вимкненні сутності).
+/// </para>
+/// <para>
+/// ⚠ Права: з'єднання й сутність — <c>Integration.Manage</c>; потік — ще й <c>Calculation.ManageSourceBinding</c> (те саме, що
+/// змінює потік: «видалення потоку — Integration.Manage + Calculation.Manage» у картці; окремого <c>Calculation.Manage</c> у
+/// каталозі прав немає). З'єднання чи сутність, що тягнуть за собою потоки, — теж обидва права.
+/// </para>
+/// <para>
+/// ⚠ Значення документів не чіпаються: мапи вимикаються, а не стираються до кінця утримання, тож згортка не дає <c>Clear</c>.
+/// </para>
+/// </remarks>
 public sealed class SourceDeleteHandler(
     ISourceDeletionStore store,
     IEnumerable<ISourceDeleteImpactProvider> providers,
@@ -21,25 +49,297 @@ public sealed class SourceDeleteHandler(
     ICalcSubjectSourceLock sourceLock,
     ISourceDeletionScheduling scheduling)
 {
-    /// <summary>Залежності (заглушка).</summary>
-    public IReadOnlyList<object> Dependencies => [store, providers, access, currentUser, uow, audit, clock, jobs, policy, sourceLock, scheduling];
+    /// <summary>Право на з'єднання й сутності.</summary>
+    public const string Permission = CalcSubjectStreamService.ManagePermission;
 
-    /// <summary>Перегляд наслідків.</summary>
-    public Task<SourceDeleteImpactDto> PreviewAsync(SourceDeletionKind kind, int id, CancellationToken ct)
-        => throw new NotImplementedException();
+    /// <summary>Друге право для потоків (і для з'єднань/сутностей, що тягнуть потоки).</summary>
+    public const string StreamPermission = CalcSubjectStreamService.SourceBindingPermission;
 
-    /// <summary>М'яке видалення.</summary>
-    public Task<SourceDeleteAccepted> DeleteAsync(
+    /// <summary>Ціль задачі стирання.</summary>
+    /// <param name="deletionId">Запис кошика.</param>
+    public static string TargetKey(int deletionId) => string.Create(CultureInfo.InvariantCulture, $"source-deletion:{deletionId}");
+
+    /// <summary>Попередній перегляд: що зникне, що заважає, що зараз іде.</summary>
+    /// <param name="kind">Вид об'єкта.</param>
+    /// <param name="id">Об'єкт.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <exception cref="AccessDeniedException">Немає права.</exception>
+    /// <exception cref="NotFoundException">Об'єкта немає або він уже в кошику.</exception>
+    public async Task<SourceDeleteImpactDto> PreviewAsync(SourceDeletionKind kind, int id, CancellationToken ct)
+    {
+        await RequireAsync(kind, ct).ConfigureAwait(false);
+        var scope = await ScopeAsync(kind, id, ct).ConfigureAwait(false);
+        if (scope.DeletedAt is not null)
+        {
+            throw Deleted(kind, id);
+        }
+
+        await RequireStreamsAsync(scope, ct).ConfigureAwait(false);
+        return await ImpactAsync(scope, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>М'яке видалення: сховати, вимкнути збір, поставити стирання після утримання.</summary>
+    /// <param name="kind">Вид об'єкта.</param>
+    /// <param name="id">Об'єкт.</param>
+    /// <param name="ifMatch">Версія з перегляду.</param>
+    /// <param name="request">Назва, причина, хеш наслідків.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Запис кошика й задача стирання (202).</returns>
+    public async Task<SourceDeleteAccepted> DeleteAsync(
         SourceDeletionKind kind, int id, string? ifMatch, SourceDeleteRequest request, CancellationToken ct)
-        => throw new NotImplementedException();
+    {
+        ArgumentNullException.ThrowIfNull(request);
 
-    /// <summary>Відновлення.</summary>
-    public Task<SourceDeletionView> RestoreAsync(SourceDeletionKind kind, int id, CancellationToken ct)
-        => throw new NotImplementedException();
+        var profile = await RequireAsync(kind, ct).ConfigureAwait(false);
+        var userId = profile.UserId;
+        var scope = await ScopeAsync(kind, id, ct).ConfigureAwait(false);
 
-    /// <summary>Кошик.</summary>
-    public Task<IReadOnlyList<SourceDeletionView>> ListAsync(CancellationToken ct)
-        => throw new NotImplementedException();
+        // Повтор того самого видалення (подвійний клік, повтор запиту) — 202 з тим самим записом і задачею.
+        if (scope.DeletedAt is not null)
+        {
+            var live = await store.FindLiveAsync(kind, id, ct).ConfigureAwait(false) ?? throw Deleted(kind, id);
+            return new SourceDeleteAccepted(live.Id, live.JobId ?? string.Empty, live.PurgeAfter);
+        }
+
+        await RequireStreamsAsync(scope, ct).ConfigureAwait(false);
+
+        if (!string.Equals(request.ConfirmName, scope.Name, StringComparison.Ordinal))
+        {
+            throw Invalid(SourceDeleteKeys.NameMismatch, $"Набрана назва не збігається з «{scope.Name}».", ("name", scope.Name));
+        }
+
+        var reason = request.Reason?.Trim() ?? string.Empty;
+        if (reason.Length == 0 || reason.Length > SourceDeletion.MaxReasonLength)
+        {
+            throw Invalid(
+                SourceDeleteKeys.ReasonRequired, "Причина видалення обов'язкова (до 500 символів).",
+                ("maxLength", SourceDeletion.MaxReasonLength.ToString(CultureInfo.InvariantCulture)));
+        }
+
+        var expected = ListCollectionSchedulesHandler.NormalizeETag(ifMatch);
+        if (expected is null || string.IsNullOrWhiteSpace(request.ImpactHash))
+        {
+            throw Invalid(SourceDeleteKeys.IfMatchRequired, "Видалення має нести If-Match (версію) і хеш наслідків з перегляду.");
+        }
+
+        if (!string.Equals(expected, scope.Version, StringComparison.Ordinal))
+        {
+            throw Conflict(SourceDeleteKeys.Changed, $"«{scope.Name}» змінили після перегляду.", [], ("version", scope.Version));
+        }
+
+        var impact = await ImpactAsync(scope, ct).ConfigureAwait(false);
+        if (!string.Equals(impact.ImpactHash, request.ImpactHash, StringComparison.Ordinal))
+        {
+            throw Conflict(
+                SourceDeleteKeys.ImpactChanged, "Перелік наслідків змінився після перегляду — перегляньте його знову.", [],
+                ("impactHash", impact.ImpactHash));
+        }
+
+        if (impact.Blockers.Count > 0)
+        {
+            var blocker = impact.Blockers[0];
+            throw Conflict(blocker.Key, $"Видалити «{scope.Name}» не можна: {blocker.Key}.", blocker.Items);
+        }
+
+        if (impact.Running.Count > 0)
+        {
+            throw Conflict(SourceDeleteKeys.Busy, $"Для «{scope.Name}» зараз іде збір, синк чи розрахунок.", impact.Running);
+        }
+
+        // ⛔ Той самий замок, що й синк потоків джерела між інстансами: синк, що стартує зараз, або чекає кінця видалення,
+        // або видалення відмовляє «зайнято» — недописаних рядків-сиріт немає.
+        await using var held = scope.DataSourceId is { } sourceId
+            ? await sourceLock.TryEnterAsync(sourceId, ct).ConfigureAwait(false)
+              ?? throw Conflict(SourceDeleteKeys.Busy, $"Джерело «{scope.Name}» зараз синхронізує інший інстанс.", [])
+            : null;
+
+        var now = clock.UtcNow;
+        var purgeAfter = now.AddDays(policy.RetentionDays);
+        var impactJson = JsonSerializer.Serialize(new { impact.Counts, impact.Groups });
+        var accepted = default(SourceDeleteAccepted);
+        await uow.ExecuteInTransactionAsync(async innerCt =>
+        {
+            var deletionId = await store.SoftDeleteAsync(
+                scope, new SourceSoftDelete(userId, reason, impact.ImpactHash, impactJson, now, purgeAfter), innerCt).ConfigureAwait(false);
+
+            // ⛔ Журнал — у тій самій транзакції: видалення без сліду неможливе.
+            await audit.WriteSecurityEventAsync(
+                new SecurityEventRecord(
+                    now, SourceDeleteKeys.DeletedEvent, TargetUserId: null, TargetRoleId: null,
+                    JsonSerializer.Serialize(new
+                    {
+                        deletionId,
+                        kind = scope.Kind.ToString(),
+                        id = scope.ObjectId,
+                        code = scope.Code,
+                        name = scope.Name,
+                        reason,
+                        impactHash = impact.ImpactHash,
+                        purgeAfter,
+                        entities = scope.EntityIds,
+                        streams = scope.StreamIds,
+                        counts = impact.Counts,
+                    }),
+                    userId, currentUser.CorrelationId),
+                innerCt).ConfigureAwait(false);
+
+            // Черга в базі приєднується до транзакції: відкат видалення відкочує й задачу. Затримка — строк утримання.
+            var jobId = await jobs.EnqueueCoalescedDelayedAsync<ISourceDeletionPurgeJob>(
+                TargetKey(deletionId), new SourceDeletionPurgeRequest(deletionId), TimeSpan.FromDays(policy.RetentionDays), innerCt, userId)
+                .ConfigureAwait(false);
+            await store.SetJobAsync(deletionId, jobId, innerCt).ConfigureAwait(false);
+            await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+            accepted = new SourceDeleteAccepted(deletionId, jobId, purgeAfter);
+        }, ct).ConfigureAwait(false);
+
+        await scheduling.UnscheduleAsync(scope.EntityIds, scope.StreamIds, ct).ConfigureAwait(false);
+        return accepted!;
+    }
+
+    /// <summary>Відновлення в межах утримання.</summary>
+    /// <param name="kind">Вид об'єкта.</param>
+    /// <param name="id">Об'єкт.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Рядок кошика у стані «відновлено».</returns>
+    public async Task<SourceDeletionView> RestoreAsync(SourceDeletionKind kind, int id, CancellationToken ct)
+    {
+        var profile = await RequireAsync(kind, ct).ConfigureAwait(false);
+        var live = await store.FindLiveAsync(kind, id, ct).ConfigureAwait(false)
+                   ?? throw new NotFoundException(
+                       ErrorCodes.SourceEntityNotFound, $"Об'єкта {kind} {id} у кошику немає.",
+                       new Dictionary<string, object?> { ["messageKey"] = SourceDeleteKeys.NotFound, ["id"] = id.ToString(CultureInfo.InvariantCulture) });
+        var now = clock.UtcNow;
+        if (live.State != SourceDeletionState.Deleted || now >= live.PurgeAfter)
+        {
+            throw Conflict(SourceDeleteKeys.RestoreExpired, $"«{live.Name}» уже стирається — відновити не можна.", []);
+        }
+
+        SourceRestored? restored = null;
+        await uow.ExecuteInTransactionAsync(async innerCt =>
+        {
+            restored = await store.RestoreAsync(live.Id, profile.UserId, now, innerCt).ConfigureAwait(false)
+                       ?? throw Conflict(SourceDeleteKeys.RestoreExpired, $"«{live.Name}» уже стирається — відновити не можна.", []);
+            await audit.WriteSecurityEventAsync(
+                new SecurityEventRecord(
+                    now, SourceDeleteKeys.RestoredEvent, TargetUserId: null, TargetRoleId: null,
+                    JsonSerializer.Serialize(new { deletionId = live.Id, kind = kind.ToString(), id, code = live.Code, name = live.Name }),
+                    profile.UserId, currentUser.CorrelationId),
+                innerCt).ConfigureAwait(false);
+            await jobs.CancelQueuedAsync<ISourceDeletionPurgeJob>(TargetKey(live.Id), null, innerCt).ConfigureAwait(false);
+            await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
+
+        await scheduling.RescheduleAsync(restored!.EntityIds, restored.StreamIds, ct).ConfigureAwait(false);
+        return live with { State = SourceDeletionState.Restored, CanRestore = false };
+    }
+
+    /// <summary>Кошик: видалені, що стираються, і стерті/відновлені нещодавно.</summary>
+    /// <param name="ct">Скасування.</param>
+    public async Task<IReadOnlyList<SourceDeletionView>> ListAsync(CancellationToken ct)
+    {
+        await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        var now = clock.UtcNow;
+        return [.. (await store.ListAsync(ct).ConfigureAwait(false))
+            .Select(v => v with { CanRestore = v.State == SourceDeletionState.Deleted && now < v.PurgeAfter })];
+    }
+
+    /// <summary>Хеш наслідків: групи (вид, кількість, пункти), лічильники, причини відмови. «Що йде» — ні: воно мінливе.</summary>
+    /// <param name="impact">Перегляд.</param>
+    public static string HashOf(SourceDeleteImpactBuilder impact)
+    {
+        ArgumentNullException.ThrowIfNull(impact);
+        var canonical = JsonSerializer.Serialize(new
+        {
+            kind = impact.Scope.Kind,
+            id = impact.Scope.ObjectId,
+            entities = impact.Scope.EntityIds.Order(),
+            streams = impact.Scope.StreamIds.Order(),
+            groups = impact.Groups.OrderBy(g => g.Kind, StringComparer.Ordinal)
+                .Select(g => new { g.Kind, g.Count, items = g.Items.Select(i => $"{i.Code}|{i.Status}|{i.Detail}") }),
+            counts = impact.Counts,
+            blockers = impact.Blockers.Select(b => new { b.Key, items = b.Items.Select(i => $"{i.Code}|{i.Status}|{i.Detail}") }),
+        });
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
+    }
+
+    private async Task<SourceDeleteImpactDto> ImpactAsync(SourceDeletionScope scope, CancellationToken ct)
+    {
+        var builder = new SourceDeleteImpactBuilder(scope);
+        foreach (var provider in providers)
+        {
+            await provider.ContributeAsync(builder, ct).ConfigureAwait(false);
+        }
+
+        return new SourceDeleteImpactDto(
+            scope.Kind, scope.ObjectId, scope.Code, scope.Name, scope.Version, HashOf(builder),
+            builder.Blockers.Count > 0 ? builder.Blockers[0].Key : null,
+            [.. builder.Blockers], [.. builder.Groups], new Dictionary<string, long>(builder.Counts, StringComparer.Ordinal),
+            [.. builder.Running], policy.RetentionDays);
+    }
+
+    private async Task<AccessProfile> RequireAsync(SourceDeletionKind kind, CancellationToken ct)
+    {
+        var profile = await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        if (kind == SourceDeletionKind.CalcSubject)
+        {
+            await PermissionCheck.RequireAsync(access, currentUser, StreamPermission, ct).ConfigureAwait(false);
+        }
+
+        return profile;
+    }
+
+    /// <summary>З'єднання чи сутність, що тягнуть за собою потоки, — теж право на потоки.</summary>
+    private async Task RequireStreamsAsync(SourceDeletionScope scope, CancellationToken ct)
+    {
+        if (scope.Kind != SourceDeletionKind.CalcSubject && scope.StreamIds.Count > 0)
+        {
+            await PermissionCheck.RequireAsync(access, currentUser, StreamPermission, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<SourceDeletionScope> ScopeAsync(SourceDeletionKind kind, int id, CancellationToken ct)
+        => await store.ResolveScopeAsync(kind, id, ct).ConfigureAwait(false)
+           ?? throw new NotFoundException(
+               ErrorCodes.SourceEntityNotFound, $"Об'єкта {kind} {id} немає.",
+               new Dictionary<string, object?> { ["messageKey"] = SourceDeleteKeys.NotFound, ["id"] = id.ToString(CultureInfo.InvariantCulture) });
+
+    private static NotFoundException Deleted(SourceDeletionKind kind, int id)
+        => new(
+            ErrorCodes.SourceEntityNotFound, $"Об'єкт {kind} {id} уже видалено (у кошику).",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = SourceDeleteKeys.AlreadyDeleted,
+                ["id"] = id.ToString(CultureInfo.InvariantCulture),
+                ["deleted"] = true,
+            });
+
+    private static BusinessRuleException Invalid(string key, string message, params (string Key, string Value)[] extra)
+    {
+        var details = new Dictionary<string, object?> { ["messageKey"] = key };
+        foreach (var (k, v) in extra)
+        {
+            details[k] = v;
+        }
+
+        return new BusinessRuleException(ErrorCodes.RequestInvalid, message, details);
+    }
+
+    private static BusinessRuleException Conflict(
+        string key, string message, IReadOnlyList<SourceDeleteImpactItem> items, params (string Key, string Value)[] extra)
+    {
+        var details = new Dictionary<string, object?>
+        {
+            ["messageKey"] = key,
+            ["items"] = items,
+            ["list"] = string.Join(", ", items.Take(20).Select(i => i.Detail is null ? i.Code : $"{i.Code} ({i.Detail})")),
+        };
+        foreach (var (k, v) in extra)
+        {
+            details[k] = v;
+        }
+
+        return new BusinessRuleException(ErrorCodes.JobStateConflict, message, details);
+    }
 }
 
 /// <summary>Розклади об'єктів кошика: зняти з планувальника при видаленні, повернути при відновленні.</summary>
@@ -56,4 +356,60 @@ public interface ISourceDeletionScheduling
     /// <param name="streamIds">Потоки.</param>
     /// <param name="ct">Скасування.</param>
     public Task RescheduleAsync(IReadOnlyList<int> entityIds, IReadOnlyList<int> streamIds, CancellationToken ct);
+}
+
+/// <summary>
+/// Розклади кошика через ті самі механізми, що вмикання/вимкнення сутності (<see cref="SetSourceEntityActiveHandler"/>):
+/// збір — <see cref="CollectionScheduleApplier"/>, синк потоку — за його cron.
+/// </summary>
+public sealed class SourceDeletionScheduling(
+    IBackgroundJobScheduler scheduler,
+    ICollectionScheduleStore schedules,
+    CollectionScheduleApplier applier,
+    ICalcSubjectSyncStore streams) : ISourceDeletionScheduling
+{
+    /// <inheritdoc />
+    public async Task UnscheduleAsync(IReadOnlyList<int> entityIds, IReadOnlyList<int> streamIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(entityIds);
+        ArgumentNullException.ThrowIfNull(streamIds);
+        foreach (var entityId in entityIds)
+        {
+            await scheduler.UnscheduleAsync<ICollectionJob>(CollectionScheduleApplier.PayloadOf(entityId), ct).ConfigureAwait(false);
+        }
+
+        foreach (var streamId in streamIds)
+        {
+            await scheduler.UnscheduleAsync<Calculations.Subjects.ICalcSubjectSyncJob>(new Calculations.Subjects.CalcSubjectSyncRequest(streamId), ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task RescheduleAsync(IReadOnlyList<int> entityIds, IReadOnlyList<int> streamIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(entityIds);
+        ArgumentNullException.ThrowIfNull(streamIds);
+        foreach (var entityId in entityIds)
+        {
+            if ((await schedules.FindSourceEntityAsync(entityId, ct).ConfigureAwait(false))?.ScheduleId is { } scheduleId
+                && await schedules.FindAsync(scheduleId, ct).ConfigureAwait(false) is { } scheduled)
+            {
+                await applier.ApplyAsync(scheduled.Schedule, ct).ConfigureAwait(false);
+            }
+        }
+
+        if (streamIds.Count == 0)
+        {
+            return;
+        }
+
+        var wanted = streamIds.ToHashSet();
+        foreach (var (subjectId, cron) in await streams.ListScheduledAsync(ct).ConfigureAwait(false))
+        {
+            if (wanted.Contains(subjectId) && scheduler.IsValidCron(cron, out _))
+            {
+                await scheduler.ScheduleAsync<Calculations.Subjects.ICalcSubjectSyncJob>(cron, new Calculations.Subjects.CalcSubjectSyncRequest(subjectId), ct).ConfigureAwait(false);
+            }
+        }
+    }
 }

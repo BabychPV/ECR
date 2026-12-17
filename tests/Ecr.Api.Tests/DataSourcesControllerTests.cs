@@ -193,50 +193,71 @@ public sealed partial class DataSourcesControllerTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "BE-21")]
-    public async Task Джерело_із_сутністю_збору_не_видаляється_а_порожнє_видаляється()
+    public async Task Видалення_зєднання_перегляд_назва_If_Match_202_кошик_і_відновлення()
     {
+        // ✎ integ-source-delete-cascade (AC-1, AC-3): з'єднання із сутністю збору тепер видаляється — у кошик, з переліком
+        // наслідків, точною назвою й причиною; повтор — той самий запис; «Відновити» повертає в перелік.
         using var app = new EcrApiFactory(sql);
-        using var client = await SignedInAsync(app, "Integration.Manage", "Integration.View").ConfigureAwait(true);
+        using var client = await SignedInAsync(
+            app, "Integration.Manage", "Integration.View", "Calculation.ManageSourceBinding").ConfigureAwait(true);
 
         var code = $"PI{Guid.NewGuid():N}"[..12].ToUpperInvariant();
         var created = await client.PostAsJsonAsync(Sources, Body(code)).ConfigureAwait(true);
         Assert.True(created.StatusCode == HttpStatusCode.Created, $"{created.StatusCode}: {app.ErrorsText}");
+        var id = (await BodyAsync(created, null).ConfigureAwait(true)).GetProperty("id").GetInt32();
 
-        var createdBody = await BodyAsync(created, null).ConfigureAwait(true);
-        var id = createdBody.GetProperty("id").GetInt32();
-        var version = createdBody.GetProperty("rowVersion").GetString();
-
-        int entityId;
         await using (var arrange = NewDb())
         {
-            var entity = new SourceEntity(id, $"ENT-{code}", RegistrySourceKind.External);
-            arrange.SourceEntities.Add(entity);
+            arrange.SourceEntities.Add(new SourceEntity(id, $"ENT-{code}", RegistrySourceKind.External));
             await arrange.SaveChangesAsync().ConfigureAwait(true);
-            entityId = entity.Id;
         }
 
-        var refused = await SendAsync(client, HttpMethod.Delete, id, version, body: null).ConfigureAwait(true);
+        var preview = await client.GetAsync(At($"{id}/delete-impact")).ConfigureAwait(true);
+        Assert.True(preview.StatusCode == HttpStatusCode.OK, $"{preview.StatusCode}: {app.ErrorsText}");
+        var impact = await BodyAsync(preview, null).ConfigureAwait(true);
+        var version = impact.GetProperty("version").GetString();
+        var hash = impact.GetProperty("impactHash").GetString();
+        Assert.Equal(code, impact.GetProperty("name").GetString());
+        Assert.Contains(
+            impact.GetProperty("groups").EnumerateArray(),
+            g => g.GetProperty("kind").GetString() == "entities" && g.GetProperty("count").GetInt32() == 1);
 
-        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-        var problem = await BodyAsync(refused, null).ConfigureAwait(true);
-        Assert.Equal("ECR-JOB-0409", problem.GetProperty("errorCode").GetString());
-        Assert.Equal("err.ECR-JOB-0409.dataSourceInUse", problem.GetProperty("messageKey").GetString());
+        // Назва не та (регістр) — 422, нічого не змінено.
+        var wrong = await SendAsync(
+            client, HttpMethod.Delete, id, version, new { confirmName = code.ToLowerInvariant(), reason = "test", impactHash = hash })
+            .ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, wrong.StatusCode);
+        Assert.Equal(
+            "err.ECR-REQ-0422.sourceDeleteNameMismatch",
+            (await BodyAsync(wrong, null).ConfigureAwait(true)).GetProperty("messageKey").GetString());
 
-        // Перелік каже те саме числом — саме воно й пояснює відмову.
+        var accepted = await SendAsync(
+            client, HttpMethod.Delete, id, version, new { confirmName = code, reason = "test", impactHash = hash }).ConfigureAwait(true);
+        Assert.True(accepted.StatusCode == HttpStatusCode.Accepted, $"{accepted.StatusCode}: {app.ErrorsText}");
+        var body = await BodyAsync(accepted, null).ConfigureAwait(true);
+        Assert.False(string.IsNullOrEmpty(body.GetProperty("jobId").GetString()));
+        var deletionId = body.GetProperty("deletionId").GetInt32();
+
+        // Зникло з переліку з'єднань, з'явилось у кошику; повтор — той самий запис.
         var listed = await BodyAsync(await client.GetAsync(Sources).ConfigureAwait(true), null).ConfigureAwait(true);
-        var row = listed.EnumerateArray().Single(s => s.GetProperty("id").GetInt32() == id);
-        Assert.Equal(1, row.GetProperty("sourceEntities").GetInt32());
+        Assert.DoesNotContain(listed.EnumerateArray(), s => s.GetProperty("id").GetInt32() == id);
+        var again = await SendAsync(
+            client, HttpMethod.Delete, id, version, new { confirmName = code, reason = "test", impactHash = hash }).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.Accepted, again.StatusCode);
+        Assert.Equal(deletionId, (await BodyAsync(again, null).ConfigureAwait(true)).GetProperty("deletionId").GetInt32());
 
-        await using (var cleanup = NewDb())
-        {
-            await cleanup.SourceEntities.Where(e => e.Id == entityId).ExecuteDeleteAsync().ConfigureAwait(true);
-        }
+        var trash = await BodyAsync(
+            await client.GetAsync(new Uri("api/v1/source-deletions", UriKind.Relative)).ConfigureAwait(true), null).ConfigureAwait(true);
+        Assert.Contains(trash.EnumerateArray(), d => d.GetProperty("id").GetInt32() == deletionId && d.GetProperty("canRestore").GetBoolean());
 
-        var removed = await SendAsync(client, HttpMethod.Delete, id, version, body: null).ConfigureAwait(true);
-        Assert.True(removed.StatusCode == HttpStatusCode.NoContent, $"{removed.StatusCode}: {app.ErrorsText}");
+        var restored = await client.PostAsync(At($"{id}/restore"), null).ConfigureAwait(true);
+        Assert.True(restored.StatusCode == HttpStatusCode.OK, $"{restored.StatusCode}: {app.ErrorsText}");
+        listed = await BodyAsync(await client.GetAsync(Sources).ConfigureAwait(true), null).ConfigureAwait(true);
+        Assert.Contains(listed.EnumerateArray(), s => s.GetProperty("id").GetInt32() == id);
 
         await using var db = NewDb();
-        Assert.False(await db.DataSources.AnyAsync(s => s.Id == id).ConfigureAwait(true));
+        var stored = await db.DataSources.AsNoTracking().SingleAsync(s => s.Id == id).ConfigureAwait(true);
+        Assert.Null(stored.DeletedAt);
     }
 
     [Fact]
@@ -260,8 +281,6 @@ public sealed partial class DataSourcesControllerTests(SqlServerFixture sql)
         Assert.NotEqual(version, fresh);
         Assert.Equal(fresh, await VersionAsync(client, id).ConfigureAwait(true));
 
-        var removed = await SendAsync(client, HttpMethod.Delete, id, fresh, body: null).ConfigureAwait(true);
-        Assert.True(removed.StatusCode == HttpStatusCode.NoContent, $"{removed.StatusCode}: {app.ErrorsText}");
     }
 
     [Fact]
@@ -285,7 +304,6 @@ public sealed partial class DataSourcesControllerTests(SqlServerFixture sql)
         [
             await SendAsync(client, HttpMethod.Put, id, stale, Body(code, isActive: false, catalog: "Lost"))
                 .ConfigureAwait(true),
-            await SendAsync(client, HttpMethod.Delete, id, stale, body: null).ConfigureAwait(true),
         ];
 
         foreach (var conflict in conflicts)
@@ -317,7 +335,6 @@ public sealed partial class DataSourcesControllerTests(SqlServerFixture sql)
         [
             await SendAsync(client, HttpMethod.Put, id, rowVersion: null, Body(code, isActive: false, catalog: "Lost"))
                 .ConfigureAwait(true),
-            await SendAsync(client, HttpMethod.Delete, id, rowVersion: null, body: null).ConfigureAwait(true),
         ];
 
         foreach (var refusal in refusals)
