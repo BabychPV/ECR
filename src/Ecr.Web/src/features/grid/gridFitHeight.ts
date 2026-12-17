@@ -79,10 +79,18 @@ export function useGridFitHeight(firstSlot: () => HTMLElement | null, enabled: b
     measure();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
     observer?.observe(document.body);
+    // Висота сторінки може зрости без зміни body (оболонка тримає висоту вікна): стежимо ще й за вмістом і першим слотом.
+    const main = document.getElementById('main-content');
+    if (main !== null) observer?.observe(main);
+    const first = firstSlot();
+    if (first !== null) observer?.observe(first);
+    // Шапка, сітка й дерево доходять із запізненням — повторні виміри після монтування.
+    const late = [600, 1800, 4000].map((delay) => window.setTimeout(schedule, delay));
     window.addEventListener('resize', schedule);
 
     return () => {
       if (frame !== 0) window.cancelAnimationFrame(frame);
+      late.forEach((timer) => window.clearTimeout(timer));
       observer?.disconnect();
       window.removeEventListener('resize', schedule);
       applied?.parent.style.removeProperty(GridHeightVar);
