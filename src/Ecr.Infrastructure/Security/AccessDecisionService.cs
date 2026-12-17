@@ -1644,30 +1644,9 @@ public sealed class AccessDecisionService(
         return byColumn;
     }
 
-    /// <inheritdoc />
-    /// <remarks>✎ perf-open (all1217): сторінка зрізу — той самий <see cref="SliceDecisionsAsync"/>, рядки лише з <paramref name="rowIds"/>.</remarks>
-    public async Task<IReadOnlyDictionary<CellAddress, EditDecision>> CanEditSliceRowsAsync(
-        AccessProfile profile, long tableInstanceId, IReadOnlySet<long> rowIds, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(rowIds);
-        var all = await SliceDecisionsAsync(profile, [tableInstanceId], ignoreColumnFlags: false, ct, rowIds)
-            .ConfigureAwait(false);
-        return all[tableInstanceId];
-    }
-
-    /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<CellAddress, EditDecision>> CanStyleSliceRowsAsync(
-        AccessProfile profile, long tableInstanceId, IReadOnlySet<long> rowIds, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(rowIds);
-        var all = await SliceDecisionsAsync(profile, [tableInstanceId], ignoreColumnFlags: true, ct, rowIds)
-            .ConfigureAwait(false);
-        return all[tableInstanceId];
-    }
-
     private async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<CellAddress, EditDecision>>> SliceDecisionsAsync(
         AccessProfile profile, IReadOnlyCollection<long> tableInstanceIds, bool ignoreColumnFlags,
-        CancellationToken ct, IReadOnlySet<long>? onlyRows = null)
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(tableInstanceIds);
@@ -1685,8 +1664,7 @@ public sealed class AccessDecisionService(
         {
             var ids = byPeriod.Select(s => s.Key).ToList();
 
-            // ✎ perf-open (all1217): сторінка зрізу — лише її рядки (порожня множина — жодного рядка, не «увесь зріз»).
-            var rows = (await SlicesRowsQuery(db, ids, byPeriod.Key, onlyRows?.ToList())
+            var rows = (await SlicesRowsQuery(db, ids, byPeriod.Key)
                     .Select(r => new { r.TableInstanceId, r.Id, r.RowKey })
                     .ToListAsync(ct)
                     .ConfigureAwait(false))
@@ -1695,8 +1673,22 @@ public sealed class AccessDecisionService(
             foreach (var (tableInstanceId, slice) in byPeriod)
             {
                 var own = rows[tableInstanceId];
+                result[tableInstanceId] = DecideSlice(profile, slice, [.. own.Select(r => (r.Id, r.RowKey))], ignoreColumnFlags);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Рішення зрізу на рядки <paramref name="own"/>: мемо «клас рядка × колонка», вікна й заблоковані рядки — поштучно.
+    /// ✎ perf-open (all1217): винесено, щоб запис і фарбування сторінки рахувались з ОДНОГО контексту зрізу.
+    /// </summary>
+    private Dictionary<CellAddress, EditDecision> DecideSlice(
+        AccessProfile profile, SliceContext slice, List<(long Id, RowKey RowKey)> own, bool ignoreColumnFlags)
+    {
                 var columns = slice.Columns;
-                var decisions = new Dictionary<CellAddress, EditDecision>(own.Count() * columns.Count);
+                var decisions = new Dictionary<CellAddress, EditDecision>(own.Count * columns.Count);
 
                 // ⚡ Перф зрізу (6 428 рядків × 31 колонка = ~200k комірок, ~2 с CPU на запит): `Decide` — чиста функція,
                 // і від РЯДКА вона залежить рівно через чотири входи — ознаки опису рядка (`IsReadOnly`, `RowKind`), вікна
@@ -1765,11 +1757,40 @@ public sealed class AccessDecisionService(
                     }
                 }
 
-                result[tableInstanceId] = decisions;
-            }
+
+                return decisions;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// ✎ perf-open (all1217): сторінка зрізу — рішення запису Й фарбування з одного контексту зрізу
+    /// (<see cref="SliceContextsAsync"/>) і одного читання рядків: доти кожна сторінка платила за контекст двічі.
+    /// Кожна мапа — та сама, що дали б <see cref="CanEditSliceAsync"/> / <see cref="CanStyleSliceAsync"/> на цих рядках.
+    /// </remarks>
+    public async Task<SliceRowsDecisions> SliceRowsDecisionsAsync(
+        AccessProfile profile, long tableInstanceId, IReadOnlySet<long> rowIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(rowIds);
+
+        var slices = await SliceContextsAsync(profile, [tableInstanceId], ct).ConfigureAwait(false);
+        if (!slices.TryGetValue(tableInstanceId, out var slice))
+        {
+            return new SliceRowsDecisions(new Dictionary<CellAddress, EditDecision>(), new Dictionary<CellAddress, EditDecision>());
         }
 
-        return result;
+        var own = rowIds.Count == 0
+            ? []
+            : (await SlicesRowsQuery(db, [tableInstanceId], slice.PeriodKey, [.. rowIds])
+                    .Select(r => new { r.Id, r.RowKey })
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false))
+                .Select(r => (r.Id, r.RowKey))
+                .ToList();
+
+        return new SliceRowsDecisions(
+            DecideSlice(profile, slice, own, ignoreColumnFlags: false),
+            DecideSlice(profile, slice, own, ignoreColumnFlags: true));
     }
 
     /// <inheritdoc />

@@ -180,16 +180,11 @@ public interface IAccessDecisionService
         AccessProfile profile, long tableInstanceId, CancellationToken ct);
 
     /// <summary>
-    /// ✎ perf-open (all1217): <see cref="CanEditSliceAsync"/> лише для рядків <paramref name="rowIds"/> (сторінка зрізу) —
-    /// той самий прохід із мемо класу рядка, рішення на кожну комірку цих рядків; рядки поза зрізом мовчки пропускаються.
+    /// ✎ perf-open (all1217): сторінка зрізу — <see cref="CanEditSliceAsync"/> і <see cref="CanStyleSliceAsync"/> лише для
+    /// рядків <paramref name="rowIds"/>, з ОДНОГО контексту зрізу (той самий прохід із мемо класу рядка); рядки поза зрізом
+    /// мовчки пропускаються, порожня множина — жодного рішення.
     /// </summary>
-    public Task<IReadOnlyDictionary<CellAddress, EditDecision>> CanEditSliceRowsAsync(
-        AccessProfile profile, long tableInstanceId, IReadOnlySet<long> rowIds, CancellationToken ct);
-
-    /// <summary>
-    /// ✎ perf-open (all1217): <see cref="CanStyleSliceAsync"/> лише для рядків <paramref name="rowIds"/> (сторінка зрізу).
-    /// </summary>
-    public Task<IReadOnlyDictionary<CellAddress, EditDecision>> CanStyleSliceRowsAsync(
+    public Task<SliceRowsDecisions> SliceRowsDecisionsAsync(
         AccessProfile profile, long tableInstanceId, IReadOnlySet<long> rowIds, CancellationToken ct);
 
     /// <summary>
@@ -653,3 +648,10 @@ public static class SheetCopyAccess
 /// <param name="Reopen">Періоди, які профіль може повернути в роботу.</param>
 public sealed record SheetPeriodRights(
     IReadOnlySet<int> Approve, IReadOnlySet<int> SubmitGrant, IReadOnlySet<int> Reopen);
+
+/// <summary>✎ perf-open (all1217): рішення сторінки зрізу — запис (<c>CanEditSliceAsync</c>) і фарбування (<c>CanStyleSliceAsync</c>).</summary>
+/// <param name="Edit">Рішення запису на кожну комірку рядків сторінки.</param>
+/// <param name="Style">Рішення фарбування на кожну комірку рядків сторінки.</param>
+public sealed record SliceRowsDecisions(
+    IReadOnlyDictionary<CellAddress, EditDecision> Edit,
+    IReadOnlyDictionary<CellAddress, EditDecision> Style);

@@ -56,17 +56,19 @@ public sealed class TableSliceHeadTests
         await f.Access.DidNotReceive().CanEditCellsAsync(
             Arg.Any<AccessProfile>(), TableInstance, Arg.Any<PeriodKey>(), Arg.Any<IReadOnlyCollection<CellAddress>>(),
             Arg.Any<CancellationToken>());
-        await f.Access.Received(1).CanEditSliceRowsAsync(
+        // ✎ perf-open (all1217): і «можна фарбувати» — лише свої рядки, не весь зріз; запис і фарбування — ОДНИМ викликом
+        // (один контекст зрізу на сторінку).
+        await f.Access.DidNotReceive().CanStyleSliceAsync(Arg.Any<AccessProfile>(), TableInstance, Arg.Any<CancellationToken>());
+        await f.Access.Received(1).SliceRowsDecisionsAsync(
             Arg.Any<AccessProfile>(), TableInstance,
             Arg.Is<IReadOnlySet<long>>(ids => ids.Count == 3 && head.Rows.All(r => ids.Contains(f.RowIds[r.RowKey]))),
             Arg.Any<CancellationToken>());
 
-        // ✎ perf-open (all1217): і «можна фарбувати» — лише свої рядки, не весь зріз.
-        await f.Access.DidNotReceive().CanStyleSliceAsync(Arg.Any<AccessProfile>(), TableInstance, Arg.Any<CancellationToken>());
-        await f.Access.Received(1).CanStyleSliceRowsAsync(
-            Arg.Any<AccessProfile>(), TableInstance,
-            Arg.Is<IReadOnlySet<long>>(ids => ids.Count == 3 && head.Rows.All(r => ids.Contains(f.RowIds[r.RowKey]))),
-            Arg.Any<CancellationToken>());
+        // ✎ perf-open (all1217): рядки сторінки (ключ, Id, версія, осиротілість) — ОДНИМ запитом, а не трьома.
+        await f.Rows.Received(1).GetRowsAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
+        await f.Rows.DidNotReceive().GetRowIdsAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
+        await f.Rows.DidNotReceive().GetRowVersionsAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
+        await f.Rows.DidNotReceive().GetOrphanFlagsAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
         await f.Cells.Received(1).ReadSliceOfRowsAsync(
             TableInstance,
             Arg.Any<PeriodKey>(),
@@ -97,11 +99,15 @@ public sealed class TableSliceHeadTests
         static string Cells(RowDto r) => string.Join(',', r.Cells.OrderBy(c => c.Key).Select(c => $"{c.Key}={c.Value}"));
         Assert.Equal(full.Rows.Select(r => r.RowKey), pages.SelectMany(p => p.Slice.Rows).Select(r => r.RowKey));
         Assert.Equal(full.Rows.Select(Cells), pages.SelectMany(p => p.Slice.Rows).Select(Cells));
+        // Версії й осиротілість рядків сторінки (з одного запиту рядків) — ті самі, що в зрізі цілком.
+        Assert.Equal(full.Rows.Select(r => r.RowVersion), pages.SelectMany(p => p.Slice.Rows).Select(r => r.RowVersion));
+        Assert.Equal(full.Rows.Select(r => r.IsOrphaned), pages.SelectMany(p => p.Slice.Rows).Select(r => r.IsOrphaned));
+        Assert.Contains(full.Rows, r => r.IsOrphaned);
 
         // Кожна сторінка — права лише своїх рядків.
         foreach (var (slice, _) in pages)
         {
-            await f.Access.Received(1).CanEditSliceRowsAsync(
+            await f.Access.Received(1).SliceRowsDecisionsAsync(
                 Arg.Any<AccessProfile>(), TableInstance,
                 Arg.Is<IReadOnlySet<long>>(ids => ids.Count == slice.Rows.Count && slice.Rows.All(r => ids.Contains(f.RowIds[r.RowKey]))),
                 Arg.Any<CancellationToken>());
@@ -249,10 +255,15 @@ public sealed class TableSliceHeadTests
             .Returns(new TableInstanceRef(TableInstance, 700, 3, 2, Period));
         metadata.GetAsync(2, Arg.Any<CancellationToken>()).Returns(snapshot);
         rows.GetRowIdsAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(rowIds);
+        // Версії й осиротілість — однакові у двох формах читання (окремі запити зрізу цілком / один запит сторінки).
+        static string VersionOf(long id) => $"v{id}";
+        static bool OrphanOf(long id) => id % 3 == 0;
         rows.GetRowVersionsAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
-            .Returns(new Dictionary<string, string>());
+            .Returns(rowIds.ToDictionary(kv => kv.Key, kv => VersionOf(kv.Value)));
         rows.GetOrphanFlagsAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
-            .Returns(new Dictionary<long, bool>());
+            .Returns(rowIds.Values.ToDictionary(id => id, OrphanOf));
+        rows.GetRowsAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(rowIds.Select(kv => new RowState(kv.Key, kv.Value, VersionOf(kv.Value), OrphanOf(kv.Value))).ToList());
         cells.ReadSliceAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(records);
         cells.ReadSliceOfRowsAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<IReadOnlySet<long>>(), Arg.Any<CancellationToken>())
             .Returns(call =>
@@ -268,10 +279,8 @@ public sealed class TableSliceHeadTests
                 Arg.Any<AccessProfile>(), TableInstance, Arg.Any<PeriodKey>(), Arg.Any<IReadOnlyCollection<CellAddress>>(),
                 Arg.Any<CancellationToken>())
             .Returns(new Dictionary<CellAddress, EditDecision>());
-        access.CanEditSliceRowsAsync(Arg.Any<AccessProfile>(), TableInstance, Arg.Any<IReadOnlySet<long>>(), Arg.Any<CancellationToken>())
-            .Returns(new Dictionary<CellAddress, EditDecision>());
-        access.CanStyleSliceRowsAsync(Arg.Any<AccessProfile>(), TableInstance, Arg.Any<IReadOnlySet<long>>(), Arg.Any<CancellationToken>())
-            .Returns(new Dictionary<CellAddress, EditDecision>());
+        access.SliceRowsDecisionsAsync(Arg.Any<AccessProfile>(), TableInstance, Arg.Any<IReadOnlySet<long>>(), Arg.Any<CancellationToken>())
+            .Returns(new SliceRowsDecisions(new Dictionary<CellAddress, EditDecision>(), new Dictionary<CellAddress, EditDecision>()));
         access.ReadScopeAsync(Arg.Any<AccessProfile>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(async _ => ReadScopes.Everything(await metadata.GetAsync(2, CancellationToken.None)));
         units.GetAsync(Arg.Any<CancellationToken>()).Returns(new UnitCatalogSnapshot(

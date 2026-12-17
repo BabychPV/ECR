@@ -129,7 +129,7 @@ public sealed partial class AccessDecisionBatchEquivalenceTests
     }
 
     /// <summary>
-    /// ✎ perf-open (all1217): сторінка зрізу (<c>CanEditSliceRowsAsync</c>/<c>CanStyleSliceRowsAsync</c>) — РІВНО рішення
+    /// ✎ perf-open (all1217): сторінка зрізу (<c>SliceRowsDecisionsAsync</c>: запис і фарбування з одного контексту) — РІВНО рішення
     /// зрізу цілком на рядках сторінки: ті самі адреси (лише цих рядків) і ті самі записи, на кожному профілі й екземплярі
     /// строкатого набору. Мутація: не фільтрувати рядки (сторінка = увесь зріз) або загубити рядок → червоне.
     /// </summary>
@@ -141,8 +141,12 @@ public sealed partial class AccessDecisionBatchEquivalenceTests
     {
         var world = await ArrangeAsync();
         await ExecuteAsync("UPDATE cfg.RowDef SET IsReadOnly = 1 WHERE Id = @id", ("@id", world.Base.RowDefIds[1]));
+        // Колонка «лише читання»: запис і фарбування на ній розходяться (фарбування ознак колонки не бачить) — інакше
+        // спільний виклик сторінки міг би віддати одне рішення за обидва і тест цього не помітив би.
+        await ExecuteAsync("UPDATE cfg.ColumnDef SET IsReadOnly = 1 WHERE Id = @id", ("@id", world.Base.ColumnDefIds[2]));
 
         var compared = 0;
+        var differ = 0;
         foreach (var (name, profile) in world.Profiles)
         {
             foreach (var instanceId in world.InstanceIds)
@@ -157,8 +161,8 @@ public sealed partial class AccessDecisionBatchEquivalenceTests
                 var rowIds = edit.Keys.Select(a => a.TableRowId).Distinct().Order().ToList();
                 var page = rowIds.Where((_, i) => i % 2 == 0).Append(long.MaxValue).ToHashSet();
 
-                var editPage = await service.CanEditSliceRowsAsync(profile, instanceId, page, CancellationToken.None);
-                var stylePage = await service.CanStyleSliceRowsAsync(profile, instanceId, page, CancellationToken.None);
+                var both = await service.SliceRowsDecisionsAsync(profile, instanceId, page, CancellationToken.None);
+                var (editPage, stylePage) = (both.Edit, both.Style);
 
                 AssertRecordsEqual(
                     $"сторінка запису, профіль «{name}», екземпляр {instanceId}",
@@ -170,15 +174,19 @@ public sealed partial class AccessDecisionBatchEquivalenceTests
                     stylePage);
                 Assert.True(rowIds.Count < 2 || editPage.Count < edit.Count, "Сторінка не відфільтрувала рядки.");
                 compared += editPage.Count;
+                differ += editPage.Count(kv => stylePage.TryGetValue(kv.Key, out var st) && st.Reason != kv.Value.Reason);
             }
         }
 
         Assert.True(compared > 0, "Набір не порівняв жодної комірки сторінки.");
+        Assert.True(differ > 0, "Запис і фарбування сторінки ніде не розходяться — тест не відрізнить одне від іншого.");
 
         // Порожня сторінка — жодного рішення (а не «увесь зріз»).
         await using var ctx = world.Builder.CreateContext();
-        Assert.Empty(await Service(ctx).CanEditSliceRowsAsync(
-            world.Profiles.First().Value, world.Base.TableInstanceId, new HashSet<long>(), CancellationToken.None));
+        var empty = await Service(ctx).SliceRowsDecisionsAsync(
+            world.Profiles.First().Value, world.Base.TableInstanceId, new HashSet<long>(), CancellationToken.None);
+        Assert.Empty(empty.Edit);
+        Assert.Empty(empty.Style);
     }
 
     /// <summary>Повна рівність записів рішень (усі поля <see cref="EditDecision"/>), набір адрес — той самий.</summary>
