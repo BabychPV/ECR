@@ -39,6 +39,10 @@ public sealed class ArchiveCalcSnapshotTests(SqlServerFixture sql)
     private const int LegacyPeriod = 203803;
     private const int OwnPeriod = 203804;
     private const int OtherYearPeriod = 203904;
+    private const int PurgePeriod = 203807;
+    private const int PurgeNeighbourPeriod = 203907;
+    private const int MismatchPeriod = 203808;
+    private const int BackfillPeriod = 203809;
 
     private static readonly string[] SnapshotTables =
         ["arc.CalculationResult", "arc.CalcSnapshotRun", "arc.CalcSnapshotBinding", "arc.CalcSnapshotPeriod"];
@@ -74,10 +78,13 @@ public sealed class ArchiveCalcSnapshotTests(SqlServerFixture sql)
             Assert.NotEqual("0", entry["crh"]!.GetValue<string>());
             Assert.NotEqual("0", entry["sbh"]!.GetValue<string>());
 
-            // Після архівації: прив'язку змінено й вимкнено, результати перераховано, прогін замінено — наживо.
+            // F-11: гарячих копій результатів знімка вже немає — оновлювати нічого.
+            Assert.Equal(0, await ScalarAsync<int>(
+                $"SELECT COUNT(*) FROM calc.CalculationResult WHERE CalculationRunId = {seed.CurrentRunId}"));
+
+            // Після архівації: прив'язку змінено й вимкнено, прогін замінено — наживо.
             await ExecuteAsync($"""
                 UPDATE cfg.CalculationBinding SET IsActive = 0, OutputCode = N'OUT_X' WHERE Id = {seed.BindingA};
-                UPDATE calc.CalculationResult SET Value = 999 WHERE CalculationRunId = {seed.CurrentRunId};
                 UPDATE calc.CalculationRun SET Status = N'Superseded' WHERE Id = {seed.CurrentRunId};
                 """);
 
@@ -102,7 +109,8 @@ public sealed class ArchiveCalcSnapshotTests(SqlServerFixture sql)
             }
 
             Assert.Equal(("OUT_X", false, false), await BindingAsync(ReferencePeriod, seed.BindingA));
-            Assert.Equal(1998m, await ScalarAsync<decimal>(
+            // F-11: повернення поклало результати знімка назад у calc.* — ті самі числа.
+            Assert.Equal(3.75m, await ScalarAsync<decimal>(
                 $"SELECT SUM(Value) FROM arc.v_CalcResultEff WHERE PeriodKey = {ReferencePeriod} AND DocumentId = {doc.DocumentId} AND CalculationRunId = {seed.CurrentRunId}"));
         }
         finally
@@ -172,8 +180,15 @@ public sealed class ArchiveCalcSnapshotTests(SqlServerFixture sql)
         await ArchiveAsync(doc.ProjectId, LegacyPeriod);
         try
         {
-            // Рік, заархівований до P4: знімка й маркера немає (прибираємо те, що записала нова процедура).
+            // Рік, заархівований до P4: знімка й маркера немає, гарячі результати на місці (повертаємо копії, які прибрала
+            // нова процедура, і прибираємо те, що вона записала в знімок).
             await ExecuteAsync($"""
+                INSERT INTO calc.CalculationResult
+                    (PeriodKey, Id, CalculationRunId, MethodologyVersionId, DocumentId, SourceRowKey, SubstanceEntryId,
+                     OutputCode, Value, UnitId, Kind, TableInstanceId, CalcSubjectId)
+                SELECT PeriodKey, Id, CalculationRunId, MethodologyVersionId, DocumentId, SourceRowKey, SubstanceEntryId,
+                       OutputCode, Value, UnitId, Kind, TableInstanceId, CalcSubjectId
+                  FROM arc.CalculationResult WHERE PeriodKey = {LegacyPeriod};
                 DELETE FROM arc.CalcSnapshotPeriod  WHERE PeriodKey = {LegacyPeriod};
                 DELETE FROM arc.CalculationResult   WHERE PeriodKey = {LegacyPeriod};
                 DELETE FROM arc.CalcSnapshotRun     WHERE PeriodKey = {LegacyPeriod};
@@ -284,6 +299,201 @@ public sealed class ArchiveCalcSnapshotTests(SqlServerFixture sql)
 
         ArchiveFingerprint.AssertUnchanged(before, await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None));
     }
+
+    /// <summary>
+    /// ✎ F-11 (рішення власника 17.12): перенесення прибирає гарячі результати знімка року — лише після порядкової звірки з
+    /// архівом; результат заміненого прогону й інший рік лишаються; звіт <c>rpt.v_CalculationResult</c> дає ті самі числа до,
+    /// після і після повернення; повернення кладе рядки назад тотожно (той самий JSON), а повтор архівації — без дублів.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "F-11 (власник 17.12)")]
+    public async Task Перенесення_прибирає_гарячі_результати_знімка_а_повернення_кладе_їх_тотожно()
+    {
+        var (neighbour, _) = await ArrangeAsync(PurgeNeighbourPeriod);
+        var (doc, seed) = await ArrangeAsync(PurgePeriod);
+        var hotBefore = await HotResultsJsonAsync(doc);
+        var neighbourBefore = await HotResultsJsonAsync(neighbour);
+        var reportBefore = await ReportJsonAsync(doc);
+        Assert.Contains("1.5", reportBefore, StringComparison.Ordinal);
+        var restored = false;
+
+        await ArchiveAsync(doc.ProjectId, PurgePeriod);
+        try
+        {
+            // Гаряча таблиця: лишився тільки результат заміненого прогону (у знімок він не йде); знімок — два рядки.
+            Assert.Equal(0, await ScalarAsync<int>(
+                $"SELECT COUNT(*) FROM calc.CalculationResult WHERE CalculationRunId = {seed.CurrentRunId}"));
+            Assert.Equal(1, await ScalarAsync<int>(
+                $"SELECT COUNT(*) FROM calc.CalculationResult WHERE CalculationRunId = {seed.OldRunId}"));
+            Assert.Equal(2, await DocCountAsync(PurgePeriod, doc));
+            Assert.Equal(neighbourBefore, await HotResultsJsonAsync(neighbour));
+            Assert.Equal("Completed", (await LastRunAsync(doc.ProjectId)).Status);
+
+            // Звіт заархівованого року — ті самі числа (джерело — знімок).
+            Assert.Equal(reportBefore, await ReportJsonAsync(doc));
+
+            await RestoreAsync(doc.ProjectId, PurgePeriod);
+            restored = true;
+
+            // Повернення: рядок у рядок ті самі (ключі, прогони, значення), знімок прибрано, звіт той самий.
+            Assert.Equal(hotBefore, await HotResultsJsonAsync(doc));
+            Assert.Equal(0, await DocCountAsync(PurgePeriod, doc));
+            Assert.Equal(reportBefore, await ReportJsonAsync(doc));
+
+            // Повторна архівація після повернення — знімок заново, гарячих копій немає, нічого не задвоєно.
+            await ArchiveAsync(doc.ProjectId, PurgePeriod);
+            restored = false;
+            Assert.Equal(2, await DocCountAsync(PurgePeriod, doc));
+            Assert.Equal(1, await ScalarAsync<int>(
+                $"SELECT COUNT(*) FROM calc.CalculationResult WHERE PeriodKey = {PurgePeriod} AND DocumentId = {doc.DocumentId}"));
+            Assert.Equal(reportBefore, await ReportJsonAsync(doc));
+
+            await RestoreAsync(doc.ProjectId, PurgePeriod);
+            restored = true;
+            Assert.Equal(hotBefore, await HotResultsJsonAsync(doc));
+        }
+        finally
+        {
+            if (!restored)
+            {
+                await RestoreAsync(doc.ProjectId, PurgePeriod);
+            }
+        }
+    }
+
+    /// <summary>
+    /// ✎ F-11: гаряча копія розійшлася зі знімком між звіркою КРОКУ 1 і прибиранням (тут — тригер на маркері в тій самій
+    /// транзакції КРОКУ 2) — 50019: нічого не видалено, весь КРОК 2 відкочено, прогін <c>Failed</c>, знахідка в журналі;
+    /// повтор без розбіжності переносить рік.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "F-11 (власник 17.12)")]
+    public async Task Розбіжність_гарячої_копії_зі_знімком_не_видаляє_нічого_і_прогін_Failed()
+    {
+        var (doc, seed) = await ArrangeAsync(MismatchPeriod);
+        var hotBefore = await HotResultsJsonAsync(doc);
+        var issuesBefore = await ScalarAsync<int>(
+            $"SELECT COUNT(*) FROM aud.ConsistencyIssue WHERE RuleCode = N'ARCHIVE_GAP' AND EntityId = {MismatchPeriod}");
+
+        await ExecuteAsync($"""
+            CREATE TRIGGER arc.TR_CalcPurgeMismatchTest ON arc.CalcSnapshotPeriod AFTER INSERT AS
+            BEGIN
+                SET NOCOUNT ON;
+                IF EXISTS (SELECT 1 FROM inserted WHERE PeriodKey = {MismatchPeriod})
+                    UPDATE calc.CalculationResult SET Value = Value + 0.0000000000000001
+                     WHERE PeriodKey = {MismatchPeriod} AND CalculationRunId = {seed.CurrentRunId} AND SourceRowKey = N'R2';
+            END
+            """);
+        try
+        {
+            try
+            {
+                var error = await Assert.ThrowsAsync<SqlException>(() => ArchiveAsync(doc.ProjectId, MismatchPeriod));
+                Assert.Equal(50019, error.Number);
+            }
+            finally
+            {
+                await ExecuteAsync("DROP TRIGGER arc.TR_CalcPurgeMismatchTest;");
+            }
+
+            // Нічого не втрачено: гарячі результати ті самі (і правка тригера відкотилася), дані документа на місці.
+            Assert.Equal(hotBefore, await HotResultsJsonAsync(doc));
+            Assert.Equal(2, await CountAsync("doc.CellValue", MismatchPeriod));
+            Assert.Equal(0, await CountAsync("arc.CalcSnapshotPeriod", MismatchPeriod));
+            Assert.Equal("Failed", (await LastRunAsync(doc.ProjectId)).Status);
+            Assert.Equal(issuesBefore + 1, await ScalarAsync<int>(
+                $"SELECT COUNT(*) FROM aud.ConsistencyIssue WHERE RuleCode = N'ARCHIVE_GAP' AND EntityId = {MismatchPeriod}"));
+
+            // Повтор без розбіжності — рік переноситься, гарячі копії прибрано.
+            await ArchiveAsync(doc.ProjectId, MismatchPeriod);
+            Assert.Equal(0, await ScalarAsync<int>(
+                $"SELECT COUNT(*) FROM calc.CalculationResult WHERE CalculationRunId = {seed.CurrentRunId}"));
+            Assert.Equal(2, await DocCountAsync(MismatchPeriod, doc));
+        }
+        finally
+        {
+            await RestoreAsync(doc.ProjectId, MismatchPeriod);
+        }
+
+        Assert.Equal(hotBefore, await HotResultsJsonAsync(doc));
+    }
+
+    /// <summary>
+    /// ✎ F-11: рік, перенесений до прибирання (знімок є, гарячі копії лишилися), дочищає повторний виклик — гілка «вже
+    /// заархівовано»; копія з розбіжністю там же — 50019 і нічого не видалено.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "F-11 (власник 17.12)")]
+    public async Task Гілка_вже_заархівовано_дочищає_гарячі_копії_року_перенесеного_до_F11()
+    {
+        var (doc, seed) = await ArrangeAsync(BackfillPeriod);
+        var hotBefore = await HotResultsJsonAsync(doc);
+        await ArchiveAsync(doc.ProjectId, BackfillPeriod);
+        try
+        {
+            // Стан до F-11: копії знімка лежать і в calc.*; одна — з іншим значенням.
+            await ExecuteAsync($"""
+                INSERT INTO calc.CalculationResult
+                    (PeriodKey, Id, CalculationRunId, MethodologyVersionId, DocumentId, SourceRowKey, SubstanceEntryId,
+                     OutputCode, Value, UnitId, Kind, TableInstanceId, CalcSubjectId)
+                SELECT PeriodKey, Id, CalculationRunId, MethodologyVersionId, DocumentId, SourceRowKey, SubstanceEntryId,
+                       OutputCode, Value, UnitId, Kind, TableInstanceId, CalcSubjectId
+                  FROM arc.CalculationResult WHERE PeriodKey = {BackfillPeriod} AND DocumentId = {doc.DocumentId};
+                UPDATE calc.CalculationResult SET Value = Value + 1
+                 WHERE PeriodKey = {BackfillPeriod} AND CalculationRunId = {seed.CurrentRunId} AND SourceRowKey = N'R1';
+                """);
+
+            var error = await Assert.ThrowsAsync<SqlException>(() => ArchiveAsync(doc.ProjectId, BackfillPeriod));
+            Assert.Equal(50019, error.Number);
+            Assert.Equal(2, await ScalarAsync<int>(
+                $"SELECT COUNT(*) FROM calc.CalculationResult WHERE CalculationRunId = {seed.CurrentRunId}"));
+
+            // Розбіжність усунуто — повторний виклик дочищає копії; архів не змінено.
+            await ExecuteAsync($"""
+                UPDATE calc.CalculationResult SET Value = Value - 1
+                 WHERE PeriodKey = {BackfillPeriod} AND CalculationRunId = {seed.CurrentRunId} AND SourceRowKey = N'R1';
+                """);
+            var before = await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None);
+            await ArchiveAsync(doc.ProjectId, BackfillPeriod);
+            Assert.Equal(0, await ScalarAsync<int>(
+                $"SELECT COUNT(*) FROM calc.CalculationResult WHERE CalculationRunId = {seed.CurrentRunId}"));
+            Assert.Equal(
+                ("Completed", "Період уже заархівовано: джерело порожнє, архів на місці."),
+                await LastRunAsync(doc.ProjectId));
+            var after = await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None);
+            Assert.DoesNotContain(ArchiveFingerprint.Diff(before, after), d => d.Table != ArchiveFingerprint.ArchiveRunTable);
+        }
+        finally
+        {
+            await RestoreAsync(doc.ProjectId, BackfillPeriod);
+        }
+
+        Assert.Equal(hotBefore, await HotResultsJsonAsync(doc));
+    }
+
+    /// <summary>Гарячі результати документа — упорядкований JSON усіх колонок для звірки «рядок у рядок».</summary>
+    private Task<string> HotResultsJsonAsync(TestDocument doc)
+        => ScalarAsync<string>($"""
+            SELECT (SELECT PeriodKey, Id, CalculationRunId, MethodologyVersionId, DocumentId, SourceRowKey, SubstanceEntryId,
+                           OutputCode, Value, UnitId, Kind, TableInstanceId, CalcSubjectId
+                      FROM calc.CalculationResult WHERE PeriodKey = {doc.PeriodKey.Value} AND DocumentId = {doc.DocumentId}
+                     ORDER BY Id FOR JSON PATH, INCLUDE_NULL_VALUES)
+            """);
+
+    /// <summary>Рядки <c>rpt.v_CalculationResult</c> документа — те, що бачить звіт.</summary>
+    private Task<string> ReportJsonAsync(TestDocument doc)
+        => ScalarAsync<string>($"""
+            SELECT (SELECT ResultId, ProjectId, DocumentId, PeriodKey, MethodologyVersionId, OutputCode, SourceRowKey,
+                           Value, UnitId, Kind, CalculationRunId, RunFinishedAt
+                      FROM rpt.v_CalculationResult WHERE PeriodKey = {doc.PeriodKey.Value} AND DocumentId = {doc.DocumentId}
+                     ORDER BY ResultId FOR JSON PATH, INCLUDE_NULL_VALUES)
+            """);
 
     /// <summary>Знімок документа: лише прогін Current (замінений — ні), його два результати, обидві прив'язки таблиці.</summary>
     /// <remarks>Звужено до свого документа: у періоді можуть лишатися документи попередніх прогонів тесту на тій самій базі.</remarks>

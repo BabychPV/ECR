@@ -256,6 +256,10 @@ public sealed class UnitStore(EcrDbContext db) : IUnitStore
             ("doc.DocumentHeaderValue", () => db.DocumentHeaderValues.AnyAsync(x => x.ValueUnitId == unitId, ct)),
             ("dic.RegistryValue", () => db.RegistryValues.AnyAsync(x => x.ValueUnitId == unitId, ct)),
             ("calc.CalculationResult", () => db.CalculationResults.AnyAsync(x => x.UnitId == unitId, ct)),
+            // ⛔ F-11: гарячі результати заархівованого року прибирає перенесення — їхня одиниця лишається лише в знімку
+            // arc.CalculationResult (без FK). Без цього рядка одиниця «звільнялася», видалялася — і архівне число
+            // втрачало одиницю (той самий прийом, що MethodologyVersionDeletionStore для версій методології).
+            ("arc.CalculationResult", () => ArchivedResultsUseUnitAsync(unitId, ct)),
             ("ext.RawData", () => RawPointsUseUnitAsync(unitId, ct)),
             ("ext.RowWindowValue", () => db.RowWindowValues.AnyAsync(x => x.TargetUnitId == unitId, ct)),
         })
@@ -274,6 +278,15 @@ public sealed class UnitStore(EcrDbContext db) : IUnitStore
 
         return new UsageResponse(total, items);
     }
+
+    /// <summary>Чи тримає одиницю знімок заархівованого року (<c>arc.CalculationResult</c>, F-11).</summary>
+    private async Task<bool> ArchivedResultsUseUnitAsync(int unitId, CancellationToken ct)
+        => await db.Database
+            .SqlQuery<int>($"""
+                SELECT CASE WHEN EXISTS (SELECT 1 FROM arc.CalculationResult WHERE UnitId = {unitId}) THEN 1 ELSE 0 END AS Value
+                """)
+            .SingleAsync(ct)
+            .ConfigureAwait(false) == 1;
 
     /// <summary>
     /// Чи тримає одиницю хоч одна сира точка — БЕЗ сканування <c>ext.RawDataPoint</c> (R2a).

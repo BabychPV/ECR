@@ -3313,6 +3313,10 @@ SELECT mv.MethodologyId, m.Code AS MethodologyCode, mo.MethodologyVersionId, mv.
               WHERE cb.IsActive = 1) AS mp ON mp.MethodologyId = mv.MethodologyId
   LEFT JOIN doc.Project        AS pr ON pr.Id = mp.ProjectId;
 GO
+-- ✎ F-11 (рішення власника 17.12): гарячі результати заархівованого періоду прибирає arc.usp_ArchiveYear (після порядкової
+-- звірки зі знімком), тож джерело — «чинні» arc.v_CalcResultEff / arc.v_CalcRunEff (12-archive-tables.sql): період із маркером
+-- знімка — arc.*, інакше живі calc.*, як і в архівних гілках згенерованих вʼюх. Колонки й рядки живого періоду ті самі;
+-- RunFinishedAt — з calc.CalculationRun (прогони не переносяться).
 CREATE OR ALTER VIEW rpt.v_CalculationResult
 AS
 SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, d.BusinessKey AS DocumentKey,
@@ -3320,9 +3324,10 @@ SELECT cr.Id AS ResultId, run.ProjectId, pr.Code AS ProjectCode, cr.DocumentId, 
        cr.OutputCode, cr.SourceRowKey, cr.SubstanceEntryId, cr.Value, cr.UnitId, u.Code AS UnitCode,
        cr.Kind,
        CASE cr.Kind WHEN 0 THEN N'Output' WHEN 1 THEN N'Intermediate' END AS KindName,
-       cr.CalculationRunId, run.FinishedAt AS RunFinishedAt
-  FROM calc.CalculationResult  AS cr
-  JOIN calc.CalculationRun     AS run ON run.Id = cr.CalculationRunId AND run.Status = N'Current'
+       cr.CalculationRunId, hr.FinishedAt AS RunFinishedAt
+  FROM arc.v_CalcResultEff     AS cr
+  JOIN arc.v_CalcRunEff        AS run ON run.Id = cr.CalculationRunId AND run.Status = N'Current'
+  LEFT JOIN calc.CalculationRun AS hr ON hr.Id = cr.CalculationRunId
   JOIN doc.Project             AS pr  ON pr.Id = run.ProjectId
   JOIN doc.Document            AS d   ON d.Id = cr.DocumentId
   JOIN calc.MethodologyVersion AS mv  ON mv.Id = cr.MethodologyVersionId
