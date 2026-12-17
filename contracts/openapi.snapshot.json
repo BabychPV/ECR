@@ -11029,6 +11029,68 @@
         ],
         "type": "object"
       },
+      "DeploymentWindowsView": {
+        "description": "✎ огляд #1307: вікна викладки майданчика — дані, які адміністратор задає на тому ж екрані.",
+        "properties": {
+          "configKey": {
+            "description": "Ключ конфігурації початкового значення.",
+            "type": "string"
+          },
+          "configuredValue": {
+            "description": "Значення ключа конфігурації Api; `null` — ключа немає.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "maxCount": {
+            "description": "Найбільше вікон у переліку.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "modifiedAt": {
+            "description": "Коли змінено на екрані (UTC); `null` — не змінювалось.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modifiedBy": {
+            "description": "Хто змінив.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "source": {
+            "description": "`System` (екран), `Configuration` (початкове з конфігурації) або `Default` (ніде не задано).",
+            "type": "string"
+          },
+          "value": {
+            "description": "Той самий перелік одним текстом (форма поля редагування).",
+            "type": "string"
+          },
+          "windows": {
+            "description": "Чинні вікна `HH:mm-HH:mm`; порожньо — вікон немає.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "windows",
+          "value",
+          "source",
+          "configKey",
+          "configuredValue",
+          "modifiedAt",
+          "modifiedBy",
+          "maxCount"
+        ],
+        "type": "object"
+      },
       "DeprecateVersionRequest": {
         "description": "Запит на виведення версії з обігу.",
         "properties": {
@@ -17885,11 +17947,8 @@
         "description": "Екран «Фонові задачі».",
         "properties": {
           "deploymentWindows": {
-            "description": "Вікна викладки.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
+            "$ref": "#/components/schemas/DeploymentWindowsView",
+            "description": "Вікна викладки (дані екрана, не код)."
           },
           "items": {
             "description": "Задачі — перелік віддає сервер (JobWindowCatalog).",
@@ -34893,6 +34952,24 @@
           "nameL10n",
           "transport",
           "endpoint"
+        ],
+        "type": "object"
+      },
+      "SaveDeploymentWindowsRequest": {
+        "description": "✎ огляд #1307: запит збереження вікон викладки.",
+        "properties": {
+          "reason": {
+            "description": "Причина; обов'язкова.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Перелік `HH:mm-HH:mm` через кому; порожньо — вікон немає.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "reason"
         ],
         "type": "object"
       },
@@ -92464,6 +92541,97 @@
         ]
       }
     },
+    "/api/v1/settings/job-windows/deployment-windows": {
+      "put": {
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveDeploymentWindowsRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveDeploymentWindowsRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveDeploymentWindowsRequest"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentWindowsView"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentWindowsView"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentWindowsView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Зберігає вікна викладки майданчика з причиною (`System.ManageJobSchedules`); 422 — недійсний перелік або немає\nпричини. Порожній перелік — вікон немає.",
+        "tags": [
+          "JobWindows"
+        ]
+      }
+    },
     "/api/v1/settings/job-windows/{code}": {
       "put": {
         "parameters": [
@@ -92580,7 +92748,7 @@
             "description": "Unprocessable Entity"
           }
         },
-        "summary": "Зберігає час задачі з причиною (`System.RunJob`); 422 — недійсний формат або немає причини.",
+        "summary": "Зберігає час задачі з причиною (`System.ManageJobSchedules`); 422 — недійсний формат або немає причини.",
         "tags": [
           "JobWindows"
         ]

@@ -31353,6 +31353,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/job-windows/deployment-windows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Зберігає вікна викладки майданчика з причиною (`System.ManageJobSchedules`); 422 — недійсний перелік або немає
+         *     причини. Порожній перелік — вікон немає.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SaveDeploymentWindowsRequest"];
+                    "application/json": components["schemas"]["SaveDeploymentWindowsRequest"];
+                    "text/json": components["schemas"]["SaveDeploymentWindowsRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DeploymentWindowsView"];
+                        "text/json": components["schemas"]["DeploymentWindowsView"];
+                        "text/plain": components["schemas"]["DeploymentWindowsView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/job-windows/{code}": {
         parameters: {
             query?: never;
@@ -31361,7 +31431,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Зберігає час задачі з причиною (`System.RunJob`); 422 — недійсний формат або немає причини. */
+        /** Зберігає час задачі з причиною (`System.ManageJobSchedules`); 422 — недійсний формат або немає причини. */
         put: {
             parameters: {
                 query?: never;
@@ -45342,6 +45412,31 @@ export interface components {
             /** @description Код аркуша-читача. */
             sheetCode: string;
         };
+        /** @description ✎ огляд #1307: вікна викладки майданчика — дані, які адміністратор задає на тому ж екрані. */
+        DeploymentWindowsView: {
+            /** @description Ключ конфігурації початкового значення. */
+            configKey: string;
+            /** @description Значення ключа конфігурації Api; `null` — ключа немає. */
+            configuredValue: null | string;
+            /**
+             * Format: int32
+             * @description Найбільше вікон у переліку.
+             */
+            maxCount: number;
+            /**
+             * Format: date-time
+             * @description Коли змінено на екрані (UTC); `null` — не змінювалось.
+             */
+            modifiedAt: null | string;
+            /** @description Хто змінив. */
+            modifiedBy: null | string;
+            /** @description `System` (екран), `Configuration` (початкове з конфігурації) або `Default` (ніде не задано). */
+            source: string;
+            /** @description Той самий перелік одним текстом (форма поля редагування). */
+            value: string;
+            /** @description Чинні вікна `HH:mm-HH:mm`; порожньо — вікон немає. */
+            windows: string[];
+        };
         /** @description Запит на виведення версії з обігу. */
         DeprecateVersionRequest: {
             /**
@@ -48860,8 +48955,8 @@ export interface components {
         };
         /** @description Екран «Фонові задачі». */
         JobWindowsView: {
-            /** @description Вікна викладки. */
-            deploymentWindows: string[];
+            /** @description Вікна викладки (дані екрана, не код). */
+            deploymentWindows: components["schemas"]["DeploymentWindowsView"];
             /** @description Задачі — перелік віддає сервер (JobWindowCatalog). */
             items: components["schemas"]["JobWindowView"][];
             /** @description Пояс сервера (час задач — місцевий час сервера). */
@@ -56916,6 +57011,13 @@ export interface components {
             transport: components["schemas"]["ExternalTransport"];
             /** @description Логін джерела, 1..256 символів; `null` — не змінювати. */
             userName?: null | string;
+        };
+        /** @description ✎ огляд #1307: запит збереження вікон викладки. */
+        SaveDeploymentWindowsRequest: {
+            /** @description Причина; обов'язкова. */
+            reason: string;
+            /** @description Перелік `HH:mm-HH:mm` через кому; порожньо — вікон немає. */
+            value: string;
         };
         /** @description Тіло створення/зміни набору. */
         SaveEditorSetRequest: {
