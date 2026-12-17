@@ -12,7 +12,7 @@ import { DocumentToolbar } from './DocumentToolbar';
 // ✎ doc-head-a2 (макет A″, вада 8): ▾ біля головної дії (`SubmitPeriodPicker`, `DecisionPeriodPicker`) прибрано — місяць
 // вибирають у смузі, чипом «Waiting for you» або в «More» («Submit another month» / «Approve or return another month»).
 import { useActionMonth } from './useActionMonth';
-import { DueText, MonthHead, MonthStrip, ResultRow, RoleText, WaitingRow, WarnRow } from './header/DocumentHeadParts';
+import { DueText, MonthHead, MonthStrip, ResultRow, RoleText, WarnRow, type WaitingKind } from './header/DocumentHeadParts';
 import { afterApproveOf, dueOf, nextWaitingOf, roleLineOf, type HeadPeriod } from './header/headModel';
 import { requestCompareVersions, useRequiredHeader } from './header/headSignals';
 import { headSlotRef, useHeadSlot } from './header/headSlots';
@@ -215,9 +215,6 @@ export function DocumentActionBar({
     new Date(),
     reopenedMonths.includes(dueMonth),
   );
-  // ✎ doc-head-a2 (вада 4): місяці, що чекають рішення ЦІЄЇ людини (річна розкладка) — чипи й «Next waiting ›».
-  const waiting = month.active && !workflowOff ? (actions.approve?.options ?? []) : [];
-  const nextWaiting = nextWaitingOf(waiting, month.selected);
   const acceptsSubmit = (key: number): boolean => {
     if (!(actions.submit?.options ?? []).includes(key)) return false;
     const state = periods.find((period) => period.periodKey === key)?.state ?? null;
@@ -467,6 +464,16 @@ export function DocumentActionBar({
     ) : null;
 
   // ✎ doc-head-a2 (вада 3): попередження — лише коли є причина, кожне з дією.
+  // ✎ ux-head-waiting-in-strip: окремого рядка немає — місяці, що чекають ЦЮ людину, позначені в смузі місяців:
+  // погоджувач — подані до рішення, виконавець — місяці «треба подати» (його варіанти, що приймають подання).
+  const waiting = new Map<number, WaitingKind>();
+  if (month.active && !workflowOff) {
+    // Може погоджувати цей документ (є що рішати) — лише місяці, що чекають РІШЕННЯ; інакше — місяці, які треба подати.
+    const decide = actions.approve?.options ?? [];
+    if (decide.length > 0) for (const key of decide) waiting.set(key, 'decide');
+    else for (const key of actions.submit?.options ?? []) if (acceptsSubmit(key)) waiting.set(key, 'submit');
+  }
+  const nextWaiting = nextWaitingOf([...waiting.keys()], month.selected);
   const recalculatedShown =
     recalculatedAfterSubmission && shownStatus === 'Submitted' && (!month.active || shownMonth === periodKey);
   const sourceChangedShown = shownMonth !== null && shownStatus === 'Approved' && sourceChangedMonths.includes(shownMonth);
@@ -476,7 +483,7 @@ export function DocumentActionBar({
   // Замкнений місяць (`Submittable` у DTO не зважає на стан періоду) — рядок CHECK без дії.
   const earlierSubmittable = earlierPeriod !== null && acceptsSubmit(earlierPeriod);
   const strip = month.active ? (
-    <MonthStrip months={actions.monthStates} selected={shownMonth} onSelect={choose} periods={periods} reopened={reopenedMonths} />
+    <MonthStrip months={actions.monthStates} selected={shownMonth} onSelect={choose} periods={periods} reopened={reopenedMonths} waiting={waiting} next={nextWaiting} />
   ) : null;
 
   return (
@@ -637,7 +644,6 @@ export function DocumentActionBar({
               : {})}
           />
         )}
-        {waiting.length > 0 && <WaitingRow waiting={waiting} selected={month.selected} next={nextWaiting} onSelect={choose} />}
         <DocumentSheetBanner
           part="alerts"
           documentId={documentId}

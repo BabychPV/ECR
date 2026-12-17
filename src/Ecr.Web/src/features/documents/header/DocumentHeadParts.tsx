@@ -1,5 +1,5 @@
 import type { JSX, ReactNode } from 'react';
-import { Button, UnstyledButton } from '@mantine/core';
+import { UnstyledButton } from '@mantine/core';
 import { periodLabel } from '@/features/workflow/SheetActions';
 import { formatDate } from '@/shared/format/datetime';
 import { formatMonthName } from '@/shared/format/period';
@@ -62,6 +62,8 @@ export function MonthHead({
   );
 }
 
+export type WaitingKind = 'decide' | 'submit';
+
 /** Стан місяця для смуги: стан аркуша (сервер, `monthColumns`). */
 export interface StripMonth {
   readonly periodKey: number;
@@ -79,6 +81,8 @@ export function MonthStrip({
   onSelect,
   periods = [],
   reopened = [],
+  waiting,
+  next = null,
 }: {
   readonly months: readonly StripMonth[];
   readonly selected: number | null;
@@ -87,6 +91,10 @@ export function MonthStrip({
   readonly periods?: readonly HeadPeriod[];
   /** Місяці, відкриті для ЦЬОГО документа (`reopenedPeriods`). */
   readonly reopened?: readonly number[];
+  /** Місяці, що чекають ЦЮ людину: `decide` — рішення (погоджувач), `submit` — подати (виконавець). */
+  readonly waiting?: ReadonlyMap<number, WaitingKind>;
+  /** «Next waiting ›» — наступний такий місяць (одна кнопка поруч зі смугою). */
+  readonly next?: number | null;
 }): JSX.Element | null {
   if (months.length === 0) return null;
   const year = Math.trunc(months[0]!.periodKey / 100);
@@ -98,7 +106,9 @@ export function MonthStrip({
         const cell = stripCell(month.status, periodState.get(month.periodKey) ?? null, reopened.includes(month.periodKey));
         // Календаря ще немає (чи місяць поза ним) — стан аркуша словом, а не «Unknown».
         const word = cell === 'unknown' ? stateWord(month.status) : stripCellLabel(cell);
-        const label = t('document.actionMonth.option', { period: periodLabel(month.periodKey), status: word });
+        const wait = waiting?.get(month.periodKey);
+        const base = t('document.actionMonth.option', { period: periodLabel(month.periodKey), status: word });
+        const label = wait === undefined ? base : `${base} · ${t(wait === 'decide' ? 'document.head.strip.waitDecide' : 'document.head.strip.waitSubmit')}`;
         const glyph = stripGlyphOf(cell);
         return (
           <UnstyledButton
@@ -108,6 +118,7 @@ export function MonthStrip({
             data-strip-cell={cell}
             data-action-month={month.periodKey}
             data-month-status={month.status}
+            data-waiting={wait}
             aria-pressed={month.periodKey === selected}
             aria-label={label}
             title={label}
@@ -119,9 +130,20 @@ export function MonthStrip({
                 {glyph}
               </span>
             )}
+            {wait !== undefined && <span className="ecr-month-strip-wait" aria-hidden="true" />}
           </UnstyledButton>
         );
       })}
+      {next !== null && (
+        <UnstyledButton
+          className="ecr-month-strip-next"
+          data-testid="document-head-next-waiting"
+          data-next-month={next}
+          onClick={() => onSelect(next)}
+        >
+          {`${t('document.head.nextWaiting')} ›`}
+        </UnstyledButton>
+      )}
     </div>
   );
 }
@@ -192,43 +214,6 @@ export function WarnRow({
             {action}
           </UnstyledButton>
         </>
-      )}
-    </div>
-  );
-}
-
-/** «Waiting for you: Mar · May» (чипи — перехід на місяць) + «Next waiting ›» (вада 4). */
-export function WaitingRow({
-  waiting,
-  selected,
-  next,
-  onSelect,
-}: {
-  readonly waiting: readonly number[];
-  readonly selected: number | null;
-  readonly next: number | null;
-  readonly onSelect: (periodKey: number) => void;
-}): JSX.Element {
-  return (
-    <div className="ecr-head-waiting" data-testid="document-head-waiting" role="group" aria-label={t('document.head.waitingForYou')}>
-      <span className="ecr-head-sig">{t('document.head.waitingForYou')}</span>
-      {waiting.map((key) => (
-        <Button
-          key={key}
-          size="xs"
-          variant={key === selected ? 'light' : 'default'}
-          aria-current={key === selected || undefined}
-          aria-label={periodLabel(key)}
-          data-waiting-month={key}
-          onClick={() => onSelect(key)}
-        >
-          {formatMonthName(key % 100).slice(0, 3)}
-        </Button>
-      ))}
-      {next !== null && (
-        <Button size="xs" variant="default" data-testid="document-head-next-waiting" data-next-month={next} onClick={() => onSelect(next)}>
-          {`${t('document.head.nextWaiting')} ›`}
-        </Button>
       )}
     </div>
   );
