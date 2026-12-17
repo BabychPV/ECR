@@ -265,6 +265,49 @@ public sealed class ActivateProjectTests
             Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// ⛔ F-8 (стенд 17.12): історію проєкту (архівація, повернення з архіву, зміна вікна, перехід року, видалення) веде
+    /// <c>aud.StructureChange</c> з <c>EntityType = Project</c>, а активація писала лише <c>SecurityEvent</c>. Тепер —
+    /// обидва записи, і структурний — у транзакції активації.
+    /// </summary>
+    /// <remarks>Мутація: прибрати запис <c>WriteStructureChangeAsync</c> в обробнику — червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "F-8")]
+    public async Task Активація_пише_запис_історії_проєкту_в_StructureChange_у_своїй_транзакції()
+    {
+        var project = Arrange();
+        var inTransaction = false;
+        var writtenInTransaction = false;
+        _uow.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                inTransaction = true;
+                await call.ArgAt<Func<CancellationToken, Task>>(0)(call.ArgAt<CancellationToken>(1));
+                inTransaction = false;
+            });
+        var audit = Substitute.For<IAuditWriter>();
+        audit.When(a => a.WriteStructureChangeAsync(Arg.Any<StructureChangeRecord>(), Arg.Any<CancellationToken>()))
+            .Do(_ => writtenInTransaction = inTransaction);
+
+        await Handler(audit: audit).HandleAsync(project.Id, CancellationToken.None);
+
+        await audit.Received(1).WriteStructureChangeAsync(
+            Arg.Is<StructureChangeRecord>(r => r.EntityType == "Project"
+                                               && r.EntityId == project.Id
+                                               && r.Operation == ActivateProjectHandler.AuditOperation
+                                               && r.ChangedByUserId == 9
+                                               && r.OldJson!.Contains("\"Draft\"", StringComparison.Ordinal)
+                                               && r.NewJson!.Contains("\"Active\"", StringComparison.Ordinal)),
+            Arg.Any<CancellationToken>());
+        Assert.True(writtenInTransaction);
+
+        // Журнал безпеки лишається.
+        await audit.Received(1).WriteSecurityEventAsync(
+            Arg.Is<SecurityEventRecord>(e => e.EventType == ActivateProjectHandler.ActivatedEventType),
+            Arg.Any<CancellationToken>());
+    }
+
     /// <summary>✎ recalc-window: відхилена активація (немає гранта) не ставить тригера й не пише журналу.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -285,6 +328,7 @@ public sealed class ActivateProjectTests
 
         await nightly.DidNotReceiveWithAnyArgs().RegisterAsync(default, default);
         await audit.DidNotReceiveWithAnyArgs().WriteSecurityEventAsync(default!, default);
+        await audit.DidNotReceiveWithAnyArgs().WriteStructureChangeAsync(default!, default);
     }
 
     [Fact]

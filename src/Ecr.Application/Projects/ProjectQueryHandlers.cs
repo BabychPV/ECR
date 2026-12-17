@@ -936,6 +936,12 @@ public sealed class ActivateProjectHandler(
     /// <summary>Тип події журналу безпеки про активацію проєкту.</summary>
     public const string ActivatedEventType = "ProjectActivated";
 
+    /// <summary>Тип сутності запису <c>aud.StructureChange</c> про активацію — той самий, що в архівації/видалення.</summary>
+    public const string AuditEntityType = "Project";
+
+    /// <summary>Операція запису <c>aud.StructureChange</c> про активацію.</summary>
+    public const string AuditOperation = "Activate";
+
     // ⚠ `materialization` необов'язковий лише заради наявних прямих
     // конструювань обробника в тестах; у застосунку порт зареєстровано
     // (`Ecr.Infrastructure.DependencyInjection`), і контейнер його передає.
@@ -1150,6 +1156,31 @@ public sealed class ActivateProjectHandler(
                         }),
                         profile.UserId,
                         currentUser.CorrelationId),
+                    token).ConfigureAwait(false);
+
+                // ⛔ F-8 (стенд 17.12): активація лишала слід лише в журналі безпеки, а історію проєкту (архівація,
+                // повернення з архіву, зміна вікна, створення чернетки переходом року, видалення) веде
+                // `aud.StructureChange` з `EntityType = Project` — у ній чернетка «ставала» активною нізвідки.
+                // Запис — тією ж транзакцією; `SecurityEvent` вище лишається.
+                await audit.WriteStructureChangeAsync(
+                    new StructureChangeRecord(
+                        now,
+                        // ⚠ Нуль, як в архівації і зміні вікна: стан — властивість проєкту, не версії шаблону.
+                        TemplateVersionId: 0,
+                        EntityType: AuditEntityType,
+                        EntityId: projectId,
+                        ChangeClass: ChangeClass.Guarded,
+                        Operation: AuditOperation,
+                        OldJson: System.Text.Json.JsonSerializer.Serialize(new { status = nameof(ProjectStatus.Draft) }),
+                        NewJson: System.Text.Json.JsonSerializer.Serialize(new
+                        {
+                            status = nameof(ProjectStatus.Active),
+                            code = project.Code,
+                            periods = allPeriods.Count,
+                        }),
+                        ChangeReason: null,
+                        ChangedByUserId: profile.UserId,
+                        CorrelationId: currentUser.CorrelationId),
                     token).ConfigureAwait(false);
             }
         }
