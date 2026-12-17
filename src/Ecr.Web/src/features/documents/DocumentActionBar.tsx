@@ -415,8 +415,12 @@ export function DocumentActionBar({
         onClick={recall.ask}
         data-testid="document-recall"
         data-period-key={recall.periodKey ?? undefined}
+        aria-describedby={`menu-document-recall-hint-${String(recall.periodKey ?? 'sheet')}`}
       >
-        {decisionLabel('recall', labelPeriod(recall.periodKey))}
+        <Text size="sm">{decisionLabel('recall', labelPeriod(recall.periodKey))}</Text>
+        <Text size="xs" c="dimmed" maw={280} id={`menu-document-recall-hint-${String(recall.periodKey ?? 'sheet')}`}>
+          {t('workflow.recallMenuHint')}
+        </Text>
       </Menu.Item>
     )),
   ];

@@ -1940,7 +1940,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'workflow.rejectHint',             N'en', N'Say what has to be corrected: the author sees this text and nothing else.', 1),
     (N'workflow.reopenTitle',            N'en', N'Reopen the sheet for edits', 1),
     (N'workflow.reopenHint',             N'en', N'Submitted figures are about to change. The reason stays in the audit trail for good.', 1),
-    (N'workflow.recall',                 N'en', N'Recall', 1),
+    (N'workflow.recall',                 N'en', N'Recall submission', 1),
     (N'workflow.recalled',               N'en', N'The submission has been recalled: the sheet is a draft again.', 1),
     (N'workflow.recallTitle',            N'en', N'Recall the submission', 1),
     (N'workflow.recallHint',             N'en', N'Possible only until the first approver signs. The reason stays in the approval history.', 1),
