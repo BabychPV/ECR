@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Ecr.Application.Ports;
+using Ecr.Application.Projects;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,7 +14,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// й у <see cref="DocumentListSummaryStore"/>). Рядки йдуть по щонайбільше
 /// <c>limit</c> проєктах; підсумки — одним агрегатом по всіх проєктах періоду.
 /// </remarks>
-public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStore
+public sealed class CampaignSummaryStore(EcrDbContext db, IProjectWindowDefaults? windowDefaults = null) : ICampaignSummaryStore
 {
     /// <summary>
     /// Лічильники етапів по проєктах; <c>/*projects*/</c> — підзапит ідентифікаторів проєктів.
@@ -97,7 +98,7 @@ public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStor
     /// строків і поясів, — одиниці, а не тисячі рядків.
     /// </remarks>
     private const string BucketsSql = """
-        SELECT b.DeadlineUtc, b.TimeZoneId, b.AllApproved,
+        SELECT b.DeadlineUtc, b.TimeZoneId, b.AllApproved, b.ProjectStart, b.ProjectEnd, b.WindowOffsetDays,
                COUNT(*) AS Projects,
                SUM(b.Documents) AS Documents, SUM(b.Draft) AS Draft, SUM(b.Submitted) AS Submitted,
                SUM(b.Approved) AS Approved, SUM(b.Rejected) AS Rejected,
@@ -105,6 +106,7 @@ public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStor
                SUM(b.WaivedSheets) AS WaivedSheets
         FROM (
             SELECT pe.ComputedGraceAt AS DeadlineUtc, pr.TimeZoneId,
+                   pr.PeriodStart AS ProjectStart, pr.PeriodEnd AS ProjectEnd, pr.WindowOffsetDays,
                    COALESCE(st.Documents, 0) AS Documents, COALESCE(st.Draft, 0) AS Draft,
                    COALESCE(st.Submitted, 0) AS Submitted, COALESCE(st.Approved, 0) AS Approved,
                    COALESCE(st.Rejected, 0) AS Rejected,
@@ -116,7 +118,7 @@ public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStor
             LEFT JOIN (/*stages*/) st ON st.ProjectId = pe.ProjectId
             WHERE pe.PeriodKey = @periodKey
         ) b
-        GROUP BY b.DeadlineUtc, b.TimeZoneId, b.AllApproved
+        GROUP BY b.DeadlineUtc, b.TimeZoneId, b.AllApproved, b.ProjectStart, b.ProjectEnd, b.WindowOffsetDays
         """;
 
     /// <summary>Етапи проєктів переліку (ідентифікатори — JSON-параметром).</summary>
@@ -142,7 +144,8 @@ public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStor
             .Distinct();
 
         var total = await inCampaign.CountAsync(ct).ConfigureAwait(false);
-        var buckets = await BucketsAsync(periodKey, ct).ConfigureAwait(false);
+        var systemOffset = await ProjectWindowResolution.SystemOffsetDaysAsync(windowDefaults, ct).ConfigureAwait(false);
+        var buckets = await BucketsAsync(periodKey, systemOffset, ct).ConfigureAwait(false);
 
         var projects = await db.Projects
             .AsNoTracking()
@@ -155,6 +158,9 @@ public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStor
                 p.Code,
                 p.NameL10n,
                 p.TimeZoneId,
+                p.PeriodStart,
+                p.PeriodEnd,
+                p.WindowOffsetDays,
                 Deadline = db.Periods
                     .Where(x => x.ProjectId == p.Id && x.PeriodKeyValue == periodKey)
                     .Select(x => x.ComputedGraceAt)
@@ -186,7 +192,7 @@ public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStor
                 stage?.Submitted ?? 0,
                 stage?.Approved ?? 0,
                 stage?.Rejected ?? 0,
-                Deadline(p.Deadline),
+                Clip(Deadline(p.Deadline), new ProjectWindowFacts(p.PeriodStart, p.PeriodEnd, p.WindowOffsetDays, p.TimeZoneId), systemOffset),
                 p.TimeZoneId,
                 stage?.Sheets ?? 0,
                 stage?.NotSubmittedSheets ?? 0,
@@ -206,6 +212,13 @@ public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStor
     /// </remarks>
     private static DateTime? Deadline(DateTime value)
         => value == default ? null : DateTime.SpecifyKind(value, DateTimeKind.Utc);
+
+    /// <summary>
+    /// ✎ F-1 (рішення власника 17.12, «шаблон не може бути ширшим за проєкт»): строк подання — не пізніше кінця вікна
+    /// проєкту, <c>min(політика, вікно)</c>; коротша політика — як є. Те саме, що стан періоду (<c>YearGraceWindow.Clip</c>).
+    /// </summary>
+    private static DateTime? Clip(DateTime? deadline, ProjectWindowFacts project, int systemOffset)
+        => deadline is { } own ? ProjectWindowResolver.Instance.Resolve(project, systemOffset).Grace.Clip(own) : null;
 
     /// <summary>Лічильники етапів по кожному проєкту переліку.</summary>
     private async Task<Dictionary<int, StageRow>> StagesAsync(
@@ -279,16 +292,27 @@ public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStor
     public sealed record PeriodSheetRow(int PeriodKey, int NotSubmitted);
 
     /// <summary>Підсумкові групи по всіх проєктах періоду — один агрегатний запит без стелі.</summary>
-    private async Task<IReadOnlyList<CampaignBucket>> BucketsAsync(int periodKey, CancellationToken ct)
+    private async Task<IReadOnlyList<CampaignBucket>> BucketsAsync(int periodKey, int systemOffset, CancellationToken ct)
     {
         var rows = await db.Database
             .SqlQueryRaw<BucketRow>(TotalsSql, new SqlParameter("@periodKey", periodKey))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        return rows.ConvertAll(r => new CampaignBucket(
-            Deadline(r.DeadlineUtc), r.TimeZoneId, r.AllApproved, r.Projects,
-            r.Documents, r.Draft, r.Submitted, r.Approved, r.Rejected, r.Sheets, r.NotSubmittedSheets, r.WaivedSheets));
+        // ✎ F-1: строк обрізано вікном проєкту (межі проєкту — у ключі групи SQL); групи з однаковим обрізаним строком
+        // зливаються назад — класифікація залежить лише від строку, поясу й готовності.
+        return rows
+            .Select(r => (Row: r, Deadline: Clip(
+                Deadline(r.DeadlineUtc),
+                new ProjectWindowFacts(r.ProjectStart, r.ProjectEnd, r.WindowOffsetDays, r.TimeZoneId),
+                systemOffset)))
+            .GroupBy(x => (x.Deadline, x.Row.TimeZoneId, x.Row.AllApproved))
+            .Select(g => new CampaignBucket(
+                g.Key.Deadline, g.Key.TimeZoneId, g.Key.AllApproved, g.Sum(x => x.Row.Projects),
+                g.Sum(x => x.Row.Documents), g.Sum(x => x.Row.Draft), g.Sum(x => x.Row.Submitted), g.Sum(x => x.Row.Approved),
+                g.Sum(x => x.Row.Rejected), g.Sum(x => x.Row.Sheets), g.Sum(x => x.Row.NotSubmittedSheets),
+                g.Sum(x => x.Row.WaivedSheets)))
+            .ToList();
     }
 
     /// <summary>Рядок агрегату етапів; імена колонок — імена властивостей.</summary>
@@ -300,5 +324,5 @@ public sealed class CampaignSummaryStore(EcrDbContext db) : ICampaignSummaryStor
     public sealed record BucketRow(
         DateTime DeadlineUtc, string TimeZoneId, bool AllApproved, int Projects,
         int Documents, int Draft, int Submitted, int Approved, int Rejected, int Sheets, int NotSubmittedSheets,
-        int WaivedSheets);
+        int WaivedSheets, DateOnly ProjectStart = default, DateOnly ProjectEnd = default, int? WindowOffsetDays = null);
 }

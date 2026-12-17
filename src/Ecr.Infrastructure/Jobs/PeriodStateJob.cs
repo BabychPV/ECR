@@ -452,7 +452,7 @@ public sealed partial class PeriodStateJob(
             // ⚠ ФВ-1.8: річне вікно проєкту — те саме, що передають рішення про
             // запис (`AccessDecisionService`) і активація: інакше задача закрила б
             // грудень, а запис його ще дозволяв би (або навпаки).
-            // ✎ project-window (етап 2, §5.2 п. 6): автоповернення вимкнено — вікно року станів не тримає (PeriodGrace = null).
+            // ✎ project-window (етап 2, §5.2 п. 6): автоповернення вимкнено — вікно року станів не тримає (HoldsYear = false), але межі обрізає (F-1).
             var window = await windowResolver.ResolveAsync(windowDefaults, ProjectWindowFacts.Of(project), innerCt)
                 .ConfigureAwait(false);
             var yearGrace = window.PeriodGrace;

@@ -84,10 +84,11 @@ public readonly record struct ProjectWindow(
 
     /// <summary>
     /// Вікно для правил СТАНУ періодів проєкту (<c>PeriodStateCalculator.Calculate/Effective/PlanTransitions</c>):
-    /// <see cref="Grace"/>, коли автоповернення ввімкнене, інакше <c>null</c> — вікно року місяців не тримає й не відкриває.
+    /// <see cref="Grace"/>, коли автоповернення ввімкнене; інакше те саме вікно з <c>HoldsYear = false</c> — місяців не тримає
+    /// й не відкриває, але кінець вікна все одно закриває їх (✎ F-1, рішення власника 17.12: межа = min(політика, вікно)).
     /// Перерахунок, архівація й ручне відкриття беруть <see cref="Grace"/> / <see cref="EndsAtUtc"/> як доти.
     /// </summary>
-    public YearGraceWindow? PeriodGrace => YearEndAutoReopen ? Grace : null;
+    public YearGraceWindow? PeriodGrace => YearEndAutoReopen ? Grace : Grace with { HoldsYear = false };
 }
 
 /// <summary>
