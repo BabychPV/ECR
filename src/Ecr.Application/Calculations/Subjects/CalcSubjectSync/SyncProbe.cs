@@ -42,7 +42,11 @@ public sealed class SyncProbeMemory
     /// <param name="nowUtc">Зараз.</param>
     /// <param name="fullRefresh">Найдовший вік повного читання, після якого місяць перечитується повністю.</param>
     public bool Unchanged(int subjectId, string signature, SyncInterval month, string fingerprint, DateTime nowUtc, TimeSpan fullRefresh)
-        => false;
+        => fullRefresh > TimeSpan.Zero
+           && months.TryGetValue((subjectId, signature, month.FromUtc, month.ToUtc), out var last)
+           && string.Equals(last.Fingerprint, fingerprint, StringComparison.Ordinal)
+           && nowUtc >= last.ReadAt
+           && nowUtc - last.ReadAt < fullRefresh;
 
     /// <summary>Місяць потоку прочитано повністю й записано з відбитком проби <paramref name="fingerprint"/>.</summary>
     /// <param name="subjectId">Потік.</param>
@@ -67,6 +71,15 @@ public sealed class SyncProbeMemory
     /// <param name="fingerprint">Відбиток.</param>
     public bool TryShared(int dataSourceId, string probe, SyncInterval month, DateTime nowUtc, TimeSpan ttl, out string fingerprint)
     {
+        if (ttl > TimeSpan.Zero
+            && shared.TryGetValue((dataSourceId, probe, month.FromUtc, month.ToUtc), out var entry)
+            && nowUtc >= entry.At
+            && nowUtc - entry.At < ttl)
+        {
+            fingerprint = entry.Fingerprint;
+            return true;
+        }
+
         fingerprint = string.Empty;
         return false;
     }

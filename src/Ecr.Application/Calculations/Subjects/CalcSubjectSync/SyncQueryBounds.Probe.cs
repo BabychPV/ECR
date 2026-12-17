@@ -27,6 +27,91 @@ public static partial class SyncQueryBounds
     public static IReadOnlyList<ProbeSource>? ChangeProbeSources(string? query, string? rangeColumn, string idColumn, string? modifiedColumn)
     {
         ArgumentNullException.ThrowIfNull(idColumn);
-        return null;
+        if (string.IsNullOrWhiteSpace(modifiedColumn) || !IsMonthSplittable(query, rangeColumn))
+        {
+            return null;
+        }
+
+        var tokens = Tokenize(query!);
+        if (tokens.Count > 0 && tokens[^1].Is(";"))
+        {
+            tokens.RemoveAt(tokens.Count - 1);
+        }
+
+        var sources = new List<ProbeSource>();
+        foreach (var block in Blocks(tokens))
+        {
+            int from = -1, where = -1, depth = 0;
+            for (var i = 0; i < block.Count; i++)
+            {
+                depth += block[i].Is("(") ? 1 : block[i].Is(")") ? -1 : 0;
+                if (depth != 0)
+                {
+                    continue;
+                }
+
+                if (from < 0 && block[i].IsWord("FROM"))
+                {
+                    from = i;
+                }
+                else if (from >= 0 && block[i].IsWord("WHERE"))
+                {
+                    where = i;
+                    break;
+                }
+            }
+
+            if (from < 0 || where <= from + 1)
+            {
+                return null;
+            }
+
+            var table = block[(from + 1)..where];
+            var items = SelectItems(block);
+            if (!IsNameChain(table) || SourceColumn(items, idColumn) is not { } id || SourceColumn(items, modifiedColumn) is not { } modified)
+            {
+                return null;
+            }
+
+            var source = new ProbeSource(query![table[0].Start..table[^1].End], id, modified);
+            if (!sources.Contains(source))
+            {
+                sources.Add(source);
+            }
+        }
+
+        return sources;
+    }
+
+    /// <summary>Ланцюжок імен через крапку (<c>[a].[b].[c]</c>, <c>View</c>) — без псевдоніма, зʼєднань і підзапитів.</summary>
+    private static bool IsNameChain(List<Token> chain)
+    {
+        if (chain.Count % 2 == 0)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < chain.Count; i++)
+        {
+            if (i % 2 == 0 ? !chain[i].IsName || chain[i].IsWord("AS") : !chain[i].Is("."))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Колонка джерела, яку гілка віддає під іменем <paramref name="column"/>; вираз чи немає — <c>null</c>.</summary>
+    private static string? SourceColumn(List<List<Token>> items, string column)
+    {
+        var item = items.FirstOrDefault(i => i.Count > 0 && Named(i, column));
+        if (item is null)
+        {
+            return null;
+        }
+
+        var expression = Expression(item);
+        return expression.Count == 1 && expression[0].IsName ? expression[0].Text : null;
     }
 }
