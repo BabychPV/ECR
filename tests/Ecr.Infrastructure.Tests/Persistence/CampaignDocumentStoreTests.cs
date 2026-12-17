@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
 using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -82,6 +84,72 @@ public sealed class CampaignDocumentStoreTests(SqlServerFixture sql)
 
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "campaign-approvers")]
+    public async Task Погоджувачі_тим_самим_правилом_що_картка_грант_на_аркуш_і_учасник_документа()
+    {
+        // ⛔ МУТАЦІЙНИЙ ДОКАЗ: лише гранти на ПРОЄКТ (як до виправлення) — «Sheet» і «Participant» зникають з імен.
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var chain = await builder.BuildAsync(ct: CancellationToken.None);
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        await using var db = builder.CreateContext();
+
+        var stepRole = new Role(EcrCode.Create($"CAR_{Guid.NewGuid():N}"[..20]), Text("Campaign step role"));
+        var otherRole = new Role(EcrCode.Create($"CAO_{Guid.NewGuid():N}"[..20]), Text("Campaign other role"));
+        db.Roles.AddRange(stepRole, otherRole);
+        var sheetHolder = NewUser($"Sheet {tag}");
+        var projectHolder = NewUser($"Project {tag}");
+        var otherHolder = NewUser($"Other {tag}");
+        var participant = NewUser($"Participant {tag}");
+        db.Users.AddRange(sheetHolder, projectHolder, otherHolder, participant);
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        // Роль кроку: грант Approve лише на АРКУШ (носій «Sheet»); друга роль кроку — на проєкт («Project», як і досі).
+        // Чужа роль з Approve на аркуш — не роль кроку, імені немає.
+        var projectRole = new Role(EcrCode.Create($"CAP_{Guid.NewGuid():N}"[..20]), Text("Campaign project role"));
+        db.Roles.Add(projectRole);
+        await db.SaveChangesAsync(CancellationToken.None);
+        db.ResourceGrants.AddRange(
+            new ResourceGrant(stepRole.Id, ResourceKind.Sheet, chain.SheetDefId, GrantLevel.Approve),
+            new ResourceGrant(projectRole.Id, ResourceKind.Project, chain.ProjectId, GrantLevel.Approve),
+            new ResourceGrant(otherRole.Id, ResourceKind.Sheet, chain.SheetDefId, GrantLevel.Approve));
+        db.RoleAssignments.AddRange(
+            new RoleAssignment(stepRole.Id, sheetHolder.Id, null),
+            new RoleAssignment(projectRole.Id, projectHolder.Id, null),
+            new RoleAssignment(otherRole.Id, otherHolder.Id, null));
+
+        var route = new ApprovalRoute(EcrCode.Create($"CAR_{Guid.NewGuid():N}"[..20]), Text("Campaign route"), chain.ProjectId);
+        route.AddStep(stepRole.Id);
+        route.AddStep(projectRole.Id);
+        db.ApprovalRoutes.Add(route);
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        // Два документи на різних кроках: перший — крок ролі «аркуша», другий — крок ролі «проєкту».
+        var first = await AddSubmittedOnStepAsync(db, chain, route.Steps[0].Id);
+        var second = await AddSubmittedOnStepAsync(db, chain, route.Steps[1].Id);
+
+        // Учасник першого документа з наданням Approve на поданий аркуш.
+        var assignment = new EditAssignment(
+            first,
+            EditAssignmentSlice.Create(chain.SheetCode, tableCode: null, monthNumber: null, periodKey: null),
+            isExclusive: false,
+            delegatedByUserId: 1,
+            handoffId: Guid.NewGuid(),
+            createdByUserId: 1,
+            utcNow: Now,
+            level: GrantLevel.Approve);
+        assignment.AddRecipient(participant.Id, 1, Now);
+        db.EditAssignments.Add(assignment);
+        await db.SaveChangesAsync(CancellationToken.None);
+
+        var names = await new CampaignDocumentStore(db, new TestClock(Now))
+            .ResponsibleAsync(chain.PeriodKey.Value, [first, second], CancellationToken.None);
+
+        Assert.Equal([$"Participant {tag}", $"Sheet {tag}"], names[first].Approvers);
+        Assert.Equal([$"Project {tag}"], names[second].Approvers);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "campaign-attention")]
     public async Task Звернень_до_бази_стільки_ж_на_один_документ_скільки_й_на_багато()
     {
@@ -120,6 +188,29 @@ public sealed class CampaignDocumentStoreTests(SqlServerFixture sql)
 
         var load = await CommandsAsync(s => s.LoadAsync(chain.PeriodKey.Value, CancellationToken.None));
         Assert.InRange(load, 1, 4);
+    }
+
+    private static LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });
+
+    private static User NewUser(string displayName)
+    {
+        var user = new User($"ca_{Guid.NewGuid():N}"[..20], displayName, AuthProvider.Local);
+        user.SetPassword("not-a-real-hash");
+        return user;
+    }
+
+    /// <summary>Новий документ з аркушем, поданим на крок <paramref name="stepId"/>.</summary>
+    private static async Task<long> AddSubmittedOnStepAsync(EcrDbContext db, TestDocument chain, int stepId)
+    {
+        var document = new Document(chain.ProjectId, $"CA-{Guid.NewGuid():N}"[..20], 1, Now);
+        db.Documents.Add(document);
+        await db.SaveChangesAsync(CancellationToken.None);
+        db.DocumentSheets.Add(new DocumentSheet(document.Id, chain.SheetDefId));
+        var state = new ApprovalState(document.Id, chain.SheetDefId, chain.PeriodKey.Value);
+        state.Submit(1, Now.AddDays(-1), stepId);
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync(CancellationToken.None);
+        return document.Id;
     }
 
     private static (int Sheets, int Draft, int Submitted, int Approved, int Rejected, int Returned) Counts(

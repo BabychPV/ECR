@@ -142,18 +142,22 @@ public sealed class CampaignDocumentStore(EcrDbContext db, IClock clock) : ICamp
 
     /// <inheritdoc />
     /// <remarks>
-    /// ✎ B2 (рішення власника 16.12): ПЕРЕДФІЛЬТР, як у <see cref="StepApproverStore"/>, але пакетом на сторінку:
+    /// ✎ B2 (рішення власника 16.12): ПЕРЕДФІЛЬТР картки документа (<see cref="StepApproverStore"/>), але пакетом на
+    /// сторінку:
     /// <list type="bullet">
     /// <item>Введення даних — хто подавав відхилені аркуші, і автор документа (відповідальний за документ).</item>
-    /// <item>Погоджувачі — носії ролі ПОТОЧНОГО кроку маршруту (<see cref="ApprovalRoute.Resolve"/>, крок за
-    /// <c>CurrentStepId</c>; загальний Approver на маршруті шаблону, B155) з грантом не нижче <c>Approve</c> на ПРОЄКТ, дійсні
-    /// сьогодні й з областю, що охоплює проєкт; без маршруту — будь-яка роль з таким грантом; режим власника — автор
-    /// документа.</item>
+    /// <item>Погоджувачі — те саме правило, що в <see cref="StepApproverStore"/> (спільні вирази
+    /// <see cref="ApproverCandidateQueries"/>): носії ролі ПОТОЧНОГО кроку маршруту (<see cref="ApprovalRoute.Resolve"/>,
+    /// крок за <c>CurrentStepId</c>; загальний Approver на маршруті шаблону, B155) з грантом не нижче <c>Approve</c> на
+    /// ПРОЄКТ або на один із ПОДАНИХ аркушів документа; без маршруту — будь-яка роль з таким грантом; плюс учасники
+    /// документа з наданням <c>Approve</c> (зріз аркуша, період, строк); режим власника — автор документа і
+    /// суперкористувачі (<c>ApproveAny</c> ∧ <c>ViewAll</c>). Призначення — дійсні сьогодні (доба в поясі проєкту) й з
+    /// областю, що охоплює проєкт.</item>
     /// </list>
-    /// ⚠ Свідомо дешевше за картку документа (<c>StepApproversResolver</c>: кожного кандидата підтверджує
-    /// <c>CanApproveManyAsync</c>) — там 3+ звернення на ДОКУМЕНТ, тут 4–6 на СТОРІНКУ. Тому не враховано гранти рівня
-    /// аркуша, звуження ролі аркушами, надання учасника й супервізорів режиму власника; точний список — у картці документа.
-    /// Право затвердити це не зачіпає: це лише підказка «кого підганяти».
+    /// ⚠ ✎ campaign-approvers: раніше рахувалися лише гранти на проєкт — погоджувач з грантом на аркуш чи учасник
+    /// документа випадав з імен. Звернень — стала кількість на СТОРІНКУ (до 9), не на документ; картка документа ще й
+    /// підтверджує кожного кандидата рішенням (<c>CanApproveManyAsync</c>) — тут ні: це лише підказка «кого підганяти»,
+    /// право затвердити не зачіпає.
     /// </remarks>
     public async Task<IReadOnlyDictionary<long, CampaignResponsible>> ResponsibleAsync(
         int periodKey, IReadOnlyCollection<long> documentIds, CancellationToken ct)
@@ -190,12 +194,13 @@ public sealed class CampaignDocumentStore(EcrDbContext db, IClock clock) : ICamp
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // 2) Подані й відхилені стани аркушів сторінки за період.
-        var states = await db.ApprovalStates.AsNoTracking()
-            .ExceptWorkflowNone(db)
-            .Where(s => ids.Contains(s.DocumentId) && s.PeriodKey == periodKey
-                        && (s.Status == DocumentStatus.Submitted || s.Status == DocumentStatus.Rejected))
-            .Select(s => new { s.DocumentId, s.Status, s.CurrentStepId, s.SubmittedByUserId })
+        // 2) Подані й відхилені стани аркушів сторінки за період (+ код аркуша — для зрізу надань учасникам).
+        var states = await (
+                from s in db.ApprovalStates.AsNoTracking().ExceptWorkflowNone(db)
+                where ids.Contains(s.DocumentId) && s.PeriodKey == periodKey
+                      && (s.Status == DocumentStatus.Submitted || s.Status == DocumentStatus.Rejected)
+                join sd in db.SheetDefs.AsNoTracking() on s.SheetDefId equals sd.Id
+                select new { s.DocumentId, s.Status, s.CurrentStepId, s.SubmittedByUserId, s.SheetDefId, SheetCode = sd.Code })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -211,59 +216,111 @@ public sealed class CampaignDocumentStore(EcrDbContext db, IClock clock) : ICamp
             ? await GeneralApprover.RoleIdAsync(db, ct).ConfigureAwait(false)
             : null;
 
-        // Ролі кроку кожного документа: null у множині — «маршруту немає, будь-яка роль з Approve».
-        var stepRoles = new Dictionary<long, HashSet<int?>>();
-        foreach (var s in legacySubmitted)
+        // Крок кожного документа — як у StepApproverStore: роль кроку кожного поданого аркуша (аркуш, чий крок не має ролі,
+        // відпадає), загальний Approver на маршруті шаблону; без маршруту — будь-яка роль з Approve.
+        var plans = new Dictionary<long, ApproverPlan>();
+        foreach (var group in legacySubmitted.GroupBy(s => s.DocumentId))
         {
-            var d = docs.Find(x => x.Id == s.DocumentId)!;
+            var d = docs.Find(x => x.Id == group.Key)!;
             var route = ApprovalRoute.Resolve(routes, d.ProjectId, d.VersionTemplateId, d.VersionId);
-            var roles = stepRoles.TryGetValue(d.Id, out var set) ? set : stepRoles[d.Id] = [];
-            if (route is null || route.Steps.Count == 0)
+            var hasRoute = route is not null && route.Steps.Count > 0;
+            var steps = group
+                .Select(s => (s.SheetDefId, RoleId: hasRoute ? route!.StepAt(s.CurrentStepId)?.RoleId : null))
+                .Where(s => !hasRoute || s.RoleId is not null)
+                .ToList();
+            if (steps.Count == 0)
             {
-                roles.Add(null);
                 continue;
             }
 
-            if (route.StepAt(s.CurrentStepId)?.RoleId is { } roleId)
-            {
-                roles.Add(roleId);
-            }
-
-            if (route.AllowsGeneralApprover && general is { } generalRole)
+            var roles = steps.Where(s => s.RoleId is not null).Select(s => s.RoleId!.Value).ToHashSet();
+            if (hasRoute && route!.AllowsGeneralApprover && general is { } generalRole)
             {
                 roles.Add(generalRole);
             }
+
+            plans[d.Id] = new ApproverPlan(
+                d.ProjectId,
+                roles,
+                AnyRole: !hasRoute,
+                [.. steps.Select(s => s.SheetDefId)],
+                [.. group.Select(s => s.SheetCode)]);
         }
 
-        // 4) Носії ролей з грантом Approve на проєкти сторінки — одним запитом (грубий фільтр дат, точний — нижче).
-        var projectIds = docs.Where(d => stepRoles.ContainsKey(d.Id)).Select(d => d.ProjectId).Distinct().ToList();
+        // 4) Носії ролей з грантом Approve на проєкти АБО подані аркуші сторінки — одним запитом (грубий фільтр дат, точний
+        // — нижче); учасники документів з наданням Approve — одним запитом.
         var now = clock.UtcNow;
-        var today = DateOnly.FromDateTime(now);
-        var (lastExpired, firstNotYet) = (today.AddDays(-2), today.AddDays(2));
-        var holders = projectIds.Count == 0
-            ? []
-            : await (
+        var (lastExpired, firstNotYet) = ApproverCandidateQueries.CoarseToday(now);
+        var holders = new List<HolderRow>();
+        var participants = new List<ParticipantRow>();
+        if (plans.Count > 0)
+        {
+            var projectIds = plans.Values.Select(p => p.ProjectId).Distinct().ToList();
+            var sheetIds = plans.Values.SelectMany(p => p.SheetIds).Distinct().ToList();
+            var anyRole = plans.Values.Any(p => p.AnyRole);
+            var roleIds = plans.Values.SelectMany(p => p.Roles).Distinct().ToList();
+            var grants = ApproverCandidateQueries.ApproveGrants(db, projectIds, sheetIds);
+
+            holders = (await (
                     from a in db.RoleAssignments.AsNoTracking()
                     join u in db.Users.AsNoTracking() on a.UserId equals u.Id
-                    from g in db.ResourceGrants.AsNoTracking()
+                    from g in grants
                     where u.IsActive
-                          && g.RoleId == a.RoleId && !g.IsDeny && g.Level >= GrantLevel.Approve
-                          && g.ResourceKind == ResourceKind.Project && projectIds.Contains(g.ResourceId)
+                          && g.RoleId == a.RoleId
+                          && (anyRole || roleIds.Contains(a.RoleId))
                           && (a.ValidFrom == null || a.ValidFrom < firstNotYet)
                           && (a.ValidTo == null || a.ValidTo > lastExpired)
-                    select new { u.DisplayName, a.RoleId, ProjectId = g.ResourceId, a.ScopeJson, a.ValidFrom, a.ValidTo })
+                    select new { u.DisplayName, a.RoleId, g.ResourceKind, g.ResourceId, a.ScopeJson, a.ValidFrom, a.ValidTo })
                 .Distinct()
                 .ToListAsync(ct)
-                .ConfigureAwait(false);
+                .ConfigureAwait(false))
+                .ConvertAll(h => new HolderRow(
+                    h.DisplayName, h.RoleId, h.ResourceKind, h.ResourceId, h.ScopeJson, h.ValidFrom, h.ValidTo));
+
+            var planDocIds = plans.Keys.ToList();
+            participants = (await (
+                    from ea in ApproverCandidateQueries.ApproveAssignments(db, planDocIds, periodKey, now)
+                    join r in db.EditAssignmentRecipients.AsNoTracking() on ea.Id equals r.AssignmentId
+                    join u in db.Users.AsNoTracking() on r.UserId equals u.Id
+                    where u.IsActive
+                    select new { ea.DocumentId, ea.SheetCode, u.DisplayName })
+                .Distinct()
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+                .ConvertAll(p => new ParticipantRow(p.DocumentId, p.SheetCode, p.DisplayName));
+        }
+
+        // Режим власника — суперкористувачі (ApproveAny ∧ ViewAll), лише коли на сторінці є поданий документ такого проєкту.
+        var ownerSubmitted = docs
+            .Where(d => d.OwnerScoped && states.Exists(s => s.DocumentId == d.Id && s.Status == DocumentStatus.Submitted))
+            .Select(d => d.Id)
+            .ToHashSet();
+        var supervisorRoles = ApproverCandidateQueries.SupervisorRoleIds(db);
+        var supervisors = ownerSubmitted.Count == 0
+            ? []
+            : (await (
+                    from a in db.RoleAssignments.AsNoTracking()
+                    join u in db.Users.AsNoTracking() on a.UserId equals u.Id
+                    where u.IsActive && supervisorRoles.Contains(a.RoleId)
+                          && (a.ValidFrom == null || a.ValidFrom < firstNotYet)
+                          && (a.ValidTo == null || a.ValidTo > lastExpired)
+                    select new { u.DisplayName, a.RoleId, a.ScopeJson, a.ValidFrom, a.ValidTo })
+                .Distinct()
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+                .ConvertAll(h => new HolderRow(
+                    h.DisplayName, h.RoleId, ResourceKind.Project, 0, h.ScopeJson, h.ValidFrom, h.ValidTo));
 
         // Точне правило дат (доба в поясі проєкту) і область ролі: роль, звужена іншими проєктами, тут не діє.
-        var calendar = holders.Count == 0
+        var calendar = holders.Count == 0 && supervisors.Count == 0
             ? null
             : await Security.RoleValidityZones.LoadAsync(db, now, ct).ConfigureAwait(false);
-        var effective = holders
-            .Where(h => RoleAssignment.ScopedProjectIdsOf(h.ScopeJson) is not { } scoped || scoped.Contains(h.ProjectId))
-            .Where(h => calendar!.IsEffectiveIn(h.ScopeJson, h.ValidFrom, h.ValidTo, h.ProjectId))
-            .ToList();
+        bool EffectiveIn(HolderRow h, int projectId)
+            => (RoleAssignment.ScopedProjectIdsOf(h.ScopeJson) is not { } scoped || scoped.Contains(projectId))
+               && calendar!.IsEffectiveIn(h.ScopeJson, h.ValidFrom, h.ValidTo, projectId);
+
+        var byResource = holders.ToLookup(h => (h.ResourceKind, h.ResourceId));
+        var participantsByDoc = participants.ToLookup(p => p.DocumentId);
 
         // 5) Імена авторів і подавачів — одним запитом.
         var userIds = docs.Select(d => d.CreatedByUserId)
@@ -289,17 +346,23 @@ public sealed class CampaignDocumentStore(EcrDbContext db, IClock clock) : ICamp
             IEnumerable<string> approvers = [];
             if (d.OwnerScoped)
             {
-                // ✎ P-1129-ACCESS (3a): у режимі власника погоджує власник документа.
-                approvers = states.Exists(s => s.DocumentId == d.Id && s.Status == DocumentStatus.Submitted)
-                            && names.TryGetValue(d.CreatedByUserId, out var owner)
-                    ? [owner]
-                    : [];
+                // ✎ P-1129-ACCESS (3a): у режимі власника погоджує власник документа і суперкористувач.
+                if (ownerSubmitted.Contains(d.Id))
+                {
+                    approvers = supervisors.Where(h => EffectiveIn(h, d.ProjectId)).Select(h => h.DisplayName)
+                        .Concat(names.TryGetValue(d.CreatedByUserId, out var owner) ? [owner] : []);
+                }
             }
-            else if (stepRoles.TryGetValue(d.Id, out var roles))
+            else if (plans.TryGetValue(d.Id, out var plan))
             {
-                approvers = effective
-                    .Where(h => h.ProjectId == d.ProjectId && (roles.Contains(null) || roles.Contains(h.RoleId)))
+                var holderNames = byResource[(ResourceKind.Project, plan.ProjectId)]
+                    .Concat(plan.SheetIds.SelectMany(id => byResource[(ResourceKind.Sheet, id)]))
+                    .Where(h => (plan.AnyRole || plan.Roles.Contains(h.RoleId)) && EffectiveIn(h, plan.ProjectId))
                     .Select(h => h.DisplayName);
+                var participantNames = participantsByDoc[d.Id]
+                    .Where(p => p.SheetCode is null || plan.SheetCodes.Contains(p.SheetCode))
+                    .Select(p => p.DisplayName);
+                approvers = holderNames.Concat(participantNames);
             }
 
             var (dataEntry, entryCut) = Cap(entry);
@@ -320,6 +383,18 @@ public sealed class CampaignDocumentStore(EcrDbContext db, IClock clock) : ICamp
     /// <summary>Строк із колонки; незаповнена межа — «ще не пораховано» (як у <see cref="CampaignSummaryStore"/>).</summary>
     private static DateTime? Deadline(DateTime value)
         => value == default ? null : DateTime.SpecifyKind(value, DateTimeKind.Utc);
+
+    /// <summary>Крок поданого документа: проєкт, ролі кроку (<paramref name="AnyRole"/> — маршруту немає), подані аркуші.</summary>
+    private sealed record ApproverPlan(
+        int ProjectId, HashSet<int> Roles, bool AnyRole, HashSet<int> SheetIds, HashSet<string> SheetCodes);
+
+    /// <summary>Носій ролі × грант Approve (проєкт чи аркуш), з датами й областю призначення.</summary>
+    private sealed record HolderRow(
+        string DisplayName, int RoleId, ResourceKind ResourceKind, int ResourceId, string? ScopeJson,
+        DateOnly? ValidFrom, DateOnly? ValidTo);
+
+    /// <summary>Учасник документа з наданням Approve; <c>SheetCode</c> <c>null</c> — усі аркуші.</summary>
+    private sealed record ParticipantRow(long DocumentId, string? SheetCode, string DisplayName);
 
     /// <summary>Рядок агрегату документів; імена колонок — імена властивостей.</summary>
     public sealed record DocumentRow(

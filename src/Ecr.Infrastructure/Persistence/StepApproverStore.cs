@@ -94,12 +94,10 @@ public sealed class StepApproverStore(EcrDbContext db, IClock clock, IWorkflowSt
         // 3) Кандидати з іменами одним запитом: носії ролі кроку (або, без маршруту, будь-якої ролі з грантом Approve)
         // ∪ учасники документа з наданням Approve. Рядки «користувач × роль» (RoleId = null — учасник), ліміт + 1,
         // щоб побачити обрізання.
-        var approveGrants = db.ResourceGrants.AsNoTracking()
-            .Where(g => !g.IsDeny && g.Level >= GrantLevel.Approve
-                        && ((g.ResourceKind == ResourceKind.Project && g.ResourceId == projectId)
-                            || (g.ResourceKind == ResourceKind.Sheet && sheetIds.Contains(g.ResourceId))));
+        // ✎ campaign-approvers: вирази спільні з кампанією (`ApproverCandidateQueries`) — одне правило.
+        var approveGrants = ApproverCandidateQueries.ApproveGrants(db, [projectId], sheetIds);
 
-        var (lastExpired, firstNotYet) = CoarseToday(now);
+        var (lastExpired, firstNotYet) = ApproverCandidateQueries.CoarseToday(now);
         var holders =
             from a in db.RoleAssignments.AsNoTracking()
             join u in db.Users.AsNoTracking() on a.UserId equals u.Id
@@ -115,15 +113,10 @@ public sealed class StepApproverStore(EcrDbContext db, IClock clock, IWorkflowSt
             };
 
         var participants =
-            from ea in db.EditAssignments.AsNoTracking()
+            from ea in ApproverCandidateQueries.ApproveAssignments(db, [documentId], periodKey, now)
             join r in db.EditAssignmentRecipients.AsNoTracking() on ea.Id equals r.AssignmentId
             join u in db.Users.AsNoTracking() on r.UserId equals u.Id
-            where ea.DocumentId == documentId
-                  && u.IsActive
-                  && ea.Level == GrantLevel.Approve
-                  && (ea.SheetCode == null || sheetCodes.Contains(ea.SheetCode))
-                  && (ea.PeriodKeyValue == null || ea.PeriodKeyValue == periodKey)
-                  && (ea.ExpiresAt == null || ea.ExpiresAt > now)
+            where u.IsActive && (ea.SheetCode == null || sheetCodes.Contains(ea.SheetCode))
             select new Row
             {
                 UserId = u.Id, DisplayName = u.DisplayName, RoleId = (int?)null,
@@ -145,19 +138,6 @@ public sealed class StepApproverStore(EcrDbContext db, IClock clock, IWorkflowSt
             capped);
     }
 
-    /// <summary>
-    /// ✎ b28 (огляд R3, AC-2): ГРУБИЙ фільтр дат у SQL — «сьогодні» в будь-якому поясі (UTC−12…UTC+14) лежить у
-    /// [дата UTC − 1; дата UTC + 1]. Призначення, чий (включний) кінець не пізніше дати UTC − 2 або початок не раніше
-    /// дати UTC + 2, не діє ніде й не переноситься з бази. Точне правило (доба в поясі проєкту, <c>RoleValidityCalendar</c>)
-    /// — і далі в <see cref="EffectiveAsync"/>; ліміт — після нього.
-    /// </summary>
-    /// <param name="utcNow">Момент (UTC).</param>
-    private static (DateOnly LastExpired, DateOnly FirstNotYet) CoarseToday(DateTime utcNow)
-    {
-        var today = DateOnly.FromDateTime(utcNow);
-        return (today.AddDays(-2), today.AddDays(2));
-    }
-
     /// <summary>Рядки, чиє призначення діє зараз у проєкті (учасники без ролі — завжди); ліміт — вище, на цьому списку.</summary>
     private async Task<List<Row>> EffectiveAsync(List<Row> rows, int projectId, CancellationToken ct)
     {
@@ -177,11 +157,7 @@ public sealed class StepApproverStore(EcrDbContext db, IClock clock, IWorkflowSt
     private async Task<StepApproverFacts> OwnerModeAsync(
         List<SubmittedStepRef> steps, int ownerUserId, int projectId, int maxCandidates, CancellationToken ct)
     {
-        var supervisorRoles = db.RolePermissions.AsNoTracking()
-            .Where(rp => rp.PermissionCode == Application.Security.AccessProfile.ApproveAnyPermission
-                         && db.RolePermissions.Any(v => v.RoleId == rp.RoleId
-                                                        && v.PermissionCode == Application.Security.AccessProfile.ViewAllPermission))
-            .Select(rp => rp.RoleId);
+        var supervisorRoles = ApproverCandidateQueries.SupervisorRoleIds(db);
 
         var owner =
             from u in db.Users.AsNoTracking()
@@ -192,7 +168,7 @@ public sealed class StepApproverStore(EcrDbContext db, IClock clock, IWorkflowSt
                 ScopeJson = (string?)null, ValidFrom = (DateOnly?)null, ValidTo = (DateOnly?)null,
             };
 
-        var (lastExpired, firstNotYet) = CoarseToday(clock.UtcNow);
+        var (lastExpired, firstNotYet) = ApproverCandidateQueries.CoarseToday(clock.UtcNow);
         var supervisors =
             from a in db.RoleAssignments.AsNoTracking()
             join u in db.Users.AsNoTracking() on a.UserId equals u.Id
