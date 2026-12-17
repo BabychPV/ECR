@@ -56,6 +56,29 @@ public sealed class CalcSubjectSyncProgressReportTests
     public void ACU_відсоток_частка_завершених_шматків_ніколи_не_100_до_підсумку(int step, int steps, int percent)
         => Assert.Equal(percent, CalcSubjectSyncProgressReport.Percent(step, steps));
 
+    /// <summary>
+    /// ✎ (лінія pi-read-arch, 17.12): синк чекає в черзі джерела — не «running 0 %» (людина: «8 хв на 0 %»), а «чекає джерело
+    /// {source} (попереду N)»; позиція невідома — окремий ключ без числа.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "PI-SYNC-PROGRESS")]
+    public async Task Очікування_джерела_ключем_з_позицією_або_без()
+    {
+        var progress = new Capture();
+
+        await CalcSubjectSyncProgressReport.WaitingAsync(progress, "PIFD", 2, default);
+        await CalcSubjectSyncProgressReport.WaitingAsync(progress, "PIFD", null, default);
+
+        Assert.All(progress.Reports, r => Assert.Equal(0, r.Percent));
+        Assert.True(JobProgressMessageCodec.TryDecode(progress.Reports[0].Message, out var ahead));
+        Assert.Equal("jobs.calcSubjectSync.waitingAhead", ahead.Key);
+        Assert.Equal(new Dictionary<string, string> { ["source"] = "PIFD", ["ahead"] = "2" }, ahead.Params);
+        Assert.True(JobProgressMessageCodec.TryDecode(progress.Reports[1].Message, out var unknown));
+        Assert.Equal("jobs.calcSubjectSync.waiting", unknown.Key);
+        Assert.Equal(new Dictionary<string, string> { ["source"] = "PIFD" }, unknown.Params);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public async Task Шматок_поза_межами_відмова()
