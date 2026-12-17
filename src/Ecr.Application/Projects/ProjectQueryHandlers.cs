@@ -1123,7 +1123,7 @@ public sealed class ActivateProjectHandler(
         if (project.CurrentPeriodMode == Domain.Enums.CurrentPeriodMode.Auto)
         {
             project.SetCurrentPeriodAutomatically(
-                periodStates.SelectCurrentPeriod(allPeriods)?.Id, now);
+                periodStates.SelectCurrentPeriod(allPeriods, now, zone)?.Id, now);
         }
 
         // ⛔ F2-02 (аудит R11): черга в базі (MI-02 (в)) — збереження й постановка

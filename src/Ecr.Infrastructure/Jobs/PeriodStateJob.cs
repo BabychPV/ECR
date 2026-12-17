@@ -570,7 +570,7 @@ public sealed partial class PeriodStateJob(
             if (project.CurrentPeriodMode == CurrentPeriodMode.Auto)
             {
                 project.SetCurrentPeriodAutomatically(
-                    calculator.SelectCurrentPeriod(periods)?.Id, utcNow);
+                    calculator.SelectCurrentPeriod(periods, utcNow, zone)?.Id, utcNow);
             }
 
             // ✎ D-575: періоди, що лишились не відкритими після переходів цього прогону (для зняття застарілих помилок).

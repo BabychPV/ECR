@@ -180,7 +180,7 @@ public sealed class PeriodStateCalculatorTests
 
         // Найраніший, а не найпізніший: якщо відкриті два періоди, робота йде
         // в тому, що мав закритися раніше — саме він горить.
-        Assert.Equal(202601, Calculator.SelectCurrentPeriod(periods)!.PeriodKeyValue);
+        Assert.Equal(202601, Calculator.SelectCurrentPeriod(periods, Feb10, TimeZoneInfo.Utc)!.PeriodKeyValue);
     }
 
     [Fact]
@@ -194,7 +194,7 @@ public sealed class PeriodStateCalculatorTests
             Make(202510, PeriodState.Closed),
         };
 
-        Assert.Equal(202512, Calculator.SelectCurrentPeriod(periods)!.PeriodKeyValue);
+        Assert.Equal(202512, Calculator.SelectCurrentPeriod(periods, Feb10, TimeZoneInfo.Utc)!.PeriodKeyValue);
     }
 
     [Fact]
@@ -205,7 +205,77 @@ public sealed class PeriodStateCalculatorTests
 
         // null, а не «останній закритий»: підставити щось «розумне» означало б
         // показувати період, у якому працювати не можна, як поточний.
-        Assert.Null(Calculator.SelectCurrentPeriod(periods));
+        Assert.Null(Calculator.SelectCurrentPeriod(periods, Feb10, TimeZoneInfo.Utc));
+    }
+
+    /// <summary>Момент для тестів вибору поточного періоду без обчислених меж (10.02.2026).</summary>
+    private static readonly DateTime Feb10 = new(2026, 2, 10, 0, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>Місяць 2026 із межами за політикою і в стані <c>Open</c>.</summary>
+    private static Period OpenMonth(int month, int graceOffsetDays, int hardCloseOffsetDays)
+    {
+        var start = new DateOnly(2026, month, 1);
+        var period = new Period(
+            projectId: 1, new PeriodKey(202600 + month), sequence: (byte)month,
+            start, start.AddMonths(1).AddDays(-1));
+
+        period.RecomputeBoundaries(
+            new PeriodPolicy(EcrCode.Create("POL"), openOffsetDays: 0, graceOffsetDays: graceOffsetDays,
+                             hardCloseOffsetDays: hardCloseOffsetDays, yearGraceOffsetDays: 0),
+            Site);
+        period.TransitionTo(PeriodState.Open, period.ComputedOpenAt);
+
+        return period;
+    }
+
+    /// <summary>
+    /// ⛔ F-12 (стенд 17.12): політика LAND_OPEN (Open ще 900 днів після кінця місяця) тримає відкритими всі 12 місяців
+    /// року. «Найраніший Open» у грудні давав СІЧЕНЬ; січень не горить (його Open кінчається у 2028), тож поточний —
+    /// календарний грудень.
+    /// </summary>
+    /// <remarks>Мутація: повернути «найраніший Open» — 202601 замість 202612, червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Finding", "F-12")]
+    public void Довга_політика_у_грудні_поточним_робить_грудень_а_не_січень()
+    {
+        var periods = Enumerable.Range(1, 12).Select(m => OpenMonth(m, 900, 900)).ToArray();
+
+        var chosen = Calculator.SelectCurrentPeriod(periods, SiteMidnight(2026, 12, 17), Site);
+
+        Assert.Equal(202612, chosen!.PeriodKeyValue);
+    }
+
+    /// <summary>
+    /// ⚠ F-12: навмисна поведінка для звичайної політики лишається — на початку грудня листопад ще Open до свого строку
+    /// (30.11 + 5 = 5.12), він горить раніше за грудень і лишається поточним.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Finding", "F-12")]
+    public void Звичайна_політика_на_початку_грудня_тримає_листопад_до_його_строку()
+    {
+        var periods = new[] { OpenMonth(11, 5, 20), OpenMonth(12, 5, 20) };
+
+        Assert.Equal(202611, Calculator.SelectCurrentPeriod(periods, SiteMidnight(2026, 12, 3), Site)!.PeriodKeyValue);
+
+        // Межа «горить» — у поясі майданчика: 4.12 23:00 за майданчиком листопад ще Open і поточний.
+        var lateDec4 = TimeZoneInfo.ConvertTimeToUtc(
+            new DateTime(2026, 12, 4, 23, 0, 0, DateTimeKind.Unspecified), Site);
+        Assert.Equal(202611, Calculator.SelectCurrentPeriod(periods, lateDec4, Site)!.PeriodKeyValue);
+    }
+
+    /// <summary>
+    /// ⚠ F-12: рік проєкту скінчився, а місяці ще Open (LAND_OPEN) — поточний останній почалий (грудень), а не січень.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Finding", "F-12")]
+    public void Після_кінця_року_з_довгою_політикою_поточний_останній_почалий_місяць()
+    {
+        var periods = Enumerable.Range(1, 12).Select(m => OpenMonth(m, 900, 900)).ToArray();
+
+        Assert.Equal(202612, Calculator.SelectCurrentPeriod(periods, SiteMidnight(2027, 1, 10), Site)!.PeriodKeyValue);
     }
 
     private static Period Make(int key, PeriodState state)
