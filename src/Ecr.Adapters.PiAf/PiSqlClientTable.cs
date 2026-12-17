@@ -234,6 +234,33 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
     public string? ProbeQuery(string from, string rangeColumn, string idColumn, string modifiedColumn)
         => ViewProbeQuery(from, rangeColumn, idColumn, modifiedColumn);
 
+    /// <inheritdoc />
+    public string? TableQuery(string from, string rangeColumn, IReadOnlyList<string> columns)
+        => ViewTableQuery(from, rangeColumn, columns);
+
+    /// <summary>
+    /// ✎ integ-pi-read-architecture: одне читання вʼюхи для всіх гілок власного запиту — <c>SELECT [a], [b], … FROM &lt;таблиця&gt;
+    /// WHERE [діапазон] &gt;= @PeriodStart AND [діапазон] &lt; @PeriodEnd</c>. Публічний для тестів.
+    /// </summary>
+    /// <param name="from">Таблиця (ланцюжок імен із запиту потоку).</param>
+    /// <param name="rangeColumn">Колонка часу.</param>
+    /// <param name="columns">Колонки (не порожньо).</param>
+    public static string ViewTableQuery(string from, string rangeColumn, IReadOnlyList<string> columns)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(from);
+        ArgumentNullException.ThrowIfNull(columns);
+        if (columns.Count == 0)
+        {
+            throw new ArgumentException("No columns.", nameof(columns));
+        }
+
+        var range = QuoteName(rangeColumn);
+        return new StringBuilder("SELECT ").AppendJoin(", ", columns.Select(QuoteName))
+            .Append(" FROM ").Append(from)
+            .Append(" WHERE ").Append(range).Append(" >= @PeriodStart AND ").Append(range).Append(" < @PeriodEnd")
+            .ToString();
+    }
+
     /// <summary>
     /// ✎ integ-pi-read-architecture: текст проби змін — <c>SELECT [id], [modified] FROM &lt;таблиця&gt; WHERE [діапазон] &gt;= @PeriodStart
     /// AND [діапазон] &lt; @PeriodEnd</c>. RTQP бере ID і час зміни із заголовка події AF, не завантажуючи значень атрибутів (live
