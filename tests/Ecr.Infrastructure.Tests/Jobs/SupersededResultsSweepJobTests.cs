@@ -686,6 +686,66 @@ public sealed class SupersededResultsSweepJobTests(SweepDatabase database) : ICl
         Assert.False(await PurgeKit.RunExistsAsync(after, data.Superseded));
     }
 
+    /// <summary>
+    /// Повторна перевірка #1295 (MED): збій ПІСЛЯ взяття лока (повторний бюджет / перевірка розрахунку) не лишає
+    /// сесійний applock висіти на відкритому з'єднанні — інакше кожен наступний прохід виходив би <c>busy</c> до
+    /// перезапуску. Мутація: перевірки поза try/finally лока — лок не звільнено, тест червоніє.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Збій_після_взяття_лока_звільняє_лок()
+    {
+        var data = await ArrangeAsync(202712);
+        var night = T0.Date.AddDays(24);
+
+        await using (var db = new EcrDbContext(
+                         new DbContextOptionsBuilder<EcrDbContext>()
+                             .UseSqlServer(database.ConnectionString)
+                             .AddInterceptors(new FailOnJobProgressQuery())
+                             .Options))
+        {
+            var job = new SupersededResultsSweepJob(
+                db, new TestClock(LocalToUtc(night.AddHours(3))), new ConfigurationBuilder().Build(),
+                NullLogger<SupersededResultsSweepJob>.Instance);
+            var error = await Record.ExceptionAsync(
+                () => job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None));
+            Assert.IsType<InvalidOperationException>(error);
+        }
+
+        await using (var again = await SqlDistributedLock.TryAcquireAsync(
+                         database.ConnectionString, SupersededResultsSweepJob.DeleteLockResource, CancellationToken.None))
+        {
+            Assert.NotNull(again);
+        }
+
+        await using var after = data.Stand.Builder.CreateContext();
+        Assert.True(await PurgeKit.RunExistsAsync(after, data.Superseded));
+    }
+
+    /// <summary>Падає на запиті до <c>itg.JobProgress</c> (перевірка «йде розрахунок» — уже під локом).</summary>
+    private sealed class FailOnJobProgressQuery : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>>
+            ReaderExecutingAsync(
+                System.Data.Common.DbCommand command,
+                Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+                Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result,
+                CancellationToken cancellationToken = default)
+            => command.CommandText.Contains("[JobProgress]", StringComparison.Ordinal)
+                ? throw new InvalidOperationException("injected: JobProgress query failed")
+                : base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<object>> ScalarExecutingAsync(
+            System.Data.Common.DbCommand command,
+            Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<object> result,
+            CancellationToken cancellationToken = default)
+            => command.CommandText.Contains("[JobProgress]", StringComparison.Ordinal)
+                ? throw new InvalidOperationException("injected: JobProgress query failed")
+                : base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
+    }
+
     /// <summary>Запуск задачі в місцевий момент <paramref name="local"/>; статус і подробиці запису журналу.</summary>
     private static async Task<(string Status, string Details)> ExecuteAtAsync(
         PurgeStand stand, DateTime local, Dictionary<string, string?> settings)
