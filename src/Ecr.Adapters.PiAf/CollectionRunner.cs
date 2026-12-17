@@ -165,9 +165,17 @@ public sealed partial class CollectionRunner(
         // відмови, що й читання: недоступне джерело дає рядок прогону «Degraded» зі звичайним ключем, а не виняток
         // без журналу.
         List<string> paths;
+        IReadOnlyDictionary<string, string> elementIds;
         try
         {
-            paths = await PathsAsync(adapter, entity, maps, ct).ConfigureAwait(false);
+            (paths, elementIds) = await AddressesAsync(adapter, entity, maps, ct).ConfigureAwait(false);
+
+            // ✎ all1217-pi-data-flow: елементи за ID — одним запитом на прогін, до читання значень.
+            if (elementIds.Count > 0 && adapter is IElementIdPrimingSource priming)
+            {
+                await priming.PrimeElementIdsAsync(entity.DataSourceId, [.. elementIds.Values.Distinct(StringComparer.OrdinalIgnoreCase)], ct)
+                    .ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
         {
@@ -450,7 +458,7 @@ public sealed partial class CollectionRunner(
 
                         var refused = Enumerable.Range(0, open.Count).Where(i => outcomes[i].Unauthorized).ToList();
                         var again = await ReadRoundAsync(
-                                batch!, dataSource, sourceEntityId, [.. refused.Select(i => open[i])], interval.ToUtc, runToken)
+                                batch!, dataSource, sourceEntityId, [.. refused.Select(i => open[i])], interval.ToUtc, elementIds, runToken)
                             .ConfigureAwait(false);
 
                         var merged = outcomes.ToArray();
@@ -487,7 +495,7 @@ public sealed partial class CollectionRunner(
 
                 if (open.Count > 0)
                 {
-                    round = ReadRoundAsync(batch!, dataSource, sourceEntityId, open, interval.ToUtc, runToken);
+                    round = ReadRoundAsync(batch!, dataSource, sourceEntityId, open, interval.ToUtc, elementIds, runToken);
                 }
             }
 
@@ -510,7 +518,7 @@ public sealed partial class CollectionRunner(
                         ];
 
                         return (cursors, ReadRoundAsync(
-                            batch!, dataSource, sourceEntityId, cursors, work[index].ToUtc, token));
+                            batch!, dataSource, sourceEntityId, cursors, work[index].ToUtc, elementIds, token));
                     },
                     runToken);
 
@@ -556,7 +564,7 @@ public sealed partial class CollectionRunner(
                         var page = new TimeInterval(state.Cursor, interval.ToUtc);
 
                         var outcome = await ReadAsync(
-                            adapter, dataSource.Id, sourceEntityId, path, page, runToken).ConfigureAwait(false);
+                            adapter, dataSource.Id, sourceEntityId, path, page, elementIds, runToken).ConfigureAwait(false);
 
                         if (outcome.Unauthorized)
                         {
@@ -570,7 +578,7 @@ public sealed partial class CollectionRunner(
                                 reacquired = true;
 
                                 outcome = await ReadAsync(
-                                    adapter, dataSource.Id, sourceEntityId, path, page, runToken)
+                                    adapter, dataSource.Id, sourceEntityId, path, page, elementIds, runToken)
                                     .ConfigureAwait(false);
                             }
 
@@ -1139,10 +1147,14 @@ public sealed partial class CollectionRunner(
         int sourceEntityId,
         string path,
         TimeInterval interval,
+        IReadOnlyDictionary<string, string> elementIds,
         CancellationToken ct)
     {
         var request = new CollectionRequest(
-            dataSourceId, sourceEntityId, path, interval.FromUtc, interval.ToUtc, MaxPointsPerRequest);
+            dataSourceId, sourceEntityId, path, interval.FromUtc, interval.ToUtc, MaxPointsPerRequest)
+        {
+            ElementId = elementIds.GetValueOrDefault(path),
+        };
 
         try
         {
@@ -1493,21 +1505,89 @@ public sealed partial class CollectionRunner(
     /// </summary>
     internal static async Task<List<string>> PathsAsync(
         IExternalDataSource adapter, SourceEntity entity, IReadOnlyList<EntityFieldMap> maps, CancellationToken ct)
+        => (await AddressesAsync(adapter, entity, maps, ct).ConfigureAwait(false)).Paths;
+
+    /// <summary>
+    /// ✎ all1217-pi-data-flow: адреси збору + ID елемента AF кожної адреси (де відомий). Імена елементів AF НЕ унікальні
+    /// (живе джерело: два «1300-EDV-001» у різних гілках) — адаптер читає за ID, коли він є
+    /// (<see cref="CollectionRequest.ElementId"/>); ім'я в адресі лишається для показу й природного ключа точки.
+    /// </summary>
+    /// <remarks>
+    /// <list type="bullet">
+    /// <item>елемент / атрибут елемента з <see cref="SourceElementIdState.Resolved"/> — ID сутності для кожної адреси, чий
+    /// елемент — <see cref="SourceEntity.ElementName"/>;</item>
+    /// <item><see cref="SourceElementIdState.Ambiguous"/> — відмова <c>ECR-INT-0422</c> (<c>elementAmbiguous</c>): система не
+    /// вгадує, котрий із однойменних елементів мався на увазі; адміністратор обирає в переліку звірки;</item>
+    /// <item>атрибут шаблону — розгортання з ID кожного елемента; однойменні елементи шаблону отримують різні адреси
+    /// <c>ім'я{ID}|атрибут</c> (<c>{}</c> заборонені в іменах AF — збігу зі справжнім ім'ям немає), а не зливаються в одну.</item>
+    /// </list>
+    /// </remarks>
+    internal static async Task<(List<string> Paths, IReadOnlyDictionary<string, string> ElementIds)> AddressesAsync(
+        IExternalDataSource adapter, SourceEntity entity, IReadOnlyList<EntityFieldMap> maps, CancellationToken ct)
     {
         var paths = Paths(entity, maps);
+        var ids = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        if (entity.AddressesElement && entity.ElementIdState == SourceElementIdState.Ambiguous)
+        {
+            throw new BusinessRuleException(
+                IExternalDataSource.QueryRefusedCode,
+                $"Ім'я елемента «{entity.ElementName}» неоднозначне в джерелі: оберіть елемент у звірці ID.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = ElementAmbiguousKey,
+                    ["element"] = entity.ElementName,
+                });
+        }
 
         if (entity.Kind != SourceEntityKind.TemplateAttribute || maps.Count > 0)
         {
-            return paths;
+            if (entity.AddressesElement && entity.ElementIdState == SourceElementIdState.Resolved
+                && entity.ExternalElementId is { } id)
+            {
+                foreach (var path in paths.Where(p => string.Equals(ElementOf(p), entity.ElementName, StringComparison.OrdinalIgnoreCase)))
+                {
+                    ids[path] = id;
+                }
+            }
+
+            return (paths, ids);
         }
 
         var expanded = new List<string>();
         foreach (var path in paths)
         {
-            expanded.AddRange(await adapter.ExpandTemplateAttributeAsync(entity.DataSourceId, path, ct).ConfigureAwait(false));
+            var addresses = adapter is ITemplateElementExpansionSource withIds
+                ? await withIds.ExpandTemplateAttributeElementsAsync(entity.DataSourceId, path, ct).ConfigureAwait(false)
+                : [.. (await adapter.ExpandTemplateAttributeAsync(entity.DataSourceId, path, ct).ConfigureAwait(false))
+                    .Select(p => new SourceElementAddress(p, null))];
+
+            foreach (var address in addresses)
+            {
+                if (expanded.Contains(address.Path, StringComparer.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                expanded.Add(address.Path);
+                if (address.ElementId is { } elementId)
+                {
+                    ids[address.Path] = elementId;
+                }
+            }
         }
 
-        return [.. expanded.Distinct(StringComparer.OrdinalIgnoreCase)];
+        return (expanded, ids);
+    }
+
+    /// <summary>Ключ відмови: ім'я елемента неоднозначне (<see cref="SourceElementIdState.Ambiguous"/>).</summary>
+    public const string ElementAmbiguousKey = "err.ECR-INT-0422.elementAmbiguous";
+
+    /// <summary>Елемент адреси <c>елемент|атрибут</c> (або вся адреса без <c>|</c>).</summary>
+    private static string ElementOf(string path)
+    {
+        var split = path.IndexOf('|', StringComparison.Ordinal);
+        return split > 0 ? path[..split] : path;
     }
 
     private static int Percent(int done, int total)

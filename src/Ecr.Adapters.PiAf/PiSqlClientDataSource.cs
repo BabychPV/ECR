@@ -283,7 +283,17 @@ public sealed partial class PiSqlClientDataSource(
         string attribute,
         CancellationToken ct)
     {
-        if (!templates.TryGetValue((source.Id, element), out var template))
+        // ✎ all1217-pi-data-flow: з ID елемента — шаблон за ID (кеш прогону) і фільтр `e.ID = ?` (PiSqlClientElementIds).
+        var byId = ByIdValueText(queryText ?? Query(source.Code, ValueQueryKey, DefaultValueQuery), request.ElementId) is not null
+            ? request.ElementId
+            : null;
+
+        string? template;
+        if (byId is not null)
+        {
+            template = await TemplateByIdAsync(connection, source, byId, request.SourcePath, ct).ConfigureAwait(false);
+        }
+        else if (!templates.TryGetValue((source.Id, element), out template))
         {
             var lookup = await TemplateAsync(connection, source.Code, element, ct).ConfigureAwait(false);
 
@@ -294,10 +304,13 @@ public sealed partial class PiSqlClientDataSource(
         }
 
         using var command = NewCommand(connection);
-        command.CommandText = queryText is null
+        var text = queryText is null
             ? ValueQuery(source.Code, template, attribute)
             : Fill(queryText, template, attribute);
-        command.Parameters.Add(new OdbcParameter("element", OdbcType.NVarChar) { Value = element });
+        command.CommandText = ByIdValueText(text, byId) ?? text;
+        command.Parameters.Add(byId is null
+            ? new OdbcParameter("element", OdbcType.NVarChar) { Value = element }
+            : ElementIdParameter(byId));
         command.Parameters.Add(clock.Parameter("from", request.FromUtc));
         command.Parameters.Add(clock.Parameter("to", request.ToUtc));
 
@@ -1880,14 +1893,24 @@ public sealed partial class PiSqlClientDataSource(
             _ => (null, raw.ToString()),
         };
 
-    /// <summary>Розбирає шлях на елемент і атрибут.</summary>
-    private static (string Element, string Attribute) Split(string sourcePath)
+    /// <summary>
+    /// Розбирає шлях на елемент і атрибут. ✎ all1217-pi-data-flow: суфікс <c>{ID}</c> однойменних елементів
+    /// (<see cref="ElementAddresses"/>) зрізається — ім'я елемента без нього; сам ID іде в <see cref="CollectionRequest.ElementId"/>.
+    /// </summary>
+    internal static (string Element, string Attribute) Split(string sourcePath)
     {
         var separator = sourcePath.LastIndexOf('|');
 
         return separator > 0
-            ? (sourcePath[..separator], sourcePath[(separator + 1)..])
+            ? (ElementNameOf(sourcePath[..separator]), sourcePath[(separator + 1)..])
             : (sourcePath, sourcePath);
+    }
+
+    /// <summary>Ім'я елемента без суфікса <c>{ID}</c> (<c>{}</c> заборонені в іменах AF — справжнє ім'я не зріжеться).</summary>
+    internal static string ElementNameOf(string element)
+    {
+        var open = element.LastIndexOf('{');
+        return open > 0 && element.EndsWith('}') ? element[..open] : element;
     }
 
     /// <summary>

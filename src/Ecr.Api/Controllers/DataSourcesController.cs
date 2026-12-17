@@ -34,7 +34,8 @@ public sealed class DataSourcesController(
     TestDataSourceFormHandler testForm,
     BrowseSourceCatalogHandler catalog,
     ProbeSourcePathHandler probe,
-    Ecr.Application.Sources.ReclassifySourceEntitiesHandler reclassify) : ControllerBase
+    Ecr.Application.Sources.ReclassifySourceEntitiesHandler reclassify,
+    Ecr.Application.Sources.ResolveSourceElementIdsHandler elementIds) : ControllerBase
 {
     /// <summary>
     /// Перекласифікація наявних сутностей збору з'єднання на види <c>D-597</c> (DESIGN-PI-FLOW §1, AC-R).
@@ -59,6 +60,20 @@ public sealed class DataSourcesController(
     public async Task<IActionResult> Reclassify(
         int id, [FromQuery] bool? apply, [FromQuery] bool? revert, CancellationToken ct)
         => Ok(await reclassify.HandleAsync(id, apply ?? false, revert ?? false, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// ✎ all1217-pi-data-flow: звірка ID елементів AF сутностей збору з'єднання (імена AF не унікальні — збір читає за ID).
+    /// Право <c>Integration.Manage</c>. Неоднозначні імена — стан <c>Ambiguous</c> з кандидатами (ID + шляхи) для вибору.
+    /// </summary>
+    /// <param name="id">З'єднання.</param>
+    /// <param name="apply"><c>false</c> (типово) — лише звіт; <c>true</c> — запис з журналом.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpPost("{id:int}/entities/element-ids")]
+    [ProducesResponseType<Ecr.Application.Sources.SourceElementIdReport>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ResolveElementIds(int id, [FromQuery] bool? apply, CancellationToken ct)
+        => Ok(await elementIds.HandleAsync(id, apply ?? false, ct).ConfigureAwait(false));
 
     /// <summary>
     /// Каталог імен джерела для мапінгу (ФВ-13.13). Право <c>Integration.Manage</c>.

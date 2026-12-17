@@ -74,6 +74,12 @@ public sealed class SourceEntityConfiguration : IEntityTypeConfiguration<SourceE
         builder.Property(x => x.ValidToAttribute).HasMaxLength(SourceEntity.MaxValidityAttributeLength);
         // PI-FLOW-C2 (AC-8): атрибут бізнес-ключа, nullable — наявні рядки зіставляються за ID, як раніше.
         builder.Property(x => x.KeyAttribute).HasMaxLength(SourceEntity.MaxKeyAttributeLength);
+        // ✎ all1217-pi-data-flow: ID елемента AF (імена не унікальні) і його стан; nullable / 0 — наявні рядки «не визначено»,
+        // збираються за іменем, як раніше, доки звірка (ResolveSourceElementIdsHandler) не визначить ID.
+        builder.Property(x => x.ExternalElementId).HasMaxLength(SourceEntity.MaxExternalElementIdLength);
+        builder.Property(x => x.ElementIdState).HasColumnType("tinyint");
+        builder.ToTable("SourceEntity", "ext", t => t.HasCheckConstraint(
+            "CK_SE_ElementIdState", "[ElementIdState] BETWEEN 0 AND 3"));
         builder.ToTable("SourceEntity", "ext", t => t.HasCheckConstraint(
             "CK_SE_OnMissingInSource", "[OnMissingInSource] IN (0, 1, 2)"));
 

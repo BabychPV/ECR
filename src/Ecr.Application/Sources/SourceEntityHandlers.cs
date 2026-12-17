@@ -490,6 +490,8 @@ public sealed record CreateSourceEntityCommand(
 /// <param name="ReadMethod">Спосіб читання (integ-pi-source-wizard); <c>null</c> — наявні рядки, як раніше.</param>
 /// <param name="SourceSql">Власний запит (лише спосіб <c>Sql</c>).</param>
 /// <param name="Columns">Обрані колонки з ролями; <c>null</c> — набір не задано.</param>
+/// <param name="ExternalElementId">✎ all1217-pi-data-flow: ID елемента AF, за яким читає збір; <c>null</c> — не визначено.</param>
+/// <param name="ElementIdState">Стан ID елемента (звірка; <c>Ambiguous</c> — обирає адміністратор).</param>
 public sealed record SourceEntityDto(
     int Id,
     int DataSourceId,
@@ -508,7 +510,9 @@ public sealed record SourceEntityDto(
     string? KeyAttribute = null,
     SourceReadMethod? ReadMethod = null,
     string? SourceSql = null,
-    IReadOnlyList<SourceEntityColumnDto>? Columns = null)
+    IReadOnlyList<SourceEntityColumnDto>? Columns = null,
+    string? ExternalElementId = null,
+    SourceElementIdState ElementIdState = SourceElementIdState.Unresolved)
 {
     /// <summary>DTO з сутності.</summary>
     /// <param name="entity">Сутність.</param>
@@ -524,7 +528,9 @@ public sealed record SourceEntityDto(
             entity.ReadMethod, entity.SourceSql,
             entity.Columns.Count == 0
                 ? null
-                : [.. entity.Columns.OrderBy(c => c.Ordinal).Select(c => new SourceEntityColumnDto(c.ColumnName, c.Role, c.EcrName, c.DataType))]);
+                : [.. entity.Columns.OrderBy(c => c.Ordinal).Select(c => new SourceEntityColumnDto(c.ColumnName, c.Role, c.EcrName, c.DataType))],
+            entity.ExternalElementId,
+            entity.ElementIdState);
     }
 }
 

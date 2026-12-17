@@ -4803,6 +4803,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/data-sources/{id}/entities/element-ids": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * ✎ all1217-pi-data-flow: звірка ID елементів AF сутностей збору з'єднання (імена AF не унікальні — збір читає за ID).
+         *     Право `Integration.Manage`. Неоднозначні імена — стан `Ambiguous` з кандидатами (ID + шляхи) для вибору.
+         */
+        post: {
+            parameters: {
+                query?: {
+                    /** @description `false` (типово) — лише звіт; `true` — запис з журналом. */
+                    apply?: boolean;
+                };
+                header?: never;
+                path: {
+                    /** @description З'єднання. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceElementIdReport"];
+                        "text/json": components["schemas"]["SourceElementIdReport"];
+                        "text/plain": components["schemas"]["SourceElementIdReport"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/data-sources/{id}/entities/reclassify": {
         parameters: {
             query?: never;
@@ -33123,6 +33192,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources/{id}/element-id": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * ✎ all1217-pi-data-flow: вибір адміністратора — ID елемента AF для сутності з неоднозначним іменем (лише з
+         *     кандидатів цього імені). Право `Integration.Manage`; запис у журнал структурних змін.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Сутність збору. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SetSourceEntityElementIdRequest"];
+                    "application/json": components["schemas"]["SetSourceEntityElementIdRequest"];
+                    "text/json": components["schemas"]["SetSourceEntityElementIdRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceElementIdItem"];
+                        "text/json": components["schemas"]["SourceElementIdItem"];
+                        "text/plain": components["schemas"]["SourceElementIdItem"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sources/{id}/key-attribute": {
         parameters: {
             query?: never;
@@ -58269,6 +58422,11 @@ export interface components {
             /** @description Власний запит — лише для `Sql`. */
             sql: null | string;
         };
+        /** @description ✎ all1217-pi-data-flow: тіло `PUT /sources/{id}/element-id`. */
+        SetSourceEntityElementIdRequest: {
+            /** @description ID елемента AF з кандидатів імені. */
+            elementId: null | string;
+        };
         /** @description Атрибут бізнес-ключа сутності збору (PI-FLOW-C2, AC-8). */
         SetSourceEntityKeyAttributeRequest: {
             /** @description Атрибут ключа; `null` — зіставлення за `ID` AF. */
@@ -59055,6 +59213,52 @@ export interface components {
             /** @description Різні незіставлені значення (не більше int SourceDryRunHandler.MaxUnmatchedValues). */
             values: string[];
         };
+        /** @description ✎ all1217-pi-data-flow: елемент AF — кандидат за іменем. */
+        SourceElementCandidate: {
+            /** @description Незмінний `ID` елемента. */
+            elementId: string;
+            /** @description Повні шляхи ієрархії (`\батьки\…\ім'я`), для вибору людиною. */
+            paths: string[];
+        };
+        /** @description Рядок звіту звірки. */
+        SourceElementIdItem: {
+            /** @description Кандидати неоднозначного імені — для вибору адміністратором. */
+            candidates: components["schemas"]["SourceElementCandidate"][];
+            /** @description Код (показ). */
+            code: string;
+            /** @description Визначений ID; `null` — немає. */
+            elementId: null | string;
+            /** @description Ім'я елемента, за яким шукали. */
+            elementName: string;
+            /** @description Стан до. */
+            from: components["schemas"]["SourceElementIdState"];
+            /** @description Причина (ResolveSourceElementIdsHandler.`Reason*`). */
+            reason: string;
+            /**
+             * Format: int32
+             * @description Сутність збору.
+             */
+            sourceEntityId: number;
+            /** @description Стан після (у пробному прогоні — запланований). */
+            to: components["schemas"]["SourceElementIdState"];
+        };
+        /** @description ✎ all1217-pi-data-flow: звіт звірки ID елементів з'єднання. */
+        SourceElementIdReport: {
+            /** @description Зміни записано. */
+            applied: boolean;
+            /**
+             * Format: int32
+             * @description З'єднання.
+             */
+            dataSourceId: number;
+            /** @description Рядок на кожну сутність, що адресує елемент. */
+            items: components["schemas"]["SourceElementIdItem"][];
+        };
+        /**
+         * @description ✎ all1217-pi-data-flow: стан ідентифікатора елемента AF сутності збору (`ext.SourceEntity.ElementIdState`).
+         * @enum {unknown}
+         */
+        SourceElementIdState: "Unresolved" | "Resolved" | "Ambiguous" | "NotFound";
         /** @description ✎ all1217-pi-data-flow: повні шляхи ієрархії AF одного елемента. */
         SourceElementPathsDto: {
             /** @description Елемент. */
@@ -59086,8 +59290,12 @@ export interface components {
             dataSourceId: number;
             /** @description Підпис. */
             displayName: null | string;
+            /** @description Стан ID елемента (звірка; `Ambiguous` — обирає адміністратор). */
+            elementIdState?: components["schemas"]["SourceElementIdState"];
             /** @description Шлях в ієрархії. */
             entityPath: null | string;
+            /** @description ✎ all1217-pi-data-flow: ID елемента AF, за яким читає збір; `null` — не визначено. */
+            externalElementId?: null | string;
             /**
              * Format: int32
              * @description Ідентифікатор `ext.SourceEntity`.

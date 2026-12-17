@@ -21,7 +21,7 @@ namespace Ecr.Adapters.PiAf;
 /// </para>
 /// ⛔ Тільки читання (<c>D-44</c>).
 /// </remarks>
-public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource
+public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, ITemplateElementExpansionSource
 {
     /// <summary>Шаблони елементів бази AF; колонка <c>TemplateName</c>.</summary>
     public const string DefaultCatalogTemplatesQuery = """
@@ -100,6 +100,19 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource
         WHERE eh.ElementID = ?
         """;
 
+    /// <summary>
+    /// ✎ all1217-pi-data-flow: елементи за іменем (параметр — ім'я): <c>ElementId</c>, <c>Path</c> (батьківський шлях),
+    /// <c>Name</c>; рядок на кожне місце елемента в ієрархії.
+    /// </summary>
+    public const string DefaultElementsByNameQuery = """
+        SELECT eh.ElementID AS ElementId, eh.Path AS Path, eh.Name AS Name
+        FROM [Master].[Element].[ElementHierarchy] eh
+        WHERE eh.Name = ?
+        """;
+
+    /// <summary>Ключ перевизначення <see cref="DefaultElementsByNameQuery"/>.</summary>
+    public const string ElementsByNameQueryKey = "PiSqlClient:ElementsByNameQuery";
+
     /// <summary>Ключ перевизначення <see cref="DefaultElementPathsQuery"/>.</summary>
     public const string ElementPathsQueryKey = "PiSqlClient:ElementPathsQuery";
 
@@ -156,8 +169,9 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource
     /// PI-FLOW-C: елементи шаблону (параметр <c>?</c> — ім'я шаблону) для збору атрибута шаблону; колонка
     /// <c>ElementName</c>. Та сама форма, що <see cref="DefaultCatalogTemplateQuery"/>, лише елементи.
     /// </summary>
+    /// ✎ all1217-pi-data-flow: + <c>ElementId</c> (необов'язкова в перевизначенні) — імена AF не унікальні, збір читає за ID.
     public const string DefaultTemplateElementsQuery = """
-        SELECT e.Name AS ElementName
+        SELECT e.Name AS ElementName, e.ID AS ElementId
         FROM [Master].[Element].[Element] e
         WHERE e.Template = ?
         ORDER BY e.Name
@@ -317,6 +331,55 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource
         return [.. elements.Select(element => $"{element}|{attribute}")];
     }
 
+    /// <summary>
+    /// ✎ all1217-pi-data-flow: <see cref="ExpandTemplateAttributeAsync"/> з ID кожного елемента. Однойменні елементи
+    /// шаблону (імена AF не унікальні) — окремі адреси <c>ім'я{ID}|атрибут</c>; унікальні імена — <c>ім'я|атрибут</c>, як
+    /// раніше (сирі точки наявних адрес не переїжджають).
+    /// </summary>
+    public async Task<IReadOnlyList<SourceElementAddress>> ExpandTemplateAttributeElementsAsync(
+        int dataSourceId, string templateAttribute, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(templateAttribute);
+
+        var split = templateAttribute.IndexOf('|', StringComparison.Ordinal);
+        if (split <= 0 || split == templateAttribute.Length - 1)
+        {
+            return [];
+        }
+
+        var template = templateAttribute[..split];
+        var attribute = templateAttribute[(split + 1)..];
+
+        var source = await store.FindDataSourceAsync(dataSourceId, ct).ConfigureAwait(false)
+                     ?? throw Unavailable($"Джерело {dataSourceId} не існує або вимкнене.", dataSourceId);
+
+        var elements = await WithConnectionAsync(
+                source,
+                connection => ReadAllTemplateElementIdsAsync(
+                    source.Code, template, (command, read) => RunAsync(connection, command, read, ct), ct),
+                ct)
+            .ConfigureAwait(false);
+
+        return ElementAddresses(elements, attribute);
+    }
+
+    /// <summary>Адреси збору елементів шаблону: однойменні (з ID) — <c>ім'я{ID}|атрибут</c>, решта — <c>ім'я|атрибут</c>.</summary>
+    internal static List<SourceElementAddress> ElementAddresses(IReadOnlyList<TemplateElement> elements, string attribute)
+    {
+        var duplicated = elements
+            .GroupBy(e => e.Name, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Count() > 1)
+            .Select(g => g.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        return
+        [
+            .. elements.Select(e => e.Id is { } id && duplicated.Contains(e.Name)
+                ? new SourceElementAddress($"{e.Name}{{{id}}}|{attribute}", id)
+                : new SourceElementAddress($"{e.Name}|{attribute}", e.Id)),
+        ];
+    }
+
     /// <summary>Параметр команди каталогу.</summary>
     internal sealed record CatalogParameter(string Name, OdbcType Type, object Value);
 
@@ -385,6 +448,11 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource
     }
 
     /// <summary>Команда шляхів ієрархії елемента за <c>ID</c>.</summary>
+    internal CatalogCommand ElementsByNameCommand(string dataSourceCode, string elementName)
+        => Command(
+            dataSourceCode, ElementsByNameQueryKey, DefaultElementsByNameQuery, SourceCatalogKinds.Element, null, null,
+            Text("name", elementName));
+
     internal CatalogCommand ElementPathsCommand(string dataSourceCode, string elementId)
         => Command(
             dataSourceCode, ElementPathsQueryKey, DefaultElementPathsQuery, SourceCatalogKinds.Element, null, null,
@@ -425,7 +493,11 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource
     /// Команда переліку елементів шаблону (PI-FLOW-C); <paramref name="after"/> — ключ сторінки: умова
     /// <c>e.Name &gt; ?</c> у ТИПОВОМУ тексті (у перевизначений текст умову надійно не вставити — він читається цілим).
     /// </summary>
-    internal CatalogCommand TemplateElementsCommand(string dataSourceCode, string template, string? after = null)
+    /// <remarks>
+    /// ✎ all1217-pi-data-flow: <paramref name="inclusive"/> — <c>e.Name &gt;= ?</c>: однойменні елементи на межі сторінки
+    /// перечитуються наступною сторінкою (дедуплікація — за ID), а не губляться.
+    /// </remarks>
+    internal CatalogCommand TemplateElementsCommand(string dataSourceCode, string template, string? after = null, bool inclusive = false)
     {
         var command = Command(
             dataSourceCode, TemplateElementsQueryKey, DefaultTemplateElementsQuery, SourceCatalogKinds.Element,
@@ -435,7 +507,7 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource
             ? command
             : command with
             {
-                Text = WithFilter(command.Text, "e.Name > ?"),
+                Text = WithFilter(command.Text, inclusive ? "e.Name >= ?" : "e.Name > ?"),
                 Parameters = [.. command.Parameters, Text("after", after)],
             };
     }
@@ -460,38 +532,77 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource
         Func<CatalogCommand, Func<DbDataReader, Task<TemplateElementPage>>, Task<TemplateElementPage>> run,
         CancellationToken ct)
     {
+        var elements = await ReadAllTemplateElementIdsAsync(dataSourceCode, template, run, ct).ConfigureAwait(false);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return [.. elements.Select(e => e.Name).Where(seen.Add)];
+    }
+
+    /// <summary>
+    /// ✎ all1217-pi-data-flow: усі елементи шаблону з ID (кожен раз; без ID — кожне ім'я раз). Сторінка, що впирається в
+    /// стелю, віддає однойменний «хвіст» наступній сторінці (<c>e.Name &gt;= останнє</c>) — однойменні елементи на межі
+    /// не губляться; дедуплікація за ID. Сторінка з одного імені — далі строго <c>&gt;</c> (запобіжник від циклу).
+    /// </summary>
+    internal async Task<IReadOnlyList<TemplateElement>> ReadAllTemplateElementIdsAsync(
+        string dataSourceCode,
+        string template,
+        Func<CatalogCommand, Func<DbDataReader, Task<TemplateElementPage>>, Task<TemplateElementPage>> run,
+        CancellationToken ct)
+    {
         var paged = ConfiguredQuery(settings, dataSourceCode, TemplateElementsQueryKey) is null;
         var limit = paged ? TemplateElementsPageSize : int.MaxValue;
-        var result = new List<string>();
+        var result = new List<TemplateElement>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string? after = null;
+        var inclusive = false;
 
         while (true)
         {
             var page = await run(
-                    TemplateElementsCommand(dataSourceCode, template, after),
+                    TemplateElementsCommand(dataSourceCode, template, after, inclusive),
                     reader => ReadTemplateElementPageAsync(reader, limit, ct))
                 .ConfigureAwait(false);
 
-            result.AddRange(page.Names.Where(seen.Add));
+            var rows = page.Elements;
+            var tail = page.Last;
+            var nextInclusive = false;
+            if (paged && page.Full && tail is not null && page.Elements.All(e => e.Id is not null))
+            {
+                // Хвіст з імені `tail` — у наступну сторінку разом з рештою однойменних.
+                var head = rows.Where(e => !string.Equals(e.Name, tail, StringComparison.OrdinalIgnoreCase)).ToList();
+                if (head.Count > 0)
+                {
+                    rows = head;
+                    nextInclusive = true;
+                }
+            }
 
-            if (!paged || !page.Full || page.Last is not { } last
-                || string.Equals(last, after, StringComparison.Ordinal))
+            result.AddRange(rows.Where(e => seen.Add(e.Id is { } id ? "#" + id : "@" + e.Name)));
+
+            if (!paged || !page.Full || tail is null
+                || (string.Equals(tail, after, StringComparison.Ordinal) && !inclusive))
             {
                 return result;
             }
 
-            after = last;
+            after = tail;
+            inclusive = nextInclusive;
         }
     }
 
+    /// <summary>Елемент шаблону: ім'я і ID (<c>null</c> — перевизначений запит без колонки <c>ElementId</c>).</summary>
+    internal sealed record TemplateElement(string Name, string? Id);
+
     /// <summary>Сторінка переліку елементів шаблону.</summary>
-    /// <param name="Names">Імена (без порожніх).</param>
+    /// <param name="Elements">Елементи (без порожніх імен).</param>
     /// <param name="Full">Прочитано рівно стелю сторінки — далі можуть бути ще рядки.</param>
     /// <param name="Last">Останнє непорожнє ім'я — ключ наступної сторінки.</param>
-    internal sealed record TemplateElementPage(IReadOnlyList<string> Names, bool Full, string? Last);
+    internal sealed record TemplateElementPage(IReadOnlyList<TemplateElement> Elements, bool Full, string? Last)
+    {
+        /// <summary>Імена елементів сторінки.</summary>
+        public IReadOnlyList<string> Names => [.. Elements.Select(e => e.Name)];
+    }
 
-    /// <summary>Не більше <paramref name="limit"/> рядків переліку елементів шаблону.</summary>
+    /// <summary>Не більше <paramref name="limit"/> рядків переліку елементів шаблону; <c>ElementId</c> — необов'язкова.</summary>
     internal static async Task<TemplateElementPage> ReadTemplateElementPageAsync(
         DbDataReader reader, int limit, CancellationToken ct)
     {
@@ -499,7 +610,7 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource
 
         var row = new CatalogRow(reader);
         row.Require("ElementName");
-        var names = new List<string>();
+        var elements = new List<TemplateElement>();
         var rows = 0;
         string? last = null;
 
@@ -509,12 +620,13 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource
             row.Load(reader);
             if (row.Text("ElementName") is { } element && !string.IsNullOrWhiteSpace(element))
             {
-                names.Add(element);
+                var id = row.Value("ElementId") is { } raw ? Convert.ToString(raw, CultureInfo.InvariantCulture) : null;
+                elements.Add(new TemplateElement(element, string.IsNullOrWhiteSpace(id) ? null : id));
                 last = element;
             }
         }
 
-        return new TemplateElementPage(names, rows >= limit, last);
+        return new TemplateElementPage(elements, rows >= limit, last);
     }
 
     /// <summary>Шаблон <c>LIKE</c> для пошуку: <c>%term%</c>, де <c>[</c>, <c>%</c>, <c>_</c> — літерали.</summary>
