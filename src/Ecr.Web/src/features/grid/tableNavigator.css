@@ -413,6 +413,9 @@
   z-index: 150;
   padding: 8px 12px;
   background: var(--ecr-ground);
+  /* ✎ fx-sheetbottom-regress: на весь екран змінна підгонки (`--ecr-grid-h`, її ставить сторінці `gridFitHeight`) не діє — сітка тут
+     calc(100dvh - 150px); без цього попередній перегляд і слоти читали б вищу змінну предка й рядок «аркуші» піднімався над низом вікна. */
+  --ecr-grid-h: calc(100dvh - 150px);
   overflow: auto;
 }
 

@@ -292,7 +292,8 @@ test.describe('Нижній рядок під таблицею (ui-sheet-bottom)
       const box = await bar.boundingBox();
       const viewport = page.viewportSize()?.height ?? 0;
       expect(box, 'нижній рядок має розмір').toBeTruthy();
-      expect((box?.y ?? 0) + (box?.height ?? 0), `прогін ${String(i + 1)}/${String(Repeats)}: рядок не внизу вікна`).toBeGreaterThanOrEqual(viewport - 24);
+      const fitState = await page.evaluate(() => `var=${document.querySelector<HTMLElement>('.ecr-doc-split')?.style.getPropertyValue('--ecr-grid-h') ?? ''}; grid=${String(document.querySelector('revo-grid')?.getBoundingClientRect().height)}`);
+      expect((box?.y ?? 0) + (box?.height ?? 0), `прогін ${String(i + 1)}/${String(Repeats)}: рядок не внизу вікна (${fitState})`).toBeGreaterThanOrEqual(viewport - 24);
 
       const scroll = page.getByTestId('grid-hscroll');
       const start = await resetToStart(page);
