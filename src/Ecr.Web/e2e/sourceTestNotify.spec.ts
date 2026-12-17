@@ -1,6 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test, type Page, type Route } from '@playwright/test';
+import { removeDataSource } from './dataSourceCleanup';
 
 /**
  * source-test-hang (defect-2026-12-09, «Доповнення» + п. 4 виправлення): «Проверить подключение» на картці з'єднання
@@ -66,10 +67,7 @@ async function createConnection(page: Page): Promise<Created> {
 
 async function removeConnection(page: Page, source: Created): Promise<void> {
   await page.unrouteAll({ behavior: 'ignoreErrors' });
-  const removed = await page.request.delete(`/api/v1/data-sources/${source.id}`, {
-    headers: { 'If-Match': `"${source.rowVersion}"` },
-  });
-  expect(removed.ok(), `прибирання з'єднання: ${removed.status()}`).toBe(true);
+  await removeDataSource(page.request, source.id);
 }
 
 async function openCard(page: Page, code: string): Promise<void> {

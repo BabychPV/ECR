@@ -50,10 +50,10 @@ public sealed class SourceDeleteHandler(
     ISourceDeletionScheduling scheduling)
 {
     /// <summary>Право на з'єднання й сутності.</summary>
-    public const string Permission = CalcSubjectStreamService.ManagePermission;
+    public const string Permission = "Integration.Manage";
 
     /// <summary>Друге право для потоків (і для з'єднань/сутностей, що тягнуть потоки).</summary>
-    public const string StreamPermission = CalcSubjectStreamService.SourceBindingPermission;
+    public const string StreamPermission = "Calculation.ManageSourceBinding";
 
     /// <summary>Ціль задачі стирання.</summary>
     /// <param name="deletionId">Запис кошика.</param>

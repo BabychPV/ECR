@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Ecr.Application.Errors;
 using Ecr.Application.Sources.Deletion;
+using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Errors;
 using Microsoft.Data.SqlClient;
@@ -30,8 +31,12 @@ namespace Ecr.Infrastructure.Persistence.Deletion;
 /// з місця наступним проходом.
 /// </para>
 /// </remarks>
-public sealed class SourceDeletionStore(EcrDbContext db) : ISourceDeletionStore
+public sealed class SourceDeletionStore(EcrDbContext db, IClock? clock = null) : ISourceDeletionStore
 {
+    private readonly IClock _clock = clock ?? new SystemClock();
+
+    private DateTime Now => _clock.UtcNow;
+
     private static SourceDeletionPlan? _plan;
 
     /// <summary>План стирання (один на процес: модель незмінна).</summary>
@@ -131,7 +136,7 @@ public sealed class SourceDeletionStore(EcrDbContext db) : ISourceDeletionStore
                         && (d.State == SourceDeletionState.Deleted || d.State == SourceDeletionState.Purging))
             .OrderByDescending(d => d.Id)
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
-        return row is null ? null : ToView(row, DateTime.UtcNow);
+        return row is null ? null : ToView(row, Now);
     }
 
     /// <inheritdoc />
@@ -278,7 +283,7 @@ public sealed class SourceDeletionStore(EcrDbContext db) : ISourceDeletionStore
             .OrderByDescending(d => d.Id)
             .Take(200)
             .ToListAsync(ct).ConfigureAwait(false);
-        var now = DateTime.UtcNow;
+        var now = Now;
         return [.. rows.Select(r => ToView(r, now))];
     }
 

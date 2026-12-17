@@ -66,13 +66,20 @@ public sealed class ScopeImpactProvider(EcrDbContext db) : ISourceDeleteImpactPr
         var months = await db.CalcSubjectPeriods.AsNoTracking().Where(p => streamIds.Contains(p.CalcSubjectId))
             .GroupBy(p => p.CalcSubjectId).Select(g => new { g.Key, Count = g.Count() })
             .ToDictionaryAsync(g => g.Key, g => g.Count, ct).ConfigureAwait(false);
+        var results = await db.CalculationResults.AsNoTracking().Where(r => r.CalcSubjectId != null && streamIds.Contains(r.CalcSubjectId.Value))
+            .GroupBy(r => r.CalcSubjectId!.Value).Select(g => new { g.Key, Count = g.LongCount() })
+            .ToDictionaryAsync(g => g.Key, g => g.Count, ct).ConfigureAwait(false);
         var streams = await db.CalcSubjects.AsNoTracking().Where(s => streamIds.Contains(s.Id)).OrderBy(s => s.Code)
             .Select(s => new { s.Id, s.Code, s.Name, s.IsActive }).ToListAsync(ct).ConfigureAwait(false);
+
+        // Detail — «місяців/результатів» (числа; підпис будує клієнт мовою людини).
         impact.AddGroup(
             SourceDeleteImpactKinds.Streams,
             [.. streams.Select(s => new SourceDeleteImpactItem(
                 s.Code, s.Name, s.IsActive ? "Active" : "Inactive",
-                months.TryGetValue(s.Id, out var n) ? n.ToString(CultureInfo.InvariantCulture) : null))]);
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{months.GetValueOrDefault(s.Id)}/{results.GetValueOrDefault(s.Id)}")))]);
     }
 }
 

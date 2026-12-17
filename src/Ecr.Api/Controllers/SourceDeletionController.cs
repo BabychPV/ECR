@@ -2,7 +2,6 @@ using Ecr.Application.Sources.Deletion;
 using Ecr.Domain.Entities.External;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Net.Http.Headers;
 
 namespace Ecr.Api.Controllers;
@@ -32,7 +31,7 @@ public sealed class SourceDeletionController(SourceDeleteHandler handler) : Cont
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DataSourceImpact(int id, CancellationToken ct)
-        => await ImpactAsync(SourceDeletionKind.DataSource, id, ct).ConfigureAwait(false);
+        => WithETag(await handler.PreviewAsync(SourceDeletionKind.DataSource, id, ct).ConfigureAwait(false));
 
     /// <summary>Видаляє з'єднання (з усіма сутностями й потоками) у кошик.</summary>
     /// <param name="id">З'єднання.</param>
@@ -45,8 +44,8 @@ public sealed class SourceDeletionController(SourceDeleteHandler handler) : Cont
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> DeleteDataSource(
-        int id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] SourceDeleteRequest? request, CancellationToken ct)
-        => await DeleteAsync(SourceDeletionKind.DataSource, id, request, ct).ConfigureAwait(false);
+        int id, [FromBody] SourceDeleteRequest? request, CancellationToken ct)
+        => Accepted(await handler.DeleteAsync(SourceDeletionKind.DataSource, id, IfMatch(), request ?? EmptyRequest, ct).ConfigureAwait(false));
 
     /// <summary>Відновлює з'єднання з кошика.</summary>
     /// <param name="id">З'єднання.</param>
@@ -67,7 +66,7 @@ public sealed class SourceDeletionController(SourceDeleteHandler handler) : Cont
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> EntityImpact(int id, CancellationToken ct)
-        => await ImpactAsync(SourceDeletionKind.SourceEntity, id, ct).ConfigureAwait(false);
+        => WithETag(await handler.PreviewAsync(SourceDeletionKind.SourceEntity, id, ct).ConfigureAwait(false));
 
     /// <summary>Видаляє сутність збору (з підлеглими й потоками, що її читають) у кошик.</summary>
     /// <param name="id">Сутність.</param>
@@ -80,8 +79,8 @@ public sealed class SourceDeletionController(SourceDeleteHandler handler) : Cont
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> DeleteEntity(
-        int id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] SourceDeleteRequest? request, CancellationToken ct)
-        => await DeleteAsync(SourceDeletionKind.SourceEntity, id, request, ct).ConfigureAwait(false);
+        int id, [FromBody] SourceDeleteRequest? request, CancellationToken ct)
+        => Accepted(await handler.DeleteAsync(SourceDeletionKind.SourceEntity, id, IfMatch(), request ?? EmptyRequest, ct).ConfigureAwait(false));
 
     /// <summary>Відновлює сутність збору з кошика.</summary>
     /// <param name="id">Сутність.</param>
@@ -102,7 +101,7 @@ public sealed class SourceDeletionController(SourceDeleteHandler handler) : Cont
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> StreamImpact(int id, CancellationToken ct)
-        => await ImpactAsync(SourceDeletionKind.CalcSubject, id, ct).ConfigureAwait(false);
+        => WithETag(await handler.PreviewAsync(SourceDeletionKind.CalcSubject, id, ct).ConfigureAwait(false));
 
     /// <summary>Видаляє потік у кошик.</summary>
     /// <param name="id">Потік.</param>
@@ -115,8 +114,8 @@ public sealed class SourceDeletionController(SourceDeleteHandler handler) : Cont
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> DeleteStream(
-        int id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] SourceDeleteRequest? request, CancellationToken ct)
-        => await DeleteAsync(SourceDeletionKind.CalcSubject, id, request, ct).ConfigureAwait(false);
+        int id, [FromBody] SourceDeleteRequest? request, CancellationToken ct)
+        => Accepted(await handler.DeleteAsync(SourceDeletionKind.CalcSubject, id, IfMatch(), request ?? EmptyRequest, ct).ConfigureAwait(false));
 
     /// <summary>Відновлює потік з кошика.</summary>
     /// <param name="id">Потік.</param>
@@ -137,19 +136,13 @@ public sealed class SourceDeletionController(SourceDeleteHandler handler) : Cont
     public async Task<IActionResult> List(CancellationToken ct)
         => Ok(await handler.ListAsync(ct).ConfigureAwait(false));
 
-    private async Task<IActionResult> ImpactAsync(SourceDeletionKind kind, int id, CancellationToken ct)
+    private static readonly SourceDeleteRequest EmptyRequest = new(string.Empty, string.Empty, string.Empty);
+
+    private OkObjectResult WithETag(SourceDeleteImpactDto impact)
     {
-        var impact = await handler.PreviewAsync(kind, id, ct).ConfigureAwait(false);
         Response.Headers[HeaderNames.ETag] = $"\"{impact.Version}\"";
         return Ok(impact);
     }
 
-    private async Task<IActionResult> DeleteAsync(SourceDeletionKind kind, int id, SourceDeleteRequest? request, CancellationToken ct)
-    {
-        var ifMatch = Request.Headers[HeaderNames.IfMatch].ToString();
-        var accepted = await handler.DeleteAsync(
-                kind, id, ifMatch, request ?? new SourceDeleteRequest(string.Empty, string.Empty, string.Empty), ct)
-            .ConfigureAwait(false);
-        return Accepted(accepted);
-    }
+    private string IfMatch() => Request.Headers[HeaderNames.IfMatch].ToString();
 }

@@ -448,6 +448,9 @@ public sealed partial class EndpointCoverageTests
                 "jobs.kind.periodState", "jobs.kind.registrySync", "jobs.kind.reportRetention",
                 "jobs.kind.rowWindowRefetch", "jobs.kind.projectRollover", "jobs.kind.projectAutoArchive", "jobs.kind.archiveTransfer",
                 "jobs.kind.submissionSnapshotRetention", "jobs.kind.supersededResultsSweep",
+
+                // integ-source-delete-cascade: стирання з кошика джерел.
+                "jobs.kind.sourceDeletionPurge",
             ],
             "Назва типу фонової задачі (KindKeys)."),
 

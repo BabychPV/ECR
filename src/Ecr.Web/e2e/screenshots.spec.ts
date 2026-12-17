@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import { removeDataSource } from './dataSourceCleanup';
 import { Routes } from './routes';
 
 /**
@@ -231,8 +232,7 @@ test.describe('Знімки маршрутів (D-142)', () => {
    * ⚠ На стенді з'єднань немає, і сідом його не заводимо: це дані, а не
    * конфігурація. Тож з'єднання створюється через API тим самим входом, що й
    * у людини (`page.request` ділить куки з вкладкою), і прибирається за собою
-   * у `finally`. Лічильники нового рядка — нулі, тож `DELETE` не впирається в
-   * `409 dataSourceInUse`.
+   * у `finally` (✎ integ-source-delete-cascade: у кошик через перегляд наслідків — `removeDataSource`).
    *
    * ⚠ Лише `admin`: без `Integration.Manage` створити з'єднання нікому, а
    * порожній перелік під оператором уже знімає цикл вище.
@@ -292,11 +292,7 @@ test.describe('Знімки маршрутів (D-142)', () => {
 
         await writeFile(path.join(OutputDirectory, `admin-${scheme}-compact-sources-drawer.png`), shot);
       } finally {
-        const removed = await page.request.delete(`/api/v1/data-sources/${source.id}`, {
-          headers: { 'If-Match': `"${source.rowVersion}"` },
-        });
-
-        expect(removed.ok(), `прибирання з'єднання: ${removed.status()}`).toBe(true);
+        await removeDataSource(page.request, Number(source.id));
       }
     });
   }

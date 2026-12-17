@@ -38413,6 +38413,345 @@
           "Unreadable"
         ]
       },
+      "SourceDeleteAccepted": {
+        "description": "Відповідь 202: об'єкт видалено м'яко, стирання поставлено.",
+        "properties": {
+          "deletionId": {
+            "description": "Запис кошика.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "jobId": {
+            "description": "Задача фонового стирання (стартує не раніше PurgeAfter).",
+            "type": "string"
+          },
+          "purgeAfter": {
+            "description": "Коли дані буде стерто остаточно (UTC).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deletionId",
+          "jobId",
+          "purgeAfter"
+        ],
+        "type": "object"
+      },
+      "SourceDeleteBlocker": {
+        "description": "Причина відмови з переліком того, що заважає.",
+        "properties": {
+          "items": {
+            "description": "Що саме заважає.",
+            "items": {
+              "$ref": "#/components/schemas/SourceDeleteImpactItem"
+            },
+            "type": "array"
+          },
+          "key": {
+            "description": "Ключ каталогу причини.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "items"
+        ],
+        "type": "object"
+      },
+      "SourceDeleteImpactDto": {
+        "description": "Попередній перегляд видалення — що зникне, що заважає, що зараз іде.",
+        "properties": {
+          "blocker": {
+            "description": "Перша причина відмови (ключ каталогу); `null` — видаляти можна.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "blockers": {
+            "description": "Усі причини відмови з переліком того, що заважає.",
+            "items": {
+              "$ref": "#/components/schemas/SourceDeleteBlocker"
+            },
+            "type": "array"
+          },
+          "code": {
+            "description": "Код.",
+            "type": "string"
+          },
+          "counts": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "description": "Кількості рядків, що буде стерто, за таблицями (`schema.Table`).",
+            "type": "object"
+          },
+          "groups": {
+            "description": "Групи наслідків.",
+            "items": {
+              "$ref": "#/components/schemas/SourceDeleteImpactGroup"
+            },
+            "type": "array"
+          },
+          "id": {
+            "description": "Об'єкт.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "impactHash": {
+            "description": "Хеш переліку наслідків — у тіло видалення (`impactHash`).",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SourceDeletionKind",
+            "description": "Вид об'єкта."
+          },
+          "name": {
+            "description": "Назва — саме її людина набирає для підтвердження (точно, з регістром).",
+            "type": "string"
+          },
+          "retentionDays": {
+            "description": "Скільки днів видалене можна відновити.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "running": {
+            "description": "Що зараз іде (збір, синк, розрахунок); непорожньо — видалення відмовить `deleteBusy`.",
+            "items": {
+              "$ref": "#/components/schemas/SourceDeleteImpactItem"
+            },
+            "type": "array"
+          },
+          "version": {
+            "description": "Значення для `If-Match`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "code",
+          "name",
+          "version",
+          "impactHash",
+          "blocker",
+          "blockers",
+          "groups",
+          "counts",
+          "running",
+          "retentionDays"
+        ],
+        "type": "object"
+      },
+      "SourceDeleteImpactGroup": {
+        "description": "Група наслідків одного виду.",
+        "properties": {
+          "count": {
+            "description": "Скільки всього (пунктів може бути менше — стеля переліку).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "description": "Пункти (не більше int SourceDeleteImpactBuilder.MaxItems).",
+            "items": {
+              "$ref": "#/components/schemas/SourceDeleteImpactItem"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "description": "Вид групи (SourceDeleteImpactKinds); клієнт бере підпис з каталогу `sources.delete.group.{kind}`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "count",
+          "items"
+        ],
+        "type": "object"
+      },
+      "SourceDeleteImpactItem": {
+        "description": "Один пункт групи наслідків: що саме зачеплено.",
+        "properties": {
+          "code": {
+            "description": "Код (документа, потоку, методології, розкладу…).",
+            "type": "string"
+          },
+          "detail": {
+            "description": "Подробиці одним рядком мовою даних (місяці, кількості); `null` — немає.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "label": {
+            "description": "Підпис для людини; `null` — показати код.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "description": "Стан (`Draft`, `Approved`, `Archived`, `notApproved`…); `null` — без стану.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "SourceDeleteRequest": {
+        "description": "Тіло видалення.",
+        "properties": {
+          "confirmName": {
+            "description": "Назва, набрана людиною (точний збіг з string SourceDeleteImpactDto.Name).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "impactHash": {
+            "description": "Хеш наслідків з попереднього перегляду.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "description": "Причина (обов'язкова, до 500 символів; іде в журнал безпеки).",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "confirmName",
+          "reason",
+          "impactHash"
+        ],
+        "type": "object"
+      },
+      "SourceDeletionKind": {
+        "description": "Що видаляється: з'єднання, сутність збору чи потік зовнішнього розрахунку (колонка «Feeds»).",
+        "enum": [
+          "DataSource",
+          "SourceEntity",
+          "CalcSubject"
+        ]
+      },
+      "SourceDeletionState": {
+        "description": "Стан запису кошика.",
+        "enum": [
+          "Deleted",
+          "Purging",
+          "Purged",
+          "Restored"
+        ]
+      },
+      "SourceDeletionView": {
+        "description": "Рядок кошика.",
+        "properties": {
+          "canRestore": {
+            "description": "Чи можна відновити зараз.",
+            "type": "boolean"
+          },
+          "code": {
+            "description": "Код.",
+            "type": "string"
+          },
+          "dataSourceId": {
+            "description": "З'єднання об'єкта (для фільтра на сторінці з'єднання).",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "deletedAt": {
+            "description": "Коли видалено.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "deletedByUserId": {
+            "description": "Хто видалив.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Запис кошика.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "jobId": {
+            "description": "Задача стирання.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SourceDeletionKind",
+            "description": "Вид об'єкта."
+          },
+          "name": {
+            "description": "Назва.",
+            "type": "string"
+          },
+          "objectId": {
+            "description": "Об'єкт.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "purgeAfter": {
+            "description": "Коли буде стерто.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Причина.",
+            "type": "string"
+          },
+          "rowsPurged": {
+            "description": "Стерто рядків.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "rowsTotal": {
+            "description": "Усього рядків на початку стирання.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/SourceDeletionState",
+            "description": "Стан."
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "objectId",
+          "code",
+          "name",
+          "deletedAt",
+          "deletedByUserId",
+          "reason",
+          "purgeAfter",
+          "state",
+          "rowsPurged",
+          "rowsTotal",
+          "jobId",
+          "dataSourceId",
+          "canRestore"
+        ],
+        "type": "object"
+      },
       "SourceDryRunDimension": {
         "description": "Словник для колонки ролі Dimension: значення зіставляються з кодом, потім з назвою позиції.",
         "properties": {
@@ -50350,6 +50689,253 @@
         ]
       }
     },
+    "/api/v1/calc-subjects/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "description": "Потік.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SourceDeleteRequest"
+                  }
+                ]
+              }
+            },
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SourceDeleteRequest"
+                  }
+                ]
+              }
+            },
+            "text/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SourceDeleteRequest"
+                  }
+                ]
+              }
+            }
+          },
+          "description": "Скасування."
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeleteAccepted"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeleteAccepted"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeleteAccepted"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Видаляє потік у кошик.",
+        "tags": [
+          "SourceDeletion"
+        ]
+      }
+    },
+    "/api/v1/calc-subjects/{id}/delete-impact": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Потік.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeleteImpactDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeleteImpactDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeleteImpactDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Наслідки видалення потоку.",
+        "tags": [
+          "SourceDeletion"
+        ]
+      }
+    },
     "/api/v1/calc-subjects/{id}/inputs": {
       "post": {
         "parameters": [
@@ -51183,6 +51769,109 @@
         "summary": "✎ integ-calc-pi-1: ланцюг стану потоку з лічильниками, включно з «поза проєктами» (`Calculation.View`).",
         "tags": [
           "CalcSubjects"
+        ]
+      }
+    },
+    "/api/v1/calc-subjects/{id}/restore": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Потік.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeletionView"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeletionView"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeletionView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Відновлює потік з кошика.",
+        "tags": [
+          "SourceDeletion"
         ]
       }
     },
@@ -53636,9 +54325,9 @@
     },
     "/api/v1/data-sources/{id}": {
       "delete": {
-        "description": "⛔ Каскаду немає: джерело із сутностями збору або розкладами — це\n`409 ECR-JOB-0409` із лічильниками в деталях. Видалення потягнуло б\nза собою зібрані точки й журнал покриття, за якими вже пораховані\nдокументи. Джерело, з якого більше не збирають, вимикається\n(`isActive = false`). Потребує `If-Match`, як і зміна.",
         "parameters": [
           {
+            "description": "З'єднання.",
             "in": "path",
             "name": "id",
             "required": true,
@@ -53649,9 +54338,67 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SourceDeleteRequest"
+                  }
+                ]
+              }
+            },
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SourceDeleteRequest"
+                  }
+                ]
+              }
+            },
+            "text/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SourceDeleteRequest"
+                  }
+                ]
+              }
+            }
+          },
+          "description": "Скасування."
+        },
         "responses": {
-          "204": {
-            "description": "No Content"
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeleteAccepted"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeleteAccepted"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeleteAccepted"
+                }
+              }
+            },
+            "description": "Accepted"
           },
           "403": {
             "content": {
@@ -53734,9 +54481,9 @@
             "description": "Unprocessable Entity"
           }
         },
-        "summary": "Прибирає джерело, на яке ніщо не спирається. Право `Integration.Manage`.",
+        "summary": "Видаляє з'єднання (з усіма сутностями й потоками) у кошик.",
         "tags": [
-          "DataSources"
+          "SourceDeletion"
         ]
       },
       "put": {
@@ -54016,6 +54763,89 @@
         "summary": "Каталог імен джерела для мапінгу (ФВ-13.13). Право `Integration.Manage`.",
         "tags": [
           "DataSources"
+        ]
+      }
+    },
+    "/api/v1/data-sources/{id}/delete-impact": {
+      "get": {
+        "parameters": [
+          {
+            "description": "З'єднання.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeleteImpactDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeleteImpactDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeleteImpactDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Наслідки видалення з'єднання.",
+        "tags": [
+          "SourceDeletion"
         ]
       }
     },
@@ -54740,6 +55570,109 @@
         "summary": "Пробне читання подій шаблону за вікно — без запису. Право `Integration.Manage`.",
         "tags": [
           "SourceEvents"
+        ]
+      }
+    },
+    "/api/v1/data-sources/{id}/restore": {
+      "post": {
+        "parameters": [
+          {
+            "description": "З'єднання.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeletionView"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeletionView"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeletionView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Відновлює з'єднання з кошика.",
+        "tags": [
+          "SourceDeletion"
         ]
       }
     },
@@ -91864,6 +92797,65 @@
         ]
       }
     },
+    "/api/v1/source-deletions": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SourceDeletionView"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SourceDeletionView"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SourceDeletionView"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "Кошик: видалені, що стираються, стерті й відновлені (останні 200).",
+        "tags": [
+          "SourceDeletion"
+        ]
+      }
+    },
     "/api/v1/source-event-maps": {
       "get": {
         "parameters": [
@@ -92544,6 +93536,170 @@
         ]
       }
     },
+    "/api/v1/sources/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "description": "Сутність.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SourceDeleteRequest"
+                  }
+                ]
+              }
+            },
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SourceDeleteRequest"
+                  }
+                ]
+              }
+            },
+            "text/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SourceDeleteRequest"
+                  }
+                ]
+              }
+            }
+          },
+          "description": "Скасування."
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeleteAccepted"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeleteAccepted"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeleteAccepted"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Видаляє сутність збору (з підлеглими й потоками, що її читають) у кошик.",
+        "tags": [
+          "SourceDeletion"
+        ]
+      }
+    },
     "/api/v1/sources/{id}/active": {
       "put": {
         "description": "⚠ Вимкнена сутність не збирається ні розкладом, ні кнопкою, ні синком подій, довідника чи потоку розрахунку, і не\nрахується у прогалинах здоров'я джерел; розклад лишається в базі й повертається ввімкненням. Повтор того самого\nстану — без запису (ідемпотентно). Зміна пишеться в журнал структурних змін.",
@@ -92854,6 +94010,89 @@
         "summary": "Замінює спосіб читання й обрані колонки з ролями сутності збору (майстер PI, крок 3; integ-pi-source-wizard).\nПраво `Integration.Manage`.",
         "tags": [
           "Sources"
+        ]
+      }
+    },
+    "/api/v1/sources/{id}/delete-impact": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Сутність.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeleteImpactDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeleteImpactDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeleteImpactDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Наслідки видалення сутності збору.",
+        "tags": [
+          "SourceDeletion"
         ]
       }
     },
@@ -94531,6 +95770,109 @@
         "summary": "Замінює політику синку довідника з цієї сутності збору (`D-212`).\nПраво `Integration.Manage` і право на дані прив'язаного довідника —\n`Registry.EditData` або грант `Write`.",
         "tags": [
           "Sources"
+        ]
+      }
+    },
+    "/api/v1/sources/{id}/restore": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Сутність.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeletionView"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeletionView"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceDeletionView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Відновлює сутність збору з кошика.",
+        "tags": [
+          "SourceDeletion"
         ]
       }
     },
@@ -103312,6 +104654,9 @@
     },
     {
       "name": "DataSources"
+    },
+    {
+      "name": "SourceDeletion"
     },
     {
       "name": "DependencyGraph"

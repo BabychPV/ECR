@@ -4554,11 +4554,12 @@ public interface IRowWindowMapStore
 > (`err.ECR-JOB-0409.dataSourceChanged`, у деталях — чинна `rowVersion`).
 > Перевірка йде після права й пошуку рядка, до перевірки тіла.
 >
-> ⛔ `DELETE /api/v1/data-sources/{id}` — **заборона, не каскад**. Джерело із
-> сутностями збору або розкладами дає `409 ECR-JOB-0409` із лічильниками в
-> деталях: каскад стер би `ext.RawDataPoint` і журнал покриття, за якими вже
-> пораховані й підписані документи. Джерело, з якого більше не збирають,
-> вимикається (`isActive = false`) — це оборотно.
+> ✎ integ-source-delete-cascade (17.12, «Кошик 30 днів + блок»): `DELETE /api/v1/data-sources/{id}` — **кошик, не заборона**.
+> Спершу `GET …/delete-impact` (усе, що зачепить: сутності, потоки, документи за статусами, проєкти, методології,
+> довідники, розклади, набори звітів; лічильники рядків з плану стирання за моделлю EF). Погоджене, архів або STREAMVALUE
+> блокують (`409` з переліком), значення в документах-чернетках лишаються. Видалене ховається й не збирається; стирання —
+> задача `ISourceDeletionPurgeJob` порціями `Sources:PurgeBatchSize` після `Sources:DeleteRetentionDays`; до того — `…/restore`.
+> Код видаленого об'єкта зайнятий до стирання.
 >
 > ⚠ `POST /api/v1/data-sources/{id}/test` опитує джерело ТИМ САМИМ адаптером,
 > яким потім збиратимуть (`IExternalDataSource.DiscoverAsync`). Причина
@@ -5770,7 +5771,16 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/data-sources` | `Integration.View` | 7 |
 | `POST` | `/api/v1/data-sources` | `Integration.Manage` (✎ SRC-1, 12.2026: адреса PiSqlClient — рівно одна ціль ODBC: `Driver={PI SQL Client}` або ім'я з `PiSqlClient:AllowedDrivers`, `DSN=` — лише з `PiSqlClient:AllowedDsns`; заборонені ключі SqlClient і `DBQ`/`DefaultDir` → `422 dataSourceEndpointSqlForbiddenOption`; інший драйвер/DSN → `422 err.ECR-REQ-0422.dataSourceEndpointDriverNotAllowed`; те саме при з'єднанні — `503 err.ECR-INT-0503.endpointDriverNotAllowed`) | 7 |
 | `PUT` | `/api/v1/data-sources/{id}` | `Integration.Manage` (правила адреси — як `POST`) | 7 |
-| `DELETE` | `/api/v1/data-sources/{id}` | `Integration.Manage` | 7 |
+| `GET` | `/api/v1/data-sources/{id}/delete-impact` | `Integration.Manage` (integ-source-delete-cascade: наслідки видалення — групи, лічильники рядків, блоки, що йде зараз; `ETag` = версія; `impactHash`) | 7 |
+| `DELETE` | `/api/v1/data-sources/{id}` | `Integration.Manage` (+ `Calculation.ManageSourceBinding`, якщо тягне потоки; тіло `SourceDeleteRequest` — назва точно, причина, `impactHash`; `If-Match`; `202 SourceDeleteAccepted` — м'яке видалення в кошик, стирання після `Sources:DeleteRetentionDays`; блок `409` — погоджене/архів/STREAMVALUE/`deleteBusy`) | 7 |
+| `POST` | `/api/v1/data-sources/{id}/restore` | `Integration.Manage` (у межах утримання; `409 sourceRestoreExpired`) | 7 |
+| `GET` | `/api/v1/sources/{id}/delete-impact` | `Integration.Manage` (як для з'єднання; сутність з підлеглими) | 7 |
+| `DELETE` | `/api/v1/sources/{id}` | `Integration.Manage` (як для з'єднання) | 7 |
+| `POST` | `/api/v1/sources/{id}/restore` | `Integration.Manage` (батько в кошику — `409 sourceRestoreParentDeleted`) | 7 |
+| `GET` | `/api/v1/calc-subjects/{id}/delete-impact` | `Integration.Manage` (+ `Calculation.ManageSourceBinding`) | 7 |
+| `DELETE` | `/api/v1/calc-subjects/{id}` | `Integration.Manage` (+ `Calculation.ManageSourceBinding`; як для з'єднання) | 7 |
+| `POST` | `/api/v1/calc-subjects/{id}/restore` | `Integration.Manage` (+ `Calculation.ManageSourceBinding`) | 7 |
+| `GET` | `/api/v1/source-deletions` | `Integration.Manage` (кошик: останні 200 записів, `canRestore`) | 7 |
 | `POST` | `/api/v1/data-sources/{id}/test` | `Integration.Manage` | 7 |
 | `POST` | `/api/v1/data-sources/test-connection` | `Integration.Manage` (P-1126-SRCCRED §13.1: перевірка з незбережених значень форми, лише PiSqlClient/Sql; пароль з тіла або збережений за `sourceId` при тій самій цілі й логіні; 5/хв на користувача → `429 tooManySourceTests`, 3 відмови входу поспіль → пауза цілі 15 хв `429 sourceTestTargetPaused`; нічого не зберігає) | 7 |
 | `GET` | `/api/v1/data-sources/{id}/catalog` | `Integration.Manage` | 7 |

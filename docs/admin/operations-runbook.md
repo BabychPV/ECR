@@ -520,6 +520,8 @@ IF @@ROWCOUNT = 0
 | `Security:RateLimit:ValidatePermitPerMinute` | ні | `100` | Ціле число, не менше 1. |
 | `Security:RateLimit:WindowsLoginPermitPerMinute` | ні | `600` | Ціле число, не менше 1. PERF-07 |
 | `Smtp:AllowedPorts` | ні | `[]` | Формат перевіряється на старті (див. текст відмови служби). |
+| `Sources:DeleteRetentionDays` | ні | `30` | Ціле число, не менше 0. ✎ integ-source-delete-cascade: 0 — стерти при найближчому проході. |
+| `Sources:PurgeBatchSize` | ні | `5000` | Ціле число, не менше 100. |
 | `Sources:TestTimeoutSeconds` | ні | `90` | Ціле число, не менше 1. Не більше 90: дедлайн перевірки з'єднання з джерелом, с (source-test-hang). |
 | `Startup:WarmDocumentOpen` | ні | `true` | `true` або `false`. |
 | `Startup:WarmEditPath` | ні | `true` | `true` або `false`. |
