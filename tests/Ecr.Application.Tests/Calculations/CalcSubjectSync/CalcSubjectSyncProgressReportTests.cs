@@ -81,6 +81,28 @@ public sealed class CalcSubjectSyncProgressReportTests
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Черга_джерела_каже_скільки_попереду()
+    {
+        // ✎ all1217-pi-data-flow (AC-W): вільна черга — null (звіту «чекає» немає); зайнята — власник + ті, хто стоїть раніше;
+        // синк людини стає перед синками розкладу.
+        var gate = new CalcSubjectSyncGate();
+        Assert.Null(gate.Ahead(5, priority: false));
+
+        using var owner = await gate.EnterAsync(5, false, default);
+        Assert.Equal(1, gate.Ahead(5, priority: false));
+
+        using var cts = new CancellationTokenSource();
+        var scheduled = gate.EnterAsync(5, false, cts.Token);
+        Assert.Equal(2, gate.Ahead(5, priority: false));
+        Assert.Equal(1, gate.Ahead(5, priority: true));
+        Assert.Null(gate.Ahead(6, priority: false));
+
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => scheduled);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public async Task Шматок_поза_межами_відмова()
     {
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
