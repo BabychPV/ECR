@@ -6,6 +6,7 @@ import { queryKeys } from '@/api/queryKeys';
 import { formatDateTime, formatNumber } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { DataSourcesQueryKey } from './dataSourcesKey';
 import { SourceEntitiesQueryKey } from './sourceEntityApi';
 import {
@@ -36,6 +37,7 @@ export function DeletedSourcesPanel(): JSX.Element | null {
       notifications.show({ message: t('sources.trash.restored', { name: row.name }) });
     },
   });
+  const restoreLoading = usePendingLoading(restore.isPending);
 
   const rows = (deletions.data ?? []).filter((row) => row.state !== 'Restored');
   if (deletions.isError) {
@@ -97,8 +99,10 @@ export function DeletedSourcesPanel(): JSX.Element | null {
                     <Button
                       size="xs"
                       variant="default"
-                      loading={restore.isPending && restore.variables.id === row.id}
-                      onClick={() => restore.mutate(row)}
+                      loading={restoreLoading && restore.variables?.id === row.id}
+                      onClick={() => {
+                        if (!restore.isPending) restore.mutate(row);
+                      }}
                       data-restore-source={row.code}
                     >
                       {t('sources.trash.restore')}

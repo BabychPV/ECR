@@ -21,6 +21,7 @@ import { queryKeys } from '@/api/queryKeys';
 import { t } from '@/shared/i18n';
 import { formatDateTime, formatNumber } from '@/shared/format';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { DataSourcesQueryKey } from './dataSourcesKey';
 import { SourceEntitiesQueryKey } from './sourceEntityApi';
 import {
@@ -122,6 +123,7 @@ export function SourceDeleteDialog({
       }
     },
   });
+  const removeLoading = usePendingLoading(remove.isPending);
 
   function close(): void {
     setReason('');
@@ -248,8 +250,10 @@ export function SourceDeleteDialog({
               <Button
                 color="statusError"
                 disabled={!ready}
-                loading={remove.isPending}
-                onClick={() => remove.mutate(data)}
+                loading={removeLoading}
+                onClick={() => {
+            if (!remove.isPending) remove.mutate(data);
+          }}
                 data-source-delete-submit=""
               >
                 {t(`sources.delete.submit.${kind}`)}

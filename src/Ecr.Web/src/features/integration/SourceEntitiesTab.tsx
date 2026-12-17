@@ -320,7 +320,7 @@ export function SourceEntitiesTab({
                         )}
                         {mayDeleteStream && (
                           <Button
-                            size="compact-xs"
+                            size="xs"
                             variant="subtle"
                             color="statusError"
                             onClick={() => setDeleting({ kind: 'CalcSubject', id: view.feeds!.id })}
@@ -350,7 +350,7 @@ export function SourceEntitiesTab({
                       {!readOnly && <SourceEntityActiveToggle entity={entity} calcLabel={view.feeds?.code ?? null} />}
                       {!readOnly && (
                         <Button
-                          size="compact-xs"
+                          size="xs"
                           variant="subtle"
                           color="statusError"
                           onClick={() => setDeleting({ kind: 'SourceEntity', id: entity.id })}
