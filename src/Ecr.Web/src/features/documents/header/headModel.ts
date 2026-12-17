@@ -1,4 +1,4 @@
-import { lastSubmissionDay } from '@/features/campaign/campaignView';
+import { lastSubmissionDay } from '@/features/documents/header/deadline';
 import type { HeadActions } from './monthStatus';
 
 /**

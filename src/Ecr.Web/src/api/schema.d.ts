@@ -3120,7 +3120,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/campaign/summary": {
+    "/api/v1/campaign/documents": {
         parameters: {
             query?: never;
             header?: never;
@@ -3128,21 +3128,26 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Зведення кампанії за період. Право `Report.ViewCampaign`.
-         * @description ⚠ Період — обов'язковий параметр запиту, а не сегмент шляху: кампанія
-         *     не є ресурсом, який можна відкрити чи змінити, і `/campaign/202601`
-         *     обіцяв би саме це. Сусідні зведення адресуються так само
-         *     (`GET /documents/summary?periodKey`).
-         *
-         *     ⛔ Перелік проєктів НЕ звужується грантами користувача — рішення людини
-         *     `Q15-07`. Замість межі видимості тут окреме право, яке видають
-         *     свідомо; докладніше — у GetCampaignSummaryHandler.
+         * ✎ campaign-attention (B1/B2/B4): кампанія ПО ДОКУМЕНТАХ усіх проєктів періоду — підсумки, проєкти й сторінка рядків
+         *     «спершу найгірші». Право `Report.ViewCampaign`.
+         * @description ⛔ Межі грантів немає (`Q15-07`); імена тих, хто має діяти, — розширення B2 (рішення власника 16.12), див.
+         *     GetCampaignDocumentsHandler.
          */
         get: {
             parameters: {
                 query?: {
                     /** @description Період кампанії (`Рік*100 + Номер`). */
                     periodKey?: number;
+                    /** @description Чип: `Attention` (типово), `Overdue`, `AtRisk`, `Rework`, `OnTrack`, `Done`, `All`; смуга потоку — `HasDraft`, `HasSubmitted`, `HasRejected`. */
+                    filter?: components["schemas"]["CampaignDocumentFilter"];
+                    /** @description Лише цей проєкт. */
+                    projectId?: number;
+                    /** @description Пошук у коді й назві документа, шаблоні й коді проєкту. */
+                    search?: string;
+                    /** @description Курсор наступної сторінки з попередньої відповіді. */
+                    cursor?: string;
+                    /** @description Розмір сторінки (1–100, типово 50). */
+                    limit?: number;
                 };
                 header?: never;
                 path?: never;
@@ -3156,9 +3161,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["CampaignSummaryResponse"];
-                        "text/json": components["schemas"]["CampaignSummaryResponse"];
-                        "text/plain": components["schemas"]["CampaignSummaryResponse"];
+                        "application/json": components["schemas"]["CampaignDocumentsResponse"];
+                        "text/json": components["schemas"]["CampaignDocumentsResponse"];
+                        "text/plain": components["schemas"]["CampaignDocumentsResponse"];
                     };
                 };
                 /** @description Unprocessable Entity */
@@ -41692,35 +41697,56 @@ export interface components {
          * @enum {unknown}
          */
         CalendarMode: "Actual" | "Fixed365" | "Fixed360";
+        /**
+         * @description Хто має діяти по документу.
+         * @enum {unknown}
+         */
+        CampaignActor: "None" | "DataEntry" | "Approver";
         /** @enum {unknown} */
-        CampaignProgress: "InProgress" | "AtRisk" | "Overdue" | "Done" | null;
-        /** @description Один проєкт у огляді кампанії. */
-        CampaignProjectSummary: {
+        CampaignAttention: "Overdue" | "AtRisk" | "Rework" | "OnTrack" | "Done" | null;
+        /** @enum {unknown} */
+        CampaignDocumentFilter: "Attention" | "Overdue" | "AtRisk" | "Rework" | "OnTrack" | "Done" | "All" | "HasDraft" | "HasSubmitted" | "HasRejected" | null;
+        /** @description Рядок кампанії — один документ. */
+        CampaignDocumentRow: {
             /**
              * Format: int32
-             * @description Усі аркуші затверджено.
+             * @description Затверджених; `null` — R-1.
              */
             approved: null | number;
+            attention: null | components["schemas"]["CampaignAttention"];
             /**
-             * Format: int32
-             * @description Скільки документів у проєкті. `0` означає «кампанія тут ще не
-             *     починалася» — і це окрема відповідь, а не «все в чернетках».
+             * @description B4: чи відкриє читач цей документ (те саме рішення, що картка документа: право `Document.View` у проєкті й
+             *     видимість документа, звужена роль, надання учасника). `false` — клієнт показує «No access» замість переходу на 403.
              */
-            documents: number;
+            canOpen: boolean;
             /**
              * Format: int32
-             * @description Документи, де є аркуш у чернетці (або ще без стану) і жодного відхиленого.
+             * @description Діб до останнього дня (від'ємне — минув).
+             */
+            daysLeft: null | number;
+            /** @description Бізнес-ключ документа. */
+            documentCode: string;
+            /**
+             * Format: int64
+             * @description Документ.
+             */
+            documentId: number;
+            /**
+             * Format: int32
+             * @description Аркушів у чернетці; `null` — R-1.
              */
             draft: null | number;
-            /** @description Назва мовами каталогу. */
-            nameL10n: components["schemas"]["LocalizedText"];
             /**
-             * Format: int32
-             * @description Аркушів, ще не поданих (чернетка/без стану/відхилено); `null` — як у SheetsTotal.
+             * Format: date
+             * @description Останній день подання документа — за правилом ШАБЛОНУ, інакше проєктний; `null` — не пораховано.
              */
-            notSubmittedSheets?: null | number;
+            lastDay: null | string;
+            nameL10n: null | components["schemas"]["LocalizedText"];
+            nextStep: null | components["schemas"]["CampaignNextStep"];
+            /** @description Останній день документа відрізняється від проєктного (правило шаблону). */
+            ownLastDay: boolean;
             progress: null | components["schemas"]["CampaignProgress"];
-            /** @description Код проєкту; ним перелік і впорядковано. */
+            /** @description Код проєкту. */
             projectCode: string;
             /**
              * Format: int32
@@ -41729,128 +41755,262 @@ export interface components {
             projectId: number;
             /**
              * Format: int32
-             * @description Хоч один аркуш відхилено.
+             * @description Відхилених; `null` — R-1.
              */
             rejected: null | number;
             /**
              * Format: int32
-             * @description Аркушів у складі документів проєкту (UI-33, D2); `null` — див. int? CampaignTotals.SheetsTotal.
+             * @description Повернутих у чернетку після подання; `null` — R-1.
              */
-            sheetsTotal?: null | number;
+            returned: null | number;
             /**
-             * Format: date-time
-             * @description Строк подання в поясі проєкту, ВИКЛЮЧНО: це момент переходу періоду
-             *     `Open → Grace` (`Period.ComputedGraceAt`, опівніч
-             *     `PeriodEnd + GraceOffsetDays`), після якого правки позначаються
-             *     пізніми (`D-70`). Останній день подання — доба ПЕРЕД цим моментом.
-             *     `null` — межі періоду ще не пораховано.
+             * @description Найгірший стан аркушів (`Rejected &gt; Draft &gt; Submitted &gt; Approved`) — ім'я DocumentStatus рядком (ті самі
+             *     слова, що бейдж стану аркуша); рядок, а не перелік, щоб `null` (R-1) не робив спільну схему `DocumentStatus`
+             *     допускаючою `null` для всіх інших відповідей. `null` — R-1.
              */
-            submissionDeadline: null | string;
+            state: null | string;
             /**
              * Format: int32
-             * @description Усі аркуші подано або затверджено, і хоч один ще не затверджено.
+             * @description Поданих; `null` — R-1.
              */
             submitted: null | number;
             /**
              * Format: int32
-             * @description Аркушів, знятих з очікування (§10.2); `null` — як у SheetsTotal.
+             * @description Шаблон (вид звіту); групування «за шаблоном».
              */
-            waivedSheets?: null | number;
+            templateId: null | number;
+            templateNameL10n: null | components["schemas"]["LocalizedText"];
+            /**
+             * Format: int32
+             * @description Скільки діб чекає найдавніший поданий аркуш; `null` — як WaitingSince.
+             */
+            waitingDays: null | number;
+            /**
+             * Format: date
+             * @description Найдавніше подання серед аркушів, що чекають погодження (дата в поясі проєкту); `null` — немає / R-1.
+             */
+            waitingSince: null | string;
+            /**
+             * Format: int32
+             * @description Знятих з очікування; `null` — R-1.
+             */
+            waived: null | number;
         };
-        /** @description Огляд кампанії звітності за один період (`BE-22`). */
-        CampaignSummaryResponse: {
+        /** @description Підсумки кампанії по документах (сервер, по всіх проєктах періоду). */
+        CampaignDocumentTotals: {
             /**
              * Format: int32
-             * @description Період кампанії — той самий для всіх рядків.
-             */
-            periodKey: number;
-            /** @description Проєкти за кодом; лише лічильники, без значень. */
-            projects: components["schemas"]["CampaignProjectSummary"][];
-            /**
-             * Format: int32
-             * @description Скільки проєктів мають цей період УСЬОГО. Більше за довжину
-             *     Projects — перелік обрізано стелею
-             *     int GetCampaignSummaryHandler.MaxProjects, і кампанія бачиться не
-             *     цілком.
-             */
-            totalProjects: number;
-            /**
-             * @description Підсумки по ВСІХ проєктах періоду, без стелі переліку. ⛔ Не сума
-             *     Projects: сума по обрізаній підмножині читалася б як
-             *     стан кампанії й брехала б саме тоді, коли проєктів більше за стелю.
-             */
-            totals: components["schemas"]["CampaignTotals"];
-        };
-        /** @description Підсумки кампанії по всіх проєктах періоду. */
-        CampaignTotals: {
-            /**
-             * Format: int32
-             * @description Сума `Approved`.
+             * @description Документів, усі аркуші яких затверджено (або знято з очікування).
              */
             approved: null | number;
             /**
              * Format: int32
-             * @description Проєктів у стані CampaignProgress.AtRisk.
+             * @description … CampaignProgress.AtRisk.
              */
             atRisk: null | number;
             /**
              * Format: int32
-             * @description Документів у цих проєктах.
+             * @description Потребують уваги: прострочені, під ризиком, з відхиленими чи поверненими аркушами.
+             */
+            attention: null | number;
+            /**
+             * Format: int32
+             * @description Документів у них.
              */
             documents: number;
             /**
              * Format: int32
-             * @description Проєктів у стані CampaignProgress.Done.
+             * @description … CampaignProgress.Done.
              */
             done: null | number;
             /**
              * Format: int32
-             * @description Сума `Draft` по всіх проєктах.
+             * @description Документів, найгірший стан аркушів яких — чернетка.
              */
             draft: null | number;
             /**
              * Format: int32
-             * @description Проєктів у стані CampaignProgress.InProgress.
+             * @description … CampaignProgress.InProgress.
              */
             inProgress: null | number;
             /**
              * Format: int32
-             * @description З них — ще не подано (чернетка, без стану чи відхилено); `null` за тих самих умов, що й
-             *     SheetsTotal.
+             * @description У строку й без доопрацювання (CampaignAttention.OnTrack).
              */
-            notSubmittedSheets?: null | number;
+            onTrack: null | number;
             /**
              * Format: int32
-             * @description Проєктів у стані CampaignProgress.Overdue.
+             * @description Документів, клас яких CampaignProgress.Overdue.
              */
             overdue: null | number;
             /**
              * Format: int32
-             * @description Проєктів періоду; дорівнює `TotalProjects`.
+             * @description Проєктів у періоді.
              */
             projects: number;
             /**
              * Format: int32
-             * @description Сума `Rejected`.
+             * @description … відхилено.
              */
             rejected: null | number;
             /**
              * Format: int32
-             * @description Аркушів у складі документів усіх проєктів періоду (UI-33, D2); `null` — читач має інструменти, що ховають
-             *     аркуші (явна заборона чи грант рівня `None`), і число розкрило б приховане (R-8, `SheetVisibility`).
+             * @description З відхиленими чи поверненими аркушами (документ може бути й у класі строку).
              */
-            sheetsTotal?: null | number;
+            rework: null | number;
             /**
              * Format: int32
-             * @description Сума `Submitted`.
+             * @description Затверджених аркушів.
+             */
+            sheetsApproved: null | number;
+            /**
+             * Format: int32
+             * @description Аркушів у чернетці (смуга потоку).
+             */
+            sheetsDraft: null | number;
+            /**
+             * Format: int32
+             * @description Відхилених аркушів.
+             */
+            sheetsRejected: null | number;
+            /**
+             * Format: int32
+             * @description Поданих аркушів.
+             */
+            sheetsSubmitted: null | number;
+            /**
+             * Format: int32
+             * @description Аркушів у складі.
+             */
+            sheetsTotal: null | number;
+            /**
+             * Format: int32
+             * @description Знятих з очікування («не потрібні цього місяця»).
+             */
+            sheetsWaived: null | number;
+            /**
+             * Format: int32
+             * @description … подано.
              */
             submitted: null | number;
+        };
+        /** @description ✎ campaign-attention (B1): кампанія звітності ПО ДОКУМЕНТАХ усіх проєктів періоду — підсумки, проєкти й сторінка рядків. */
+        CampaignDocumentsResponse: {
             /**
              * Format: int32
-             * @description ✎ project-window (етап 7, §10.2): аркушів, знятих з очікування («не подається»): не входять у
-             *     NotSubmittedSheets і не роблять проєкт простроченим; `null` — як у SheetsTotal.
+             * @description Поріг «під ризиком» (`Campaign:AtRiskDays`) — щоб підписи клієнта називали те саме число.
              */
-            waivedSheets?: null | number;
+            atRiskDays: number;
+            /**
+             * @description `false` — фільтр класів проігноровано: читач має інструменти, що ховають аркуші (R-1), і відбір за класом розкрив
+             *             би стан прихованого. Пошук і проєкт діють і тоді.
+             */
+            filterApplied: boolean;
+            /** @description Сторінка рядків за фільтром, «спершу найгірші». */
+            items: components["schemas"]["CampaignDocumentRow"][];
+            /**
+             * Format: int32
+             * @description Скільки документів відповідає фільтру всього (усі сторінки).
+             */
+            matching: number;
+            /** @description Курсор наступної сторінки; `null` — сторінка остання. */
+            nextCursor: null | string;
+            nextDeadline: null | components["schemas"]["CampaignNextDeadline"];
+            /**
+             * Format: int32
+             * @description Період кампанії.
+             */
+            periodKey: number;
+            /** @description Усі проєкти періоду за кодом — заголовки секцій і вибір проєкту. */
+            projects: components["schemas"]["CampaignProjectRow"][];
+            /** @description Підсумки по ВСІХ документах періоду — без фільтра й сторінки. */
+            totals: components["schemas"]["CampaignDocumentTotals"];
+        };
+        /** @description Найближчий останній день подання. */
+        CampaignNextDeadline: {
+            /**
+             * Format: int32
+             * @description Скільки діб до нього (0 — сьогодні).
+             */
+            daysLeft: number;
+            /**
+             * Format: int32
+             * @description Скільки документів мають цей останній день і ще не затверджені; для читача з прихованими аркушами (R-1) — усі
+             *     документи з цим днем (стан не враховано).
+             */
+            documents: number;
+            /**
+             * Format: date
+             * @description Останній день (календарна дата в поясі проєкту).
+             */
+            lastDay: string;
+            /** @description Проєкти, у яких цей день — останній для незатверджених документів, за кодом. */
+            projectCodes: string[];
+        };
+        /** @description Хто має діяти по документу (B2). */
+        CampaignNextStep: {
+            /** @description Роль: введення даних (є чернетки чи відхилені аркуші) або погоджувач (усе подано). */
+            actor: components["schemas"]["CampaignActor"];
+            /** @description Імена (`D-86`), за алфавітом; порожньо — нікого не знайдено (група «Nobody»). */
+            names: string[];
+            /** @description Імен більше за стелю — список обрізано. */
+            namesTruncated: boolean;
+        };
+        /** @enum {unknown} */
+        CampaignProgress: "InProgress" | "AtRisk" | "Overdue" | "Done" | null;
+        /** @description Проєкт кампанії — заголовок секції. */
+        CampaignProjectRow: {
+            /**
+             * Format: int32
+             * @description Затверджених документів; `null` — R-1.
+             */
+            approved: null | number;
+            /**
+             * Format: int32
+             * @description Під ризиком; `null` — R-1.
+             */
+            atRisk: null | number;
+            /**
+             * Format: int32
+             * @description Потребують уваги; `null` — R-1.
+             */
+            attention: null | number;
+            /**
+             * Format: int32
+             * @description Діб до нього (від'ємне — минув); `null` — як LastDay.
+             */
+            daysLeft: null | number;
+            /**
+             * Format: int32
+             * @description Документів.
+             */
+            documents: number;
+            /**
+             * Format: date
+             * @description Останній день подання ПРОЄКТУ (`Period.ComputedGraceAt` − доба); `null` — не пораховано.
+             */
+            lastDay: null | string;
+            /** @description Назва. */
+            nameL10n: components["schemas"]["LocalizedText"];
+            /**
+             * Format: int32
+             * @description Прострочених; `null` — R-1.
+             */
+            overdue: null | number;
+            /** @description Власник проєкту — кому писати по доступ. */
+            ownerName: null | string;
+            /** @description Код. */
+            projectCode: string;
+            /**
+             * Format: int32
+             * @description Проєкт.
+             */
+            projectId: number;
+            /**
+             * Format: date
+             * @description Останній день вікна проєкту (B3, `IProjectWindowResolver`).
+             */
+            windowLastDay: string;
         };
         /** @description ✎ C-1 (D-475): стан помилки формули комірки зрізу. */
         CellCalcErrorDto: {
@@ -49716,6 +49876,19 @@ export interface components {
          * @enum {unknown}
          */
         NotificationEventKind: "JobFailed" | "ConsistencyIssuesFound" | "PartitionsRunningOut" | "CollectionFailed" | "ExportFailed" | "PeriodOpened" | "PeriodGraceStarted" | "SheetSubmitted" | "SheetReturned" | "SheetApproved";
+        /** @description Аудиторія листів: активні люди (без службового запису) і скільки з них без адреси. */
+        NotificationMailAudience: {
+            /**
+             * Format: int32
+             * @description Активні користувачі.
+             */
+            activeUsers: number;
+            /**
+             * Format: int32
+             * @description З них без пошти.
+             */
+            withoutEmail: number;
+        };
         /** @description Матриця правил цілком. */
         NotificationRuleMatrix: {
             /**
@@ -49724,6 +49897,7 @@ export interface components {
              *     «події не існує».
              */
             eventKinds: components["schemas"]["NotificationEventKind"][];
+            mailAudience?: null | components["schemas"]["NotificationMailAudience"];
             /** @description Заповнені клітинки. */
             rules: components["schemas"]["NotificationRuleView"][];
         };
@@ -61119,6 +61293,8 @@ export interface components {
             displayName: string;
             /** @description Пошта; без неї отримання алертів увімкнути не можна. */
             email: null | string;
+            /** @description ✎ integ-ad-email: `true` — пошту взято з AD під час входу; `false` — введена вручну. */
+            emailFromDirectory?: null | boolean;
             /**
              * Format: int32
              * @description Ідентифікатор.

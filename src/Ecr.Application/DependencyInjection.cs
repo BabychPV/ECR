@@ -616,7 +616,7 @@ public static class DependencyInjection
         services.AddScoped<Documents.DocumentDataExporter>();
         services.AddScoped<Documents.PreviewImportHandler>();
         services.AddScoped<Documents.ApplyImportHandler>();
-        services.AddScoped<Reporting.GetCampaignSummaryHandler>();
+        services.AddScoped<Reporting.GetCampaignDocumentsHandler>(); // ✎ campaign-attention (B1/B2/B4)
         services.AddScoped<Integration.ListSourceEntitiesHandler>();
         services.AddScoped<Integration.CollectFromSourceHandler>();
         services.AddScoped<Calculations.Subjects.CalcSubjectService>(); // ✎ integ-calc-subject: розрахунки без документа

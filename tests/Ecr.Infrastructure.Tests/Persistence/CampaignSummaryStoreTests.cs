@@ -1,5 +1,6 @@
 using Ecr.Application.Common;
 using Ecr.Application.Periods;
+using Ecr.Application.Projects;
 using Ecr.Application.Reporting;
 using Ecr.Application.Reporting.Dto;
 using Ecr.Application.Security;
@@ -123,11 +124,11 @@ public sealed class CampaignSummaryStoreTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "BE-22")]
-    public async Task Підсумки_рахуються_по_всіх_205_проєктах_а_перелік_обрізано_до_200()
+    public async Task Підсумки_рахуються_по_всіх_205_проєктах_без_стелі_переліку()
     {
-        // ⛔ МУТАЦІЙНИЙ ДОКАЗ: рахувати `totals` з обрізаного переліку рядків
-        // замість агрегату — і червоним стає рівно це: 200 замість 205, а
-        // готовий проєкт за стелею зникає з підсумку.
+        // ✎ campaign-attention: старе зведення різало перелік проєктів стелею 200; кампанія по документах віддає ВСІ
+        // проєкти періоду (рядки — сторінками по документах), а підсумки — по всіх документах.
+        // ⛔ МУТАЦІЙНИЙ ДОКАЗ: рахувати `totals` зі сторінки рядків замість усіх документів — червоніє Approved/Done.
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var key = await FreshPeriodKeyAsync(builder);
 
@@ -138,15 +139,14 @@ public sealed class CampaignSummaryStoreTests(SqlServerFixture sql)
         await ArrangeAsync(db, chain, chain.DocumentId, DocumentStatus.Approved);
         await AddProjectsAsync(db, chain, key, count: 204, "CMP");
 
-        var summary = await Handler(db, Now).HandleAsync(key, CancellationToken.None);
+        var summary = await Handler(db, Now).HandleAsync(Query(key), CancellationToken.None);
 
-        Assert.Equal(200, summary.Projects.Count);
-        Assert.DoesNotContain(summary.Projects, p => p.ProjectId == chain.ProjectId);
-        Assert.Equal(205, summary.TotalProjects);
+        Assert.Equal(205, summary.Projects.Count);
+        Assert.Contains(summary.Projects, p => p.ProjectId == chain.ProjectId);
 
         var t = summary.Totals;
         Assert.Equal((205, 1, 1), (t.Projects, t.Documents, t.Approved ?? -1));
-        Assert.Equal((1, 0, 0, 204), (t.Done, t.Overdue, t.AtRisk, t.InProgress));
+        Assert.Equal((1, 0, 0, 0), (t.Done ?? -1, t.Overdue ?? -1, t.AtRisk ?? -1, t.InProgress ?? -1));
     }
 
     [Theory]
@@ -167,14 +167,15 @@ public sealed class CampaignSummaryStoreTests(SqlServerFixture sql)
         var (db, projectId, key) = await CampaignWithOneProjectAsync(lastDay);
         await using var _ = db;
 
-        var summary = await Handler(db, LocalToUtc(today, 10, 0)).HandleAsync(key, CancellationToken.None);
-        var row = summary.Projects.Single(p => p.ProjectId == projectId);
+        var summary = await Handler(db, LocalToUtc(today, 10, 0)).HandleAsync(Query(key), CancellationToken.None);
+        var row = summary.Items.Single(i => i.ProjectId == projectId);
 
         Assert.Equal(expected, row.Progress);
 
-        // Строк — опівніч ПІСЛЯ останнього дня, і віддається в поясі проєкту.
-        Assert.Equal(lastDay.AddDays(1).ToDateTime(TimeOnly.MinValue), row.SubmissionDeadline!.Value.DateTime);
-        Assert.Equal(LocalToUtc(lastDay.AddDays(1), 0, 0), row.SubmissionDeadline.Value.UtcDateTime);
+        // Строк — опівніч ПІСЛЯ останнього дня в поясі проєкту; останній день — доба перед ним.
+        Assert.Equal(lastDay, row.LastDay);
+        Assert.Equal(lastDayInDays, row.DaysLeft);
+        Assert.Equal(lastDay, summary.Projects.Single(p => p.ProjectId == projectId).LastDay);
     }
 
     [Fact]
@@ -189,11 +190,11 @@ public sealed class CampaignSummaryStoreTests(SqlServerFixture sql)
 
         // 23:30 останнього дня — ще ризик; 00:30 наступного — прострочено,
         // хоча в UTC це все ще 15 червня.
-        var before = await Handler(db, LocalToUtc(lastDay, 23, 30)).HandleAsync(key, CancellationToken.None);
-        var after = await Handler(db, LocalToUtc(lastDay.AddDays(1), 0, 30)).HandleAsync(key, CancellationToken.None);
+        var before = await Handler(db, LocalToUtc(lastDay, 23, 30)).HandleAsync(Query(key), CancellationToken.None);
+        var after = await Handler(db, LocalToUtc(lastDay.AddDays(1), 0, 30)).HandleAsync(Query(key), CancellationToken.None);
 
-        Assert.Equal(CampaignProgress.AtRisk, before.Projects.Single(p => p.ProjectId == projectId).Progress);
-        Assert.Equal(CampaignProgress.Overdue, after.Projects.Single(p => p.ProjectId == projectId).Progress);
+        Assert.Equal(CampaignProgress.AtRisk, before.Items.Single(i => i.ProjectId == projectId).Progress);
+        Assert.Equal(CampaignProgress.Overdue, after.Items.Single(i => i.ProjectId == projectId).Progress);
         Assert.Equal(1, after.Totals.Overdue);
     }
 
@@ -222,9 +223,9 @@ public sealed class CampaignSummaryStoreTests(SqlServerFixture sql)
         SetLastDay(period, today.AddDays(-1));
         await db.SaveChangesAsync(CancellationToken.None);
 
-        var summary = await Handler(db, LocalToUtc(today, 10, 0)).HandleAsync(key, CancellationToken.None);
+        var summary = await Handler(db, LocalToUtc(today, 10, 0)).HandleAsync(Query(key), CancellationToken.None);
 
-        Assert.Equal(CampaignProgress.Done, summary.Projects.Single(p => p.ProjectId == chain.ProjectId).Progress);
+        Assert.Equal(CampaignProgress.Done, summary.Items.Single(i => i.DocumentId == chain.DocumentId).Progress);
         Assert.Equal((1, 0), (summary.Totals.Done, summary.Totals.Overdue));
     }
     /// <summary>Пояс проєктів у тестах класифікації (той самий, що дає будівник ланцюга).</summary>
@@ -344,7 +345,7 @@ public sealed class CampaignSummaryStoreTests(SqlServerFixture sql)
     [Trait("Requirement", "R-1")]
     public async Task Лічильники_станів_документів_null_читачу_із_забороною_на_аркуш_і_числа_читачу_без_неї()
     {
-        // ⛔ МУТАЦІЙНИЙ ДОКАЗ: повернути `p.Draft`/`b.Draft` без `allSheets ?` у `GetCampaignSummaryHandler` --
+        // ⛔ МУТАЦІЙНИЙ ДОКАЗ: повернути лічильники станів без `allSheets ?` у `GetCampaignDocumentsHandler` --
         // червоніє: «найгірший стан серед усіх аркушів» зараховує приховані, різниця двох читачів -- оракул стану.
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var key = await FreshPeriodKeyAsync(builder);
@@ -353,23 +354,23 @@ public sealed class CampaignSummaryStoreTests(SqlServerFixture sql)
         await ArrangeAsync(db, chain, chain.DocumentId, status: null);
         await AddAsync(db, chain, DocumentStatus.Rejected, count: 2);
 
-        var open = await Handler(db, Now).HandleAsync(key, CancellationToken.None);
+        var open = await Handler(db, Now).HandleAsync(Query(key), CancellationToken.None);
         var narrowed = await Handler(db, Now, b => b.Deny(ResourceKind.Sheet, chain.SheetDefId))
-            .HandleAsync(key, CancellationToken.None);
+            .HandleAsync(Query(key), CancellationToken.None);
 
         Assert.Equal((1, 0, 0, 2), (open.Totals.Draft, open.Totals.Submitted, open.Totals.Approved, open.Totals.Rejected));
-        var row = Assert.Single(open.Projects);
-        Assert.Equal((1, 0, 0, 2), (row.Draft, row.Submitted, row.Approved, row.Rejected));
+        var row = open.Items.Single(i => i.DocumentId == chain.DocumentId);
+        Assert.Equal((1, 0, 0, 0), (row.Draft, row.Submitted, row.Approved, row.Rejected));
 
         Assert.Null(narrowed.Totals.Draft);
         Assert.Null(narrowed.Totals.Submitted);
         Assert.Null(narrowed.Totals.Approved);
         Assert.Null(narrowed.Totals.Rejected);
-        var narrowedRow = Assert.Single(narrowed.Projects);
+        var narrowedRow = narrowed.Items.Single(i => i.DocumentId == chain.DocumentId);
         Assert.Null(narrowedRow.Draft);
         Assert.Null(narrowedRow.Rejected);
 
-        // Кількість документів і зрізів лишається видимою (Q15-07).
+        // Кількість документів лишається видимою (Q15-07).
         Assert.Equal(3, narrowed.Totals.Documents);
     }
 
@@ -460,17 +461,17 @@ public sealed class CampaignSummaryStoreTests(SqlServerFixture sql)
         SetLastDay(period, today.AddDays(-1));
         await db.SaveChangesAsync(CancellationToken.None);
 
-        var before = await Handler(db, LocalToUtc(today, 10, 0)).HandleAsync(key, CancellationToken.None);
-        Assert.Equal(CampaignProgress.Overdue, before.Projects.Single(p => p.ProjectId == chain.ProjectId).Progress);
-        Assert.Equal((0, 1), (before.Totals.Done, before.Totals.NotSubmittedSheets ?? -1));
+        var before = await Handler(db, LocalToUtc(today, 10, 0)).HandleAsync(Query(key), CancellationToken.None);
+        Assert.Equal(CampaignProgress.Overdue, before.Items.Single(i => i.DocumentId == chain.DocumentId).Progress);
+        Assert.Equal((0, 1), (before.Totals.Done, NotSubmitted(before.Totals)));
 
         await SetWorkflowNoneAsync(db, chain);
 
-        var after = await Handler(db, LocalToUtc(today, 10, 0)).HandleAsync(key, CancellationToken.None);
-        var row = after.Projects.Single(p => p.ProjectId == chain.ProjectId);
+        var after = await Handler(db, LocalToUtc(today, 10, 0)).HandleAsync(Query(key), CancellationToken.None);
+        var row = after.Items.Single(i => i.DocumentId == chain.DocumentId);
         Assert.Equal(CampaignProgress.Done, row.Progress);
-        Assert.Equal(0, row.NotSubmittedSheets);
-        Assert.Equal((1, 0), (after.Totals.Done, after.Totals.NotSubmittedSheets ?? -1));
+        Assert.Equal((0, 0), (row.Draft, row.Rejected));
+        Assert.Equal((1, 0), (after.Totals.Done, NotSubmitted(after.Totals)));
     }
 
     /// <summary>
@@ -543,19 +544,31 @@ public sealed class CampaignSummaryStoreTests(SqlServerFixture sql)
         return new GetPeriodCalendarHandler(new PeriodStore(db), decisions, user, new CampaignSummaryStore(db));
     }
 
-    /// <summary>Обробник над справжнім сховищем; користувач має лише право огляду.</summary>
-    private static GetCampaignSummaryHandler Handler(EcrDbContext db, DateTime utcNow, Func<AccessBuilder, AccessBuilder>? narrow = null)
+    /// <summary>
+    /// ✎ campaign-attention: обробник кампанії по документах над справжнім сховищем (старий
+    /// <c>GetCampaignSummaryHandler</c> прибрано разом із <c>GET /campaign/summary</c>); користувач має лише право огляду.
+    /// </summary>
+    private static GetCampaignDocumentsHandler Handler(EcrDbContext db, DateTime utcNow, Func<AccessBuilder, AccessBuilder>? narrow = null)
     {
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(7, Arg.Any<CancellationToken>())
-            .Returns((narrow ?? (b => b))(new AccessBuilder { UserId = 7 }.Permission(GetCampaignSummaryHandler.Permission)).Build());
+            .Returns((narrow ?? (b => b))(new AccessBuilder { UserId = 7 }.Permission(GetCampaignDocumentsHandler.Permission)).Build());
 
         var user = Substitute.For<ICurrentUser>();
         user.UserId.Returns(7);
 
-        return new GetCampaignSummaryHandler(
-            new CampaignSummaryStore(db), access, user, new TestClock(utcNow), new CampaignProgressPolicy(3));
+        var clock = new TestClock(utcNow);
+        return new GetCampaignDocumentsHandler(
+            new CampaignDocumentStore(db, clock), access, user, clock, new CampaignProgressPolicy(3),
+            ProjectWindowResolver.Instance, FixedProjectWindowDefaults.Builtin);
     }
+
+    /// <summary>Усі документи періоду однією сторінкою.</summary>
+    private static CampaignDocumentsQuery Query(int key) => new(key, CampaignDocumentFilter.All, Limit: 100);
+
+    /// <summary>«Не подано» аркушів — чернетки й відхилені (R-1 → -1).</summary>
+    private static int NotSubmitted(CampaignDocumentTotals totals)
+        => totals.SheetsDraft is { } draft && totals.SheetsRejected is { } rejected ? draft + rejected : -1;
 
     /// <summary>Заводить <paramref name="count"/> документів у заданому стані.</summary>
     private static async Task AddAsync(

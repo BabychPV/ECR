@@ -7881,6 +7881,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(320)
                         .HasColumnType("nvarchar(320)");
 
+                    b.Property<bool?>("EmailFromDirectory")
+                        .HasColumnType("bit");
+
                     b.Property<int>("FailedAttempts")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int")

@@ -1,4 +1,4 @@
-﻿// src/Ecr.Application/Ports/INotificationStore.cs
+// src/Ecr.Application/Ports/INotificationStore.cs
 using Ecr.Domain.Entities.Notifications;
 
 namespace Ecr.Application.Ports;
@@ -6,6 +6,12 @@ namespace Ecr.Application.Ports;
 /// <summary>Сховище каналів сповіщень (<c>sys_ecr.NotificationChannel</c>, <c>BE-33</c>).</summary>
 public interface INotificationStore
 {
+    /// <summary>
+    /// ✎ fx-workflow-mail-silent (16.12): активні користувачі (без службового запису) і скільки з них без пошти.
+    /// </summary>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<Notifications.NotificationMailAudience> MailAudienceAsync(CancellationToken ct);
+
     /// <summary>Усі канали за назвою; лише для читання.</summary>
     public Task<IReadOnlyList<NotificationChannel>> ListChannelsAsync(CancellationToken ct);
 

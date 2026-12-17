@@ -21,6 +21,8 @@ namespace Ecr.Infrastructure.Notifications;
 /// взагалі може бути адресатом», з запасом.
 /// ✎ b27: строки дії призначень тут УЖЕ враховано (<c>RoleValidityCalendar</c>): людина, чия роль ще/вже не діє, не
 /// адресат і не займає місця в переліку.
+/// ✎ fx-workflow-mail-silent (16.12): кандидати — БЕЗ фільтра пошти; адресу перевіряє лише <see cref="MailboxesAsync"/>.
+/// Інакше «у жодного погоджувача немає пошти» виглядало як «погоджувачів немає», і журнал не міг назвати причину.
 /// </remarks>
 public sealed class SheetWorkflowMailStore(EcrDbContext db, IClock clock, IConfiguration configuration)
     : ISheetWorkflowMailStore
@@ -86,7 +88,7 @@ public sealed class SheetWorkflowMailStore(EcrDbContext db, IClock clock, IConfi
         var rows = await (
                 from a in db.RoleAssignments.AsNoTracking()
                 join u in db.Users.AsNoTracking() on a.UserId equals u.Id
-                where a.RoleId == roleId && u.IsActive && u.Email != null
+                where a.RoleId == roleId && u.IsActive
                 select new Holder(u.Id, a))
             .ToListAsync(ct).ConfigureAwait(false);
 
@@ -103,7 +105,7 @@ public sealed class SheetWorkflowMailStore(EcrDbContext db, IClock clock, IConfi
         var rows = await (
                 from a in db.RoleAssignments.AsNoTracking()
                 join u in db.Users.AsNoTracking() on a.UserId equals u.Id
-                where approverRoles.Contains(a.RoleId) && u.IsActive && u.Email != null
+                where approverRoles.Contains(a.RoleId) && u.IsActive
                 select new Holder(u.Id, a))
             .ToListAsync(ct).ConfigureAwait(false);
 
@@ -149,14 +151,14 @@ public sealed class SheetWorkflowMailStore(EcrDbContext db, IClock clock, IConfi
             .Select(rp => rp.RoleId);
 
         var ownerId = await db.Users.AsNoTracking()
-            .Where(u => u.IsActive && u.Email != null && u.Id == owner)
+            .Where(u => u.IsActive && u.Id == owner)
             .Select(u => (int?)u.Id).FirstOrDefaultAsync(ct).ConfigureAwait(false);
 
         // ✎ b27 (role-dates-mail): суперкористувач — лише з призначенням, що діє зараз у проєкті документа.
         var supervisors = await (
                 from a in db.RoleAssignments.AsNoTracking()
                 join u in db.Users.AsNoTracking() on a.UserId equals u.Id
-                where u.IsActive && u.Email != null && supervisorRoles.Contains(a.RoleId)
+                where u.IsActive && supervisorRoles.Contains(a.RoleId)
                 select new Holder(u.Id, a))
             .ToListAsync(ct).ConfigureAwait(false);
 
@@ -191,7 +193,7 @@ public sealed class SheetWorkflowMailStore(EcrDbContext db, IClock clock, IConfi
                 from a in db.RoleAssignments.AsNoTracking()
                 join r in db.Roles.AsNoTracking() on a.RoleId equals r.Id
                 join u in db.Users.AsNoTracking() on a.UserId equals u.Id
-                where r.Code == roleCode && u.IsActive && u.Email != null
+                where r.Code == roleCode && u.IsActive
                 select new Holder(u.Id, a))
             .ToListAsync(ct).ConfigureAwait(false);
 

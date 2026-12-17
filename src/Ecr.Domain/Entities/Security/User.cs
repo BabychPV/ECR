@@ -85,8 +85,71 @@ public sealed class User : Entity<int>
     /// самообманом: адреса, яка виглядає правильно і нікому не належить,
     /// мовчить так само. Достовірність дає лише перший надісланий лист.
     /// </remarks>
+    /// <remarks>
+    /// ✎ integ-ad-email (16.12, огляд #1289): адресу, задану тут (адміністратором), синхронізація з AD НЕ перезаписує —
+    /// джерело стає «ручне» (<see cref="EmailFromDirectory"/> = <c>false</c>). Та сама адреса (без огляду на регістр і
+    /// пробіли) джерела не змінює. Стерта адреса, що була, — «ручна порожня»: AD її знову не заповнює.
+    /// </remarks>
     public void SetEmail(string? email)
-        => Email = string.IsNullOrWhiteSpace(email) ? null : email.Trim();
+    {
+        var value = string.IsNullOrWhiteSpace(email) ? null : email.Trim();
+        var unchanged = string.Equals(Email, value, StringComparison.OrdinalIgnoreCase);
+        var hadEmail = !string.IsNullOrWhiteSpace(Email);
+        Email = value;
+        if (!unchanged && (value is not null || hadEmail))
+        {
+            EmailFromDirectory = false;
+        }
+    }
+
+    /// <summary>
+    /// ✎ integ-ad-email (рішення людини 16.12 «email з AD при вході»): звідки <see cref="Email"/>. <c>true</c> — з
+    /// атрибута <c>mail</c> AD під час Windows-входу; <c>false</c> — задав адміністратор (зокрема стер); <c>null</c> —
+    /// ніхто не задавав (наявні до міграції адреси теж <c>null</c> і вважаються ручними).
+    /// </summary>
+    public bool? EmailFromDirectory { get; private set; }
+
+    /// <summary>Найбільша довжина адреси (стовпець <c>sec.User.Email</c>).</summary>
+    public const int EmailMaxLength = 320;
+
+    /// <summary>Чи може синхронізація з AD записати адресу: порожня й не стерта адміном, або вже з AD.</summary>
+    public bool AcceptsDirectoryEmail
+        => EmailFromDirectory == true || (string.IsNullOrWhiteSpace(Email) && EmailFromDirectory is null);
+
+    /// <summary>Значення <c>mail</c> з AD, придатне до запису, або <c>null</c> (порожнє, задовге, некоректне).</summary>
+    /// <param name="email">Сире значення атрибута.</param>
+    /// <returns>Обрізана адреса або <c>null</c>.</returns>
+    public static string? NormalizeDirectoryEmail(string? email)
+    {
+        var value = email?.Trim();
+        return string.IsNullOrEmpty(value) || value.Length > EmailMaxLength
+            || !Notifications.SmtpSettings.IsValidAddress(value)
+            ? null
+            : value;
+    }
+
+    /// <summary>
+    /// Застосовує адресу з AD за правилом <see cref="AcceptsDirectoryEmail"/>; ручну не чіпає.
+    /// </summary>
+    /// <param name="email">Значення атрибута <c>mail</c>; порожнє чи некоректне — нічого не змінює.</param>
+    /// <returns><c>true</c> — адресу змінено.</returns>
+    /// <remarks>
+    /// ⚠ Порожній <c>mail</c> у AD адресу НЕ стирає: тимчасово порожній атрибут не має мовчки вимикати листи людині.
+    /// ⛔ Для запису в БД — умовний UPDATE сховища (<c>IUserStore.TryApplyDirectoryEmailAsync</c>) з тим самим правилом:
+    /// правка адміна між читанням запису і відповіддю AD інакше була б перезаписана.
+    /// </remarks>
+    public bool ApplyDirectoryEmail(string? email)
+    {
+        var value = NormalizeDirectoryEmail(email);
+        if (value is null || !AcceptsDirectoryEmail || string.Equals(Email, value, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        Email = value;
+        EmailFromDirectory = true;
+        return true;
+    }
 
     /// <summary>Вмикає або вимикає отримання алертів.</summary>
     /// <param name="value">Чи отримує.</param>

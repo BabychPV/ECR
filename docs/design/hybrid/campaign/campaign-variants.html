@@ -1,0 +1,1292 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ECR · Reporting campaign — 5 variants (mockup)</title>
+<!--
+  Макет-варіанти екрана «Reporting campaign» (/admin/campaign). Самодостатній файл: відкривається з диска,
+  без зовнішніх залежностей (шрифти IBM Plex — лише якщо встановлені локально, інакше системні з токенів).
+  Токени світлої/темної теми — ДОСЛІВНО з ../index.html (рядки :root … color-scheme). Решта CSS — підмножина
+  класів index.html плюс класи макета (префікс cv-). Кольорових літералів поза блоком токенів немає.
+  Дані — детерміновані демо (період березень 2027, «сьогодні» = вт 13.04.2027 у поясі +05:00).
+-->
+<style>
+/* =====================================================================
+   ECR Hybrid — спільний CSS. Основа: A «Workbench». Статистика: B.
+   Правило: у компонентах ЖОДНОГО кольору-літерала — лише токени.
+   ===================================================================== */
+:root{
+  --brand-50:#F4F4FC;--brand-100:#E7E8F8;--brand-200:#CFD1F1;--brand-300:#A9ACE3;--brand-400:#7F82D6;--brand-500:#5558C8;--brand-600:#3B3FA8;--brand-700:#2F3290;--brand-800:#24276F;--brand-900:#1A1C50;
+  --ground:#F6F7FA;--surface:#FFFFFF;--sunken:#EEF0F5;--raised:#FFFFFF;--border:#DADDE6;--border-strong:#B9BECD;--grid-line:#E3E5EC;--text:#1B1E2B;--muted:#5B6175;--faint:#8B91A5;
+  --accent:#3B3FA8;--accent-hover:#2F3290;--on-accent:#FFFFFF;--accent-text:#3B3FA8;--accent-soft:#E7E8F8;--select:#EEEFFB;--focus:#5558C8;--logo-mid:#7F82D6;
+  --success:#1E7F4F;--success-soft:#E4F3EB;--warning:#9A6700;--warning-soft:#FBF2DC;--danger:#B42318;--danger-soft:#FCEAE8;--danger-solid:#B42318;--danger-solid-hover:#912018;--on-danger:#FFFFFF;
+  --calc-bg:#F3F4F8;--hatch:#E6E8EF;--hover:#F1F2F7;--skeleton:#E6E8EF;
+  --scrim:rgba(27,30,43,.46);--scrim-light:rgba(27,30,43,.18);--shadow-float:0 1px 2px rgba(27,30,43,.08),0 8px 24px rgba(27,30,43,.16);
+  --sans:"IBM Plex Sans","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+  --mono:"IBM Plex Mono","Cascadia Mono",Consolas,"SFMono-Regular",Menlo,monospace;
+  --fs-xs:11px;--fs-sm:13px;--fs-md:15px;--fs-h3:18px;--fs-h2:22px;
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--r1:4px;--r2:6px;
+  --row:28px;--ctl:28px;--rail-item:32px;--t:120ms;
+  --lock-mask:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'><path d='M2 5.5h8V11H2z'/><path d='M4 5.5V4a2 2 0 0 1 4 0v1.5' fill='none' stroke='black' stroke-width='1.4'/></svg>");
+}
+:root[data-density="comfortable"]{--row:36px;--ctl:36px;--rail-item:40px}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --ground:#12141C;--surface:#191C27;--sunken:#151822;--raised:#222636;--border:#2E3346;--border-strong:#4A516B;--grid-line:#272B3B;--text:#E6E8F0;--muted:#9AA1B5;--faint:#727A92;
+    --accent:#5558C8;--accent-hover:#6669D2;--on-accent:#FFFFFF;--accent-text:#B4B7EA;--accent-soft:#272B55;--select:#22264A;--focus:#8A8DE0;--logo-mid:#A9ACE3;
+    --success:#4CC38A;--success-soft:#152B21;--warning:#E3B341;--warning-soft:#2D2610;--danger:#F97066;--danger-soft:#36191A;--danger-solid:#F97066;--danger-solid-hover:#FB8A82;--on-danger:#1B0B0A;
+    --calc-bg:#1E2230;--hatch:#262A3A;--hover:#202432;--skeleton:#262A3A;
+    --scrim:rgba(5,6,10,.62);--scrim-light:rgba(5,6,10,.34);--shadow-float:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.5);
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#12141C;--surface:#191C27;--sunken:#151822;--raised:#222636;--border:#2E3346;--border-strong:#4A516B;--grid-line:#272B3B;--text:#E6E8F0;--muted:#9AA1B5;--faint:#727A92;
+  --accent:#5558C8;--accent-hover:#6669D2;--on-accent:#FFFFFF;--accent-text:#B4B7EA;--accent-soft:#272B55;--select:#22264A;--focus:#8A8DE0;--logo-mid:#A9ACE3;
+  --success:#4CC38A;--success-soft:#152B21;--warning:#E3B341;--warning-soft:#2D2610;--danger:#F97066;--danger-soft:#36191A;--danger-solid:#F97066;--danger-solid-hover:#FB8A82;--on-danger:#1B0B0A;
+  --calc-bg:#1E2230;--hatch:#262A3A;--hover:#202432;--skeleton:#262A3A;
+  --scrim:rgba(5,6,10,.62);--scrim-light:rgba(5,6,10,.34);--shadow-float:0 1px 2px rgba(0,0,0,.4),0 10px 28px rgba(0,0,0,.5);
+}
+:root{color-scheme:light}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){color-scheme:dark}}
+
+/* ---------- base (з index.html) ---------- */
+*,*::before,*::after{box-sizing:border-box}
+*{scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}
+html,body{min-height:100%}
+body{margin:0;background:var(--ground);color:var(--text);font:400 var(--fs-sm)/1.4 var(--sans);-webkit-font-smoothing:antialiased}
+[hidden]{display:none!important}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+h1,h2,h3,h4,p,dl,dd,ul,ol{margin:0}
+a{color:var(--accent-text)}
+:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+svg.i{flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+a,button,input,select,.badge,.count{transition:background-color var(--t),border-color var(--t),color var(--t),opacity var(--t),box-shadow var(--t)}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+
+/* ---------- utilities (з index.html) ---------- */
+.mono{font-family:var(--mono)}.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:right}
+.muted{color:var(--muted)}.faint{color:var(--faint)}.danger-text{color:var(--danger)}.warning-text{color:var(--warning)}
+.t-xs{font-size:var(--fs-xs)}.t-sm{font-size:var(--fs-sm)}.t-md{font-size:var(--fs-md)}.t-h3{font-size:var(--fs-h3);font-weight:600}.t-b{font-weight:500}.t-sb{font-weight:600}
+.eyebrow{font-size:var(--fs-xs);font-weight:500;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.nowrap{white-space:nowrap}
+.row{display:flex;align-items:center;gap:var(--s2);min-width:0}.row.wrap{flex-wrap:wrap}.row.top{align-items:flex-start}.row.between{justify-content:space-between}
+.stack{display:flex;flex-direction:column;gap:var(--s2);min-width:0}
+.gap-1{gap:var(--s1)}.gap-3{gap:var(--s3)}.gap-4{gap:var(--s4)}
+.grow{flex:1;min-width:0}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r2)}
+.two-line{display:grid;gap:0;min-width:0;line-height:1.3}
+.two-line small{font-size:var(--fs-xs);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono)}
+.two-line span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.link-btn{border:0;background:none;padding:0 2px;color:var(--accent-text);font-weight:500;text-decoration:underline;border-radius:2px}
+
+/* ---------- controls (з index.html) ---------- */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--s1);height:var(--ctl);padding:0 var(--s3);border:1px solid var(--border-strong);border-radius:var(--r1);background:var(--surface);font-weight:500;white-space:nowrap;text-decoration:none;color:var(--text)}
+.btn:hover{background:var(--hover)}
+.btn-primary{background:var(--accent);border-color:transparent;color:var(--on-accent)}
+.btn-primary:hover{background:var(--accent-hover)}
+.btn-ghost{border-color:transparent;background:transparent}
+.btn-sm{height:24px;padding:0 var(--s2);font-size:var(--fs-xs)}
+.btn:disabled,.btn[aria-disabled="true"]{background:var(--sunken);color:var(--faint);border-color:var(--border);cursor:not-allowed}
+.icon-btn{display:inline-grid;place-items:center;width:28px;height:28px;border:1px solid transparent;border-radius:var(--r1);background:transparent;color:var(--muted);padding:0;flex:none}
+.icon-btn:hover{background:var(--hover);color:var(--text)}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:var(--r1);background:var(--sunken);padding:1px;gap:1px;flex-wrap:wrap}
+.seg button{display:inline-flex;align-items:center;gap:var(--s1);height:24px;min-width:26px;justify-content:center;padding:0 var(--s2);border:0;border-radius:3px;background:transparent;color:var(--muted);font-size:var(--fs-xs);font-weight:500}
+.seg button:hover{color:var(--text)}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--text);box-shadow:0 0 0 1px var(--border)}
+.select{height:var(--ctl);border:1px solid var(--border-strong);border-radius:var(--r1);background:var(--surface);padding:0 var(--s2)}
+.badge{display:inline-flex;align-items:center;gap:var(--s1);height:20px;padding:0 var(--s2);border-radius:var(--r1);font-size:var(--fs-xs);font-weight:500;white-space:nowrap;background:transparent;color:var(--text);border:1px solid var(--border)}
+.badge.quiet{border-color:transparent;padding-left:0;color:var(--muted);font-weight:400}
+.badge.faint{color:var(--muted)}
+.badge.warn{background:var(--warning-soft);border-color:transparent}
+.badge.bad{background:var(--danger-soft);border-color:transparent}
+.badge.info{background:var(--accent-soft);border-color:transparent}
+.badge .dotm{width:6px;height:6px;border-radius:50%;background:var(--muted)}
+.badge.bad .dotm{background:var(--danger)}.badge.warn .dotm{background:var(--warning)}.badge.info .dotm{background:var(--accent-text)}
+.count{display:inline-grid;place-items:center;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--sunken);color:var(--text);font:600 var(--fs-xs)/1 var(--sans);font-variant-numeric:tabular-nums}
+.count.bad{background:var(--danger-soft);color:var(--danger)}
+.count.warn{background:var(--warning-soft);color:var(--warning)}
+.chip{display:inline-flex;align-items:center;height:20px;padding:0 var(--s2);border:1px solid var(--border);border-radius:var(--r1);background:var(--sunken);font:400 var(--fs-xs)/1 var(--mono);white-space:nowrap}
+
+/* ---------- page pattern (з index.html) ---------- */
+.topbar{display:flex;align-items:center;gap:var(--s2);height:40px;padding:0 var(--s3) 0 var(--s2);background:var(--surface);border-bottom:1px solid var(--border)}
+.logo{display:inline-flex;align-items:center;gap:var(--s2);padding:0 var(--s2) 0 var(--s3);font-weight:600;font-size:var(--fs-md);color:var(--text)}
+.logo span{font-weight:400;color:var(--muted)}
+.crumbs{display:flex;align-items:center;gap:var(--s1);color:var(--muted);padding-left:var(--s3);border-left:1px solid var(--border);height:20px;white-space:nowrap}
+.crumbs b{color:var(--text);font-weight:500}
+.tb-spacer{flex:1}
+.tb-btn{display:inline-flex;align-items:center;gap:var(--s1);height:28px;padding:0 var(--s2);border:1px solid transparent;border-radius:var(--r1);background:transparent;color:var(--muted);font-weight:500}
+.tb-btn:hover{background:var(--hover);color:var(--text)}
+.avatar{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;border:1px solid var(--border-strong);background:var(--sunken);font:600 var(--fs-xs)/1 var(--sans)}
+.page{display:flex;flex-direction:column;padding:var(--s4) var(--s5) var(--s5);gap:var(--s4);max-width:1440px;margin:0 auto}
+.page-head{display:grid;gap:var(--s1)}
+.ph-row{display:flex;align-items:center;gap:var(--s3);flex-wrap:wrap;min-width:0}
+.ph-row h1{font-size:var(--fs-h2);font-weight:600;line-height:28px;letter-spacing:-.01em}
+.ph-actions{margin-left:auto;display:flex;align-items:center;gap:var(--s2)}
+.ph-sub{color:var(--muted);max-width:820px}
+.statstrip{display:flex;align-items:stretch;flex-wrap:wrap;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+.stat{display:inline-flex;align-items:baseline;gap:var(--s2);height:36px;padding:0 var(--s4);border:0;border-right:1px solid var(--border);background:transparent;color:var(--muted);white-space:nowrap;box-shadow:inset 0 -2px 0 transparent}
+.stat:first-child{padding-left:0}
+.stat:last-child{border-right:0}
+.stat b{font:600 var(--fs-md)/36px var(--sans);color:var(--text);font-variant-numeric:tabular-nums}
+.stat b small{font:400 var(--fs-xs)/1 var(--sans);color:var(--muted)}
+.stat span{font-size:var(--fs-xs)}
+button.stat:hover{color:var(--text);background:var(--hover)}
+.stat[aria-pressed="true"]{box-shadow:inset 0 -2px 0 var(--accent);color:var(--text)}
+.stat.danger b{color:var(--danger)}
+.stat.warning b{color:var(--warning)}
+.table-wrap{overflow:auto;border:1px solid var(--border);border-radius:var(--r2);background:var(--surface)}
+table.data{width:100%;border-collapse:separate;border-spacing:0}
+.data th,.data td{height:var(--row);padding:0 var(--s3);text-align:left;border-bottom:1px solid var(--grid-line);white-space:nowrap;max-width:360px;overflow:hidden;text-overflow:ellipsis}
+.data tbody tr:last-child td{border-bottom:0}
+.data tr.tall td{height:calc(var(--row) + 14px)}
+.data thead th{position:sticky;top:0;z-index:2;background:var(--sunken);font-weight:500;color:var(--muted);font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid var(--border-strong)}
+.data th.num,.data td.num{text-align:right}
+.data td.num{font-family:var(--sans);font-variant-numeric:tabular-nums}
+.data td.num .btn{font-family:var(--sans)}
+.data tbody tr[tabindex]{cursor:pointer}
+.data tbody tr:hover td{background:var(--hover)}
+.data tbody tr[aria-selected="true"] td{background:var(--select)}
+.state{display:grid;justify-items:center;text-align:center;gap:var(--s2);padding:var(--s5);max-width:480px;margin:var(--s5) auto}
+.state .ico{width:40px;height:40px;border-radius:var(--r2);display:grid;place-items:center;background:var(--sunken);color:var(--muted);border:1px solid var(--border)}
+.state.err .ico{background:var(--danger-soft);color:var(--danger);border-color:transparent}
+.state h3{font-size:var(--fs-md);font-weight:600}
+.state p{color:var(--muted)}
+.section{display:grid;gap:var(--s2)}
+.section-h{display:flex;align-items:center;gap:var(--s2);min-height:28px;flex-wrap:wrap}
+.section-h h2{font-size:var(--fs-sm);font-weight:600}
+.section-h .sp{flex:1}
+.banner{display:flex;align-items:flex-start;gap:var(--s2);padding:var(--s2) var(--s3);background:var(--sunken);border:1px solid var(--border);border-radius:var(--r2)}
+.banner>svg{color:var(--muted);margin-top:1px}
+.banner .bn-t{flex:1;min-width:0;display:grid;gap:2px}
+.banner .bn-t b{font-weight:600}
+.banner .bn-t p{color:var(--muted)}
+.banner.warning{background:var(--warning-soft);border-color:transparent}.banner.warning>svg{color:var(--warning)}
+.banner.danger{background:var(--danger-soft);border-color:transparent}.banner.danger>svg{color:var(--danger)}
+.segbar{display:inline-flex;align-items:center;gap:var(--s2);min-width:0}
+.segbar .segs{display:inline-flex;gap:2px;flex-wrap:wrap}
+.segbar .sg{width:14px;height:8px;border-radius:1px;border:1px solid var(--border-strong);background:transparent;display:block}
+.segbar .sg.approved{background:var(--muted);border-color:var(--muted)}
+.segbar .sg.submitted{background:linear-gradient(90deg,var(--accent) 50%,transparent 50%);border-color:var(--accent)}
+.segbar .sg.draft{border-style:dashed}
+.segbar .sg.rejected{background:var(--danger);border-color:var(--danger)}
+.segbar .sg-l{font-size:var(--fs-xs);color:var(--muted);white-space:nowrap}
+.layer{position:fixed;inset:0;z-index:100;display:grid;place-items:stretch end;background:var(--scrim-light)}
+.drawer{width:500px;max-width:100%;height:100vh;max-height:100vh;display:flex;flex-direction:column;background:var(--raised);border-left:1px solid var(--border);box-shadow:var(--shadow-float)}
+.drawer-h{display:flex;align-items:flex-start;gap:var(--s3);padding:var(--s3) var(--s3) var(--s3) var(--s4);border-bottom:1px solid var(--border)}
+.drawer-h .dh-t{flex:1;min-width:0;display:grid;gap:var(--s1);justify-items:start}
+.drawer-h h2{font-size:var(--fs-md);font-weight:600;line-height:22px}
+.drawer-b{flex:1;min-height:0;overflow:auto;padding:var(--s4);display:flex;flex-direction:column;gap:var(--s4)}
+.drawer-f{display:flex;align-items:center;gap:var(--s2);padding:var(--s3) var(--s4);border-top:1px solid var(--border);flex-wrap:wrap}
+.drawer-f .sp{flex:1}
+.kv{display:grid;grid-template-columns:minmax(140px,auto) 1fr;gap:var(--s1) var(--s3);margin:0}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0;min-width:0}
+.skel{background:var(--skeleton);border-radius:var(--r1);height:12px;animation:pulse 1s ease-in-out infinite alternate}
+@keyframes pulse{to{opacity:.45}}
+
+/* =====================================================================
+   Класи макета (cv-*). Лише токени. Числа — sans із tabular-nums; mono — лише коди.
+   ===================================================================== */
+.tnum{font-variant-numeric:tabular-nums}
+.cv-bar{position:sticky;top:0;z-index:60;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s3);padding:var(--s2) var(--s4);background:var(--sunken);border-bottom:1px dashed var(--border-strong)}
+.cv-bar label{display:inline-flex;align-items:center;gap:var(--s1);font-size:var(--fs-xs);color:var(--muted);white-space:nowrap}
+.cv-bar input[type=checkbox]{accent-color:var(--accent);margin:0}
+.cv-bar .cv-cost{font-weight:400;color:var(--faint)}
+.cv-q{flex-basis:100%;font-size:var(--fs-xs);color:var(--muted)}
+.cv-q b{color:var(--text);font-weight:600}
+.cv-new{display:inline-flex;align-items:center;height:16px;padding:0 var(--s1);border:1px dashed var(--border-strong);border-radius:var(--r1);color:var(--muted);font:500 10px/1 var(--sans);letter-spacing:.02em;white-space:nowrap;vertical-align:middle;text-transform:none;margin-left:var(--s1)}
+.cv-qm{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;border:1px solid var(--border-strong);color:var(--muted);font:600 10px/1 var(--sans);cursor:help;vertical-align:middle;margin-left:var(--s1);text-transform:none;letter-spacing:0;flex:none}
+.cv-qm:hover,.cv-qm:focus-visible{color:var(--text);border-color:var(--muted)}
+.cv-today{display:inline-flex;align-items:center;height:24px;padding:0 var(--s2);border-radius:var(--r1);background:var(--sunken);border:1px solid var(--border);color:var(--text);font-size:var(--fs-sm)}
+.cv-scope{display:flex;align-items:center;gap:var(--s2);color:var(--text)}
+.cv-scope svg{color:var(--muted)}
+.cv-ctxline{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s3);color:var(--muted)}
+.cv-ctxline b{color:var(--text);font-weight:500}
+/* вердикт — три факти */
+.cv-verdict{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--border);border-radius:var(--r2);background:var(--surface)}
+.cv-fact{display:grid;gap:2px;padding:var(--s3) var(--s4);border-left:1px solid var(--border);min-width:0}
+.cv-fact:first-child{border-left:0}
+.cv-fact .fl{display:flex;align-items:center;font-size:var(--fs-sm);color:var(--muted);font-weight:500}
+.cv-fact .fv{font:600 var(--fs-h2)/1.25 var(--sans);font-variant-numeric:tabular-nums;color:var(--text)}
+.cv-fact .fs{font-size:var(--fs-sm);color:var(--muted)}
+.cv-fact.bad .fv{color:var(--danger)}
+@media (max-width:900px){.cv-verdict{grid-template-columns:1fr}.cv-fact{border-left:0;border-top:1px solid var(--border)}.cv-fact:first-child{border-top:0}}
+.cv-docline{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s3);font-size:var(--fs-sm);color:var(--muted)}
+.cv-docline b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+.cv-docline b.danger-text{color:var(--danger)}
+.cv-why{font-size:var(--fs-sm);color:var(--muted)}
+.cv-why .bad{color:var(--danger);font-weight:500}
+.cv-rel{font-size:var(--fs-sm);color:var(--muted)}
+.cv-rel.bad{color:var(--danger);font-weight:500}
+.cv-rel.warn{color:var(--warning);font-weight:500}
+.cv-mark{width:3px;padding:0!important}
+.cv-mark.bad{background:var(--danger)}
+.cv-mark.warn{background:var(--warning)}
+.cv-sort{display:inline-flex;align-items:center;gap:var(--s1);border:0;background:none;padding:0;font:inherit;color:inherit;text-transform:inherit;letter-spacing:inherit;cursor:pointer}
+.cv-sort:hover{color:var(--text)}
+.cv-sort .arr{color:var(--faint);font-size:10px}
+.cv-sort .arr.on{color:var(--text)}
+/* секції проєктів */
+.cv-proj{display:grid;gap:0;border:1px solid var(--border);border-radius:var(--r2);background:var(--surface);overflow:hidden}
+.cv-proj-h{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s4);padding:var(--s2) var(--s3);background:var(--sunken);border-bottom:1px solid var(--border)}
+.cv-proj.closed .cv-proj-h{border-bottom:0}
+.cv-proj.bad{box-shadow:inset 3px 0 0 var(--danger)}
+.cv-proj.warn{box-shadow:inset 3px 0 0 var(--warning)}
+.cv-proj-h .pn{display:grid;line-height:1.3;min-width:200px}
+.cv-proj-h .pn b{font-weight:600}
+.cv-proj-h .pn small{font:400 var(--fs-xs)/1.3 var(--mono);color:var(--muted)}
+.cv-proj-h .kv1{display:grid;line-height:1.3;font-size:var(--fs-sm)}
+.cv-proj-h .kv1 span:first-child{font-size:var(--fs-xs);color:var(--muted)}
+.cv-proj-h .kv1 b{font-weight:600;font-variant-numeric:tabular-nums}
+.cv-proj-h .kv1 b.bad{color:var(--danger)}.cv-proj-h .kv1 b.warn{color:var(--warning)}
+.cv-proj .table-wrap{border:0;border-radius:0}
+.cv-proj .cv-none{padding:var(--s2) var(--s3);color:var(--muted)}
+.cv-toggle{border:0;background:none;padding:0;color:var(--muted);width:20px;display:inline-grid;place-items:center}
+.cv-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--s4)}
+.cv-ctx ul{margin:0;padding:0;display:grid;gap:var(--s2)}
+.cv-ctx li{list-style:none;display:flex;gap:var(--s2);align-items:baseline;flex-wrap:wrap}
+details.cv-det>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:var(--s2);font-weight:600;min-height:28px}
+details.cv-det>summary::before{content:"▸";color:var(--muted);font-size:var(--fs-xs)}
+details.cv-det[open]>summary::before{content:"▾"}
+/* V2 */
+.cv-v2{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:var(--s4);align-items:start}
+@media (max-width:1180px){.cv-v2{grid-template-columns:1fr}}
+.cv-count{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:var(--s3)}
+.cv-cd{display:grid;gap:2px;padding:var(--s3) var(--s4);border:1px solid var(--border);border-radius:var(--r2);background:var(--surface)}
+.cv-cd.bad{box-shadow:inset 3px 0 0 var(--danger)}.cv-cd.warn{box-shadow:inset 3px 0 0 var(--warning)}
+.cv-cd .big{font:600 var(--fs-h2)/1.2 var(--sans);font-variant-numeric:tabular-nums}
+.cv-cd.bad .big{color:var(--danger)}.cv-cd.warn .big{color:var(--warning)}
+.cv-lane{display:grid;border:1px solid var(--border);border-radius:var(--r2);background:var(--surface);overflow:hidden}
+.cv-lane.bad{box-shadow:inset 3px 0 0 var(--danger)}.cv-lane.warn{box-shadow:inset 3px 0 0 var(--warning)}
+.cv-lane-h{display:flex;align-items:center;gap:var(--s3);flex-wrap:wrap;padding:var(--s2) var(--s3);background:var(--sunken);border-bottom:1px solid var(--border)}
+.cv-lane-h h3{font-size:var(--fs-sm);font-weight:600}
+.cv-lrow{display:grid;grid-template-columns:minmax(220px,2fr) minmax(180px,2fr) minmax(140px,1fr) 128px;gap:var(--s3);align-items:center;padding:var(--s2) var(--s3);border-bottom:1px solid var(--grid-line);cursor:pointer}
+.cv-lrow:last-child{border-bottom:0}
+.cv-lrow:hover{background:var(--hover)}
+.cv-num{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:var(--sunken);border:1px solid var(--border-strong);font:600 var(--fs-xs)/1 var(--sans);color:var(--text)}
+.cv-tl2{position:relative;height:74px;margin:var(--s2) var(--s2) 0}
+.cv-tl2 .band{position:absolute;top:20px;height:10px;border-radius:2px}
+.cv-tl2 .band.open{background:var(--sunken);border:1px solid var(--border)}
+.cv-tl2 .band.grace{background:repeating-linear-gradient(135deg,var(--hatch) 0 4px,transparent 4px 8px);border:1px solid var(--border)}
+.cv-tl2 .mk{position:absolute;top:2px;transform:translateX(-50%);display:grid;place-items:center;min-width:18px;height:18px;border-radius:9px;background:var(--surface);border:1px solid var(--border-strong);font:600 var(--fs-xs)/1 var(--sans);color:var(--text);z-index:1}
+.cv-tl2 .mk.bad{border-color:var(--danger);color:var(--danger)}.cv-tl2 .mk.warn{border-color:var(--warning);color:var(--warning)}
+.cv-tl2 .mk.end{top:16px;color:var(--muted)}
+.cv-tl2 .today{position:absolute;top:14px;height:24px;border-left:2px solid var(--accent-text)}
+.cv-tl2 .today span{position:absolute;top:46px;left:-16px;font:600 var(--fs-xs)/1 var(--sans);color:var(--accent-text);white-space:nowrap}
+.cv-tl2-axis{position:relative;height:16px;margin:0 var(--s2);font-size:var(--fs-xs);color:var(--faint)}
+.cv-tl2-axis span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.cv-tl-list{margin:0;padding:0;list-style:none;display:grid;gap:var(--s1);font-size:var(--fs-sm)}
+.cv-tl-list li{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap}
+.cv-burn svg{width:100%;height:auto;display:block}
+.cv-burn .ax{stroke:var(--border-strong);stroke-width:1}
+.cv-burn .grid{stroke:var(--grid-line);stroke-width:1}
+.cv-burn .actual{fill:none;stroke:var(--text);stroke-width:2}
+.cv-burn .ideal{fill:none;stroke:var(--faint);stroke-width:1.5;stroke-dasharray:4 4}
+.cv-burn .proj{fill:none;stroke:var(--danger);stroke-width:1.5;stroke-dasharray:2 3}
+.cv-burn text{fill:var(--muted);font:400 10px var(--sans)}
+/* V3 */
+.cv-board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s3);align-items:start}
+@media (max-width:1000px){.cv-board{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.cv-col{display:grid;gap:var(--s1);padding:var(--s2);background:var(--sunken);border:1px solid var(--border);border-radius:var(--r2);min-width:0}
+.cv-col-h{display:grid;gap:2px;padding:var(--s1) var(--s1) var(--s2)}
+.cv-col-h .t{display:flex;align-items:center;gap:var(--s2)}
+.cv-col-h .t b{font-size:var(--fs-sm);font-weight:600}
+.cv-col-h .t .n{font:600 var(--fs-h3)/1 var(--sans);font-variant-numeric:tabular-nums}
+.cv-col.bad .cv-col-h .t .n{color:var(--danger)}
+.cv-col.warn .cv-col-h .t .n{color:var(--warning)}
+.cv-card{display:grid;gap:2px;padding:var(--s2) var(--s2) var(--s2) var(--s3);background:var(--surface);border:1px solid var(--border);border-radius:var(--r1);cursor:pointer;min-width:0}
+.cv-card:hover{border-color:var(--border-strong)}
+.cv-card.bad{box-shadow:inset 3px 0 0 var(--danger)}
+.cv-card.warn{box-shadow:inset 3px 0 0 var(--warning)}
+.cv-card .nm{font-weight:600;line-height:1.3}
+/* V4 */
+.cv-mx td.hm{text-align:center;font-variant-numeric:tabular-nums;border-left:1px solid var(--grid-line);width:84px}
+.cv-mx th.hm{text-align:center}
+.cv-mx td.hm.s1,.cv-legend .sw.s1{background:color-mix(in srgb,var(--accent-text) 10%,var(--surface))}
+.cv-mx td.hm.s2,.cv-legend .sw.s2{background:color-mix(in srgb,var(--accent-text) 22%,var(--surface))}
+.cv-mx td.hm.s3,.cv-legend .sw.s3{background:color-mix(in srgb,var(--accent-text) 38%,var(--surface));font-weight:600}
+.cv-mx td.hm.bad,.cv-legend .sw.bad{background:var(--danger-soft);color:var(--danger);font-weight:600}
+.cv-mx tr.total td{background:var(--sunken);font-weight:600;border-bottom:1px solid var(--border-strong)}
+.cv-mx tr.grp td{background:var(--ground);height:30px;border-bottom:1px solid var(--border)}
+.cv-mx .rowact{margin-left:auto;visibility:hidden}
+.cv-mx tbody tr:hover .rowact,.cv-mx tbody tr:focus-within .rowact{visibility:visible}
+.cv-legend{display:inline-flex;flex-wrap:wrap;align-items:center;gap:var(--s1);font-size:var(--fs-xs);color:var(--muted)}
+.cv-legend .sw{display:inline-block;width:14px;height:12px;border-radius:2px;border:1px solid var(--border);margin-left:var(--s2)}
+/* V5 */
+.cv-fbar{display:flex;height:28px;border-radius:var(--r1);overflow:hidden;border:1px solid var(--border);background:var(--surface)}
+.cv-fbar.sm{height:12px}
+.cv-fbar>div{display:grid;place-items:center;font:600 var(--fs-xs)/1 var(--sans);font-variant-numeric:tabular-nums;min-width:0;overflow:hidden;border-right:1px solid var(--surface)}
+.cv-fbar>div:last-child{border-right:0}
+.cv-fbar .rejected,.cv-sw.rejected{background:var(--danger);color:var(--on-danger)}
+.cv-fbar .draft,.cv-sw.draft{background:var(--border);color:var(--text)}
+.cv-fbar .submitted,.cv-sw.submitted{background:var(--accent-soft);color:var(--accent-text)}
+.cv-fbar .approved,.cv-sw.approved{background:var(--muted);color:var(--surface)}
+.cv-sw{display:inline-block;width:12px;height:12px;border-radius:2px;flex:none}
+.cv-stages{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s2)}
+.cv-stage{display:grid;gap:2px;padding:var(--s2) var(--s3);border:1px solid var(--border);border-radius:var(--r2);background:var(--surface);text-align:left;position:relative;color:var(--text)}
+button.cv-stage:hover{border-color:var(--border-strong)}
+.cv-stage[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent)}
+.cv-stage .n{font:600 var(--fs-h3)/1.2 var(--sans);font-variant-numeric:tabular-nums}
+.cv-stage .n small{font:400 var(--fs-sm)/1 var(--sans);color:var(--muted)}
+.cv-stage.bad .n{color:var(--danger)}
+.cv-stage .arrow{position:absolute;right:calc(-1 * var(--s2) - 1px);top:50%;transform:translate(50%,-50%);color:var(--faint);z-index:1}
+.cv-pbars{display:grid;grid-template-columns:minmax(160px,auto) 1fr auto;gap:var(--s1) var(--s3);align-items:center;font-size:var(--fs-sm)}
+.cv-docs{display:grid;gap:var(--s2)}
+.cv-sheet{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s1) var(--s2);align-items:center;padding:var(--s2) 0;border-bottom:1px solid var(--grid-line)}
+.cv-sheet:last-child{border-bottom:0}
+/* ---- масштаб ~250 документів: липка шапка, фільтри, групи ---- */
+.cv-sticky{position:sticky;top:var(--barh,64px);z-index:30;background:var(--ground);display:grid;gap:var(--s2);margin:0 calc(-1 * var(--s5));padding:var(--s2) var(--s5);border-bottom:1px solid var(--border)}
+.cv-sticky .cv-fact{padding:var(--s2) var(--s4)}
+.cv-sticky .cv-fact .fv{font-size:var(--fs-h3)}
+.cv-filters{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s3);align-items:center}
+.cv-chips{display:flex;flex-wrap:wrap;gap:var(--s1)}
+.cv-chip{display:inline-flex;align-items:center;gap:var(--s2);height:28px;padding:0 var(--s3);border:1px solid var(--border);border-radius:14px;background:var(--surface);color:var(--text);font-size:var(--fs-sm);white-space:nowrap}
+.cv-chip:hover{border-color:var(--border-strong)}
+.cv-chip b{font-weight:600;font-variant-numeric:tabular-nums}
+.cv-chip.bad b{color:var(--danger)}
+.cv-chip.warn b{color:var(--warning)}
+.cv-chip[aria-pressed="true"]{border-color:var(--accent);background:var(--select);box-shadow:inset 0 0 0 1px var(--accent)}
+.cv-chip.sep{margin-left:var(--s2)}
+.cv-search{position:relative;display:flex;min-width:240px;flex:0 1 320px}
+.cv-search input{height:var(--ctl);width:100%;border:1px solid var(--border-strong);border-radius:var(--r1);background:var(--surface);padding:0 var(--s2) 0 28px}
+.cv-search input:hover{border-color:var(--muted)}
+.cv-search svg{position:absolute;left:8px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none}
+.cv-group-h{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s4);padding:var(--s2) var(--s3);background:var(--sunken);border-bottom:1px solid var(--border)}
+.cv-more{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s3);padding:var(--s3) var(--s4);border:1px dashed var(--border-strong);border-radius:var(--r2);color:var(--muted)}
+.cv-more b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+.data.compact td{height:var(--row)}
+.data.compact .two-line small{display:none}
+.data td .two-line{line-height:1.25}
+</style>
+</head>
+<body>
+<div class="cv-bar" id="cv-bar"></div>
+<header class="topbar">
+  <span class="logo">ECR <span>Web</span></span>
+  <span class="crumbs">Work <span aria-hidden="true">›</span> <b>Reporting campaign</b></span>
+  <span class="tb-spacer"></span>
+  <button class="tb-btn" type="button" title="My tasks (existing drawer)">My tasks <span class="count">3</span></button>
+  <span class="avatar" title="Signed in: campaign coordinator">KS</span>
+</header>
+<main class="page" id="page"></main>
+<div id="layer-root"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ==================================================================
+     Демо-модель (масштаб власника): ~250 документів за рік у 2–3 проєктах,
+     ~800 аркушів. Одиниця «хто затримує» — ДОКУМЕНТ (аркуші, відповідальні);
+     проєкт — контекст (секція / заголовок).
+     Типово 3 проєкти: 170 + 50 + 31 документ. Перемикач: 1 / 3 / «багато» (15).
+     Сьогодні DTO кампанії — ЛИШЕ по проєктах (лічильники документів за станом,
+     клас проєкту, строк, аркуші всього / не подано / не потрібні). Усе по
+     документах — B1 (головна нова можливість: рядки, підсумки, фільтр, сторінки).
+     ================================================================== */
+  var TODAY = '2027-04-13';
+  var AT_RISK_DAYS = 3, LONG_WAIT = 5;
+  var REPORTS = ['air emissions', 'flaring', 'water discharge', 'waste', 'fuel balance'];
+  var SHEET_NAMES = ['Sources', 'Measurements', 'Calculation', 'Summary'];
+  var EXEC = ['Nurlan Abdikarim', 'Zhanna Kim', 'Ivan Morozov', 'Dana Tulegenova', 'Arman Sadykov', 'Laura Bekova', 'Bolat Seitov', 'Aliya Nurgali',
+    'Sergey Pak', 'Madina Utepova', 'Yerzhan Kassym', 'Olga Ten', 'Ruslan Akhmetov', 'Gaukhar Sultan', 'Pavel Ivanov', 'Assel Zhumabek',
+    'Daulet Omarov', 'Kamila Rakhim', 'Timur Iskakov', 'Elena Sokolova', 'Askar Baimukhanov', 'Zarina Aitova'];
+  var BASE = [
+    { code: 'KZ-ATY-2027', name: 'Atyrau operations 2027', lastDay: '2027-04-15', windowEnd: '2028-02-14', owner: 'Aigerim Seitkali', f: 0.8, seed: 11,
+      approvers: ['Saule Zhakupova', 'Timur Bekov', 'Marat Abenov'],
+      sites: ['Tengiz GPP', 'Tengiz wells group 1', 'Tengiz wells group 2', 'Tengiz wells group 3', 'Atyrau refinery Unit 1', 'Atyrau refinery Unit 2',
+        'Atyrau refinery Unit 3', 'Atyrau refinery tank farm', 'Kashagan Island A', 'Kashagan Island D', 'Kashagan onshore plant', 'CPC pump station Atyrau',
+        'CPC pump station Kurmangazy', 'Atyrau oil terminal', 'Atyrau sea terminal', 'Atyrau CHP', 'Atyrau gas turbine plant', 'Kalamkas offshore',
+        'Kenkiyak–Atyrau pipeline', 'Makat compressor station', 'Dossor field', 'Baichunas field', 'Kulsary depot', 'Prorva field', 'Akkol GPP',
+        'Martyshi field', 'Zhylyoi water intake', 'Sarykamys field', 'Karaton field', 'Tazhigali field', 'Atyrau airport boiler house', 'Balykshy depot',
+        'Isatay block', 'Inder pumping station'] },
+    { code: 'KZ-MNG-2027', name: 'Mangystau fields 2027', lastDay: '2027-04-10', windowEnd: '2028-03-30', owner: 'Daniyar Nurlanov', f: 0.88, seed: 23,
+      approvers: ['Gulnara Iskakova', 'Marat Abenov'],
+      sites: ['Uzen field', 'Zhetybai field', 'Beineu compressor station', 'Aktau sea port terminal', 'Kalamkas onshore', 'Karazhanbas field',
+        'Zhanaozen GPP', 'Aktau CHP', 'Shetpe depot', 'Kuryk port'] },
+    { code: 'KZ-PAV-2027', name: 'Pavlodar power and refining 2027', lastDay: '2027-04-30', windowEnd: '2028-02-14', owner: 'Yerlan Ospanov', f: 0.5, seed: 37, noAccess: true,
+      approvers: ['Viktor Lee', 'Asel Nurpeisova'],
+      sites: ['Pavlodar refinery', 'Ekibastuz GRES-1', 'Ekibastuz GRES-2', 'Pavlodar CHP-2', 'Pavlodar CHP-3', 'Aksu power unit'],
+      extra: [['Ekibastuz GRES-1', 'quarterly permit report', 'SS', '2027-04-12']] }
+  ];
+  var MORE = [['KZ-AKT-2027', 'Aktobe fields 2027', '2027-04-15', 2], ['KZ-ALA-2027', 'Almaty CHP plants 2027', '2027-04-30', 3], ['KZ-EKO-2027', 'East Kazakhstan CHP 2027', '2027-04-30', 1],
+    ['KZ-KAR-2027', 'Karaganda CHP 2027', '2027-04-30', 2], ['KZ-KZO-2027', 'Kyzylorda fields 2027', '2027-04-10', 2], ['KZ-SHY-2027', 'Shymkent refinery 2027', '2027-04-15', 3],
+    ['KZ-TUR-2027', 'Turkestan renewables 2027', '2027-04-30', 1], ['KZ-WKO-2027', 'Karachaganak 2027', '2027-04-15', 3], ['KZ-ZHA-2027', 'Zhambyl GRES 2027', '2027-04-30', 1],
+    ['UZ-BUK-2027', 'Kandym gas complex 2027', '2027-04-15', 2], ['UZ-NAV-2027', 'Navoi TPP 2027', '2027-04-30', 1], ['AZ-ABS-2027', 'Sangachal terminal 2027', '2027-04-15', 2]];
+  var PATTERNS = ['DDS', 'DSA', 'SSA', 'SAA', 'SAA', 'SSS', 'RSA', 'ASR', 'BAS', 'DDD', 'RAA', 'DRS', 'SAA', 'ASA', 'SSA', 'DAA'];
+
+  var DAY = 86400000;
+  function dnum(iso) { var p = iso.split('-'); return Date.UTC(+p[0], +p[1] - 1, +p[2]) / DAY; }
+  var T0 = dnum(TODAY);
+  var WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function fmtDay(iso) { var d = new Date(dnum(iso) * DAY); return WD[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + MO[d.getUTCMonth()]; }
+  function fmtDayY(iso) { return fmtDay(iso) + ' ' + iso.slice(0, 4); }
+  function daysLeft(iso) { return iso === null ? null : dnum(iso) - T0; }
+  function relText(iso) {
+    var n = daysLeft(iso);
+    if (n < -1) return (-n) + ' days ago';
+    if (n === -1) return 'yesterday';
+    if (n === 0) return 'today';
+    if (n === 1) return 'tomorrow';
+    return 'in ' + n + ' days';
+  }
+  function leftText(iso) { var n = daysLeft(iso); return n < 0 ? 'passed ' + (-n) + (n === -1 ? ' day ago' : ' days ago') : n === 0 ? 'last day today' : n + (n === 1 ? ' day left' : ' days left'); }
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+  function rng(seed) { return function () { seed |= 0; seed = seed + 0x6D2B79F5 | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+  /* Клас документа — копія CampaignProgressRule на рівні документа («сервер», B1). */
+  function classify(approved, day) {
+    if (approved) return 'Done';
+    var n = daysLeft(day);
+    return n < 0 ? 'Overdue' : n <= AT_RISK_DAYS ? 'AtRisk' : 'InProgress';
+  }
+  var seq = 0;
+  function makeDoc(p, site, siteIdx, report, letters, ownDay, r) {
+    var exec = EXEC[(siteIdx * 3 + p.idx * 7) % EXEC.length], appr = p.approvers[REPORTS.indexOf(report) % p.approvers.length] || p.approvers[0];
+    var sheets = letters.split('').map(function (c, k) {
+      var st = { D: 'Draft', B: 'Draft', S: 'Submitted', R: 'Rejected', A: 'Approved', W: 'Waived' }[c];
+      return { name: SHEET_NAMES[k % 4], state: st, returned: c === 'B' || c === 'R', wait: st === 'Submitted' ? Math.floor(r() * 10) : null,
+        who: st === 'Draft' || st === 'Rejected' ? exec : st === 'Submitted' ? appr : null, role: st === 'Submitted' ? 'Approver' : 'Data entry' };
+    });
+    var c = { D: 0, S: 0, R: 0, A: 0, W: 0 }, wait = null;
+    sheets.forEach(function (s) { c[{ Draft: 'D', Submitted: 'S', Rejected: 'R', Approved: 'A', Waived: 'W' }[s.state]]++; if (s.wait !== null) wait = Math.max(wait || 0, s.wait); });
+    var state = c.R ? 'Rejected' : c.D ? 'Draft' : c.S ? 'Submitted' : 'Approved';         // найгірший стан аркушів (BE-09)
+    var day = ownDay || p.lastDay;
+    seq++;
+    var d = { id: 'DOC-' + String(20400 + seq), project: p, site: site, name: site + ' — ' + report, sheets: sheets, D: c.D, S: c.S, R: c.R, A: c.A, W: c.W,
+      returned: sheets.filter(function (s) { return s.returned; }).length, wait: wait, state: state, ownDay: ownDay || null, day: day,
+      progress: classify(state === 'Approved', day), noAccess: !!p.noAccess, exec: exec, appr: appr };
+    d.rework = d.R > 0 || d.returned > 0;
+    d.waitingLong = wait !== null && wait > LONG_WAIT;
+    d.bucket = d.progress === 'Overdue' ? 'overdue' : d.progress === 'AtRisk' ? 'atRisk' : d.rework ? 'rework' : d.waitingLong ? 'waiting' : d.progress === 'Done' ? 'done' : 'onTrack';
+    d.attention = ['overdue', 'atRisk', 'rework', 'waiting'].indexOf(d.bucket) >= 0;
+    // хто має діяти: спершу введення (чернетка / відхилено), інакше — погоджувач
+    d.actor = c.D + c.R ? { name: exec, role: 'Data entry' } : c.S ? { name: appr, role: 'Approver' } : null;
+    return d;
+  }
+  function buildProjects(mode) {
+    seq = 0;
+    var src = mode === 1 ? BASE.slice(0, 1) : mode === 3 ? BASE.slice() : BASE.concat(MORE.map(function (m, i) {
+      return { code: m[0], name: m[1], lastDay: m[2], windowEnd: '2028-02-14', owner: 'Project owner', f: m[2] === '2027-04-10' ? 0.8 : 0.9, seed: 100 + i,
+        approvers: ['Approver ' + (i + 1)], sites: ['Main site', 'Unit 2', 'Unit 3'].slice(0, m[3]) };
+    }));
+    return src.map(function (b, pi) {
+      var p = { idx: pi, code: b.code, name: b.name, lastDay: b.lastDay, windowEnd: b.windowEnd, owner: b.owner, noAccess: !!b.noAccess, approvers: b.approvers, docs: [] };
+      var r = rng(b.seed);
+      b.sites.forEach(function (site, si) {
+        REPORTS.forEach(function (rep, ri) {
+          var n = ri === 0 ? 4 : 3, letters;
+          if (r() < b.f) letters = 'AAAA'.slice(0, n - 1) + (r() < 0.1 ? 'W' : 'A');
+          else { letters = PATTERNS[Math.floor(r() * PATTERNS.length)]; while (letters.length < n) letters += 'A'; }
+          p.docs.push(makeDoc(p, site, si, rep, letters, null, r));
+        });
+      });
+      (b.extra || []).forEach(function (x) { p.docs.push(makeDoc(p, x[0], 1, x[1], x[2], x[3], r)); });
+      return p;
+    });
+  }
+
+  /* «Сервер». Підсумки — по ВСІХ документах; перелік — фільтр сервером, стеля/сторінки; R-1 — null. */
+  function cnt(list, f) { return list.filter(f).length; }
+  var CACHE = {};
+  function base() {
+    var key = S.mode;
+    if (CACHE[key]) return CACHE[key];
+    var projects = buildProjects(S.mode), docs = [];
+    projects.forEach(function (p) { docs = docs.concat(p.docs); });
+    function sum(k) { return docs.reduce(function (n, d) { return n + d[k]; }, 0); }
+    var t = { projects: projects.length, documents: docs.length,
+      draft: cnt(docs, function (d) { return d.state === 'Draft'; }), submitted: cnt(docs, function (d) { return d.state === 'Submitted'; }),
+      rejected: cnt(docs, function (d) { return d.state === 'Rejected'; }), approved: cnt(docs, function (d) { return d.state === 'Approved'; }),
+      sheetsTotal: sum('D') + sum('S') + sum('R') + sum('A') + sum('W'), notSubmittedSheets: sum('D') + sum('R'), waivedSheets: sum('W'),
+      overdue: cnt(docs, function (d) { return d.progress === 'Overdue'; }), atRisk: cnt(docs, function (d) { return d.progress === 'AtRisk'; }),
+      inProgress: cnt(docs, function (d) { return d.progress === 'InProgress'; }), done: cnt(docs, function (d) { return d.progress === 'Done'; }),
+      attention: cnt(docs, function (d) { return d.attention; }), rework: cnt(docs, function (d) { return d.rework; }), waiting: cnt(docs, function (d) { return d.waitingLong; }),
+      bRework: cnt(docs, function (d) { return d.bucket === 'rework'; }), bWaiting: cnt(docs, function (d) { return d.bucket === 'waiting'; }),
+      onTrack: cnt(docs, function (d) { return d.bucket === 'onTrack'; }),
+      shD: sum('D'), shS: sum('S'), shR: sum('R'), shA: sum('A') };
+    projects.forEach(function (p) {
+      p.documents = p.docs.length;
+      p.approved = cnt(p.docs, function (d) { return d.state === 'Approved'; });
+      p.overdue = cnt(p.docs, function (d) { return d.progress === 'Overdue'; });
+      p.atRisk = cnt(p.docs, function (d) { return d.progress === 'AtRisk'; });
+      p.attention = cnt(p.docs, function (d) { return d.attention; });
+      p.returned = p.docs.reduce(function (n, d) { return n + d.returned; }, 0);
+      p.notDone = p.documents - p.approved;
+    });
+    CACHE[key] = { t: t, projects: projects, docs: docs };
+    return CACHE[key];
+  }
+  var HIDE_T = ['draft', 'submitted', 'rejected', 'approved', 'sheetsTotal', 'notSubmittedSheets', 'waivedSheets', 'overdue', 'atRisk', 'inProgress', 'done',
+    'attention', 'rework', 'waiting', 'bRework', 'bWaiting', 'onTrack', 'shD', 'shS', 'shR', 'shA'];
+  function summary() {
+    var b = base(), t = Object.assign({}, b.t);
+    if (S.r1) HIDE_T.forEach(function (k) { t[k] = null; });
+    var projects = b.projects.map(function (p) {
+      var c = Object.assign({}, p);
+      if (S.r1) ['approved', 'overdue', 'atRisk', 'attention', 'returned', 'notDone'].forEach(function (k) { c[k] = null; });
+      return c;
+    });
+    return { totals: t, projects: projects, all: b.docs };
+  }
+  /* Запит переліку: чип / проєкт / пошук — фільтрує СЕРВЕР (B1), відповідь — сторінками. */
+  var CHIP_TEST = {
+    attention: function (d) { return d.attention; }, overdue: function (d) { return d.progress === 'Overdue'; }, atRisk: function (d) { return d.progress === 'AtRisk'; },
+    rework: function (d) { return d.rework; }, waiting: function (d) { return d.waitingLong; }, onTrack: function (d) { return d.bucket === 'onTrack'; },
+    done: function (d) { return d.progress === 'Done'; }, all: function () { return true; } };
+  function query(s, chip) {
+    var q = S.q.trim().toLowerCase();
+    var rows = s.all.filter(function (d) {
+      if (S.proj !== 'all' && d.project.code !== S.proj) return false;
+      if (q && (d.name + ' ' + d.id + ' ' + d.project.code).toLowerCase().indexOf(q) < 0) return false;
+      return S.r1 ? true : CHIP_TEST[chip || S.chip](d);
+    }).sort(worstFirst);
+    var total = rows.length, page = S.trunc ? 30 * S.pages : rows.length;
+    rows = rows.slice(0, page);
+    if (S.r1) rows = rows.map(function (d) { var c = Object.assign({}, d); ['D', 'S', 'R', 'A', 'W', 'returned', 'state', 'progress', 'sheets', 'wait', 'actor', 'bucket'].forEach(function (k) { c[k] = null; }); return c; });
+    return { rows: rows, total: total };
+  }
+
+  /* ------------------------------------------------------------------ стан макета */
+  var S = { v: 'R', mode: 3, theme: 'light', trunc: false, r1: false, state: 'data', drawer: null,
+    chip: 'attention', q: '', proj: 'all', group: 'project', pages: 1, open: {}, sort: { key: 'worst', dir: 1 },
+    v2showOk: {}, v3all: {}, v4rows: 'attention', v5stage: null, v5open: {} };
+
+  var NEW = {
+    B1: 'MAIN — per-document campaign rows across all projects of the period: name, site, worst state, sheet counts by state, class (Overdue/At risk/…), own last day, returned sheets, days waiting since submission; document-level totals per bucket; server-side filter (bucket, project, search) and paging (today the cap is per PROJECT, 200); R-1 nulls',
+    B2: 'Who must act per document and sheet (executor; current approval step and person) + grouping by person',
+    B3: 'Project window end (and archive readiness) in each project summary',
+    B4: 'Whether the reader may open the project/document (else “Open” leads to 403)',
+    B5: 'Daily history of sheet approvals for the period'
+  };
+  var VARIANTS = {
+    R: { name: 'Recommended: V1 + V5 bar', q: 'Is the campaign on track, which documents need attention and why, where sheets are stuck — one screen, lowest backend cost.', cost: ['B1', 'B4'] },
+    V1: { name: 'Needs attention', q: 'Which documents need attention now, why, and who must act? (worst first; on-track ones folded away)', cost: ['B1', 'B2', 'B3', 'B4'] },
+    V2: { name: 'Deadlines', q: 'How many days are left per project, who is due when, and are approvals keeping pace?', cost: ['B1', 'B3', 'B4', 'B5'] },
+    V3: { name: 'Triage board', q: 'Of the documents that need attention: how many are overdue / at risk / need rework / wait too long?', cost: ['B1', 'B4'] },
+    V4: { name: 'Matrix', q: 'Scanning document by document: which have rejected or unsent sheets?', cost: ['B1', 'B4'] },
+    V5: { name: 'Who to chase', q: 'Where are sheets stuck, and which people (data entry or approvers) must I chase?', cost: ['B1', 'B2', 'B4'] }
+  };
+
+  /* ------------------------------------------------------------------ DOM-помічник */
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      var v = attrs[k];
+      if (v === null || v === undefined || v === false) return;
+      if (k === 'class') el.className = v;
+      else if (k === 'style') el.style.cssText = v;
+      else if (k === 'html') el.innerHTML = v;
+      else if (k === 'value') el.value = v;
+      else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? '' : v);
+    });
+    for (var i = 2; i < arguments.length; i++) add(el, arguments[i]);
+    return el;
+  }
+  function add(el, c) {
+    if (c === null || c === undefined || c === false) return;
+    if (Array.isArray(c)) { c.forEach(function (x) { add(el, x); }); return; }
+    el.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c);
+  }
+  var ICON = {
+    warn: '<svg class="i" width="16" height="16" viewBox="0 0 16 16"><path d="M8 2 14.5 13.5h-13z"/><path d="M8 6.5v3M8 11.6v.1"/></svg>',
+    info: '<svg class="i" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2"/><path d="M8 7.2v4M8 5v.1"/></svg>',
+    x: '<svg class="i" width="16" height="16" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></svg>',
+    arrow: '<svg class="i" width="16" height="16" viewBox="0 0 16 16"><path d="M3 8h10M9 4l4 4-4 4"/></svg>',
+    left: '<svg class="i" width="16" height="16" viewBox="0 0 16 16"><path d="m10 3-5 5 5 5"/></svg>',
+    right: '<svg class="i" width="16" height="16" viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></svg>',
+    down: '<svg class="i" width="16" height="16" viewBox="0 0 16 16"><path d="m3 6 5 5 5-5"/></svg>',
+    search: '<svg class="i" width="14" height="14" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3.5 3.5"/></svg>',
+    eyeoff: '<svg class="i" width="20" height="20" viewBox="0 0 16 16"><path d="M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4z"/><path d="M2 2l12 12"/></svg>'
+  };
+  function icon(n) { return h('span', { html: ICON[n], style: 'display:inline-flex' }); }
+  function tag(id) { return h('span', { class: 'cv-new', title: id + ' — new, needs backend: ' + NEW[id] }, 'new · ' + id); }
+  function optTag(what) { return h('span', { class: 'cv-new', title: 'Optional, new, needs backend: ' + what }, 'optional · new'); }
+  function qm(text) { return h('span', { class: 'cv-qm', title: text, 'aria-label': text, tabindex: '0', role: 'img' }, '?'); }
+  function dash() { return h('span', { class: 'muted', title: 'Hidden: some sheets are hidden from you; a number would reveal them (R-1)' }, '—'); }
+  function val(n) { return n === null ? '—' : String(n); }
+  function toast(text) {
+    var t = h('div', { class: 'panel', role: 'status', style: 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:200;padding:var(--s2) var(--s4);box-shadow:var(--shadow-float);background:var(--raised)' }, text);
+    document.body.appendChild(t);
+    setTimeout(function () { t.remove(); }, 2600);
+  }
+
+  /* Слова — як у бейджах (Draft/Submitted/Rejected/Approved) і campaign.progress.*. */
+  var PROG = {
+    Overdue: { label: 'Overdue', tone: 'bad', explain: 'the last day to submit has passed and not every sheet is approved' },
+    AtRisk: { label: 'At risk', tone: 'warn', explain: '3 days or less to the last day and not every sheet is approved' },
+    InProgress: { label: 'In progress', tone: '', explain: 'more than 3 days to the last day' },
+    Done: { label: 'Done', tone: '', explain: 'every sheet approved' }
+  };
+  var RANK = { Overdue: 0, AtRisk: 1, InProgress: 2, Done: 3 };
+  function progBadge(p) {
+    if (p === null) return dash();
+    var d = PROG[p];
+    return h('span', { class: 'badge ' + (d.tone || 'quiet'), title: d.label + ' — ' + d.explain }, d.tone ? h('span', { class: 'dotm' }) : null, d.label);
+  }
+  function sheetBadge(state) {
+    if (state === null) return dash();
+    var cls = { Draft: 'badge', Submitted: 'badge info', Approved: 'badge quiet', Rejected: 'badge bad', Waived: 'badge faint' }[state];
+    return h('span', { class: cls, title: state === 'Waived' ? 'Marked as not filed by the project for this month' : null },
+      state === 'Rejected' || state === 'Submitted' ? h('span', { class: 'dotm' }) : null, state === 'Approved' ? '✓ ' : null, state === 'Waived' ? 'Not required' : state);
+  }
+  function relNode(iso, prog) {
+    var n = daysLeft(iso), cls = prog === 'Done' || prog === null ? 'cv-rel' : n < 0 ? 'cv-rel bad' : n <= AT_RISK_DAYS ? 'cv-rel warn' : 'cv-rel';
+    return h('span', { class: cls }, relText(iso));
+  }
+  function whyNodes(d) {
+    if (d.D === null) return [h('span', null, 'states hidden for you')];
+    var out = [];
+    if (d.R) out.push(h('span', { class: 'bad' }, plural(d.R, 'sheet', 'sheets') + ' rejected'));
+    if (d.D) out.push(h('span', null, d.D + ' in draft' + (d.returned && !d.R ? ' (returned)' : '')));
+    if (d.S) out.push(h('span', { class: d.waitingLong ? 'bad' : '' }, d.S + ' waiting for approval' + (d.wait ? ' · ' + d.wait + ' days' : '')));
+    if (!out.length) out.push(h('span', null, 'all ' + d.A + ' sheets approved'));
+    var res = [];
+    out.forEach(function (n, i) { if (i) res.push(' · '); res.push(n); });
+    return res;
+  }
+  function roleOf(d) { return d.actor === null ? '—' : d.actor === undefined ? '—' : d.actor.role; }
+  function docName(d, showProject) {
+    return h('div', { class: 'two-line' }, h('span', null, d.name),
+      h('small', null, d.id + (showProject ? ' · ' + d.project.code : '') + (d.ownDay ? ' · own last day ' + fmtDay(d.ownDay) + ', ' + relText(d.ownDay) : '')));
+  }
+  function openBtn(d, primary, label) {
+    if (d.noAccess) return h('button', { class: 'btn btn-sm', 'aria-disabled': 'true', title: 'You see this in the campaign, but you have no access to open it (the campaign right is not a project grant, Q15-07).' }, 'No access');
+    return h('button', { class: 'btn btn-sm' + (primary ? ' btn-primary' : ''), onclick: function (e) { e.stopPropagation(); toast('Would open document ' + d.id + ' (existing document page)'); } }, label || 'Open document');
+  }
+  function openBtnProject(p) {
+    if (p.noAccess) return h('button', { class: 'btn btn-sm', 'aria-disabled': 'true', title: 'No grant on this project (Q15-07)' }, 'No access');
+    return h('button', { class: 'btn btn-sm', onclick: function (e) { e.stopPropagation(); toast('Would open project ' + p.code + ' (existing project page)'); } }, 'Open project');
+  }
+  var BRANK = { overdue: 0, atRisk: 1, rework: 2, waiting: 3, onTrack: 4, done: 5 };
+  function worstFirst(a, b) {
+    var ra = a.bucket ? BRANK[a.bucket] : 9, rb = b.bucket ? BRANK[b.bucket] : 9;
+    if (ra !== rb) return ra - rb;
+    var da = daysLeft(a.day), db = daysLeft(b.day);
+    if (da !== db) return da - db;
+    return ((b.R || 0) - (a.R || 0)) || ((b.wait || 0) - (a.wait || 0)) || (((b.D || 0) + (b.S || 0)) - ((a.D || 0) + (a.S || 0))) || (a.id < b.id ? -1 : 1);
+  }
+  function projWorst(a, b) {
+    var ka = a.overdue ? 0 : a.atRisk ? 1 : 2, kb = b.overdue ? 0 : b.atRisk ? 1 : 2;
+    return ka - kb || dnum(a.lastDay) - dnum(b.lastDay) || (a.code < b.code ? -1 : 1);
+  }
+
+  /* ------------------------------------------------------------------ шапка, вердикт, фільтри */
+  function header(s) {
+    var single = s && s.projects.length === 1 ? s.projects[0] : null;
+    return h('div', { class: 'page-head' },
+      h('div', { class: 'ph-row' },
+        h('h1', null, S.state === 'noperiod' ? 'Reporting campaign' : 'March 2027 campaign'),
+        h('span', { class: 'cv-today' }, 'today Tue 13 Apr 2027'),
+        h('div', { class: 'ph-actions' },
+          single ? openBtnProject(single) : null,
+          h('div', { class: 'row gap-1' },
+            h('button', { class: 'icon-btn', title: 'Previous month', html: ICON.left }),
+            h('span', { class: 'btn', style: 'min-width:120px', title: 'Period picker (existing; periodKey in the URL)' }, S.state === 'noperiod' ? 'Pick a period' : 'March 2027'),
+            h('button', { class: 'icon-btn', title: 'Next month', html: ICON.right })))),
+      single ? h('div', { class: 'cv-ctxline' },
+        h('span', null, h('b', null, single.name), ' · ', h('span', { class: 'mono' }, single.code)),
+        h('span', null, 'Owner ', h('b', null, single.owner)),
+        h('span', null, 'Window ends ', h('b', null, fmtDayY(single.windowEnd)), tag('B3')),
+        h('span', null, 'Archive: after the window ends' + (single.returned ? ' · ' + single.returned + ' returned sheets would block it today' : ''))) :
+        h('p', { class: 'cv-scope' }, icon('info'), 'Counts cover every project of the period, not only the projects you have access to.'));
+  }
+  function nextDeadline(s) {
+    var best = null, hidden = s.totals.overdue === null;
+    s.all.forEach(function (d) {
+      if (daysLeft(d.day) < 0 || (!hidden && d.progress === 'Done')) return;
+      if (!best || dnum(d.day) < dnum(best.day)) best = { day: d.day, n: 0, projects: {} };
+    });
+    if (best) s.all.forEach(function (d) { if (d.day === best.day && (hidden || d.progress !== 'Done')) { best.n++; best.projects[d.project.code] = 1; } });
+    return best;
+  }
+  function verdict(s) {
+    var t = s.totals, hidden = t.overdue === null, single = s.projects.length === 1 ? s.projects[0] : null;
+    function fact(label, value, sub, tone, extra) {
+      return h('div', { class: 'cv-fact' + (tone ? ' ' + tone : '') }, h('div', { class: 'fl' }, label, extra || null), h('div', { class: 'fv' }, value), h('div', { class: 'fs' }, sub));
+    }
+    var behind = hidden ? null : t.overdue + t.atRisk, second;
+    if (single) {
+      second = fact('Last day to submit', fmtDay(single.lastDay) + ' — ' + leftText(single.lastDay),
+        hidden ? single.documents + ' documents' : single.notDone + ' of ' + single.documents + ' documents not approved yet', daysLeft(single.lastDay) < 0 && single.notDone ? 'bad' : '');
+    } else {
+      var nx = nextDeadline(s);
+      second = fact('Next last day', nx ? fmtDay(nx.day) + ' (' + relText(nx.day) + ')' : '—',
+        nx ? Object.keys(nx.projects).join(', ') + ' · ' + plural(nx.n, 'document', 'documents') + (hidden ? ' due' : ' not approved yet') : 'No open deadline left this month', '');
+    }
+    return h('div', { class: 'cv-verdict', role: 'region', 'aria-label': 'Campaign at a glance' },
+      fact('Behind', hidden ? '—' : behind + ' of ' + t.documents + ' documents',
+        hidden ? 'hidden: some sheets are hidden from you' : behind === 0 ? 'No document is past or close to its last day' : t.overdue + ' missed the last day · ' + t.atRisk + ' have 3 days or less',
+        behind ? 'bad' : '', h('span', null, qm('Behind = Overdue (last day passed) + At risk (3 days or less left), counting documents not yet fully approved.'), tag('B1'))),
+      second,
+      fact('Approved', hidden ? '—' : t.approved + ' of ' + t.documents + ' documents',
+        hidden ? t.documents + ' documents in ' + plural(t.projects, 'project', 'projects') : 'every sheet approved · ' + (t.sheetsTotal - t.notSubmittedSheets - t.waivedSheets) + ' of ' + (t.sheetsTotal - t.waivedSheets) + ' required sheets submitted', ''));
+  }
+  function docLine(t) {
+    if (t.draft === null) return h('div', { class: 'cv-docline' }, h('b', null, 'Documents (' + t.documents + '):'), h('span', null, 'states hidden for you — ', dash()));
+    function part(n, label, bad) { return h('span', null, h('b', { class: bad && n ? 'danger-text' : '' }, String(n)), ' ' + label); }
+    return h('div', { class: 'cv-docline' },
+      h('b', null, 'Documents (' + t.documents + '):'), part(t.draft, 'Draft'), part(t.submitted, 'Submitted'), part(t.rejected, 'Rejected', true), part(t.approved, 'Approved'),
+      h('span', { class: 'vsep' }),
+      h('span', null, 'Not yet submitted: ', h('b', null, t.notSubmittedSheets + ' of ' + t.sheetsTotal), ' sheets'),
+      t.waivedSheets ? h('span', null, 'Not required this month: ', h('b', null, String(t.waivedSheets)), ' sheets', qm('Sheets a project marked as not filed for this month. They are not expected and never make a document overdue.')) : null);
+  }
+  /* Чипи = лічильники + фільтр (сервер, B1). «Needs attention» — типовий; документ може бути в кількох чипах. */
+  function chips(t, set) {
+    var defs = {
+      attention: ['Needs attention', t.attention, 'bad', 'Overdue, at risk, rejected or returned sheets, or a sheet waiting for approval more than ' + LONG_WAIT + ' days'],
+      overdue: ['Overdue', t.overdue, 'bad', PROG.Overdue.explain], atRisk: ['At risk', t.atRisk, 'warn', PROG.AtRisk.explain],
+      rework: ['Rejected or returned', t.rework, 'bad', 'At least one sheet rejected, or put back to draft after it was submitted'],
+      waiting: ['Waiting > ' + LONG_WAIT + ' days', t.waiting, 'warn', 'A submitted sheet has waited for approval more than ' + LONG_WAIT + ' days'],
+      onTrack: ['On track', t.onTrack, '', 'In progress, more than 3 days left, nothing rejected, no long wait'],
+      done: ['Approved', t.done, '', 'Every sheet approved'], all: ['All', t.documents, '', 'Every document of the period'] };
+    var box = h('div', { class: 'cv-chips', role: 'group', 'aria-label': 'Quick filters' });
+    (set || ['attention', 'overdue', 'atRisk', 'rework', 'waiting', 'onTrack', 'done', 'all']).forEach(function (k, i) {
+      var d = defs[k];
+      box.appendChild(h('button', { type: 'button', class: 'cv-chip' + (d[1] > 0 && d[2] ? ' ' + d[2] : '') + (k === 'onTrack' ? ' sep' : ''), 'aria-pressed': String(S.chip === k), title: d[3],
+        onclick: function () { S.chip = k; S.pages = 1; render(); } }, d[0], h('b', null, val(d[1]))));
+    });
+    return box;
+  }
+  function chipNote(t) {
+    if (t.attention === null) return null;
+    var other = t.attention - t.overdue - t.atRisk;
+    return h('span', { class: 't-sm muted' }, t.attention + ' need attention = ' + (t.overdue + t.atRisk) + ' behind + ' + other + ' on time but rejected/returned or waiting > ' + LONG_WAIT + ' days');
+  }
+  function searchBox() {
+    return h('label', { class: 'cv-search' }, h('span', { html: ICON.search, style: 'display:contents' }),
+      h('input', { id: 'cv-q', type: 'search', placeholder: 'Search document, site or code', 'aria-label': 'Search documents', value: S.q,
+        oninput: function (e) { S.q = e.target.value; S.pages = 1; S.keepFocus = true; render(); } }));
+  }
+  function projSelect(s) {
+    if (s.projects.length === 1) return null;
+    return h('select', { class: 'select', 'aria-label': 'Project', onchange: function (e) { S.proj = e.target.value; S.pages = 1; render(); } },
+      [h('option', { value: 'all', selected: S.proj === 'all' ? true : null }, 'All ' + s.projects.length + ' projects')].concat(s.projects.map(function (p) {
+        return h('option', { value: p.code, selected: S.proj === p.code ? true : null }, p.code + ' — ' + p.name);
+      })));
+  }
+  function groupSwitch(withPerson, personTag) {
+    var opts = [['project', 'Project'], ['site', 'Site']];
+    if (withPerson) opts.push(['person', 'Who must act']);
+    return h('span', { class: 'row gap-1' }, h('span', { class: 't-sm muted' }, 'Group by'),
+      h('div', { class: 'seg' }, opts.map(function (o) {
+        return h('button', { type: 'button', 'aria-pressed': String(S.group === o[0]), onclick: function () { S.group = o[0]; render(); } }, o[1]);
+      })), withPerson && personTag ? tag('B2') : null);
+  }
+  function sticky(parts) { return h('div', { class: 'cv-sticky' }, parts); }
+  function truncNote(res, s) {
+    if (!S.trunc || res.rows.length >= res.total) return null;
+    return h('div', { class: 'banner warning', role: 'status' }, icon('warn'), h('div', { class: 'bn-t' },
+      h('b', null, 'Showing ' + res.rows.length + ' of ' + res.total + ' matching documents'),
+      h('p', null, 'The server returns the list in pages (demo: 30). Every number above counts all ' + s.totals.documents + ' documents.')),
+      h('button', { class: 'btn btn-sm', onclick: function () { S.pages++; render(); } }, 'Load next 30'));
+  }
+  function foldedNote(s) {
+    var t = s.totals;
+    if (S.chip !== 'attention' || t.onTrack === null) return null;
+    return h('div', { class: 'cv-more' }, 'Not shown: ', h('b', null, String(t.onTrack)), ' on track · ', h('b', null, String(t.done)), ' approved',
+      h('span', { class: 'grow' }),
+      h('button', { class: 'btn btn-sm', onclick: function () { S.chip = 'onTrack'; render(); } }, 'Show on track'),
+      h('button', { class: 'btn btn-sm btn-ghost', onclick: function () { S.chip = 'all'; render(); } }, 'Show all ' + t.documents));
+  }
+
+  /* ------------------------------------------------------------------ групи: проєкт / майданчик / людина */
+  function projHead(p, collapsible, isOpen, onToggle, shownN) {
+    var tone = p.overdue ? 'bad' : p.atRisk ? 'warn' : '', behind = p.overdue === null ? null : p.overdue + p.atRisk;
+    return h('div', { class: 'cv-proj-h' },
+      collapsible ? h('button', { class: 'cv-toggle', 'aria-expanded': String(isOpen), title: isOpen ? 'Collapse' : 'Expand', html: isOpen ? ICON.down : ICON.right, onclick: onToggle }) : null,
+      h('div', { class: 'pn' }, h('b', null, p.name), h('small', null, p.code)),
+      h('div', { class: 'kv1' }, h('span', null, 'Last day to submit'), h('span', null, h('b', { class: p.overdue ? 'bad' : '' }, fmtDay(p.lastDay)), ' · ', relNode(p.lastDay, p.notDone ? 'x' : 'Done'))),
+      h('div', { class: 'kv1' }, h('span', null, 'Behind'), h('b', { class: behind ? tone : '' }, behind === null ? '—' : behind + ' of ' + p.documents + ' documents')),
+      h('div', { class: 'kv1' }, h('span', null, 'Approved'), h('b', null, p.approved === null ? '—' : p.approved + ' of ' + p.documents)),
+      h('div', { class: 'kv1' }, h('span', null, 'Window ends'), h('span', null, fmtDayY(p.windowEnd))),
+      shownN !== undefined ? h('div', { class: 'kv1' }, h('span', null, 'Shown here'), h('b', null, String(shownN))) : null,
+      h('span', { class: 'grow' }), openBtnProject(p));
+  }
+  /* Рядки → групи. 1 проєкт і групування за проєктом — без заголовка; багато груп — згорнуті, крім тих, де є «behind». */
+  function grouped(s, rows, body, opts) {
+    opts = opts || {};
+    var mode = opts.group || S.group, groups = [], byKey = {};
+    if (mode === 'project') {
+      s.projects.slice().sort(projWorst).forEach(function (p) { byKey[p.code] = { key: p.code, project: p, rows: [] }; groups.push(byKey[p.code]); });
+      rows.forEach(function (d) { byKey[d.project.code].rows.push(d); });
+      if (S.proj !== 'all') groups = groups.filter(function (g) { return g.key === S.proj; });
+      if (s.projects.length === 1 || S.proj !== 'all') return groups.map(function (g) { return g.rows.length ? body(g.rows, g) : h('div', { class: 'cv-none muted' }, 'No documents match.'); });
+    } else {
+      rows.forEach(function (d) {
+        var k = mode === 'site' ? d.project.code + '|' + d.site : (d.actor ? d.actor.role + '|' + d.actor.name : 'none');
+        if (!byKey[k]) { byKey[k] = { key: k, rows: [] }; groups.push(byKey[k]); }
+        byKey[k].rows.push(d);
+      });
+      groups.forEach(function (g) {
+        g.behind = cnt(g.rows, function (d) { return d.progress === 'Overdue' || d.progress === 'AtRisk'; });
+        g.overdue = cnt(g.rows, function (d) { return d.progress === 'Overdue'; });
+      });
+      groups.sort(function (a, b) { return b.overdue - a.overdue || b.behind - a.behind || b.rows.length - a.rows.length || (a.key < b.key ? -1 : 1); });
+    }
+    var many = groups.length > 5;
+    return groups.map(function (g) {
+      var dflt = mode === 'project' ? (!many || (g.project.overdue !== null && g.project.overdue + g.project.atRisk > 0)) : (!many || g.overdue > 0);
+      var ok = mode + ':' + g.key, isOpen = S.open[ok] === undefined ? dflt : S.open[ok];
+      var toggle = function () { S.open[ok] = !isOpen; render(); };
+      var head;
+      if (mode === 'project') head = projHead(g.project, many, isOpen, toggle, g.rows.length);
+      else {
+        var parts = g.key.split('|'), first = g.rows[0];
+        var earliest = g.rows.reduce(function (m, d) { return !m || dnum(d.day) < dnum(m) ? d.day : m; }, null);
+        head = h('div', { class: 'cv-group-h' },
+          many ? h('button', { class: 'cv-toggle', 'aria-expanded': String(isOpen), html: isOpen ? ICON.down : ICON.right, onclick: toggle }) : null,
+          mode === 'site' ? h('div', { class: 'pn two-line' }, h('b', null, parts[1]), h('small', null, parts[0])) :
+            h('div', { class: 'pn two-line' }, h('b', null, parts[1] || 'Nobody'), h('span', { class: 't-xs muted' }, parts[0] === 'Approver' ? 'Approver — must review submitted sheets' : 'Data entry — must finish, fix and submit')),
+          h('span', { class: 't-sm' }, h('b', null, plural(g.rows.length, 'document', 'documents'))),
+          g.behind ? h('span', { class: 't-sm ' + (g.overdue ? 'danger-text' : 'warning-text') }, g.behind + ' behind' + (g.overdue ? ' (' + g.overdue + ' overdue)' : '')) : null,
+          h('span', { class: 't-sm muted' }, 'earliest last day ' + fmtDay(earliest) + ', ' + relText(earliest)),
+          h('span', { class: 'grow' }),
+          mode === 'person' ? h('button', { class: 'btn btn-sm btn-ghost', title: 'Optional new capability: one notification listing these documents', onclick: function () { toast('Remind ' + parts[1] + ' — optional new capability'); } }, 'Remind…') : null,
+          mode === 'person' ? optTag('reminder') : null);
+        if (first && first.project && s.projects.length > 1 && mode === 'site') { /* код проєкту — у другому рядку */ }
+      }
+      var tone = mode === 'project' ? (g.project.overdue ? 'bad' : g.project.atRisk ? 'warn' : '') : (g.overdue ? 'bad' : g.behind ? 'warn' : '');
+      var sec = h('section', { class: 'cv-proj ' + tone + (isOpen ? '' : ' closed') }, head);
+      if (isOpen) add(sec, g.rows.length ? body(g.rows, g) : h('div', { class: 'cv-none' }, mode === 'project' && g.project.attention === 0 ? 'Nothing needs attention in this project.' : 'No documents match here.'));
+      return sec;
+    });
+  }
+
+  /* ------------------------------------------------------------------ таблиця документів */
+  function docTable(rows, opts) {
+    var k = S.sort.key, dir = S.sort.dir;
+    rows = rows.slice().sort(function (a, b) { return k === 'name' ? dir * (a.name < b.name ? -1 : 1) : dir * worstFirst(a, b); });
+    function th(key, label, extra) {
+      var on = k === key;
+      return h('th', { 'aria-sort': on ? (dir > 0 ? 'ascending' : 'descending') : null },
+        h('button', { class: 'cv-sort', type: 'button', onclick: function () { S.sort = { key: key, dir: on ? -dir : 1 }; render(); } },
+          label, h('span', { class: 'arr' + (on ? ' on' : '') }, on ? (dir > 0 ? '▲' : '▼') : '↕')), extra || null);
+    }
+    var head = [h('th', { class: 'cv-mark' }), th('name', 'Document'), th('worst', 'Status', qm('Worst first by default: Overdue, At risk, rejected or returned, long wait for approval, then fewest days left.')), h('th', null, 'Why')];
+    if (opts.actor !== false) head.push(opts.people ? h('th', null, 'Must act', tag('B2')) : h('th', null, 'Next step', qm('Follows from the sheet states: Draft or Rejected — data entry; Submitted — approvers. Names are in the drawer.')));
+    head.push(h('th', { class: 'num' }, ''));
+    return h('div', { class: 'table-wrap' }, h('table', { class: 'data' }, h('thead', null, h('tr', null, head)),
+      h('tbody', null, rows.map(function (d) {
+        return h('tr', { class: 'tall', tabindex: '0', onclick: function () { openDrawer(d); }, onkeydown: function (e) { if (e.key === 'Enter') openDrawer(d); } },
+          h('td', { class: 'cv-mark ' + (d.progress ? PROG[d.progress].tone : '') }), h('td', null, docName(d, opts.showProject)),
+          h('td', null, progBadge(d.progress)), h('td', null, h('div', { class: 'cv-why' }, whyNodes(d))),
+          opts.actor === false ? null : h('td', { class: 'cv-why' }, opts.people ? (d.actor ? h('div', { class: 'two-line' }, h('span', null, d.actor.name), h('span', { class: 't-xs muted' }, d.actor.role)) : '—') : roleOf(d)),
+          h('td', { class: 'num' }, openBtn(d)));
+      }))));
+  }
+  function hiddenBlock(what) {
+    return h('div', { class: 'state' }, h('div', { class: 'ico', html: ICON.eyeoff }), h('h3', null, what + ' is hidden for you'),
+      h('p', null, 'It depends on the state of every sheet, and some sheets are hidden from you — a number would reveal them. Shown as “—”, never as zero. Search by name still finds documents.'));
+  }
+  function contextPanel() {
+    var d = h('details', { class: 'cv-det panel', style: 'padding:var(--s2) var(--s4)' });
+    d.appendChild(h('summary', null, 'Around this campaign', h('span', { class: 't-sm muted', style: 'font-weight:400' }, '— last year’s archive and projects not in this campaign'), optTag('aggregates across projects')));
+    d.appendChild(h('div', { class: 'cv-ctx' }, h('ul', { style: 'padding:var(--s2) 0' },
+      h('li', null, h('b', null, '2026 year-end:'), ' the window of the 2026 projects ended Sun 14 Feb 2027. 2 of 3 are archived; ',
+        h('span', { class: 'danger-text t-b' }, 'KZ-MNG-2026 cannot be archived yet'), ' — 7 sheets returned for rework.',
+        h('button', { class: 'link-btn', onclick: function () { toast('Would open the existing “My tasks” drawer (task “Archive sheets”)'); } }, 'Open My tasks')),
+      h('li', null, h('b', null, 'Not in this campaign:'), ' KZ-TUR-2027 Turkestan wind farm is still a draft created by the year rollover — no March documents until someone activates it.',
+        h('button', { class: 'link-btn', onclick: function () { toast('Would open project → Lifecycle tab (existing “Activate”)'); } }, 'Open Lifecycle')))));
+    return d;
+  }
+
+  /* ------------------------------------------------------------------ шторка документа */
+  function openDrawer(d) { S.drawer = d.id; renderDrawer(); }
+  function renderDrawer() {
+    var root = document.getElementById('layer-root');
+    root.innerHTML = '';
+    if (!S.drawer) return;
+    var s = summary(), d = s.all.filter(function (x) { return x.id === S.drawer; })[0];
+    if (!d) { S.drawer = null; return; }
+    if (S.r1) { d = Object.assign({}, d); ['D', 'S', 'R', 'A', 'W', 'returned', 'state', 'progress', 'sheets', 'wait', 'actor'].forEach(function (k) { d[k] = null; }); }
+    function close() { S.drawer = null; root.innerHTML = ''; }
+    var body = h('div', { class: 'drawer-b' });
+    if (d.noAccess) body.appendChild(h('div', { class: 'banner' }, icon('info'), h('div', { class: 'bn-t' }, h('b', null, 'You can see the state, not the document'), h('p', null, 'The campaign right shows every project of the period; opening needs a grant on the project. Contact the owner: ' + d.project.owner + '.'))));
+    body.appendChild(h('div', { class: 'section' }, h('div', { class: 'section-h' }, h('h2', null, 'Why it is here')), h('div', { class: 'cv-why' }, whyNodes(d)),
+      h('div', null, 'Next step: ', h('b', null, d.actor ? (d.actor.role === 'Approver' ? 'approver ' + d.actor.name + ' — review submitted sheets' : 'data entry ' + d.actor.name + ' — finish, fix and submit') : d.actor === null && d.D === null ? '—' : 'nothing — fully approved'))));
+    body.appendChild(h('dl', { class: 'kv' },
+      h('dt', null, 'Project'), h('dd', null, d.project.name, ' · ', h('span', { class: 'mono t-xs' }, d.project.code)),
+      h('dt', null, 'Site'), h('dd', null, d.site),
+      h('dt', null, 'Last day to submit'), h('dd', null, fmtDayY(d.day) + ' · ', relNode(d.day, d.progress), d.ownDay ? h('div', { class: 't-xs muted' }, 'This document has its own last day; the project’s is ' + fmtDay(d.project.lastDay) + '.') : null),
+      h('dt', null, 'Project window ends'), h('dd', null, fmtDayY(d.project.windowEnd), tag('B3'))));
+    var sheets = h('div', null);
+    if (d.sheets === null) sheets.appendChild(h('div', { class: 'muted' }, 'Sheet states hidden for you — ', dash()));
+    else d.sheets.forEach(function (sh) {
+      sheets.appendChild(h('div', { class: 'cv-sheet' }, h('div', { class: 'stack gap-1' }, h('b', null, sh.name),
+        sh.who ? h('span', { class: 't-xs muted' }, 'Must act: ' + sh.role + ' · ' + sh.who + (sh.wait !== null ? ' · waiting ' + plural(sh.wait, 'day', 'days') : '')) : null), sheetBadge(sh.state)));
+    });
+    body.appendChild(h('div', { class: 'section' }, h('div', { class: 'section-h' }, h('h2', null, 'Sheets'), tag('B2'),
+      d.returned ? h('span', { class: 't-xs warning-text t-b' }, d.returned + ' returned for rework — would block the archive of the year') : null), sheets));
+    body.appendChild(h('div', { class: 'banner' }, icon('info'), h('div', { class: 'bn-t' }, h('b', null, 'My tasks'), h('p', null, 'Sheets assigned to you and project tasks (archive, activation) are in the existing “My tasks” drawer.')),
+      h('button', { class: 'btn btn-sm', onclick: function () { toast('Would open the existing “My tasks” drawer'); } }, 'Open My tasks')));
+    var foot = h('div', { class: 'drawer-f' }, openBtn(d, true), d.noAccess ? null : openBtnProject(d.project), h('span', { class: 'sp' }),
+      d.progress === 'Done' ? null : h('button', { class: 'btn btn-ghost', title: 'Optional new capability: notification + audit', onclick: function () { toast('Remind — optional new capability (needs backend: notification + audit)'); } }, 'Remind responsible…'));
+    var drawer = h('aside', { class: 'drawer', role: 'dialog', 'aria-label': d.name },
+      h('div', { class: 'drawer-h' }, h('div', { class: 'dh-t' }, h('h2', null, d.name), h('div', { class: 'row' }, h('span', { class: 'chip' }, d.id), progBadge(d.progress), d.state ? sheetBadge(d.state) : null)),
+        h('button', { class: 'icon-btn', title: 'Close', html: ICON.x, onclick: close })), body, foot);
+    var layer = h('div', { class: 'layer', onclick: function (e) { if (e.target === layer) close(); } }, drawer);
+    root.appendChild(layer);
+  }
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && S.drawer) { S.drawer = null; renderDrawer(); } });
+
+  /* ------------------------------------------------------------------ V1 / R: список «потребує уваги» */
+  function attentionList(s, people) {
+    var res = query(s), multi = s.projects.length > 1;
+    var out = [truncNote(res, s)];
+    if (!res.total) {
+      out.push(h('div', { class: 'state' }, h('h3', null, S.q ? 'No documents match “' + S.q + '”' : S.chip === 'attention' ? 'Nothing needs attention' : 'No documents here'),
+        h('p', null, S.chip === 'attention' && !S.q ? 'No document is overdue, at risk, rejected or returned, or waiting long for approval.' : 'Try another filter or clear the search.')));
+    } else {
+      out = out.concat(grouped(s, res.rows, function (rows) { return docTable(rows, { people: people, showProject: multi && S.group !== 'project' }); }));
+    }
+    out.push(foldedNote(s));
+    return out;
+  }
+  function listSticky(s, withPerson, personTag) {
+    var t = s.totals;
+    return sticky([verdict(s), t.attention === null ? null : h('div', { class: 'cv-filters' }, chips(t)),
+      h('div', { class: 'cv-filters' }, searchBox(), projSelect(s), groupSwitch(withPerson, personTag), chipNote(t))]);
+  }
+  function V1(s) {
+    var t = s.totals, out = [listSticky(s, true, true)];
+    if (t.overdue === null) { out.push(docLine(t), hiddenBlock('Which documents need attention'), contextPanel()); return out; }
+    out.push(docLine(t));
+    out = out.concat(attentionList(s, true));
+    out.push(contextPanel());
+    return out;
+  }
+  function R(s) {
+    var t = s.totals, out = [listSticky(s, true, true)];
+    if (t.overdue === null) { out.push(docLine(t), hiddenBlock('Which documents need attention'), contextPanel()); return out; }
+    var f = flowBar(t, false);
+    out.push(h('div', { class: 'section panel', style: 'padding:var(--s3) var(--s4)' },
+      h('div', { class: 'section-h' }, h('h2', null, 'Where the ' + f.total + ' required sheets are'), h('span', { class: 't-sm muted' }, 'Rejected and Draft wait for data entry; Submitted waits for approvers')),
+      f.bar, f.stages, docLine(t)));
+    out = out.concat(attentionList(s, S.group === 'person'));
+    out.push(contextPanel());
+    return out;
+  }
+
+  /* ------------------------------------------------------------------ V2 */
+  function laneClass(day) { var n = daysLeft(day); return n < 0 ? 'Overdue' : n <= AT_RISK_DAYS ? 'AtRisk' : 'InProgress'; }
+  function V2(s) {
+    var t = s.totals, hidden = t.overdue === null, out = [sticky([verdict(s), h('div', { class: 'cv-filters' }, searchBox(), projSelect(s), h('span', { class: 't-sm muted' }, 'Lists show documents that need attention; on-track and approved are folded per deadline.'))])];
+    out.push(h('div', { class: 'banner' }, icon('info'), h('div', { class: 'bn-t' }, h('b', null, 'This variant needs the most new backend (4 items)'),
+      h('p', null, 'Per-document rows with own last days (B1), project window end (B3), who may open (B4) and the daily approval history behind the pace chart (B5).'))));
+    var projs = s.projects.slice().sort(projWorst), cards = h('div', { class: 'cv-count' });
+    projs.slice(0, projs.length > 5 ? 5 : projs.length).forEach(function (p) {
+      var n = daysLeft(p.lastDay), tone = hidden ? '' : p.notDone && n < 0 ? 'bad' : p.notDone && n <= AT_RISK_DAYS ? 'warn' : '';
+      cards.appendChild(h('div', { class: 'cv-cd ' + tone },
+        h('span', { class: 't-sm muted' }, projs.length > 1 ? p.code + ' · ' + p.name : 'Last day to submit'),
+        h('span', { class: 'big' }, leftText(p.lastDay)),
+        h('span', null, fmtDay(p.lastDay) + ' · ', hidden ? p.documents + ' documents' : (p.notDone ? h('b', null, p.notDone + ' of ' + p.documents + ' documents not approved') : 'every document approved'))));
+    });
+    if (projs.length > 5) cards.appendChild(h('div', { class: 'cv-cd' }, h('span', { class: 't-sm muted' }, 'Other projects'), h('span', { class: 'big' }, '+' + (projs.length - 5)), h('span', null, 'listed by deadline below')));
+    out.push(cards);
+
+    var res = query(s, 'all'), groups = {}, keys, multi = s.projects.length > 1;
+    res.rows.forEach(function (d) { var k = d.day; groups[k] = groups[k] || { day: k, all: [], attn: [] }; groups[k].all.push(d); if (hidden || d.attention) groups[k].attn.push(d); });
+    keys = Object.keys(groups).sort();
+    var lanes = h('div', { class: 'stack gap-3' }, h('div', { class: 'section-h' }, h('h2', null, 'Who is due when'), h('span', { class: 't-sm muted' }, 'missed days first; inside a day — worst first')), truncNote(res, s));
+    keys.forEach(function (k, gi) {
+      var g = groups[k], cls = laneClass(k), notDone = cnt(g.all, function (d) { return d.progress !== 'Done'; });
+      var codes = {};
+      g.all.forEach(function (d) { codes[d.project.code] = 1; });
+      var okN = g.all.length - g.attn.length, showOk = S.v2showOk[k];
+      var lane = h('div', { class: 'cv-lane' + (!hidden && notDone && PROG[cls].tone ? ' ' + PROG[cls].tone : '') },
+        h('div', { class: 'cv-lane-h' }, h('span', { class: 'cv-num' }, String(gi + 1)), h('h3', null, fmtDay(k)), relNode(k, hidden ? null : notDone ? cls : 'Done'),
+          !hidden && notDone ? progBadge(cls) : null,
+          h('span', { class: 't-sm muted' }, (multi ? Object.keys(codes).join(', ') + ' · ' : '') + (hidden ? plural(g.all.length, 'document', 'documents') + ' due' : notDone + ' of ' + g.all.length + ' documents not approved · ' + g.attn.length + ' need attention')),
+          h('span', { class: 'grow' }),
+          !hidden && okN ? h('button', { class: 'btn btn-sm btn-ghost', onclick: function () { S.v2showOk[k] = !showOk; render(); } }, showOk ? 'Hide on track / approved' : '+ ' + okN + ' on track or approved') : null));
+      var list = g.attn.concat(showOk ? g.all.filter(function (d) { return !d.attention; }) : []).sort(worstFirst);
+      if (!list.length) lane.appendChild(h('div', { class: 'cv-lrow muted', style: 'cursor:default' }, 'Nothing due this day needs attention.'));
+      list.forEach(function (d) {
+        lane.appendChild(h('div', { class: 'cv-lrow', tabindex: '0', onclick: function () { openDrawer(d); } }, docName(d, multi), h('div', { class: 'cv-why' }, whyNodes(d)), h('span', { class: 'cv-why' }, roleOf(d)), openBtn(d)));
+      });
+      lanes.appendChild(lane);
+    });
+    out.push(h('div', { class: 'cv-v2' }, lanes, h('div', { class: 'stack gap-3' }, timelineCompact(groups, keys, hidden), burndown(t), h('div', { class: 'panel', style: 'padding:var(--s3)' }, docLine(t)))));
+    out.push(contextPanel());
+    return out;
+  }
+  function timelineCompact(groups, keys, hidden) {
+    var start = dnum('2027-04-01'), span = dnum('2027-05-17') - start;
+    function pos(iso) { return (100 * (dnum(iso) - start) / span).toFixed(2) + '%'; }
+    var tl = h('div', { class: 'cv-tl2', 'aria-hidden': 'true' },
+      h('div', { class: 'band open', style: 'left:0;width:' + pos('2027-04-16') }),
+      h('div', { class: 'band grace', style: 'left:' + pos('2027-04-16') + ';width:calc(' + pos('2027-05-16') + ' - ' + pos('2027-04-16') + ')' }),
+      h('div', { class: 'today', style: 'left:' + pos(TODAY) }, h('span', null, 'Today')),
+      h('div', { class: 'mk end', style: 'left:' + pos('2027-05-15') }, '✕'));
+    var list = h('ol', { class: 'cv-tl-list' });
+    keys.forEach(function (k, gi) {
+      var g = groups[k], cls = laneClass(k), open = cnt(g.all, function (d) { return d.progress !== 'Done'; });
+      var prev = keys[gi - 1], up = prev && dnum(k) - dnum(prev) <= 3 && gi % 2 === 1;
+      tl.appendChild(h('div', { class: 'mk' + (!hidden && open && PROG[cls].tone ? ' ' + PROG[cls].tone : ''), style: 'left:' + pos(k) + ';top:' + (up ? 34 : 2) + 'px' }, String(gi + 1)));
+      list.appendChild(h('li', null, h('span', { class: 'cv-num' }, String(gi + 1)), h('b', null, fmtDay(k)), relNode(k, hidden ? null : open ? cls : 'Done'),
+        h('span', { class: 'muted' }, '— ' + (hidden ? plural(g.all.length, 'document', 'documents') + ' due' : open + ' of ' + g.all.length + ' not approved'))));
+    });
+    list.appendChild(h('li', null, h('span', { class: 'cv-num' }, '✕'), h('b', null, 'Sat 15 May'), h('span', { class: 'muted' }, '— March closes for input (standard policy)')));
+    var axis = h('div', { class: 'cv-tl2-axis' }, [['2027-04-01', '1 Apr'], ['2027-04-15', '15 Apr'], ['2027-05-01', '1 May'], ['2027-05-15', '15 May']].map(function (a) { return h('span', { style: 'left:' + pos(a[0]) }, a[1]); }));
+    return h('div', { class: 'panel section', style: 'padding:var(--s3)' },
+      h('div', { class: 'section-h' }, h('h2', null, 'Last days to submit'), qm('Plain band: open for submission. Hatched band: Grace — edits accepted but marked late. ✕: the month closes for input.')), tl, axis, list);
+  }
+  function burndown(t) {
+    var box = h('div', { class: 'section panel cv-burn', style: 'padding:var(--s3)' },
+      h('div', { class: 'section-h' }, h('h2', null, 'Approvals pace'), tag('B5'), qm('Solid: required sheets not yet approved per day. Dashed grey: even pace needed to finish by Thu 15 Apr. Dotted red: forecast at the current pace.')));
+    if (t.shA === null) { box.appendChild(h('div', { class: 'muted' }, '—')); return box; }
+    var total = t.sheetsTotal - t.waivedSheets, W = 380, H = 130, L = 34, B = 20, days = 17;
+    function x(d) { return L + (W - L - 8) * d / (days - 1); }
+    function y(v) { return 8 + (H - B - 8) * (1 - v / total); }
+    var pts = [];
+    for (var d = 0; d <= 12; d++) pts.push([x(d), y(total - Math.round(t.shA * Math.pow(d / 12, 1.3)))]);
+    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Required sheets not yet approved per day">';
+    [0, 1].forEach(function (f) { var v = Math.round(total * f); svg += '<line class="grid" x1="' + L + '" x2="' + (W - 8) + '" y1="' + y(v) + '" y2="' + y(v) + '"/><text x="' + (L - 4) + '" y="' + (y(v) + 3) + '" text-anchor="end">' + v + '</text>'; });
+    svg += '<line class="ax" x1="' + L + '" x2="' + (W - 8) + '" y1="' + (H - B) + '" y2="' + (H - B) + '"/>';
+    [0, 12, 14].forEach(function (d) { svg += '<text x="' + x(d) + '" y="' + (H - 5) + '" text-anchor="middle">' + (d + 1) + ' Apr</text>'; });
+    svg += '<polyline class="ideal" points="' + x(0) + ',' + y(total) + ' ' + x(14) + ',' + y(0) + '"/>';
+    svg += '<polyline class="actual" points="' + pts.map(function (p) { return p.join(','); }).join(' ') + '"/>';
+    var last = pts[pts.length - 1], rate = t.shA / 12, proj = Math.max(total - t.shA - rate * 2, 0);
+    svg += '<polyline class="proj" points="' + last.join(',') + ' ' + x(14) + ',' + y(proj) + '"/></svg>';
+    box.appendChild(h('div', { html: svg }));
+    box.appendChild(h('div', { class: 't-sm' }, h('b', null, (total - t.shA) + ' of ' + total), ' required sheets not approved yet. At ~' + Math.round(rate) + ' a day about ', h('b', { class: proj ? 'danger-text' : '' }, String(Math.round(proj))), ' will still be open on Thu 15 Apr.'));
+    return box;
+  }
+
+  /* ------------------------------------------------------------------ V3 — дошка лише для «потребує уваги» */
+  function V3(s) {
+    var t = s.totals, out = [sticky([verdict(s), h('div', { class: 'cv-filters' }, searchBox(), projSelect(s), chipNote(t))])];
+    if (t.overdue === null) { out.push(hiddenBlock('The board'), contextPanel()); return out; }
+    var res = query(s, 'attention'), multi = s.projects.length > 1, CAP = 8, board = h('div', { class: 'cv-board' });
+    out.push(truncNote(res, s));
+    var COLS = [['overdue', 'Overdue', t.overdue, 'bad', PROG.Overdue.explain], ['atRisk', 'At risk', t.atRisk, 'warn', PROG.AtRisk.explain],
+      ['rework', 'Needs rework', t.bRework, 'bad', 'On time, but a sheet was rejected or returned to draft'], ['waiting', 'Waiting for approval', t.bWaiting, 'warn', 'On time, but a submitted sheet has waited more than ' + LONG_WAIT + ' days']];
+    COLS.forEach(function (c) {
+      var id = c[0], count = c[2], tone = count > 0 ? c[3] : '';
+      var cards = res.rows.filter(function (d) { return d.bucket === id; });
+      var col = h('section', { class: 'cv-col ' + tone, 'aria-label': c[1] },
+        h('div', { class: 'cv-col-h' }, h('div', { class: 't' }, h('span', { class: 'n' }, String(count)), h('b', null, c[1]), qm(c[1] + ' — ' + c[4])),
+          h('span', { class: 't-xs muted' }, id === 'rework' || id === 'waiting' ? 'on time, not behind' : 'counted in “Behind”'),
+          cards.length < count && !S.q && S.proj === 'all' ? h('span', { class: 't-xs warning-text' }, cards.length + ' listed — load more below') : null));
+      if (!cards.length) col.appendChild(h('div', { class: 't-sm muted', style: 'padding:var(--s2)' }, count ? 'None match the search.' : 'None.'));
+      (S.v3all[id] ? cards : cards.slice(0, CAP)).forEach(function (d) {
+        col.appendChild(h('div', { class: 'cv-card ' + tone, tabindex: '0', role: 'button', 'aria-label': d.name, onclick: function () { openDrawer(d); } },
+          h('span', { class: 'nm truncate', title: d.name }, d.name),
+          h('span', { class: 't-xs muted truncate' }, (multi ? d.project.code + ' · ' : '') + (d.actor ? d.actor.role + ' must act' : '')),
+          h('div', { class: 'row between' }, h('span', { class: 'cv-why truncate' }, whyNodes(d)), openBtn(d, false, 'Open'))));
+      });
+      if (cards.length > CAP) col.appendChild(h('button', { class: 'btn btn-sm btn-ghost', onclick: function () { S.v3all[id] = !S.v3all[id]; render(); } }, S.v3all[id] ? 'Show first ' + CAP : 'Show all ' + cards.length));
+      board.appendChild(col);
+    });
+    out.push(board);
+    out.push(h('div', { class: 'cv-more' }, 'Not on the board: ', h('b', null, String(t.onTrack)), ' on track · ', h('b', null, String(t.done)), ' approved',
+      h('span', { class: 'grow' }), h('span', { class: 't-sm' }, 'The board shows only the ' + t.attention + ' documents that need attention.')));
+    out.push(docLine(t), contextPanel());
+    return out;
+  }
+
+  /* ------------------------------------------------------------------ V4 — матриця, компактні рядки, групи проєктів */
+  function V4(s) {
+    var t = s.totals, out = [sticky([verdict(s), h('div', { class: 'cv-filters' }, searchBox(), projSelect(s),
+      h('span', { class: 'row gap-1' }, h('span', { class: 't-sm muted' }, 'Rows'), h('div', { class: 'seg' }, [['attention', 'Needs attention (' + val(t.attention) + ')'], ['all', 'All (' + t.documents + ')']].map(function (o) {
+        return h('button', { type: 'button', 'aria-pressed': String(S.v4rows === o[0]), onclick: function () { S.v4rows = o[0]; S.pages = 1; render(); } }, o[1]);
+      }))))])];
+    function step(n, all) { var f = n / Math.max(all, 1); return f > 0.6 ? 3 : f > 0.25 ? 2 : 1; }
+    function cell(n, all, bad) {
+      if (n === null) return h('td', { class: 'hm' }, dash());
+      if (!n) return h('td', { class: 'hm', 'aria-label': 'none' });
+      return h('td', { class: 'hm ' + (bad ? 'bad' : 's' + step(n, all)) }, String(n));
+    }
+    var res = query(s, S.r1 ? 'all' : S.v4rows);
+    out.push(truncNote(res, s));
+    var body = h('tbody', null, h('tr', { class: 'total' }, h('td', { class: 'cv-mark' }), h('td', null, 'All ' + t.documents + ' documents · ' + t.sheetsTotal + ' sheets'), h('td', null, ''),
+      h('td', { class: 'hm' }, val(t.shD)), h('td', { class: 'hm' }, val(t.shS)), h('td', { class: 'hm' + (t.shR ? ' bad' : '') }, val(t.shR)), h('td', { class: 'hm' }, val(t.shA)), h('td', { class: 'hm' }, val(t.waivedSheets))));
+    var projs = s.projects.slice().sort(projWorst).filter(function (p) { return S.proj === 'all' || p.code === S.proj; }), many = projs.length > 5;
+    projs.forEach(function (p) {
+      var rows = res.rows.filter(function (d) { return d.project.code === p.code; });
+      var dflt = !many || (p.overdue !== null && p.overdue + p.atRisk > 0), ok = 'v4:' + p.code;
+      var isOpen = S.open[ok] === undefined ? dflt : S.open[ok];
+      if (projs.length > 1 || s.projects.length > 1) body.appendChild(h('tr', { class: 'grp' }, h('td', { colspan: '8' }, h('div', { class: 'row' },
+        h('button', { class: 'cv-toggle', 'aria-expanded': String(isOpen), html: isOpen ? ICON.down : ICON.right, onclick: function () { S.open[ok] = !isOpen; render(); } }),
+        h('b', null, p.name), h('span', { class: 'mono t-xs muted' }, p.code),
+        h('span', { class: 't-sm muted' }, '· last day ' + fmtDay(p.lastDay) + ' (' + relText(p.lastDay) + ') · ' + (p.overdue === null ? '—' : (p.overdue + p.atRisk) + ' of ' + p.documents + ' behind') + ' · ' + rows.length + ' rows shown')))));
+      if (!isOpen) return;
+      rows.forEach(function (d) {
+        var all = d.D === null ? 0 : d.D + d.S + d.R + d.A;
+        body.appendChild(h('tr', { tabindex: '0', onclick: function () { openDrawer(d); }, onkeydown: function (e) { if (e.key === 'Enter') openDrawer(d); } },
+          h('td', { class: 'cv-mark ' + (d.progress ? PROG[d.progress].tone : '') }),
+          h('td', null, h('div', { class: 'row' }, h('span', { class: 'truncate', title: d.id }, d.name), h('span', { class: 'rowact' }, openBtn(d)))),
+          h('td', null, progBadge(d.progress)),
+          cell(d.D, all), cell(d.S, all), cell(d.R, all, true), cell(d.A, all), cell(d.W, all)));
+      });
+    });
+    out.push(h('div', { class: 'section' },
+      h('div', { class: 'section-h' }, h('h2', null, 'Documents × sheet state'),
+        h('span', { class: 'cv-legend' }, 'Numbers are sheets. Share of the document:', h('span', { class: 'sw s1' }), 'up to 25%', h('span', { class: 'sw s2' }), '26–60%', h('span', { class: 'sw s3' }), 'over 60%', h('span', { class: 'sw bad' }), 'rejected · empty = none')),
+      h('div', { class: 'table-wrap cv-mx' }, h('table', { class: 'data compact' },
+        h('thead', null, h('tr', null, h('th', { class: 'cv-mark' }), h('th', null, 'Document'), h('th', null, 'Status'),
+          h('th', { class: 'hm' }, 'Draft'), h('th', { class: 'hm' }, 'Submitted'), h('th', { class: 'hm' }, 'Rejected'), h('th', { class: 'hm' }, 'Approved'), h('th', { class: 'hm', title: 'Not required this month' }, 'Not required'))),
+        body))));
+    out.push(S.v4rows === 'attention' ? foldedNoteV4(t) : null, docLine(t), contextPanel());
+    return out;
+  }
+  function foldedNoteV4(t) {
+    if (t.onTrack === null) return null;
+    return h('div', { class: 'cv-more' }, 'Rows not shown: ', h('b', null, String(t.onTrack)), ' on track · ', h('b', null, String(t.done)), ' approved', h('span', { class: 'grow' }),
+      h('button', { class: 'btn btn-sm', onclick: function () { S.v4rows = 'all'; render(); } }, 'Show all ' + t.documents + ' rows'));
+  }
+
+  /* ------------------------------------------------------------------ V5 — потік аркушів і «кого підганяти» */
+  var STAGE = { rejected: { label: 'Rejected', key: 'R', who: 'back with data entry', role: 'Data entry' },
+    draft: { label: 'Draft', key: 'D', who: 'data entry still filling in', role: 'Data entry' },
+    submitted: { label: 'Submitted', key: 'S', who: 'waiting for approvers', role: 'Approver' },
+    approved: { label: 'Approved', key: 'A', who: 'done', role: null } };
+  var STAGE_IDS = ['rejected', 'draft', 'submitted', 'approved'];
+  function flowBar(t, clickable) {
+    var n = { rejected: t.shR, draft: t.shD, submitted: t.shS, approved: t.shA }, total = t.shR + t.shD + t.shS + t.shA;
+    var stage = S.v5stage || (t.shR ? 'rejected' : t.shD ? 'draft' : 'submitted');
+    var bar = h('div', { class: 'cv-fbar', role: 'img', 'aria-label': STAGE_IDS.map(function (id) { return STAGE[id].label + ' ' + n[id]; }).join(', ') });
+    STAGE_IDS.forEach(function (id) { if (n[id]) bar.appendChild(h('div', { class: id, style: 'flex:' + n[id], title: STAGE[id].label + ': ' + n[id] + ' of ' + total + ' sheets' }, n[id] / total > 0.04 ? String(n[id]) : '')); });
+    var stages = h('div', { class: 'cv-stages' });
+    STAGE_IDS.forEach(function (id, i) {
+      stages.appendChild(h(clickable ? 'button' : 'div', { type: clickable ? 'button' : null, class: 'cv-stage' + (id === 'rejected' && n[id] ? ' bad' : ''),
+        'aria-pressed': clickable ? String(stage === id) : null, onclick: clickable ? function () { S.v5stage = id; render(); } : null },
+        h('span', { class: 'row gap-2' }, h('span', { class: 'cv-sw ' + id }), h('b', null, STAGE[id].label)),
+        h('span', { class: 'n' }, String(n[id]), h('small', null, ' of ' + total + ' sheets')), h('span', { class: 't-sm muted' }, STAGE[id].who),
+        i < 3 ? h('span', { class: 'arrow', html: ICON.arrow }) : null));
+    });
+    return { bar: bar, stages: stages, stage: stage, n: n, total: total };
+  }
+  function projBars(s) {
+    if (s.projects.length === 1) return null;
+    var g = h('div', { class: 'cv-pbars' });
+    s.projects.slice().sort(projWorst).slice(0, 5).forEach(function (p) {
+      var c = { rejected: 0, draft: 0, submitted: 0, approved: 0 };
+      p.docs.forEach(function (d) { c.rejected += d.R; c.draft += d.D; c.submitted += d.S; c.approved += d.A; });
+      var bar = h('div', { class: 'cv-fbar sm' });
+      STAGE_IDS.forEach(function (id) { if (c[id]) bar.appendChild(h('div', { class: id, style: 'flex:' + c[id], title: STAGE[id].label + ': ' + c[id] })); });
+      add(g, [h('span', null, h('b', null, p.code), ' ', h('span', { class: 'muted' }, fmtDay(p.lastDay))), bar, h('span', { class: 't-sm muted tnum' }, c.approved + ' of ' + (c.rejected + c.draft + c.submitted + c.approved) + ' sheets approved')]);
+    });
+    if (s.projects.length > 5) add(g, [h('span', { class: 'muted' }, '+' + (s.projects.length - 5) + ' more projects'), h('span'), h('span')]);
+    return g;
+  }
+  function V5(s) {
+    var t = s.totals, out = [sticky([verdict(s), h('div', { class: 'cv-filters' }, searchBox(), projSelect(s))])];
+    if (t.shA === null) { out.push(hiddenBlock('Where sheets are'), contextPanel()); return out; }
+    var f = flowBar(t, true), st = STAGE[f.stage];
+    out.push(h('div', { class: 'section panel', style: 'padding:var(--s3) var(--s4)' },
+      h('div', { class: 'section-h' }, h('h2', null, 'Where the ' + f.total + ' required sheets are'), tag('B1'), h('span', { class: 't-sm muted' }, 'Draft → Submitted → Approved; Rejected goes back to data entry. Click a state to see who must act.')),
+      f.bar, f.stages, projBars(s), docLine(t)));
+    if (!st.role) { out.push(h('div', { class: 'cv-more' }, 'Approved sheets need nobody. Pick Rejected, Draft or Submitted to see whom to chase.')); out.push(contextPanel()); return out; }
+    // люди: для Rejected/Draft — виконавці, для Submitted — погоджувачі (B2)
+    var res = query(s, 'all'), people = {}, list = [];
+    res.rows.forEach(function (d) {
+      var sh = d.sheets.filter(function (x) { return x.state === st.label; });
+      if (!sh.length) return;
+      var who = sh[0].who;
+      if (!people[who]) { people[who] = { name: who, docs: [], sheets: 0, overdue: 0, behind: 0, wait: 0, earliest: null }; list.push(people[who]); }
+      var p = people[who];
+      p.docs.push(d); p.sheets += sh.length;
+      if (d.progress === 'Overdue') p.overdue++;
+      if (d.progress === 'Overdue' || d.progress === 'AtRisk') p.behind++;
+      sh.forEach(function (x) { if (x.wait !== null) p.wait = Math.max(p.wait, x.wait); });
+      if (!p.earliest || dnum(d.day) < dnum(p.earliest)) p.earliest = d.day;
+    });
+    list.sort(function (a, b) { return b.overdue - a.overdue || b.behind - a.behind || b.sheets - a.sheets || (a.name < b.name ? -1 : 1); });
+    var shown = list.reduce(function (n, p) { return n + p.sheets; }, 0);
+    var sec = h('div', { class: 'stack gap-2' },
+      h('div', { class: 'section-h' }, h('h2', null, 'Who to chase — ' + st.label + ' sheets'), tag('B2'),
+        h('span', { class: 't-sm muted' }, plural(list.length, st.role === 'Approver' ? 'approver' : 'person in data entry', st.role === 'Approver' ? 'approvers' : 'people in data entry') + ' hold ' + shown + ' of the ' + f.n[f.stage] + ' ' + st.label + ' sheets; most overdue first')),
+      truncNote(res, s));
+    var tbl = h('table', { class: 'data' }, h('thead', null, h('tr', null, h('th', { class: 'cv-mark' }), h('th', null, st.role === 'Approver' ? 'Approver' : 'Data entry'),
+      h('th', { class: 'num' }, 'Documents'), h('th', { class: 'num' }, st.label + ' sheets'), h('th', null, 'Behind'), h('th', null, st.role === 'Approver' ? 'Longest wait' : 'Earliest last day'), h('th', { class: 'num' }, ''))));
+    var tb = h('tbody');
+    list.forEach(function (p) {
+      var ok = 'v5:' + f.stage + ':' + p.name, isOpen = !!S.v5open[ok];
+      tb.appendChild(h('tr', { class: 'tall', tabindex: '0', onclick: function () { S.v5open[ok] = !isOpen; render(); } },
+        h('td', { class: 'cv-mark ' + (p.overdue ? 'bad' : p.behind ? 'warn' : '') }),
+        h('td', null, h('div', { class: 'row' }, h('span', { class: 'cv-toggle', html: isOpen ? ICON.down : ICON.right }), h('b', null, p.name))),
+        h('td', { class: 'num' }, String(p.docs.length)), h('td', { class: 'num' }, String(p.sheets)),
+        h('td', null, p.behind ? h('span', { class: p.overdue ? 'danger-text t-b' : 'warning-text t-b' }, p.behind + ' of ' + p.docs.length + (p.overdue ? ' (' + p.overdue + ' overdue)' : '')) : h('span', { class: 'muted' }, 'none')),
+        h('td', null, st.role === 'Approver' ? h('span', { class: p.wait > LONG_WAIT ? 'warning-text t-b' : '' }, plural(p.wait, 'day', 'days')) : h('span', null, fmtDay(p.earliest) + ' · ', relNode(p.earliest, p.behind ? 'x' : 'Done'))),
+        h('td', { class: 'num' }, h('button', { class: 'btn btn-sm btn-ghost', title: 'Optional new capability', onclick: function (e) { e.stopPropagation(); toast('Remind ' + p.name + ' — optional new capability (notification listing ' + p.docs.length + ' documents)'); } }, 'Remind…'))));
+      if (isOpen) tb.appendChild(h('tr', null, h('td', { colspan: '7', style: 'padding:0;height:auto' }, docTable(p.docs.slice().sort(worstFirst), { actor: false, showProject: s.projects.length > 1 }))));
+    });
+    tbl.appendChild(tb);
+    sec.appendChild(list.length ? h('div', { class: 'table-wrap' }, tbl) : h('div', { class: 'state' }, h('h3', null, 'Nobody holds ' + st.label + ' sheets' + (S.q ? ' matching the search' : ''))));
+    out.push(sec, contextPanel());
+    return out;
+  }
+
+  /* ------------------------------------------------------------------ стани L10, оболонка */
+  function skeleton() {
+    var box = h('div', { class: 'stack gap-3', 'aria-busy': 'true' });
+    box.appendChild(h('div', { class: 'skel', style: 'height:84px' }));
+    box.appendChild(h('div', { class: 'skel', style: 'height:36px;width:60%' }));
+    for (var i = 0; i < 8; i++) box.appendChild(h('div', { class: 'skel', style: 'height:28px;width:' + (95 - i * 3) + '%' }));
+    return box;
+  }
+  function render() {
+    document.documentElement.setAttribute('data-theme', S.theme);
+    renderBar();
+    var page = document.getElementById('page');
+    page.innerHTML = '';
+    var s = S.state === 'data' ? summary() : null;
+    page.appendChild(header(s));
+    if (S.state === 'noperiod') { page.appendChild(h('div', { class: 'state' }, h('h3', null, 'Pick a period'), h('p', null, 'The campaign is reviewed for one month at a time.'))); return; }
+    if (S.state === 'loading') { page.appendChild(skeleton()); return; }
+    if (S.state === 'error') {
+      page.appendChild(h('div', { class: 'state err' }, h('div', { class: 'ico', html: ICON.warn }), h('h3', null, 'The campaign could not be loaded'),
+        h('p', null, 'The server did not answer. This is not an empty campaign — no counts are shown until it loads.'),
+        h('p', { class: 't-xs mono' }, 'HTTP 503 · correlation id 7f3c9a12-4e0b'),
+        h('div', null, h('button', { class: 'btn btn-primary', onclick: function () { S.state = 'data'; render(); } }, 'Retry'))));
+      return;
+    }
+    if (S.state === 'empty') { page.appendChild(h('div', { class: 'state' }, h('h3', null, 'No projects in this period'), h('p', null, 'No project has reporting for this period, so there is no campaign to review.'))); return; }
+    add(page, ({ R: R, V1: V1, V2: V2, V3: V3, V4: V4, V5: V5 })[S.v](s));
+    if (S.drawer) renderDrawer();
+    if (S.keepFocus) { var q = document.getElementById('cv-q'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } S.keepFocus = false; }
+  }
+  function renderBar() {
+    var bar = document.getElementById('cv-bar');
+    bar.innerHTML = '';
+    bar.appendChild(h('span', { class: 'eyebrow' }, 'Mockup'));
+    bar.appendChild(h('div', { class: 'seg', role: 'group', 'aria-label': 'Variant' }, Object.keys(VARIANTS).map(function (k) {
+      var v = VARIANTS[k];
+      return h('button', { type: 'button', 'aria-pressed': String(S.v === k), title: 'New backend:\n' + v.cost.map(function (id) { return id + ': ' + NEW[id]; }).join('\n'),
+        onclick: function () { S.v = k; S.drawer = null; renderDrawer(); location.hash = k; render(); } },
+        (k === 'R' ? '★ ' : k + ' · ') + v.name, h('span', { class: 'cv-cost' }, ' — ' + v.cost.length + ' new backend'));
+    })));
+    bar.appendChild(h('div', { class: 'seg', role: 'group', 'aria-label': 'Projects in the period' }, [[1, '1 project'], [3, '3 projects'], [15, 'Many: 15']].map(function (m) {
+      return h('button', { type: 'button', 'aria-pressed': String(S.mode === m[0]), onclick: function () { S.mode = m[0]; S.drawer = null; S.open = {}; S.proj = 'all'; S.pages = 1; renderDrawer(); render(); } }, m[1]);
+    })));
+    bar.appendChild(h('div', { class: 'seg', role: 'group', 'aria-label': 'Theme' }, ['light', 'dark'].map(function (th) {
+      return h('button', { type: 'button', 'aria-pressed': String(S.theme === th), onclick: function () { S.theme = th; render(); } }, th === 'light' ? 'Light' : 'Dark');
+    })));
+    function chk(key, label, title) {
+      return h('label', { title: title }, h('input', { type: 'checkbox', checked: S[key] ? true : null, onchange: function (e) { S[key] = e.target.checked; S.drawer = null; S.pages = 1; renderDrawer(); render(); } }), label);
+    }
+    bar.appendChild(chk('trunc', 'Server paging (30)', 'The server returns the document list in pages of 30; numbers stay complete'));
+    bar.appendChild(chk('r1', 'R-1: reader has hidden sheets', 'State counts and classes come back null → shown as “—”'));
+    bar.appendChild(h('select', { class: 'select', style: 'height:24px;font-size:var(--fs-xs)', onchange: function (e) { S.state = e.target.value; render(); } },
+      [['data', 'State: data'], ['loading', 'State: loading'], ['error', 'State: error'], ['empty', 'State: empty period'], ['noperiod', 'State: no period']].map(function (o) {
+        return h('option', { value: o[0], selected: S.state === o[0] ? true : null }, o[1]);
+      })));
+    bar.appendChild(h('span', { class: 'cv-q' }, h('b', null, (S.v === 'R' ? 'Recommended' : S.v) + ' answers first: '), VARIANTS[S.v].q,
+      ' · New backend: ' + VARIANTS[S.v].cost.join(', ') + ' (hover a variant for details).'));
+    if (S.v !== 'R') bar.appendChild(h('span', { class: 'cv-q' }, h('b', null, 'Recommendation: '), '★ — V1 “needs attention” list (grouped by project, or by who must act once B2 exists) + V5 sheet-flow bar; minimal backend B1 + B4. See CAMPAIGN-VARIANTS.md.'));
+    document.documentElement.style.setProperty('--barh', bar.offsetHeight + 'px');
+  }
+
+  var fromHash = (location.hash || '').replace('#', '');
+  if (VARIANTS[fromHash]) S.v = fromHash;
+  render();
+  window.addEventListener('resize', function () { document.documentElement.style.setProperty('--barh', document.getElementById('cv-bar').offsetHeight + 'px'); });
+})();
+</script>
+</body>
+</html>

@@ -83,7 +83,7 @@ public static class TemplatePeriodRule
     {
         // Та сама арифметика, що Period.RecomputeBoundaries: зсуви від початку/кінця періоду, опівніч у поясі майданчика.
         var opensAt = Midnight(period.Start.AddDays(policy.OpenOffsetDays), zone);
-        var graceAt = Min(Midnight(period.End.AddDays(policy.GraceOffsetDays), zone), window.EndsAtUtc);
+        var graceAt = GraceAt(policy, period, window, zone);
         var closesAt = Min(Midnight(period.End.AddDays(policy.HardCloseOffsetDays), zone), window.EndsAtUtc);
 
         if (nowUtc < opensAt)
@@ -105,6 +105,38 @@ public static class TemplatePeriodRule
         // (YearGraceWindow.HoldsInGrace); після кінця вікна — Closed.
         return hold && window.Contains(nowUtc) && period.End <= window.ProjectEnd ? PeriodState.Grace : PeriodState.Closed;
     }
+
+    /// <summary>
+    /// ✎ campaign-attention (рішення власника 16.12, п. 2–3): строк подання даних ПЕРІОДУ документа за правилом його шаблону —
+    /// момент <c>Open → Grace</c> (виключно), з якого правки вже «пізні». <c>null</c> — правило даних періоду не змінює
+    /// (<see cref="ProjectTemplateRuleKind.Inherit"/>, <see cref="ProjectTemplateRuleKind.WholeWindowYearData"/>, помісячне без
+    /// набору зсувів): строк — проєктний (<c>Period.ComputedGraceAt</c>).
+    /// </summary>
+    /// <param name="rule">Правило шаблону в проєкті.</param>
+    /// <param name="period">Період.</param>
+    /// <param name="window">Вікно шаблону.</param>
+    /// <param name="siteTimeZone">Пояс майданчика.</param>
+    /// <remarks>
+    /// ⛔ Та сама арифметика, що й у <see cref="PeriodData"/>: помісячне — опівніч <c>PeriodEnd + GraceOffsetDays</c> набору
+    /// правила, обрізана кінцем вікна шаблону; «усе вікно, всі дані» — кінець року вікна (<see cref="YearEditWindowRule"/>:
+    /// <c>Open</c> до кінця року). Друга копія розійшлася б зі станом, який бачить редактор.
+    /// </remarks>
+    public static DateTime? SubmissionDeadlineUtc(
+        TemplateRule rule, TemplateRulePeriod period, YearGraceWindow window, TimeZoneInfo siteTimeZone)
+    {
+        ArgumentNullException.ThrowIfNull(siteTimeZone);
+
+        return rule.Kind switch
+        {
+            ProjectTemplateRuleKind.WholeWindowAll => window.YearEndUtc,
+            ProjectTemplateRuleKind.Monthly when rule.Policy is { } policy => GraceAt(policy, period, window, siteTimeZone),
+            _ => null,
+        };
+    }
+
+    /// <summary>Початок «пізніх правок» помісячного правила: опівніч <c>PeriodEnd + GraceOffsetDays</c>, не пізніше кінця вікна.</summary>
+    private static DateTime GraceAt(PeriodOffsets policy, TemplateRulePeriod period, YearGraceWindow window, TimeZoneInfo zone)
+        => Min(Midnight(period.End.AddDays(policy.GraceOffsetDays), zone), window.EndsAtUtc);
 
     private static DateTime Midnight(DateOnly day, TimeZoneInfo zone) => Period.UtcBounds(day, day, zone).StartUtc;
 

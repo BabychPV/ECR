@@ -1,0 +1,229 @@
+/*
+ * ✎ campaign-attention: макет ★ (`docs/design/hybrid/campaign/campaign-variants.html`) — вердикт, липка шапка, смуга
+ * потоку аркушів, секції. Кольори — лише токени `--ecr-*` (`ФВ-14.11`); червоне — лише проблема і лише коли вона є
+ * (`L3`: класи `.bad`/`.warn` ставить компонент тільки за числа > 0).
+ */
+.ecr-campaign-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: grid;
+  gap: var(--mantine-spacing-xs);
+  padding: var(--mantine-spacing-xs) 0;
+  background: var(--ecr-ground);
+  border-bottom: 1px solid var(--ecr-border);
+}
+
+.ecr-campaign-verdict {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--ecr-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--ecr-surface);
+}
+
+.ecr-campaign-fact {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-md);
+  border-left: 1px solid var(--ecr-border);
+}
+
+.ecr-campaign-fact:first-child {
+  border-left: 0;
+}
+
+.ecr-campaign-fact .fl,
+.ecr-campaign-fact .fs {
+  color: var(--ecr-muted);
+  font-size: var(--mantine-font-size-sm);
+}
+
+.ecr-campaign-fact .fv {
+  color: var(--ecr-text);
+  font-size: var(--mantine-font-size-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ecr-campaign-fact.bad .fv {
+  color: var(--ecr-danger);
+}
+
+@media (max-width: 900px) {
+  .ecr-campaign-verdict {
+    grid-template-columns: 1fr;
+  }
+
+  .ecr-campaign-fact {
+    border-left: 0;
+    border-top: 1px solid var(--ecr-border);
+  }
+
+  .ecr-campaign-fact:first-child {
+    border-top: 0;
+  }
+}
+
+.ecr-campaign-fbar {
+  display: flex;
+  height: 24px;
+  overflow: hidden;
+  border: 1px solid var(--ecr-border);
+  border-radius: var(--mantine-radius-xs);
+  background: var(--ecr-surface);
+}
+
+.ecr-campaign-fbar > div {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  overflow: hidden;
+  border-right: 1px solid var(--ecr-surface);
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ecr-campaign-fbar > div:last-child {
+  border-right: 0;
+}
+
+.ecr-campaign-sw {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+}
+
+.ecr-campaign-fbar .Rejected,
+.ecr-campaign-sw.Rejected {
+  background: var(--ecr-danger);
+  color: var(--ecr-surface);
+}
+
+.ecr-campaign-fbar .Draft,
+.ecr-campaign-sw.Draft {
+  background: var(--ecr-border);
+  color: var(--ecr-text);
+}
+
+.ecr-campaign-fbar .Submitted,
+.ecr-campaign-sw.Submitted {
+  background: var(--ecr-accent-soft);
+  color: var(--ecr-accent-text);
+}
+
+.ecr-campaign-fbar .Approved,
+.ecr-campaign-sw.Approved {
+  background: var(--ecr-muted);
+  color: var(--ecr-surface);
+}
+
+.ecr-campaign-stages {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--mantine-spacing-xs);
+}
+
+@media (max-width: 700px) {
+  .ecr-campaign-stages {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ecr-campaign-stage {
+  display: grid;
+  gap: 2px;
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  border: 1px solid var(--ecr-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--ecr-surface);
+  color: var(--ecr-text);
+  font: inherit;
+  text-align: left;
+}
+
+button.ecr-campaign-stage {
+  cursor: pointer;
+}
+
+button.ecr-campaign-stage:hover {
+  border-color: var(--ecr-border-strong);
+}
+
+button.ecr-campaign-stage:focus-visible {
+  outline: 2px solid var(--ecr-focus);
+  outline-offset: 1px;
+}
+
+.ecr-campaign-stage[aria-pressed='true'] {
+  border-color: var(--ecr-accent);
+  box-shadow: inset 0 -2px 0 var(--ecr-accent);
+}
+
+.ecr-campaign-stage .n {
+  font-size: var(--mantine-font-size-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ecr-campaign-stage.bad .n {
+  color: var(--ecr-danger);
+}
+
+.ecr-campaign-section {
+  border: 1px solid var(--ecr-border);
+  border-left-width: 4px;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--ecr-surface);
+}
+
+.ecr-campaign-section.bad {
+  border-left-color: var(--ecr-danger);
+}
+
+.ecr-campaign-section.warn {
+  border-left-color: var(--ecr-warning);
+}
+
+.ecr-campaign-section-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mantine-spacing-xs) var(--mantine-spacing-lg);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-md);
+  border-bottom: 1px solid var(--ecr-border);
+}
+
+.ecr-campaign-kv {
+  display: grid;
+  font-size: var(--mantine-font-size-sm);
+}
+
+.ecr-campaign-kv > span:first-child {
+  color: var(--ecr-muted);
+  font-size: var(--mantine-font-size-xs);
+}
+
+.ecr-campaign-bad {
+  color: var(--ecr-danger);
+}
+
+.ecr-campaign-warn {
+  color: var(--ecr-warning);
+}
+
+.ecr-campaign-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-md);
+  border: 1px dashed var(--ecr-border);
+  border-radius: var(--mantine-radius-sm);
+  color: var(--ecr-muted);
+  font-size: var(--mantine-font-size-sm);
+}

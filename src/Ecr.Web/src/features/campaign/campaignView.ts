@@ -1,92 +1,126 @@
-import type { CampaignProgress, CampaignProject } from '@/features/campaign/api';
+import type {
+  CampaignActor,
+  CampaignAttention,
+  CampaignDocumentFilter,
+  CampaignDocumentRow,
+  CampaignDocuments,
+  CampaignProjectRow,
+} from '@/features/campaign/api';
+import type { components } from '@/api/schema';
+import type { StatusTone } from '@/shared/ui/StatusBadge';
 
 /**
- * Подання серверної класифікації кампанії на екрані.
+ * Подання кампанії по документах на екрані (макет ★).
  *
- * ⛔ Тут НЕМАЄ жодного правила «хто затримує» чи «скільки чого»: класифікацію
- * (`progress`) і підсумки (`totals`) рахує СЕРВЕР (`CampaignProgressRule`), і
- * визначення в системі одне. Клієнтська копія правила вже була (`isLagging`,
- * `campaignTotals`) і розійшлася з серверною двічі: вона не знала строку
- * подання взагалі, а підсумки складала по обрізаному стелею переліку.
+ * ⛔ Тут НЕМАЄ жодного правила «хто затримує», «скільки чого» чи порядку: клас (`attention`), строки, підсумки й
+ * порядок «спершу найгірші» рахує СЕРВЕР (`GetCampaignDocumentsHandler`). Клієнтська копія правила вже була
+ * (`isLagging`, `campaignTotals`) і двічі розійшлася з серверною. Тут — лише розкладка вже впорядкованих рядків по
+ * секціях і тони.
  */
 
-/**
- * Класи, що ЗАТРИМУЮТЬ кампанію, у порядку показу: спершу прострочені, далі
- * ті, в кого до строку лишилося мало. `InProgress` і `Done` не затримують.
- */
-const HoldingUp: readonly CampaignProgress[] = ['Overdue', 'AtRisk'];
+/** Як групувати рядки. «Site» макета в ECR немає (сутності майданчика немає) — замість нього тип звіту (шаблон). */
+export type CampaignGrouping = 'project' | 'template' | 'actor';
 
-/** Чи затримує проєкт кампанію — за класом, який назвав сервер. */
-function isHoldingUp(project: CampaignProject): boolean {
-  // R-1: `null` — клас прихований від читача; не «затримує» і не «ні», а невідомий.
-  return project.progress !== null && HoldingUp.includes(project.progress);
-}
+/** Етап смуги потоку — стан аркуша. */
+export type SheetStage = 'Rejected' | 'Draft' | 'Submitted' | 'Approved';
 
-/** Ранг класу для впорядкування переліку: менший — вище. */
-export function holdingUpRank(progress: CampaignProgress | null): number {
-  const at = progress === null ? -1 : HoldingUp.indexOf(progress);
+type LocalizedText = components['schemas']['LocalizedText'];
 
-  return at === -1 ? HoldingUp.length : at;
-}
-
-/**
- * Перелік «хто затримує»: лише `Overdue` і `AtRisk`, прострочені вгорі.
- *
- * ⚠ Сортування стабільне: усередині класу лишається порядок сервера (за кодом
- * проєкту).
- */
-export function holdingUp(projects: readonly CampaignProject[]): CampaignProject[] {
-  return projects
-    .filter(isHoldingUp)
-    .map((project, index) => ({ project, index }))
-    .sort((a, b) => holdingUpRank(a.project.progress) - holdingUpRank(b.project.progress) || a.index - b.index)
-    .map(({ project }) => project);
+/** Секція переліку. */
+export interface CampaignGroup {
+  readonly key: string;
+  readonly kind: CampaignGrouping;
+  readonly project: CampaignProjectRow | null;
+  readonly templateName: LocalizedText | null;
+  readonly actor: CampaignActor | null;
+  /** Імена тих, хто має діяти, по всіх рядках секції (B2), без повторів. */
+  readonly names: readonly string[];
+  readonly rows: readonly CampaignDocumentRow[];
+  readonly overdue: number;
+  readonly atRisk: number;
 }
 
 /**
- * Момент ISO-8601 з ЯВНИМ зсувом. Складники — годинник того поясу, у якому
- * момент записано.
+ * Тон класу уваги: прострочений і «відхилено/повернуто» — `danger`, під ризиком — `warning`, решта — нейтральні
+ * (`L3`: колір лише у проблеми).
  */
-const Moment = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
+export function attentionTone(attention: CampaignAttention): StatusTone {
+  switch (attention) {
+    case 'Overdue':
+    case 'Rework':
+      return 'danger';
+    case 'AtRisk':
+      return 'warning';
+    case 'OnTrack':
+    case 'Done':
+      return 'neutral';
+  }
+}
 
-const DayMs = 24 * 60 * 60 * 1000;
+/** Серверний фільтр етапу смуги; `null` — етап не фільтрує (затверджені — це чип «Approved»). */
+export function stageFilter(stage: SheetStage): CampaignDocumentFilter | null {
+  switch (stage) {
+    case 'Rejected':
+      return 'HasRejected';
+    case 'Draft':
+      return 'HasDraft';
+    case 'Submitted':
+      return 'HasSubmitted';
+    case 'Approved':
+      return null;
+  }
+}
+
+/** Ключ секції рядка. */
+function keyOf(row: CampaignDocumentRow, grouping: CampaignGrouping): string {
+  switch (grouping) {
+    case 'project':
+      return `p:${String(row.projectId)}`;
+    case 'template':
+      return `t:${row.templateId === null ? '-' : String(row.templateId)}`;
+    case 'actor':
+      // Роль і ті самі люди — одна секція: «кого підганяти» (B2).
+      return `a:${row.nextStep?.actor ?? '-'}|${(row.nextStep?.names ?? []).join(', ')}`;
+  }
+}
 
 /**
- * Останній день подання — календарна дата `YYYY-MM-DD` у поясі ПРОЄКТУ.
+ * Рядки сторінки → секції.
  *
- * `submissionDeadline` — момент, З ЯКОГО проєкт уже прострочений (виключна
- * межа, опівніч `PeriodEnd + GraceOffsetDays`). Тому останній день — доба
- * ПЕРЕД ним: `2026-06-16T00:00:00+05:00` → `2026-06-15`.
- *
- * ⛔ Дата рахується за годинником ЗСУВУ з рядка, а не поясу браузера. Через
- * `new Date(...)` той самий рядок у Києві чи UTC — це ще 15 червня 19:00/22:00,
- * і «мінус доба» дала б 14 червня: користувачеві на заході від майданчика
- * строк показувався б на день раніше, ніж він є.
- *
- * `null` — межу ще не пораховано (або рядок не розібрався); екран каже
- * «строк не визначено», а не вигадує дату.
+ * ⚠ Порядок секцій — за першою появою в серверному порядку (найгірший документ першої секції — найгірший на
+ * сторінці); порядок рядків усередині — серверний, без пересортування.
  */
-export function lastSubmissionDay(deadline: string | null): string | null {
-  if (deadline === null) return null;
+export function groupRows(page: CampaignDocuments, grouping: CampaignGrouping): CampaignGroup[] {
+  const projects = new Map(page.projects.map((project) => [project.projectId, project]));
+  const order: string[] = [];
+  const rowsOf = new Map<string, CampaignDocumentRow[]>();
 
-  const parts = Moment.exec(deadline);
-  if (parts === null) return null;
+  for (const row of page.items) {
+    const key = keyOf(row, grouping);
+    let bucket = rowsOf.get(key);
+    if (bucket === undefined) {
+      bucket = [];
+      rowsOf.set(key, bucket);
+      order.push(key);
+    }
+    bucket.push(row);
+  }
 
-  // Годинник поясу проєкту, записаний «як UTC»: лише щоб відняти добу й
-  // прочитати календарні складники, не зсуваючи їх поясом браузера.
-  const wall = Date.UTC(
-    Number(parts[1]),
-    Number(parts[2]) - 1,
-    Number(parts[3]),
-    Number(parts[4]),
-    Number(parts[5]),
-    Number(parts[6] ?? '0'),
-  );
+  return order.map((key) => {
+    const rows = rowsOf.get(key) ?? [];
+    const first = rows[0];
+    const names = [...new Set(rows.flatMap((row) => row.nextStep?.names ?? []))];
 
-  const day = new Date(wall - DayMs);
-  if (Number.isNaN(day.getTime())) return null;
-
-  const pad = (value: number): string => String(value).padStart(2, '0');
-
-  return `${String(day.getUTCFullYear())}-${pad(day.getUTCMonth() + 1)}-${pad(day.getUTCDate())}`;
+    return {
+      key,
+      kind: grouping,
+      project: grouping === 'project' && first !== undefined ? (projects.get(first.projectId) ?? null) : null,
+      templateName: grouping === 'template' ? (first?.templateNameL10n ?? null) : null,
+      actor: grouping === 'actor' ? (first?.nextStep?.actor ?? null) : null,
+      names: grouping === 'actor' ? names : [],
+      rows,
+      overdue: rows.filter((row) => row.attention === 'Overdue').length,
+      atRisk: rows.filter((row) => row.attention === 'AtRisk').length,
+    };
+  });
 }
