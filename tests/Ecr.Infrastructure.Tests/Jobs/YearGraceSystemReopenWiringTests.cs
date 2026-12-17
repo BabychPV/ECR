@@ -59,7 +59,10 @@ public sealed class YearGraceSystemReopenWiringTests(SqlServerFixture sql) : IDi
 
     private static readonly TimeZoneInfo Site = SiteTimeZone.Create("Asia/Atyrau").ToTimeZoneInfo();
 
-    private static readonly YearGraceWindow Window = YearGraceWindow.For(new DateOnly(2026, 12, 31), 45, Site);
+    private static readonly YearGraceWindow Window = YearGraceWindow.For(new DateOnly(2026, 12, 31), Ecr.Application.Ports.ProjectWindowSettings.DefaultOffsetDays, Site);
+
+    /// <summary>Останній день типового вікна (31.12.2026 + типове зміщення системи).</summary>
+    private static readonly DateOnly WindowLastDay = new DateOnly(2026, 12, 31).AddDays(Ecr.Application.Ports.ProjectWindowSettings.DefaultOffsetDays);
 
     private readonly MemoryCache _memory = new(new MemoryCacheOptions());
 
@@ -121,14 +124,14 @@ public sealed class YearGraceSystemReopenWiringTests(SqlServerFixture sql) : IDi
 
             // Повторний прогін у вікні — без другого аудиту і без повторного відкриття.
             await RunStateJobAsync(builder, SiteTime(2027, 1, 1, 11), Substitute.For<IMaterializationScheduler>());
-            await RunStateJobAsync(builder, SiteTime(2027, 2, 14, 23), Substitute.For<IMaterializationScheduler>());
+            await RunStateJobAsync(builder, SiteTime(WindowLastDay.Year, WindowLastDay.Month, WindowLastDay.Day, 23), Substitute.For<IMaterializationScheduler>());
             var again = await PeriodAsync(builder, periodId);
             Assert.Equal(PeriodState.Grace, again.State);
             Assert.Equal(reopened.StateChangedAt, again.StateChangedAt);
             Assert.Equal(1, await ReopenAuditCountAsync(periodId));
 
             // 15.02 (offset 45) — назад у Closed.
-            var closeError = await RunStateJobAsync(builder, SiteTime(2027, 2, 15, 10), Substitute.For<IMaterializationScheduler>());
+            var closeError = await RunStateJobAsync(builder, SiteTime(WindowLastDay.AddDays(1).Year, WindowLastDay.AddDays(1).Month, WindowLastDay.AddDays(1).Day, 10), Substitute.For<IMaterializationScheduler>());
             Assert.True(
                 (await PeriodAsync(builder, periodId)).State == PeriodState.Closed,
                 $"15.02 листопад мав закритися. Збій прогону: {closeError}");
@@ -301,7 +304,7 @@ public sealed class YearGraceSystemReopenWiringTests(SqlServerFixture sql) : IDi
 
             await using (var db = builder.CreateContext())
             {
-                await Archive(db, doc.ProjectId, SiteTime(2027, 2, 15, 0)).HandleAsync(doc.ProjectId, CancellationToken.None);
+                await Archive(db, doc.ProjectId, SiteTime(WindowLastDay.AddDays(1).Year, WindowLastDay.AddDays(1).Month, WindowLastDay.AddDays(1).Day, 0)).HandleAsync(doc.ProjectId, CancellationToken.None);
             }
 
             Assert.Equal((long)ProjectStatus.Archived, await ScalarAsync($"SELECT Status FROM doc.Project WHERE Id = {doc.ProjectId}"));

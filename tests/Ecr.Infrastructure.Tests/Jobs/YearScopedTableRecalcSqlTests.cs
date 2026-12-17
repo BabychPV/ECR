@@ -104,7 +104,7 @@ public sealed class YearScopedTableRecalcSqlTests(SqlServerFixture sql)
             Assert.Equal(2 * Input, await PhysicalAsync(w, w.Total));
 
             await SetCellAsync(w, w.Total, -1m, calculated: true);
-            await Assert.ThrowsAnyAsync<Exception>(() => RunJobAsync(w, Jan, new DateTime(2027, 3, 1, 12, 0, 0, DateTimeKind.Utc)));
+            await Assert.ThrowsAnyAsync<Exception>(() => RunJobAsync(w, Jan, new DateTime(2026, 12, 31, 12, 0, 0, DateTimeKind.Utc).AddDays(Ecr.Application.Ports.ProjectWindowSettings.DefaultOffsetDays + 2)));
             Assert.Equal(-1m, await PhysicalAsync(w, w.Total));
         }
         finally
