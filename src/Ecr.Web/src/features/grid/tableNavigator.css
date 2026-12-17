@@ -28,7 +28,8 @@
   /* Макет: `.side` має власну прокрутку; на сторінці зі стосом блоків — липка колонка. */
   position: sticky;
   top: 0;
-  max-height: calc(70vh + 96px);
+  /* ✎ fx-b82-ui-meds: висота — з тієї ж змінної, що й сітка, інакше дерево вище за слот і тягне сторінку (+~45 px на 1366×768). */
+  max-height: calc(var(--ecr-grid-h, 70vh) + 96px);
   min-height: 0;
   background: var(--ecr-surface);
   border: 1px solid var(--ecr-border);

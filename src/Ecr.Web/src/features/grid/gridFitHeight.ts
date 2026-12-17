@@ -45,8 +45,7 @@ export function useGridFitHeight(firstSlot: () => HTMLElement | null, enabled: b
     let applied: { parent: HTMLElement; value: string } | null = null;
     // Поправка на обвʼязку, яку фіксована `SlotChrome` не покриває: знаходиться вимірюванням реальної прокрутки сторінки.
     let extra = 0;
-    const measure = (): void => {
-      frame = 0;
+    const apply = (): void => {
       const slot = firstSlot();
       const parent = host?.current ?? slot?.parentElement ?? null;
       if (slot === null || parent === null) return;
@@ -55,20 +54,24 @@ export function useGridFitHeight(firstSlot: () => HTMLElement | null, enabled: b
       if (applied !== null && applied.parent !== parent) applied.parent.style.removeProperty(GridHeightVar);
       parent.style.setProperty(GridHeightVar, value);
       applied = { parent, value };
-      settle = window.requestAnimationFrame(correct);
     };
-    let settle = 0;
-    // Сторінка після застосування все ще вища за вікно — сітка не нижче `GridMinHeight` (тоді прокрутка неминуча) і поправка
-    // ще не вичерпана: доважуємо на величину надлишку. Одна поправка зводить прокрутку в нуль, бо висота слота лінійна від змінної.
+    // Сторінка все ще вища за вікно, а сітка вища за `GridMinHeight` (тоді прокрутка неминуча) — доважуємо на надлишок. Висота
+    // слота й дерева лінійна від змінної, тож зазвичай одного кроку досить; кроків не більше трьох за вимір.
     const correct = (): void => {
-      settle = 0;
       const root = document.documentElement;
-      const overflow = root.scrollHeight - root.clientHeight;
-      const grid = firstSlot()?.querySelector('revo-grid');
       const floor = parseFloat(getComputedStyle(root).fontSize) * 12;
-      if (overflow <= 0 || extra >= MaxExtra || grid === null || grid === undefined || grid.getBoundingClientRect().height <= floor + 1) return;
-      extra = Math.min(MaxExtra, extra + overflow);
-      schedule();
+      for (let step = 0; step < 3 && extra < MaxExtra; step += 1) {
+        const overflow = root.scrollHeight - root.clientHeight;
+        const grid = firstSlot()?.querySelector('revo-grid');
+        if (overflow <= 0 || grid === null || grid === undefined || grid.getBoundingClientRect().height <= floor + 1) return;
+        extra = Math.min(MaxExtra, extra + overflow);
+        apply();
+      }
+    };
+    const measure = (): void => {
+      frame = 0;
+      apply();
+      correct();
     };
     const schedule = (): void => {
       if (frame === 0) frame = window.requestAnimationFrame(measure);
@@ -80,7 +83,6 @@ export function useGridFitHeight(firstSlot: () => HTMLElement | null, enabled: b
 
     return () => {
       if (frame !== 0) window.cancelAnimationFrame(frame);
-      if (settle !== 0) window.cancelAnimationFrame(settle);
       observer?.disconnect();
       window.removeEventListener('resize', schedule);
       applied?.parent.style.removeProperty(GridHeightVar);
