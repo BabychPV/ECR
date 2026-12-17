@@ -821,6 +821,15 @@ public sealed partial class EndpointCoverageTests
                 "publish.problem.categoryRuleUnknownConstant", "publish.problem.categoryRuleBadFormula",
             ],
             "Пункт переліку проблем публікації (PublishProblemKeys)."),
+
+        // ✎ integ-job-windows-screen: назва фонової задачі на вкладці «Schedules» — ключ від сервера (JobWindowCatalog.LabelKey);
+        // без рядка в сіді — сам код задачі (`hasText`), не `⟦…⟧`. Ключі — увесь каталог задач станом на 17.12.
+        new("features/jobs/windows/JobWindowsPanel.tsx", "job.labelKey", 1, null,
+            ["jobWindows.job.superseded-results-sweep", "jobWindows.job.consistency-check", "jobWindows.job.submission-snapshot-retention", "jobWindows.job.partition-check", "jobWindows.job.report-retention", "jobWindows.job.report-dataset-range-check", "jobWindows.job.orphan-scan"],
+            "Назва задачі в переліку розкладів (JobWindowView.LabelKey)."),
+        new("features/jobs/windows/JobWindowDialog.tsx", "job.labelKey", 1, null,
+            ["jobWindows.job.superseded-results-sweep", "jobWindows.job.consistency-check", "jobWindows.job.submission-snapshot-retention", "jobWindows.job.partition-check", "jobWindows.job.report-retention", "jobWindows.job.report-dataset-range-check", "jobWindows.job.orphan-scan"],
+            "Назва задачі в заголовку діалогу зміни часу (JobWindowView.LabelKey)."),
     ];
 
     // ⚠ Властивості, а не поля: `DynamicKeySites` вище ініціалізується раніше

@@ -5347,6 +5347,9 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/settings/project-archive` | глобальне `Project.Manage` (✎ project-window, етап 7, порція 2: перемикачі автопозначки й нічного перенесення) | 8 |
 | `PUT` | `/api/v1/settings/project-archive` | глобальне `Project.Manage` (`null` — не змінювати; пишеться лише змінений ключ) | 8 |
 | `GET` | `/api/v1/settings/project-archive/transfer-preview` | глобальне `Project.Manage` (✎ archive-tails: які роки й проєкти нічне перенесення забрало б найближчої ночі; лише читання) | 8 |
+| `GET` | `/api/v1/settings/job-windows` | `System.ViewHealth` (✎ integ-job-windows-screen, 17.12: час нічних фонових задач — перелік від сервера, чинне значення, джерело System/Configuration/Default, наступний запуск, останній прогін, перетин із вікнами викладки) | 8 |
+| `POST` | `/api/v1/settings/job-windows/{code}/preview` | `System.ViewHealth` (нічого не змінює; недійсне значення — `valid: false`, не 422) | 8 |
+| `PUT` | `/api/v1/settings/job-windows/{code}` | `System.RunJob` (причина обов'язкова, ≤ 300; `HH:mm-HH:mm` для вікна (через північ — можна), `HH:mm` для щоденного запуску, інакше `422 ECR-REQ-0422`; невідомий код — `404 ECR-JOB-0404`; перетин із вікнами викладки — попередження у відповіді; подія безпеки `JobWindowUpdated`; діє без перезапуску) | 8 |
 | `GET` | `/api/v1/maintenance/window` | — (будь-хто, хто увійшов; ✎ project-window, етап 7, порція 2, P7b: стан вікна обслуговування нічного перенесення для банера) | 8 |
 | `POST` | `/api/v1/maintenance/archive-transfer/run-now` | `System.RunJob` (✎ integ-archive-test-trigger, 16.12: ЛИШЕ ТЕСТОВІ СТЕНДИ — ручний запуск нічного диригента перенесення зі стиснутим розкладом; вимкнено типово — `404` без тіла, вмикає лише ключ `Testing:ArchiveTransferManualRun = true`; `202` `{ jobId }`, `409 ECR-JOB-0409` (`archiveTransferRunning`) — вікно обслуговування оголошено/пауза чи диригент у черзі; подія `ArchiveTransferManualRunRequested`) | 8 |
 | `GET` | `/api/v1/me` | — | 1 |
@@ -8453,3 +8456,11 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
 - Порт `IMyProjectTasksStore.ListLastYearSourcesAsync` — один запит (останній рік, проєкт-джерело, наступник, рядок
   переходу), ≤ 1000 рядків. Тексти — `seed/features/PROJECTS-my-tasks-source.sql` (`myTasks.projectTasks.noSuccessor`,
   `…noSuccessorStreams`, `…noSuccessorStream`).
+
+## ✎ 2026-12-17 Час фонових задач на екрані (integ-job-windows-screen)
+
+- Ендпоінти `/api/v1/settings/job-windows` (вище); перелік задач — `JobWindowCatalog` (Application), клієнт кодів не знає.
+- Порт `IJobWindowStore` — рядки `Jobs.Window.<код>` у `sys_ecr.SystemSetting` (читання, upsert) і останній прогін задачі з
+  `itg.MaintenanceRun`; `IJobWindowSettings` — чинне значення з кешем вузла (60 с, `Invalidate`); `IJobWindowRescheduler` —
+  переставляє тригери Quartz змінених задач (одразу після збереження і щохвилинною звіркою `RecurringScheduleService`).
+- Нових об'єктів БД немає (GRANT без змін).

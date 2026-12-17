@@ -36,7 +36,7 @@ public sealed class JobWindowStore(EcrDbContext db) : IJobWindowStore
 
         return rows
             .Select(r => new JobWindowSettingRow(
-                r.Key[JobWindowCatalog.SettingKeyPrefix.Length..], r.Value, r.ModifiedAt, r.ModifiedBy))
+                r.Key[JobWindowCatalog.SettingKeyPrefix.Length..], r.Value, DateTime.SpecifyKind(r.ModifiedAt, DateTimeKind.Utc), r.ModifiedBy))
             .ToList();
     }
 
