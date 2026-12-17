@@ -146,8 +146,12 @@ public static class DocumentRecalcMarks
         command.CommandText = """
             SELECT TOP (@max) DocumentId, PeriodKey, Revision FROM itg.DocumentRecalcMark
             WHERE MarkedAt < DATEADD(millisecond, -@ageMs, SYSUTCDATETIME())
+              AND APPLOCK_TEST(N'public', CONCAT(@lockPrefix, DocumentId), N'Exclusive', N'Session') = 1
             ORDER BY MarkedAt, DocumentId, PeriodKey;
             """;
+        // ⛔ L-огляд #1307 (LOW): позначки живих прогонів (лок документа зайнятий — довгий прогін) не займають вибірку:
+        // інакше 500 найстаріших під живими локами назавжди заступали б новіші сироти.
+        command.Parameters.Add("@lockPrefix", SqlDbType.NVarChar, 64).Value = RecalculationDocumentLock.Resource(0)[..^1];
         command.Parameters.Add("@max", SqlDbType.Int).Value = max;
         command.Parameters.Add("@ageMs", SqlDbType.Int).Value = (int)Math.Min(int.MaxValue, olderThan.TotalMilliseconds);
 
@@ -177,7 +181,7 @@ public static class DocumentRecalcMarks
         string connectionString, long documentId, IReadOnlyCollection<DocumentRecalcMarkRow> seen, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(seen);
-        await using var free = await SqlDistributedLock
+        var free = await SqlDistributedLock
             .TryAcquireAsync(connectionString, RecalculationDocumentLock.Resource(documentId), ct)
             .ConfigureAwait(false);
         if (free is null)
@@ -185,6 +189,22 @@ public static class DocumentRecalcMarks
             return [];
         }
 
+        try
+        {
+            return await ClaimUnderLockAsync(connectionString, documentId, seen, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            // ⛔ L-огляд #1307 (LOW): той самий шлях звільнення, що в прогону, — задачі документа, що запаркувались, поки
+            // лок тримав прибиральник, будяться одразу, а не за запобіжником.
+            await free.DisposeAsync().ConfigureAwait(false);
+            DocumentRecalcWaiters.Release(documentId);
+        }
+    }
+
+    private static async Task<IReadOnlyList<int>> ClaimUnderLockAsync(
+        string connectionString, long documentId, IReadOnlyCollection<DocumentRecalcMarkRow> seen, CancellationToken ct)
+    {
         await using var connection = await OpenAsync(connectionString, ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = """

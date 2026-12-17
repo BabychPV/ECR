@@ -322,6 +322,46 @@ public sealed class RecalculationCoalesceTests(SqlServerFixture sql) : DbJobQueu
         await ExecuteAsync($"DELETE FROM itg.DocumentRecalcMark WHERE DocumentId = {doc.DocumentId};");
     }
 
+    /// <summary>⛔ L-огляд #1307 (LOW): позначки під живими локами не займають вибірку прибиральника (старі не заступають нові).</summary>
+    [Fact]
+    public async Task Вибірка_прибиральника_пропускає_позначки_під_живим_локом()
+    {
+        var busy = await new TestDocumentBuilder(Sql.ConnectionString).BuildAsync(columnCount: 2, rowCount: 1);
+        var orphan = await new TestDocumentBuilder(Sql.ConnectionString).BuildAsync(columnCount: 2, rowCount: 1);
+        await OrphanMarkAsync(busy.DocumentId, busy.PeriodKey.Value);
+        await OrphanMarkAsync(orphan.DocumentId, orphan.PeriodKey.Value);
+        await using var other = await SqlDistributedLock.AcquireAsync(
+            Sql.ConnectionString, RecalculationDocumentLock.Resource(busy.DocumentId), TimeSpan.Zero, CancellationToken.None);
+        Assert.NotNull(other);
+
+        try
+        {
+            var seen = await DocumentRecalcMarks.FindStaleAsync(Sql.ConnectionString, TimeSpan.FromMinutes(2), 10_000, CancellationToken.None);
+            Assert.DoesNotContain(seen, row => row.DocumentId == busy.DocumentId);
+            Assert.Contains(seen, row => row.DocumentId == orphan.DocumentId);
+        }
+        finally
+        {
+            await ExecuteAsync($"DELETE FROM itg.DocumentRecalcMark WHERE DocumentId IN ({busy.DocumentId}, {orphan.DocumentId});");
+        }
+    }
+
+    /// <summary>⛔ L-огляд #1307 (LOW): прибиральник звільняє лок тим самим шляхом, що й прогін, — запарковані будяться.</summary>
+    [Fact]
+    public async Task Прибиральник_звільняючи_лок_будить_запарковані_задачі_документа()
+    {
+        var doc = await new TestDocumentBuilder(Sql.ConnectionString).BuildAsync(columnCount: 2, rowCount: 1);
+        await OrphanMarkAsync(doc.DocumentId, doc.PeriodKey.Value);
+        var woke = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        DocumentRecalcWaiters.Park(
+            doc.DocumentId, DocumentRecalcWaiters.Generation(doc.DocumentId), () => { woke.TrySetResult(); return Task.FromResult(true); });
+
+        var claimed = await DocumentRecalcMarks.ClaimStaleAsync(
+            Sql.ConnectionString, doc.DocumentId, [new DocumentRecalcMarkRow(doc.DocumentId, doc.PeriodKey.Value, 3)], CancellationToken.None);
+        Assert.Single(claimed);
+        await woke.Task.WaitAsync(TimeSpan.FromSeconds(1));
+    }
+
     // ── Реєстр очікування (без бази) ─────────────────────────────────────────────────────────────────────────
 
     [Fact]
