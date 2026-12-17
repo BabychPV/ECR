@@ -42,8 +42,17 @@ test.describe('Jobs → Schedules: час фонових задач (integ-job-w
     // AC-3: таблиця задач — від сервера (кількість рядків = кількість задач у відповіді).
     const list = page.waitForResponse((r) => r.url().endsWith('/api/v1/settings/job-windows') && r.request().method() === 'GET');
     await page.reload();
-    const body = (await (await list).json()) as { items: { code: string; value: string }[] };
+    const body = (await (await list).json()) as {
+      items: { code: string; value: string }[];
+      deploymentWindows: { windows: string[]; value: string; source: string };
+    };
     expect(body.items.length).toBeGreaterThanOrEqual(3);
+    // ✎ огляд #1307: вікна викладки — дані з сервера (екран → appsettings `Jobs:DeploymentWindows`), не код.
+    await expect(page.locator(`[data-deployment-windows-source="${body.deploymentWindows.source}"]`)).toBeVisible();
+    if (body.deploymentWindows.windows.length > 0) {
+      await expect(page.locator('[data-deployment-windows-value]')).toHaveText(body.deploymentWindows.value);
+    }
+    await expect(page.locator('[data-deployment-windows-change]')).toBeVisible();
     for (const item of body.items) {
       await expect(page.locator(`[data-job-window-value="${item.code}"]`)).toHaveText(item.value);
     }

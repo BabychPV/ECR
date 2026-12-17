@@ -5,15 +5,25 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { mantineProviderProps } from '@/shared/theme/provider';
 import JobWindowsPanel from '../JobWindowsPanel';
-import { isJobTimeText, type JobWindowsView } from '../jobWindowsApi';
+import { isDeploymentWindowsText, isJobTimeText, type JobWindowsView } from '../jobWindowsApi';
 
 /**
  * ✎ integ-job-windows-screen (AC-3): вкладка «Schedules» — перелік задач приходить із сервера (клієнт кодів не знає), зміна
- * часу — з переглядом і причиною (`PUT …/job-windows/{code}`), без `System.RunJob` кнопки зміни немає.
+ * часу — з переглядом і причиною (`PUT …/job-windows/{code}`), без `System.ManageJobSchedules` кнопки зміни немає (✎ огляд #1307:
+ * `System.RunJob` сам вікон не змінює); вікна викладки — дані з сервера, редагуються тут же (`PUT …/deployment-windows`).
  */
 const View: JobWindowsView = {
   serverTimeZone: 'FLE Standard Time',
-  deploymentWindows: ['02:00-02:45', '03:15-04:15'],
+  deploymentWindows: {
+    windows: ['01:00-01:30', '04:00-04:30'],
+    value: '01:00-01:30, 04:00-04:30',
+    source: 'Configuration',
+    configKey: 'Jobs:DeploymentWindows',
+    configuredValue: '01:00-01:30, 04:00-04:30',
+    modifiedAt: null,
+    modifiedBy: null,
+    maxCount: 10,
+  },
   items: [
     {
       code: 'server-job-a',
@@ -28,7 +38,7 @@ const View: JobWindowsView = {
       lastRun: { startedAt: '2026-12-17T00:15:00Z', finishedAt: '2026-12-17T00:56:00Z', status: 'Succeeded', durationSeconds: 2460 },
       modifiedAt: '2026-12-17T08:40:00Z',
       modifiedBy: 'Admin',
-      deploymentOverlaps: ['02:00-02:45', '03:15-04:15'],
+      deploymentOverlaps: ['01:00-01:30', '04:00-04:30'],
     },
     {
       code: 'server-job-b',
@@ -43,7 +53,7 @@ const View: JobWindowsView = {
       lastRun: null,
       modifiedAt: null,
       modifiedBy: null,
-      deploymentOverlaps: ['02:00-02:45'],
+      deploymentOverlaps: ['01:00-01:30'],
     },
   ],
 };
@@ -71,6 +81,9 @@ function stubFetch(permissions: string[], calls: Call[]): void {
           code: 'server-job-b', valid: true, value: '05:10', currentValue: '02:15',
           currentNextRunUtc: '2026-12-18T00:15:00Z', nextRunUtc: '2026-12-18T03:10:00Z', lengthMinutes: 0, deploymentOverlaps: [],
         });
+      }
+      if (url.endsWith('/api/v1/settings/job-windows/deployment-windows') && method === 'PUT') {
+        return json({ ...View.deploymentWindows, windows: ['05:00-05:30'], value: '05:00-05:30', source: 'System' });
       }
       if (url.includes('/api/v1/settings/job-windows/') && method === 'PUT') {
         return json({ code: 'server-job-b', valid: true, value: '05:10', currentValue: '05:10', currentNextRunUtc: '2026-12-18T03:10:00Z', nextRunUtc: '2026-12-18T03:10:00Z', lengthMinutes: 0, deploymentOverlaps: [] });
@@ -100,13 +113,16 @@ afterEach(() => {
 
 describe('вкладка розкладів задач', () => {
   it('показує задачі з сервера: значення, джерело, перетин із викладкою, тривалість', async () => {
-    stubFetch(['System.ViewHealth', 'System.RunJob'], []);
+    stubFetch(['System.ViewHealth', 'System.ManageJobSchedules'], []);
     show();
 
     await waitFor(() => expect(document.querySelector('[data-job-window-value="server-job-b"]')).not.toBeNull());
     expect(document.querySelector('[data-job-window-value="server-job-a"]')?.textContent).toBe('02:15-05:00');
     expect(document.querySelector('[data-job-window-source="System"]')).not.toBeNull();
     expect(document.querySelector('[data-job-window-source="Default"]')).not.toBeNull();
+    // Вікна викладки — з сервера, джерело — конфігурація.
+    expect(document.querySelector('[data-deployment-windows-value]')?.textContent).toBe('01:00-01:30, 04:00-04:30');
+    expect(document.querySelector('[data-deployment-windows-source="Configuration"]')).not.toBeNull();
     expect(screen.getAllByText('⟦jobWindows.overlapBadge⟧')).toHaveLength(2);
     expect(screen.getByText('⟦jobWindows.durationMinutes (minutes=41)⟧')).toBeTruthy();
     expect(screen.getByText('⟦jobWindows.never⟧')).toBeTruthy();
@@ -114,7 +130,7 @@ describe('вкладка розкладів задач', () => {
 
   it('зміна часу — перегляд, обов’язкова причина, PUT із кодом задачі від сервера', async () => {
     const calls: Call[] = [];
-    stubFetch(['System.ViewHealth', 'System.RunJob'], calls);
+    stubFetch(['System.ViewHealth', 'System.ManageJobSchedules'], calls);
     show();
 
     const change = await waitFor(() => {
@@ -144,12 +160,57 @@ describe('вкладка розкладів задач', () => {
     expect(put.body).toEqual({ value: '05:10', reason: 'After deployment' });
   });
 
-  it('без System.RunJob кнопки зміни немає, є пояснення', async () => {
-    stubFetch(['System.ViewHealth'], []);
+  it.each([[['System.ViewHealth']], [['System.ViewHealth', 'System.RunJob']]])('з правами %j кнопок зміни немає, є пояснення', async (permissions) => {
+    stubFetch(permissions, []);
     show();
 
     await waitFor(() => expect(document.querySelector('[data-job-windows-readonly]')).not.toBeNull());
     expect(document.querySelector('[data-job-window-change]')).toBeNull();
+    expect(document.querySelector('[data-deployment-windows-change]')).toBeNull();
+    expect(document.querySelector('[data-deployment-windows-value]')?.textContent).toBe('01:00-01:30, 04:00-04:30');
+  });
+
+  it('вікна викладки — зміна з причиною, PUT …/deployment-windows; недійсний перелік не зберігається', async () => {
+    const calls: Call[] = [];
+    stubFetch(['System.ViewHealth', 'System.ManageJobSchedules'], calls);
+    show();
+
+    const change = await waitFor(() => {
+      const button = document.querySelector<HTMLButtonElement>('[data-deployment-windows-change]');
+      expect(button).not.toBeNull();
+      return button!;
+    });
+    fireEvent.click(change);
+
+    const input = await waitFor(() => {
+      const field = document.querySelector<HTMLInputElement>('[data-deployment-windows-input]');
+      expect(field).not.toBeNull();
+      return field!;
+    });
+    expect(input.value).toBe('01:00-01:30, 04:00-04:30');
+    const save = document.querySelector<HTMLButtonElement>('[data-deployment-windows-dialog] [data-dialog-primary]')!;
+    fireEvent.change(document.querySelector<HTMLTextAreaElement>('[data-deployment-windows-reason]')!, { target: { value: ' New slot ' } });
+    fireEvent.change(input, { target: { value: '05:00-05:00' } });
+    await waitFor(() => expect(save.disabled).toBe(true));
+    fireEvent.change(input, { target: { value: '05:00-05:30' } });
+    await waitFor(() => expect(save.disabled).toBe(false));
+    fireEvent.click(save);
+
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
+    const put = calls.find((c) => c.method === 'PUT')!;
+    expect(put.url).toContain('/api/v1/settings/job-windows/deployment-windows');
+    expect(put.body).toEqual({ value: '05:00-05:30', reason: 'New slot' });
+  });
+
+  it.each([
+    ['', true],
+    ['01:00-01:30, 23:00-00:30', true],
+    ['01:00-01:30;04:00-04:30', true],
+    ['01:00-01:00', false],
+    ['01:00', false],
+    ['01:00-01:30, x', false],
+  ])('вікна викладки «%s» → %s', (text, ok) => {
+    expect(isDeploymentWindowsText(text, 10)).toBe(ok);
   });
 
   it.each([
