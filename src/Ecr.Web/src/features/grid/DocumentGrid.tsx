@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { ActionIcon, Alert, Badge, Button, Group, List, Modal, Popover, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { RevoGrid } from '@revolist/react-datagrid';
@@ -505,7 +505,7 @@ function isAsOfRequired(error: unknown): boolean {
  * користувач бачить перелік заборонених. Часткове застосування заборонене на
  * рівні API (B04 §2.3), і UI не має його імітувати.
  */
-export function DocumentGrid(props: DocumentGridProps): JSX.Element {
+function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const {
     documentId,
     tableInstanceId,
@@ -4874,3 +4874,10 @@ function blockNativePaste(node: HTMLElement): () => void {
 
   return () => node.removeEventListener('beforepasteapply', block);
 }
+
+/**
+ * `memo`: `SheetTables` перемальовується на кожну зміну стану аркуша (вибір таблиці, монтування сусідніх), а
+ * змонтованих сіток на аркуші — десятки, і кожна без `memo` перебудовувала б свої колонки. Пропси — примітиви
+ * і `navigateTo` зі стану, тож поверхневе порівняння тут достатнє; власні підписки сітки працюють як і раніше.
+ */
+export const DocumentGrid = memo(DocumentGridView);

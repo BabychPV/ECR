@@ -553,6 +553,9 @@ function RequiredInputsPublisher({
       queryFn: () => getRequiredInputs(documentId, table.tableInstanceId),
       retry: false,
       staleTime: 30_000,
+      // Повернення у вікно (з Excel) інакше давало N запитів — по одному на таблицю аркуша.
+      // Свіжість після правки дає `refreshRequiredInputsAfterSave`, а не фокус вікна.
+      refetchOnWindowFocus: false,
     })),
   });
   const requiredSignature = required.map((query) => query.dataUpdatedAt).join(',');
