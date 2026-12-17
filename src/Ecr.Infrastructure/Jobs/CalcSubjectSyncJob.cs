@@ -26,7 +26,9 @@ public sealed class CalcSubjectSyncJob(CalcSubjectSyncHandler handler) : ICalcSu
         ArgumentNullException.ThrowIfNull(progress);
 
         var request = Parse(payload);
-        await progress.ReportAsync(0, null, ct).ConfigureAwait(false);
+        // ✎ all1217-pi-data-flow (дефект людини 17.12): не `Message=NULL` — ключ «починаємо», далі шматки звітує читання
+        // (CalcSubjectSyncProgressReport.StepAsync).
+        await CalcSubjectSyncProgressReport.StartingAsync(progress, ct).ConfigureAwait(false);
         CalcSubjectSyncResult result;
         try
         {

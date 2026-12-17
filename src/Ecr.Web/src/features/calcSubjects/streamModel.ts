@@ -143,7 +143,7 @@ export function chainOf(
     return count(steps, 'rejectedRows') > 0 ? 'warn' : 'ok';
   };
   const calc: ChainStep = { key: 'calc', points: results, state: calcState(), available: true };
-  return [
+  const steps5: ChainStep[] = [
     source,
     receive,
     calc,
@@ -160,6 +160,9 @@ export function chainOf(
       available: hasDatasets,
     },
   ];
+  // ✎ all1217-pi-data-flow (дефект людини 17.12): синк іде — «дані не доходять» (idle) неправда, дані якраз ідуть; показуємо
+  // «синхронізується…». Решта станів (ok/warn/zero/off) — як були: вони про вже збережене.
+  return syncActive ? steps5.map((s) => (s.state === 'idle' ? { ...s, state: 'syncing' } : s)) : steps5;
 }
 
 /** Одиниця результату для показу: безрозмірна «one» — не підпис («0,00000193 one»), а відсутність одиниці. */

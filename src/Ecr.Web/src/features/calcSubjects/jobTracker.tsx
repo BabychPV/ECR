@@ -28,10 +28,19 @@ import { errorCodeText } from "@/shared/ui/problemText";
  */
 export interface TrackOptions {
   readonly subjectId: number;
+  /** Короткий тост «запущено» (зникає сам); хід задачі показує екран, а не тост. */
   readonly queuedText: string;
   readonly doneText: string;
   readonly failedText: string;
+  /** Тост для `Cancelled`; без нього — `failedText`. */
+  readonly cancelledText?: string;
 }
+
+/**
+ * ✎ all1217-pi-data-flow (дефект людини 17.12): скільки живе тост «запущено». ⛔ Раніше тост крутився (`loading`, без
+ * `autoClose`) до кінця задачі — синк PI іде від хвилин до години, і спінер «у черзі» без жодного числа читався як зависання.
+ */
+export const StartedToastMs = 4000;
 
 interface Tracked extends TrackOptions {
   readonly jobId: string;
@@ -57,8 +66,8 @@ function restore(): Record<string, Tracked> {
   }
 }
 
-/** Стан задачі на сервері з опитуванням — один запис кешу на задачу (його ж читає шторка). */
-function useTrackedJob(jobId: string | undefined) {
+/** Стан задачі на сервері з опитуванням — один запис кешу на задачу (його ж читає шторка і панель ходу синку). */
+export function useTrackedJob(jobId: string | undefined) {
   return useQuery({
     queryKey: ["job", jobId],
     queryFn: () =>
@@ -94,6 +103,12 @@ function Watcher({
       queryKey: queryKeys.calcSubjects.list(),
     });
     if (outcome === "succeeded") showDone(tracked.doneText);
+    else if (job.data?.state === "Cancelled")
+      notifications.show({
+        color: "gray",
+        message: tracked.cancelledText ?? tracked.failedText,
+        closeButtonProps: notificationCloseButtonProps,
+      });
     else
       notifications.show({
         color: "statusError",
@@ -104,6 +119,7 @@ function Watcher({
   }, [
     outcome,
     job.data?.errorCode,
+    job.data?.state,
     queryClient,
     tracked,
     trackedKey,
@@ -141,9 +157,8 @@ export function JobTrackerProvider({
         notifications.show({
           id: `extcalc-job-${jobId}`,
           message: options.queuedText,
-          loading: true,
-          autoClose: false,
-          withCloseButton: false,
+          autoClose: StartedToastMs,
+          closeButtonProps: notificationCloseButtonProps,
         });
         setJobs((current) => ({ ...current, [key]: { jobId, ...options } }));
       },
@@ -177,6 +192,18 @@ export function useTrackedJobState(key: string): ActiveJobState | undefined {
   const jobId = useJobTracker().jobOf(key);
   const job = useTrackedJob(jobId);
   return activeStateOf(jobId !== undefined, job.data?.state, job.isError);
+}
+
+/**
+ * ✎ all1217-pi-data-flow: id задачі під ключем — поточної або ОСТАННЬОЇ завершеної в цьому екземплярі екрана (щоб панель
+ * показала підсумок: виконано / збій з текстом / скасовано); `dismiss` ховає підсумок.
+ */
+export function useLastTrackedJobId(key: string): readonly [string | undefined, () => void] {
+  const current = useJobTracker().jobOf(key);
+  const [last, setLast] = useState<string | undefined>(current);
+  if (current !== undefined && current !== last) setLast(current);
+  const dismiss = useCallback(() => setLast(undefined), []);
+  return [current ?? last, dismiss] as const;
 }
 
 /** Стан задачі, за якою стежимо, для шторки. */
