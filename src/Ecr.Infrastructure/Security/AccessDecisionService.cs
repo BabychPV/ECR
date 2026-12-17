@@ -1630,6 +1630,20 @@ public sealed class AccessDecisionService(
         return all[tableInstanceId];
     }
 
+    /// <summary>Рішення класу рядка за колонками (мемо зрізу): масив створюється при першому зверненні до класу.</summary>
+    private static EditDecision?[] ByColumn(
+        Dictionary<(bool ReadOnly, RowKind Kind, bool Computed, bool Overridable), EditDecision?[]> memo,
+        (bool ReadOnly, RowKind Kind, bool Computed, bool Overridable) rowClass,
+        int columnCount)
+    {
+        if (!memo.TryGetValue(rowClass, out var byColumn))
+        {
+            memo[rowClass] = byColumn = new EditDecision?[columnCount];
+        }
+
+        return byColumn;
+    }
+
     private async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<CellAddress, EditDecision>>> SliceDecisionsAsync(
         AccessProfile profile, IReadOnlyCollection<long> tableInstanceIds, bool ignoreColumnFlags,
         CancellationToken ct)
@@ -1669,7 +1683,11 @@ public sealed class AccessDecisionService(
                 // воно рахується один раз на «клас рядка × колонку». Решта комірок (вікна, комірочна формула, ручне
                 // значення) рахуються поштучно, як і доти. Тотожність із поштучним шляхом (`CanEditCellsAsync` /
                 // `CanClearCellsAsync`, без мемо) стереже `AccessDecisionBatchEquivalenceTests.Мемо_зрізу_тотожне_…`.
-                var memo = new Dictionary<(bool ReadOnly, RowKind Kind), EditDecision?[]>();
+                // ✎ perf-open (all1217): комірочні факти (комірочна формула, ручне значення формули) — теж частина КЛАСУ, а не
+                // привід рахувати поштучно: від рядка `Decide` залежить лише через `CellIsComputed`/`FormulaOverridable`
+                // (решта — опис рядка вище; вікна й заблоковані рядки йдуть окремо). HSE401: 31 колонка формул із ручним
+                // значенням × 6 430 рядків = ~200k поштучних `Decide` (~0,9–1 с на зріз) → по одному на клас × колонку.
+                var memo = new Dictionary<(bool ReadOnly, RowKind Kind, bool Computed, bool Overridable), EditDecision?[]>();
                 var cellFacts = !ignoreColumnFlags && (slice.ComputedCells.Count > 0 || slice.Overrides.Policy.HasTargets);
 
                 foreach (var row in own)
@@ -1701,29 +1719,27 @@ public sealed class AccessDecisionService(
                     }
 
                     var def = RowDefOf(slice, row.RowKey);
-                    var rowClass = (def?.IsReadOnly ?? false, def?.RowKind ?? RowKind.Item);
-                    if (!memo.TryGetValue(rowClass, out var byColumn))
-                    {
-                        memo[rowClass] = byColumn = new EditDecision?[columns.Count];
-                    }
+                    var readOnly = def?.IsReadOnly ?? false;
+                    var kind = def?.RowKind ?? RowKind.Item;
+                    var plain = ByColumn(memo, (readOnly, kind, false, false), columns.Count);
 
                     for (var i = 0; i < columns.Count; i++)
                     {
                         var column = columns[i];
-                        EditDecision decision;
+                        var byColumn = plain;
 
-                        if (cellFacts
-                            && (slice.ComputedCells.Contains((row.RowKey, column.Id))
-                                || slice.Overrides.Overridable(row.RowKey, column)))
+                        if (cellFacts)
                         {
-                            decision = Decide(profile, slice, row.RowKey, column, EmptyWindows, ignoreColumnFlags);
-                        }
-                        else
-                        {
-                            decision = byColumn[i] ??= Decide(profile, slice, row.RowKey, column, EmptyWindows, ignoreColumnFlags);
+                            var computed = slice.ComputedCells.Contains((row.RowKey, column.Id));
+                            var overridable = slice.Overrides.Overridable(row.RowKey, column);
+                            if (computed || overridable)
+                            {
+                                byColumn = ByColumn(memo, (readOnly, kind, computed, overridable), columns.Count);
+                            }
                         }
 
-                        decisions[new CellAddress(slice.PeriodKey, row.Id, column.Id)] = decision;
+                        decisions[new CellAddress(slice.PeriodKey, row.Id, column.Id)] =
+                            byColumn[i] ??= Decide(profile, slice, row.RowKey, column, EmptyWindows, ignoreColumnFlags);
                     }
                 }
 

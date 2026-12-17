@@ -583,7 +583,20 @@ public sealed class GetTableSliceHandler(
         // ⛔ CELL-STYLE P1A: «можна фарбувати» — рішення запису `PATCH …/cell-styles` (`CanStyleSliceAsync` = те саме
         // `Decide(ignoreColumnFlags: true)`, що й `CanClearCellsAsync`), НЕ `CellPermissions`: ті враховують ознаки
         // колонки «обчислювана»/«лише читання», а для кольору вони не заважають. Лише видимі колонки (S6).
-        var styleDecisions = await access.CanStyleSliceAsync(profile, tableInstanceId, ct).ConfigureAwait(false);
+        // ✎ perf-open (all1217): перший екран — те саме рішення (`CanClearCellsAsync`) лише на свої рядки, як і права вище.
+        // Доти перший екран HSE401 рахував колір для всіх 6 430 рядків (~75–180 мс із ~200–380 мс запиту), а віддавав сотню.
+        var styleDecisions = headRowIds is null
+            ? await access.CanStyleSliceAsync(profile, tableInstanceId, ct).ConfigureAwait(false)
+            : await access.CanClearCellsAsync(
+                    profile,
+                    tableInstanceId,
+                    new Domain.ValueObjects.PeriodKey(instance.PeriodKey),
+                    [
+                        .. headRowIds.SelectMany(rowId => columns.Select(c =>
+                            new Domain.ValueObjects.CellAddress(new Domain.ValueObjects.PeriodKey(instance.PeriodKey), rowId, c.Id))),
+                    ],
+                    ct)
+                .ConfigureAwait(false);
         var styleAccess = CellStyleAccessPolicy.Build(
             styleDecisions, keyById, columns.ToDictionary(c => c.Id, c => c.Code));
 

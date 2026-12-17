@@ -55,6 +55,13 @@ public sealed class TableSliceHeadTests
             Arg.Any<AccessProfile>(), TableInstance, Arg.Any<PeriodKey>(),
             Arg.Is<IReadOnlyCollection<CellAddress>>(a => a.Count == 3 && a.All(c => head.Rows.Any(r => f.RowIds[r.RowKey] == c.TableRowId))),
             Arg.Any<CancellationToken>());
+
+        // ✎ perf-open (all1217): і «можна фарбувати» — лише свої рядки, не весь зріз.
+        await f.Access.DidNotReceive().CanStyleSliceAsync(Arg.Any<AccessProfile>(), TableInstance, Arg.Any<CancellationToken>());
+        await f.Access.Received(1).CanClearCellsAsync(
+            Arg.Any<AccessProfile>(), TableInstance, Arg.Any<PeriodKey>(),
+            Arg.Is<IReadOnlyCollection<CellAddress>>(a => a.Count > 0 && a.All(c => head.Rows.Any(r => f.RowIds[r.RowKey] == c.TableRowId))),
+            Arg.Any<CancellationToken>());
         await f.Cells.Received(1).ReadSliceOfRowsAsync(
             TableInstance,
             Arg.Any<PeriodKey>(),

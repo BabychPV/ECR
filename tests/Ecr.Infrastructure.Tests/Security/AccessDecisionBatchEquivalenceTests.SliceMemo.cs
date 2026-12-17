@@ -70,6 +70,64 @@ public sealed partial class AccessDecisionBatchEquivalenceTests
         Assert.Contains(EditDenyReason.DocumentSubmitted, reasons);
     }
 
+    /// <summary>
+    /// ✎ perf-open (all1217): комірочні факти (комірочна формула, ручне значення формули) — частина класу рядка в мемо, а
+    /// не поштучний шлях. Тут — що мемо з цими класами дає РІВНО те саме, що поштучний шлях: базова таблиця з формулою
+    /// колонки, що дозволяє ручне значення, комірочними формулами (з ручною позначкою і без) і звичайними комірками.
+    /// Мутація: прибрати комірочні факти з ключа мемо (клас — лише опис рядка) → червоне (рішення комірки формули
+    /// переходить на звичайну комірку того самого рядка-класу).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "PERF-SLICE")]
+    public async Task Мемо_зрізу_з_комірочними_фактами_тотожне_поштучним_рішенням()
+    {
+        var world = await ArrangeAsync();
+        var table = world.Base;
+
+        // Колонка C2 — формула колонки з дозволом ручного значення; C0 рядків 0 і 1 — комірочні формули без дозволу,
+        // рядок 1 уже має ручну позначку на C0; рядок 2 — звичайний.
+        await ExecuteAsync("UPDATE cfg.ColumnDef SET DataType = 6 WHERE Id = @id", ("@id", table.ColumnDefIds[2]));
+        await using (var db = world.Builder.CreateContext())
+        {
+            var column = new Ecr.Domain.Entities.Configuration.FormulaDef(table.TableDefId, FormulaScope.Column, "1", ExpressionDialect.Template);
+            column.AssignColumn(table.ColumnDefIds[2]);
+            column.SetAllowManualOverride(true);
+            var cell0 = new Ecr.Domain.Entities.Configuration.FormulaDef(table.TableDefId, FormulaScope.Cell, "2", ExpressionDialect.Template);
+            cell0.AssignCell(table.RowDefIds[0], table.ColumnDefIds[0]);
+            var cell1 = new Ecr.Domain.Entities.Configuration.FormulaDef(table.TableDefId, FormulaScope.Cell, "3", ExpressionDialect.Template);
+            cell1.AssignCell(table.RowDefIds[1], table.ColumnDefIds[0]);
+            db.FormulaDefs.AddRange(column, cell0, cell1);
+            db.CellFormulaOverrides.Add(new Ecr.Domain.Entities.Documents.CellFormulaOverride(
+                new CellAddress(new PeriodKey(PeriodKeyValue), table.RowIds[1], table.ColumnDefIds[0]), table.TableInstanceId,
+                "manual", 1, Now));
+            await db.SaveChangesAsync(CancellationToken.None);
+        }
+
+        var reasons = new HashSet<EditDenyReason>();
+        foreach (var (name, profile) in world.Profiles)
+        {
+            await using var db = world.Builder.CreateContext();
+            var service = Service(db);
+
+            var edit = await service.CanEditSliceAsync(profile, table.TableInstanceId, CancellationToken.None);
+            Assert.NotEmpty(edit);
+            var period = edit.Keys.First().PeriodKey;
+            var editCells = await service.CanEditCellsAsync(profile, table.TableInstanceId, period, [.. edit.Keys], CancellationToken.None);
+
+            AssertRecordsEqual($"запис із комірочними фактами, профіль «{name}»", editCells, edit);
+            foreach (var decision in edit.Values)
+            {
+                reasons.Add(decision.Reason);
+            }
+        }
+
+        // ⛔ Проти хибнозеленого: набір справді містить комірки, які рахує формула, і звичайні дозволені.
+        Assert.Contains(EditDenyReason.CalculatedCell, reasons);
+        Assert.Contains(EditDenyReason.None, reasons);
+    }
+
     /// <summary>Повна рівність записів рішень (усі поля <see cref="EditDecision"/>), набір адрес — той самий.</summary>
     private static void AssertRecordsEqual(
         string what,
