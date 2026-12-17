@@ -86,7 +86,7 @@ public sealed class MethodologySubstancesApiTests(SqlServerFixture sql)
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Склад_читається_шляхом_розрахунку_і_переходить_у_клон_версії()
+    public async Task Склад_читається_шляхом_розрахунку_а_клон_формульної_версії_відхиляється()
     {
         using var app = new EcrApiFactory(sql);
         using var client = await SignedInAsync(app, EditorPermissions).ConfigureAwait(true);
@@ -107,15 +107,14 @@ public sealed class MethodologySubstancesApiTests(SqlServerFixture sql)
             new Uri($"/api/v1/methodologies/{stand.MethodologyId}/versions", UriKind.Relative),
             new { versionNumber = "2.0", copyFromVersionId = stand.VersionId, level = (int)CalculationLevel.Configuration })
             .ConfigureAwait(true);
-        var created = await ReadAsync(clone).ConfigureAwait(true);
-        var cloneId = created.GetProperty("id").GetInt32();
-
-        var cloned = await ReadAsync(await client.GetAsync(
-            new Uri($"/api/v1/methodologies/{stand.MethodologyId}/versions/{cloneId}/substances", UriKind.Relative))
-            .ConfigureAwait(true)).ConfigureAwait(true);
-        Assert.Equal(
-            [entries[0].Id, entries[1].Id],
-            cloned.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("substanceEntryId").GetInt64()));
+        // ✎ 17.12 (integ-ms-formulas-api-retire): формульну версію більше не клонують (нові версії — лише скрипт);
+        // склад наявної версії читається, як і раніше, а відмова клону нічого не змінює.
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, clone.StatusCode);
+        Assert.Contains(
+            Ecr.Application.Calculations.FormulaEngineAuthoring.RetiredMessageKey,
+            await clone.Content.ReadAsStringAsync().ConfigureAwait(true),
+            StringComparison.Ordinal);
+        Assert.Equal(2, await CountAsync(stand.VersionId).ConfigureAwait(true));
     }
 
     [Fact]
