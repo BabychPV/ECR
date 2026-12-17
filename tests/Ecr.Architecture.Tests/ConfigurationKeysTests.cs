@@ -254,7 +254,7 @@ public sealed partial class ConfigurationKeysTests
     /// <remarks>
     /// • <c>Notifications:WebhookAllowedHostSuffixes</c> — перелік дозволених
     ///   хостів: без файла код має закриватися (порожній перелік = жодного
-    ///   вебхука), а не відкривати доступ до трьох доменів Microsoft.
+    ///   вебхука), а не відкривати доступ до хмарних доменів Microsoft.
     /// </remarks>
     private static readonly string[] FallbackDiffersByDesign =
     [

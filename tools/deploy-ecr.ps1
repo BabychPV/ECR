@@ -132,6 +132,15 @@
     реєструється з типом запуску Manual і свідомо НЕ стартує, зокрема після
     перезавантаження (`docs/build/10-installer.md` §1.4, L10-03).
 
+.PARAMETER AllowComputerAccountDbLogin
+    C-3 (аудит 17.12): лише для віддаленого SQL Server БЕЗ -ServiceAccount — свідома
+    згода, щоб MSI видав ролі БД обліковому запису КОМП'ЮТЕРА `ДОМЕН\ІМ'Я$`
+    (служби під LocalSystem до віддаленого SQL ходять саме ним). Такий логін дає
+    дані ECR КОЖНОМУ процесу цього комп'ютера, тому типово його немає: без
+    -ServiceAccount і без цього перемикача дія MSI `EcrDbRoles` зупиняє установку
+    з поясненням. Рекомендовано -ServiceAccount (gMSA). Передається як
+    DB_ALLOW_HOST_LOGIN=1; у журналі MSI — рядок `ECR-DB-ROLES: WARNING:`.
+
 .PARAMETER ServicePassword
     Лише для не-gMSA облікового запису.
 
@@ -449,6 +458,7 @@ param(
     [switch] $TrustServerCertificate,
     [Parameter(Mandatory)] [ValidatePattern('^[^"\r\n]+$')] [string] $Database,
     [ValidatePattern('^[^"\r\n]+$')] [string] $ServiceAccount,
+    [switch] $AllowComputerAccountDbLogin,
     [System.Security.SecureString] $ServicePassword,
     [System.Security.SecureString] $ConnectionString,
     [System.Security.SecureString] $BootstrapPassword,
@@ -2377,6 +2387,12 @@ else {
     $dbRoleArgs = @("DB_SERVER=`"$SqlInstance`"", "DB_NAME=`"$Database`"")
     if ($PSBoundParameters.ContainsKey('LegacyDatabase')) { $dbRoleArgs += "LEGACY_DB=`"$LegacyDatabase`"" }
     if ($TrustServerCertificate) { $dbRoleArgs += 'DB_TRUST_SERVER_CERTIFICATE=1' }
+    if ($AllowComputerAccountDbLogin) {
+        # C-3: свідома згода на логін комп'ютера (ДОМЕН\ІМ'Я$) — лише за віддаленого SQL і служб без -ServiceAccount.
+        Write-Warning ("-AllowComputerAccountDbLogin: ролі БД отримає обліковий запис комп'ютера — доступ до даних ECR " +
+            "матиме кожен процес цього сервера. Рекомендовано -ServiceAccount (gMSA).")
+        $dbRoleArgs += 'DB_ALLOW_HOST_LOGIN=1'
+    }
     $msiArgs      += $dbRoleArgs
     $msiArgsShown += $dbRoleArgs
 }

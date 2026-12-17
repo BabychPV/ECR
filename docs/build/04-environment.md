@@ -50,9 +50,9 @@ SELECT SERVERPROPERTY('Edition')             AS Edition,
 
 | Сервер | Роль | Версія | Редакція |
 |---|---|---|---|
-| `ECRDEV01` | DEV | 15.0.4480.2 · SQL 2019 RTM · CU32 | Enterprise Core-based, `EngineEdition = 3` |
-| `ECRUAT01` | UAT | 15.0.4480.2 · SQL 2019 RTM · CU32 | те саме |
-| `ECRSQL01\PI_ECR` | PROD | 15.0.4480.2 · SQL 2019 RTM · CU32 | те саме |
+| `ECRDEV01` | DEV | SQL Server 2019 (поточний CU) | Enterprise Core-based, `EngineEdition = 3` |
+| `ECRUAT01` | UAT | SQL Server 2019 (поточний CU) | те саме |
+| `ECRSQL01\PI_ECR` | PROD | SQL Server 2019 (поточний CU) | те саме |
 
 Три висновки, кожен із наслідком для коду:
 
