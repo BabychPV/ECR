@@ -83,7 +83,7 @@ export function AfTree({
 function Toggle({ open, label, onToggle }: { readonly open: boolean; readonly label: string; readonly onToggle: () => void }): JSX.Element {
   return (
     <ActionIcon
-      size="xs"
+      size="sm"
       variant="subtle"
       aria-expanded={open}
       aria-label={open ? t('piflow2.collapse', { name: label }) : t('piflow2.expand', { name: label })}
@@ -463,7 +463,7 @@ export function ChosenBar({
                 {chainOf(picked)}
               </Text>
             </Group>
-            <Button size="compact-xs" variant="subtle" onClick={onClear} data-wizard-chosen-clear="">
+            <Button size="xs" variant="subtle" onClick={onClear} data-wizard-chosen-clear="">
               {t('piflow2.chosenClear')}
             </Button>
           </Group>
