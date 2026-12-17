@@ -87,9 +87,6 @@ public sealed class DocumentAfterSaveController(
     /// побічних дій — тому лишається <c>GET</c>.
     /// </remarks>
     [HttpGet("{id:long}/jobs/{jobId}/settle")]
-    // ⛔ S-5 (аудит 17.12): довгий запит (до 20 с) зі зрізами й проблемами розрахунку — у тому самому лічильнику користувача,
-    // що й `validate`/`revalidate` (той самий потік «після збереження»); понад межу — 429.
-    [EnableRateLimiting(DocumentValidateRateLimitPolicy.PolicyName)]
     [ProducesResponseType<JobSettleResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Settle(
