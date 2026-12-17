@@ -503,6 +503,11 @@ public sealed class LocalUnionPlan
     /// <summary>Гілок у запиті.</summary>
     public int BranchCount => branches.Count;
 
+    /// <summary>Гілок над таблицею.</summary>
+    /// <param name="table">Таблиця.</param>
+    public int BranchesOver(string table)
+        => branches.Count(b => string.Equals(b.Table, table, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>Колонки таблиці, потрібні всім гілкам над нею (відсортовані — один текст читання для однакових наборів).</summary>
     /// <param name="table">Таблиця.</param>
     public IReadOnlyList<string> ColumnsOf(string table)

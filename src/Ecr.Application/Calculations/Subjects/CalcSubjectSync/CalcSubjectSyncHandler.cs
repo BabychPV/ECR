@@ -695,7 +695,10 @@ public sealed partial class CalcSubjectSyncHandler(
     /// <summary>✎ integ-pi-read-architecture: план локального виконання гілок і тексти читань таблиць; <c>null</c> — недоступно.</summary>
     private static LocalReads? LocalPlan(IExternalEventIdSource idSource, string ownQuery, string rangeColumn)
     {
-        if (SyncQueryBounds.CompileLocal(ownQuery, rangeColumn) is not { } plan)
+        // Вʼюха з однією гілкою вигідніше читати з умовами гілки: AF відсікає події за умовою (live 18.12, потік 17, тиждень:
+        // 4 гілки з умовами — 83 с, ті самі 4 вʼюхи лише за межами — 169 с). Локально — лише коли кожна вʼюха спільна для ≥ 2 гілок
+        // (потоки 19/20: 4 і 12 гілок над FlareDailyReport_V — 30,2 → 8,6 с і 27,2 → 3,2 с, рядки ті самі).
+        if (SyncQueryBounds.CompileLocal(ownQuery, rangeColumn) is not { } plan || plan.Tables.Any(t => plan.BranchesOver(t) < 2))
         {
             return null;
         }
