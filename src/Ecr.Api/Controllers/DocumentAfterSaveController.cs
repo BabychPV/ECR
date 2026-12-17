@@ -108,6 +108,7 @@ public sealed class DocumentAfterSaveController(
         // читанням (огляд #1078 (1): повний обробник щоразу рахував і місце в черзі — SQL на кожні 200 мс). Пауза росте
         // 250 мс → 2 с: задача правки зазвичай кінчається за секунду, а довга черга не коштує частих читань.
         var job = await jobStatus.HandleAsync(jobId, ct).ConfigureAwait(false);
+
         var step = FirstPollStep;
         while (job is not null && IsPending(job) && timer.ElapsedMilliseconds < wait)
         {
@@ -238,6 +239,11 @@ public sealed class DocumentAfterSaveController(
                     [.. messages.Select(m => ValidationFindingDto.From(m))],
                     Validated: true,
                     ValidatedAt: DateTime.SpecifyKind(clock.UtcNow, DateTimeKind.Utc)));
+            }
+            catch (Ecr.Application.Errors.NotFoundException) when (month != anchor)
+            {
+                // ⛔ S-3 (аудит 17.12): місяць поза областю ролі, звуженої місяцями, — не перевіряється й не повертається
+                // (перевірка відмовила 404 до прогону). Якір — як і доти: його відмова — відповідь запиту.
             }
             catch (Exception ex) when (ex is Ecr.Application.Errors.EcrException && failure is null)
             {

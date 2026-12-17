@@ -75,7 +75,11 @@ public sealed class ValidateDocumentHandler(
         // ⛔ B-08: невидимий документ — 404, як і `GET /documents/{id}`, а не 403
         // «NoGrant»: різниця відповідей сама розкривала б, що документ існує.
         // ФВ-6.14: і право — у проєкті документа.
-        await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, "Document.View", ct).ConfigureAwait(false);
+        // ⛔ S-3 (аудит 17.12): і в ПЕРІОДІ перевірки — роль, звужена місяцями, поза своїми місяцями не запускає перевірки
+        // (ні знахідок, ні запису `wf.ValidationResult`): 404, як картка. Решта профілів — без змін.
+        await DocumentVisibility
+            .RequireVisibleInPeriodAsync(access, profile, documentId, periodKey.Value, "Document.View", ct)
+            .ConfigureAwait(false);
 
         var (messages, instances) = await ComputeAndSaveAsync(documentId, periodKey, profile, ct).ConfigureAwait(false);
 

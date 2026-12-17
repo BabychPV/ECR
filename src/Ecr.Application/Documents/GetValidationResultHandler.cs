@@ -144,8 +144,16 @@ public sealed class GetValidationResultHandler(
     public async Task<StoredYearValidationResult?> ReadYearAsync(
         long documentId, PeriodKey periodKey, CancellationToken ct)
     {
-        var months = await YearDocumentPeriods.ResolveAsync(monthRouter, documentId, periodKey, ct).ConfigureAwait(false)
+        IReadOnlyList<int> months = await YearDocumentPeriods.ResolveAsync(monthRouter, documentId, periodKey, ct).ConfigureAwait(false)
                      ?? [periodKey.Value];
+
+        // ⛔ S-3 (аудит 17.12): рік зводить лише місяці, у яких читач документ бачить (роль, звужена місяцями); решта не
+        // читаються й не повертаються. Невидимий документ — 404, як і доти.
+        var profile = await Security.PermissionCheck
+            .RequireInAnyProjectAsync(access, currentUser, Permission, ct)
+            .ConfigureAwait(false);
+        await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, Permission, ct).ConfigureAwait(false);
+        months = await DocumentVisibility.VisiblePeriodsAsync(access, profile, documentId, months, ct).ConfigureAwait(false);
 
         var runs = new List<(int Period, StoredValidationResult Stored)>(months.Count);
         foreach (var month in months)
@@ -203,7 +211,10 @@ public sealed class GetValidationResultHandler(
 
         // ⛔ B-08: невидимий документ — 404, як і `GET /documents/{id}`, а не 403
         // «NoGrant»: різниця відповідей сама розкривала б, що документ існує.
-        await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, Permission, ct).ConfigureAwait(false);
+        // ⛔ S-3 (аудит 17.12): і в ПЕРІОДІ — роль, звужена місяцями, поза своїми місяцями збереженої перевірки не бачить.
+        await DocumentVisibility
+            .RequireVisibleInPeriodAsync(access, profile, documentId, periodKey.Value, Permission, ct)
+            .ConfigureAwait(false);
 
         var summary = await Issues.SheetMonthState
             .LatestValidationAsync(results, documentId, periodKey.Value, ct).ConfigureAwait(false);
