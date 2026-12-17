@@ -396,6 +396,65 @@ public sealed class SourceObjectCatalogHandlerTests
         Assert.Same(selectOnly, refused);
     }
 
+    /// <summary>
+    /// ✎ all1217-pi-data-flow (PI-FLOW v2): «реальні значення» шаблону елементів — адаптер отримує шаблон, атрибути (без
+    /// повторів) і елемент; разом із вʼюхою чи без атрибутів — 422 ДО звернення до PI. Мутація: прибрати гілку Template у
+    /// PreviewAsync → червоне (вʼюхи й запиту немає → 422).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task PIFLOW2_перегляд_шаблону_передає_шаблон_атрибути_й_елемент()
+    {
+        SourcePreviewQuery? seen = null;
+        _catalog.PreviewAsync(SourceId, Arg.Do<SourcePreviewQuery>(q => seen = q), Arg.Any<CancellationToken>()).Returns(
+            new SourcePreview([new("Element", "String"), new("CalculatedFlow", "Double")], [["1300-EDV-001", 12.5]], false));
+
+        var preview = await Handler().PreviewAsync(
+            SourceId,
+            new SourceObjectPreviewRequest(null, null, 5, null, null, " FlareValve_EDV ", ["CalculatedFlow", "calculatedflow", "Area"], "d8460e62"),
+            default);
+
+        Assert.Equal(("FlareValve_EDV", "d8460e62", 5), (seen!.Template, seen.ElementId, seen.Rows));
+        Assert.Equal(["CalculatedFlow", "Area"], seen.Attributes);
+        Assert.Null(seen.View);
+        Assert.Null(seen.Sql);
+        Assert.Equal(["Element", "CalculatedFlow"], preview.Columns.Select(c => c.Name));
+        Assert.All(preview.Columns, c => Assert.Null(c.SuggestedRole));
+    }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    [InlineData(false, 21)]
+    public async Task PIFLOW2_перегляд_шаблону_з_вʼюхою_чи_без_атрибутів_422_до_PI(bool withView, int attributes)
+    {
+        var names = Enumerable.Range(0, attributes).Select(i => $"A{i}").ToList();
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(() => Handler().PreviewAsync(
+            SourceId, new SourceObjectPreviewRequest(withView ? View : null, null, 5, null, null, "T", names, null), default));
+
+        Assert.Equal("err.ECR-REQ-0422.catalogQueryInvalid", error.Details!["messageKey"]);
+        await _catalog.DidNotReceive().PreviewAsync(Arg.Any<int>(), Arg.Any<SourcePreviewQuery>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task PIFLOW2_шляхи_елемента_з_адаптера_і_лише_з_правом()
+    {
+        _catalog.ElementPathsAsync(SourceId, "d8460e62", Arg.Any<CancellationToken>()).Returns([@"\Flaring\A\1300-EDV-001"]);
+
+        var paths = await Handler().ElementPathsAsync(SourceId, " d8460e62 ", default);
+        Assert.Equal("d8460e62", paths.ElementId);
+        Assert.Equal([@"\Flaring\A\1300-EDV-001"], paths.Paths);
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() => Handler().ElementPathsAsync(SourceId, "  ", default));
+
+        Allow();
+        await Assert.ThrowsAnyAsync<Exception>(() => Handler().ElementPathsAsync(SourceId, "d8460e62", default));
+        await _catalog.Received(1).ElementPathsAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
     private void UseSource(ExternalTransport transport)
     {
         var source = new DataSource(

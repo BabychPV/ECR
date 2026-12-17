@@ -121,6 +121,47 @@ public sealed class DataLineageApiTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// ✎ all1217-pi-data-flow (PI-FLOW v2, Q3 людини): «звідки методологія бере дані» — поле, яке читає скрипт версії, веде
+    /// до сутності PI, що заповнює його колонку; право — <c>Calculation.View</c>. Мутація: у
+    /// <c>ReadMethodologyInputsAsync</c> не кликати <c>CollectorsAsync</c> → червоне (збирачів немає).
+    /// </summary>
+    [Fact]
+    public async Task PIFLOW2_поле_скрипту_методології_веде_до_сутності_PI_лише_з_правом_перегляду()
+    {
+        var w = await ArrangeAsync();
+        try
+        {
+            await using var db = w.Builder.CreateContext();
+            var methodologyId = await db.Methodologies.AsNoTracking().Where(m => m.Code == w.MethodologyCode).Select(m => m.Id).SingleAsync();
+            var versionId = await db.MethodologyVersions.AsNoTracking().Where(v => v.MethodologyId == methodologyId).Select(v => v.Id).SingleAsync();
+            var uri = new Uri($"/api/v1/methodologies/{methodologyId}/versions/{versionId}/input-sources", UriKind.Relative);
+
+            using var app = new EcrApiFactory(sql);
+            using var viewer = await SystemHealthControllerTests.SignedInAsync(sql, app, "Calculation.View");
+            var body = await JsonAsync(await viewer.GetAsync(uri));
+
+            Assert.Equal(versionId, body.GetProperty("methodologyVersionId").GetInt32());
+            var field = Assert.Single(
+                body.GetProperty("fields").EnumerateArray(), f => f.GetProperty("fieldCode").GetString() == w.InputColumn);
+            var collector = Assert.Single(field.GetProperty("collectedBy").EnumerateArray());
+            Assert.Equal(w.SourceCode, collector.GetProperty("sourceCode").GetString());
+            Assert.Equal(w.EntityId, collector.GetProperty("entityId").GetInt32());
+            Assert.Equal("TemplateAttribute", collector.GetProperty("entityKind").GetString());
+            Assert.Equal("Flow", collector.GetProperty("sourceField").GetString());
+            Assert.Empty(body.GetProperty("streams").EnumerateArray());
+
+            using var stranger = await SystemHealthControllerTests.SignedInAsync(sql, app, "ReportDataset.View");
+            var denied = await stranger.GetAsync(uri);
+            Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+            Assert.DoesNotContain(w.SourceCode, await denied.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            await DeactivateAsync(w);
+        }
+    }
+
     [Fact]
     public async Task Граф_несе_джерело_сутність_з_видом_і_власником_і_ребра_collects()
     {
