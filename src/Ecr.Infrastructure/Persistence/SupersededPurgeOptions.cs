@@ -118,8 +118,8 @@ public sealed record SupersededPurgeOptions(
         }
     }
 
-    /// <summary>Дефолт початку нічного вікна — 01:00.</summary>
-    public static readonly TimeSpan DefaultNightWindowStart = TimeSpan.FromHours(1);
+    /// <summary>Дефолт початку нічного вікна — 02:15 (як у appsettings.json; служба EcrWorker ключа не має): після перерахунку 00:30.</summary>
+    public static readonly TimeSpan DefaultNightWindowStart = new(2, 15, 0);
 
     /// <summary>Дефолт кінця нічного вікна — 05:00.</summary>
     public static readonly TimeSpan DefaultNightWindowEnd = TimeSpan.FromHours(5);
@@ -329,7 +329,7 @@ public sealed record SupersededPurgeOptions(
                 1, Number(configuration, CheckpointEveryBatchesKey, DefaultCheckpointEveryBatches)),
             RebuildAfter: Flag(configuration, RebuildAfterKey, defaultValue: false))
         {
-            // Недійсне вікно — дефолт 01:00-05:00 (задача пише попередження в журнал, NightWindowInvalid).
+            // Недійсне вікно — дефолт 02:15-05:00 (задача пише попередження в журнал, NightWindowInvalid).
             NightWindowStart = ParseNightWindow(configuration[NightWindowKey])?.Start ?? DefaultNightWindowStart,
             NightWindowEnd = ParseNightWindow(configuration[NightWindowKey])?.End ?? DefaultNightWindowEnd,
             NightWindowInvalid = !string.IsNullOrWhiteSpace(configuration[NightWindowKey])

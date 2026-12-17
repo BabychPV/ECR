@@ -306,7 +306,7 @@ public static partial class EcrConfigurationValidation
         }
 
         // PSS-01 (лан L3): нічне вікно прибирання витіснених результатів — `HH:mm-HH:mm`, може переходити через північ.
-        // Недійсне значення задача мовчки замінила б дефолтом 01:00-05:00 (і лише писала б попередження), тож службу з ним не запускаємо.
+        // Недійсне значення задача мовчки замінила б дефолтом 02:15-05:00 (і лише писала б попередження), тож службу з ним не запускаємо.
         // Той самий розбір, що й у задачі, — `SupersededPurgeOptions.ParseNightWindow`.
         if (Value(configuration, Ecr.Infrastructure.Persistence.SupersededPurgeOptions.NightWindowKey) is { } nightWindow
             && Ecr.Infrastructure.Persistence.SupersededPurgeOptions.ParseNightWindow(nightWindow) is null)

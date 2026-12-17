@@ -90,7 +90,13 @@ public sealed partial class SupersededResultsSweepJob(
                     {
                         skipped = SupersededSweepOutcome.Busy;
                     }
-                    else
+                }
+
+                // ✎ Повторна перевірка #1295 (MED): усе після взяття лока — у try/finally, інакше збій/скасування
+                // повторного бюджету чи перевірки розрахунку лишає сесійний applock на відкритому з'єднанні.
+                try
+                {
+                    if (deleteLock is not null)
                     {
                         gate = await DeleteGateAsync(options, run.Id, ct).ConfigureAwait(false);
                         if (gate.Allowed && await CalcJobRunningAsync(ct).ConfigureAwait(false))
@@ -98,10 +104,7 @@ public sealed partial class SupersededResultsSweepJob(
                             skipped = SupersededSweepOutcome.CalcRunning;
                         }
                     }
-                }
 
-                try
-                {
                     if (skipped is not null)
                     {
                         LogDeleteDeferred(logger, skipped);
@@ -755,7 +758,7 @@ public sealed partial class SupersededResultsSweepJob(
 
     [LoggerMessage(
         Level = LogLevel.Warning,
-        Message = "Прибирання неактуальних прогонів: {Key} = «{Value}» не розібрано (очікується HH:mm-HH:mm) - діє 01:00-05:00.")]
+        Message = "Прибирання неактуальних прогонів: {Key} = «{Value}» не розібрано (очікується HH:mm-HH:mm) - діє 02:15-05:00.")]
     private static partial void LogNightWindowInvalid(ILogger logger, string key, string? value);
 
     [LoggerMessage(

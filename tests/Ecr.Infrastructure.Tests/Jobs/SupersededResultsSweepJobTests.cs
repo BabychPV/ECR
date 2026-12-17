@@ -392,7 +392,7 @@ public sealed class SupersededResultsSweepJobTests(SweepDatabase database) : ICl
             await using (var db = data.Stand.Builder.CreateContext())
             {
                 var job = new SupersededResultsSweepJob(
-                    db, new TestClock(LocalToUtc(T0.Date.AddHours(2))), configuration,
+                    db, new TestClock(LocalToUtc(T0.Date.AddHours(3))), configuration,
                     NullLogger<SupersededResultsSweepJob>.Instance);
                 await job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
             }
@@ -475,19 +475,19 @@ public sealed class SupersededResultsSweepJobTests(SweepDatabase database) : ICl
             Assert.True(await PurgeKit.RunExistsAsync(db, data.Superseded));
         }
 
-        // Уночі (02:00): видаляє.
-        Assert.Contains("\"mode\":\"delete\"", await RunJobAsync(night.AddDays(1).AddHours(2)), StringComparison.Ordinal);
+        // Уночі (03:00; вікно типово 02:15-05:00): видаляє.
+        Assert.Contains("\"mode\":\"delete\"", await RunJobAsync(night.AddDays(1).AddHours(3)), StringComparison.Ordinal);
         await using (var db = data.Stand.Builder.CreateContext())
         {
             Assert.False(await PurgeKit.RunExistsAsync(db, data.Superseded));
         }
 
-        // Другий прохід того самого вікна (03:00): нічний бюджет витрачено - лише лічить.
-        var second = await RunJobAsync(night.AddDays(1).AddHours(3));
+        // Другий прохід того самого вікна (04:00): нічний бюджет витрачено - лише лічить.
+        var second = await RunJobAsync(night.AddDays(1).AddHours(4));
         Assert.Contains("\"deleteDeferred\":\"nightBudgetSpent\"", second, StringComparison.Ordinal);
 
         // Наступна ніч - знову можна.
-        Assert.Contains("\"mode\":\"delete\"", await RunJobAsync(night.AddDays(2).AddHours(1)), StringComparison.Ordinal);
+        Assert.Contains("\"mode\":\"delete\"", await RunJobAsync(night.AddDays(2).AddHours(3)), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -927,7 +927,7 @@ public sealed class SupersededResultsSweepJobTests(SweepDatabase database) : ICl
     }
 
     /// <summary>
-    /// Нічний запуск задачі (02:00 місцевого) з підставленою заповненістю журналу і причиною, що його тримає;
+    /// Нічний запуск задачі (03:00 місцевого) з підставленою заповненістю журналу і причиною, що його тримає;
     /// повертає статус і подробиці запису <c>MaintenanceRun</c>.
     /// </summary>
     private async Task<(string Status, string Details)> ExecuteAtNightAsync(
@@ -936,7 +936,7 @@ public sealed class SupersededResultsSweepJobTests(SweepDatabase database) : ICl
         await using (var db = stand.Builder.CreateContext())
         {
             var job = new SupersededResultsSweepJob(
-                db, new TestClock(LocalToUtc(T0.Date.AddDays(night).AddHours(2))),
+                db, new TestClock(LocalToUtc(T0.Date.AddDays(night).AddHours(3))),
                 new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),
                 NullLogger<SupersededResultsSweepJob>.Instance,
                 _ => Task.FromResult<double?>(used),
