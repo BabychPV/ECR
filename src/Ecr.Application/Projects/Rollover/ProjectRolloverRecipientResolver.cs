@@ -51,6 +51,8 @@ public sealed record ProjectRolloverRecipients(ProjectRolloverRecipientSource So
 /// <para>
 /// ⛔ S-4 (аудит 17.12): кожен ланцюжок віддає лише тих, хто проєкт БАЧИТЬ (<see cref="ProjectVisibility.IsKnownByRole"/> за
 /// профілем доступу адресата: грант чи роль режиму власника, без заборони) — лист несе код, посилання й лічильники проєкту.
+/// Виняток — явно призначений власник проєкту (<c>OwnerUserId</c>): його призначає адміністратор саме як відповідального
+/// (зокрема за активацію чернетки наступного року, «Мої завдання»), тож він адресат і без гранту на сам проєкт.
 /// </para>
 /// </remarks>
 /// <param name="store">Сховище переліків і адресатів.</param>
@@ -98,8 +100,7 @@ public sealed class ProjectRolloverRecipientResolver(IProjectRolloverRecipientSt
     public async Task<ProjectRolloverRecipients> ResolveOwnerOrManagersAsync(int projectId, CancellationToken ct)
     {
         if (await store.OwnerAsync(projectId, ct).ConfigureAwait(false) is { } owner
-            && (await store.UsersAsync([owner], ct).ConfigureAwait(false)).Any(u => u.Id == owner && u.IsActive)
-            && await SeesProjectAsync(owner, projectId, ct).ConfigureAwait(false))
+            && (await store.UsersAsync([owner], ct).ConfigureAwait(false)).Any(u => u.Id == owner && u.IsActive))
         {
             return new ProjectRolloverRecipients(
                 ProjectRolloverRecipientSource.Owner, [new ProjectRolloverRecipient(owner, Email: true, MyTasks: true)]);
@@ -126,6 +127,12 @@ public sealed class ProjectRolloverRecipientResolver(IProjectRolloverRecipientSt
     public async Task<bool> SeesProjectAsync(int userId, int projectId, CancellationToken ct)
     {
         if (access is null)
+        {
+            return true;
+        }
+
+        // Явно призначений власник (`OwnerUserId`) — адресат свого проєкту і без гранту (див. опис класу).
+        if (await store.OwnerAsync(projectId, ct).ConfigureAwait(false) == userId)
         {
             return true;
         }

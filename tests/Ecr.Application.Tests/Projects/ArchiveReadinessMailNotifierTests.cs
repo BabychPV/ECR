@@ -288,7 +288,7 @@ public sealed class ArchiveReadinessMailNotifierTests
     public async Task Лист_перенесення_лише_з_проєктами_які_бачить_адресат()
     {
         _projects.OwnerAsync(72, Arg.Any<CancellationToken>()).Returns((int?)6);
-        _projects.OwnerAsync(73, Arg.Any<CancellationToken>()).Returns((int?)8);
+        _projects.OwnerAsync(73, Arg.Any<CancellationToken>()).Returns((int?)8); // 8 без грантів, але явний власник P73 — бачить лише P73
         var access = Substitute.For<Ecr.Application.Security.IAccessDecisionService>();
         access.BuildProfileAsync(Owner, Arg.Any<CancellationToken>())
             .Returns(new AccessBuilder { UserId = Owner }.Grant(Ecr.Domain.Enums.ResourceKind.Project, ProjectId, Ecr.Domain.Enums.GrantLevel.Read).Build());
@@ -308,7 +308,7 @@ public sealed class ArchiveReadinessMailNotifierTests
             CancellationToken.None);
 
         Assert.Equal(
-            [("u5@example.test", "P70: 12 rows"), ("u6@example.test", "P72: 12 строк")],
+            [("u5@example.test", "P70: 12 rows"), ("u6@example.test", "P72: 12 строк"), ("u8@example.test", "P73: 12 строк")],
             _queued.Select(m => (m.To!, m.Body)).OrderBy(m => m.Item1));
     }
 
