@@ -37689,6 +37689,22 @@
         ],
         "type": "object"
       },
+      "SetSourceEntityElementIdRequest": {
+        "description": "✎ all1217-pi-data-flow: тіло `PUT /sources/{id}/element-id`.",
+        "properties": {
+          "elementId": {
+            "description": "ID елемента AF з кандидатів імені.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "elementId"
+        ],
+        "type": "object"
+      },
       "SetSourceEntityKeyAttributeRequest": {
         "description": "Атрибут бізнес-ключа сутності збору (PI-FLOW-C2, AC-8).",
         "properties": {
@@ -39395,6 +39411,118 @@
         ],
         "type": "object"
       },
+      "SourceElementCandidate": {
+        "description": "✎ all1217-pi-data-flow: елемент AF — кандидат за іменем.",
+        "properties": {
+          "elementId": {
+            "description": "Незмінний `ID` елемента.",
+            "type": "string"
+          },
+          "paths": {
+            "description": "Повні шляхи ієрархії (`\\батьки\\…\\ім'я`), для вибору людиною.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "elementId",
+          "paths"
+        ],
+        "type": "object"
+      },
+      "SourceElementIdItem": {
+        "description": "Рядок звіту звірки.",
+        "properties": {
+          "candidates": {
+            "description": "Кандидати неоднозначного імені — для вибору адміністратором.",
+            "items": {
+              "$ref": "#/components/schemas/SourceElementCandidate"
+            },
+            "type": "array"
+          },
+          "code": {
+            "description": "Код (показ).",
+            "type": "string"
+          },
+          "elementId": {
+            "description": "Визначений ID; `null` — немає.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "elementName": {
+            "description": "Ім'я елемента, за яким шукали.",
+            "type": "string"
+          },
+          "from": {
+            "$ref": "#/components/schemas/SourceElementIdState",
+            "description": "Стан до."
+          },
+          "reason": {
+            "description": "Причина (ResolveSourceElementIdsHandler.`Reason*`).",
+            "type": "string"
+          },
+          "sourceEntityId": {
+            "description": "Сутність збору.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "to": {
+            "$ref": "#/components/schemas/SourceElementIdState",
+            "description": "Стан після (у пробному прогоні — запланований)."
+          }
+        },
+        "required": [
+          "sourceEntityId",
+          "code",
+          "elementName",
+          "from",
+          "to",
+          "elementId",
+          "reason",
+          "candidates"
+        ],
+        "type": "object"
+      },
+      "SourceElementIdReport": {
+        "description": "✎ all1217-pi-data-flow: звіт звірки ID елементів з'єднання.",
+        "properties": {
+          "applied": {
+            "description": "Зміни записано.",
+            "type": "boolean"
+          },
+          "dataSourceId": {
+            "description": "З'єднання.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "description": "Рядок на кожну сутність, що адресує елемент.",
+            "items": {
+              "$ref": "#/components/schemas/SourceElementIdItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "dataSourceId",
+          "applied",
+          "items"
+        ],
+        "type": "object"
+      },
+      "SourceElementIdState": {
+        "description": "✎ all1217-pi-data-flow: стан ідентифікатора елемента AF сутності збору (`ext.SourceEntity.ElementIdState`).",
+        "enum": [
+          "Unresolved",
+          "Resolved",
+          "Ambiguous",
+          "NotFound"
+        ]
+      },
       "SourceElementPathsDto": {
         "description": "✎ all1217-pi-data-flow: повні шляхи ієрархії AF одного елемента.",
         "properties": {
@@ -39475,8 +39603,19 @@
               "string"
             ]
           },
+          "elementIdState": {
+            "$ref": "#/components/schemas/SourceElementIdState",
+            "description": "Стан ID елемента (звірка; `Ambiguous` — обирає адміністратор)."
+          },
           "entityPath": {
             "description": "Шлях в ієрархії.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "externalElementId": {
+            "description": "✎ all1217-pi-data-flow: ID елемента AF, за яким читає збір; `null` — не визначено.",
             "type": [
               "null",
               "string"
@@ -55326,6 +55465,97 @@
         "summary": "Наслідки видалення з'єднання.",
         "tags": [
           "SourceDeletion"
+        ]
+      }
+    },
+    "/api/v1/data-sources/{id}/entities/element-ids": {
+      "post": {
+        "parameters": [
+          {
+            "description": "З'єднання.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "`false` (типово) — лише звіт; `true` — запис з журналом.",
+            "in": "query",
+            "name": "apply",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceElementIdReport"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceElementIdReport"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceElementIdReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "✎ all1217-pi-data-flow: звірка ID елементів AF сутностей збору з'єднання (імена AF не унікальні — збір читає за ID).\nПраво `Integration.Manage`. Неоднозначні імена — стан `Ambiguous` з кандидатами (ID + шляхи) для вибору.",
+        "tags": [
+          "DataSources"
         ]
       }
     },
@@ -95255,6 +95485,130 @@
           }
         },
         "summary": "Пробне читання сутності по місяцях (майстер PI, крок 4; integ-pi-source-wizard lane 4): подій, суми колонок ролі\nValue, незіставлені значення колонок ролі Dimension. Нічого не зберігається. Право `Integration.Manage`.",
+        "tags": [
+          "Sources"
+        ]
+      }
+    },
+    "/api/v1/sources/{id}/element-id": {
+      "put": {
+        "parameters": [
+          {
+            "description": "Сутність збору.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSourceEntityElementIdRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSourceEntityElementIdRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSourceEntityElementIdRequest"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceElementIdItem"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceElementIdItem"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceElementIdItem"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "✎ all1217-pi-data-flow: вибір адміністратора — ID елемента AF для сутності з неоднозначним іменем (лише з\nкандидатів цього імені). Право `Integration.Manage`; запис у журнал структурних змін.",
         "tags": [
           "Sources"
         ]

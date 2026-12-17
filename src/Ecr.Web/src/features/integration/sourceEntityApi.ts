@@ -86,6 +86,25 @@ export function setSourceEntityColumns(id: number, body: SetSourceEntityColumnsB
 /** Звіт перекласифікації наявних сутностей з'єднання (`D-597`, AC-R). */
 export type SourceEntityReclassifyReport = components['schemas']['SourceEntityReclassifyReport'];
 
+/** ✎ all1217-pi-data-flow: звіт звірки ID елементів AF (імена AF не унікальні — збір читає за ID). */
+export type SourceElementIdReport = components['schemas']['SourceElementIdReport'];
+export type SourceElementIdItem = components['schemas']['SourceElementIdItem'];
+
+/** Звірка ID елементів з'єднання: `apply=false` — лише звіт. */
+export function resolveSourceElementIds(dataSourceId: number, apply: boolean): Promise<SourceElementIdReport> {
+  return apply
+    ? apiFetch<SourceElementIdReport>(`/api/v1/data-sources/${dataSourceId}/entities/element-ids?apply=true`, { method: 'POST' })
+    : apiFetch<SourceElementIdReport>(`/api/v1/data-sources/${dataSourceId}/entities/element-ids?apply=false`, { method: 'POST' });
+}
+
+/** Вибір адміністратора: ID елемента з кандидатів неоднозначного імені. */
+export function setSourceEntityElementId(sourceEntityId: number, elementId: string): Promise<SourceElementIdItem> {
+  return apiFetch<SourceElementIdItem>(`/api/v1/sources/${sourceEntityId}/element-id`, {
+    method: 'PUT',
+    body: JSON.stringify({ elementId }),
+  });
+}
+
 /**
  * Перекласифікація наявних сутностей збору на види `D-597`: `apply=false` — лише звіт, `apply=true` — запис;
  * `revert=true` — зворотна дія (огляд #1092): усі класифіковані сутності з'єднання знову «Елемент».
