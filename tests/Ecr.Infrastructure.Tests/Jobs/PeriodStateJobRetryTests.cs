@@ -43,7 +43,7 @@ public sealed class PeriodStateJobRetryTests(SqlServerFixture sql)
 
     private static readonly TimeZoneInfo Site = SiteTimeZone.Create("Asia/Atyrau").ToTimeZoneInfo();
 
-    private static readonly YearGraceWindow Window = YearGraceWindow.For(new DateOnly(2026, 12, 31), 45, Site);
+    private static readonly YearGraceWindow Window = YearGraceWindow.For(new DateOnly(2026, 12, 31), Ecr.Application.Ports.ProjectWindowSettings.DefaultOffsetDays, Site);
 
     /// <summary>Де саме падає перша спроба.</summary>
     public enum FaultAt
