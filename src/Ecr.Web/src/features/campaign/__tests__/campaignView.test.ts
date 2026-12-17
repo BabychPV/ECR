@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CampaignDocumentRow, CampaignDocuments } from '@/features/campaign/api';
-import { attentionTone, groupRows, stageFilter } from '@/features/campaign/campaignView';
+import { attentionTone, groupRows, periodDocuments, stageFilter } from '@/features/campaign/campaignView';
 
 /**
  * Розкладка кампанії по секціях (макет ★).
@@ -131,5 +131,14 @@ describe('campaignView: тони й етапи', () => {
     expect(stageFilter('Draft')).toBe('HasDraft');
     expect(stageFilter('Submitted')).toBe('HasSubmitted');
     expect(stageFilter('Approved')).toBeNull();
+  });
+});
+
+describe('документи періоду (F-6)', () => {
+  it('сума по повному переліку проєктів, а не підсумки обсягу', () => {
+    const projects = [{ documents: 3 }, { documents: 0 }, { documents: 4 }] as CampaignDocuments['projects'];
+
+    expect(periodDocuments({ projects })).toBe(7);
+    expect(periodDocuments({ projects: [] })).toBe(0);
   });
 });

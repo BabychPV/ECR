@@ -196,6 +196,30 @@ public sealed class ProjectRolloverJobTests(SqlServerFixture sql)
         Assert.Equal(2L, await RunsAsync(s.ProjectId, "unowned"));
     }
 
+    /// <summary>
+    /// F-5 (нічний прогін L9, 16.12): брак меж партицій на рік після чернетки — попередження в подробицях
+    /// (<c>partitionWarnings</c>), але прогін <c>Succeeded</c>, а не Degraded: чернетка рядків не має, запас стереже
+    /// <c>partition-check</c>. Справжнє попередження (нагадування) прогін і далі опускає до Degraded — у тесті нагадувань.
+    /// </summary>
+    /// <remarks>Мутація: повернути <c>PartitionWarnings.Count</c> у <c>warnings</c> — червоний (Degraded).</remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "project-window")]
+    public async Task Брак_меж_партицій_після_чернетки_попередження_без_Degraded()
+    {
+        var s = await ArrangeAsync(enabled: true, leadDays: 45);
+        await using var provider = Provider(new TestClock(DueUtc), partitionBoundary: false, s.ProjectId);
+
+        await RunAsync(provider);
+
+        Assert.Equal(1L, await RunsAsync(s.ProjectId, "created"));
+        Assert.Equal(1L, await RunsAsync(s.ProjectId, "partitionWarnings"));
+        Assert.Equal(1L, await ScalarAsync(
+            $"SELECT COUNT(*) FROM itg.MaintenanceRun WHERE JobCode = N'{ProjectRolloverJob.Code}' AND Status = N'Succeeded' AND DetailsJson LIKE N'%\"partitionWarnings\":[[]{{\"projectId\":{s.ProjectId},%'"));
+        Assert.Equal(0L, await ScalarAsync(
+            $"SELECT COUNT(*) FROM itg.MaintenanceRun WHERE JobCode = N'{ProjectRolloverJob.Code}' AND Status = N'Degraded' AND DetailsJson LIKE N'%\"projectId\":{s.ProjectId},%'"));
+    }
+
     private static async Task RunAsync(ServiceProvider provider)
     {
         await using var scope = provider.CreateAsyncScope();
@@ -208,7 +232,12 @@ public sealed class ProjectRolloverJobTests(SqlServerFixture sql)
         => ScalarAsync(
             $"SELECT COUNT(*) FROM itg.MaintenanceRun WHERE JobCode = N'{ProjectRolloverJob.Code}' AND DetailsJson LIKE N'%\"{section}\":[[]{{\"projectId\":{projectId},%'");
 
-    private ServiceProvider Provider(TestClock clock, params int[] ownProjects)
+    private ServiceProvider Provider(TestClock clock, params int[] ownProjects) => Provider(clock, null, ownProjects);
+
+    /// <param name="clock">Годинник.</param>
+    /// <param name="partitionBoundary">Відповідь «чи є межа партицій»; <c>null</c> — справжня база.</param>
+    /// <param name="ownProjects">Проєкти тесту.</param>
+    private ServiceProvider Provider(TestClock clock, bool? partitionBoundary, params int[] ownProjects)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Ecr"] = sql.ConnectionString })
@@ -223,7 +252,7 @@ public sealed class ProjectRolloverJobTests(SqlServerFixture sql)
         services.AddSingleton<ICurrentUser>(Substitute.For<ICurrentUser>());
         services.AddSingleton<Ecr.Domain.Abstractions.IClock>(clock);
         services.AddScoped(_ => Substitute.For<IBackgroundJobScheduler>());
-        services.AddScoped<IProjectRolloverStore>(sp => new OwnProjects(new ProjectRolloverStore(sp.GetRequiredService<EcrDbContext>()), ownProjects));
+        services.AddScoped<IProjectRolloverStore>(sp => new OwnProjects(new ProjectRolloverStore(sp.GetRequiredService<EcrDbContext>()), ownProjects, partitionBoundary));
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
     }
 
@@ -302,7 +331,7 @@ public sealed class ProjectRolloverJobTests(SqlServerFixture sql)
     private sealed record Scenario(int ProjectId, string NextCode);
 
     /// <summary>Сховище, звужене до проєктів тесту: переліки кандидатів і неактивованих — лише свої.</summary>
-    private sealed class OwnProjects(ProjectRolloverStore inner, int[] own) : IProjectRolloverStore
+    private sealed class OwnProjects(ProjectRolloverStore inner, int[] own, bool? partitionBoundary = null) : IProjectRolloverStore
     {
         public async Task<IReadOnlyList<ProjectRolloverCandidate>> ListCandidatesAsync(CancellationToken ct)
             => [.. (await inner.ListCandidatesAsync(ct)).Where(c => own.Contains(c.Id))];
@@ -326,7 +355,8 @@ public sealed class ProjectRolloverJobTests(SqlServerFixture sql)
 
         public Task<int> CountUnownedStreamRowsAsync(int predecessorProjectId, int year, CancellationToken ct) => inner.CountUnownedStreamRowsAsync(predecessorProjectId, year, ct);
 
-        public Task<bool?> HasPartitionBoundaryAsync(int periodKey, CancellationToken ct) => inner.HasPartitionBoundaryAsync(periodKey, ct);
+        public Task<bool?> HasPartitionBoundaryAsync(int periodKey, CancellationToken ct)
+            => partitionBoundary is { } fixedAnswer ? Task.FromResult<bool?>(fixedAnswer) : inner.HasPartitionBoundaryAsync(periodKey, ct);
 
         public Task<ProjectActivationFacts> ActivationFactsAsync(Project project, CancellationToken ct) => inner.ActivationFactsAsync(project, ct);
 

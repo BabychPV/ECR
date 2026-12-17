@@ -20,10 +20,13 @@ import { nextCursorOf } from '@/features/common/infiniteList/mergePages';
  * ⛔ Підсумки (`totals`), класи (`attention`, `progress`), строки й «хто має діяти» рахує сервер.
  */
 
-/** Відповідь: підсумки по ВСІХ документах періоду, проєкти, сторінка рядків. */
+/** Відповідь: підсумки по документах обсягу (період ∩ проєкт ∩ пошук, F-6), усі проєкти періоду, сторінка рядків. */
 export type CampaignDocuments = components['schemas']['CampaignDocumentsResponse'];
 
-/** Підсумки по всіх документах періоду; `null` у станозалежних — R-1. */
+/**
+ * Підсумки по документах ОБСЯГУ — період ∩ вибраний проєкт ∩ пошук (F-6); фільтр класу (чип) обсяг не звужує, тож
+ * лічильник чипа — те, що покаже клік по ньому. `null` у станозалежних — R-1.
+ */
 export type CampaignDocumentTotals = components['schemas']['CampaignDocumentTotals'];
 
 /** Рядок: один документ. */

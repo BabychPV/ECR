@@ -26,7 +26,7 @@
 ## ⛔ Обов'язково: прапорець HSE400 (B105)
 - ✎ P-0118-31/33, B183: ключ `Calculations:Hse400CompositionFromDocument` (env `ECR_Calculations__Hse400CompositionFromDocument`) **виведено** й не читається; склад HSE400 для Land вирішує лише біт `ReadFromDocument` зв'язки `HSE400_LAND_COMPOSITION` (перед GO перевірити, що він = 1). Залишкову змінну й рядок у `live-env.json` та у списку дозволених скрипта перезапуску — прибрати у вікні.
 - Джерело залишкової змінної — файл `F:\ecr-backup\land-ui\live-env.json` (лише live, поза git). Ключ виведено: з білого списку ключів `restart-*.ps1` і з `live-env.json` його прибрати у вікні; ручний старт більше не губить склад газу (його вирішує біт зв'язки в БД).
-- Перевірка після старту: `/health/facts` → `calculations.hse400CompositionFromDocument` (= біт `ReadFromDocument`, джерело `Binding`) має бути `true`.
+- Перевірка після старту: `GET /api/v1/health/facts` (після входу, `System.ViewHealth`) → `calculations.hse400CompositionFromDocument` (= біт `ReadFromDocument`, джерело `Binding`) має бути `true`.
 
 ## Порядок вікна (перевірено в W15u)
 1. Репетиція на свіжому відновленні `PrevBak` у скретч-базу на E: (порти 5196/6196, `W15V_SCRATCH_DB`), спершу

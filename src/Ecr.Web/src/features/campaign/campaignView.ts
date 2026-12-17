@@ -18,6 +18,14 @@ import type { StatusTone } from '@/shared/ui/StatusBadge';
  * секціях і тони.
  */
 
+/**
+ * ✎ F-6: документів у періоді ВЗАГАЛІ — сума по проєктах (сервер віддає перелік повним), а не `totals.documents`: ті
+ * описують обсяг (проєкт ∩ пошук), і пошук без збігів інакше видавався б за «у періоді немає документів».
+ */
+export function periodDocuments(page: Pick<CampaignDocuments, 'projects'>): number {
+  return page.projects.reduce((sum, project) => sum + project.documents, 0);
+}
+
 /** Як групувати рядки. «Site» макета в ECR немає (сутності майданчика немає) — замість нього тип звіту (шаблон). */
 export type CampaignGrouping = 'project' | 'template' | 'actor';
 

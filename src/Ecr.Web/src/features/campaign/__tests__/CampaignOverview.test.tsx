@@ -329,6 +329,61 @@ describe('кампанія ★: фільтри на сервері', () => {
     await waitFor(() => expect(server.urls().at(-1)?.searchParams.get('search')).toBe('DOC-2'), { timeout: 3000 });
   });
 
+  it('F-6: вибраний проєкт — запит із projectId, вердикт і чипи з підсумків для нього, рядок обсягу називає проєкт', async () => {
+    const forP11 = response({
+      totals: totals({ projects: 1, documents: 3, overdue: 0, atRisk: 1, attention: 1, rework: 0, onTrack: 1, done: 1 }),
+      nextDeadline: { lastDay: '2026-02-20', daysLeft: 7, projectCodes: ['P11'], documents: 1 },
+      items: [row(2, { projectId: 11, projectCode: 'P11', attention: 'AtRisk' })],
+      matching: 1,
+    });
+    const server = mockServer((url) => (url.searchParams.get('projectId') === '11' ? forP11 : response()));
+    show(<CampaignOverview periodKey={Period} />);
+
+    await waitFor(() => expect(shownDocuments()).toEqual(['1', '3', '2']));
+    const scope = (): Element | null => document.querySelector('[data-campaign-scope]');
+    expect(scope()?.getAttribute('data-campaign-scope')).toBe('period');
+    expect(scope()?.textContent).toContain('campaign.countersScope');
+
+    fireEvent.click(screen.getByRole('textbox', { name: '⟦campaign.att.project⟧' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'P11 — Project P11' }));
+
+    await waitFor(() => expect(server.urls().at(-1)?.searchParams.get('projectId')).toBe('11'));
+    await waitFor(() => expect(shownDocuments()).toEqual(['2']));
+    expect(document.querySelector('[data-chip="Overdue"] [data-chip-count]')?.textContent).toBe('0');
+    expect(document.querySelector('[data-chip="AtRisk"] [data-chip-count]')?.textContent).toBe('1');
+    expect(document.querySelector('[data-chip="All"] [data-chip-count]')?.textContent).toBe('3');
+    expect((await fact('behind')).querySelector('[data-fact-value]')?.textContent).toContain('documents=3');
+    expect((await fact('next')).textContent).toContain('P11');
+    expect(scope()?.getAttribute('data-campaign-scope')).toBe('filtered');
+    expect(scope()?.textContent).toContain('campaign.att.scopeProject');
+    expect(scope()?.textContent).toContain('project=P11');
+    // Вибір проєкту лишається: перелік проєктів сервер віддає повним.
+    expect(screen.getByRole('textbox', { name: '⟦campaign.att.project⟧' })).toBeTruthy();
+  });
+
+  it('F-6: пошук без збігів — нульові підсумки обсягу, але шапка з пошуком лишається, а не «у періоді нічого»', async () => {
+    const nothing = response({
+      totals: totals({ projects: 0, documents: 0, overdue: 0, atRisk: 0, attention: 0, rework: 0, onTrack: 0, done: 0 }),
+      nextDeadline: null,
+      items: [],
+      matching: 0,
+    });
+    const server = mockServer((url) => (url.searchParams.get('search') === 'zzz' ? nothing : response()));
+    show(<CampaignOverview periodKey={Period} />);
+
+    fireEvent.change(await screen.findByTestId('campaign-search'), { target: { value: 'zzz' } });
+    await waitFor(() => expect(server.urls().at(-1)?.searchParams.get('search')).toBe('zzz'), { timeout: 3000 });
+
+    const empty = await screen.findByTestId('campaign-list-empty');
+    expect(empty.textContent).toContain('campaign.att.noMatch');
+    expect(screen.queryByText('⟦campaign.emptyTitle⟧')).toBeNull();
+    expect(screen.getByTestId('campaign-search')).toBeTruthy();
+    expect(document.querySelector('[data-chip="All"] [data-chip-count]')?.textContent).toBe('0');
+    const scope = document.querySelector('[data-campaign-scope]');
+    expect(scope?.textContent).toContain('campaign.att.scopeSearch');
+    expect(scope?.textContent).toContain('search=zzz');
+  });
+
   it('«Not shown» на типовому чипі: on track і approved із totals, «Show all» — filter=All', async () => {
     const server = mockServer(response());
     show(<CampaignOverview periodKey={Period} />);

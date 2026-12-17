@@ -102,7 +102,7 @@ public sealed class CampaignDocumentsHandlerTests
 
     [Fact]
     [Trait("Finding", "campaign-attention")]
-    public async Task Підсумки_по_всіх_документах_і_рівні_чипам()
+    public async Task Без_проєкту_й_пошуку_підсумки_по_всіх_документах_періоду_і_рівні_чипам()
     {
         CampaignReader();
 
@@ -135,18 +135,90 @@ public sealed class CampaignDocumentsHandlerTests
         Assert.Equal(expected, page.Items.Select(i => i.DocumentId));
     }
 
+    /// <summary>
+    /// ✎ F-6 (нічний прогін L9, 16.12): вибраний проєкт звужує ПІДСУМКИ (вердикт, чипи, смуга) і найближчий день, а не лише
+    /// перелік; перелік проєктів лишається повним (вибір у шапці).
+    /// </summary>
+    /// <remarks>Мутація: рахувати <c>Totals</c>/<c>NextDeadline</c> по <c>documents</c>, а не по обсягу, — червоний.</remarks>
     [Fact]
-    [Trait("Finding", "campaign-attention")]
-    public async Task Проєкт_і_пошук_звужують_перелік_а_не_підсумки()
+    [Trait("Finding", "F-6")]
+    public async Task Вибраний_проєкт_звужує_підсумки_чипи_смугу_і_найближчий_день()
     {
         CampaignReader();
 
-        var byProject = await Handler().HandleAsync(Query(CampaignDocumentFilter.All) with { ProjectId = Later }, default);
-        var bySearch = await Handler().HandleAsync(Query(CampaignDocumentFilter.All) with { Search = "doc-2" }, default);
+        var page = await Handler().HandleAsync(Query(CampaignDocumentFilter.All) with { ProjectId = Later }, default);
+        var t = page.Totals;
 
-        Assert.Equal([4L, 3L, 5L], byProject.Items.Select(i => i.DocumentId));
-        Assert.Equal([2L], bySearch.Items.Select(i => i.DocumentId));
-        Assert.Equal(5, bySearch.Totals.Documents);
+        Assert.Equal([4L, 3L, 5L], page.Items.Select(i => i.DocumentId));
+        Assert.Equal((1, 3), (t.Projects, t.Documents));
+        Assert.Equal((0, 1, 1, 1), (t.Overdue, t.AtRisk, t.InProgress, t.Done));
+        Assert.Equal((2, 1, 0), (t.Attention, t.Rework, t.OnTrack));
+        Assert.Equal((1, 0, 1, 1), (t.Draft, t.Submitted, t.Rejected, t.Approved));
+        Assert.Equal((5, 1, 0, 1, 2, 1), (t.SheetsTotal, t.SheetsDraft, t.SheetsSubmitted, t.SheetsRejected, t.SheetsApproved, t.SheetsWaived));
+        Assert.Equal((new DateOnly(2026, 1, 20), 1), (page.NextDeadline!.LastDay, page.NextDeadline.Documents));
+        Assert.Equal([$"P{Later}"], page.NextDeadline.ProjectCodes);
+
+        // Перелік проєктів — повний: вибір у шапці й «у періоді взагалі немає документів» (сума по проєктах).
+        Assert.Equal([Mine, Foreign, Later], page.Projects.Select(p => p.ProjectId));
+        Assert.Equal(5, page.Projects.Sum(p => p.Documents));
+    }
+
+    /// <summary>F-6: лічильник чипа — це те, що покаже клік по ньому в тому самому обсязі (фільтр класу обсяг не звужує).</summary>
+    [Theory]
+    [Trait("Finding", "F-6")]
+    [InlineData(CampaignDocumentFilter.Attention)]
+    [InlineData(CampaignDocumentFilter.AtRisk)]
+    [InlineData(CampaignDocumentFilter.Rework)]
+    [InlineData(CampaignDocumentFilter.Done)]
+    [InlineData(CampaignDocumentFilter.All)]
+    public async Task Лічильник_чипа_в_обсязі_проєкту_дорівнює_переліку_за_чипом(CampaignDocumentFilter filter)
+    {
+        CampaignReader();
+
+        var page = await Handler().HandleAsync(Query(filter) with { ProjectId = Later }, default);
+        var t = page.Totals;
+        var chip = filter switch
+        {
+            CampaignDocumentFilter.Attention => t.Attention,
+            CampaignDocumentFilter.AtRisk => t.AtRisk,
+            CampaignDocumentFilter.Rework => t.Rework,
+            CampaignDocumentFilter.Done => t.Done,
+            _ => t.Documents,
+        };
+
+        Assert.Equal(chip, page.Matching);
+    }
+
+    /// <summary>
+    /// F-6: пошук теж звужує підсумки й найближчий день; <c>totals.projects</c> — проєкти зі знайденими документами.
+    /// Нічого не знайдено — нулі й без найближчого дня, а перелік проєктів лишається.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "F-6")]
+    public async Task Пошук_звужує_підсумки_і_найближчий_день()
+    {
+        CampaignReader();
+
+        var one = await Handler().HandleAsync(Query(CampaignDocumentFilter.All) with { Search = "doc-2" }, default);
+        var codes = await Handler().HandleAsync(Query(CampaignDocumentFilter.All) with { Search = "p1" }, default);
+        var none = await Handler().HandleAsync(Query(CampaignDocumentFilter.All) with { Search = "zzz" }, default);
+        var mine = await Handler().HandleAsync(Query(CampaignDocumentFilter.All) with { ProjectId = Mine }, default);
+
+        Assert.Equal([2L], one.Items.Select(i => i.DocumentId));
+        Assert.Equal((1, 1, 1, 1), (one.Totals.Projects, one.Totals.Documents, one.Totals.AtRisk, one.Totals.Submitted));
+        Assert.Equal((new DateOnly(2026, 1, 22), 2), (one.NextDeadline!.LastDay, one.NextDeadline.DaysLeft));
+        Assert.Equal([$"P{Foreign}"], one.NextDeadline.ProjectCodes);
+
+        // Код проєкту — теж пошук: усі три проєкти, усі документи.
+        Assert.Equal((3, 5), (codes.Totals.Projects, codes.Totals.Documents));
+
+        Assert.Equal((0, 0, 0), (none.Totals.Projects, none.Totals.Documents, none.Totals.Attention));
+        Assert.Null(none.NextDeadline);
+        Assert.Equal(3, none.Projects.Count);
+
+        // Проєкт, строк якого минув: найближчого ще не минулого дня в обсязі немає, хоч у періоді він є.
+        Assert.Equal((1, 1, 1), (mine.Totals.Projects, mine.Totals.Documents, mine.Totals.Overdue));
+        Assert.Null(mine.NextDeadline);
     }
 
     [Fact]
@@ -309,6 +381,11 @@ public sealed class CampaignDocumentsHandlerTests
         Assert.Null(page.Totals.Attention);
         Assert.All(page.Projects, p => Assert.Null(p.Approved));
         Assert.Equal(5, page.Totals.Documents);
+
+        // F-6: обсяг (проєкт) діє і для R-1 — кількість документів, без станів.
+        var scoped = await Handler().HandleAsync(Query(CampaignDocumentFilter.Overdue) with { ProjectId = Later }, default);
+        Assert.Equal((1, 3), (scoped.Totals.Projects, scoped.Totals.Documents));
+        Assert.Null(scoped.Totals.Overdue);
 
         // Строк — з правил, а не зі станів: лишається.
         Assert.NotNull(page.Items[0].LastDay);

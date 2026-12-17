@@ -39,6 +39,15 @@ namespace Ecr.Application.Reporting;
 /// АКТИВНОМУ проєкті. Нових налаштувань немає: поріг «під ризиком» — наявний <c>Campaign:AtRiskDays</c>, а строку
 /// погодження шаблони не задають, тож критерію «чекає погодження задовго» немає (див. <see cref="CampaignAttention"/>).
 /// </para>
+/// <para>
+/// ✎ F-6 (нічний прогін L9, 16.12): ОБСЯГ = період ∩ вибраний проєкт ∩ пошук. Підсумки (<c>totals</c> — вердикт, лічильники
+/// чипів, смуга потоку, «не показано») і найближчий останній день (<c>nextDeadline</c>) рахуються по документах ОБСЯГУ, а не
+/// всього періоду: інакше при вибраному проєкті чипи й смуга казали про чужі проєкти. Фільтр класу (чип / етап смуги) обсяг
+/// НЕ звужує — лічильник чипа — це саме те, що покаже клік по ньому. <c>totals.projects</c> — проєктів в обсязі (з пошуком —
+/// лише ті, де є знайдені документи). Перелік <c>projects</c> лишається ПОВНИМ (вибір проєкту в шапці й заголовки секцій,
+/// лічильники секції — по всьому проєкту); «у періоді взагалі немає документів» клієнт бачить із суми
+/// <c>projects[].documents</c>, а не з <c>totals.documents</c>.
+/// </para>
 /// </remarks>
 public sealed class GetCampaignDocumentsHandler(
     ICampaignDocumentStore store,
@@ -120,15 +129,22 @@ public sealed class GetCampaignDocumentsHandler(
             .Select(d => Classify(d, projects[d.ProjectId], Deadline(projects[d.ProjectId], d.TemplateId), now))
             .ToList();
 
-        var totals = Totals(facts.Projects.Count, documents, allSheets);
         var projectRows = facts.Projects
             .Select(p => ProjectRow(projects[p.ProjectId], documents.Where(d => d.Fact.ProjectId == p.ProjectId).ToList(), allSheets))
             .ToList();
 
-        // Фільтр: проєкт і пошук — завжди; клас — лише коли читач бачить усі аркуші (R-1).
-        var matching = documents
+        // ✎ F-6: обсяг — проєкт і пошук (діють завжди, і для R-1); підсумки й найближчий день — по ньому.
+        var scope = documents
             .Where(d => query.ProjectId is not { } projectId || d.Fact.ProjectId == projectId)
             .Where(d => search is null || Matches(d, search))
+            .ToList();
+        var scopeProjects = search is null
+            ? facts.Projects.Count(p => query.ProjectId is not { } projectId || p.ProjectId == projectId)
+            : scope.Select(d => d.Fact.ProjectId).Distinct().Count();
+        var totals = Totals(scopeProjects, scope, allSheets);
+
+        // Фільтр класу — лише коли читач бачить усі аркуші (R-1).
+        var matching = scope
             .Where(d => !allSheets || Passes(d, query.Filter))
             .Select(d => (Doc: d, Key: KeyOf(d, allSheets)))
             .OrderBy(x => x.Key)
@@ -156,7 +172,7 @@ public sealed class GetCampaignDocumentsHandler(
             key.Value,
             policy.AtRiskDays,
             totals,
-            NextDeadline(documents, allSheets),
+            NextDeadline(scope, allSheets),
             projectRows,
             items,
             matching.Count,
@@ -269,7 +285,7 @@ public sealed class GetCampaignDocumentsHandler(
         return In(d.Fact.BusinessKey) || In(d.Project.Fact.ProjectCode) || InL10n(d.Fact.NameL10n) || InL10n(d.Fact.TemplateNameL10n);
     }
 
-    /// <summary>Підсумки по всіх документах; залежне від станів — <c>null</c> для R-1.</summary>
+    /// <summary>Підсумки по документах обсягу (період ∩ проєкт ∩ пошук, F-6); залежне від станів — <c>null</c> для R-1.</summary>
     private static CampaignDocumentTotals Totals(int projects, List<Classified> docs, bool allSheets)
     {
         int? Count(Func<Classified, bool> predicate) => allSheets ? docs.Count(predicate) : null;
@@ -319,7 +335,7 @@ public sealed class GetCampaignDocumentsHandler(
     }
 
     /// <summary>
-    /// Найближчий ще не минулий останній день серед незатверджених документів (для R-1 — серед усіх: стан невідомий).
+    /// Найближчий ще не минулий останній день серед незатверджених документів обсягу (для R-1 — серед усіх: стан невідомий).
     /// </summary>
     private static CampaignNextDeadline? NextDeadline(List<Classified> docs, bool allSheets)
     {

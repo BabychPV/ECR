@@ -25,8 +25,9 @@ namespace Ecr.Infrastructure.Jobs;
 /// </para>
 /// <para>
 /// ⚠ Рядок журналу пишеться лише коли є що сказати: тихий прогін щогодини привчив би зведення не читати. Стан
-/// <c>Degraded</c> — те, що потребує дії людини (нагадування, «проєкт уже є», відмова, дані PI без проєкту, брак
-/// партицій); він потрапляє у зведення адміністраторам наявним шляхом (<see cref="NotificationJob"/>).
+/// <c>Degraded</c> — те, що потребує дії людини (нагадування, «проєкт уже є», відмова, дані PI без проєкту); брак
+/// партицій після чернетки — лише попередження в подробицях (F-5). Degraded потрапляє у зведення адміністраторам
+/// наявним шляхом (<see cref="NotificationJob"/>).
 /// </para>
 /// <para>
 /// ✎ Етап 6: адресні листи отримувачам переходу року (<see cref="ProjectRolloverNotifier"/>) — «створено» в транзакції
@@ -73,9 +74,17 @@ public sealed partial class ProjectRolloverJob(
         var reported = await LastReportedUnownedAsync(ct).ConfigureAwait(false);
         var unowned = summary.Unowned.Where(u => u.Rows > reported.GetValueOrDefault(u.ProjectId)).ToList();
 
-        var warnings = summary.ManualExists.Count + summary.Refused.Count + summary.Reminders.Count + unowned.Count
-                       + summary.PartitionWarnings.Count;
-        if (summary.Created.Count + warnings + summary.Errors.Count > 0)
+        // ✎ F-5 (нічний прогін L9, 16.12): брак меж партицій на рік після чернетки — ПОПЕРЕДЖЕННЯ в подробицях і в журналі
+        // служби, а не Degraded (як `edgeWarning` у PartitionCheckJob): чернетка рядків не має (`rows` 0), дії тут і зараз
+        // немає, а запас партицій стереже `partition-check` — він і стає Degraded, коли меж попереду замало. Інакше кожен
+        // прогін зі створеною чернеткою на базі без запасу був Degraded і шумів у `maintenance.failures`.
+        var warnings = summary.ManualExists.Count + summary.Refused.Count + summary.Reminders.Count + unowned.Count;
+        foreach (var item in summary.PartitionWarnings)
+        {
+            LogPartitionShortage(log, item.Code, item.ProjectId, item.TargetYear + 1);
+        }
+
+        if (summary.Created.Count + warnings + summary.PartitionWarnings.Count + summary.Errors.Count > 0)
         {
             var now = clock.UtcNow;
             var run = new MaintenanceRun(Code, now);
@@ -173,6 +182,9 @@ public sealed partial class ProjectRolloverJob(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "ProjectRolloverJob: «відправити зараз» не поставлено; листи відправить щогодинне зведення.")]
     private static partial void LogFlushNotQueued(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "ProjectRolloverJob: чернетку наступника {ProjectCode} ({ProjectId}) створено, але межі партицій pf_ByPeriodKey на {Year} рік ще немає (запас стереже partition-check).")]
+    private static partial void LogPartitionShortage(ILogger logger, string projectCode, int projectId, int year);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "ProjectRolloverJob: проєкт {ProjectCode} ({ProjectId}) — збій переходу року.")]
     private static partial void LogProjectFailed(ILogger logger, string projectCode, int projectId, Exception exception);
