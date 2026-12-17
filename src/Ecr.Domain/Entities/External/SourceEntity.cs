@@ -121,6 +121,7 @@ public sealed class SourceEntity : Entity<int>
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-REQ-0422.elementIdInvalid",
+                    ["entity"] = Code,
                     ["max"] = MaxExternalElementIdLength,
                 });
         }
