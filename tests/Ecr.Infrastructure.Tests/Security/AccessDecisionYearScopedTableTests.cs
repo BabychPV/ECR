@@ -42,7 +42,8 @@ public sealed class AccessDecisionYearScopedTableTests(SqlServerFixture sql) : I
 
     private static readonly DateTime InYear = new(2026, 11, 15, 10, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime YearGrace = new(2027, 1, 10, 10, 0, 0, DateTimeKind.Utc);
-    private static readonly DateTime AfterWindow = new(2027, 3, 1, 10, 0, 0, DateTimeKind.Utc);
+    // ✎ типове вікно проєкту 2026 = 31.12.2026 + типове зміщення системи; AfterWindow — на 2 дні пізніше.
+    private static readonly DateTime AfterWindow = new DateTime(2026, 12, 31, 10, 0, 0, DateTimeKind.Utc).AddDays(Ecr.Application.Ports.ProjectWindowSettings.DefaultOffsetDays + 2);
 
     private readonly MemoryCache _memory = new(new MemoryCacheOptions());
 
