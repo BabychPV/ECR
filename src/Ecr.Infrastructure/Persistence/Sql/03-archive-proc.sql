@@ -50,6 +50,89 @@ BEGIN
 END;
 GO
 
+-- F-11 (рішення власника 17.12: «так, прибирати, але БЕЗ ЖОДНОЇ втрати даних»): гарячі результати розрахунку
+-- заархівованих періодів, які вже лежать у знімку `arc.CalculationResult` (P4).
+--
+-- ⛔ Видаляється ЛИШЕ рядок, що має в архіві ТОТОЖНОГО двійника: той самий ключ (PeriodKey, Id) і рівні до біта всі
+--    колонки (`INTERSECT`, рядки — `Latin1_General_BIN2`). Це сильніше за суму чи CHECKSUM: звіряється кожен рядок, а не
+--    агрегат. Хоч один кандидат без двійника — 50019, НІЧОГО не видалено (у транзакції викликача відкочується й вона).
+-- ⚠ Кандидат — рівно та вибірка, яку копіює КРОК 1 `usp_ArchiveYear`: період із маркером `arc.CalcSnapshotPeriod`,
+--    рядок документа (`DocumentId` NOT NULL), прогін зі знімка `arc.CalcSnapshotRun`. Результати суб'єктів розрахунку,
+--    замінених/невдалих прогонів і періодів без маркера (архів до P4, П6) лишаються живими — знімка в них немає, і
+--    `arc.v_CalcResultEff` читає їх наживо.
+-- ⚠ `UPDLOCK, HOLDLOCK` — між звіркою і `DELETE` у вибірку не ляже новий рядок і не зміниться наявний (RCSI інакше
+--    звіряв би знімок версії, а не те, що видаляється; той самий прийом, що TABLOCKX у ЗАПОБІЖНИКУ 3).
+-- ⚠ Ідемпотентна: другий виклик не знаходить кандидатів (0 = 0). Вкладається в транзакцію викликача (`BEGIN TRAN`
+--    лише збільшує лічильник), тож у КРОЦІ 2 `usp_ArchiveYear` прибирання фіксується РАЗОМ із маркером: або періоди
+--    читаються зі знімка й гарячих копій немає, або (відкат) не змінилося нічого.
+-- Викликають `usp_ArchiveYear` (КРОК 2 і гілка «вже заархівовано» — дочищення років, перенесених до F-11) і
+-- `usp_RestoreYear` (відкат Z6-01). Вручну — DBA, для років, заархівованих до цієї версії.
+CREATE OR ALTER PROCEDURE arc.usp_PurgeArchivedCalcResults
+    @FromPeriodKey int,
+    @ToPeriodKey   int,
+    @Purged        bigint = NULL OUTPUT
+WITH EXECUTE AS OWNER
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @hot bigint, @twins bigint, @deleted bigint = 0;
+
+    BEGIN TRAN;
+
+        SELECT @hot = COUNT_BIG(*), @twins = COUNT_BIG(tw.One)
+        FROM calc.CalculationResult AS cr WITH (UPDLOCK, HOLDLOCK)
+        OUTER APPLY (SELECT TOP (1) 1 AS One
+                       FROM arc.CalculationResult AS a
+                      WHERE a.PeriodKey = cr.PeriodKey AND a.Id = cr.Id
+                        AND EXISTS (SELECT a.CalculationRunId, a.MethodologyVersionId, a.DocumentId,
+                                           a.SourceRowKey COLLATE Latin1_General_BIN2, a.SubstanceEntryId,
+                                           a.OutputCode COLLATE Latin1_General_BIN2, a.Value, a.UnitId,
+                                           CAST(a.Kind AS int), a.TableInstanceId, a.CalcSubjectId
+                                    INTERSECT
+                                    SELECT cr.CalculationRunId, cr.MethodologyVersionId, cr.DocumentId,
+                                           cr.SourceRowKey COLLATE Latin1_General_BIN2, cr.SubstanceEntryId,
+                                           cr.OutputCode COLLATE Latin1_General_BIN2, cr.Value, cr.UnitId,
+                                           CAST(cr.Kind AS int), cr.TableInstanceId, cr.CalcSubjectId)) AS tw
+        WHERE cr.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey
+          AND cr.DocumentId IS NOT NULL
+          AND EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = cr.PeriodKey)
+          AND EXISTS (SELECT 1 FROM arc.CalcSnapshotRun AS s
+                       WHERE s.PeriodKey = cr.PeriodKey AND s.Id = cr.CalculationRunId);
+
+        IF @hot <> @twins
+        BEGIN
+            DECLARE @msg nvarchar(600) =
+                N'Гарячі результати розрахунку ' + CAST(@FromPeriodKey AS nvarchar(10)) + N'..'
+                + CAST(@ToPeriodKey AS nvarchar(10)) + N' не збігаються зі знімком arc.CalculationResult: кандидатів '
+                + CAST(@hot AS nvarchar(20)) + N', з тотожним двійником ' + CAST(@twins AS nvarchar(20))
+                + N'. Нічого не видалено.';
+            THROW 50019, @msg, 1;
+        END;
+
+        IF @hot > 0
+        BEGIN
+            DELETE cr
+            FROM calc.CalculationResult AS cr
+            WHERE cr.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey
+              AND cr.DocumentId IS NOT NULL
+              AND EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = cr.PeriodKey)
+              AND EXISTS (SELECT 1 FROM arc.CalcSnapshotRun AS s
+                           WHERE s.PeriodKey = cr.PeriodKey AND s.Id = cr.CalculationRunId);
+            SET @deleted = @@ROWCOUNT;
+
+            -- Під UPDLOCK/HOLDLOCK вибірка змінитися не може; перевірка — захист у глибину.
+            IF @deleted <> @hot
+                THROW 50019, N'Кількість видалених гарячих результатів не збіглася зі звіреною. Нічого не видалено.', 1;
+        END;
+
+    COMMIT;
+
+    SET @Purged = @deleted;
+END;
+GO
+
 CREATE OR ALTER PROCEDURE arc.usp_ArchiveYear
     @ProjectId     int,
     @FromPeriodKey int,
@@ -273,6 +356,10 @@ BEGIN
        AND EXISTS (SELECT 1 FROM arc.CellValue
                     WHERE PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey)
     BEGIN
+        -- F-11: рік, перенесений до прибирання гарячих копій (знімок є, копії лишилися), дочищається тут — та сама
+        -- порядкова звірка; розбіжність — 50019, прогін `Failed`, нічого не видалено. Без маркера (архів до P4) — 0.
+        EXEC arc.usp_PurgeArchivedCalcResults @FromPeriodKey = @FromPeriodKey, @ToPeriodKey = @ToPeriodKey;
+
         UPDATE itg.ArchiveRun
            SET Status = N'Completed', FinishedAt = SYSUTCDATETIME(),
                LastDonePeriodKey = @ToPeriodKey,
@@ -808,6 +895,13 @@ BEGIN
         WHERE k.p % 100 BETWEEN 1 AND 12
           AND NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = k.p);
 
+        -- F-11 (рішення власника 17.12): гарячі копії результатів знімка — геть, у ТІЙ САМІЙ транзакції, що маркер і
+        -- звільнення партицій, і лише після порядкової звірки з архівом (`usp_PurgeArchivedCalcResults`). Розбіжність —
+        -- 50019: відкочується весь КРОК 2 (дані, ключі, маркер), прогін `Failed`, гаряче джерело ціле.
+        DECLARE @calcPurged bigint;
+        EXEC arc.usp_PurgeArchivedCalcResults
+             @FromPeriodKey = @FromPeriodKey, @ToPeriodKey = @ToPeriodKey, @Purged = @calcPurged OUTPUT;
+
     COMMIT;
 
     END TRY
@@ -824,6 +918,14 @@ BEGIN
                 (DetectedAt, Severity, RuleCode, EntityType, EntityId, Message)
             VALUES (SYSUTCDATETIME(), 2, N'ARCHIVE_GAP', N'Period', @FromPeriodKey,
                     N'Джерело змінилося між звіркою сум і звільненням партиції; '
+                    + N'дані джерела збережено.');
+
+        -- F-11: гарячі результати розрахунку не збіглися зі знімком — той самий клас знахідки, що й 50014.
+        IF ERROR_NUMBER() = 50019
+            INSERT INTO aud.ConsistencyIssue
+                (DetectedAt, Severity, RuleCode, EntityType, EntityId, Message)
+            VALUES (SYSUTCDATETIME(), 2, N'ARCHIVE_GAP', N'Period', @FromPeriodKey,
+                    N'Гарячі результати розрахунку не збіглися зі знімком arc.CalculationResult; '
                     + N'дані джерела збережено.');
 
         UPDATE itg.ArchiveRun
@@ -940,6 +1042,7 @@ BEGIN
     DECLARE @dstCells bigint, @dstSum decimal(38,16), @dstRows bigint, @dstInst bigint;
     DECLARE @srcStyles bigint, @dstStyles bigint, @srcOverrides bigint, @dstOverrides bigint;
     DECLARE @srcParts bigint, @dstParts bigint;  -- D-12
+    DECLARE @srcRes bigint, @dstRes bigint;      -- F-11
     DECLARE @lastRow bigint, @lastCol int, @hiRow bigint, @hiCol int;
     DECLARE @lastId bigint, @hiId bigint;
 
@@ -1175,6 +1278,43 @@ BEGIN
                            WHERE d.PeriodKey = a.PeriodKey AND d.TableRowId = a.TableRowId
                              AND d.ColumnDefId = a.ColumnDefId);
 
+        -- F-11: результати знімка назад у `calc.CalculationResult` — гарячі копії `usp_ArchiveYear` прибрав після
+        -- звірки, а прибрати знімок (КРОК 2) можна лише тоді, коли кожен його рядок знову лежить у гарячій таблиці.
+        -- Лише період із маркером (без маркера знімок — незавершена копія, оригінали якої не прибиралися). Ті самі Id
+        -- (послідовність `calc.CalculationResultSeq` їх не видає вдруге), keyset за Id, `NOT EXISTS` — повтор після
+        -- збою і рік, заархівований до F-11 (копії ще на місці), нічого не дублюють; тотожність звіряє КРОК 2.
+        -- ⚠ FK_CRes_Run: прогони `calc.CalculationRun` не переносяться, тож вони на місці; зниклий прогін — помилка
+        --    ключа, архів цілий (КРОК 2 не почався), прогін `Failed`.
+        IF EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod WHERE PeriodKey = @k)
+        BEGIN
+            SET @lastId = NULL;
+            WHILE 1 = 1
+            BEGIN
+                SET @hiId = NULL;
+                SELECT @hiId = MAX(b.Id)
+                FROM (SELECT TOP (@BatchSize) Id FROM arc.CalculationResult
+                       WHERE PeriodKey = @k AND (@lastId IS NULL OR Id > @lastId)
+                       ORDER BY Id) AS b
+                OPTION (RECOMPILE);
+
+                IF @hiId IS NULL BREAK;
+
+                INSERT INTO calc.CalculationResult
+                    (PeriodKey, Id, CalculationRunId, MethodologyVersionId, DocumentId, SourceRowKey, SubstanceEntryId,
+                     OutputCode, Value, UnitId, Kind, TableInstanceId, CalcSubjectId)
+                SELECT a.PeriodKey, a.Id, a.CalculationRunId, a.MethodologyVersionId, a.DocumentId, a.SourceRowKey,
+                       a.SubstanceEntryId, a.OutputCode, a.Value, a.UnitId, a.Kind, a.TableInstanceId, a.CalcSubjectId
+                FROM arc.CalculationResult AS a
+                WHERE a.PeriodKey = @k
+                  AND (@lastId IS NULL OR a.Id > @lastId) AND a.Id <= @hiId
+                  AND NOT EXISTS (SELECT 1 FROM calc.CalculationResult AS d
+                                   WHERE d.PeriodKey = a.PeriodKey AND d.Id = a.Id)
+                OPTION (RECOMPILE);
+
+                SET @lastId = @hiId;
+            END;
+        END;
+
         SET @k = @k + 1;
     END;
 
@@ -1253,10 +1393,32 @@ BEGIN
                          INTERSECT SELECT d.RegistryEntryId, d.DayFrom, d.DayTo, d.ValueNumeric)
             WHERE a.PeriodKey = @k;
 
+            -- F-11: кожен результат знімка (період із маркером) має в `calc.CalculationResult` ТОТОЖНОГО двійника —
+            --    той самий ключ і рівні всі колонки (як частини D-12 вище). Інакше знімок не прибирається: 50011.
+            SELECT @srcRes = COUNT_BIG(*)
+            FROM arc.CalculationResult AS a
+            WHERE a.PeriodKey = @k
+              AND EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = a.PeriodKey);
+            SELECT @dstRes = COUNT_BIG(*)
+            FROM arc.CalculationResult AS a
+            WHERE a.PeriodKey = @k
+              AND EXISTS (SELECT 1 FROM arc.CalcSnapshotPeriod AS m WHERE m.PeriodKey = a.PeriodKey)
+              AND EXISTS (SELECT 1 FROM calc.CalculationResult AS d
+                           WHERE d.PeriodKey = a.PeriodKey AND d.Id = a.Id
+                             AND EXISTS (SELECT a.CalculationRunId, a.MethodologyVersionId, a.DocumentId,
+                                                a.SourceRowKey COLLATE Latin1_General_BIN2, a.SubstanceEntryId,
+                                                a.OutputCode COLLATE Latin1_General_BIN2, a.Value, a.UnitId,
+                                                CAST(a.Kind AS int), a.TableInstanceId, a.CalcSubjectId
+                                         INTERSECT
+                                         SELECT d.CalculationRunId, d.MethodologyVersionId, d.DocumentId,
+                                                d.SourceRowKey COLLATE Latin1_General_BIN2, d.SubstanceEntryId,
+                                                d.OutputCode COLLATE Latin1_General_BIN2, d.Value, d.UnitId,
+                                                CAST(d.Kind AS int), d.TableInstanceId, d.CalcSubjectId));
+
             IF @srcCells <> @dstCells OR @srcSum <> @dstSum
                OR @srcRows <> @dstRows OR @srcInst <> @dstInst
                OR @srcStyles <> @dstStyles OR @srcOverrides <> @dstOverrides
-               OR @srcParts <> @dstParts
+               OR @srcParts <> @dstParts OR @srcRes <> @dstRes
                 THROW 50011, N'Розбіжність кількості рядків або сум при розархівації.', 1;
 
             SET @moved = @moved + @srcCells + @srcRows + @srcInst;
@@ -1454,6 +1616,18 @@ BEGIN
             SET @undoNote = N' | Прибрати часткову копію з doc.* не вдалося (Z6-01): '
                 + LEFT(ERROR_MESSAGE(), 400)
                 + N'. IsArchiving лишено 1 — повторіть розархівацію.';
+        END CATCH;
+
+        -- F-11: повернені результати знімка — та сама порядкова звірка, що в `usp_ArchiveYear` (архів тут цілий, маркер
+        --    на місці): прибирається лише рядок із тотожним двійником в arc.*. Окремо від Z6-01 і без впливу на
+        --    IsArchiving: гаряча копія з маркером читачам невидима (`arc.v_CalcResultEff`), правок вона не блокує.
+        BEGIN TRY
+            EXEC arc.usp_PurgeArchivedCalcResults @FromPeriodKey = @FromPeriodKey, @ToPeriodKey = @ToPeriodKey;
+        END TRY
+        BEGIN CATCH
+            IF @@TRANCOUNT > 0 ROLLBACK;
+            SET @undoNote = @undoNote + N' | Повернені результати розрахунку лишено в calc.* (F-11): '
+                + LEFT(ERROR_MESSAGE(), 300);
         END CATCH;
 
         UPDATE itg.ArchiveRun
