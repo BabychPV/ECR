@@ -140,6 +140,15 @@ public sealed class MethodologyScriptModuleLevelEndToEndTests(SqlServerFixture s
 
         await using var db = builder.CreateContext();
         var table = await db.TableDefs.AsNoTracking().SingleAsync(t => t.Id == document.TableDefId).ConfigureAwait(false);
+
+        // ✎ no-hardcode PR11: розрахункові рядки — рядки шаблону «лише для читання» (до публікації версії: потім заморожено).
+        foreach (var (key, ordinal) in new[] { ("F_Sum", 101), ("F_Scaled", 102) })
+        {
+            db.RowDefs.Add(CalculatedRowFixture.Mark(new RowDef(
+                document.TableDefId, RowKey.Create(key), ordinal, new LocalizedText(new Dictionary<string, string> { ["en"] = key }), RowKind.Item)));
+        }
+
+        await db.SaveChangesAsync().ConfigureAwait(false);
         var version = await db.TemplateVersions.SingleAsync(v => v.Id == document.TemplateVersionId).ConfigureAwait(false);
         version.Publish(1, now);
         var project = await db.Projects.FirstAsync(p => p.Id == document.ProjectId).ConfigureAwait(false);

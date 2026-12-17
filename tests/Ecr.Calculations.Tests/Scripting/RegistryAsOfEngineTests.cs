@@ -280,6 +280,15 @@ public sealed class RegistryAsOfEngineTests(ITestOutputHelper output)
             table.AddColumn(column);
         }
 
+        // ✎ no-hardcode PR11: розрахунковий рядок — рядок шаблону «лише для читання».
+        var ordinal = 0;
+        foreach (var key in new[] { "EventDate", "Flow", "F_Mol" })
+        {
+            var row = new RowDef(GcvTable, RowKey.Create(key), ++ordinal, Text(key), RowKind.Item);
+            Ecr.TestKit.CalculatedRowFixture.Mark(row);
+            table.AddRow(row);
+        }
+
         var sheet = new SheetDef(GcvTemplateVersion, EcrCode.Create("S1"), Text("S1"), 1);
         sheet.AddTable(table);
         var metadata = NSubstitute.Substitute.For<IMetadataCache>();

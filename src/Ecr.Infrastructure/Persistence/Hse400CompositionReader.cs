@@ -135,8 +135,16 @@ public sealed class Hse400CompositionReader(
 
         var rowDefs = await PerJobAsync($"hse400-composition:rows:{tablesKey}", () => db.RowDefs.AsNoTracking()
             .Where(r => chosenTableIds.Contains(r.TableDefId) && !r.IsDeleted)
-            .Select(r => new { r.TableDefId, r.RowKeyValue, r.Ordinal, r.ExportName, r.ExportAliasesJson })
+            .Select(r => new { r.TableDefId, r.RowKeyValue, r.Ordinal, r.ExportName, r.ExportAliasesJson, r.CalculationRole })
             .ToListAsync(ct), ct).ConfigureAwait(false);
+
+        // ✎ no-hardcode PR11: розрахункові рядки — роль рядка в даних шаблону (RowDef.CalculationRole), не префікс і не IsReadOnly.
+        var calculatedKeys = rowDefs
+            .Where(r => r.CalculationRole != Domain.Enums.RowCalculationRole.None)
+            .GroupBy(r => r.TableDefId)
+            .ToDictionary(g => g.Key, g => g.Select(r => r.RowKeyValue).ToHashSet(StringComparer.OrdinalIgnoreCase));
+        bool IsCalculated(int tableDefId, string rowKey)
+            => calculatedKeys.TryGetValue(tableDefId, out var keys) && keys.Contains(rowKey);
         var ordinals = rowDefs
             .GroupBy(r => r.TableDefId)
             .ToDictionary(
@@ -249,7 +257,7 @@ public sealed class Hse400CompositionReader(
         foreach (var cell in cells)
         {
             if (!rowById.TryGetValue(cell.TableRowId, out var row)
-                || Hse400CompositionMapping.IsCalculated(row.RowKeyValue))
+                || IsCalculated(instanceById[row.TableInstanceId].TableDefId, row.RowKeyValue))
             {
                 continue;
             }
@@ -276,9 +284,9 @@ public sealed class Hse400CompositionReader(
             foreach (var result in current)
             {
                 if (result.SourceRowKey is not { } rowKey
-                    || !Hse400CompositionMapping.IsCalculated(rowKey)
                     || result.TableInstanceId is not { } instanceId
                     || !instanceById.TryGetValue(instanceId, out var instance)
+                    || !IsCalculated(instance.TableDefId, rowKey)
                     || !monthByCode.TryGetValue(instance.TableDefId, out var months)
                     || !months.TryGetValue(result.OutputCode, out var month))
                 {
@@ -292,7 +300,7 @@ public sealed class Hse400CompositionReader(
                 }
 
                 found.Add((year, instance.TableDefId, OrdinalOf(instance.TableDefId, rowKey), new Hse400DocumentCell(
-                    year, month, streamByTable[instance.TableDefId], rowKey, result.Value), instance.Id));
+                    year, month, streamByTable[instance.TableDefId], rowKey, result.Value, IsCalculated: true), instance.Id));
             }
         }
 
@@ -302,7 +310,7 @@ public sealed class Hse400CompositionReader(
         // FG_HMB M09). Тому порожній F_ такого місяця — 0. Місяць із ненульовим вводом не чіпаємо: там порожній F_ —
         // справжня відсутність (стара система: continue).
         var calculatedFound = found
-            .Where(f => Hse400CompositionMapping.IsCalculated(f.Cell.RowKey))
+            .Where(f => f.Cell.IsCalculated)
             .Select(f => (f.Year, f.TableDefId, f.Cell.Month, Key: f.Cell.RowKey.ToUpperInvariant()))
             .ToHashSet();
         foreach (var ((year, tableDefId, month), allZero) in inputMonths)
@@ -313,14 +321,14 @@ public sealed class Hse400CompositionReader(
             }
 
             foreach (var rowKey in rowDefs
-                         .Where(r => r.TableDefId == tableDefId && Hse400CompositionMapping.IsCalculated(r.RowKeyValue))
+                         .Where(r => r.TableDefId == tableDefId && r.CalculationRole != Domain.Enums.RowCalculationRole.None)
                          .Select(r => r.RowKeyValue)
                          .Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 if (!calculatedFound.Contains((year, tableDefId, month, rowKey.ToUpperInvariant())))
                 {
                     found.Add((year, tableDefId, OrdinalOf(tableDefId, rowKey),
-                        new Hse400DocumentCell(year, month, streamByTable[tableDefId], rowKey, 0m), 0L));
+                        new Hse400DocumentCell(year, month, streamByTable[tableDefId], rowKey, 0m, IsCalculated: true), 0L));
                 }
             }
         }
@@ -338,7 +346,7 @@ public sealed class Hse400CompositionReader(
         // Місяць, де копії показника суперечать (OwnerFirst лишив його без значення), не «порожній»: хоч одна копія не нуль.
         var kept = found.Select(InputKeyOf).ToHashSet();
         var conflicted = entered
-            .Where(f => !Hse400CompositionMapping.IsCalculated(f.Cell.RowKey) && !kept.Contains(InputKeyOf(f)))
+            .Where(f => !f.Cell.IsCalculated && !kept.Contains(InputKeyOf(f)))
             .Select(f => new Hse400EmptyMonth(f.Year, f.Cell.Month, f.Cell.Stream))
             .ToHashSet();
         var emptyMonths = Hse400EmptyMonths.Find(found.Select(f => f.Cell)).Where(m => !conflicted.Contains(m)).ToList();

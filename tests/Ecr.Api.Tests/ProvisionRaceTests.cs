@@ -129,7 +129,7 @@ public sealed class ProvisionRaceTests(SqlServerFixture sql, ITestOutputHelper o
                     database,
                     "SELECT COUNT(*) FROM aud.StructureChange WHERE EntityType = N'cfg.PermitTypeDef' AND Operation = N'PublishPermitType' AND EntityId = @id",
                     type.Id));
-                var area = await db.RegistryDefs.AsNoTracking().SingleAsync(d => d.Code == AirLimitsSchema.DefaultAreaRegistry);
+                var area = await db.RegistryDefs.AsNoTracking().SingleAsync(d => d.Code == AirTestSettings.AreaRegistry);
                 Assert.Equal(2, await db.RegistryEntries.CountAsync(e => e.RegistryDefId == area.Id && !e.IsDeleted));
                 Assert.Equal(1, await db.RegistryImportProfiles.CountAsync(p => p.Code == AirLimitsSchema.ProfileCode));
             }

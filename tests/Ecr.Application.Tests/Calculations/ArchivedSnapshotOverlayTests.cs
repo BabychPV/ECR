@@ -1,6 +1,9 @@
 // tests/Ecr.Application.Tests/Calculations/ArchivedSnapshotOverlayTests.cs
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using NSubstitute;
@@ -31,6 +34,18 @@ public sealed class ArchivedSnapshotOverlayTests
 
     private static readonly IReadOnlyDictionary<string, long> Rows =
         new Dictionary<string, long>(StringComparer.Ordinal) { ["R1"] = 1, ["F_GCV"] = 2 };
+
+    /// <summary>Таблиця «місяці в колонках»: F_GCV — рядок шаблону «лише для читання» (розрахунковий, ✎ no-hardcode PR11).</summary>
+    private static TableDef MonthTable()
+    {
+        var table = new TableDef(1, EcrCode.Create("T"), new LocalizedText(), 1, TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
+        typeof(Entity<int>).GetProperty(nameof(Entity<int>.Id))!.SetValue(table, TableDefId);
+        table.AddRow(new RowDef(TableDefId, RowKey.Create("R1"), 1, new LocalizedText(), RowKind.Item));
+        var calculated = new RowDef(TableDefId, RowKey.Create("F_GCV"), 2, new LocalizedText(), RowKind.Item);
+        CalculatedRowFixture.Mark(calculated);
+        table.AddRow(calculated);
+        return table;
+    }
 
     private readonly IMethodologyStore _methodologies = Substitute.For<IMethodologyStore>();
     private readonly ICalculationResultStore _results = Substitute.For<ICalculationResultStore, ICurrentResultFilterReader>();
@@ -114,7 +129,7 @@ public sealed class ArchivedSnapshotOverlayTests
         LiveResults(new CalculationResultRow(5, "F_GCV", "M01", 999m, 8, null, InstanceId));
 
         var cells = await new MonthRowResultOverlay(_methodologies, _results, snapshot: _snapshot).ApplyAsync(
-            DocumentId, PeriodKeyValue, InstanceId, TableDefId, Rows, [],
+            DocumentId, PeriodKeyValue, InstanceId, MonthTable(), Rows, [],
             new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["M01"] = JanuaryId },
             CancellationToken.None);
 
@@ -133,7 +148,7 @@ public sealed class ArchivedSnapshotOverlayTests
         LiveResults(new CalculationResultRow(5, "F_GCV", "M01", 39.1m, 8, null, InstanceId));
 
         var cells = await new MonthRowResultOverlay(_methodologies, _results, snapshot: _snapshot).ApplyAsync(
-            DocumentId, PeriodKeyValue, InstanceId, TableDefId, Rows, [],
+            DocumentId, PeriodKeyValue, InstanceId, MonthTable(), Rows, [],
             new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["M01"] = JanuaryId },
             CancellationToken.None);
 

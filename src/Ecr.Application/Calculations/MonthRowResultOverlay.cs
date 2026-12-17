@@ -42,14 +42,12 @@ public sealed class MonthRowResultOverlay(
     IMonthColumnRouter? router = null,
     IArchivedCalculationSnapshot? snapshot = null)
 {
-    /// <summary>Префікс ключа розрахункового рядка; той самий, що в модулі <c>month-columns</c>.</summary>
-    public const string CalculatedRowPrefix = "F_";
-
-    /// <summary>Чи рядок розрахунковий (<c>F_&lt;X&gt;</c>).</summary>
-    public static bool IsCalculatedRow(string rowKey)
-        => rowKey is not null
-           && rowKey.Length > CalculatedRowPrefix.Length
-           && rowKey.StartsWith(CalculatedRowPrefix, StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// Чи рядок розрахунковий: ✎ no-hardcode PR11 — рядок шаблону «лише для читання» у таблиці «місяці в колонках»
+    /// (<see cref="MonthColumnCalculatedRows"/>), той самий набір, що в модулі <c>month-columns</c>.
+    /// </summary>
+    public static bool IsCalculatedRow(TableDef table, string rowKey)
+        => rowKey is not null && MonthColumnCalculatedRows.KeysOf(table).Contains(rowKey);
 
     /// <summary>Місячні колонки таблиці «місяці в колонках»: код колонки → її Id; порожньо — таблиця не така.</summary>
     public static IReadOnlyDictionary<string, int> MonthColumns(TableDef table)
@@ -73,31 +71,9 @@ public sealed class MonthRowResultOverlay(
         return columns;
     }
 
-    /// <summary>Накладає результати на комірки розрахункових рядків одного екземпляра таблиці.</summary>
-    /// <param name="documentId">Документ.</param>
-    /// <param name="periodKey">Період екземпляра.</param>
-    /// <param name="tableInstanceId">Екземпляр таблиці.</param>
-    /// <param name="tableDefId">Опис таблиці.</param>
-    /// <param name="rowIdsByKey">Рядки екземпляра: <c>RowKey</c> → <c>TableRowId</c>.</param>
-    /// <param name="cells">Комірки, прочитані зі сховища (і вже накладені колонки <c>Calculated</c>).</param>
-    /// <param name="monthColumns">Місячні колонки: код → Id (<see cref="MonthColumns"/>).</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns>Ті самі комірки, де комірки рядків <c>F_</c> у місячних колонках замінено результатами.</returns>
-    public Task<IReadOnlyList<CellRecord>> ApplyAsync(
-        long documentId,
-        int periodKey,
-        long tableInstanceId,
-        int tableDefId,
-        IReadOnlyDictionary<string, long> rowIdsByKey,
-        IReadOnlyList<CellRecord> cells,
-        IReadOnlyDictionary<string, int> monthColumns,
-        CancellationToken ct)
-        => ApplyCoreAsync(documentId, periodKey, tableInstanceId, tableDefId, null, rowIdsByKey, cells, monthColumns, ct);
-
     /// <summary>
-    /// Те саме, що <see cref="ApplyAsync(long, int, long, int, IReadOnlyDictionary{string, long}, IReadOnlyList{CellRecord}, IReadOnlyDictionary{string, int}, CancellationToken)"/>,
-    /// але з описом таблиці: на маршрутизованому місячному документі (B80 N0) колонка місяця з чужим власником
-    /// читається з екземпляра періоду-власника.
+    /// Накладає результати на комірки розрахункових рядків одного екземпляра таблиці; на маршрутизованому місячному документі
+    /// (B80 N0) колонка місяця з чужим власником читається з екземпляра періоду-власника.
     /// </summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="periodKey">Період екземпляра перегляду.</param>
@@ -107,7 +83,7 @@ public sealed class MonthRowResultOverlay(
     /// <param name="cells">Комірки, прочитані зі сховища.</param>
     /// <param name="monthColumns">Місячні колонки: код → Id (<see cref="MonthColumns"/>).</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <returns>Ті самі комірки, де комірки рядків <c>F_</c> у місячних колонках замінено результатами.</returns>
+    /// <returns>Ті самі комірки, де комірки розрахункових рядків у місячних колонках замінено результатами.</returns>
     public Task<IReadOnlyList<CellRecord>> ApplyAsync(
         long documentId,
         int periodKey,
@@ -127,7 +103,7 @@ public sealed class MonthRowResultOverlay(
         int periodKey,
         long tableInstanceId,
         int tableDefId,
-        TableDef? table,
+        TableDef table,
         IReadOnlyDictionary<string, long> rowIdsByKey,
         IReadOnlyList<CellRecord> cells,
         IReadOnlyDictionary<string, int> monthColumns,
@@ -142,7 +118,8 @@ public sealed class MonthRowResultOverlay(
             return cells;
         }
 
-        var calculatedRows = rowIdsByKey.Where(r => IsCalculatedRow(r.Key)).ToList();
+        var calculatedKeys = MonthColumnCalculatedRows.KeysOf(table);
+        var calculatedRows = rowIdsByKey.Where(r => calculatedKeys.Contains(r.Key)).ToList();
         if (calculatedRows.Count == 0)
         {
             return cells;
@@ -157,9 +134,7 @@ public sealed class MonthRowResultOverlay(
             return cells;
         }
 
-        var owners = table is null
-            ? []
-            : await OwnersAsync(documentId, periodKey, tableInstanceId, table, monthColumns, ct).ConfigureAwait(false);
+        var owners = await OwnersAsync(documentId, periodKey, tableInstanceId, table, monthColumns, ct).ConfigureAwait(false);
 
         // Своє читання — лише місяці, якими володіє перегляд; кожен період-власник — одне вузьке читання свого екземпляра.
         var reads = new Dictionary<int, (long Instance, List<string> Codes)>
@@ -325,6 +300,7 @@ public sealed class MonthRowResultOverlay(
     /// сітка показує їх розрахунковими, а не просто заблокованими.
     /// </summary>
     /// <param name="decisions">Рішення зрізу (<c>CanEditSliceAsync</c>).</param>
+    /// <param name="table">Опис таблиці (розрахункові рядки — її рядки «лише для читання»).</param>
     /// <param name="rowIdsByKey">Рядки екземпляра.</param>
     /// <param name="monthColumns">Місячні колонки (<see cref="MonthColumns"/>).</param>
     /// <returns>Ті самі рішення, якщо таблиця не має розрахункових рядків; інакше копія з позначками.</returns>
@@ -334,10 +310,12 @@ public sealed class MonthRowResultOverlay(
     /// </remarks>
     public static IReadOnlyDictionary<CellAddress, EditDecision> MarkCalculated(
         IReadOnlyDictionary<CellAddress, EditDecision> decisions,
+        TableDef table,
         IReadOnlyDictionary<string, long> rowIdsByKey,
         IReadOnlyDictionary<string, int> monthColumns)
     {
         ArgumentNullException.ThrowIfNull(decisions);
+        ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(rowIdsByKey);
         ArgumentNullException.ThrowIfNull(monthColumns);
 
@@ -346,7 +324,8 @@ public sealed class MonthRowResultOverlay(
             return decisions;
         }
 
-        var rowIds = rowIdsByKey.Where(r => IsCalculatedRow(r.Key)).Select(r => r.Value).ToHashSet();
+        var calculatedKeys = MonthColumnCalculatedRows.KeysOf(table);
+        var rowIds = rowIdsByKey.Where(r => calculatedKeys.Contains(r.Key)).Select(r => r.Value).ToHashSet();
         if (rowIds.Count == 0)
         {
             return decisions;

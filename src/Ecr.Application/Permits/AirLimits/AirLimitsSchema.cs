@@ -9,12 +9,16 @@ namespace Ecr.Application.Permits.AirLimits;
 /// <param name="NaeRegistryCode">NAE tree registry.</param>
 /// <param name="SubstanceRegistryCode">Substance registry (records <c>E&lt;code&gt;</c> with field <c>SUBSTANCE_CODE</c>).</param>
 /// <param name="RegionRegistryCode">✎ AIR-ON-AIR: default registry of the REGION scope column (role <c>air.region</c>).</param>
-/// <param name="AreaRegistryCode">Default registry of the AREA scope column (created by provisioning: <c>AIR_AREA</c>).</param>
+/// <param name="AreaRegistryCode">Default registry of the AREA scope column (role <c>air.area</c>).</param>
+/// <param name="AreaCreateCode">✎ no-hardcode: the code provisioning creates the Area registry with when it is absent (configuration
+/// <c>SystemRegistries:air.area</c>); the registry is created only when <paramref name="AreaRegistryCode"/> is this code;
+/// <c>null</c> — never created.</param>
 public sealed record AirLimitsSettings(
     string NaeRegistryCode,
     string SubstanceRegistryCode,
     string RegionRegistryCode,
-    string AreaRegistryCode = AirLimitsSchema.DefaultAreaRegistry);
+    string AreaRegistryCode,
+    string? AreaCreateCode = null);
 
 /// <summary>How a specification is bound to the permit tables (<see cref="AirLimitsSchema.Bind"/>).</summary>
 /// <param name="Spec">Fields renamed to the column codes: what preview and apply read and store.</param>
@@ -33,8 +37,6 @@ public static class AirLimitsSchema
     /// </summary>
     public const string TypeCode = "AIR";
 
-    /// <summary>The retired separate type (kept only to recognise it; never provisioned again).</summary>
-    public const string RetiredTypeCode = "AIR_LIMITS";
 
     /// <summary>✎ no-hardcode-templates PR8: system role of the Region registry (the registry is found by role, not code).</summary>
     public const string RegionRole = "air.region";
@@ -45,8 +47,6 @@ public static class AirLimitsSchema
     /// <summary>✎ no-hardcode-templates PR8: system role of the substance registry.</summary>
     public const string SubstanceRole = "air.substance";
 
-    /// <summary>✎ AIR-ON-AIR: default Area registry (OFFSHORE / ONSHORE), created by provisioning when absent.</summary>
-    public const string DefaultAreaRegistry = "AIR_AREA";
 
     /// <summary>Scope kind: free text (String column).</summary>
     public const string KindText = "Text";
@@ -67,7 +67,7 @@ public static class AirLimitsSchema
     public const string SubstanceCodeField = "SUBSTANCE_CODE";
 
     /// <summary>Built-in import profile code.</summary>
-    public const string ProfileCode = "ERA_TABLE_33";
+    public const string ProfileCode = RegistryImport.BuiltInImportProfiles.EraTable33Code;
 
     /// <summary>Area code of a region without areas.</summary>
     public const string NoArea = NaeAfTreeBuilder.NoArea;
@@ -463,7 +463,7 @@ public static class AirLimitsSchema
         string code, string en, string ru, string kz, string scope, string? registry, string? sibling, bool key, int order, bool required = true)
         => new(code, Names(en, ru, kz), "Lookup", null, required, key, null, null, null, scope, registry, sibling, null, order);
 
-    /// <summary>✎ AIR-ON-AIR: entries of the default Area registry (<see cref="DefaultAreaRegistry"/>): code → en / ru / kz.</summary>
+    /// <summary>✎ AIR-ON-AIR: entries of the default Area registry (<see cref="AirLimitsSettings.AreaCreateCode"/>): code → en / ru / kz.</summary>
     public static IReadOnlyList<(string Code, string En, string Ru, string Kz)> AreaEntries { get; } =
     [
         ("OFFSHORE", "Offshore", "Морской", "Теңіздегі"),

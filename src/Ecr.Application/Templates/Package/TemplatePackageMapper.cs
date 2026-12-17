@@ -426,7 +426,8 @@ public static class TemplatePackageMapper
                 r.ExportName,
                 r.ExportAliases.Count == 0
                     ? null
-                    : new SortedDictionary<string, int>(r.ExportAliases.ToDictionary(), StringComparer.Ordinal));
+                    : new SortedDictionary<string, int>(r.ExportAliases.ToDictionary(), StringComparer.Ordinal),
+                r.CalculationRole == Domain.Enums.RowCalculationRole.None ? null : r.CalculationRole);
         }
 
         private List<TemplatePackageFormulaDto> Formulas(

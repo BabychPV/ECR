@@ -958,7 +958,7 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
 
         // F_-рядок у шаблоні (розрахунковий рядок HSE400; значень у комірках немає — лише результати прогону).
         var fKey = $"F_R1_{doc.TableDefId}";
-        db.RowDefs.Add(new RowDef(doc.TableDefId, RowKey.Create(fKey), 10, Name(fKey), RowKind.Item));
+        db.RowDefs.Add(CalculatedRowFixture.Mark(new RowDef(doc.TableDefId, RowKey.Create(fKey), 10, Name(fKey), RowKind.Item)));
 
         // Місячний LANDUI: основний шаблон — Land, HSE400 прив'язано (doc.ProjectTemplate), календар 2026 зі станами §0.
         var land = new Template(EcrCode.Create($"LND{tag}"), Name("Land"), 1, Now);

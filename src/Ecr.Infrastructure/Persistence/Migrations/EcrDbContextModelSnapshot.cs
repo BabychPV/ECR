@@ -3159,6 +3159,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<byte>("CalculationRole")
+                        .HasColumnType("tinyint")
+                        .HasDefaultValue((byte)0, "DF_RowDef_CalcRole");
+
                     b.Property<string>("CellDefaultsJson")
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("CellDefaultsJson");

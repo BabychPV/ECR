@@ -288,7 +288,7 @@ public sealed class ScriptCalculatedOwnerPeriodSqlTests(SqlServerFixture sql)
         var sheet = new SheetDef(doc.TemplateVersionId, EcrCode.Create($"SH{doc.SheetDefId}"), Text("Sheet"), 1);
         SetId(sheet, doc.SheetDefId);
         var table = new TableDef(doc.SheetDefId, EcrCode.Create("TA"), Text("TA"), 1,
-            TableLayoutKind.MonthsInColumns, TableRowMode.Dynamic);
+            TableLayoutKind.MonthsInColumns, TableRowMode.Mixed); // ✎ PR11: розрахунковий рядок — у шаблоні
         SetId(table, doc.TableDefId);
         for (var m = 1; m <= 12; m++)
         {
@@ -298,6 +298,9 @@ public sealed class ScriptCalculatedOwnerPeriodSqlTests(SqlServerFixture sql)
             SetId(column, doc.MonthColumnDefIds[m - 1]);
             table.AddColumn(column);
         }
+
+        // ✎ no-hardcode PR11: розрахунковий рядок — рядок шаблону «лише для читання».
+        table.AddRow(CalculatedRowFixture.Mark(new RowDef(doc.TableDefId, RowKey.Create("F_Sum"), 1, Text("F_Sum"), RowKind.Item)));
 
         sheet.AddTable(table);
         var snapshot = new TemplateVersionSnapshot(

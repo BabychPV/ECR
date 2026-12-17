@@ -38,6 +38,12 @@ public sealed class RowDef : Entity<int>
     public RowKind RowKind { get; private set; }
     public int? ParentRowDefId { get; private set; }
     public bool IsReadOnly { get; private set; }
+
+    /// <summary>
+    /// ✎ no-hardcode PR11 (огляд L #1286): роль рядка в розрахунку місячних колонок (<see cref="RowCalculationRole"/>); не
+    /// залежить від <see cref="IsReadOnly"/> — рядок вводу, заблокований адміністратором, лишається вводом.
+    /// </summary>
+    public RowCalculationRole CalculationRole { get; private set; }
     public int? StyleId { get; private set; }
     public bool IsDeleted { get; private set; }
     public DateTime? DeletedAt { get; private set; }
@@ -238,6 +244,18 @@ public sealed class RowDef : Entity<int>
     /// Заборона ручного вводу в рядок (наприклад, підсумковий рядок балансу).
     /// </summary>
     public void SetReadOnly(bool readOnly) => IsReadOnly = readOnly;
+
+    /// <summary>Задає роль рядка в розрахунку місячних колонок (дані шаблону; не структурна зміна).</summary>
+    /// <param name="role">Роль.</param>
+    public void SetCalculationRole(RowCalculationRole role)
+    {
+        if (!Enum.IsDefined(role))
+        {
+            throw new ArgumentOutOfRangeException(nameof(role), role, null);
+        }
+
+        CalculationRole = role;
+    }
 
     /// <summary>
     /// Задає стиль рядка (<c>null</c> — стиль колонки без перекриття). Презентаційна операція за зразком

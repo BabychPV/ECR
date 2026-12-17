@@ -170,6 +170,7 @@ public sealed class TemplatePackageDraftWriter(
                     row.SetCellDefaults(r.CellDefaults);
                     row.SetExportName(r.ExportName);
                     row.SetExportAliases(r.ExportAliases);
+                    row.SetCalculationRole(r.CalculationRole ?? Domain.Enums.RowCalculationRole.None);
                     table.AddRow(row);
                 }
             }

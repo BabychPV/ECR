@@ -363,7 +363,7 @@ public sealed class AirTypeStartupTests
     private static async Task<List<string>> AreaEntriesAsync(SqlServerFixture database)
     {
         await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(database.ConnectionString).Options);
-        var def = await db.RegistryDefs.AsNoTracking().SingleAsync(d => d.Code == AirLimitsSchema.DefaultAreaRegistry);
+        var def = await db.RegistryDefs.AsNoTracking().SingleAsync(d => d.Code == AirTestSettings.AreaRegistry);
         return [.. (await db.RegistryEntries.AsNoTracking().Where(e => e.RegistryDefId == def.Id && !e.IsDeleted).ToListAsync())
             .Select(e => $"{e.Code}|{e.DisplayL10n.Get("en")}|{e.DisplayL10n.Get("ru")}|{e.DisplayL10n.Get("kz")}")
             .Order(StringComparer.Ordinal)];

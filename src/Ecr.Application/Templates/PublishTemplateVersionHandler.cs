@@ -280,14 +280,14 @@ public sealed partial class PublishTemplateVersionHandler(
         diagnostics = [.. diagnostics, .. PublishChecks.CheckLookupRegistries(version, usable)];
 
         // ✎ P4: клон старої версії з живою формулою на остаточно видалений довідник — відмова, а не тихий #REF у документах.
+        // ✎ no-hardcode PR11: будь-який довідник, названий живою формулою чи правилом і відсутній у даних (не перелік кодів у коді).
         if (registries is not null)
         {
-            foreach (var retired in Registries.Deletion.RegistryDeletionHandler.RetiredCodes)
+            foreach (var code in PublishChecks.MentionedRegistryCodes(version, formulaEngine).Order(StringComparer.OrdinalIgnoreCase))
             {
-                var mentions = PublishChecks.FindRegistryMentions(version, retired);
-                if (mentions.Count > 0 && await registries.FindDefinitionAsync(retired, ct).ConfigureAwait(false) is null)
+                if (await registries.FindDefinitionAsync(code, ct).ConfigureAwait(false) is null)
                 {
-                    diagnostics = [.. diagnostics, .. mentions];
+                    diagnostics = [.. diagnostics, .. PublishChecks.FindRegistryMentions(version, code)];
                 }
             }
         }

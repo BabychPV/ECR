@@ -3,6 +3,7 @@ using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.ValueObjects;
+using Ecr.Expressions.Binding;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -146,7 +147,12 @@ public sealed class FormulaErrorStore(EcrDbContext db) : IFormulaErrorStore
                     f == null ? null : f.Expression,
                     st == null ? null : st.Code,
                     sc == null ? null : sc.Code,
-                    rd == null ? null : rd.LabelL10n))
+                    rd == null ? null : rd.LabelL10n,
+                    (from d in db.FormulaDependencies
+                     where d.FormulaDefId == e.FormulaDefId && d.DependsOnKind == DependencyExtractor.KindSourceDocument
+                     join tm in db.Templates on d.SourceTemplateId equals (int?)tm.Id
+                     orderby tm.Id
+                     select tm.Code).FirstOrDefault()))
             .ToListAsync(ct)
             .ConfigureAwait(false);
     }
@@ -197,7 +203,12 @@ public sealed class FormulaErrorStore(EcrDbContext db) : IFormulaErrorStore
                     f == null ? null : f.Expression,
                     st == null ? null : st.Code,
                     sc == null ? null : sc.Code,
-                    rd == null ? null : rd.LabelL10n))
+                    rd == null ? null : rd.LabelL10n,
+                    (from d in db.FormulaDependencies
+                     where d.FormulaDefId == e.FormulaDefId && d.DependsOnKind == DependencyExtractor.KindSourceDocument
+                     join tm in db.Templates on d.SourceTemplateId equals (int?)tm.Id
+                     orderby tm.Id
+                     select tm.Code).FirstOrDefault()))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
