@@ -14,6 +14,7 @@ import {
 import {
   attentionTone,
   groupRows,
+  periodDocuments,
   stageFilter,
   type CampaignGroup,
   type CampaignGrouping,
@@ -44,6 +45,11 @@ const Dash = '—';
  * ⛔ Лічильники й перелік — по ВСІХ проєктах періоду, а не лише по тих, на які в користувача є грант (`Q15-07`):
  * доступ дає окреме право `Report.ViewCampaign`. Вибір проєкту в шапці — фільтр людини, а не межа грантів.
  *
+ * ✎ F-6: вибраний проєкт і пошук задають ОБСЯГ — підсумки сервера (вердикт, чипи, смуга, «не показано», найближчий
+ * день) описують саме його, і рядок під шапкою (`ScopeNote`) це називає. Перелік `projects` сервер віддає повним:
+ * вибір проєкту, заголовки секцій і «у періоді немає документів» (сума `projects[].documents`, а не `totals`, — інакше
+ * пошук без збігів сховав би шапку разом із полем пошуку).
+ *
  * ⛔ Підсумки, класи, строки, «хто має діяти» й порядок рахує СЕРВЕР (`GET /api/v1/campaign/documents`). Клієнт
  * нічого не додає й не пересортовує: у нього лише сторінка, і сума по ній брехала б.
  *
@@ -68,7 +74,7 @@ export function CampaignOverview({ periodKey }: CampaignOverviewProps): JSX.Elem
       isPending={periodKey !== null && query.isPending}
       error={query.error}
       data={data}
-      isEmpty={(page) => page.totals.documents === 0}
+      isEmpty={(page) => periodDocuments(page) === 0}
       emptyTitle={periodKey === null ? t('campaign.pickPeriod') : t('campaign.emptyTitle')}
       emptyHint={periodKey === null ? undefined : t('campaign.emptyHint')}
       skeleton="table"
@@ -92,9 +98,11 @@ export function CampaignOverview({ periodKey }: CampaignOverviewProps): JSX.Elem
           </div>
 
           {periodKey !== null && (
-            <Text size="xs" c="dimmed" data-campaign-scope="">
-              {t('campaign.countersScope', { period: formatPeriodKey(periodKey) || String(periodKey) })}
-            </Text>
+            <ScopeNote
+              periodKey={periodKey}
+              project={page.projects.find((p) => p.projectId === projectId)}
+              search={search.trim()}
+            />
           )}
 
           {page.totals.attention === null ? (
@@ -139,6 +147,37 @@ export function CampaignOverview({ periodKey }: CampaignOverviewProps): JSX.Elem
         </Stack>
       )}
     </AsyncBoundary>
+  );
+}
+
+/**
+ * ✎ F-6: що саме рахують числа нижче — період, вибраний проєкт, пошук (той, що вже пішов на сервер, після затримки
+ * вводу). Ключі — літералами (сторож каталогу).
+ */
+function ScopeNote({
+  periodKey,
+  project,
+  search,
+}: {
+  readonly periodKey: number;
+  readonly project: CampaignProjectRow | undefined;
+  readonly search: string;
+}): JSX.Element {
+  const period = formatPeriodKey(periodKey) || String(periodKey);
+  const filtered = project !== undefined || search.length > 0;
+  const text =
+    project === undefined
+      ? search.length === 0
+        ? t('campaign.countersScope', { period })
+        : t('campaign.att.scopeSearch', { period, search })
+      : search.length === 0
+        ? t('campaign.att.scopeProject', { period, project: project.projectCode })
+        : t('campaign.att.scopeProjectSearch', { period, project: project.projectCode, search });
+
+  return (
+    <Text size="xs" c="dimmed" data-campaign-scope={filtered ? 'filtered' : 'period'}>
+      {text}
+    </Text>
   );
 }
 
