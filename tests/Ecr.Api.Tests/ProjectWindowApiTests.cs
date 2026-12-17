@@ -130,7 +130,7 @@ public sealed class ProjectWindowApiTests(SqlServerFixture sql)
         using var app = new EcrApiFactory(sql);
         var client = await SignInAsync(app, s.UserName);
 
-        // Правило шаблону: «усе вікно — річні дані», власне вікно 40 (≤ 45 проєкту).
+        // Правило шаблону: «усе вікно — річні дані», власне вікно 40 (≤ типового вікна проєкту).
         var rule = await JsonAsync(app, await client.PutAsJsonAsync(
             Url($"{s.ProjectId}/templates/{s.ProjectTemplateId}/rule"),
             new { ruleKind = "WholeWindowYearData", windowOffsetDays = 40 }));
@@ -142,7 +142,7 @@ public sealed class ProjectWindowApiTests(SqlServerFixture sql)
 
         // Ширше за проєкт — 422; помісячне без набору — 422.
         await AssertErrorAsync(
-            await client.PutAsJsonAsync(Url($"{s.ProjectId}/templates/{s.ProjectTemplateId}/rule"), new { ruleKind = "WholeWindowYearData", windowOffsetDays = 46 }),
+            await client.PutAsJsonAsync(Url($"{s.ProjectId}/templates/{s.ProjectTemplateId}/rule"), new { ruleKind = "WholeWindowYearData", windowOffsetDays = ProjectWindowSettings.DefaultOffsetDays + 1 }),
             HttpStatusCode.UnprocessableEntity, "ECR-REQ-0422", "err.ECR-REQ-0422.templateWindowWider");
         await AssertErrorAsync(
             await client.PutAsJsonAsync(Url($"{s.ProjectId}/templates/{s.ProjectTemplateId}/rule"), new { ruleKind = "Monthly" }),
