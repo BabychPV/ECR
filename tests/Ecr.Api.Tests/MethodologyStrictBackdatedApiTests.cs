@@ -24,6 +24,8 @@ namespace Ecr.Api.Tests;
 [Collection("SqlServer")]
 public sealed class MethodologyStrictBackdatedApiTests(SqlServerFixture sql)
 {
+    private const string StrictScript = "const k = 1;";
+
     [Theory]
     [InlineData(0)]
     [InlineData(-30)]
@@ -88,7 +90,10 @@ public sealed class MethodologyStrictBackdatedApiTests(SqlServerFixture sql)
         var created = new DateTime(2026, 3, 1, 9, 0, 0, DateTimeKind.Utc);
 
         var legacy = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, createdByUserId: 1, created);
-        var strict = new MethodologyVersion(methodology.Id, "2.0", CalculationLevel.Configuration, createdByUserId: 1, created);
+        // ✎ 17.12: нова версія — лише скрипт (формульну не публікують); гард заднього числа той самий.
+        var strict = new MethodologyVersion(
+            methodology.Id, "2.0", CalculationLevel.Configuration, createdByUserId: 1, created, MethodologyEngine.Script);
+        strict.SetScript(StrictScript, Ecr.Scripting.ScriptCompiler.Hash(StrictScript));
         strict.SetModes(NumericMode.Strict, strict.CalendarMode, strict.TraceLevel);
         methodology.AddVersion(legacy);
         methodology.AddVersion(strict);

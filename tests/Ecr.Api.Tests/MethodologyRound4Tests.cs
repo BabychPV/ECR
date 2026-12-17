@@ -32,57 +32,14 @@ public sealed class MethodologyRound4Tests(SqlServerFixture sql)
 
     private static readonly string[] Permissions =
     [
-        "Calculation.View", "Calculation.EditConstant", "Calculation.EditFormula", "Calculation.EditRule",
-        "Calculation.Publish",
+        "Calculation.View", "Calculation.Publish",
     ];
-
-    // ── B-01 ──────────────────────────────────────────────────────────────
-
-    /// <remarks>
-    /// Мутація: прибрати виклик <c>MethodologyUnitChecks.RequireKnownAsync</c> з
-    /// відповідного обробника — рядок стає <c>500</c> (<c>FK_MC_Unit</c> /
-    /// <c>FK_MO_Unit</c> / <c>FK_MF_Unit</c>).
-    /// </remarks>
-    [Theory]
-    [InlineData("constants")]
-    [InlineData("outputs")]
-    [InlineData("formulas")]
-    [Trait(TestCategories.Stage, TestCategories.Stage4)]
-    [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Неіснуюча_одиниця_дає_422_з_ключем_а_не_500(string kind)
-    {
-        using var app = new EcrApiFactory(sql);
-        using var client = (await SignedInAsync(app).ConfigureAwait(true)).Client;
-        var stand = await StandAsync(authorUserId: 1).ConfigureAwait(true);
-
-        object body = kind switch
-        {
-            "constants" => new
-            {
-                kind = "Numeric", value = 1.5m, unitId = 999_999, textValue = (string?)null,
-                validFrom = (string?)null, validTo = (string?)null, category = (string?)null,
-                substanceEntryId = (long?)null, source = (string?)null,
-            },
-            "outputs" => new { unitId = 999_999, ordinal = 1 },
-            _ => new { expression = "CST.EF_CO2 * 2", resultType = "Number", outputUnitId = 999_999, argumentsCsv = (string?)null },
-        };
-
-        var response = await client.PutAsJsonAsync(
-            new Uri($"{VersionUrl(stand)}/{kind}/R4M_X", UriKind.Relative), body).ConfigureAwait(true);
-
-        var problem = await ProblemAsync(response, HttpStatusCode.UnprocessableEntity).ConfigureAwait(true);
-
-        Assert.Equal("err.ECR-CALC-0422.unknownUnit", problem.GetProperty("messageKey").GetString());
-        Assert.Equal(
-            "R4M_X: unit 999999 does not exist in the unit catalog.",
-            problem.GetProperty("detail").GetString());
-    }
 
     // ── F-14 → D-440 ──────────────────────────────────────────────────────
 
     /// <remarks>
     /// D-440: правило чотирьох очей скасоване — автор, що публікує свою версію, проходить далі до
-    /// справжніх перевірок публікації (тут — порожній золотий набір), а не отримує відмову
+    /// справжніх перевірок публікації (тут — скрипт без виходів), а не отримує відмову
     /// «чотири ока». Мутація: повернути відмову автору в <c>PublishMethodologyHandler</c> —
     /// 409 замість 422, тест червоний.
     /// </remarks>
@@ -95,43 +52,15 @@ public sealed class MethodologyRound4Tests(SqlServerFixture sql)
         using var app = new EcrApiFactory(sql);
         var signedIn = await SignedInAsync(app).ConfigureAwait(true);
         using var client = signedIn.Client;
-        var stand = await StandAsync(authorUserId: signedIn.UserId).ConfigureAwait(true);
+        var stand = await StandAsync(authorUserId: signedIn.UserId, script: Ecr.Application.Calculations.Scripting.ScriptStarter.Text)
+            .ConfigureAwait(true);
 
         var problem = await PublishExpecting(client, stand, HttpStatusCode.UnprocessableEntity).ConfigureAwait(true);
 
+        // ✎ 17.12: версія-скрипт (формульну не публікують) — заготовка без виходів зупиняється на перевірках публікації
+        // (`publishChecksFailed`), а не на «чотирьох очах».
         Assert.Equal("ECR-CALC-0422", problem.GetProperty("errorCode").GetString());
-        Assert.Equal("err.ECR-CALC-0422.goldenSetEmpty", problem.GetProperty("messageKey").GetString());
-    }
-
-    // ── F-15 / B-12 ───────────────────────────────────────────────────────
-
-    /// <remarks>
-    /// Мутація: повернути <c>["count"] = problems.Count</c> (int) у
-    /// <c>PublishMethodologyHandler.Reject</c> — у <c>detail</c> лишається сире
-    /// <c>{count}</c>; прибрати <c>["problems"]</c> — переліку немає.
-    /// </remarks>
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage4)]
-    [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Відмова_перевірок_публікації_підставляє_число_й_віддає_перелік_ключами()
-    {
-        using var app = new EcrApiFactory(sql);
-        using var client = (await SignedInAsync(app).ConfigureAwait(true)).Client;
-
-        // Бібліотека з правилом прив'язки — рівно одна проблема
-        // (`publish.problem.libraryHasRules`), без формул, тож перелік
-        // відхиляє публікацію раніше за порожній золотий набір.
-        var stand = await StandAsync(authorUserId: 1, library: true).ConfigureAwait(true);
-
-        var problem = await PublishExpecting(client, stand, HttpStatusCode.UnprocessableEntity).ConfigureAwait(true);
-
         Assert.Equal("err.ECR-CALC-0422.publishChecksFailed", problem.GetProperty("messageKey").GetString());
-        Assert.Equal("The version failed pre-publication checks (1 problems).", problem.GetProperty("detail").GetString());
-
-        var items = problem.GetProperty("problems").EnumerateArray().ToList();
-        var item = Assert.Single(items);
-        Assert.Equal("publish.problem.libraryHasRules", item.GetProperty("messageKey").GetString());
-        Assert.Equal("1", item.GetProperty("args").GetProperty("count").GetString());
     }
 
     // ── D-556 ─────────────────────────────────────────────────────────────
@@ -149,7 +78,8 @@ public sealed class MethodologyRound4Tests(SqlServerFixture sql)
     {
         using var app = new EcrApiFactory(sql);
         using var client = (await SignedInAsync(app).ConfigureAwait(true)).Client;
-        var stand = await StandAsync(authorUserId: 1, library: true, libraryRules: false).ConfigureAwait(true);
+        var stand = await StandAsync(authorUserId: 1, library: true, libraryRules: false, script: "function twice(a) = a * 2;")
+            .ConfigureAwait(true);
 
         var response = await client.PostAsJsonAsync(
             new Uri($"{VersionUrl(stand)}/publish", UriKind.Relative),
@@ -227,7 +157,11 @@ public sealed class MethodologyRound4Tests(SqlServerFixture sql)
     }
 
     /// <summary>Методологія з версією-чернеткою; вміст — повз обробники.</summary>
-    private async Task<Stand> StandAsync(int authorUserId, bool library = false, bool libraryRules = true)
+    /// <remarks>
+    /// ✎ 17.12 (integ-ms-formulas-api-retire): <paramref name="script"/> — версія-скрипт (нові версії публікуються лише
+    /// скриптом); без нього — наявна формульна чернетка (читання, журнал).
+    /// </remarks>
+    private async Task<Stand> StandAsync(int authorUserId, bool library = false, bool libraryRules = true, string? script = null)
     {
         await using var db = new EcrDbContext(Options());
 
@@ -246,7 +180,13 @@ public sealed class MethodologyRound4Tests(SqlServerFixture sql)
 
         var version = new MethodologyVersion(
             methodology.Id, "1.0", CalculationLevel.Configuration, createdByUserId: authorUserId,
-            new DateTime(2026, 3, 1, 9, 0, 0, DateTimeKind.Utc));
+            new DateTime(2026, 3, 1, 9, 0, 0, DateTimeKind.Utc),
+            script is null ? MethodologyEngine.Formulas : MethodologyEngine.Script);
+        if (script is not null)
+        {
+            version.SetScript(script, Ecr.Scripting.ScriptCompiler.Hash(script));
+        }
+
         db.MethodologyVersions.Add(version);
         await db.SaveChangesAsync().ConfigureAwait(false);
 

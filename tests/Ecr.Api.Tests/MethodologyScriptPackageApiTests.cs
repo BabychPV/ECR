@@ -96,6 +96,22 @@ public sealed class MethodologyScriptPackageApiTests(SqlServerFixture sql)
     private EcrDbContext Context()
         => new(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
 
+    /// <summary>Наявна формульна версія-чернетка (формульний авторинг виведено 17.12 — повз API).</summary>
+    private async Task<Created> SeedFormulaVersionAsync()
+    {
+        var code = $"MF{Guid.NewGuid():N}"[..12];
+        await using var db = Context();
+        var methodology = new Methodology(
+            EcrCode.Create(code), new LocalizedText(new Dictionary<string, string> { ["en"] = "Formula methodology" }));
+        var draft = new MethodologyVersion(
+            methodology.Id, "1.0", CalculationLevel.Configuration, createdByUserId: 1,
+            new DateTime(2026, 3, 1, 9, 0, 0, DateTimeKind.Utc));
+        methodology.AddVersion(draft);
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        return new Created(methodology.Id, draft.Id, code);
+    }
+
     // ---------- HTTP-помічники ----------
 
     private static async Task<JsonDocument> JsonAsync(HttpResponseMessage response, HttpStatusCode expected)
@@ -521,7 +537,7 @@ public sealed class MethodologyScriptPackageApiTests(SqlServerFixture sql)
         var nobody = await SignInAsync(app, []).ConfigureAwait(true);
 
         var script = await CreateAsync(editor, "const k = 5;", kind: 2).ConfigureAwait(true);
-        var formulas = await CreateAsync(editor, string.Empty, engine: null).ConfigureAwait(true);
+        var formulas = await SeedFormulaVersionAsync().ConfigureAwait(true);
         var package = await ExportAsync(viewer, script.VersionId).ConfigureAwait(true);
 
         // Експорт.

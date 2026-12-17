@@ -79,18 +79,12 @@ public sealed class CalculationOrchestratorConcurrencyScenarios(SqlServerFixture
         var tableInstanceId = await TableInstanceAsync(app, admin.Client, doc.DocumentId, doc.PeriodKey);
 
         // A записується в ОБИДВА фіксовані рядки: правило відбору нижче
-        // (ALL_ROWS, matchJson "{}") бере обидва, і рядок без A дав би
+        // (скрипт без умов) бере обидва, і рядок без A дав би
         // відмову формули з причини, яка тут не перевіряється.
         foreach (var rowKey in doc.RowKeys)
         {
             await WriteAAsync(app, admin.Client, doc.DocumentId, tableInstanceId, doc.PeriodKey, rowKey, 4m);
         }
-
-        var units = await admin.Client.GetAsync(new Uri("/api/v1/units", UriKind.Relative));
-        Assert.Equal(HttpStatusCode.OK, units.StatusCode);
-        var unitId = (await units.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray()
-            .First(u => string.Equals(u.GetProperty("code").GetString(), "t", StringComparison.Ordinal))
-            .GetProperty("id").GetInt32();
 
         var (out1ColumnId, out2ColumnId) = await ResultColumnIdsAsync(admin.Client, doc.VersionId);
 
@@ -98,9 +92,9 @@ public sealed class CalculationOrchestratorConcurrencyScenarios(SqlServerFixture
         // документа — саме той пакет, на якому гілки `RunAsync` рахувалися
         // паралельно і до фіксу ділили один `EcrDbContext`.
         await ArrangeMethodologyAsync(
-            app, admin, publisher, "Q249m1", "OUT1RESULT", out1ColumnId, doc, tableInstanceId, unitId);
+            app, admin, publisher, "Q249m1", "OUT1RESULT", out1ColumnId, doc, tableInstanceId);
         await ArrangeMethodologyAsync(
-            app, admin, publisher, "Q249m2", "OUT2RESULT", out2ColumnId, doc, tableInstanceId, unitId);
+            app, admin, publisher, "Q249m2", "OUT2RESULT", out2ColumnId, doc, tableInstanceId);
 
         var recalc = await admin.Client.PostAsJsonAsync(
             new Uri($"/api/v1/documents/{doc.DocumentId}/recalculate", UriKind.Relative),
@@ -152,18 +146,22 @@ public sealed class CalculationOrchestratorConcurrencyScenarios(SqlServerFixture
         Assert.Equal(4m, JsonNumber.AsDecimal(out2.GetProperty("value")));
     }
 
-    /// <summary>Заводить методологію з тотожною формулою <c>@A</c>, публікує і прив'язує до колонки.</summary>
+    /// <summary>Заводить методологію-скрипт із тотожним виходом <c>row.A</c>, публікує і прив'язує до колонки.</summary>
     private static async Task ArrangeMethodologyAsync(
         EcrApiFactory app, Provisioning.Administrator admin, Provisioning.Administrator publisher,
         string prefix, string outputCode, int columnDefId, DataEntryScenarios.RealDocument doc,
-        long tableInstanceId, int unitId)
+        long tableInstanceId)
     {
         var methodologyId = await CreateMethodologyAsync(app, admin.Client, prefix);
         var versionId = await CreateDraftVersionAsync(app, admin.Client, methodologyId, "1.0.0");
 
-        await SaveFormulaAsync(app, admin.Client, methodologyId, versionId, outputCode, "@A", "A", unitId);
-        await SaveOutputAsync(app, admin.Client, methodologyId, versionId, outputCode, unitId);
-        await SaveRuleAsync(app, admin.Client, methodologyId, versionId, "ALL_ROWS", "{}", priority: 1);
+        // ✎ 17.12 (integ-ms-formulas-api-retire): методологія — скриптом (формульного авторингу немає); тотожний вихід
+        // `row.A` по всіх рядках таблиці — те саме, що формула `@A` з правилом ALL_ROWS.
+        var tableCode = await CalculationScenarios.LiveTableAsync(
+            app, doc.VersionId, await TableCodeAsync(admin.Client, doc.VersionId, doc.TableDefId));
+        await SaveScriptAsync(
+            app, admin.Client, methodologyId, versionId,
+            $"rows from {tableCode};\noutput {outputCode} : t = row.A;");
         await SaveTestCaseAsync(
             app, admin.Client, methodologyId, versionId, "GOLDEN",
             Input(doc, tableInstanceId, argument: 4m), $$"""{"{{outputCode}}":4}""");
@@ -268,43 +266,39 @@ public sealed class CalculationOrchestratorConcurrencyScenarios(SqlServerFixture
     {
         var response = await client.PostAsJsonAsync(
             new Uri($"/api/v1/methodologies/{methodologyId}/versions", UriKind.Relative),
-            new { versionNumber, copyFromVersionId = (int?)null, level = "Configuration" });
+            new { versionNumber, copyFromVersionId = (int?)null, level = "Configuration", engine = "Script" });
 
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"версія {versionNumber}: {response.StatusCode}: {app.ErrorsText}");
 
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
     }
 
-    private static async Task SaveFormulaAsync(
-        EcrApiFactory app, HttpClient client, int methodologyId, int versionId,
-        string code, string expression, string argumentsCsv, int unitId)
+    private static async Task SaveScriptAsync(
+        EcrApiFactory app, HttpClient client, int methodologyId, int versionId, string text)
     {
         var response = await client.PutAsJsonAsync(
-            new Uri($"/api/v1/methodologies/{methodologyId}/versions/{versionId}/formulas/{code}", UriKind.Relative),
-            new { expression, resultType = "Number", outputUnitId = unitId, argumentsCsv });
+            new Uri($"/api/v1/methodologies/{methodologyId}/versions/{versionId}/script", UriKind.Relative),
+            new { text });
+        var body = await response.Content.ReadAsStringAsync();
 
-        Assert.True(response.StatusCode == HttpStatusCode.OK, $"формула {code}: {response.StatusCode}: {app.ErrorsText}");
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"скрипт: {response.StatusCode}: {body}: {app.ErrorsText}");
+        Assert.True(
+            JsonDocument.Parse(body).RootElement.GetProperty("diagnostics").GetArrayLength() == 0,
+            $"діагностики скрипта: {body}");
     }
 
-    private static async Task SaveOutputAsync(
-        EcrApiFactory app, HttpClient client, int methodologyId, int versionId, string code, int unitId)
+    /// <summary>Код таблиці документа зі структури версії шаблону.</summary>
+    private static async Task<string> TableCodeAsync(HttpClient client, int versionId, int tableDefId)
     {
-        var response = await client.PutAsJsonAsync(
-            new Uri($"/api/v1/methodologies/{methodologyId}/versions/{versionId}/outputs/{code}", UriKind.Relative),
-            new { unitId, ordinal = 1 });
+        var structure = await client.GetAsync(
+            new Uri($"/api/v1/template-versions/{versionId}/structure", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.OK, structure.StatusCode);
 
-        Assert.True(response.StatusCode == HttpStatusCode.OK, $"вихід {code}: {response.StatusCode}: {app.ErrorsText}");
-    }
-
-    private static async Task SaveRuleAsync(
-        EcrApiFactory app, HttpClient client, int methodologyId, int versionId,
-        string code, string matchJson, int priority)
-    {
-        var response = await client.PutAsJsonAsync(
-            new Uri($"/api/v1/methodologies/{methodologyId}/versions/{versionId}/rules/{code}", UriKind.Relative),
-            new { matchJson, priority, isActive = true });
-
-        Assert.True(response.StatusCode == HttpStatusCode.OK, $"правило {code}: {response.StatusCode}: {app.ErrorsText}");
+        return (await structure.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("sheets").EnumerateArray()
+            .SelectMany(sheet => sheet.GetProperty("tables").EnumerateArray())
+            .First(t => t.GetProperty("id").GetInt32() == tableDefId)
+            .GetProperty("code").GetString()!;
     }
 
     private static async Task SaveTestCaseAsync(
