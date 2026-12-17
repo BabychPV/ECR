@@ -27,6 +27,7 @@ public sealed class DataSourceStore(EcrDbContext db) : IDataSourceStore
     public async Task<IReadOnlyList<DataSourceRow>> ListAsync(CancellationToken ct)
     {
         var sources = await db.DataSources.AsNoTracking()
+            .Where(s => s.DeletedAt == null) // ✎ integ-source-delete-cascade: видалені — у кошику
             .OrderBy(s => s.Code)
             .Take(MaxSources)
             .ToListAsync(ct)
@@ -35,6 +36,7 @@ public sealed class DataSourceStore(EcrDbContext db) : IDataSourceStore
         // ⚠ Стеля стоїть і на лічильниках: груп не може бути більше, ніж джерел,
         // але межа має бути записана в запиті, а не у здогадці про дані.
         var entities = await db.SourceEntities.AsNoTracking()
+            .Where(e => e.DeletedAt == null)
             .GroupBy(e => e.DataSourceId)
             .Select(g => new { DataSourceId = g.Key, Count = g.Count() })
             .OrderBy(g => g.DataSourceId)
@@ -67,7 +69,7 @@ public sealed class DataSourceStore(EcrDbContext db) : IDataSourceStore
     /// зараз правитимуть, і вимкнене джерело — саме те, яке вмикають назад.
     /// </remarks>
     public async Task<DataSource?> FindAsync(int dataSourceId, CancellationToken ct)
-        => await db.DataSources.FirstOrDefaultAsync(s => s.Id == dataSourceId, ct).ConfigureAwait(false);
+        => await db.DataSources.FirstOrDefaultAsync(s => s.Id == dataSourceId && s.DeletedAt == null, ct).ConfigureAwait(false); // ✎ #1300: кошик — не ціль
 
     /// <inheritdoc />
     public async Task<bool> IsCodeTakenAsync(string code, int? exceptId, CancellationToken ct)
@@ -94,9 +96,6 @@ public sealed class DataSourceStore(EcrDbContext db) : IDataSourceStore
 
     /// <inheritdoc />
     public void Add(DataSource source) => db.DataSources.Add(source);
-
-    /// <inheritdoc />
-    public void Remove(DataSource source) => db.DataSources.Remove(source);
 
     /// <inheritdoc />
     public void Forget(DataSource source) => db.Entry(source).State = EntityState.Detached;

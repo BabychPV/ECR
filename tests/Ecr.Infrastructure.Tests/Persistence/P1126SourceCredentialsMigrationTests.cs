@@ -100,16 +100,16 @@ public sealed class P1126SourceCredentialsMigrationTests(SqlServerFixture sql)
                    AND c.name IN (N'AuthMode', N'UserName', N'PasswordProtected', N'CredentialsRejectedAt')
                 """));
 
-        await using var db = CreateContext(cs);
-        var sources = await db.DataSources.AsNoTracking().OrderBy(s => s.Code).ToListAsync();
-        Assert.Equal(["FLERT", "PI_MAIN"], sources.Select(s => s.Code));
-        Assert.All(sources, s =>
-        {
-            Assert.Equal(SourceAuthMode.Windows, s.AuthMode);
-            Assert.Null(s.UserName);
-            Assert.False(s.HasPassword);
-            Assert.Null(s.CredentialsRejectedAt);
-        });
+        // ⚠ Через SQL, а не повну сутність EF: база стоїть на цій міграції, а модель уже знає пізніші колонки (DeletedAt,
+        // integ-source-delete-cascade) — читання сутністю впало б на «Invalid column name».
+        Assert.Equal(
+            $"FLERT:{(int)SourceAuthMode.Windows}:::;PI_MAIN:{(int)SourceAuthMode.Windows}:::",
+            await ScalarAsync<string>(cs, """
+                SELECT STRING_AGG(Code + N':' + CAST(AuthMode AS nvarchar(3)) + N':' + ISNULL(UserName, N'') + N':'
+                                  + CASE WHEN PasswordProtected IS NULL THEN N'' ELSE N'p' END + N':'
+                                  + ISNULL(CONVERT(nvarchar(30), CredentialsRejectedAt, 126), N''), N';') WITHIN GROUP (ORDER BY Code)
+                  FROM ext.DataSource
+                """));
     }
 
     /// <summary>Два джерела, як на майданчику: FLERT (Sql) і PI (PiSqlClient), обидва Windows.</summary>

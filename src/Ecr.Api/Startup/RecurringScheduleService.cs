@@ -419,6 +419,11 @@ public sealed partial class RecurringScheduleService(
             .ScheduleAsync<Infrastructure.Jobs.RowWindowRefetchJob>(HourlyCron, null, CancellationToken.None)
             .ConfigureAwait(false);
 
+        // ✎ integ-source-delete-cascade: щогодинний прохід кошика — прострочені й обірвані стирання (порціями, з місця обриву).
+        await scheduler
+            .ScheduleAsync<Application.Sources.Deletion.ISourceDeletionPurgeJob>(HourlyCron, null, CancellationToken.None)
+            .ConfigureAwait(false);
+
         // ✎ project-window (етап 5b, §8.3): чернетки проєктів наступного року, нагадування, «дані PI без активного
         // проєкту». Перемикач — `Projects.Rollover.Enabled` і колонка проєкту; cron — константа (не ключ конфігурації).
         await scheduler

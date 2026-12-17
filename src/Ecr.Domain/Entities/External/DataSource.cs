@@ -68,6 +68,13 @@ public sealed class DataSource : Entity<int>
     public int MaxParallel { get; private set; }
     public bool IsActive { get; private set; }
 
+    /// <summary>
+    /// ✎ integ-source-delete-cascade: коли об'єкт видалено м'яко (кошик, <c>ext.SourceDeletion</c>); <c>null</c> — не видалено.
+    /// Видалений зникає з переліків і не збирається; у межах утримання його повертає «Відновити», після — фонове стирання.
+    /// Пишеться лише сховищем видалення (SQL, одна транзакція з вимкненням збору).
+    /// </summary>
+    public DateTime? DeletedAt { get; private set; }
+
     /// <summary>Найбільша довжина логіна джерела (домен разом з іменем); та сама, що в стовпці.</summary>
     public const int UserNameMaxLength = 256;
 

@@ -304,6 +304,9 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     // ext
     public DbSet<DataSource> DataSources => Set<DataSource>();
     public DbSet<SourceEntity> SourceEntities => Set<SourceEntity>();
+
+    /// <summary>✎ integ-source-delete-cascade: кошик видалених з'єднань, сутностей і потоків.</summary>
+    public DbSet<SourceDeletion> SourceDeletions => Set<SourceDeletion>();
     public DbSet<EntityFieldMap> EntityFieldMaps => Set<EntityFieldMap>();
     public DbSet<CollectionSchedule> CollectionSchedules => Set<CollectionSchedule>();
     public DbSet<RawDataPoint> RawDataPoints => Set<RawDataPoint>();

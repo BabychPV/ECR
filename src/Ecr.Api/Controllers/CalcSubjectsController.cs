@@ -3,6 +3,8 @@ using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Ecr.Api.Security;
+using Ecr.Domain.Entities.External;
 
 namespace Ecr.Api.Controllers;
 
@@ -19,6 +21,7 @@ namespace Ecr.Api.Controllers;
 [ApiController]
 [Route("api/v1/calc-subjects")]
 [Authorize]
+[RejectTrashedSource(SourceDeletionKind.CalcSubject)] // ✎ L-рев'ю #1300 MED-4: у кошику — не змінюється й не запускається
 public sealed class CalcSubjectsController(
     CalcSubjectService service,
     ExportCalcSubjectResultsHandler export,
@@ -34,6 +37,7 @@ public sealed class CalcSubjectsController(
     /// <param name="id">Потік.</param>
     /// <param name="body">Сутність збору.</param>
     /// <param name="ct">Скасування.</param>
+    [RejectTrashedSource(SourceDeletionKind.SourceEntity, Body = "SourceEntityId")]
     [HttpPost("{id:int}/inputs")]
     [ProducesResponseType<CalcSubjectStreamDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -56,6 +60,8 @@ public sealed class CalcSubjectsController(
     /// <summary>✎ integ-calc-pi-1: створює потік (<c>Integration.Manage</c> + <c>Calculation.ManageSourceBinding</c>, SRC-4); колонки перевіряються на перших рядках вʼюхи.</summary>
     /// <param name="body">Конфігурація.</param>
     /// <param name="ct">Скасування.</param>
+    [RejectTrashedSource(SourceDeletionKind.DataSource, Body = "DataSourceId")]
+    [RejectTrashedSource(SourceDeletionKind.SourceEntity, Body = "SourceEntityId")]
     [HttpPost("streams")]
     [ProducesResponseType<CalcSubjectStreamDto>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -71,6 +77,8 @@ public sealed class CalcSubjectsController(
     /// <param name="id">Потік.</param>
     /// <param name="body">Конфігурація.</param>
     /// <param name="ct">Скасування.</param>
+    [RejectTrashedSource(SourceDeletionKind.DataSource, Body = "DataSourceId")]
+    [RejectTrashedSource(SourceDeletionKind.SourceEntity, Body = "SourceEntityId")]
     [HttpPut("{id:int}/stream")]
     [ProducesResponseType<CalcSubjectStreamDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

@@ -649,7 +649,6 @@ public static class DependencyInjection
         services.AddSingleton<Integration.SourceProbeGate>();
         services.AddScoped<Integration.ListDataSourcesHandler>();
         services.AddScoped<Integration.SaveDataSourceHandler>();
-        services.AddScoped<Integration.DeleteDataSourceHandler>();
         services.AddScoped<Integration.TestDataSourceConnectionHandler>();
         services.AddSingleton<Integration.SourceTargetLockout>();
         services.AddScoped<Integration.TestDataSourceFormHandler>();
@@ -684,6 +683,9 @@ public static class DependencyInjection
         services.AddScoped<Sources.SetSourceEntityRegistryPolicyHandler>(); // D-212: політика синку довідника
         services.AddScoped<Sources.SetSourceEntityKeyAttributeHandler>(); // PI-FLOW-C2: атрибут бізнес-ключа
         services.AddScoped<Sources.SetSourceEntityActiveHandler>(); // fx-source-entity-active-toggle
+        services.AddScoped<Sources.Deletion.SourceDeleteHandler>(); // ✎ integ-source-delete-cascade: кошик з'єднань/сутностей/потоків
+        services.AddScoped<Sources.Deletion.SourceDeletionPurgeHandler>();
+        services.AddScoped<Sources.Deletion.ISourceDeletionScheduling, Sources.Deletion.SourceDeletionScheduling>();
         services.AddScoped<Sources.SetSourceEntityColumnsHandler>(); // integ-pi-source-wizard lane 2: колонки з ролями
         services.AddScoped<Sources.SourceDryRunHandler>(); // integ-pi-source-wizard lane 4: пробне читання по місяцях
         services.AddScoped<Sources.SourceStreamFromRolesHandler>(); // integ-pi-source-wizard lane 5: потік з ролей

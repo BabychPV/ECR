@@ -5,7 +5,6 @@ vi.mock('@/api/client', () => ({ apiFetch: (path: string, init?: RequestInit) =>
 
 import {
   createDataSource,
-  deleteDataSource,
   listDataSources,
   type SaveDataSourceBody,
   testDataSource,
@@ -35,29 +34,27 @@ describe('features/integration/dataSourceApi', () => {
     await createDataSource(body);
     await updateDataSource(3, { ...body, isActive: false }, RowVersion);
     await testDataSource(3);
-    await deleteDataSource(3, RowVersion);
 
     expect(apiFetch.mock.calls.map(([path, init]) => `${init?.method ?? 'GET'} ${path}`)).toEqual([
       'GET /api/v1/data-sources',
       'POST /api/v1/data-sources',
       'PUT /api/v1/data-sources/3',
       'POST /api/v1/data-sources/3/test',
-      'DELETE /api/v1/data-sources/3',
     ]);
   });
 
-  it('зміна і видалення несуть If-Match із версією рядка, а перелік, створення й перевірка — ні', async () => {
+  // ✎ integ-source-delete-cascade: видалення — sourceDeletionApi (If-Match версії з перегляду наслідків).
+  it('зміна несе If-Match із версією рядка, а перелік, створення й перевірка — ні', async () => {
     await listDataSources();
     await createDataSource(body);
     await updateDataSource(3, body, RowVersion);
-    await deleteDataSource(3, RowVersion);
     await testDataSource(3);
 
     // ⛔ Без заголовка сервер відповідає 422, а зі старою версією — 409: дві
     // одночасні правки одного з'єднання більше не затирають одна одну мовчки.
     const headers = apiFetch.mock.calls.map(([, init]) => new Headers(init?.headers).get('If-Match'));
 
-    expect(headers).toEqual([null, null, `"${RowVersion}"`, `"${RowVersion}"`, null]);
+    expect(headers).toEqual([null, null, `"${RowVersion}"`, null]);
   });
 
   it('перевірка з’єднання йде без причини й зі signal скасування, а вимкнення — зміною, не видаленням', async () => {

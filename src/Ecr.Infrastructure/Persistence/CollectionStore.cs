@@ -25,11 +25,11 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
 {
     /// <inheritdoc />
     public Task<SourceEntity?> FindSourceEntityAsync(int sourceEntityId, CancellationToken ct)
-        => db.SourceEntities.FirstOrDefaultAsync(e => e.Id == sourceEntityId && e.IsActive, ct);
+        => db.SourceEntities.FirstOrDefaultAsync(e => e.Id == sourceEntityId && e.IsActive && e.DeletedAt == null, ct); // ✎ #1300: кошик — не ціль
 
     /// <inheritdoc />
     public Task<SourceEntity?> FindSourceEntityAnyStateAsync(int sourceEntityId, CancellationToken ct)
-        => db.SourceEntities.FirstOrDefaultAsync(e => e.Id == sourceEntityId, ct);
+        => db.SourceEntities.FirstOrDefaultAsync(e => e.Id == sourceEntityId && e.DeletedAt == null, ct); // ✎ #1300: з кошика — лише «Відновити»
 
     /// <inheritdoc />
     public async Task<bool> HasSyncedKeysAsync(int sourceEntityId, CancellationToken ct)
@@ -804,6 +804,7 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         // звернень до бази.
         var entities = await db.SourceEntities
             .AsNoTracking()
+            .Where(e => e.DeletedAt == null) // ✎ integ-source-delete-cascade: видалені — у кошику
             .OrderBy(e => e.Code)
             .Take(MaxSourceEntities)
             .Select(e => new

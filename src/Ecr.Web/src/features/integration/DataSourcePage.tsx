@@ -1,25 +1,22 @@
-import { Suspense, useId, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Alert, Anchor, Badge, Button, Group, Loader, Stack, Tabs, Text, Title } from '@mantine/core';
-import { notifications } from '@mantine/notifications';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
 import type { SourceEntityStatus } from '@/api/types';
 import { formatNumber } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
-import { ConfirmModal } from '@/shared/ui/ConfirmModal';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { KeyValue, type KeyValueItem } from '@/shared/ui/KeyValue';
 import { useUrlState } from '@/shared/ui/useUrlState';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { DataSourceFormModal, DataSourceScheduleTab, SourceEntitiesTab, SourceEventsTab } from './lazyDataSourceForm';
 import { CredentialsStateBadge, credentialsStateKeyOf } from './CredentialsStateBadge';
 import { runSourceTest, useSourceTestRunning } from './sourceTest';
-import { deleteDataSource, testDataSource, type DataSource } from './dataSourceApi';
-import { DataSourcesQueryKey } from './dataSourcesKey';
+import { testDataSource, type DataSource } from './dataSourceApi';
 import { dataSourceName } from './dataSourceName';
 import { connectionTabs, ownEntities, resolveConnectionTab, type ConnectionTab } from './connectionPageModel';
 import { SourceEntitiesQueryKey } from './sourceEntityApi';
+import { SourceDeleteDialog } from './SourceDeleteDialog';
 
 /** Назва з'єднання — у `dataSourceName.ts` (`D-132`); реекспорт, щоб наявні імпорти й тести не змінювались. */
 export { dataSourceName };
@@ -128,43 +125,13 @@ export function DataSourcePage({
   });
   const entityCount = entities.data === undefined ? null : ownEntities(entities.data, source.id).length;
 
-  const queryClient = useQueryClient();
   // ⛔ Перевірка — без діалогу (source-test-hang): стан «йде» у модулі `sourceTest`, а не тут, тож закрита сторінка
   // не губить ні запит, ні сповіщення з результатом. Кнопка в стані loading — лише для ЦЬОГО з'єднання.
   const testing = useSourceTestRunning(source.code);
   const testLoading = usePendingLoading(testing);
   const [editing, setEditing] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-
-  /*
-   * ⚠ Заздалегідь, за лічильниками рядка: та сама умова, що й на сервері (`sourceEntities > 0 ||
-   * collectionSchedules > 0`). Причина — видимим текстом поруч і через `aria-describedby`: вимкнена кнопка фокуса не
-   * отримує. ⛔ Лічильники могли застаріти — серверна відмова (`409 dataSourceInUse`) лишається остаточною.
-   */
-  const inUse = source.sourceEntities > 0 || source.collectionSchedules > 0;
-  const inUseReasonId = useId();
-
-  /*
-   * ⛔ Видалення не каскадне (`409 ECR-JOB-0409 dataSourceInUse` — причина на сторінці, перелік не перечитується).
-   * ⛔ `If-Match` — версія рядка, який людина БАЧИТЬ і підтвердила; `409 dataSourceChanged` — перелік перечитується,
-   * повторне видалення — лише новим підтвердженням.
-   */
-  const remove = useMutation({
-    mutationFn: (rowVersion: string) => deleteDataSource(source.id, rowVersion),
-    onSuccess: () => {
-      setConfirming(false);
-      void queryClient.invalidateQueries({ queryKey: DataSourcesQueryKey });
-      notifications.show({ message: t('sources.deleted') });
-      onBack();
-    },
-    onError: (error) => {
-      setConfirming(false);
-      if (freshVersionOf(error) !== null) {
-        void queryClient.invalidateQueries({ queryKey: DataSourcesQueryKey });
-      }
-    },
-  });
-
+  // ✎ integ-source-delete-cascade: видалення — діалог наслідків (кошик + блок), а не «заборона, якщо є сутності».
+  const [deleting, setDeleting] = useState(false);
   return (
     <Stack gap="md" data-panel={source.code} data-connection-page={source.code}>
       <Text size="sm" c="dimmed">
@@ -201,14 +168,7 @@ export function DataSourcePage({
 
         {canManage && (
           <Group gap="xs" wrap="nowrap">
-            <Button
-              variant="subtle"
-              color="statusError"
-              disabled={inUse}
-              aria-describedby={inUse ? inUseReasonId : undefined}
-              onClick={() => setConfirming(true)}
-              data-delete-connection=""
-            >
+            <Button variant="subtle" color="statusError" onClick={() => setDeleting(true)} data-delete-connection="">
               {t('sources.deleteConnection')}
             </Button>
             <Button variant="default" onClick={() => setEditing(true)} data-edit-connection="">
@@ -234,26 +194,11 @@ export function DataSourcePage({
         )}
       </Group>
 
-      {canManage && inUse && (
-        <Text id={inUseReasonId} size="xs" c="dimmed" ta="right" data-delete-blocked-reason="">
-          {t('err.ECR-JOB-0409.dataSourceInUse', {
-            sourceEntities: formatNumber(source.sourceEntities),
-            collectionSchedules: formatNumber(source.collectionSchedules),
-          })}
-        </Text>
-      )}
-
       {/* L9-18: під симуляцією сервер відхиляє кожну зміну — керування сховане, причина видима (як у переліку з'єднань). */}
       {canView && simulated && (
         <Alert color="statusWarning" data-sources-simulation-read-only="">
           {t('deny.SimulationReadOnly')}
         </Alert>
-      )}
-
-      {remove.error !== null && (
-        <Stack data-delete-failure="">
-          <ErrorAlert error={remove.error} />
-        </Stack>
       )}
 
       {credentialsStateKeyOf(source) !== null && (
@@ -320,15 +265,16 @@ export function DataSourcePage({
             </Suspense>
           )}
 
-          <ConfirmModal
-            opened={confirming}
-            title={t('sources.deleteTitle', { name: dataSourceName(source) })}
-            verb={t('sources.deleteConnection')}
-            isPending={remove.isPending}
-            onConfirm={() => remove.mutate(source.rowVersion)}
-            onClose={() => setConfirming(false)}
-          />
-        </>
+          {deleting && (
+            <SourceDeleteDialog
+              kind="DataSource"
+              id={source.id}
+              opened
+              onClose={() => setDeleting(false)}
+              onDeleted={onBack}
+              onDeactivate={() => setEditing(true)}
+            />
+          )}        </>
       )}
     </Stack>
   );

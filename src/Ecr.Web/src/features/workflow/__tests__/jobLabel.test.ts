@@ -54,6 +54,7 @@ describe('jobKindLabel', () => {
     ['SupersededResultsSweepJob', 'supersededResultsSweep'],
     ['FlertCompositionSyncJob', 'flertCompositionSync'],
     ['IFlertCompositionSyncJob', 'flertCompositionSync'],
+    ['ISourceDeletionPurgeJob', 'sourceDeletionPurge'],
   ])('FP-7: повторювана задача конкретного класу %s має людську назву, а не сирий тип', (type, key) => {
     expect(jobKindLabel(type)).toBe(`⟦jobs.kind.${key}⟧`);
   });

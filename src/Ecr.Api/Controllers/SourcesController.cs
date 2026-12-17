@@ -1,6 +1,8 @@
 using Ecr.Application.Integration;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Ecr.Api.Security;
+using Ecr.Domain.Entities.External;
 
 namespace Ecr.Api.Controllers;
 
@@ -13,6 +15,7 @@ namespace Ecr.Api.Controllers;
 [ApiController]
 [Route("api/v1/sources")]
 [Authorize]
+[RejectTrashedSource(SourceDeletionKind.SourceEntity)] // ✎ L-рев'ю #1300 MED-4: у кошику — не змінюється й не запускається
 public sealed class SourcesController(
     ListSourceEntitiesHandler list,
     CollectFromSourceHandler collect,
@@ -177,6 +180,7 @@ public sealed class SourcesController(
     /// ⚠ Код уже зайнятий у цьому з'єднанні — <c>409 ECR-INT-0409</c>
     /// (<c>err.ECR-INT-0409.sourceEntityDuplicate</c>), а не другий рядок.
     /// </remarks>
+    [RejectTrashedSource(SourceDeletionKind.DataSource, Body = "DataSourceId")]
     [HttpPost]
     [ProducesResponseType<Ecr.Application.Sources.SourceEntityDto>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

@@ -31,6 +31,7 @@ public sealed class DataSourceConfiguration : IEntityTypeConfiguration<DataSourc
         builder.Property(x => x.MaxParallel).HasDefaultValue(4);
         builder.Property(x => x.IsActive).HasDefaultValue(true);
         builder.Property(x => x.RowVersion).IsRowVersion();
+        builder.Property(x => x.DeletedAt).HasColumnType("datetime2(3)"); // ✎ integ-source-delete-cascade
 
         // P-1126-SRCCRED: облікові дані джерела. ⚠ AuthMode без HasDefaultValue у моделі (як D-212): умовчання
         // Windows = 0 = CLR-умовчання, EF кладе DEFAULT 0 в AddColumn сам — наявні рядки стають Windows без UPDATE.
@@ -60,6 +61,7 @@ public sealed class SourceEntityConfiguration : IEntityTypeConfiguration<SourceE
         builder.Property(x => x.Code).HasMaxLength(200).IsRequired();
         builder.Property(x => x.DisplayName).HasMaxLength(400);
         builder.Property(x => x.EntityPath).HasMaxLength(400);
+        builder.Property(x => x.DeletedAt).HasColumnType("datetime2(3)"); // ✎ integ-source-delete-cascade
         builder.Property(x => x.SourceKind).HasDefaultValue(Domain.Enums.RegistrySourceKind.External);
         builder.Property(x => x.IsActive).HasDefaultValue(true);
 

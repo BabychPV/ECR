@@ -22,6 +22,8 @@ import { humanizeJobId } from '@/features/workflow/jobLabel';
 const ConnectionCards = lazy(async () => ({ default: (await import('@/features/integration/ConnectionCards')).ConnectionCards }));
 const SourceEntityPage = lazy(async () => ({ default: (await import('@/features/integration/SourceEntityPage')).SourceEntityPage }));
 const DataSourcePage = lazy(async () => ({ default: (await loadDataSourcePage()).DataSourcePage }));
+// ✎ integ-source-delete-cascade: кошик джерел — окремим чанком (бюджет маршруту, D-132).
+const DeletedSourcesPanel = lazy(async () => ({ default: (await import('@/features/integration/DeletedSourcesPanel')).DeletedSourcesPanel }));
 
 // ✎ Людський вигляд `jobId` для тосту збору — статично: лінивий варіант (~0.8 КБ виграшу) тримав спінер «Collect»
 // до підвантаження чанка, тобто змінював поведінку. Маршрут і так під ціллю (≈237.4 КБ при межі 250, `D-132`).
@@ -236,6 +238,12 @@ export function SourcesPage(): JSX.Element {
       }
     >
       <DataSourcesTable />
+
+      {can(session.data, 'Integration.Manage') && (
+        <Suspense fallback={null}>
+          <DeletedSourcesPanel />
+        </Suspense>
+      )}
 
       {/*
        * ⚠ Журнал прогонів (ФВ-5.23) — секцією тут, а не власним маршрутом:

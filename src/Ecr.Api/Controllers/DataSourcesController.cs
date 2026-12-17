@@ -4,6 +4,8 @@ using Ecr.Domain.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Net.Http.Headers;
+using Ecr.Api.Security;
+using Ecr.Domain.Entities.External;
 
 namespace Ecr.Api.Controllers;
 
@@ -24,10 +26,10 @@ namespace Ecr.Api.Controllers;
 [ApiController]
 [Route("api/v1/data-sources")]
 [Authorize]
+[RejectTrashedSource(SourceDeletionKind.DataSource)] // ✎ L-рев'ю #1300 MED-4: у кошику — не змінюється й не запускається
 public sealed class DataSourcesController(
     ListDataSourcesHandler list,
     SaveDataSourceHandler save,
-    DeleteDataSourceHandler delete,
     TestDataSourceConnectionHandler test,
     TestDataSourceFormHandler testForm,
     BrowseSourceCatalogHandler catalog,
@@ -184,31 +186,6 @@ public sealed class DataSourcesController(
         => new(request.AuthMode, request.UserName, request.Password, request.ClearPassword);
 
     /// <summary>
-    /// Прибирає джерело, на яке ніщо не спирається. Право <c>Integration.Manage</c>.
-    /// </summary>
-    /// <remarks>
-    /// ⛔ Каскаду немає: джерело із сутностями збору або розкладами — це
-    /// <c>409 ECR-JOB-0409</c> із лічильниками в деталях. Видалення потягнуло б
-    /// за собою зібрані точки й журнал покриття, за якими вже пораховані
-    /// документи. Джерело, з якого більше не збирають, вимикається
-    /// (<c>isActive = false</c>). Потребує <c>If-Match</c>, як і зміна.
-    /// </remarks>
-    [HttpDelete("{id:int}")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<IActionResult> Delete(int id, CancellationToken ct)
-    {
-        var ifMatch = Request.Headers[HeaderNames.IfMatch].ToString();
-
-        await delete.HandleAsync(id, ifMatch, ct).ConfigureAwait(false);
-
-        return NoContent();
-    }
-
-    /// <summary>
     /// Перевіряє з'єднання з джерелом. Право <c>Integration.Manage</c>.
     /// </summary>
     /// <remarks>
@@ -253,6 +230,7 @@ public sealed class DataSourcesController(
     /// (<c>429 tooManySourceTests</c>); після 3 відмов входу поспіль ціль на паузі 15 хв (<c>429 sourceTestTargetPaused</c>).
     /// Відповідь — як у <c>POST …/{id}/test</c>: лише категорія; у журналі безпеки — без адреси й пароля.
     /// </remarks>
+    [RejectTrashedSource(SourceDeletionKind.DataSource, Body = "SourceId")]
     [HttpPost("test-connection")]
     [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(Ecr.Api.Security.SourceTestRateLimitPolicy.PolicyName)]
     [ProducesResponseType<DataSourceTestResult>(StatusCodes.Status200OK)]

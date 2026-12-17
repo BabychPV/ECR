@@ -1969,6 +1969,161 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calc-subjects/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Видаляє потік у кошик. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Потік. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody?: {
+                content: {
+                    "application/*+json": null | components["schemas"]["SourceDeleteRequest"];
+                    "application/json": null | components["schemas"]["SourceDeleteRequest"];
+                    "text/json": null | components["schemas"]["SourceDeleteRequest"];
+                };
+            };
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceDeleteAccepted"];
+                        "text/json": components["schemas"]["SourceDeleteAccepted"];
+                        "text/plain": components["schemas"]["SourceDeleteAccepted"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calc-subjects/{id}/delete-impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Наслідки видалення потоку. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Потік. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceDeleteImpactDto"];
+                        "text/json": components["schemas"]["SourceDeleteImpactDto"];
+                        "text/plain": components["schemas"]["SourceDeleteImpactDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/calc-subjects/{id}/inputs": {
         parameters: {
             query?: never;
@@ -2522,6 +2677,80 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calc-subjects/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Відновлює потік з кошика. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Потік. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceDeletionView"];
+                        "text/json": components["schemas"]["SourceDeletionView"];
+                        "text/plain": components["schemas"]["SourceDeletionView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -4331,31 +4560,36 @@ export interface paths {
             };
         };
         post?: never;
-        /**
-         * Прибирає джерело, на яке ніщо не спирається. Право `Integration.Manage`.
-         * @description ⛔ Каскаду немає: джерело із сутностями збору або розкладами — це
-         *     `409 ECR-JOB-0409` із лічильниками в деталях. Видалення потягнуло б
-         *     за собою зібрані точки й журнал покриття, за якими вже пораховані
-         *     документи. Джерело, з якого більше не збирають, вимикається
-         *     (`isActive = false`). Потребує `If-Match`, як і зміна.
-         */
+        /** Видаляє з'єднання (з усіма сутностями й потоками) у кошик. */
         delete: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
+                    /** @description З'єднання. */
                     id: number;
                 };
                 cookie?: never;
             };
-            requestBody?: never;
+            /** @description Скасування. */
+            requestBody?: {
+                content: {
+                    "application/*+json": null | components["schemas"]["SourceDeleteRequest"];
+                    "application/json": null | components["schemas"]["SourceDeleteRequest"];
+                    "text/json": null | components["schemas"]["SourceDeleteRequest"];
+                };
+            };
             responses: {
-                /** @description No Content */
-                204: {
+                /** @description Accepted */
+                202: {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["SourceDeleteAccepted"];
+                        "text/json": components["schemas"]["SourceDeleteAccepted"];
+                        "text/plain": components["schemas"]["SourceDeleteAccepted"];
+                    };
                 };
                 /** @description Forbidden */
                 403: {
@@ -4495,6 +4729,69 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-sources/{id}/delete-impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Наслідки видалення з'єднання. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description З'єднання. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceDeleteImpactDto"];
+                        "text/json": components["schemas"]["SourceDeleteImpactDto"];
+                        "text/plain": components["schemas"]["SourceDeleteImpactDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
                 };
             };
         };
@@ -5002,6 +5299,80 @@ export interface paths {
                 };
                 /** @description Unprocessable Entity */
                 422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-sources/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Відновлює з'єднання з кошика. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description З'єднання. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceDeletionView"];
+                        "text/json": components["schemas"]["SourceDeletionView"];
+                        "text/plain": components["schemas"]["SourceDeletionView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -31425,6 +31796,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/source-deletions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Кошик: видалені, що стираються, стерті й відновлені (останні 200). */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceDeletionView"][];
+                        "text/json": components["schemas"]["SourceDeletionView"][];
+                        "text/plain": components["schemas"]["SourceDeletionView"][];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/source-event-maps": {
         parameters: {
             query?: never;
@@ -31877,6 +32297,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sources/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Видаляє сутність збору (з підлеглими й потоками, що її читають) у кошик. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Сутність. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody?: {
+                content: {
+                    "application/*+json": null | components["schemas"]["SourceDeleteRequest"];
+                    "application/json": null | components["schemas"]["SourceDeleteRequest"];
+                    "text/json": null | components["schemas"]["SourceDeleteRequest"];
+                };
+            };
+            responses: {
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceDeleteAccepted"];
+                        "text/json": components["schemas"]["SourceDeleteAccepted"];
+                        "text/plain": components["schemas"]["SourceDeleteAccepted"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sources/{id}/active": {
         parameters: {
             query?: never;
@@ -32095,6 +32607,69 @@ export interface paths {
                 };
             };
         };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sources/{id}/delete-impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Наслідки видалення сутності збору. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Сутність. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceDeleteImpactDto"];
+                        "text/json": components["schemas"]["SourceDeleteImpactDto"];
+                        "text/plain": components["schemas"]["SourceDeleteImpactDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -33238,6 +33813,80 @@ export interface paths {
             };
         };
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sources/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Відновлює сутність збору з кошика. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Сутність. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceDeletionView"];
+                        "text/json": components["schemas"]["SourceDeletionView"];
+                        "text/plain": components["schemas"]["SourceDeletionView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -57655,6 +58304,168 @@ export interface components {
          * @enum {unknown}
          */
         SourceCredentialsState: "Ok" | "Rejected" | "Unreadable";
+        /** @description Відповідь 202: об'єкт видалено м'яко, стирання поставлено. */
+        SourceDeleteAccepted: {
+            /**
+             * Format: int32
+             * @description Запис кошика.
+             */
+            deletionId: number;
+            /** @description Задача фонового стирання (стартує не раніше PurgeAfter). */
+            jobId: string;
+            /**
+             * Format: date-time
+             * @description Коли дані буде стерто остаточно (UTC).
+             */
+            purgeAfter: string;
+        };
+        /** @description Причина відмови з переліком того, що заважає. */
+        SourceDeleteBlocker: {
+            /** @description Що саме заважає. */
+            items: components["schemas"]["SourceDeleteImpactItem"][];
+            /** @description Ключ каталогу причини. */
+            key: string;
+        };
+        /** @description Попередній перегляд видалення — що зникне, що заважає, що зараз іде. */
+        SourceDeleteImpactDto: {
+            /** @description Перша причина відмови (ключ каталогу); `null` — видаляти можна. */
+            blocker: null | string;
+            /** @description Усі причини відмови з переліком того, що заважає. */
+            blockers: components["schemas"]["SourceDeleteBlocker"][];
+            /** @description Код. */
+            code: string;
+            /** @description Кількості рядків, що буде стерто, за таблицями (`schema.Table`). */
+            counts: {
+                [key: string]: number;
+            };
+            /** @description Групи наслідків. */
+            groups: components["schemas"]["SourceDeleteImpactGroup"][];
+            /**
+             * Format: int32
+             * @description Об'єкт.
+             */
+            id: number;
+            /** @description Хеш переліку наслідків — у тіло видалення (`impactHash`). */
+            impactHash: string;
+            /** @description Вид об'єкта. */
+            kind: components["schemas"]["SourceDeletionKind"];
+            /** @description Назва — саме її людина набирає для підтвердження (точно, з регістром). */
+            name: string;
+            /**
+             * Format: int32
+             * @description Скільки днів видалене можна відновити.
+             */
+            retentionDays: number;
+            /** @description Що зараз іде (збір, синк, розрахунок); непорожньо — видалення відмовить `deleteBusy`. */
+            running: components["schemas"]["SourceDeleteImpactItem"][];
+            /** @description Значення для `If-Match`. */
+            version: string;
+        };
+        /** @description Група наслідків одного виду. */
+        SourceDeleteImpactGroup: {
+            /**
+             * Format: int32
+             * @description Скільки всього (пунктів може бути менше — стеля переліку).
+             */
+            count: number;
+            /** @description Пункти (не більше int SourceDeleteImpactBuilder.MaxItems). */
+            items: components["schemas"]["SourceDeleteImpactItem"][];
+            /** @description Вид групи (SourceDeleteImpactKinds); клієнт бере підпис з каталогу `sources.delete.group.{kind}`. */
+            kind: string;
+        };
+        /** @description Один пункт групи наслідків: що саме зачеплено. */
+        SourceDeleteImpactItem: {
+            /** @description Код (документа, потоку, методології, розкладу…). */
+            code: string;
+            /** @description Подробиці одним рядком мовою даних (місяці, кількості); `null` — немає. */
+            detail?: null | string;
+            /** @description Підпис для людини; `null` — показати код. */
+            label?: null | string;
+            /** @description Стан (`Draft`, `Approved`, `Archived`, `notApproved`…); `null` — без стану. */
+            status?: null | string;
+        };
+        /** @description Тіло видалення. */
+        SourceDeleteRequest: {
+            /** @description Назва, набрана людиною (точний збіг з string SourceDeleteImpactDto.Name). */
+            confirmName: null | string;
+            /** @description Хеш наслідків з попереднього перегляду. */
+            impactHash: null | string;
+            /** @description Причина (обов'язкова, до 500 символів; іде в журнал безпеки). */
+            reason: null | string;
+        };
+        /**
+         * @description Що видаляється: з'єднання, сутність збору чи потік зовнішнього розрахунку (колонка «Feeds»).
+         * @enum {unknown}
+         */
+        SourceDeletionKind: "DataSource" | "SourceEntity" | "CalcSubject";
+        /**
+         * @description Стан запису кошика.
+         * @enum {unknown}
+         */
+        SourceDeletionState: "Deleted" | "Purging" | "Purged" | "Restored" | "PurgeBlocked";
+        /** @description Рядок кошика. */
+        SourceDeletionView: {
+            blocked?: null | components["schemas"]["SourceDeleteBlocker"];
+            /**
+             * Format: date-time
+             * @description Коли стирання зупинено.
+             */
+            blockedAt?: null | string;
+            /** @description Чи можна відновити зараз. */
+            canRestore: boolean;
+            /** @description Код. */
+            code: string;
+            /**
+             * Format: int32
+             * @description З'єднання об'єкта (для фільтра на сторінці з'єднання).
+             */
+            dataSourceId: null | number;
+            /**
+             * Format: date-time
+             * @description Коли видалено.
+             */
+            deletedAt: string;
+            /**
+             * Format: int32
+             * @description Хто видалив.
+             */
+            deletedByUserId: number;
+            /**
+             * Format: int32
+             * @description Запис кошика.
+             */
+            id: number;
+            /** @description Задача стирання. */
+            jobId: null | string;
+            /** @description Вид об'єкта. */
+            kind: components["schemas"]["SourceDeletionKind"];
+            /** @description Назва. */
+            name: string;
+            /**
+             * Format: int32
+             * @description Об'єкт.
+             */
+            objectId: number;
+            /**
+             * Format: date-time
+             * @description Коли буде стерто.
+             */
+            purgeAfter: string;
+            /** @description Причина. */
+            reason: string;
+            /**
+             * Format: int64
+             * @description Стерто рядків.
+             */
+            rowsPurged: number;
+            /**
+             * Format: int64
+             * @description Усього рядків на початку стирання.
+             */
+            rowsTotal: number;
+            /** @description Стан. */
+            state: components["schemas"]["SourceDeletionState"];
+        };
         /** @description Словник для колонки ролі Dimension: значення зіставляються з кодом, потім з назвою позиції. */
         SourceDryRunDimension: {
             /** @description Колонка джерела. */
