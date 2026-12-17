@@ -62,7 +62,8 @@ public static class SourceDeletionDocuments
         var parameters = SourceDeletionStore.ParametersOf(scope);
         var instance = db.Model.FindEntityType(typeof(TableInstance))!;
         var tableDef = db.Model.FindEntityType(typeof(TableDef))!;
-        foreach (var step in SourceDeletionStore.PlanFor(db).Deletes)
+        // Умова, що не може збігтися (усі згадані масиви порожні), — без запиту (див. PurgeParameters.CanMatch).
+        foreach (var step in SourceDeletionStore.PlanFor(db).Deletes.Where(s => parameters.CanMatch(s.Predicate)))
         {
             var columns = SourceDeletionPlan.ColumnsOf(db.Model, step.Table);
             string? sql = null;

@@ -81,7 +81,7 @@ export function SourceEntitiesTab({
   const [policyFor, setPolicyFor] = useState<number | null>(null);
   const [keyFor, setKeyFor] = useState<number | null>(null);
   // ✎ integ-source-delete-cascade: видалення сутності (рядок) чи потоку (колонка «Feeds») — діалог наслідків.
-  const [deleting, setDeleting] = useState<{ kind: SourceDeletionKind; id: number } | null>(null);
+  const [deleting, setDeleting] = useState<{ kind: SourceDeletionKind; id: number; name: string } | null>(null);
   // Потік видаляє лише той, хто ним керує (сервер вимагає ще й Calculation.ManageSourceBinding).
   const mayDeleteStream = !readOnly && can(session.data, 'Calculation.ManageSourceBinding');
 
@@ -323,7 +323,7 @@ export function SourceEntitiesTab({
                             size="xs"
                             variant="subtle"
                             color="statusError"
-                            onClick={() => setDeleting({ kind: 'CalcSubject', id: view.feeds!.id })}
+                            onClick={() => setDeleting({ kind: 'CalcSubject', id: view.feeds!.id, name: view.feeds!.code })}
                             aria-label={t('sources.delete.streamAction', { code: view.feeds.code })}
                             data-stream-delete={view.feeds.code}
                           >
@@ -353,7 +353,7 @@ export function SourceEntitiesTab({
                           size="xs"
                           variant="subtle"
                           color="statusError"
-                          onClick={() => setDeleting({ kind: 'SourceEntity', id: entity.id })}
+                          onClick={() => setDeleting({ kind: 'SourceEntity', id: entity.id, name: entity.code })}
                           aria-label={t('sources.delete.entityAction', { code: view.code })}
                           data-entity-delete={view.code}
                         >
@@ -429,7 +429,7 @@ export function SourceEntitiesTab({
       )}
 
       {deleting !== null && (
-        <SourceDeleteDialog key={`:${deleting.id}`} kind={deleting.kind} id={deleting.id} opened onClose={() => setDeleting(null)} />
+        <SourceDeleteDialog key={`:${deleting.id}`} kind={deleting.kind} id={deleting.id} name={deleting.name} opened onClose={() => setDeleting(null)} />
       )}
     </Stack>
   );

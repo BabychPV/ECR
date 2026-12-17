@@ -526,7 +526,7 @@ public sealed class SourceDeletionStore(EcrDbContext db, IClock? clock = null) :
     private async Task<Dictionary<string, long>> CountAsync(SourceDeletionPlan plan, PurgeParameters parameters, CancellationToken ct)
     {
         var counts = new Dictionary<string, long>(StringComparer.Ordinal);
-        foreach (var step in plan.Deletes)
+        foreach (var step in plan.Deletes.Where(s => parameters.CanMatch(s.Predicate)))
         {
             // Текст — з моделі EF (імена таблиць і колонок), значення — лише параметрами.
             var sql = "SELECT COUNT_BIG(*) AS [Value] FROM " + step.Quoted + " WHERE " + step.Predicate;
@@ -576,6 +576,21 @@ public sealed class SourceDeletionStore(EcrDbContext db, IClock? clock = null) :
 
     internal sealed record PurgeParameters(IReadOnlyList<int> Sources, IReadOnlyList<int> Entities, IReadOnlyList<int> Streams)
     {
+        /// <summary>
+        /// Чи умова плану може збігтися хоч з одним рядком (fx-delayed-job-overflow, тестер b85: перегляд наслідків ПОРОЖНЬОГО
+        /// з'єднання — 6,4 с). Умови плану — лише <c>IN</c>/<c>EXISTS</c>/<c>OR</c> над <c>OPENJSON(@d|@e|@s)</c>, без
+        /// заперечень, тож якщо всі масиви, які умова згадує, порожні, вона хибна — запит до таблиці (часто великої, через
+        /// вкладені підзапити) не потрібен. Порожнє з'єднання рахує лише таблиці під <c>@d</c>, а не всі таблиці плану.
+        /// </summary>
+        /// <param name="predicate">Умова кроку плану.</param>
+        public bool CanMatch(string predicate)
+        {
+            ArgumentNullException.ThrowIfNull(predicate);
+            return (Sources.Count > 0 && predicate.Contains("@d", StringComparison.Ordinal))
+                   || (Entities.Count > 0 && predicate.Contains("@e", StringComparison.Ordinal))
+                   || (Streams.Count > 0 && predicate.Contains("@s", StringComparison.Ordinal));
+        }
+
         public object[] ToSql(int batch) =>
         [
             new SqlParameter("@d", JsonSerializer.Serialize(Sources)),

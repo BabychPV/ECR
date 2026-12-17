@@ -202,7 +202,9 @@ SELECT v.[Key], v.Lang, v.Val
     (N'sources.trash.state.Restored', N'ru', N'восстановлен'),
     (N'sources.trash.state.Restored', N'kz', N'қалпына келтірілді'),
     (N'sources.trash.state.PurgeBlocked', N'ru', N'стирание остановлено'),
-    (N'sources.trash.state.PurgeBlocked', N'kz', N'өшіру тоқтатылды')
+    (N'sources.trash.state.PurgeBlocked', N'kz', N'өшіру тоқтатылды'),
+    (N'sources.trash.empty', N'ru', N'Корзина пуста: удалённые подключения, сущности и потоки попадают сюда и их можно восстановить до окончания срока хранения.'),
+    (N'sources.trash.empty', N'kz', N'Себет бос: жойылған қосылымдар, нысандар мен ағындар осында түседі және сақтау мерзімі біткенше оларды қалпына келтіруге болады.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -280,7 +282,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'sources.trash.state.Purging', N'en', N'purging', 1),
     (N'sources.trash.state.Purged', N'en', N'purged', 1),
     (N'sources.trash.state.Restored', N'en', N'restored', 1),
-    (N'sources.trash.state.PurgeBlocked', N'en', N'purge stopped', 1)
+    (N'sources.trash.state.PurgeBlocked', N'en', N'purge stopped', 1),
+    (N'sources.trash.empty', N'en', N'Trash is empty: deleted connections, entities and streams land here and can be restored until the retention period ends.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
