@@ -283,6 +283,11 @@ test.describe('Нижній рядок під таблицею (ui-sheet-bottom)
     await page.setViewportSize({ width: 1280, height: 800 });
     await open(page);
 
+    // ✎ fx-sheetbottom-regress: «на весь екран» не діє у виді «Усі аркуші» (`view=all`), а документ відкривається саме в ньому, тож раніше
+    // тест мірив НЕ повноекранний режим (рядок стояв під вікном — умова «≥ низ − 24» виконувалась тривіально). Обираємо один аркуш.
+    await page.getByTestId('sheet-all').click();
+    await page.getByRole('menuitem').first().click();
+
     for (let i = 0; i < Repeats; i += 1) {
       // Після перечитування документа сторінка може перемонтуватися: клік повторюємо, доки адреса не набуде full=1.
       await expect(async () => {
