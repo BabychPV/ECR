@@ -155,6 +155,91 @@ public sealed class RecalculationCoalesceTests(SqlServerFixture sql) : DbJobQueu
         }
     }
 
+    /// <summary>
+    /// ⛔ L-огляд #1307 (MED): власник лока — ІНШИЙ процес (сирий <c>sp_getapplock</c>, без розбудження в цьому процесі).
+    /// Задача, що чекає, стартує за запобіжником 1 → 2 → 4 → 5 с — не пізніше, ніж до злиття (5 с + 1 с спроби), а не за 15 с.
+    /// </summary>
+    [Fact]
+    public async Task Власник_лока_в_іншому_процесі_задача_стартує_не_пізніше_ніж_за_DeferDelay_після_звільнення()
+    {
+        var doc = await new TestDocumentBuilder(Sql.ConnectionString).BuildAsync(columnCount: 2, rowCount: 1);
+        var counter = new RunCounter();
+        await using var provider = Provider(services => services.AddScoped<IRecalculationJob>(sp =>
+            new LockingRecalculationJob(sp.GetRequiredService<EcrDbContext>(), counter)));
+        var (factory, quartz) = await QuartzAsync(provider);
+        var other = await SqlDistributedLock.AcquireAsync(
+            Sql.ConnectionString, RecalculationDocumentLock.Resource(doc.DocumentId), TimeSpan.Zero, CancellationToken.None);
+        Assert.NotNull(other);
+
+        try
+        {
+            var jobs = new QuartzJobScheduler(factory);
+            var first = await jobs.EnqueueCoalescedAsync<IRecalculationJob>(
+                CalculationTrigger.AutoTargetOf(doc.DocumentId, doc.PeriodKey),
+                new { doc.DocumentId, PeriodKey = doc.PeriodKey.Value },
+                CancellationToken.None);
+            await quartz.Start();
+            await WaitDeferredAsync(quartz, first);
+
+            // Чужий прогін триває ще кілька секунд — запобіжник устигає вирости.
+            await Task.Delay(TimeSpan.FromSeconds(6));
+            var releasedAt = Stopwatch.GetTimestamp();
+            await other!.DisposeAsync(); // звільнення в іншому процесі: DocumentRecalcWaiters його не бачить
+
+            await counter.FirstRun.Task.WaitAsync(Patience);
+            var took = Stopwatch.GetElapsedTime(releasedAt, counter.FirstRunTimestamp);
+            var bound = RecalculationDocumentLock.DeferDelay + RecalculationDocumentLock.BusyWait + TimeSpan.FromSeconds(1);
+            Assert.True(took < bound, $"Задача стартувала через {took.TotalMilliseconds:0} мс після звільнення в іншому процесі (межа {bound.TotalMilliseconds:0}).");
+        }
+        finally
+        {
+            await other!.DisposeAsync();
+            await quartz.Shutdown(waitForJobsToComplete: false);
+        }
+    }
+
+    [Theory]
+    [InlineData(0, 1000)]
+    [InlineData(1500, 1500)]
+    [InlineData(3000, 3000)]
+    [InlineData(60_000, 5000)]
+    public void Запобіжник_росте_від_секунди_і_не_перевищує_DeferDelay(int waitedMs, int expectedMs)
+        => Assert.Equal(
+            TimeSpan.FromMilliseconds(expectedMs),
+            RecalculationDocumentLock.ParkBackstopAfter(TimeSpan.FromMilliseconds(waitedMs)));
+
+    /// <summary>
+    /// Рішення (L-огляд #1307, LOW): прогін, що впав, ЗНІМАЄ свою позначку — повтор дає <c>JobRetryPolicy</c>, а остаточний
+    /// провал видно (<c>calc-status</c>, «Перерахувати»); позначка, лишена на провалі, змушувала б прибиральника щодві
+    /// хвилини перезапускати документ, що падає детерміновано. Правка, зроблена ПІД ЧАС прогону, лишається (ревізія інша).
+    /// </summary>
+    [Fact]
+    public async Task Провал_прогону_знімає_лише_свою_позначку_а_правку_під_час_прогону_лишає()
+    {
+        var doc = await new TestDocumentBuilder(Sql.ConnectionString).BuildAsync(columnCount: 2, rowCount: 1);
+        var period = doc.PeriodKey.Value;
+        await using var db = Sql.CreateContext();
+        await using var waiterDb = Sql.CreateContext();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await using var lease = await RecalculationDocumentLock.AcquireAsync(db, doc.DocumentId, TimeSpan.Zero, CancellationToken.None, [period]);
+            Assert.Single(await MarksAsync(doc.DocumentId));
+            throw new InvalidOperationException("прогін упав");
+        });
+        Assert.Empty(await MarksAsync(doc.DocumentId));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await using var lease = await RecalculationDocumentLock.AcquireAsync(db, doc.DocumentId, TimeSpan.Zero, CancellationToken.None, [period]);
+            await Assert.ThrowsAsync<JobDeferredException>(() =>
+                RecalculationDocumentLock.AcquireAsync(waiterDb, doc.DocumentId, TimeSpan.Zero, CancellationToken.None, [period]));
+            throw new InvalidOperationException("прогін упав");
+        });
+        Assert.Single(await MarksAsync(doc.DocumentId));
+        await ExecuteAsync($"DELETE FROM itg.DocumentRecalcMark WHERE DocumentId = {doc.DocumentId};");
+    }
+
     // ── AC-3: позначка в базі ─────────────────────────────────────────────────────────────────────────────────
 
     [Fact]

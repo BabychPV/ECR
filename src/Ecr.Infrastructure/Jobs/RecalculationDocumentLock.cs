@@ -48,19 +48,25 @@ public static class RecalculationDocumentLock
     /// <remarks>
     /// ✎ integ-recalc-coalesce: для задачі, що не взяла лок документа, це вже не очікування, а запобіжник виконавця без
     /// розбудження (черга в базі); Quartz паркує її до звільнення лока (<see cref="DocumentRecalcWaiters"/>) з
-    /// запобіжником <see cref="ParkBackstop"/>.
+    /// запобіжником <see cref="ParkBackstopAfter"/>.
     /// </remarks>
     public static readonly TimeSpan DeferDelay = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// ✎ integ-recalc-coalesce: запобіжник запаркованої задачі — якщо її не розбудило звільнення лока (власник лока — інший
-    /// процес, збій розбудження).
+    /// ✎ integ-recalc-coalesce: запобіжник запаркованої задачі — коли її не розбудило звільнення лока (власник лока — інший
+    /// процес: інший інстанс API, дочірній пул Worker; розбудження в процесі лише <see cref="DocumentRecalcWaiters"/>).
     /// </summary>
+    /// <param name="waited">Скільки задача вже чекає (від першого відкладення серії).</param>
+    /// <returns>Пауза до наступної спроби: 1 → 2 → 4 с, не довше за <see cref="DeferDelay"/>.</returns>
     /// <remarks>
-    /// ⚠ Довший за <see cref="DeferDelay"/>: у процесі задачу будить звільнення лока, тож запобіжник спрацьовує лише тоді,
-    /// коли прогін іде деінде чи довгий — і кожне спрацювання — зайва спроба лока, що тримає потік до <see cref="BusyWait"/>.
+    /// ⛔ L-огляд #1307 (MED): фіксовані 15 с робили між процесами ГІРШЕ, ніж до злиття (5 с). Тепер між процесами — не гірше
+    /// за <see cref="DeferDelay"/> (короткий лок чужого процесу — за 1–2 с), у процесі — розбудження одразу.
     /// </remarks>
-    public static readonly TimeSpan ParkBackstop = TimeSpan.FromSeconds(15);
+    public static TimeSpan ParkBackstopAfter(TimeSpan waited)
+    {
+        var floor = TimeSpan.FromSeconds(1);
+        return waited < floor ? floor : waited > DeferDelay ? DeferDelay : waited;
+    }
 
     /// <summary>
     /// Базова пауза перед повтором після вичерпаного очікування блокування даних (<c>ECR-DOC-4091</c>,

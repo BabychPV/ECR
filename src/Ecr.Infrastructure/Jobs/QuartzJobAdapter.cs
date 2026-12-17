@@ -328,9 +328,11 @@ public sealed partial class QuartzJobAdapter(
             }
 
             // ✎ integ-recalc-coalesce (рішення людини 17.12): лок документа зайнятий — не фіксовані 5 с, а паркування до його
-            // звільнення (DocumentRecalcWaiters); триґер — лише запобіжник (власник лока в іншому процесі).
+            // звільнення (DocumentRecalcWaiters); триґер — лише запобіжник 1 → 2 → 4 → 5 с (власник лока в іншому процесі).
             var parkDocument = deferred.DocumentId;
-            var delay = parkDocument is null ? deferred.Delay : RecalculationDocumentLock.ParkBackstop;
+            var delay = parkDocument is null
+                ? deferred.Delay
+                : RecalculationDocumentLock.ParkBackstopAfter(since is { } first ? now - first : TimeSpan.Zero);
             LogJobDeferred(logger, jobId, typeName ?? "—", delay);
             var deferredTrigger = await ScheduleDeferredAsync(context, correlationId, clock, delay, since ?? now)
                 .ConfigureAwait(false);
