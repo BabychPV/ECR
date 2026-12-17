@@ -58,12 +58,16 @@ export function useGridFitHeight(firstSlot: () => HTMLElement | null, enabled: b
     // Сторінка все ще вища за вікно, а сітка вища за `GridMinHeight` (тоді прокрутка неминуча) — доважуємо на надлишок. Висота
     // слота й дерева лінійна від змінної, тож зазвичай одного кроку досить; кроків не більше трьох за вимір.
     const correct = (): void => {
+      // Лише для сторінки з однією видимою таблицею (передано `host`): стос із багатьох слотів прокручується за задумом.
+      if (host === undefined) return;
       const root = document.documentElement;
-      const floor = parseFloat(getComputedStyle(root).fontSize) * 12;
+      // ⚠ Не залежить від того, чи змонтована сітка: слот-заглушка й змонтований слот резервують ту саму висоту (`TableSlotMinHeight`),
+      // тож поправка знаходиться ДО появи сітки і висота слота на монтуванні не міняється (`lazyTables.spec.ts`).
+      const floor = parseFloat(getComputedStyle(root).fontSize) * 12 + SlotChrome;
       for (let step = 0; step < 3 && extra < MaxExtra; step += 1) {
         const overflow = root.scrollHeight - root.clientHeight;
-        const grid = firstSlot()?.querySelector('revo-grid');
-        if (overflow <= 0 || grid === null || grid === undefined || grid.getBoundingClientRect().height <= floor + 1) return;
+        const slot = firstSlot();
+        if (overflow <= 0 || slot === null || slot.getBoundingClientRect().height <= floor + 1) return;
         extra = Math.min(MaxExtra, extra + overflow);
         apply();
       }
