@@ -75,10 +75,114 @@ public sealed class RejectTrashedSourceTests
         var (controllerName, methodName) = (action.Split('.')[0], action.Split('.')[1]);
         var controller = Guarded.First(g => g.Controller.Name == controllerName).Controller;
         var method = controller.GetMethods().First(m => m.Name == methodName);
-        var guard = method.GetCustomAttribute<RejectTrashedSourceAttribute>() ?? controller.GetCustomAttribute<RejectTrashedSourceAttribute>();
+        var guard = method.GetCustomAttributes<RejectTrashedSourceAttribute>().FirstOrDefault(a => a.Body is null)
+                    ?? controller.GetCustomAttributes<RejectTrashedSourceAttribute>().FirstOrDefault(a => a.Body is null);
 
         Assert.True(guard is not null, $"{action} ({route}) без [RejectTrashedSource]");
         Assert.Equal(kind, guard!.Kind);
+    }
+
+    /// <summary>
+    /// Ідентифікатор у ТІЛІ: кожна дія змін будь-якого контролера, тіло якої (чи елементи його колекцій) несе
+    /// <c>SourceEntityId</c>, <c>DataSourceId</c> чи <c>CalcSubjectId</c>, — «контролер.дія → властивість → вид».
+    /// </summary>
+    public static TheoryData<string, string, SourceDeletionKind> BodyPaths()
+    {
+        var names = new Dictionary<string, SourceDeletionKind>(StringComparer.Ordinal)
+        {
+            ["SourceEntityId"] = SourceDeletionKind.SourceEntity,
+            ["DataSourceId"] = SourceDeletionKind.DataSource,
+            ["CalcSubjectId"] = SourceDeletionKind.CalcSubject,
+        };
+        var data = new TheoryData<string, string, SourceDeletionKind>();
+        foreach (var controller in typeof(SourcesController).Assembly.GetTypes()
+                     .Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract && t != typeof(SourceDeletionController))
+                     .OrderBy(t => t.Name, StringComparer.Ordinal))
+        {
+            foreach (var method in controller.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
+                         .OrderBy(m => m.Name, StringComparer.Ordinal))
+            {
+                if (!method.GetCustomAttributes<HttpMethodAttribute>().Any(h => h.HttpMethods.Any(m => m is not ("GET" or "HEAD"))))
+                {
+                    continue;
+                }
+
+                foreach (var body in method.GetParameters().Where(p => p.GetCustomAttribute<FromBodyAttribute>() is not null))
+                {
+                    foreach (var (name, kind) in names)
+                    {
+                        if (Carries(body.ParameterType, name))
+                        {
+                            data.Add($"{controller.Name}.{method.Name}", name, kind);
+                        }
+                    }
+                }
+            }
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(BodyPaths))]
+    [Trait("Requirement", "SRC-DEL-AC-2")]
+    public void Кожне_створення_й_привязка_з_id_у_тілі_під_сторожем_кошика(string action, string property, SourceDeletionKind kind)
+    {
+        var (controllerName, methodName) = (action.Split('.')[0], action.Split('.')[1]);
+        var controller = typeof(SourcesController).Assembly.GetTypes().Single(t => t.Name == controllerName);
+        var guards = controller.GetMethods().Where(m => m.Name == methodName)
+            .SelectMany(m => m.GetCustomAttributes<RejectTrashedSourceAttribute>()).ToList();
+
+        Assert.True(
+            guards.Any(g => g.Kind == kind && g.Body == property),
+            $"{action}: тіло несе {property}, а [RejectTrashedSource(SourceDeletionKind.{kind}, Body = \"{property}\")] немає");
+    }
+
+    [Fact]
+    public void Перелік_шляхів_тіла_не_порожній()
+        => Assert.True(BodyPaths().Count >= 10, $"знайдено лише {BodyPaths().Count} шляхів тіла — рефлексія тіл зламалась");
+
+    [Fact]
+    [Trait("Requirement", "SRC-DEL-AC-2")]
+    public async Task Ідентифікатор_у_тілі_й_у_колекції_тіла_в_кошику_404_і_дія_не_виконується()
+    {
+        var store = Substitute.For<ISourceDeletionStore>();
+        store.IsTrashedAsync(SourceDeletionKind.SourceEntity, 42, Arg.Any<CancellationToken>()).Returns(true);
+        var guard = new RejectTrashedSourceAttribute(SourceDeletionKind.SourceEntity) { Body = "SourceEntityId" };
+        var ran = false;
+        Task<ActionExecutedContext> Next()
+        {
+            ran = true;
+            return Task.FromResult<ActionExecutedContext>(null!);
+        }
+
+        var direct = Context(store, HttpMethods.Post, 0);
+        direct.ActionArguments["request"] = new { SourceEntityId = 42, SourceField = "x" };
+        await Assert.ThrowsAsync<NotFoundException>(() => guard.OnActionExecutionAsync(direct, Next));
+
+        var nested = Context(store, HttpMethods.Put, 5);
+        nested.ActionArguments["request"] = new { Sources = new[] { new { SourceEntityId = 7 }, new { SourceEntityId = 42 } } };
+        await Assert.ThrowsAsync<NotFoundException>(() => guard.OnActionExecutionAsync(nested, Next));
+        Assert.False(ran);
+
+        var live = Context(store, HttpMethods.Post, 0);
+        live.ActionArguments["request"] = new { SourceEntityId = 7 };
+        await guard.OnActionExecutionAsync(live, Next);
+        Assert.True(ran);
+    }
+
+    private static bool Carries(Type type, string name)
+    {
+        if (type.GetProperty(name) is { } own && Nullable.GetUnderlyingType(own.PropertyType) is var under
+            && (own.PropertyType == typeof(int) || under == typeof(int)))
+        {
+            return true;
+        }
+
+        return type.GetProperties().Any(p => p.PropertyType != typeof(string)
+                                             && p.PropertyType.IsGenericType
+                                             && typeof(System.Collections.IEnumerable).IsAssignableFrom(p.PropertyType)
+                                             && p.PropertyType.GetGenericArguments()[0].GetProperty(name)?.PropertyType == typeof(int));
     }
 
     [Fact]
