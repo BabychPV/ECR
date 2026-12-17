@@ -37,7 +37,8 @@ public sealed class CurrentPeriodSettingHandlers(
     SetCurrentPeriodHandler set,
     Security.IAccessDecisionService access,
     ICurrentUser currentUser,
-    Domain.Services.PeriodStateCalculator calculator)
+    Domain.Services.PeriodStateCalculator calculator,
+    Domain.Abstractions.IClock clock)
 {
     /// <summary>Право перегляду налаштування: той самий читач, що бачить проєкт і його документи.</summary>
     public const string ViewPermission = "Document.View";
@@ -98,7 +99,8 @@ public sealed class CurrentPeriodSettingHandlers(
                       ?? throw Projects.ProjectVisibility.NotFound(projectId);
 
         var current = project.Periods.FirstOrDefault(p => p.Id == project.CurrentPeriodId);
-        var automatic = calculator.SelectCurrentPeriod(project.Periods);
+        var automatic = calculator.SelectCurrentPeriod(
+            project.Periods, clock.UtcNow, Domain.ValueObjects.SiteTimeZone.Create(project.TimeZoneId).ToTimeZoneInfo());
 
         return new CurrentPeriodSettingDto(
             project.Id,

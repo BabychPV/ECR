@@ -119,7 +119,8 @@ public static class PeriodStateCatchUp
         // Pinned не чіпається (D-77) — як у задачі станів.
         if (advanced.Count > 0 && project.CurrentPeriodMode == CurrentPeriodMode.Auto)
         {
-            project.SetCurrentPeriodAutomatically(States.SelectCurrentPeriod(project.Periods)?.Id, utcNow);
+            var zone = SiteTimeZone.Create(project.TimeZoneId).ToTimeZoneInfo();
+            project.SetCurrentPeriodAutomatically(States.SelectCurrentPeriod(project.Periods, utcNow, zone)?.Id, utcNow);
         }
 
         return advanced;

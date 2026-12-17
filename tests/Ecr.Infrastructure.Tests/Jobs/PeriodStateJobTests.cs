@@ -70,7 +70,7 @@ public sealed class PeriodStateJobTests
 
         // Задача пропонує лютий; проєкт лишається на січні.
         Apply(periods, now);
-        var chosen = _calculator.SelectCurrentPeriod(periods);
+        var chosen = _calculator.SelectCurrentPeriod(periods, now, TimeZoneInfo.Utc);
         project.SetCurrentPeriodAutomatically(chosen?.Id, now);
 
         // ⚠ «Пін» — рішення людини з причиною. Нічна задача, що його скасовує,

@@ -242,24 +242,68 @@ public sealed class PeriodStateCalculator
     }
 
     /// <summary>
-    /// Обирає поточний період проєкту в режимі <c>Auto</c>: найраніший
-    /// <c>Open</c>, інакше найпізніший <c>Grace</c>, інакше нічого (D-77).
+    /// Обирає поточний період проєкту в режимі <c>Auto</c>: календарний
+    /// <c>Open</c> (той, що містить «зараз»), якщо раніший <c>Open</c> не
+    /// «горить»; інакше найпізніший <c>Grace</c>, інакше нічого (D-77).
     /// </summary>
     /// <param name="periods">Періоди проєкту.</param>
-    public Period? SelectCurrentPeriod(IReadOnlyList<Period> periods)
+    /// <param name="utcNow">Поточний момент у UTC (з <c>IClock</c>).</param>
+    /// <param name="siteTimeZone">Пояс майданчика проєкту (D-68): у ньому межі календарного місяця.</param>
+    /// <remarks>
+    /// ⛔ F-12 (стенд 17.12): правило було «найраніший <c>Open</c>». За довгої
+    /// політики (LAND_OPEN, <c>Open</c> ще ~900 днів після кінця місяця) усі 12
+    /// місяців року відкриті одночасно, і в грудні поточним лишався СІЧЕНЬ.
+    /// <para>
+    /// Правило тепер: раніший за календарний <c>Open</c>-період перемагає лише
+    /// тоді, коли він «горить» — його власний <c>Open</c> кінчається
+    /// (<see cref="Period.ComputedGraceAt"/>, момент політики) не пізніше кінця
+    /// календарного періоду. ECR-Standard: на початку грудня листопад ще
+    /// <c>Open</c> до свого строку (5.12) — він горить, поточний лишається
+    /// листопад, як і доти. LAND_OPEN: січень відкритий до 2028 — не горить,
+    /// поточний — грудень. Із кількох палаючих — найраніший (він закривається
+    /// першим).
+    /// </para>
+    /// <para>
+    /// ⚠ Момент політики, а не обрізаний кінцем вікна проєкту (F-1): обрізання
+    /// зрівнює строки всіх місяців року з кінцем вікна, і за вікна без
+    /// пільгових днів січень «горів» би рівно тоді ж, що й грудень. Рівний строк
+    /// — не причина відступати від календаря.
+    /// </para>
+    /// <para>
+    /// «Календарний» — найпізніший <c>Open</c>, що вже почався за календарем:
+    /// зазвичай той, що містить «зараз»; якщо календарний місяць ще
+    /// <c>Scheduled</c> (зсув відкриття) або рік проєкту скінчився — останній
+    /// почалий. Жоден <c>Open</c> ще не почався — найраніший <c>Open</c>, як
+    /// доти. Межі ще не пораховано (нульовий <see cref="Period.ComputedGraceAt"/>)
+    /// — період вважається палаючим, теж як доти.
+    /// </para>
+    /// </remarks>
+    public Period? SelectCurrentPeriod(IReadOnlyList<Period> periods, DateTime utcNow, TimeZoneInfo siteTimeZone)
     {
         ArgumentNullException.ThrowIfNull(periods);
+        ArgumentNullException.ThrowIfNull(siteTimeZone);
 
-        // Найраніший Open, а не найпізніший: якщо відкриті два періоди, робота
-        // йде в тому, що мав закритися раніше — саме він горить.
         var open = periods
             .Where(p => p.State == PeriodState.Open)
             .OrderBy(p => p.PeriodKeyValue)
-            .FirstOrDefault();
+            .ToList();
 
-        if (open is not null)
+        if (open.Count > 0)
         {
-            return open;
+            var calendar = open
+                .Select(p => (Period: p, Bounds: Period.UtcBounds(p.PeriodStart, p.PeriodEnd, siteTimeZone)))
+                .LastOrDefault(x => x.Bounds.StartUtc <= utcNow);
+
+            if (calendar.Period is null)
+            {
+                return open[0];
+            }
+
+            // Найраніший серед палаючих раніших, інакше сам календарний.
+            return open.First(p =>
+                ReferenceEquals(p, calendar.Period)
+                || (p.PeriodKeyValue < calendar.Period.PeriodKeyValue
+                    && (p.ComputedGraceAt == default || p.ComputedGraceAt <= calendar.Bounds.EndUtc)));
         }
 
         // Найпізніший Grace: догортання минулого періоду природно йде від

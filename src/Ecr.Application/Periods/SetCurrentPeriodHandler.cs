@@ -104,7 +104,8 @@ public sealed class SetCurrentPeriodHandler(
             // `PeriodStateJob` (найраніший `Open`, інакше найпізніший `Grace`), а не через годину (D-77 без змін).
             if (calculator is not null)
             {
-                project.SetCurrentPeriodAutomatically(calculator.SelectCurrentPeriod(project.Periods)?.Id, now);
+                project.SetCurrentPeriodAutomatically(calculator.SelectCurrentPeriod(
+                    project.Periods, now, Domain.ValueObjects.SiteTimeZone.Create(project.TimeZoneId).ToTimeZoneInfo())?.Id, now);
             }
         }
 
