@@ -84,6 +84,73 @@ test.describe('docNoPageScroll: сторінка документа не про�
   }
 });
 
+test.describe('docNoPageScroll: сітка заповнює вікно донизу', () => {
+  test.skip(PeriodKey === '', 'ECR_E2E_OPTIONAL: стенда немає, перевіряти нічого. Стенд: tools/e2e-stand.ps1.');
+
+  const Sizes = [
+    { width: 1366, height: 768 },
+    { width: 1280, height: 800 },
+    { width: 1600, height: 900 },
+  ] as const;
+
+  for (const size of Sizes) {
+    test(`docNoPageScroll: ${String(size.width)}×${String(size.height)} — рядок аркушів не вище 24 px від низу вікна (один аркуш, «Усі аркуші», повний екран)`, async ({ page }) => {
+      test.setTimeout(300_000);
+      await page.setViewportSize(size);
+      await signIn(page);
+      await page.goto(`/?periodKey=${PeriodKey}`);
+      const links = page.locator('[data-documents-table] [data-document-row] a');
+      await expect(links.first(), 'у переліку стенда немає документа').toBeVisible({ timeout: 30_000 });
+      const hrefs = [...new Set(await links.evaluateAll((items) => items.map((item) => item.getAttribute('href') ?? '').filter((h) => h !== '')))].slice(0, 2);
+
+      const measure = async (label: string): Promise<{ label: string; scroll: number; gap: number | null }> => {
+        await page.waitForTimeout(2_000);
+        return page.evaluate((text) => {
+          const root = document.documentElement;
+          const bar = document.querySelector('.ecr-sheet-panel .doc-sheet-bar');
+
+          return { label: text, scroll: root.scrollHeight - root.clientHeight, gap: bar === null ? null : window.innerHeight - bar.getBoundingClientRect().bottom };
+        }, label);
+      };
+
+      const rows: { label: string; scroll: number; gap: number | null }[] = [];
+      for (const href of hrefs) {
+        await page.goto(href);
+        await expect(page.locator('revo-grid .rgRow').first(), `сітки немає (${href})`).toBeVisible({ timeout: 60_000 });
+        rows.push(await measure(`${href} як відкрито`));
+
+        // Один аркуш (перший у переліку «Усі аркуші»).
+        const all = page.getByTestId('sheet-all');
+        if (await all.count()) {
+          await all.click();
+          await page.getByRole('menuitem').first().click();
+          await expect(page.locator('revo-grid .rgRow').first()).toBeVisible({ timeout: 60_000 });
+          rows.push(await measure(`${href} один аркуш`));
+        }
+
+        // Повний екран: рядок біля низу вікна.
+        const toggle = page.getByTestId('sheet-full-toggle');
+        if (await toggle.count()) {
+          await toggle.click();
+          await expect(page.locator('.ecr-doc-work--full'), `${href}: повний екран не ввімкнувся`).toBeVisible({ timeout: 15_000 });
+          rows.push(await measure(`${href} повний екран`));
+          await toggle.click();
+          await expect(page.locator('.ecr-doc-work--full')).toHaveCount(0, { timeout: 15_000 });
+        }
+      }
+
+      const report = rows.map((row) => `${row.label}: scroll=${row.scroll.toFixed(0)} gap=${row.gap === null ? 'немає' : row.gap.toFixed(0)}`).join(' | ');
+      for (const row of rows) {
+        expect(row.scroll, `${String(size.width)}×${String(size.height)}: сторінка прокручується (${report})`).toBeLessThanOrEqual(0);
+        if (row.gap !== null) {
+          expect(row.gap, `${String(size.width)}×${String(size.height)}: рядок аркушів вище 24 px від низу (${report})`).toBeLessThanOrEqual(24);
+          expect(row.gap, `${String(size.width)}×${String(size.height)}: рядок аркушів нижче вікна (${report})`).toBeGreaterThanOrEqual(-1);
+        }
+      }
+    });
+  }
+});
+
 async function shot(page: Page, name: string): Promise<void> {
   mkdirSync(ReportDir, { recursive: true });
   await page.screenshot({ path: path.join(ReportDir, `${name}.png`) });
