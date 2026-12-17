@@ -342,6 +342,90 @@ public sealed class SourceDeleteHandlerTests
         await _store.DidNotReceiveWithAnyArgs().RestoreAsync(default, default, default, default);
     }
 
+    [Fact]
+    [Trait("Requirement", "SRC-DEL-AC-1")]
+    public async Task Наслідки_й_блоки_рахуються_в_транзакції_видалення_після_замків_блоків()
+    {
+        // L-рев'ю #1300 HIGH-2: погодження між переглядом і записом не має проскочити — перелік і блоки рахуються ВСЕРЕДИНІ
+        // транзакції видалення, після UPDLOCK/HOLDLOCK на стани аркушів (LockBlockersAsync).
+        var request = await ValidRequestAsync(SourceDeletionKind.SourceEntity, EntityId);
+        var inTx = false;
+        var order = new List<string>();
+        _uow.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                inTx = true;
+                try
+                {
+                    await call.Arg<Func<CancellationToken, Task>>()(call.Arg<CancellationToken>());
+                }
+                finally
+                {
+                    inTx = false;
+                }
+            });
+        _store.LockBlockersAsync(Arg.Any<SourceDeletionScope>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                order.Add(inTx ? "lock:tx" : "lock:out");
+                return Task.CompletedTask;
+            });
+        _provider.OnContribute = () => order.Add(inTx ? "impact:tx" : "impact:out");
+
+        await Handler().DeleteAsync(SourceDeletionKind.SourceEntity, EntityId, "\"v1\"", request, CancellationToken.None);
+
+        Assert.Equal(["lock:tx", "impact:tx"], order);
+    }
+
+    [Fact]
+    [Trait("Requirement", "SRC-DEL-AC-1")]
+    public async Task Погодження_що_зявилось_під_замком_після_перегляду_409_і_нічого_не_видалено()
+    {
+        var request = await ValidRequestAsync(SourceDeletionKind.SourceEntity, EntityId);
+
+        // Погодження «прийшло» між переглядом і транзакцією: під замком збирач уже бачить блок.
+        _store.LockBlockersAsync(Arg.Any<SourceDeletionScope>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                _provider.Blocks.Add(new SourceDeleteBlocker(SourceDeleteKeys.Approved, [new("DOC-1", null, "Approved", "202602")]));
+                return Task.CompletedTask;
+            });
+
+        var ex = await Assert.ThrowsAnyAsync<EcrException>(
+            () => Handler().DeleteAsync(SourceDeletionKind.SourceEntity, EntityId, "\"v1\"", request, CancellationToken.None));
+
+        Assert.Equal(SourceDeleteKeys.ImpactChanged, ex.Details!["messageKey"]);
+        await NothingDeletedAsync();
+    }
+
+    [Fact]
+    [Trait("Requirement", "SRC-DEL-AC-3")]
+    public async Task Відновлення_сутності_з_потоками_без_права_розрахунку_403()
+    {
+        // L-рев'ю #1300 MED-5: відновлення повертає й потоки — те саме друге право, що й видалення.
+        Grant("Integration.Manage");
+        _store.FindLiveAsync(SourceDeletionKind.SourceEntity, EntityId, Arg.Any<CancellationToken>())
+            .Returns(View(SourceDeletionState.Deleted, jobId: "job-old"));
+
+        await Assert.ThrowsAsync<AccessDeniedException>(
+            () => Handler().RestoreAsync(SourceDeletionKind.SourceEntity, EntityId, CancellationToken.None));
+
+        await _store.DidNotReceiveWithAnyArgs().RestoreAsync(default, default, default, default);
+    }
+
+    [Fact]
+    [Trait("Requirement", "SRC-DEL-AC-2")]
+    public async Task Відновлення_зупиненого_блоком_до_першої_порції_дозволене()
+    {
+        _store.FindLiveAsync(SourceDeletionKind.SourceEntity, EntityId, Arg.Any<CancellationToken>())
+            .Returns(View(SourceDeletionState.PurgeBlocked, jobId: "job-old") with { CanRestore = true, PurgeAfter = Now.AddDays(-1) });
+        _store.RestoreAsync(301, UserId, Now, Arg.Any<CancellationToken>()).Returns(new SourceRestored([EntityId], [StreamId]));
+
+        var restored = await Handler().RestoreAsync(SourceDeletionKind.SourceEntity, EntityId, CancellationToken.None);
+
+        Assert.Equal(SourceDeletionState.Restored, restored.State);
+    }
+
     private static SourceDeletionView View(SourceDeletionState state, string? jobId)
         => new(301, SourceDeletionKind.SourceEntity, EntityId, "ANY_VIEW", "Any view", Now.AddMinutes(-5), UserId, "why",
             Now.AddDays(29), state, 0, 0, jobId, SourceId, state == SourceDeletionState.Deleted);
@@ -353,7 +437,7 @@ public sealed class SourceDeleteHandlerTests
         await _scheduling.DidNotReceiveWithAnyArgs().UnscheduleAsync(default!, default!, default);
     }
 
-    private sealed class FakeProvider : ISourceDeleteImpactProvider
+    private sealed class FakeProvider : ISourceDeleteBlockerProvider
     {
         public List<SourceDeleteImpactGroup> Groups { get; } = [];
 
@@ -363,8 +447,11 @@ public sealed class SourceDeleteHandlerTests
 
         public List<SourceDeleteImpactItem> Running { get; } = [];
 
+        public Action? OnContribute { get; set; }
+
         public Task ContributeAsync(SourceDeleteImpactBuilder impact, CancellationToken ct)
         {
+            OnContribute?.Invoke();
             foreach (var group in Groups)
             {
                 impact.AddGroup(group.Kind, group.Items, group.Count);

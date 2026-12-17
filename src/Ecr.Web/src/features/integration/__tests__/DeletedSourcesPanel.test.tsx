@@ -83,4 +83,23 @@ describe('DeletedSourcesPanel', () => {
     fireEvent.click(restore);
     await waitFor(() => expect(calls).toContainEqual({ method: 'POST', path: '/api/v1/data-sources/7/restore' }));
   });
+
+  it('стирання зупинене блоком — причина з переліком у рядку кошика (L-рев’ю #1300 HIGH-1)', async () => {
+    respond([
+      row({
+        state: 'PurgeBlocked',
+        blocked: { key: 'err.ECR-JOB-0409.sourceDeleteApproved', items: [{ code: 'DOC-1', detail: '2026-02' }] },
+        blockedAt: '2027-01-16T09:00:00Z',
+      }),
+    ]);
+    show();
+
+    const reason = await waitFor(() => {
+      const node = document.querySelector('[data-source-trash-blocked="err.ECR-JOB-0409.sourceDeleteApproved"]');
+      expect(node).not.toBeNull();
+      return node as HTMLElement;
+    });
+    expect(reason.textContent).toContain('DOC-1 (2026-02)');
+    expect(document.querySelector('[data-restore-source="PI-OLD"]')).not.toBeNull();
+  });
 });

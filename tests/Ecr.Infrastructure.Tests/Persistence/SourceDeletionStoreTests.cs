@@ -126,7 +126,7 @@ public sealed class SourceDeletionStoreTests(SqlServerFixture sql)
             var store = new SourceDeletionStore(db);
             for (var i = 0; i < 3; i++)
             {
-                steps.Add(await store.PurgeStepAsync(deletionId, 4, Now, default));
+                steps.Add(await store.PurgeStepAsync(deletionId, 4, Now, NoBlock, default));
             }
         }
 
@@ -144,7 +144,7 @@ public sealed class SourceDeletionStoreTests(SqlServerFixture sql)
             var guard = 0;
             do
             {
-                step = await store.PurgeStepAsync(deletionId, 4, Now, default);
+                step = await store.PurgeStepAsync(deletionId, 4, Now, NoBlock, default);
                 Assert.True(++guard < 200, "стирання не сходиться");
             }
             while (!step.Done);
@@ -196,6 +196,9 @@ public sealed class SourceDeletionStoreTests(SqlServerFixture sql)
         await tx.CommitAsync();
         return id;
     }
+
+    private static Task<SourceDeleteBlocker?> NoBlock(SourceDeletionScope scope, CancellationToken ct)
+        => Task.FromResult<SourceDeleteBlocker?>(null);
 
     private IReadOnlyList<ISourceDeleteImpactProvider> Providers(EcrDbContext db)
         => SourceDeleteImpactProviders.Create(db, new FixedClock(Now));

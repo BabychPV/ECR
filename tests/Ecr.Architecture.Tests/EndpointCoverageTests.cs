@@ -484,7 +484,7 @@ public sealed partial class EndpointCoverageTests
             ["sources.trash.kind.DataSource", "sources.trash.kind.SourceEntity", "sources.trash.kind.CalcSubject"],
             "Вид об'єкта в кошику (SourceDeletionKind)."),
         new("features/integration/DeletedSourcesPanel.tsx", "`sources.trash.state.${state}`", 1, null,
-            ["sources.trash.state.Deleted", "sources.trash.state.Purging", "sources.trash.state.Purged", "sources.trash.state.Restored"],
+            ["sources.trash.state.Deleted", "sources.trash.state.Purging", "sources.trash.state.Purged", "sources.trash.state.Restored", "sources.trash.state.PurgeBlocked"],
             "Стан запису кошика (SourceDeletionState)."),
 
         new("pages/admin/HealthPage.tsx", "translationKey", 1, "pages/admin/HealthPage.tsx",
