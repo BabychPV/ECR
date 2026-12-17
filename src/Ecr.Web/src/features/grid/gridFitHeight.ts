@@ -20,11 +20,18 @@ const BottomGap = 8;
 /** Найменша висота сітки — щоб на низькому вікні сітка не зникала. */
 const GridMinHeight = '12rem';
 
-/** Значення змінної для слота, що починається на `slotTop` px від верху сторінки. */
-export function gridHeightFor(slotTop: number): string {
-  const top = Math.max(0, Math.round(slotTop));
+/** Найбільша поправка на обвʼязку, якої не знає `SlotChrome` (поля сторінки, рамка панелі, нижній рядок вкладок). */
+const MaxExtra = 240;
 
-  return `max(${GridMinHeight}, min(70vh, calc(100dvh - ${String(top + SlotChrome + BottomGap)}px)))`;
+/**
+ * Значення змінної для слота, що починається на `slotTop` px від верху сторінки. `extra` — виміряна поправка: на скільки
+ * сторінка вийшла за вікно при `extra = 0` (✎ fx-b82-ui-meds: на 1366×768 обвʼязка слота була на ~45 px більша за `SlotChrome`).
+ */
+export function gridHeightFor(slotTop: number, extra = 0): string {
+  const top = Math.max(0, Math.round(slotTop));
+  const more = Math.min(MaxExtra, Math.max(0, Math.round(extra)));
+
+  return `max(${GridMinHeight}, min(70vh, calc(100dvh - ${String(top + SlotChrome + BottomGap + more)}px)))`;
 }
 
 /**
@@ -36,16 +43,32 @@ export function useGridFitHeight(firstSlot: () => HTMLElement | null, enabled: b
     if (!enabled) return undefined;
     let frame = 0;
     let applied: { parent: HTMLElement; value: string } | null = null;
+    // Поправка на обвʼязку, яку фіксована `SlotChrome` не покриває: знаходиться вимірюванням реальної прокрутки сторінки.
+    let extra = 0;
     const measure = (): void => {
       frame = 0;
       const slot = firstSlot();
       const parent = host?.current ?? slot?.parentElement ?? null;
       if (slot === null || parent === null) return;
-      const value = gridHeightFor(slot.getBoundingClientRect().top + window.scrollY);
+      const value = gridHeightFor(slot.getBoundingClientRect().top + window.scrollY, extra);
       if (applied !== null && applied.parent === parent && applied.value === value) return;
       if (applied !== null && applied.parent !== parent) applied.parent.style.removeProperty(GridHeightVar);
       parent.style.setProperty(GridHeightVar, value);
       applied = { parent, value };
+      settle = window.requestAnimationFrame(correct);
+    };
+    let settle = 0;
+    // Сторінка після застосування все ще вища за вікно — сітка не нижче `GridMinHeight` (тоді прокрутка неминуча) і поправка
+    // ще не вичерпана: доважуємо на величину надлишку. Одна поправка зводить прокрутку в нуль, бо висота слота лінійна від змінної.
+    const correct = (): void => {
+      settle = 0;
+      const root = document.documentElement;
+      const overflow = root.scrollHeight - root.clientHeight;
+      const grid = firstSlot()?.querySelector('revo-grid');
+      const floor = parseFloat(getComputedStyle(root).fontSize) * 12;
+      if (overflow <= 0 || extra >= MaxExtra || grid === null || grid === undefined || grid.getBoundingClientRect().height <= floor + 1) return;
+      extra = Math.min(MaxExtra, extra + overflow);
+      schedule();
     };
     const schedule = (): void => {
       if (frame === 0) frame = window.requestAnimationFrame(measure);
@@ -57,6 +80,7 @@ export function useGridFitHeight(firstSlot: () => HTMLElement | null, enabled: b
 
     return () => {
       if (frame !== 0) window.cancelAnimationFrame(frame);
+      if (settle !== 0) window.cancelAnimationFrame(settle);
       observer?.disconnect();
       window.removeEventListener('resize', schedule);
       applied?.parent.style.removeProperty(GridHeightVar);
