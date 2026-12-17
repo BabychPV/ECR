@@ -43,6 +43,18 @@ public interface IExternalEventIdSource
     public string? IdQuery(string view, string rangeColumn, string idColumn) => null;
 
     /// <summary>
+    /// ✎ integ-pi-read-architecture: текст ПРОБИ змін — лише «ID, час зміни» подій таблиці <paramref name="from"/> (як у власному
+    /// запиті потоку) за межами <c>@PeriodStart</c> (включно) і <c>@PeriodEnd</c> (виключно) колонки <paramref name="rangeColumn"/>,
+    /// без інших умов. Для вʼюх подій AF це заголовок події без значень атрибутів — на порядки дешевше за повне читання.
+    /// <c>null</c> — адаптер проби не вміє, синк читає кожен місяць повністю.
+    /// </summary>
+    /// <param name="from">Таблиця (ланцюжок імен із запиту, перевірений розбором).</param>
+    /// <param name="rangeColumn">Колонка часу.</param>
+    /// <param name="idColumn">Колонка ID таблиці.</param>
+    /// <param name="modifiedColumn">Колонка часу зміни таблиці.</param>
+    public string? ProbeQuery(string from, string rangeColumn, string idColumn, string modifiedColumn) => null;
+
+    /// <summary>
     /// ✎ integ-calc-streams-live (огляд #1118 LOW-3): чи перевизначено запит ключем налаштувань сервера (для потоку —
     /// <c>Sql:CalcSubject:&lt;код&gt;</c>); тоді адаптер читає його, а не запит із визначення потоку. Типово — ні.
     /// </summary>

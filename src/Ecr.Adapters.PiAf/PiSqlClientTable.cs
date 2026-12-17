@@ -230,6 +230,30 @@ public sealed partial class PiSqlClientDataSource : IExternalTableSource, IExter
             .ToString();
     }
 
+    /// <inheritdoc />
+    public string? ProbeQuery(string from, string rangeColumn, string idColumn, string modifiedColumn)
+        => ViewProbeQuery(from, rangeColumn, idColumn, modifiedColumn);
+
+    /// <summary>
+    /// ✎ integ-pi-read-architecture: текст проби змін — <c>SELECT [id], [modified] FROM &lt;таблиця&gt; WHERE [діапазон] &gt;= @PeriodStart
+    /// AND [діапазон] &lt; @PeriodEnd</c>. RTQP бере ID і час зміни із заголовка події AF, не завантажуючи значень атрибутів (live
+    /// 17.12: місяць FlareDailyReport_V — 0,7 с і 4,3 тис. логічних читань PIFD проти 4,7 с і 1,96 млн у повного читання).
+    /// Публічний для тестів.
+    /// </summary>
+    /// <param name="from">Таблиця — ланцюжок імен із запиту потоку (перевірено розбором <c>SyncQueryBounds.ChangeProbeSources</c>).</param>
+    /// <param name="rangeColumn">Колонка часу.</param>
+    /// <param name="idColumn">Колонка ID.</param>
+    /// <param name="modifiedColumn">Колонка часу зміни.</param>
+    public static string ViewProbeQuery(string from, string rangeColumn, string idColumn, string modifiedColumn)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(from);
+        var range = QuoteName(rangeColumn);
+        return new StringBuilder("SELECT ").Append(QuoteName(idColumn)).Append(", ").Append(QuoteName(modifiedColumn))
+            .Append(" FROM ").Append(from)
+            .Append(" WHERE ").Append(range).Append(" >= @PeriodStart AND ").Append(range).Append(" < @PeriodEnd")
+            .ToString();
+    }
+
     /// <summary>
     /// ⛔ D-44: текст — один оператор, що починається з <c>SELECT</c> (після коментарів); <c>;</c> поза літералами — лише в
     /// кінці; поза літералами, іменами в дужках і коментарями немає жодного слова запису чи виконання

@@ -2002,7 +2002,7 @@ public sealed partial class CalcSubjectSyncHandlerTests
         var source = new FakeView { IdQueryText = IdText };
         var handler = new CalcSubjectSyncHandler(
             store, [source], [source], jobs, clock, RulesOf(rules), null, options ?? new CalcSubjectSyncOptions(TimeSpan.FromSeconds(30), TimeSpan.Zero),
-            new CalcSubjectSyncGate());
+            new CalcSubjectSyncGate(), null, new SyncProbeMemory());
         return (handler, store, source, jobs);
     }
 
@@ -2097,6 +2097,14 @@ public sealed partial class CalcSubjectSyncHandlerTests
                 }
 
                 var truncated = TruncatedFor?.Invoke(fallbackQuery, from, to) ?? false;
+                if (fallbackQuery is not null && fallbackQuery.StartsWith(ProbePrefix, StringComparison.Ordinal))
+                {
+                    // ✎ integ-pi-read-architecture: проба — лише «ID, час зміни» тих самих рядків.
+                    var pid = Columns.ToList().FindIndex(c => string.Equals(c, "EventId", StringComparison.OrdinalIgnoreCase));
+                    var pmod = Columns.ToList().FindIndex(c => string.Equals(c, "Modified", StringComparison.OrdinalIgnoreCase));
+                    return new ExternalTable(["ID", "Modified"], [.. rows.Select(r => (IReadOnlyList<object?>)[r[pid], r[pmod]])], truncated);
+                }
+
                 if (IdQueryText is not null && string.Equals(fallbackQuery, IdQueryText, StringComparison.Ordinal))
                 {
                     // ✎ PERF-3: проєкція — лише колонка ID (як SELECT [id] у PI).
@@ -2128,6 +2136,23 @@ public sealed partial class CalcSubjectSyncHandlerTests
         public bool Overridden { get; set; }
 
         public string? IdQuery(string view, string rangeColumn, string idColumn) => IdQueryText;
+
+        /// <summary>✎ integ-pi-read-architecture: префікс тексту проби змін підробки.</summary>
+        public const string ProbePrefix = "PROBE ";
+
+        /// <summary>✎ integ-pi-read-architecture: адаптер уміє пробу змін (типово — ні, як до правки).</summary>
+        public bool ProbeEnabled { get; set; }
+
+        public string? ProbeQuery(string from, string rangeColumn, string idColumn, string modifiedColumn)
+            => ProbeEnabled ? $"{ProbePrefix}{from}|{idColumn}|{modifiedColumn}" : null;
+
+        /// <summary>Читання проби змін.</summary>
+        public List<(string QueryKey, string? Fallback, IReadOnlyDictionary<string, object?> Parameters)> ProbeCalls
+            => [.. Calls.Where(c => c.Fallback is not null && c.Fallback.StartsWith(ProbePrefix, StringComparison.Ordinal))];
+
+        /// <summary>Повні читання (не проба).</summary>
+        public List<(string QueryKey, string? Fallback, IReadOnlyDictionary<string, object?> Parameters)> FullCalls
+            => [.. Calls.Where(c => c.Fallback is null || !c.Fallback.StartsWith(ProbePrefix, StringComparison.Ordinal))];
 
         public Task<bool> HasQueryOverrideAsync(int dataSourceId, string queryKey, CancellationToken ct) => Task.FromResult(Overridden);
     }

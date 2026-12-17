@@ -149,6 +149,36 @@ public sealed record CalcSubjectSyncOptions(TimeSpan ChunkTimeout, TimeSpan Chun
     /// </summary>
     public TimeSpan ReadBudget { get; init; } = TimeSpan.FromMinutes(DefaultReadBudgetMinutes);
 
+    /// <summary>
+    /// ✎ integ-pi-read-architecture: найдовший вік повного читання місяця, після якого місяць з тим самим відбитком проби змін
+    /// усе одно перечитується повністю (значення, що рахуються з тегів без зміни часу зміни події). <see cref="TimeSpan.Zero"/> —
+    /// проба вимкнена, кожен місяць читається повністю (як до правки). Типово — <see cref="DefaultProbeFullRefreshHours"/>.
+    /// </summary>
+    public TimeSpan ProbeFullRefresh { get; init; } = TimeSpan.FromHours(DefaultProbeFullRefreshHours);
+
+    /// <summary>
+    /// ✎ integ-pi-read-architecture: місяць пробується лише коли він закінчився щонайменше стільки тому; поточний і щойно закритий
+    /// місяці читаються повністю завжди. Типово — доба.
+    /// </summary>
+    public TimeSpan ProbeSettle { get; init; } = TimeSpan.FromDays(1);
+
+    /// <summary>
+    /// ✎ integ-pi-read-architecture: скільки відбиток проби вʼюхи за місяць спільний для інших потоків того ж джерела (без
+    /// повторного запиту). Типово — 5 хв.
+    /// </summary>
+    public TimeSpan ProbeShareTtl { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>Типовий вік повного читання місяця під пробою — 24 год.</summary>
+    public const int DefaultProbeFullRefreshHours = 24;
+
+    /// <summary>Ключ віку повного читання під пробою, годин (0 — проба вимкнена).</summary>
+    public const string ProbeFullRefreshHoursKey = "PiSqlClient:SyncProbeFullRefreshHours";
+
+    /// <summary>Налаштування з віком повного читання під пробою з конфігурації: відсутній чи відʼємний — типовий, 0 — вимкнено.</summary>
+    /// <param name="hours">Години.</param>
+    public CalcSubjectSyncOptions WithProbe(int? hours)
+        => this with { ProbeFullRefresh = TimeSpan.FromHours(hours is >= 0 and var h ? Math.Min(h, 24 * 31) : DefaultProbeFullRefreshHours) };
+
     /// <summary>Типова загальна межа читання одного синку — 60 хв.</summary>
     public const int DefaultReadBudgetMinutes = 60;
 
@@ -223,7 +253,16 @@ public sealed class CalcSubjectSyncGate
     /// <summary>Чекає черги джерела; звільнення — <see cref="IDisposable.Dispose"/>.</summary>
     /// <param name="dataSourceId">Джерело.</param>
     /// <param name="ct">Скасування.</param>
-    public async Task<IDisposable> EnterAsync(int dataSourceId, CancellationToken ct)
+    public Task<IDisposable> EnterAsync(int dataSourceId, CancellationToken ct) => EnterAsync(dataSourceId, false, ct);
+
+    /// <summary>
+    /// ✎ integ-pi-read-architecture: черга джерела з пріоритетом — синк, запущений людиною (<paramref name="priority"/>), стає
+    /// перед синками розкладу, що ще чекають (той, що вже читає, не переривається).
+    /// </summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="priority">Запущено людиною.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<IDisposable> EnterAsync(int dataSourceId, bool priority, CancellationToken ct)
     {
         var gate = gates.GetOrAdd(dataSourceId, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct).ConfigureAwait(false);
