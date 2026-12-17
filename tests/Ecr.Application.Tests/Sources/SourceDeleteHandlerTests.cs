@@ -136,6 +136,21 @@ public sealed class SourceDeleteHandlerTests
             Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    [Trait("Requirement", "SRC-DEL-AC-0")]
+    public async Task Утримання_0_днів_задача_стирання_не_стартує_раніше_за_фіксацію_транзакції()
+    {
+        // AC-0 на копії live (retention 0): задача з нульовою затримкою стартувала ДО коміту транзакції видалення і падала
+        // на PK_JobProgress (рядок Queued ще не зафіксований). Стерти «одразу» = щонайменше хвилина після коміту.
+        var request = await ValidRequestAsync(SourceDeletionKind.SourceEntity, EntityId);
+
+        var accepted = await Handler(retentionDays: 0).DeleteAsync(SourceDeletionKind.SourceEntity, EntityId, "\"v1\"", request, CancellationToken.None);
+
+        Assert.Equal(Now, accepted.PurgeAfter);
+        await _jobs.Received(1).EnqueueCoalescedDelayedAsync<ISourceDeletionPurgeJob>(
+            Arg.Any<string>(), Arg.Any<object?>(), Arg.Is<TimeSpan>(d => d >= TimeSpan.FromMinutes(1)), Arg.Any<CancellationToken>(), UserId);
+    }
+
     [Theory]
     [InlineData("any view")]
     [InlineData("Any view ")]

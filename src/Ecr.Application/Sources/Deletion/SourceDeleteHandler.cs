@@ -55,6 +55,9 @@ public sealed class SourceDeleteHandler(
     /// <summary>Друге право для потоків (і для з'єднань/сутностей, що тягнуть потоки).</summary>
     public const string StreamPermission = "Calculation.ManageSourceBinding";
 
+    /// <summary>Найменша затримка задачі стирання: вона не стартує раніше за фіксацію транзакції видалення.</summary>
+    public static readonly TimeSpan MinimumPurgeDelay = TimeSpan.FromMinutes(1);
+
     /// <summary>Ціль задачі стирання.</summary>
     /// <param name="deletionId">Запис кошика.</param>
     public static string TargetKey(int deletionId) => string.Create(CultureInfo.InvariantCulture, $"source-deletion:{deletionId}");
@@ -184,8 +187,11 @@ public sealed class SourceDeleteHandler(
                 innerCt).ConfigureAwait(false);
 
             // Черга в базі приєднується до транзакції: відкат видалення відкочує й задачу. Затримка — строк утримання.
+            // ⛔ Не менше MinimumPurgeDelay: з нульовою затримкою задача стартувала ДО коміту цієї транзакції й падала на
+            // PK_JobProgress (AC-0, копія live, Sources:DeleteRetentionDays = 0).
+            var delay = TimeSpan.FromDays(policy.RetentionDays);
             var jobId = await jobs.EnqueueCoalescedDelayedAsync<ISourceDeletionPurgeJob>(
-                TargetKey(deletionId), new SourceDeletionPurgeRequest(deletionId), TimeSpan.FromDays(policy.RetentionDays), innerCt, userId)
+                TargetKey(deletionId), new SourceDeletionPurgeRequest(deletionId), delay < MinimumPurgeDelay ? MinimumPurgeDelay : delay, innerCt, userId)
                 .ConfigureAwait(false);
             await store.SetJobAsync(deletionId, jobId, innerCt).ConfigureAwait(false);
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
