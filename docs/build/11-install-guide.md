@@ -622,7 +622,7 @@ N'<JOB_OWNER>';` для обох.
 (`D-206`). `deploy-ecr.ps1` на кроці 1 друкує, що знайшов, наприклад:
 
 ```
-  SQL Server: Enterprise, версія 15.0.4480.2 (ProductMajorVersion 15, EngineEdition 3, «Enterprise Edition: Core-based Licensing (64-bit)»).
+  SQL Server: Enterprise, версія 15.0.xxxx.x (ProductMajorVersion 15, EngineEdition 3, «Enterprise Edition: Core-based Licensing (64-bit)»).
 ...
 Database:EditionMode = Enterprise (визначено за редакцією SQL Server).
 ```

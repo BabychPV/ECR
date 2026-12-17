@@ -29,7 +29,7 @@ public sealed class UserEmailPolicyTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    [InlineData("kovalenko@ncoc.kz")]
+    [InlineData("kovalenko@example.com")]
     [InlineData("  mary@corp.example ")]
     public void Порожня_і_коректна_адреси_проходять(string? email)
         => UserEmailPolicy.EnsureValid(email);

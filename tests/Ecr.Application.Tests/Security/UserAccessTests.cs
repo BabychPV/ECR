@@ -151,8 +151,8 @@ public sealed class UserAccessTests
         // надходили нікому.
         var user = Add("kovalenko");
 
-        await Email().HandleAsync(user.Id, "kovalenko@ncoc.kz", CancellationToken.None);
-        Assert.Equal("kovalenko@ncoc.kz", user.Email);
+        await Email().HandleAsync(user.Id, "kovalenko@example.com", CancellationToken.None);
+        Assert.Equal("kovalenko@example.com", user.Email);
 
         user.SetReceivesAlerts(true);
 
