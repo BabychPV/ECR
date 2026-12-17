@@ -33,7 +33,21 @@ public interface ISourceObjectCatalog
     /// <param name="elementId">Незмінний <c>ID</c> елемента з каталогу.</param>
     /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<string>> ElementPathsAsync(int dataSourceId, string elementId, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ all1217-pi-data-flow: усі елементи AF з іменем <paramref name="elementName"/> — ID і шляхи кожного (імена в AF не
+    /// унікальні). Звірка ID сутностей збору: один — визначено, кілька — неоднозначно (адміністратор обирає), нуль — немає.
+    /// </summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="elementName">Ім'я елемента.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<SourceElementCandidate>> FindElementsByNameAsync(int dataSourceId, string elementName, CancellationToken ct);
 }
+
+/// <summary>✎ all1217-pi-data-flow: елемент AF — кандидат за іменем.</summary>
+/// <param name="ElementId">Незмінний <c>ID</c> елемента.</param>
+/// <param name="Paths">Повні шляхи ієрархії (<c>\батьки\…\ім'я</c>), для вибору людиною.</param>
+public sealed record SourceElementCandidate(string ElementId, IReadOnlyList<string> Paths);
 
 /// <summary>Колонка об'єкта каталогу.</summary>
 /// <param name="Name">Ім'я колонки.</param>

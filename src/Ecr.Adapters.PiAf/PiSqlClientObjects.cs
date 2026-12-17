@@ -200,6 +200,88 @@ public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog, IViewL
             .ConfigureAwait(false);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SourceElementCandidate>> FindElementsByNameAsync(
+        int dataSourceId, string elementName, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(elementName);
+
+        var source = await store.FindDataSourceAsync(dataSourceId, ct).ConfigureAwait(false)
+                     ?? throw Unavailable($"Джерело {dataSourceId} не існує або вимкнене.", dataSourceId);
+
+        return await WithConnectionAsync(
+                source,
+                connection => RunAsync(
+                    connection, ElementsByNameCommand(source.Code, elementName), reader => ReadElementCandidatesAsync(reader, ct), ct),
+                ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Стеля кандидатів одного імені (більше — однаково «неоднозначно», людині досить побачити перші).</summary>
+    public const int MaxElementCandidates = 50;
+
+    /// <summary>
+    /// ✎ all1217-pi-data-flow: рядки <c>ElementId</c> + <c>Path</c> + <c>Name</c> → кандидати, згруповані за ID (елемент може
+    /// стояти в кількох місцях ієрархії — це ОДИН кандидат із кількома шляхами). Публічний для тестів.
+    /// </summary>
+    public static async Task<IReadOnlyList<SourceElementCandidate>> ReadElementCandidatesAsync(DbDataReader reader, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+
+        int? id = null, path = null, name = null;
+        for (var i = 0; i < reader.FieldCount; i++)
+        {
+            switch (reader.GetName(i).ToUpperInvariant())
+            {
+                case "ELEMENTID": id = i; break;
+                case "PATH": path = i; break;
+                case "NAME": name = i; break;
+            }
+        }
+
+        if (id is null)
+        {
+            throw new InvalidOperationException("Запит елементів за іменем PI SQL Client не дав колонки ElementId.");
+        }
+
+        string Text(int? ordinal)
+            => ordinal is null || reader.IsDBNull(ordinal.Value)
+                ? string.Empty
+                : Convert.ToString(reader.GetValue(ordinal.Value), CultureInfo.InvariantCulture) ?? string.Empty;
+
+        var order = new List<string>();
+        var paths = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            var elementId = Text(id);
+            if (elementId.Length == 0)
+            {
+                continue;
+            }
+
+            if (!paths.TryGetValue(elementId, out var list))
+            {
+                if (order.Count >= MaxElementCandidates)
+                {
+                    continue;
+                }
+
+                order.Add(elementId);
+                paths[elementId] = list = [];
+            }
+
+            var parent = Text(path);
+            var own = Text(name);
+            var full = own.Length == 0 ? parent : (parent.EndsWith('\\') ? parent : parent + "\\") + own;
+            if (full.Length > 0 && list.Count < MaxElementPaths && !list.Contains(full, StringComparer.OrdinalIgnoreCase))
+            {
+                list.Add(full);
+            }
+        }
+
+        return [.. order.Select(e => new SourceElementCandidate(e, paths[e]))];
+    }
+
     /// <summary>Стеля шляхів одного елемента.</summary>
     public const int MaxElementPaths = 20;
 

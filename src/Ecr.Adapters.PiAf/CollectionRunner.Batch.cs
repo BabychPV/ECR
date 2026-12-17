@@ -73,11 +73,15 @@ public sealed partial class CollectionRunner
         int sourceEntityId,
         IReadOnlyList<PathCursor> cursors,
         DateTime toUtc,
+        IReadOnlyDictionary<string, string> elementIds,
         CancellationToken ct)
     {
         var requests = cursors
             .Select(c => new CollectionRequest(
-                dataSource.Id, sourceEntityId, c.Path, c.Cursor, toUtc, MaxPointsPerRequest))
+                dataSource.Id, sourceEntityId, c.Path, c.Cursor, toUtc, MaxPointsPerRequest)
+            {
+                ElementId = elementIds.GetValueOrDefault(c.Path),
+            })
             .ToList();
 
         if (requests.Count == 0)
