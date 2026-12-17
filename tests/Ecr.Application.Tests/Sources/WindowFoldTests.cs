@@ -30,6 +30,21 @@ public sealed class WindowFoldTests
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public async Task Вікно_з_ID_елемента_читає_сирі_точки_за_тим_самим_ID()
+    {
+        // ✎ all1217-pi-data-flow: згортка в ECR (без summary-запиту джерела) читає сирі точки — ID елемента вікна йде в
+        // кожне читання, інакше однойменний елемент AF читався б за іменем.
+        var source = new FakeSource(Pt(-100, 10m), Pt(200, 10m));
+
+        await ((IExternalDataSource)source).ReadWindowAsync(
+            Window(0, 60, SourceSummaryKind.Total) with { ElementId = "id-a" }, CancellationToken.None);
+
+        Assert.NotEmpty(source.Requests);
+        Assert.All(source.Requests, r => Assert.Equal("id-a", r.ElementId));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public async Task Подія_без_точок_усередині_інтерполюється_з_точок_до_і_після_вікна()
     {
         // ⛔ Мутаційний доказ DoD: типова реалізація без точки ДО вікна дає тут

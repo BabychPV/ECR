@@ -219,6 +219,101 @@ public sealed class PiSqlClientElementIdTests
             5, Arg.Is<IReadOnlyCollection<string>>(ids => string.Join(",", ids.Order()) == "id-a,id-b"), Arg.Any<CancellationToken>());
     }
 
+    private const string IdA = "6f1c0e9a-0000-4000-8000-00000000000a";
+
+    private const string IdB = "6f1c0e9a-0000-4000-8000-00000000000b";
+
+    private const string NameFilterQuery = "SELECT TOP 1 Ts, Val FROM [{template}] v JOIN Element e ON e.ID = v.ElementID WHERE e.Name = ? AND {attribute}";
+
+    [Theory]
+    [Trait("Requirement", Requirement)]
+    [InlineData($"{Duplicate}{{{IdA}}}|Flow", null, IdA)]
+    [InlineData("0001|Name_En", null, null)]
+    [InlineData("0001|Name_En", IdB, IdB)]
+    [InlineData($"{Duplicate}{{{IdA}}}|Flow", IdB, IdB)]
+    public void Вікно_ID_елемента_явний_або_з_адреси(string path, string? explicitId, string? expected)
+        => Assert.Equal(expected, PiSqlClientDataSource.RequestElementId(explicitId, path));
+
+    [Fact]
+    [Trait("Requirement", Requirement)]
+    public void Вікно_summary_за_ID_фільтрує_e_ID_з_GUID_а_без_ID_за_іменем()
+    {
+        var summary = PiSqlClientDataSource.SummaryQuery(
+            "SELECT {summary} FROM [{template}] v JOIN Element e ON e.ID = v.ElementID WHERE e.Name = ? AND {attribute}",
+            "FlareTemplate", "Flow", SourceSummaryKind.Total);
+
+        var (byId, idParameter) = PiSqlClientDataSource.ElementFilterCommand(summary, Duplicate, IdA);
+        Assert.Contains("e.ID = ?", byId, StringComparison.Ordinal);
+        Assert.DoesNotContain("e.Name = ?", byId, StringComparison.Ordinal);
+        Assert.Equal((System.Data.Odbc.OdbcType.UniqueIdentifier, (object)Guid.Parse(IdA)), (idParameter.OdbcType, idParameter.Value));
+
+        var (byName, nameParameter) = PiSqlClientDataSource.ElementFilterCommand(summary, Duplicate, null);
+        Assert.Equal(summary, byName);
+        Assert.Equal((System.Data.Odbc.OdbcType.NVarChar, (object)Duplicate), (nameParameter.OdbcType, nameParameter.Value));
+
+        // Перевизначений текст без `e.Name = ?` — повністю за іменем, навіть з ID.
+        var (custom, customParameter) = PiSqlClientDataSource.ElementFilterCommand("SELECT x WHERE n = ?", Duplicate, IdA);
+        Assert.Equal(("SELECT x WHERE n = ?", (object)Duplicate), (custom, customParameter.Value));
+    }
+
+    [Fact]
+    [Trait("Requirement", Requirement)]
+    public async Task Поточні_значення_однойменних_читаються_за_ID_а_без_ID_за_іменем()
+    {
+        var lookups = new List<(string Element, string? Id)>();
+        var reads = new List<(string Element, string? Id)>();
+
+        var result = await PiSqlClientDataSource.ReadCurrentPathsAsync(
+            [$"{Duplicate}{{{IdA}}}|Name_En", $"{Duplicate}{{{IdB}}}|Name_En", $"{Duplicate}{{{IdB}}}|Region", "0001|Name_En"],
+            (element, id) =>
+            {
+                lookups.Add((element, id));
+
+                // За іменем «1300-EDV-001» неоднозначне — саме тому без ID шлях відмовляв (L4-10).
+                return Task.FromResult(id is null && element == Duplicate
+                    ? PiSqlClientDataSource.TemplateLookup.AmbiguousName
+                    : PiSqlClientDataSource.TemplateLookup.Found("PermitMetaDataArea"));
+            },
+            (path, element, id, _, _) =>
+            {
+                reads.Add((element, id));
+                return Task.FromResult<SourceDataPoint?>(new SourceDataPoint(path, From, 1m, null, null, "Good"));
+            });
+
+        Assert.Empty(result.Failures);
+        Assert.Equal(4, result.Values.Count);
+        Assert.Equal([(Duplicate, IdA), (Duplicate, IdB), ("0001", null)], lookups);
+        Assert.Equal([(Duplicate, IdA), (Duplicate, IdB), (Duplicate, IdB), ("0001", null)], reads);
+    }
+
+    [Fact]
+    [Trait("Requirement", Requirement)]
+    public void Запит_поточного_значення_за_ID_фільтрує_e_ID()
+    {
+        var (text, parameter) = PiSqlClientDataSource.ElementFilterCommand(NameFilterQuery, Duplicate, IdB);
+
+        Assert.Contains("e.ID = ?", text, StringComparison.Ordinal);
+        Assert.Equal(Guid.Parse(IdB), parameter.Value);
+    }
+
+    [Fact]
+    [Trait("Requirement", Requirement)]
+    public async Task Перелік_елементів_дає_адресу_читання_з_ID_однойменні_розрізняються()
+    {
+        using var table = new DataTable();
+        table.Columns.Add("ElementId", typeof(Guid));
+        table.Columns.Add("ElementName", typeof(string));
+        table.Rows.Add(Guid.Parse(IdA), Duplicate);
+        table.Rows.Add(Guid.Parse(IdB), Duplicate);
+
+        var listed = await PiSqlClientDataSource.ReadElementsAsync(table.CreateDataReader(), 100, CancellationToken.None);
+
+        var addresses = listed.Elements.Select(e => e.ReadAddress).ToList();
+        Assert.Equal([$"{Duplicate}{{{IdA}}}", $"{Duplicate}{{{IdB}}}"], addresses);
+        Assert.All(addresses, a => Assert.Equal((Duplicate, "Name_En"), PiSqlClientDataSource.Split($"{a}|Name_En")));
+        Assert.Equal([IdA, IdB], addresses.Select(a => PiSqlClientDataSource.RequestElementId(null, $"{a}|Name_En")));
+    }
+
     /// <summary>Підставний RTQP: рядки, що задовольняють ключ сторінки (<c>&gt;</c> або <c>&gt;=</c>).</summary>
     private static Task<PiSqlClientDataSource.TemplateElementPage> Serve(
         PiSqlClientDataSource.CatalogCommand command,
