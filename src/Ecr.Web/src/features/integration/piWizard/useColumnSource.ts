@@ -128,18 +128,20 @@ export function useColumnSource(
       return { columns, examples, rows };
     }
     if (node.data === undefined) return null;
-    const attributes = [
-      ...new Set(
-        node.data.items
-          .filter((item) => item.kind === 'TemplateAttribute' || item.kind === 'Attribute')
-          .map((item) => item.code.slice(item.code.lastIndexOf('|') + 1)),
-      ),
-    ];
+    // ✎ all1217-pi-data-flow: тип значення атрибута — з каталогу (роль за замовчуванням для атрибута, обраного в дереві).
+    const types = new Map<string, string | null>();
+    for (const item of node.data.items) {
+      if (item.kind !== 'TemplateAttribute' && item.kind !== 'Attribute') continue;
+      const name = item.code.slice(item.code.lastIndexOf('|') + 1);
+      if (!types.has(name)) types.set(name, item.dataType ?? null);
+    }
 
     return {
       columns: [
         { name: 'Name', dataType: 'string', suggestedRole: 'Key' },
-        ...attributes.filter((name) => name !== 'Name').map((name) => ({ name, dataType: null, suggestedRole: null })),
+        ...[...types.entries()]
+          .filter(([name]) => name !== 'Name')
+          .map(([name, dataType]) => ({ name, dataType, suggestedRole: null })),
       ],
       examples: new Map(),
       rows: [],

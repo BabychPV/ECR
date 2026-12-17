@@ -32,6 +32,61 @@ export interface PickedObject {
   readonly path: string | null;
   /** Текст власного запиту (лише `Sql`). */
   readonly sql: string | null;
+  /**
+   * ✎ all1217-pi-data-flow: що саме людина обрала в дереві AF під шаблоном — елемент і/чи атрибут. Атрибут не ходить сам
+   * (Q2 людини): заводиться ШАБЛОН, а обраний атрибут позначається на кроці 2; елемент — фокус перевірки на реальних
+   * значеннях. Немає — обрано сам шаблон.
+   */
+  readonly focus?: PickedFocus | undefined;
+}
+
+/** Фокус вибору в дереві AF. */
+export interface PickedFocus {
+  /** `ID` елемента AF (`null` — обрано атрибут шаблону без елемента). */
+  readonly elementId: string | null;
+  readonly elementName: string | null;
+  /** Атрибут (`null` — обрано елемент). */
+  readonly attribute: string | null;
+  /** Тип значення атрибута з каталогу (для ролі за замовчуванням). */
+  readonly dataType: string | null;
+}
+
+/** Ланцюг власників обраного: `шаблон › елемент › атрибут`. */
+export function chainOf(picked: Pick<PickedObject, 'code' | 'focus'>): string {
+  return [picked.code, picked.focus?.elementName ?? null, picked.focus?.attribute ?? null]
+    .filter((part): part is string => part !== null && part.length > 0)
+    .join(' › ');
+}
+
+/** Вид обраного для бейджа: атрибут / елемент / сам об'єкт. */
+export function focusKind(picked: Pick<PickedObject, 'kind' | 'focus'>): CatalogKind {
+  const focus = picked.focus;
+  if (focus === undefined) return picked.kind;
+  if (focus.attribute !== null) {
+    if (picked.kind === 'EventTemplate') return 'EventTemplateAttribute';
+
+    return focus.elementId === null ? 'TemplateAttribute' : 'Attribute';
+  }
+  if (focus.elementId !== null) return 'Element';
+
+  return picked.kind;
+}
+
+/**
+ * Колонки кроку 2 з фокусом: обраний у дереві атрибут уже позначено (роль — за типом), решта — як підказав сервер.
+ */
+export function withFocus<T extends { readonly name: string; readonly dataType: string | null; readonly suggestedRole: PiColumnRole }>(
+  columns: readonly T[],
+  focus: PickedFocus | undefined,
+): T[] {
+  const attribute = focus?.attribute ?? null;
+  if (attribute === null) return [...columns];
+
+  return columns.map((column) =>
+    column.name.toLowerCase() === attribute.toLowerCase() && column.suggestedRole === null
+      ? { ...column, suggestedRole: fallbackRole(column.dataType ?? focus?.dataType ?? null) }
+      : column,
+  );
 }
 
 /** Колонка на кроці 2. */

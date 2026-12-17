@@ -1,0 +1,36 @@
+using Ecr.Application.Calculations;
+using Ecr.Application.DocumentDependencies;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Ecr.Api.Controllers;
+
+/// <summary>
+/// ✎ all1217-pi-data-flow (PI-FLOW v2): звідки методологія бере дані — окремий контролер, щоб не чіпати
+/// <see cref="MethodologiesController"/> (формули й чернетки ведуть інші лінії).
+/// </summary>
+[ApiController]
+[Route("api/v1/methodologies")]
+[Authorize]
+public sealed class MethodologyInputSourcesController(
+    MethodologyInputSourcesHandler handler,
+    MethodologyVersionScope scope) : ControllerBase
+{
+    /// <summary>
+    /// Для кожного поля, яке читає скрипт версії, — сутності джерел (PI тощо), що його заповнюють; і потоки розрахунку
+    /// методології з сутністю джерела. Лише читання; право <c>Calculation.View</c>.
+    /// </summary>
+    /// <param name="id">Методологія.</param>
+    /// <param name="vid">Версія.</param>
+    /// <param name="ct">Токен скасування.</param>
+    [HttpGet("{id:int}/versions/{vid:int}/input-sources")]
+    [ProducesResponseType<MethodologyInputSourcesDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<MethodologyInputSourcesDto>> InputSources(int id, int vid, CancellationToken ct)
+    {
+        await scope.RequireAsync(id, vid, MethodologyInputSourcesHandler.Permission, ct).ConfigureAwait(false);
+
+        return Ok(await handler.HandleAsync(id, vid, ct).ConfigureAwait(false));
+    }
+}
