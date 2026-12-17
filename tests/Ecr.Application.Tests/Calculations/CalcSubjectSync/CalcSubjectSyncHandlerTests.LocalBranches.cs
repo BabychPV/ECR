@@ -42,6 +42,30 @@ public sealed partial class CalcSubjectSyncHandlerTests
         Assert.Contains("\"Prop\":\"b\"", upserts["B"].ValuesJson, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Кожна вʼюха має одну гілку — читаються гілки з їхніми умовами (AF відсікає події за умовою: live 18.12, потік 17, тиждень —
+    /// 4 гілки з умовами 83 с проти 169 с читання тих самих вʼюх лише за межами).
+    /// </summary>
+    /// <remarks>Мутація: правило «вʼюха спільна для ≥ 2 гілок» прибрано — читання таблиць, червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "PI-READ-ARCH-3")]
+    public async Task Гілки_різних_вʼюх_читаються_з_умовами()
+    {
+        var (handler, store, source, _) = Create(subject: Subject with { SourceQuery = TwoBranchesOneView.Replace(
+            " UNION ALL SELECT EventId, StartTime, Modified, Value AS Total, N'b' AS Prop FROM [Master].[Category].[V]",
+            " UNION ALL SELECT EventId, StartTime, Modified, Value AS Total, N'b' AS Prop FROM [Master].[Category].[W]",
+            StringComparison.Ordinal) });
+        source.TableEnabled = true;
+        source.Rows = [Row("A", Utc(2026, 3, 5, 0), Utc(2026, 3, 6, 0), 2m)];
+        _ = Capture(store);
+
+        await handler.SyncAsync(SubjectId, null, default);
+
+        Assert.Equal(24, source.FullCalls.Count);
+        Assert.DoesNotContain(source.FullCalls, c => c.Fallback?.StartsWith(FakeView.TablePrefix, StringComparison.Ordinal) == true);
+    }
+
     /// <summary>Другий потік джерела над тією самою вʼюхою одразу після першого — жодного читання джерела.</summary>
     /// <remarks>Мутація: спільне читання вимкнено — ще 12 читань, червоне.</remarks>
     [Fact]
