@@ -44,4 +44,19 @@ public sealed class SourceObjectsController(SourceObjectCatalogHandler handler) 
     [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<IActionResult> Preview(int id, [FromBody] SourceObjectPreviewRequest request, CancellationToken ct)
         => Ok(await handler.PreviewAsync(id, request, ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// ✎ all1217-pi-data-flow: повні шляхи ієрархії AF елемента (імена елементів повторюються — шлях їх розрізняє).
+    /// </summary>
+    /// <param name="id">Джерело.</param>
+    /// <param name="elementId">Елемент (<c>ID</c> з каталогу, вузол <c>?element=</c>).</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpGet("element-paths")]
+    [ProducesResponseType<SourceElementPathsDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> ElementPaths(int id, [FromQuery] string? elementId, CancellationToken ct)
+        => Ok(await handler.ElementPathsAsync(id, elementId, ct).ConfigureAwait(false));
 }

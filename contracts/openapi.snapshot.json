@@ -19355,6 +19355,93 @@
         ],
         "type": "object"
       },
+      "MethodologyInputSourceDto": {
+        "description": "Поле, яке читає скрипт версії, і хто його збирає (порожньо — вводиться в документі чи рахується).",
+        "properties": {
+          "collectedBy": {
+            "description": "Сутності джерел, що пишуть у колонку поля.",
+            "items": {
+              "$ref": "#/components/schemas/ColumnChainCollectorDto"
+            },
+            "type": "array"
+          },
+          "fieldCode": {
+            "description": "Код поля.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fieldCode",
+          "collectedBy"
+        ],
+        "type": "object"
+      },
+      "MethodologyInputSourcesDto": {
+        "description": "Звідки методологія бере дані.",
+        "properties": {
+          "fields": {
+            "description": "Поля скрипту версії.",
+            "items": {
+              "$ref": "#/components/schemas/MethodologyInputSourceDto"
+            },
+            "type": "array"
+          },
+          "methodologyVersionId": {
+            "description": "Версія.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "streams": {
+            "description": "Потоки розрахунку методології.",
+            "items": {
+              "$ref": "#/components/schemas/MethodologyInputStreamDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "methodologyVersionId",
+          "fields",
+          "streams"
+        ],
+        "type": "object"
+      },
+      "MethodologyInputStreamDto": {
+        "description": "Потік розрахунку методології і сутність джерела, яку він читає.",
+        "properties": {
+          "calcSubjectId": {
+            "description": "Потік.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "code": {
+            "description": "Код потоку.",
+            "type": "string"
+          },
+          "source": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ColumnChainCollectorDto",
+                "description": "Сутність джерела; `null` — потік читає власним запитом."
+              }
+            ]
+          },
+          "sourceCode": {
+            "description": "Код джерела потоку.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "calcSubjectId",
+          "code",
+          "sourceCode",
+          "source"
+        ],
+        "type": "object"
+      },
       "MethodologyKind": {
         "description": "Природа методології (директива ПК-1 №05, поправка 6).",
         "enum": [
@@ -39308,6 +39395,27 @@
         ],
         "type": "object"
       },
+      "SourceElementPathsDto": {
+        "description": "✎ all1217-pi-data-flow: повні шляхи ієрархії AF одного елемента.",
+        "properties": {
+          "elementId": {
+            "description": "Елемент.",
+            "type": "string"
+          },
+          "paths": {
+            "description": "Шляхи `\\…\\ім'я`, спершу найглибший; порожньо — PI шляху не дав.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "elementId",
+          "paths"
+        ],
+        "type": "object"
+      },
       "SourceEntityColumnDto": {
         "description": "Обрана колонка сутності збору з роллю (integ-pi-source-wizard lane 2).",
         "properties": {
@@ -40958,6 +41066,23 @@
       "SourceObjectPreviewRequest": {
         "description": "Запит попереднього перегляду майстра.",
         "properties": {
+          "attributes": {
+            "description": "Атрибути шаблону (1–`MaxTemplateAttributes`).",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "elementId": {
+            "description": "Лише цей елемент шаблону (`ID` з каталогу).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "fromUtc": {
             "description": "Початок вікна для власного запиту; `null` — 31 день до кінця.",
             "format": "date-time",
@@ -40976,6 +41101,13 @@
           },
           "sql": {
             "description": "Власний запит RTQP (один `SELECT`; `@PeriodStart`/`@PeriodEnd` — межі вікна).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "template": {
+            "description": "✎ all1217-pi-data-flow: шаблон елементів AF — поточні значення Attributes його елементів; задано —\nView і Sql не задаються.",
             "type": [
               "null",
               "string"
@@ -55536,6 +55668,120 @@
           }
         },
         "summary": "Колонки вʼюхи (`TemplateView`) чи табличної функції (`TableFunction`) з підказками ролей.",
+        "tags": [
+          "SourceObjects"
+        ]
+      }
+    },
+    "/api/v1/data-sources/{id}/objects/element-paths": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Джерело.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Елемент (`ID` з каталогу, вузол `?element=`).",
+            "in": "query",
+            "name": "elementId",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceElementPathsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceElementPathsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceElementPathsDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "✎ all1217-pi-data-flow: повні шляхи ієрархії AF елемента (імена елементів повторюються — шлях їх розрізняє).",
         "tags": [
           "SourceObjects"
         ]
@@ -72901,6 +73147,100 @@
         "summary": "Записує формулу версії-чернетки. Право `Calculation.EditFormula`.",
         "tags": [
           "Methodologies"
+        ]
+      }
+    },
+    "/api/v1/methodologies/{id}/versions/{vid}/input-sources": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Методологія.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Версія.",
+            "in": "path",
+            "name": "vid",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyInputSourcesDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyInputSourcesDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyInputSourcesDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Для кожного поля, яке читає скрипт версії, — сутності джерел (PI тощо), що його заповнюють; і потоки розрахунку\nметодології з сутністю джерела. Лише читання; право `Calculation.View`.",
+        "tags": [
+          "MethodologyInputSources"
         ]
       }
     },
@@ -105452,6 +105792,9 @@
     },
     {
       "name": "MethodologyImport"
+    },
+    {
+      "name": "MethodologyInputSources"
     },
     {
       "name": "MethodologyPackage"

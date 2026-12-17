@@ -24,6 +24,15 @@ public interface ISourceObjectCatalog
     /// <param name="query">Що читати.</param>
     /// <param name="ct">Скасування.</param>
     public Task<SourcePreview> PreviewAsync(int dataSourceId, SourcePreviewQuery query, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ all1217-pi-data-flow: повні шляхи ієрархії AF елемента за його <c>ID</c> (елемент може стояти в кількох місцях;
+    /// імена елементів у AF повторюються). Кожен шлях — <c>\батьки\…\ім'я</c>.
+    /// </summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="elementId">Незмінний <c>ID</c> елемента з каталогу.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<string>> ElementPathsAsync(int dataSourceId, string elementId, CancellationToken ct);
 }
 
 /// <summary>Колонка об'єкта каталогу.</summary>
@@ -41,8 +50,15 @@ public sealed record SourceObjectColumn(string Name, string? DataType, bool? Nul
 /// <param name="Rows">Скільки рядків.</param>
 /// <param name="FromUtc">Значення <c>@PeriodStart</c>.</param>
 /// <param name="ToUtc">Значення <c>@PeriodEnd</c>.</param>
+/// <param name="Template">
+/// ✎ all1217-pi-data-flow: шаблон елементів — поточні значення <paramref name="Attributes"/> його елементів (той самий запит
+/// за шаблоном, яким читатиме збір); тоді <paramref name="View"/> і <paramref name="Sql"/> — <c>null</c>.
+/// </param>
+/// <param name="Attributes">Атрибути шаблону для <paramref name="Template"/>.</param>
+/// <param name="ElementId">Лише цей елемент шаблону (<c>ID</c> з каталогу); <c>null</c> — перші елементи.</param>
 public sealed record SourcePreviewQuery(
-    string? View, string? Sql, string? OrderDescColumn, int Rows, DateTime FromUtc, DateTime ToUtc);
+    string? View, string? Sql, string? OrderDescColumn, int Rows, DateTime FromUtc, DateTime ToUtc,
+    string? Template = null, IReadOnlyList<string>? Attributes = null, string? ElementId = null);
 
 /// <summary>Колонка результату перегляду.</summary>
 /// <param name="Name">Ім'я.</param>

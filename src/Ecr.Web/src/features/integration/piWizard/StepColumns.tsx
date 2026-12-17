@@ -9,6 +9,7 @@ import {
   cellText,
   columnProblems,
   initialColumns,
+  withFocus,
   problemText,
   roleLabel,
   type ColumnRole,
@@ -37,8 +38,8 @@ export function StepColumns({
   const [onlyChosen, setOnlyChosen] = useState(false);
 
   useEffect(() => {
-    if (columns === null && source.data !== null) onColumns(initialColumns(source.data.columns, source.data.examples));
-  }, [columns, source.data, onColumns]);
+    if (columns === null && source.data !== null) onColumns(initialColumns(withFocus(source.data.columns, picked.focus), source.data.examples));
+  }, [columns, source.data, onColumns, picked.focus]);
 
   const roleOptions = useMemo(() => ColumnRoles.map((role) => ({ value: role, label: roleLabel(role) })), []);
 
