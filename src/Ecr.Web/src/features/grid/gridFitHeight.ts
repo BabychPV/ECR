@@ -53,6 +53,8 @@ export function useGridFitHeight(firstSlot: () => HTMLElement | null, enabled: b
       const slot = firstSlot();
       const parent = host?.current ?? slot?.parentElement ?? null;
       if (slot === null || parent === null) return;
+      // Режим «на весь екран» (`body[data-sheet-full]`) сам задає висоту сітки: змінна для звичайного виду йому не потрібна.
+      if (document.body.hasAttribute('data-sheet-full')) return;
       const value = gridHeightFor(slot.getBoundingClientRect().top + window.scrollY, extra);
       if (applied !== null && applied.parent === parent && applied.value === value) return;
       if (applied !== null && applied.parent !== parent) applied.parent.style.removeProperty(GridHeightVar);

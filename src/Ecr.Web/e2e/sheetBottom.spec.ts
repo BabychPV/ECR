@@ -280,19 +280,29 @@ test.describe('Нижній рядок під таблицею (ui-sheet-bottom)
     await page.setViewportSize({ width: 1280, height: 800 });
     await open(page);
 
+    // ✎ fx-sheetbottom-regress: «на весь екран» не діє у виді «Усі аркуші» (`view=all`), а документ відкривається саме в ньому, тож раніше
+    // тест мірив НЕ повноекранний режим (рядок стояв під вікном — умова «≥ низ − 24» виконувалась тривіально). Обираємо один аркуш.
+    await page.getByTestId('sheet-all').click();
+    await page.getByRole('menuitem').first().click();
+
     for (let i = 0; i < Repeats; i += 1) {
       // Після перечитування документа сторінка може перемонтуватися: клік повторюємо, доки адреса не набуде full=1.
       await expect(async () => {
         if (!/[?&]full=1/.test(page.url())) await page.getByTestId('sheet-full-toggle').click();
         await expect(page).toHaveURL(/[?&]full=1/, { timeout: 2_000 });
       }).toPass({ timeout: 20_000 });
+      // ✎ fx-sheetbottom-regress: мірити лише коли режим «на весь екран» справді застосовано (адреса міняється раніше за клас). Раніше
+      // вимір ловив незмінений макет сторінки, де рядок стояв під вікном; після #1294 сторінка вміщується у вікно і рядок стоїть вище.
+      await expect(page.locator('.ecr-doc-work--full')).toBeVisible({ timeout: 15_000 });
       const bar = page.locator('.ecr-sheet-panel .doc-sheet-bar');
       await expect(bar).toBeVisible();
 
-      const box = await bar.boundingBox();
       const viewport = page.viewportSize()?.height ?? 0;
-      expect(box, 'нижній рядок має розмір').toBeTruthy();
-      expect((box?.y ?? 0) + (box?.height ?? 0), `прогін ${String(i + 1)}/${String(Repeats)}: рядок не внизу вікна`).toBeGreaterThanOrEqual(viewport - 24);
+      // Положення рядка встановлюється за кілька кадрів після перемикання режиму (перемір висоти сітки) — чекаємо, а не читаємо раз.
+      await expect.poll(async () => {
+        const box = await bar.boundingBox();
+        return box === null ? -9999 : box.y + box.height;
+      }, { timeout: 10_000, message: `прогін ${String(i + 1)}/${String(Repeats)}: рядок не внизу вікна` }).toBeGreaterThanOrEqual(viewport - 24);
 
       const scroll = page.getByTestId('grid-hscroll');
       const start = await resetToStart(page);
