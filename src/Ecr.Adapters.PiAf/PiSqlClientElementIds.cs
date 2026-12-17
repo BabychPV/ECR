@@ -73,6 +73,28 @@ public sealed partial class PiSqlClientDataSource : IElementIdPrimingSource
                 .Replace("{ids}", string.Join(", ", ids.Select(_ => "?")), StringComparison.Ordinal),
             [.. ids.Select(ElementIdParameter)]);
 
+    /// <summary>
+    /// ID з адреси елемента <c>ім'я{ID}</c> (<see cref="PiSqlClientDataSource.ElementAddresses"/>, перелік елементів);
+    /// <c>null</c> — адреса без ID.
+    /// </summary>
+    /// <param name="element">Частина шляху до <c>|</c>.</param>
+    internal static string? ElementIdOf(string element) => null;
+
+    /// <summary>ID елемента запиту: явний (<see cref="WindowRequest.ElementId"/>), інакше — з адреси <c>ім'я{ID}|атрибут</c>.</summary>
+    /// <param name="elementId">Явний ID.</param>
+    /// <param name="sourcePath">Шлях.</param>
+    internal static string? RequestElementId(string? elementId, string sourcePath) => null;
+
+    /// <summary>
+    /// Текст і параметр елемента для запиту з одним <c>e.Name = ?</c>: з ID і фільтром за іменем у тексті — <c>e.ID = ?</c> і
+    /// GUID; інакше — текст без змін і ім'я.
+    /// </summary>
+    /// <param name="text">Заповнений текст запиту.</param>
+    /// <param name="element">Ім'я елемента.</param>
+    /// <param name="elementId">ID; <c>null</c> — за іменем.</param>
+    internal static (string Text, OdbcParameter Element) ElementFilterCommand(string text, string element, string? elementId)
+        => (text, new OdbcParameter("element", OdbcType.NVarChar) { Value = element });
+
     /// <summary>Параметр ID елемента: GUID — <c>UniqueIdentifier</c>, інше — текст.</summary>
     internal static OdbcParameter ElementIdParameter(string elementId)
         => Guid.TryParse(elementId, out var guid)

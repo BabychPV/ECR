@@ -52,11 +52,12 @@ public sealed class DiscoverElementsTests
 
         Assert.True(result.IsComplete);
         Assert.Equal(
-            [(G1, "Stack1", @"\\AF\Db\Plant\Stack1", "Stack1"), (G2, "Stack2", null, "Stack2")],
+            [(G1, "Stack1", @"\\AF\Db\Plant\Stack1", $"Stack1{{{G1}}}"), (G2, "Stack2", null, $"Stack2{{{G2}}}")],
             result.Elements.Select(e => (e.ExternalId, e.Name, e.Path, e.ReadAddress)));
 
-        // ⛔ RTQP шукає елемент `WHERE e.Name = ?`: шлях атрибута для ReadCurrentAsync — «ім'я|атрибут».
-        Assert.Equal("Stack1|Capacity", $"{result.Elements[0].ReadAddress}|Capacity");
+        // ✎ all1217-pi-data-flow: імена AF не унікальні — адреса читання «ім'я{ID}»: ReadCurrentAsync читає за ID
+        // (`e.ID = ?`), а ім'я лишається для показу і для запиту без фільтра `e.Name = ?`.
+        Assert.Equal(("Stack1", "Capacity"), PiSqlClientDataSource.Split($"{result.Elements[0].ReadAddress}|Capacity"));
     }
 
     [Fact]

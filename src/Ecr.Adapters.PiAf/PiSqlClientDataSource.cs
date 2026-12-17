@@ -535,8 +535,8 @@ public sealed partial class PiSqlClientDataSource(
                 source,
                 connection => ReadCurrentPathsAsync(
                     paths,
-                    element => TemplateAsync(connection, source.Code, element, ct),
-                    (path, element, template, attribute) => ReadCurrentPointAsync(
+                    (element, _) => TemplateAsync(connection, source.Code, element, ct),
+                    (path, element, _, template, attribute) => ReadCurrentPointAsync(
                         connection, source.Code, queryText, path, element, template, attribute, ct)),
                 ct)
             .ConfigureAwait(false);
@@ -544,8 +544,8 @@ public sealed partial class PiSqlClientDataSource(
 
     /// <summary>Поточні значення шляхів «елемент|атрибут»: шаблон — раз на елемент, значення — раз на шлях.</summary>
     /// <param name="paths">Шляхи.</param>
-    /// <param name="templateOf">Пошук шаблона елемента: знайдено / немає / ім'я неоднозначне.</param>
-    /// <param name="pointOf">Поточна точка (шлях, елемент, шаблон, атрибут); <c>null</c> — не прочиталась.</param>
+    /// <param name="templateOf">Пошук шаблона елемента (ім'я, ID з адреси або <c>null</c>): знайдено / немає / ім'я неоднозначне.</param>
+    /// <param name="pointOf">Поточна точка (шлях, елемент, ID, шаблон, атрибут); <c>null</c> — не прочиталась.</param>
     /// <remarks>
     /// ⛔ L4-09: шаблон елемента перечитувався на КОЖЕН атрибут — два запити RTQP на пару, тобто на
     /// довіднику з десятком атрибутів удесятеро більше звернень до PI, ніж треба. Кеш — у межах виклику:
@@ -553,8 +553,8 @@ public sealed partial class PiSqlClientDataSource(
     /// </remarks>
     internal static async Task<CurrentValuesResult> ReadCurrentPathsAsync(
         IReadOnlyCollection<string> paths,
-        Func<string, Task<TemplateLookup>> templateOf,
-        Func<string, string, string, string, Task<SourceDataPoint?>> pointOf)
+        Func<string, string?, Task<TemplateLookup>> templateOf,
+        Func<string, string, string?, string, string, Task<SourceDataPoint?>> pointOf)
     {
         var values = new List<SourceDataPoint>();
         var failures = new List<CurrentValueFailure>();
@@ -566,7 +566,7 @@ public sealed partial class PiSqlClientDataSource(
 
             if (!templates.TryGetValue(element, out var lookup))
             {
-                lookup = await templateOf(element).ConfigureAwait(false);
+                lookup = await templateOf(element, null).ConfigureAwait(false);
                 templates[element] = lookup;
             }
 
@@ -587,7 +587,7 @@ public sealed partial class PiSqlClientDataSource(
                 continue;
             }
 
-            var point = await pointOf(path, element, template, attribute).ConfigureAwait(false);
+            var point = await pointOf(path, element, null, template, attribute).ConfigureAwait(false);
 
             if (point is null)
             {

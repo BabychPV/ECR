@@ -491,7 +491,14 @@ public sealed record WindowRequest(
     DateTime ToUtc,
     SourceSummaryKind Summary,
     bool IsStep,
-    TimeSpan? MaxGap = null);
+    TimeSpan? MaxGap = null)
+{
+    /// <summary>
+    /// ✎ all1217-pi-data-flow: ID елемента AF, який адресує <see cref="SourcePath"/> (сутність з визначеним ID); <c>null</c> —
+    /// адаптер шукає елемент за іменем, як раніше. Імена AF не унікальні — з ID читається саме цей елемент.
+    /// </summary>
+    public string? ElementId { get; init; }
+}
 
 /// <summary>Згорнуте вікно.</summary>
 /// <param name="Value">Число в одиниці джерела; <c>null</c> — згортати не було чого.</param>
