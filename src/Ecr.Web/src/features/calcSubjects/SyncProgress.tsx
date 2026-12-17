@@ -2,6 +2,7 @@ import { useEffect, useState, type JSX } from 'react';
 import { Alert, Button, Group, Progress, Stack, Text } from '@mantine/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCancelJob } from '@/features/jobs/api';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { t } from '@/shared/i18n';
 import { errorCodeText } from '@/shared/ui/problemText';
 import { useLastTrackedJobId, useTrackedJob } from './jobTracker';
@@ -51,6 +52,7 @@ export function SyncProgress({ subjectId }: { readonly subjectId: number }): JSX
   const now = useNow(running);
   const queryClient = useQueryClient();
   const cancel = useCancelJob(() => void queryClient.invalidateQueries({ queryKey: ['job', jobId] }));
+  const cancelLoading = usePendingLoading(cancel.isPending);
 
   if (jobId === undefined || state === undefined) return null;
 
@@ -67,9 +69,12 @@ export function SyncProgress({ subjectId }: { readonly subjectId: number }): JSX
           <Button
             size="xs"
             variant="default"
-            loading={cancel.isPending}
+            loading={cancelLoading}
             disabled={cancel.isSuccess}
-            onClick={() => cancel.mutate(jobId)}
+            onClick={() => {
+              if (cancel.isPending) return;
+              cancel.mutate(jobId);
+            }}
             data-testid="extcalc-sync-cancel"
           >
             {t('extcalc.syncProgress.cancel')}
