@@ -94,7 +94,7 @@ test.describe('docNoPageScroll: сітка заповнює вікно дони�
   ] as const;
 
   for (const size of Sizes) {
-    test(`docNoPageScroll: ${String(size.width)}×${String(size.height)} — рядок аркушів не вище 24 px від низу вікна (один аркуш, «Усі аркуші», повний екран)`, async ({ page }) => {
+    test(`docNoPageScroll: ${String(size.width)}×${String(size.height)} — порожнє місце під вмістом ≤ 24 px (один аркуш, «Усі аркуші», повний екран)`, async ({ page }) => {
       test.setTimeout(300_000);
       await page.setViewportSize(size);
       await signIn(page);
@@ -103,26 +103,32 @@ test.describe('docNoPageScroll: сітка заповнює вікно дони�
       await expect(links.first(), 'у переліку стенда немає документа').toBeVisible({ timeout: 30_000 });
       const hrefs = [...new Set(await links.evaluateAll((items) => items.map((item) => item.getAttribute('href') ?? '').filter((h) => h !== '')))].slice(0, 2);
 
+      // Порожнє місце під вмістом: від найнижчого видимого елемента сторінки (поза прокручуваними контейнерами) до низу вікна.
+      // ⚠ Не «рядок аркушів → низ вікна»: під рядком стоїть смужка «Calculation results» (28 px + проміжок 12) — це вміст, а не порожнеча.
       const measure = async (label: string): Promise<{ label: string; scroll: number; gap: number | null }> => {
         await page.waitForTimeout(2_000);
         return page.evaluate((text) => {
           const root = document.documentElement;
-          const bar = document.querySelector('.ecr-sheet-panel .doc-sheet-bar');
-
-          // Діагностика: що лежить під рядком аркушів до низу сторінки — по предках: відступ нижче дитини, padding/margin.
-          const below: string[] = [];
-          for (let child: Element | null = bar; child !== null && child.parentElement !== null && child !== document.body; child = child.parentElement) {
-            const parent: Element = child.parentElement;
-            const style = getComputedStyle(parent);
-            const childStyle = getComputedStyle(child);
-            const after: string[] = [];
-            for (let next = child.nextElementSibling; next !== null; next = next.nextElementSibling) {
-              after.push(`${next.tagName.toLowerCase()}[${next.getAttribute('data-testid') ?? ''}].${String(next.className).split(' ')[0] ?? ''}:h${next.getBoundingClientRect().height.toFixed(0)}`);
+          const main = document.getElementById('main-content') ?? document.body;
+          const clipped = (element: Element): boolean => {
+            for (let up = element.parentElement; up !== null && up !== main; up = up.parentElement) {
+              const style = getComputedStyle(up);
+              if (style.overflowY !== 'visible' || style.position === 'fixed' || style.display === 'none') return true;
             }
-            below.push(`${parent.tagName.toLowerCase()}.${String(parent.className).split(' ')[0] ?? ''}: під=${(parent.getBoundingClientRect().bottom - child.getBoundingClientRect().bottom).toFixed(0)} pad=${style.paddingBottom} mb=${childStyle.marginBottom} after=[${after.join(',')}]`);
-          }
 
-          return { label: text + ' [' + below.slice(0, 9).join(' ; ') + ']', scroll: root.scrollHeight - root.clientHeight, gap: bar === null ? null : window.innerHeight - bar.getBoundingClientRect().bottom };
+            return false;
+          };
+          let bottom = 0;
+          for (const element of Array.from(main.querySelectorAll('*'))) {
+            const rect = element.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0 || clipped(element)) continue;
+            if (getComputedStyle(element).position === 'fixed') continue;
+            bottom = Math.max(bottom, rect.bottom);
+          }
+          const bar = document.querySelector('.ecr-sheet-panel .doc-sheet-bar');
+          const barGap = bar === null ? 0 : window.innerHeight - bar.getBoundingClientRect().bottom;
+
+          return { label: `${text} (рядок аркушів: ${barGap.toFixed(0)} px від низу)`, scroll: root.scrollHeight - root.clientHeight, gap: bar === null ? null : window.innerHeight - bottom };
         }, label);
       };
 
@@ -156,8 +162,8 @@ test.describe('docNoPageScroll: сітка заповнює вікно дони�
       for (const row of rows) {
         expect(row.scroll, `${String(size.width)}×${String(size.height)}: сторінка прокручується (${report})`).toBeLessThanOrEqual(0);
         if (row.gap !== null) {
-          expect(row.gap, `${String(size.width)}×${String(size.height)}: рядок аркушів вище 24 px від низу (${report})`).toBeLessThanOrEqual(24);
-          expect(row.gap, `${String(size.width)}×${String(size.height)}: рядок аркушів нижче вікна (${report})`).toBeGreaterThanOrEqual(-1);
+          expect(row.gap, `${String(size.width)}×${String(size.height)}: порожнє місце під вмістом > 24 px (${report})`).toBeLessThanOrEqual(24);
+          expect(row.gap, `${String(size.width)}×${String(size.height)}: вміст нижче вікна (${report})`).toBeGreaterThanOrEqual(-1);
         }
       }
     });
