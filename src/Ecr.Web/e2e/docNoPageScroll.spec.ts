@@ -115,7 +115,11 @@ test.describe('docNoPageScroll: сітка заповнює вікно дони�
             const parent: Element = child.parentElement;
             const style = getComputedStyle(parent);
             const childStyle = getComputedStyle(child);
-            below.push(`${parent.tagName.toLowerCase()}.${String(parent.className).split(' ')[0] ?? ''}: під=${(parent.getBoundingClientRect().bottom - child.getBoundingClientRect().bottom).toFixed(0)} pad=${style.paddingBottom} mb=${childStyle.marginBottom}`);
+            const after: string[] = [];
+            for (let next = child.nextElementSibling; next !== null; next = next.nextElementSibling) {
+              after.push(`${next.tagName.toLowerCase()}[${next.getAttribute('data-testid') ?? ''}].${String(next.className).split(' ')[0] ?? ''}:h${next.getBoundingClientRect().height.toFixed(0)}`);
+            }
+            below.push(`${parent.tagName.toLowerCase()}.${String(parent.className).split(' ')[0] ?? ''}: під=${(parent.getBoundingClientRect().bottom - child.getBoundingClientRect().bottom).toFixed(0)} pad=${style.paddingBottom} mb=${childStyle.marginBottom} after=[${after.join(',')}]`);
           }
 
           return { label: text + ' [' + below.slice(0, 9).join(' ; ') + ']', scroll: root.scrollHeight - root.clientHeight, gap: bar === null ? null : window.innerHeight - bar.getBoundingClientRect().bottom };
