@@ -46,11 +46,27 @@ test.describe('docNoPageScroll: сторінка документа не про�
           const grid = document.querySelector('revo-grid')?.getBoundingClientRect();
 
           // Діагностика: найнижчі елементи сторінки (хто тримає висоту) і висота слота з його змінною.
+          const clipped = (element: Element): boolean => {
+            for (let up = element.parentElement; up !== null && up !== document.body; up = up.parentElement) {
+              const style = getComputedStyle(up);
+              if (style.overflowY !== 'visible' || style.position === 'fixed') return true;
+            }
+
+            return false;
+          };
           const lowest = Array.from(document.body.querySelectorAll('*'))
+            .filter((element) => !clipped(element))
             .map((element) => ({ element, bottom: element.getBoundingClientRect().bottom + window.scrollY }))
             .sort((a, b) => b.bottom - a.bottom)
-            .slice(0, 4)
-            .map(({ element, bottom }) => `${element.tagName.toLowerCase()}[${element.getAttribute('data-testid') ?? ''}].${String(element.className).slice(0, 40)} bottom=${bottom.toFixed(0)} pos=${getComputedStyle(element).position}`);
+            .slice(0, 3)
+            .map(({ element, bottom }) => {
+              const chain: string[] = [];
+              for (let up: Element | null = element; up !== null && up !== document.body && chain.length < 5; up = up.parentElement) {
+                chain.push(`${up.tagName.toLowerCase()}.${String(up.className).split(' ')[0] ?? ''}:${up.getBoundingClientRect().height.toFixed(0)}`);
+              }
+
+              return `bottom=${bottom.toFixed(0)} ${chain.join(' < ')}`;
+            });
           const slot = document.querySelector('[data-table-slot]');
           const host = slot?.parentElement;
 
