@@ -93,6 +93,16 @@ export function DeletedSourcesPanel(): JSX.Element | null {
                       ? t('sources.trash.purging', { done: formatNumber(row.rowsPurged), total: formatNumber(row.rowsTotal) })
                       : stateLabel(row.state)}
                   </Text>
+                  {row.state === 'PurgeBlocked' && row.blocked && (
+                    <Text size="xs" c="dimmed" maw={320} data-source-trash-blocked={row.blocked.key}>
+                      {t(row.blocked.key, {
+                        list: row.blocked.items
+                          .slice(0, 20)
+                          .map((item) => (item.detail ? `${item.code} (${item.detail})` : item.code))
+                          .join(', '),
+                      })}
+                    </Text>
+                  )}
                 </Table.Td>
                 <Table.Td>
                   {row.canRestore && (

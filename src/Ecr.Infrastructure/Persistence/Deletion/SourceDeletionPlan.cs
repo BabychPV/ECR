@@ -19,9 +19,10 @@ public sealed record SourcePurgeTableStep(string Table, string Predicate, string
 /// <summary>
 /// ✎ integ-source-delete-cascade (DESIGN §4): план стирання з моделі EF — БЕЗ імен таблиць і кодів у правилах. Корені —
 /// <see cref="DataSource"/> (<c>@d</c>), <see cref="SourceEntity"/> (<c>@e</c>), <see cref="CalcSubject"/> (<c>@s</c>); далі
-/// кожен FK на вже охоплену таблицю (обов'язковий — стерти рядки, необов'язковий — обнулити посилання), і «логічні» залежні
-/// без FK за угодою імені колонки <c>&lt;Корінь&gt;Id</c>. Порядок — залежні раніше за батьків (обхід у глибину); самопосилання
-/// обнуляються перед стиранням своєї таблиці.
+/// кожен FK з іншої таблиці на вже охоплену — стерти залежні рядки (і обов'язковий, і необов'язковий FK: рядок, що посилається
+/// на стерте, теж стирається), і «логічні» залежні без FK за угодою імені колонки <c>&lt;Корінь&gt;Id</c>. Обнулюються лише
+/// самопосилання (рядок не стирає сусіда своєї ж таблиці) — перед стиранням своєї таблиці. Порядок — залежні раніше за батьків
+/// (обхід у глибину). ✎ L-рев'ю #1300 LOW: попередній опис («необов'язковий FK — обнулити») не відповідав коду.
 /// </summary>
 /// <remarks>⚠ Цикл між різними таблицями плану не розв'язується — <see cref="Build"/> падає (сторож <c>SourceDeletionPlanTests</c>).</remarks>
 public sealed class SourceDeletionPlan
@@ -81,7 +82,8 @@ public sealed class SourceDeletionPlan
                         continue;
                     }
 
-                    // Самопосилання обнулюються (рядок не стирає сусіда); решта FK — стирання залежних рядків.
+                    // Самопосилання обнулюються (рядок не стирає сусіда); решта FK — і обов'язкові, і необов'язкові — стирання
+                    // залежних рядків (Nullable ребра означає «обнулити», а не «FK допускає NULL»).
                     edges.Add(new Edge(
                         node.Table, string.Join(',', fk.Properties.Select(ColumnOf)), principal,
                         string.Join(',', fk.PrincipalKey.Properties.Select(ColumnOf)), Nullable: principal == node.Table));
@@ -208,6 +210,24 @@ public sealed class SourceDeletionPlan
         }
 
         return new SourceDeletionPlan(steps);
+    }
+
+    /// <summary>Колонки таблиці (усіх типів моделі, що на неї лягають).</summary>
+    /// <param name="model">Модель EF.</param>
+    /// <param name="table">Таблиця <c>schema.name</c>.</param>
+    public static IReadOnlySet<string> ColumnsOf(IModel model, string table)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var columns = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var type in model.GetEntityTypes().Where(t => TableOf(t) == table))
+        {
+            foreach (var property in type.GetProperties())
+            {
+                columns.Add(ColumnOf(property));
+            }
+        }
+
+        return columns;
     }
 
     /// <summary><c>schema.name</c> → <c>[schema].[name]</c>.</summary>

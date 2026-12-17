@@ -58402,9 +58402,15 @@ export interface components {
          * @description Стан запису кошика.
          * @enum {unknown}
          */
-        SourceDeletionState: "Deleted" | "Purging" | "Purged" | "Restored";
+        SourceDeletionState: "Deleted" | "Purging" | "Purged" | "Restored" | "PurgeBlocked";
         /** @description Рядок кошика. */
         SourceDeletionView: {
+            blocked?: null | components["schemas"]["SourceDeleteBlocker"];
+            /**
+             * Format: date-time
+             * @description Коли стирання зупинено.
+             */
+            blockedAt?: null | string;
             /** @description Чи можна відновити зараз. */
             canRestore: boolean;
             /** @description Код. */

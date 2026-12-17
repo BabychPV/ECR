@@ -4,6 +4,8 @@ using Ecr.Domain.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Net.Http.Headers;
+using Ecr.Api.Security;
+using Ecr.Domain.Entities.External;
 
 namespace Ecr.Api.Controllers;
 
@@ -24,6 +26,7 @@ namespace Ecr.Api.Controllers;
 [ApiController]
 [Route("api/v1/data-sources")]
 [Authorize]
+[RejectTrashedSource(SourceDeletionKind.DataSource)] // ✎ L-рев'ю #1300 MED-4: у кошику — не змінюється й не запускається
 public sealed class DataSourcesController(
     ListDataSourcesHandler list,
     SaveDataSourceHandler save,

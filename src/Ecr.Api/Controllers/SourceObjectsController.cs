@@ -1,6 +1,8 @@
 using Ecr.Application.Integration;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Ecr.Api.Security;
+using Ecr.Domain.Entities.External;
 
 namespace Ecr.Api.Controllers;
 
@@ -11,6 +13,7 @@ namespace Ecr.Api.Controllers;
 [ApiController]
 [Route("api/v1/data-sources/{id:int}/objects")]
 [Authorize]
+[RejectTrashedSource(SourceDeletionKind.DataSource)] // ✎ L-рев'ю #1300 MED-4: у кошику — не змінюється й не запускається
 public sealed class SourceObjectsController(SourceObjectCatalogHandler handler) : ControllerBase
 {
     /// <summary>Колонки вʼюхи (<c>TemplateView</c>) чи табличної функції (<c>TableFunction</c>) з підказками ролей.</summary>

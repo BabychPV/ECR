@@ -21,10 +21,10 @@ namespace Ecr.Application.Sources.Deletion;
 /// </summary>
 /// <remarks>
 /// <para>
-/// ⛔ Порядок: права → перегляд наслідків (усі збирачі <see cref="ISourceDeleteImpactProvider"/>) → назва точно (з регістром) і
-/// причина (422) → <c>If-Match</c> (422 без нього, 409 чужий) → хеш наслідків той самий, що бачила людина (409
-/// <c>deleteImpactChanged</c>) → блок (погоджене, архів, <c>STREAMVALUE</c>: 409 з переліком) → «зайнято» (збір, синк,
-/// розрахунок, замок синку джерела: 409 <c>deleteBusy</c>) → ОДНА транзакція: м'яке видалення, журнал безпеки, задача
+/// ⛔ Порядок: права → назва точно (з регістром) і причина (422) → <c>If-Match</c> (422 без нього, 409 чужий) → замок синку
+/// джерела → ОДНА транзакція: замки блоків (<see cref="ISourceDeletionStore.LockBlockersAsync"/>) → перегляд наслідків
+/// (усі збирачі) → хеш той самий, що бачила людина (409 <c>deleteImpactChanged</c>) → блок (погоджене, архів,
+/// <c>STREAMVALUE</c>: 409 з переліком) → «зайнято» (409 <c>deleteBusy</c>) → м'яке видалення, журнал безпеки, задача
 /// стирання з затримкою утримання. Розклади знімаються з планувальника ПІСЛЯ коміту (як у вимкненні сутності).
 /// </para>
 /// <para>
@@ -130,25 +130,6 @@ public sealed class SourceDeleteHandler(
             throw Conflict(SourceDeleteKeys.Changed, $"«{scope.Name}» змінили після перегляду.", [], ("version", scope.Version));
         }
 
-        var impact = await ImpactAsync(scope, ct).ConfigureAwait(false);
-        if (!string.Equals(impact.ImpactHash, request.ImpactHash, StringComparison.Ordinal))
-        {
-            throw Conflict(
-                SourceDeleteKeys.ImpactChanged, "Перелік наслідків змінився після перегляду — перегляньте його знову.", [],
-                ("impactHash", impact.ImpactHash));
-        }
-
-        if (impact.Blockers.Count > 0)
-        {
-            var blocker = impact.Blockers[0];
-            throw Conflict(blocker.Key, $"Видалити «{scope.Name}» не можна: {blocker.Key}.", blocker.Items);
-        }
-
-        if (impact.Running.Count > 0)
-        {
-            throw Conflict(SourceDeleteKeys.Busy, $"Для «{scope.Name}» зараз іде збір, синк чи розрахунок.", impact.Running);
-        }
-
         // ⛔ Той самий замок, що й синк потоків джерела між інстансами: синк, що стартує зараз, або чекає кінця видалення,
         // або видалення відмовляє «зайнято» — недописаних рядків-сиріт немає.
         await using var held = scope.DataSourceId is { } sourceId
@@ -158,12 +139,42 @@ public sealed class SourceDeleteHandler(
 
         var now = clock.UtcNow;
         var purgeAfter = now.AddDays(policy.RetentionDays);
-        var impactJson = JsonSerializer.Serialize(new { impact.Counts, impact.Groups });
         var accepted = default(SourceDeleteAccepted);
+        var unschedule = scope;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
+            // ⛔ L-рев'ю #1300 HIGH-2: перелік наслідків і блоки — ВСЕРЕДИНІ транзакції видалення, під UPDLOCK/HOLDLOCK на стани
+            // аркушів, місяці потоків і опубліковані версії (ті самі рядки, що змінюють погодження, подання й публікація): між
+            // переглядом і записом погодження не проскочить, а хеш звіряється саме з тим, що буде записано.
+            await store.LockBlockersAsync(scope, innerCt).ConfigureAwait(false);
+            var fresh = await ScopeAsync(kind, id, innerCt).ConfigureAwait(false);
+            if (fresh.DeletedAt is not null || !string.Equals(fresh.Version, scope.Version, StringComparison.Ordinal))
+            {
+                throw Conflict(SourceDeleteKeys.Changed, $"«{scope.Name}» змінили після перегляду.", [], ("version", fresh.Version));
+            }
+
+            var impact = await ImpactAsync(fresh, innerCt).ConfigureAwait(false);
+            if (!string.Equals(impact.ImpactHash, request.ImpactHash, StringComparison.Ordinal))
+            {
+                throw Conflict(
+                    SourceDeleteKeys.ImpactChanged, "Перелік наслідків змінився після перегляду — перегляньте його знову.", [],
+                    ("impactHash", impact.ImpactHash));
+            }
+
+            if (impact.Blockers.Count > 0)
+            {
+                var blocker = impact.Blockers[0];
+                throw Conflict(blocker.Key, $"Видалити «{scope.Name}» не можна: {blocker.Key}.", blocker.Items);
+            }
+
+            if (impact.Running.Count > 0)
+            {
+                throw Conflict(SourceDeleteKeys.Busy, $"Для «{scope.Name}» зараз іде збір, синк чи розрахунок.", impact.Running);
+            }
+
+            var impactJson = JsonSerializer.Serialize(new { impact.Counts, impact.Groups });
             var deletionId = await store.SoftDeleteAsync(
-                scope, new SourceSoftDelete(userId, reason, impact.ImpactHash, impactJson, now, purgeAfter), innerCt).ConfigureAwait(false);
+                fresh, new SourceSoftDelete(userId, reason, impact.ImpactHash, impactJson, now, purgeAfter), innerCt).ConfigureAwait(false);
 
             // ⛔ Журнал — у тій самій транзакції: видалення без сліду неможливе.
             await audit.WriteSecurityEventAsync(
@@ -172,15 +183,15 @@ public sealed class SourceDeleteHandler(
                     JsonSerializer.Serialize(new
                     {
                         deletionId,
-                        kind = scope.Kind.ToString(),
-                        id = scope.ObjectId,
-                        code = scope.Code,
-                        name = scope.Name,
+                        kind = fresh.Kind.ToString(),
+                        id = fresh.ObjectId,
+                        code = fresh.Code,
+                        name = fresh.Name,
                         reason,
                         impactHash = impact.ImpactHash,
                         purgeAfter,
-                        entities = scope.EntityIds,
-                        streams = scope.StreamIds,
+                        entities = fresh.EntityIds,
+                        streams = fresh.StreamIds,
                         counts = impact.Counts,
                     }),
                     userId, currentUser.CorrelationId),
@@ -196,9 +207,10 @@ public sealed class SourceDeleteHandler(
             await store.SetJobAsync(deletionId, jobId, innerCt).ConfigureAwait(false);
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
             accepted = new SourceDeleteAccepted(deletionId, jobId, purgeAfter);
+            unschedule = fresh;
         }, ct).ConfigureAwait(false);
 
-        await scheduling.UnscheduleAsync(scope.EntityIds, scope.StreamIds, ct).ConfigureAwait(false);
+        await scheduling.UnscheduleAsync(unschedule.EntityIds, unschedule.StreamIds, ct).ConfigureAwait(false);
         return accepted!;
     }
 
@@ -210,12 +222,19 @@ public sealed class SourceDeleteHandler(
     public async Task<SourceDeletionView> RestoreAsync(SourceDeletionKind kind, int id, CancellationToken ct)
     {
         var profile = await RequireAsync(kind, ct).ConfigureAwait(false);
+
+        // ⛔ L-рев'ю #1300 MED-5: відновлення з'єднання чи сутності повертає й потоки — те саме друге право, що й видалення.
+        if (await store.ResolveScopeAsync(kind, id, ct).ConfigureAwait(false) is { } restoring)
+        {
+            await RequireStreamsAsync(restoring, ct).ConfigureAwait(false);
+        }
+
         var live = await store.FindLiveAsync(kind, id, ct).ConfigureAwait(false)
                    ?? throw new NotFoundException(
                        ErrorCodes.SourceEntityNotFound, $"Об'єкта {kind} {id} у кошику немає.",
                        new Dictionary<string, object?> { ["messageKey"] = SourceDeleteKeys.NotFound, ["id"] = id.ToString(CultureInfo.InvariantCulture) });
         var now = clock.UtcNow;
-        if (live.State != SourceDeletionState.Deleted || now >= live.PurgeAfter)
+        if (!live.CanRestore && !(live.State == SourceDeletionState.Deleted && now < live.PurgeAfter))
         {
             throw Conflict(SourceDeleteKeys.RestoreExpired, $"«{live.Name}» уже стирається — відновити не можна.", []);
         }

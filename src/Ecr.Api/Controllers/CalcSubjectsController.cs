@@ -3,6 +3,8 @@ using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Ecr.Api.Security;
+using Ecr.Domain.Entities.External;
 
 namespace Ecr.Api.Controllers;
 
@@ -19,6 +21,7 @@ namespace Ecr.Api.Controllers;
 [ApiController]
 [Route("api/v1/calc-subjects")]
 [Authorize]
+[RejectTrashedSource(SourceDeletionKind.CalcSubject)] // ✎ L-рев'ю #1300 MED-4: у кошику — не змінюється й не запускається
 public sealed class CalcSubjectsController(
     CalcSubjectService service,
     ExportCalcSubjectResultsHandler export,

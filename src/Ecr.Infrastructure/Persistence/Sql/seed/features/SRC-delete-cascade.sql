@@ -200,7 +200,9 @@ SELECT v.[Key], v.Lang, v.Val
     (N'sources.trash.state.Purged', N'ru', N'стёрт'),
     (N'sources.trash.state.Purged', N'kz', N'өшірілді'),
     (N'sources.trash.state.Restored', N'ru', N'восстановлен'),
-    (N'sources.trash.state.Restored', N'kz', N'қалпына келтірілді')
+    (N'sources.trash.state.Restored', N'kz', N'қалпына келтірілді'),
+    (N'sources.trash.state.PurgeBlocked', N'ru', N'стирание остановлено'),
+    (N'sources.trash.state.PurgeBlocked', N'kz', N'өшіру тоқтатылды')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -277,7 +279,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'sources.trash.state.Deleted', N'en', N'in trash', 1),
     (N'sources.trash.state.Purging', N'en', N'purging', 1),
     (N'sources.trash.state.Purged', N'en', N'purged', 1),
-    (N'sources.trash.state.Restored', N'en', N'restored', 1)
+    (N'sources.trash.state.Restored', N'en', N'restored', 1),
+    (N'sources.trash.state.PurgeBlocked', N'en', N'purge stopped', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

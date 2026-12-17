@@ -6,6 +6,8 @@ using Ecr.Application.Sources;
 using Ecr.Domain.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Ecr.Api.Security;
+using Ecr.Domain.Entities.External;
 
 namespace Ecr.Api.Controllers;
 
@@ -54,6 +56,7 @@ public sealed class SourceEventsController(
     /// <param name="id">Джерело даних.</param>
     /// <param name="request">Шаблон, вікно (типово 30 днів), атрибути, стеля подій (типово 20, до 100).</param>
     /// <param name="ct">Скасування.</param>
+    [RejectTrashedSource(SourceDeletionKind.DataSource)]
     [HttpPost("data-sources/{id:int}/probe-events")]
     [ProducesResponseType<SourceEventProbeResult>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -117,6 +120,7 @@ public sealed class SourceEventsController(
     /// сама задача, що й за розкладом; підтверджена — власна ціль <c>source-events-e{id}-confirm</c>. Немає активного
     /// мапінгу подій — <c>422</c>.
     /// </remarks>
+    [RejectTrashedSource(SourceDeletionKind.SourceEntity)]
     [HttpPost("sources/{id:int}/source-events/sync")]
     [ProducesResponseType<Contracts.JobAcceptedResponse>(StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

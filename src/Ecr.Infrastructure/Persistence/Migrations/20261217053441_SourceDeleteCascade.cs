@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -57,13 +57,15 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     PurgeStartedAt = table.Column<DateTime>(type: "datetime2(3)", nullable: true),
                     PurgedAt = table.Column<DateTime>(type: "datetime2(3)", nullable: true),
                     RestoredAt = table.Column<DateTime>(type: "datetime2(3)", nullable: true),
-                    RestoredByUserId = table.Column<int>(type: "int", nullable: true)
+                    RestoredByUserId = table.Column<int>(type: "int", nullable: true),
+                    BlockedAt = table.Column<DateTime>(type: "datetime2(3)", nullable: true),
+                    BlockedJson = table.Column<string>(type: "nvarchar(max)", nullable: true)
                 },
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_SourceDeletion", x => x.Id);
                     table.CheckConstraint("CK_SourceDeletion_Kind", "[ObjectKind] IN (1, 2, 3)");
-                    table.CheckConstraint("CK_SourceDeletion_State", "[State] IN (1, 2, 3, 4)");
+                    table.CheckConstraint("CK_SourceDeletion_State", "[State] IN (1, 2, 3, 4, 5)");
                 });
 
             migrationBuilder.CreateIndex(
@@ -78,7 +80,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 table: "SourceDeletion",
                 columns: new[] { "ObjectKind", "ObjectId" },
                 unique: true,
-                filter: "[State] IN (1, 2)");
+                filter: "[State] IN (1, 2, 5)");
         }
 
         /// <inheritdoc />

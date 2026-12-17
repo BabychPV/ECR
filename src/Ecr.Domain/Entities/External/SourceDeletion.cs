@@ -30,6 +30,12 @@ public enum SourceDeletionState : byte
 
     /// <summary>Відновлено в межах утримання.</summary>
     Restored = 4,
+
+    /// <summary>
+    /// ✎ L-рев'ю #1300 HIGH-1: стирання зупинено — за строк утримання з'явилось те, що блокує (погоджене, архів,
+    /// <c>STREAMVALUE</c>); причина — <see cref="SourceDeletion.BlockedJson"/>. Щогодинний прохід перевіряє знову.
+    /// </summary>
+    PurgeBlocked = 5,
 }
 
 /// <summary>
@@ -83,7 +89,10 @@ public sealed class SourceDeletion : Entity<int>
 
     /// <summary>Чи можна відновити зараз: лише «видалено» і строк утримання не минув.</summary>
     /// <param name="utcNow">Зараз.</param>
-    public bool CanRestore(DateTime utcNow) => State == SourceDeletionState.Deleted && utcNow < PurgeAfter;
+    /// <remarks>Стирання, зупинене блоком ДО першої порції, нічого не стерло — його теж можна відновити.</remarks>
+    public bool CanRestore(DateTime utcNow)
+        => (State == SourceDeletionState.Deleted && utcNow < PurgeAfter)
+           || (State == SourceDeletionState.PurgeBlocked && PurgeStartedAt is null);
 
     /// <summary>Записує задачу стирання.</summary>
     /// <param name="jobId">Задача.</param>
@@ -94,12 +103,14 @@ public sealed class SourceDeletion : Entity<int>
     /// <param name="userId">Хто.</param>
     public void MarkRestored(DateTime utcNow, int userId)
     {
-        if (State != SourceDeletionState.Deleted)
+        if (State != SourceDeletionState.Deleted && !(State == SourceDeletionState.PurgeBlocked && PurgeStartedAt is null))
         {
             throw new InvalidOperationException($"Відновити можна лише видалене, а стан — {State}.");
         }
 
         State = SourceDeletionState.Restored;
+        BlockedAt = null;
+        BlockedJson = null;
         RestoredAt = utcNow;
         RestoredByUserId = userId;
     }
@@ -180,6 +191,12 @@ public sealed class SourceDeletion : Entity<int>
 
     /// <summary>Коли стирання завершилось.</summary>
     public DateTime? PurgedAt { get; private set; }
+
+    /// <summary>Коли стирання зупинив блок; <c>null</c> — не зупинено.</summary>
+    public DateTime? BlockedAt { get; private set; }
+
+    /// <summary>Що блокує стирання (<c>{ key, items }</c>), JSON; <c>null</c> — не зупинено.</summary>
+    public string? BlockedJson { get; private set; }
 
     /// <summary>Коли відновлено.</summary>
     public DateTime? RestoredAt { get; private set; }

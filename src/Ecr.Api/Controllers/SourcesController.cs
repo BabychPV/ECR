@@ -1,6 +1,8 @@
 using Ecr.Application.Integration;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Ecr.Api.Security;
+using Ecr.Domain.Entities.External;
 
 namespace Ecr.Api.Controllers;
 
@@ -13,6 +15,7 @@ namespace Ecr.Api.Controllers;
 [ApiController]
 [Route("api/v1/sources")]
 [Authorize]
+[RejectTrashedSource(SourceDeletionKind.SourceEntity)] // ✎ L-рев'ю #1300 MED-4: у кошику — не змінюється й не запускається
 public sealed class SourcesController(
     ListSourceEntitiesHandler list,
     CollectFromSourceHandler collect,

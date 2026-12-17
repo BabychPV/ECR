@@ -5,6 +5,9 @@ using System.Text.Json;
 using Ecr.Application.Errors;
 using Ecr.Application.Sources.Deletion;
 using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Errors;
 using Microsoft.Data.SqlClient;
@@ -120,7 +123,9 @@ public sealed class SourceDeletionStore(EcrDbContext db, IClock? clock = null) :
                 var version = Hash(
                     $"{stream.Id}|{stream.Code}|{stream.Name}|{stream.DataSourceId}|{stream.SourceEntityId}|{stream.IsActive}|"
                     + $"{stream.DeletedAt:O}|{stream.ScheduleCron}|{stream.MethodologyId}");
-                return new SourceDeletionScope(kind, id, stream.Code, stream.Code, version, stream.DataSourceId, [], [id], stream.DeletedAt);
+                // ✎ L-рев'ю #1300 LOW: підтвердження — назвою потоку, якщо вона є (людина бачить назву), інакше кодом.
+                var name = string.IsNullOrWhiteSpace(stream.Name) ? stream.Code : stream.Name;
+                return new SourceDeletionScope(kind, id, stream.Code, name, version, stream.DataSourceId, [], [id], stream.DeletedAt);
             }
 
             default:
@@ -133,7 +138,8 @@ public sealed class SourceDeletionStore(EcrDbContext db, IClock? clock = null) :
     {
         var row = await db.SourceDeletions.AsNoTracking()
             .Where(d => d.ObjectKind == kind && d.ObjectId == id
-                        && (d.State == SourceDeletionState.Deleted || d.State == SourceDeletionState.Purging))
+                        && (d.State == SourceDeletionState.Deleted || d.State == SourceDeletionState.Purging
+                            || d.State == SourceDeletionState.PurgeBlocked))
             .OrderByDescending(d => d.Id)
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
         return row is null ? null : ToView(row, Now);
@@ -209,7 +215,12 @@ public sealed class SourceDeletionStore(EcrDbContext db, IClock? clock = null) :
     /// <inheritdoc />
     public async Task<SourceRestored?> RestoreAsync(int deletionId, int userId, DateTime utcNow, CancellationToken ct)
     {
-        var deletion = await db.SourceDeletions.SingleOrDefaultAsync(d => d.Id == deletionId, ct).ConfigureAwait(false);
+        // ⛔ L-рев'ю #1300 LOW: рядок кошика — під UPDLOCK до кінця транзакції (стирання, що стартує зараз, чекає); стан —
+        // маркер конкурентності, тож розминутий перехід дає конфлікт, а не два записи.
+        var deletion = (await db.SourceDeletions
+                .FromSqlRaw("SELECT * FROM [ext].[SourceDeletion] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = @id", new SqlParameter("@id", deletionId))
+                .ToListAsync(ct).ConfigureAwait(false))
+            .SingleOrDefault();
         if (deletion is null || !deletion.CanRestore(utcNow))
         {
             return null;
@@ -290,15 +301,73 @@ public sealed class SourceDeletionStore(EcrDbContext db, IClock? clock = null) :
     /// <inheritdoc />
     public async Task<IReadOnlyList<int>> DueAsync(DateTime utcNow, CancellationToken ct)
         => await db.SourceDeletions.AsNoTracking()
-            .Where(d => d.State == SourceDeletionState.Purging || (d.State == SourceDeletionState.Deleted && d.PurgeAfter <= utcNow))
+            .Where(d => d.State == SourceDeletionState.Purging
+                        || d.State == SourceDeletionState.PurgeBlocked // ✎ #1300 HIGH-1: блок перевіряється щогодини знову
+                        || (d.State == SourceDeletionState.Deleted && d.PurgeAfter <= utcNow))
             .OrderBy(d => d.Id)
             .Select(d => d.Id)
             .ToListAsync(ct).ConfigureAwait(false);
 
     /// <inheritdoc />
-    public async Task<SourcePurgeStep> PurgeStepAsync(int deletionId, int batchSize, DateTime utcNow, CancellationToken ct)
+    public async Task<SourceDeletionScope?> ScopeOfDeletionAsync(int deletionId, CancellationToken ct)
     {
-        var deletion = await db.SourceDeletions.SingleAsync(d => d.Id == deletionId, ct).ConfigureAwait(false);
+        var deletion = await db.SourceDeletions.AsNoTracking().Where(d => d.Id == deletionId)
+            .Select(d => new { d.ObjectKind, d.ObjectId }).SingleOrDefaultAsync(ct).ConfigureAwait(false);
+        return deletion is null ? null : await ResolveScopeAsync(deletion.ObjectKind, deletion.ObjectId, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> IsTrashedAsync(SourceDeletionKind kind, int id, CancellationToken ct)
+        => kind switch
+        {
+            // Видалення з'єднання позначає DeletedAt і на всіх його сутностях і потоках, сутності — на підлеглих і потоках.
+            SourceDeletionKind.DataSource => await db.DataSources.AsNoTracking().AnyAsync(s => s.Id == id && s.DeletedAt != null, ct).ConfigureAwait(false),
+            SourceDeletionKind.SourceEntity => await db.SourceEntities.AsNoTracking().AnyAsync(e => e.Id == id && e.DeletedAt != null, ct).ConfigureAwait(false),
+            SourceDeletionKind.CalcSubject => await db.CalcSubjects.AsNoTracking().AnyAsync(s => s.Id == id && s.DeletedAt != null, ct).ConfigureAwait(false),
+            _ => false,
+        };
+
+    /// <inheritdoc />
+    public async Task LockBlockersAsync(SourceDeletionScope scope, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+
+        // Ті самі документи, що в переліку й у стиранні (SourceDeletionDocuments): мапи + рядки плану з екземпляром таблиці чи
+        // документом. UQ_ApprovalState починається з DocumentId — HOLDLOCK тримає діапазон документа: ні новий стан аркуша, ні
+        // погодження наявного не пройдуть до кінця транзакції.
+        var docs = (await SourceDeletionDocuments.TouchesAsync(db, scope, ct).ConfigureAwait(false))
+            .Select(t => t.DocumentId).Distinct().Order().ToList();
+        if (docs.Count > 0)
+        {
+            // Текст — з моделі EF (ім'я таблиці), значення — лише параметрами.
+            var lockStates = "SELECT COUNT_BIG(*) FROM " + SourceDeletionDocuments.Table<ApprovalState>(db)
+                             + " WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] IN (SELECT CAST([value] AS bigint) FROM OPENJSON(@docs));";
+            await db.Database.ExecuteSqlRawAsync(lockStates, [new SqlParameter("@docs", JsonSerializer.Serialize(docs))], ct).ConfigureAwait(false);
+        }
+
+        if (scope.StreamIds.Count > 0)
+        {
+            // Місяці потоків (погодження потоку) і опубліковані скриптові версії методологій (STREAMVALUE).
+            var lockStreams = "SELECT COUNT_BIG(*) FROM " + SourceDeletionDocuments.Table<CalcSubjectPeriod>(db)
+                              + " WITH (UPDLOCK, HOLDLOCK) WHERE [CalcSubjectId] IN (SELECT CAST([value] AS int) FROM OPENJSON(@s));"
+                              + " SELECT COUNT_BIG(*) FROM " + SourceDeletionDocuments.Table<MethodologyVersion>(db)
+                              + " WITH (UPDLOCK, HOLDLOCK) WHERE [Status] = @published;";
+            await db.Database.ExecuteSqlRawAsync(
+                lockStreams,
+                [
+                    new SqlParameter("@s", JsonSerializer.Serialize(scope.StreamIds)),
+                    new SqlParameter("@published", (int)TemplateVersionStatus.Published),
+                ],
+                ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<SourcePurgeStep> PurgeStepAsync(
+        int deletionId, int batchSize, DateTime utcNow, SourcePurgeGuard guard, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(guard);
+        var deletion = await db.SourceDeletions.AsNoTracking().SingleAsync(d => d.Id == deletionId, ct).ConfigureAwait(false);
         if (deletion.State is SourceDeletionState.Purged or SourceDeletionState.Restored)
         {
             return new SourcePurgeStep(0, null, true, deletion.RowsPurged, []);
@@ -312,76 +381,128 @@ public sealed class SourceDeletionStore(EcrDbContext db, IClock? clock = null) :
         // Межі — з бази на момент стирання: FK не впреться в рядок, якого не було у знімку.
         var snapshot = JsonSerializer.Deserialize<Snapshot>(deletion.SnapshotJson)!;
         var scope = await ResolveScopeAsync(deletion.ObjectKind, deletion.ObjectId, ct).ConfigureAwait(false);
-        var parameters = scope is null
-            ? new PurgeParameters([], [], [])
-            : new PurgeParameters(
-                deletion.ObjectKind == SourceDeletionKind.DataSource ? [deletion.ObjectId] : [], scope.EntityIds, scope.StreamIds);
+        var parameters = scope is null ? new PurgeParameters([], [], []) : ParametersOf(scope);
         var streamIds = scope?.StreamIds ?? snapshot.ScopeStreams ?? [];
-        var plan = PlanFor(db);
+        var batch = Math.Max(1, batchSize);
 
-        if (deletion.State == SourceDeletionState.Deleted)
+        // ⛔ Перевірка блоків, початок стирання і порція — ОДНА транзакція через стратегію виконання (службова база має
+        // повторювальну стратегію, власна BeginTransaction поза нею падає — AC-0). Блоки — під UPDLOCK/HOLDLOCK
+        // (LockBlockersAsync): погодження чи публікація, що прийшли після перевірки, чекають кінця порції (L-рев'ю #1300 HIGH-1).
+        var step = db.Database.CurrentTransaction is null
+            ? await db.Database.CreateExecutionStrategy().ExecuteAsync(
+                0,
+                async (_, _, innerCt) =>
+                {
+                    await using var tx = await db.Database.BeginTransactionAsync(innerCt).ConfigureAwait(false);
+                    var result = await StepInTransactionAsync(deletionId, scope, parameters, batch, utcNow, guard, innerCt).ConfigureAwait(false);
+                    await tx.CommitAsync(innerCt).ConfigureAwait(false);
+                    return result;
+                },
+                null,
+                ct).ConfigureAwait(false)
+            : await StepInTransactionAsync(deletionId, scope, parameters, batch, utcNow, guard, ct).ConfigureAwait(false);
+
+        var rows = await db.SourceDeletions.AsNoTracking().Where(d => d.Id == deletionId).Select(d => d.RowsPurged)
+            .SingleAsync(ct).ConfigureAwait(false);
+        return step with
         {
-            var counts = await CountAsync(plan, parameters, ct).ConfigureAwait(false);
-            deletion.StartPurge(utcNow, counts.Values.Sum());
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            RowsPurged = rows,
+            StreamIds = step.Done ? streamIds : [],
+            DeletedByUserId = deletion.DeletedByUserId,
+        };
+    }
+
+    private async Task<SourcePurgeStep> StepInTransactionAsync(
+        int deletionId, SourceDeletionScope? scope, PurgeParameters parameters, int batch, DateTime utcNow, SourcePurgeGuard guard,
+        CancellationToken ct)
+    {
+        // Стан — у транзакції (повтор стратегії бачить свіжий).
+        var current = await db.SourceDeletions.AsNoTracking().Where(d => d.Id == deletionId)
+            .Select(d => new { d.State, d.PurgeStartedAt, d.BlockedJson }).SingleAsync(ct).ConfigureAwait(false);
+        if (current.State is SourceDeletionState.Purged or SourceDeletionState.Restored)
+        {
+            return new SourcePurgeStep(0, null, true, 0, []);
         }
 
-        var batch = Math.Max(1, batchSize);
+        if (scope is not null)
+        {
+            await LockBlockersAsync(scope, ct).ConfigureAwait(false);
+            if (await guard(scope, ct).ConfigureAwait(false) is { } blocker)
+            {
+                var json = JsonSerializer.Serialize(blocker);
+                var changed = current.State != SourceDeletionState.PurgeBlocked || !string.Equals(current.BlockedJson, json, StringComparison.Ordinal);
+                if (changed)
+                {
+                    var from = current.State;
+                    await db.SourceDeletions.Where(d => d.Id == deletionId && d.State == from)
+                        .ExecuteUpdateAsync(
+                            u => u.SetProperty(d => d.State, SourceDeletionState.PurgeBlocked)
+                                .SetProperty(d => d.BlockedAt, utcNow)
+                                .SetProperty(d => d.BlockedJson, json),
+                            ct).ConfigureAwait(false);
+                }
+
+                return new SourcePurgeStep(0, null, false, 0, [], Blocked: blocker, BlockedNow: changed);
+            }
+        }
+
+        var state = current.State;
+        if (state == SourceDeletionState.PurgeBlocked)
+        {
+            // Блок зник (Reopen, зняли публікацію) — повертаємось туди, де зупинились.
+            state = current.PurgeStartedAt is null ? SourceDeletionState.Deleted : SourceDeletionState.Purging;
+            var back = state;
+            await db.SourceDeletions.Where(d => d.Id == deletionId && d.State == SourceDeletionState.PurgeBlocked)
+                .ExecuteUpdateAsync(
+                    u => u.SetProperty(d => d.State, back).SetProperty(d => d.BlockedAt, (DateTime?)null).SetProperty(d => d.BlockedJson, (string?)null),
+                    ct).ConfigureAwait(false);
+        }
+
+        var plan = PlanFor(db);
+        if (state == SourceDeletionState.Deleted)
+        {
+            var total = (await CountAsync(plan, parameters, ct).ConfigureAwait(false)).Values.Sum();
+            var started = await db.SourceDeletions.Where(d => d.Id == deletionId && d.State == SourceDeletionState.Deleted)
+                .ExecuteUpdateAsync(
+                    u => u.SetProperty(d => d.State, SourceDeletionState.Purging)
+                        .SetProperty(d => d.PurgeStartedAt, utcNow)
+                        .SetProperty(d => d.RowsTotal, total),
+                    ct).ConfigureAwait(false);
+            if (started == 0)
+            {
+                return new SourcePurgeStep(0, null, false, 0, []); // стан змінив інший (відновлення, друге стирання)
+            }
+        }
+
         foreach (var step in plan.Steps)
         {
-            var sql = step.SetNullColumn is null
+            var counted = step.SetNullColumn is null;
+            var sql = counted
                 ? $"DELETE TOP (@n) FROM {step.Quoted} WHERE {step.Predicate};"
                 : $"UPDATE TOP (@n) {step.Quoted} SET [{step.SetNullColumn}] = NULL WHERE {step.Predicate};";
-            var counted = step.SetNullColumn is null;
-
-            // ⛔ Порція і лічильник — одна транзакція через стратегію виконання: службова база має повторювальну стратегію
-            // (ApiSqlRetryingExecutionStrategy), і власна BeginTransaction поза нею падає (AC-0, копія live). Лічильник
-            // збільшується в SQL, а не через відстежену сутність: повтор порції після збою не подвоїть його в пам'яті.
-            var affected = db.Database.CurrentTransaction is null
-                ? await db.Database.CreateExecutionStrategy().ExecuteAsync(
-                    (sql, counted),
-                    async (_, state, innerCt) =>
-                    {
-                        await using var tx = await db.Database.BeginTransactionAsync(innerCt).ConfigureAwait(false);
-                        var n = await RunBatchAsync(deletionId, state.sql, state.counted, parameters, batch, innerCt).ConfigureAwait(false);
-                        await tx.CommitAsync(innerCt).ConfigureAwait(false);
-                        return n;
-                    },
-                    null,
-                    ct).ConfigureAwait(false)
-                : await RunBatchAsync(deletionId, sql, counted, parameters, batch, ct).ConfigureAwait(false);
-
+            var affected = await db.Database.ExecuteSqlRawAsync(sql, parameters.ToSql(batch), ct).ConfigureAwait(false);
             if (affected > 0)
             {
                 if (counted)
                 {
-                    // База вже має новий лічильник (RunBatchAsync) — пам'ять наздоганяє її без повторного запису.
-                    deletion.AddPurged(affected);
-                    db.Entry(deletion).Property(d => d.RowsPurged).OriginalValue = deletion.RowsPurged;
+                    // Лічильник — у SQL тієї самої транзакції: повтор порції після збою не подвоїть його.
+                    await db.SourceDeletions.Where(d => d.Id == deletionId)
+                        .ExecuteUpdateAsync(s => s.SetProperty(d => d.RowsPurged, d => d.RowsPurged + affected), ct)
+                        .ConfigureAwait(false);
                 }
 
-                return new SourcePurgeStep(counted ? affected : 0, step.Table, false, deletion.RowsPurged, []);
+                return new SourcePurgeStep(counted ? affected : 0, step.Table, false, 0, []);
             }
         }
 
-        deletion.MarkPurged(utcNow);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        return new SourcePurgeStep(0, null, true, deletion.RowsPurged, streamIds, deletion.DeletedByUserId);
-    }
-
-    /// <summary>Одна порція кроку плану і, якщо рядки стерто, приріст лічильника — у поточній транзакції.</summary>
-    private async Task<int> RunBatchAsync(
-        int deletionId, string sql, bool counted, PurgeParameters parameters, int batch, CancellationToken ct)
-    {
-        var affected = await db.Database.ExecuteSqlRawAsync(sql, parameters.ToSql(batch), ct).ConfigureAwait(false);
-        if (affected > 0 && counted)
-        {
-            await db.SourceDeletions.Where(d => d.Id == deletionId)
-                .ExecuteUpdateAsync(s => s.SetProperty(d => d.RowsPurged, d => d.RowsPurged + affected), ct)
-                .ConfigureAwait(false);
-        }
-
-        return affected;
+        // ⛔ Умовний перехід Purging → Purged: друге стирання того самого запису (дві задачі) не дасть другої події журналу.
+        var finished = await db.SourceDeletions.Where(d => d.Id == deletionId && d.State == SourceDeletionState.Purging)
+            .ExecuteUpdateAsync(
+                u => u.SetProperty(d => d.State, SourceDeletionState.Purged)
+                    .SetProperty(d => d.PurgedAt, utcNow)
+                    .SetProperty(d => d.RowsTotal, d => d.RowsTotal > d.RowsPurged ? d.RowsTotal : d.RowsPurged),
+                ct).ConfigureAwait(false);
+        return new SourcePurgeStep(0, null, true, 0, [], Finished: finished == 1);
     }
 
     /// <summary>Рядки, які зникнуть, за таблицями плану (без кроків «обнулити»).</summary>
@@ -392,9 +513,14 @@ public sealed class SourceDeletionStore(EcrDbContext db, IClock? clock = null) :
         ArgumentNullException.ThrowIfNull(scope);
         return await CountAsync(
             PlanFor(db),
-            new PurgeParameters(scope.Kind == SourceDeletionKind.DataSource ? [scope.ObjectId] : [], scope.EntityIds, scope.StreamIds),
+            ParametersOf(scope),
             ct).ConfigureAwait(false);
     }
+
+    /// <summary>Параметри умов плану (<c>@d</c>, <c>@e</c>, <c>@s</c>) для обсягу.</summary>
+    /// <param name="scope">Обсяг.</param>
+    internal static PurgeParameters ParametersOf(SourceDeletionScope scope)
+        => new(scope.Kind == SourceDeletionKind.DataSource ? [scope.ObjectId] : [], scope.EntityIds, scope.StreamIds);
 
     private async Task<Dictionary<string, long>> CountAsync(SourceDeletionPlan plan, PurgeParameters parameters, CancellationToken ct)
     {
@@ -422,7 +548,8 @@ public sealed class SourceDeletionStore(EcrDbContext db, IClock? clock = null) :
             : JsonSerializer.Deserialize<Snapshot>(row.SnapshotJson)?.DataSourceId;
         return new SourceDeletionView(
             row.Id, row.ObjectKind, row.ObjectId, row.Code, row.Name, row.DeletedAt, row.DeletedByUserId, row.Reason, row.PurgeAfter,
-            row.State, row.RowsPurged, row.RowsTotal, row.JobId, dataSourceId, row.CanRestore(now));
+            row.State, row.RowsPurged, row.RowsTotal, row.JobId, dataSourceId, row.CanRestore(now),
+            row.BlockedJson is null ? null : JsonSerializer.Deserialize<SourceDeleteBlocker>(row.BlockedJson), row.BlockedAt);
     }
 
     private static BusinessRuleException ParentDeleted(string name)
@@ -446,7 +573,7 @@ public sealed class SourceDeletionStore(EcrDbContext db, IClock? clock = null) :
         IReadOnlyList<int>? ScopeEntities,
         IReadOnlyList<int>? ScopeStreams);
 
-    private sealed record PurgeParameters(IReadOnlyList<int> Sources, IReadOnlyList<int> Entities, IReadOnlyList<int> Streams)
+    internal sealed record PurgeParameters(IReadOnlyList<int> Sources, IReadOnlyList<int> Entities, IReadOnlyList<int> Streams)
     {
         public object[] ToSql(int batch) =>
         [

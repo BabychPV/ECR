@@ -38652,12 +38652,32 @@
           "Deleted",
           "Purging",
           "Purged",
-          "Restored"
+          "Restored",
+          "PurgeBlocked"
         ]
       },
       "SourceDeletionView": {
         "description": "Рядок кошика.",
         "properties": {
+          "blocked": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SourceDeleteBlocker",
+                "description": "Що зупинило стирання (стан SourceDeletionState.PurgeBlocked); `null` — нічого."
+              }
+            ]
+          },
+          "blockedAt": {
+            "description": "Коли стирання зупинено.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "canRestore": {
             "description": "Чи можна відновити зараз.",
             "type": "boolean"

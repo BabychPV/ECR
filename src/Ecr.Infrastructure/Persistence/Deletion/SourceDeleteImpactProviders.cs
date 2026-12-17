@@ -98,7 +98,7 @@ public sealed class RowCountImpactProvider(EcrDbContext db) : ISourceDeleteImpac
 }
 
 /// <summary>Погоджені місяці потоків — блок (спершу Reopen): погоджене незмінне.</summary>
-public sealed class StreamImpactProvider(EcrDbContext db) : ISourceDeleteImpactProvider
+public sealed class StreamImpactProvider(EcrDbContext db) : ISourceDeleteBlockerProvider
 {
     /// <inheritdoc />
     public async Task ContributeAsync(SourceDeleteImpactBuilder impact, CancellationToken ct)
@@ -117,59 +117,45 @@ public sealed class StreamImpactProvider(EcrDbContext db) : ISourceDeleteImpactP
 }
 
 /// <summary>
-/// Документи, у які пишуть мапи сутностей (поле, подія, вікно рядків), — за станом; погоджені блокують. Значення чернеток лишаються
-/// як є (мапи лише вимикаються).
+/// Документи, яких торкається видалення (<see cref="SourceDeletionDocuments"/>: мапи сутностей і рядки, які стирання прибере, —
+/// за всі періоди й версії шаблону), — за станом; погоджені аркуш×період, яких торкається видалення, і архів блокують.
+/// Значення чернеток лишаються як є (мапи лише вимикаються).
 /// </summary>
-public sealed class DocumentImpactProvider(EcrDbContext db) : ISourceDeleteImpactProvider
+/// <remarks>
+/// ✎ L-рев'ю #1300 MED-3: раніше документи бралися лише з поточних мап, а стирання прибирає рядки за сутністю в усіх
+/// періодах — погоджений документ, у який писала стара мапа, не блокував. Тепер перелік = набір стирання.
+/// </remarks>
+public sealed class DocumentImpactProvider(EcrDbContext db) : ISourceDeleteBlockerProvider
 {
     /// <inheritdoc />
     public async Task ContributeAsync(SourceDeleteImpactBuilder impact, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(impact);
-        var entityIds = impact.Scope.EntityIds.ToList();
-        if (entityIds.Count == 0)
+        var touches = await SourceDeletionDocuments.TouchesAsync(db, impact.Scope, ct).ConfigureAwait(false);
+        if (touches.Count == 0)
         {
             return;
         }
 
-        var fieldTables = db.EntityFieldMaps.AsNoTracking()
-            .Where(m => entityIds.Contains(m.SourceEntityId) && m.TargetColumnDefId != null)
-            .Join(db.ColumnDefs.AsNoTracking(), m => m.TargetColumnDefId, c => c.Id, (m, c) => c.TableDefId);
-        var eventTables = db.SourceEventMaps.AsNoTracking().Where(m => entityIds.Contains(m.SourceEntityId)).Select(m => m.TableDefId);
-        var windowTables = db.Set<Domain.Entities.External.RowWindowSource>().AsNoTracking()
-            .Where(s => entityIds.Contains(s.SourceEntityId))
-            .Join(db.RowWindowMaps.AsNoTracking(), s => s.RowWindowMapId, m => m.Id, (s, m) => m.TableDefId);
-        var tableIds = await fieldTables.Union(eventTables).Union(windowTables).Distinct().ToListAsync(ct).ConfigureAwait(false);
-        if (tableIds.Count == 0)
-        {
-            return;
-        }
-
-        var sheets = await db.TableDefs.AsNoTracking().Where(t => tableIds.Contains(t.Id)).Select(t => t.SheetDefId).Distinct()
-            .ToListAsync(ct).ConfigureAwait(false);
-        var docs = await db.DocumentSheets.AsNoTracking().Where(s => sheets.Contains(s.SheetDefId))
-            .Join(db.Documents.AsNoTracking(), s => s.DocumentId, d => d.Id, (s, d) => new { d.Id, d.BusinessKey, s.SheetDefId })
-            .Distinct().ToListAsync(ct).ConfigureAwait(false);
-        if (docs.Count == 0)
-        {
-            return;
-        }
-
-        var docIds = docs.Select(d => d.Id).Distinct().ToList();
+        var docIds = touches.Select(t => t.DocumentId).Distinct().ToList();
+        var keys = await db.Documents.AsNoTracking().Where(d => docIds.Contains(d.Id))
+            .ToDictionaryAsync(d => d.Id, d => d.BusinessKey, ct).ConfigureAwait(false);
         var states = await db.ApprovalStates.AsNoTracking()
-            .Where(a => docIds.Contains(a.DocumentId) && sheets.Contains(a.SheetDefId))
-            .Select(a => new { a.DocumentId, a.Status, a.PeriodKey }).ToListAsync(ct).ConfigureAwait(false);
+            .Where(a => docIds.Contains(a.DocumentId))
+            .Select(a => new { a.DocumentId, a.SheetDefId, a.PeriodKey, a.Status }).ToListAsync(ct).ConfigureAwait(false);
         var archived = await ArchivedAsync(docIds, ct).ConfigureAwait(false);
 
-        var items = docs.GroupBy(d => (d.Id, d.BusinessKey)).OrderBy(g => g.Key.BusinessKey, StringComparer.Ordinal).Select(g =>
+        var items = docIds.Where(keys.ContainsKey).OrderBy(id => keys[id], StringComparer.Ordinal).Select(id =>
         {
-            var own = states.Where(s => s.DocumentId == g.Key.Id).ToList();
-            var approvedMonths = own.Where(s => s.Status == DocumentStatus.Approved).Select(s => s.PeriodKey).ToList();
-            var status = archived.Contains(g.Key.Id) ? "Archived"
+            var own = touches.Where(t => t.DocumentId == id).ToList();
+            var touched = states.Where(s => s.DocumentId == id
+                                            && own.Any(t => SourceDeletionDocuments.Matches(t, s.DocumentId, s.SheetDefId, s.PeriodKey))).ToList();
+            var approvedMonths = touched.Where(s => s.Status == DocumentStatus.Approved).Select(s => s.PeriodKey).ToList();
+            var status = archived.Contains(id) ? "Archived"
                 : approvedMonths.Count > 0 ? "Approved"
-                : own.Any(s => s.Status == DocumentStatus.Submitted) ? "Submitted" : "Draft";
+                : touched.Any(s => s.Status == DocumentStatus.Submitted) ? "Submitted" : "Draft";
             return new SourceDeleteImpactItem(
-                g.Key.BusinessKey, null, status, approvedMonths.Count > 0 ? SourceDeleteImpactProviders.Months(approvedMonths) : null);
+                keys[id], null, status, approvedMonths.Count > 0 ? SourceDeleteImpactProviders.Months(approvedMonths) : null);
         }).ToList();
 
         impact.AddGroup(SourceDeleteImpactKinds.Documents, items);
@@ -191,7 +177,7 @@ public sealed class DocumentImpactProvider(EcrDbContext db) : ISourceDeleteImpac
 }
 
 /// <summary>Архівні результати потоків (<c>arc.CalculationResult</c>) — блок: архів незмінний.</summary>
-public sealed class ArchiveImpactProvider(EcrDbContext db) : ISourceDeleteImpactProvider
+public sealed class ArchiveImpactProvider(EcrDbContext db) : ISourceDeleteBlockerProvider
 {
     /// <inheritdoc />
     public async Task ContributeAsync(SourceDeleteImpactBuilder impact, CancellationToken ct)
@@ -233,7 +219,7 @@ public sealed class ArchiveImpactProvider(EcrDbContext db) : ISourceDeleteImpact
 /// Опубліковані скриптові версії активних методологій, що читають потік через <c>STREAMVALUE</c> (ребра
 /// <see cref="CalcSubjectInputEdges"/>), — блок: без потоку методологія зламається.
 /// </summary>
-public sealed class StreamValueImpactProvider(EcrDbContext db) : ISourceDeleteImpactProvider
+public sealed class StreamValueImpactProvider(EcrDbContext db) : ISourceDeleteBlockerProvider
 {
     /// <inheritdoc />
     public async Task ContributeAsync(SourceDeleteImpactBuilder impact, CancellationToken ct)
@@ -337,7 +323,7 @@ public sealed class ConfigurationImpactProvider(EcrDbContext db) : ISourceDelete
 }
 
 /// <summary>Що йде зараз: збір сутності, синк чи розрахунок потоку (409 <c>deleteBusy</c>).</summary>
-public sealed class RunningImpactProvider(EcrDbContext db, IClock clock) : ISourceDeleteImpactProvider
+public sealed class RunningImpactProvider(EcrDbContext db, IClock clock) : ISourceDeleteBusyProvider
 {
     /// <summary>Незавершений збір старший за це — завислий, не «іде».</summary>
     public static readonly TimeSpan StaleRun = TimeSpan.FromHours(6);

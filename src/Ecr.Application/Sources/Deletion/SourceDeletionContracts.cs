@@ -89,6 +89,9 @@ public static class SourceDeleteKeys
 
     /// <summary>Подія журналу безпеки: остаточне стирання.</summary>
     public const string PurgedEvent = "SourceObjectPurged";
+
+    /// <summary>Подія журналу: стирання зупинено блоком (L-рев'ю #1300 HIGH-1).</summary>
+    public const string PurgeBlockedEvent = "SourceObjectPurgeBlocked";
 }
 
 /// <summary>Попередній перегляд видалення — що зникне, що заважає, що зараз іде.</summary>
@@ -151,6 +154,8 @@ public sealed record SourceDeleteAccepted(int DeletionId, string JobId, DateTime
 /// <param name="JobId">Задача стирання.</param>
 /// <param name="DataSourceId">З'єднання об'єкта (для фільтра на сторінці з'єднання).</param>
 /// <param name="CanRestore">Чи можна відновити зараз.</param>
+/// <param name="Blocked">Що зупинило стирання (стан <see cref="SourceDeletionState.PurgeBlocked"/>); <c>null</c> — нічого.</param>
+/// <param name="BlockedAt">Коли стирання зупинено.</param>
 public sealed record SourceDeletionView(
     int Id,
     SourceDeletionKind Kind,
@@ -166,7 +171,9 @@ public sealed record SourceDeletionView(
     long RowsTotal,
     string? JobId,
     int? DataSourceId,
-    bool CanRestore);
+    bool CanRestore,
+    SourceDeleteBlocker? Blocked = null,
+    DateTime? BlockedAt = null);
 
 /// <summary>
 /// Що саме видаляється: об'єкт і все, що йде разом із ним (сутності з'єднання, підлеглі сутності, потоки, що їх читають).
@@ -226,6 +233,23 @@ public interface ISourceDeleteImpactProvider
     /// <param name="ct">Скасування.</param>
     public Task ContributeAsync(SourceDeleteImpactBuilder impact, CancellationToken ct);
 }
+
+/// <summary>
+/// ✎ L-рев'ю #1300 HIGH-1/HIGH-2: збирач, що дає причини відмови (погоджене, архів, <c>STREAMVALUE</c>). Його проганяють і в
+/// транзакції видалення, і перед кожною порцією стирання — під замками <see cref="ISourceDeletionStore.LockBlockersAsync"/>.
+/// </summary>
+public interface ISourceDeleteBlockerProvider : ISourceDeleteImpactProvider;
+
+/// <summary>Збирач «що йде зараз» (збір, синк, розрахунок): стирання чекає, доки воно закінчиться.</summary>
+public interface ISourceDeleteBusyProvider : ISourceDeleteImpactProvider;
+
+/// <summary>
+/// Перевірка перед порцією стирання — у транзакції порції, під замками блоків. Повертає причину, що зупиняє стирання, або
+/// <c>null</c>.
+/// </summary>
+/// <param name="scope">Обсяг (як його бачить стирання зараз).</param>
+/// <param name="ct">Скасування.</param>
+public delegate Task<SourceDeleteBlocker?> SourcePurgeGuard(SourceDeletionScope scope, CancellationToken ct);
 
 /// <summary>Перегляд, що збирається збирачами.</summary>
 /// <param name="scope">Обсяг видалення.</param>
@@ -305,6 +329,26 @@ public interface ISourceDeletionStore
     /// <returns><c>null</c> — об'єкта немає.</returns>
     public Task<SourceDeletionScope?> ResolveScopeAsync(SourceDeletionKind kind, int id, CancellationToken ct);
 
+    /// <summary>Обсяг запису кошика (як його бачить стирання зараз); <c>null</c> — запису чи кореня вже немає.</summary>
+    /// <param name="deletionId">Запис.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<SourceDeletionScope?> ScopeOfDeletionAsync(int deletionId, CancellationToken ct);
+
+    /// <summary>Чи об'єкт у кошику (сам або разом із батьком): будь-яка зміна, запуск чи синк за ідентифікатором — відмова.</summary>
+    /// <param name="kind">Вид.</param>
+    /// <param name="id">Об'єкт.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<bool> IsTrashedAsync(SourceDeletionKind kind, int id, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ L-рев'ю #1300 HIGH-2: у ПОТОЧНІЙ транзакції бере <c>UPDLOCK, HOLDLOCK</c> на те, що змінюють погодження, подання й
+    /// публікація: стани аркушів документів обсягу (ті самі документи, що й у переліку та стиранні), місяці потоків, опубліковані
+    /// версії методологій. Доки транзакція жива, блок не з'явиться й не зникне.
+    /// </summary>
+    /// <param name="scope">Обсяг.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task LockBlockersAsync(SourceDeletionScope scope, CancellationToken ct);
+
     /// <summary>Живий запис кошика (видалено чи стирається) об'єкта; <c>null</c> — немає.</summary>
     /// <param name="kind">Вид.</param>
     /// <param name="id">Об'єкт.</param>
@@ -354,9 +398,13 @@ public interface ISourceDeletionStore
     /// <param name="deletionId">Запис.</param>
     /// <param name="batchSize">Розмір порції.</param>
     /// <param name="utcNow">Зараз.</param>
+    /// <param name="guard">
+    /// ⛔ L-рев'ю #1300 HIGH-1: перевірка блоків у транзакції порції під <see cref="LockBlockersAsync"/>; причина — порції немає,
+    /// запис стає <see cref="SourceDeletionState.PurgeBlocked"/>.
+    /// </param>
     /// <param name="ct">Скасування.</param>
     /// <returns>Стан після порції.</returns>
-    public Task<SourcePurgeStep> PurgeStepAsync(int deletionId, int batchSize, DateTime utcNow, CancellationToken ct);
+    public Task<SourcePurgeStep> PurgeStepAsync(int deletionId, int batchSize, DateTime utcNow, SourcePurgeGuard guard, CancellationToken ct);
 }
 
 /// <summary>Хто, чому й що бачив при м'якому видаленні.</summary>
@@ -380,8 +428,20 @@ public sealed record SourceRestored(IReadOnlyList<int> EntityIds, IReadOnlyList<
 /// <param name="Done">Стирання завершено.</param>
 /// <param name="RowsPurged">Стерто всього.</param>
 /// <param name="StreamIds">Потоки, рядки яких прибрано (для вʼюх <c>rpt.cs_*</c>); заповнено лише на останній порції.</param>
-/// <param name="DeletedByUserId">Хто видаляв (для журналу на останній порції).</param>
-public sealed record SourcePurgeStep(long Deleted, string? Table, bool Done, long RowsPurged, IReadOnlyList<int> StreamIds, int DeletedByUserId = 0);
+/// <param name="DeletedByUserId">Хто видаляв (для журналу).</param>
+/// <param name="Blocked">Що зупинило стирання; <c>null</c> — не зупинено.</param>
+/// <param name="BlockedNow">Зупинено саме цим кроком (або причина змінилась) — подія журналу пишеться лише тоді.</param>
+/// <param name="Finished">Запис став «стерто» саме цим кроком (повторне стирання вже стертого — <c>false</c>, без другої події).</param>
+public sealed record SourcePurgeStep(
+    long Deleted,
+    string? Table,
+    bool Done,
+    long RowsPurged,
+    IReadOnlyList<int> StreamIds,
+    int DeletedByUserId = 0,
+    SourceDeleteBlocker? Blocked = null,
+    bool BlockedNow = false,
+    bool Finished = false);
 
 /// <summary>Маркер фонової задачі стирання з кошика.</summary>
 public interface ISourceDeletionPurgeJob : IBackgroundJob;
