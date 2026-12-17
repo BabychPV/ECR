@@ -109,6 +109,9 @@ public sealed record SupersededPurgeOptions(
         return (start, end);
     }
 
+    /// <summary>Cron нічного проходу (заглушка [TEST]-коміту: колишній жорсткий 02:15).</summary>
+    public string NightWindowCron => "0 15 2 * * ?";
+
     /// <summary>Розбирає <c>HH:mm-HH:mm</c>; недійсне — <c>null</c>.</summary>
     /// <param name="text">Значення ключа.</param>
     public static (TimeSpan Start, TimeSpan End)? ParseNightWindow(string? text)

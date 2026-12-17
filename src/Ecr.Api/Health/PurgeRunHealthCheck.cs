@@ -193,9 +193,15 @@ public sealed class CalcPurgeHealthCheck(
     Ecr.Infrastructure.Persistence.EcrDbContext db,
     IUiStringCatalog catalog,
     ICurrentUser currentUser,
-    ILogger<CalcPurgeHealthCheck> logger)
+    ILogger<CalcPurgeHealthCheck> logger,
+    Ecr.Domain.Abstractions.IClock clock)
     : PurgeRunHealthCheck(db, catalog, currentUser, logger, Card)
 {
+    /// <summary>Причина: кандидати є, а видалення не було понад добу (заглушка [TEST]-коміту).</summary>
+    public const string NotDeleting = "notDeleting";
+
+    internal DateTime Now => clock.UtcNow;
+
     private static readonly PurgeCard Card = new(
         SupersededResultsSweepJob.Code,
         "health.calcpurge",

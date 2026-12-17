@@ -50,7 +50,7 @@ public sealed class CalcPurgeHealthDbTests(SqlServerFixture sql)
 
             // Наступна ніч: прохід видалення відпрацював звичайно — картка зелена.
             await AddRunAsync(Night.AddDays(1), "Succeeded", "{\"mode\":\"delete\",\"runCandidates\":52,\"batches\":289,\"complete\":true,\"stopReason\":null}");
-            Assert.Equal(HealthStatus.Healthy, (await CheckAsync()).Status);
+            Assert.Equal(HealthStatus.Healthy, (await CheckAsync(Night.AddDays(1).AddHours(1))).Status);
         }
         finally
         {
@@ -92,6 +92,46 @@ public sealed class CalcPurgeHealthDbTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// fx-calc-purge-schedule (AC-1, live 17.12): кандидати є, а видалення не було понад добу (проходи лише лічили —
+    /// поза вікном, нічна ніч пропущена) — картка жовта з причиною <c>notDeleting</c>, а не «не заблоковано». Свіжі
+    /// кандидати (менше доби від останнього звичайного проходу) — зелена; прохід, що видалив, — гасить.
+    /// Мутація: прибрати правило «понад добу без видалення» — тест червоніє.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Кандидати_без_видалення_понад_добу_жовта_картка_з_причиною()
+    {
+        await ClearAsync();
+        try
+        {
+            // 10.12: прохід видалення доїв усе (кандидатів 0) — звичайний стан.
+            await AddRunAsync(Night.AddDays(-6), "Succeeded", "{\"mode\":\"delete\",\"runCandidates\":0,\"batches\":0,\"complete\":true,\"stopReason\":null}");
+
+            // Того ж дня вдень з'явились кандидати, прохід поза вікном лише лічив: від останнього звичайного проходу
+            // ще не минула доба — картка зелена.
+            var candidatesAt = Night.AddDays(-6).AddHours(6);
+            await AddRunAsync(candidatesAt, "Succeeded", "{\"mode\":\"dryRun\",\"deleteDeferred\":\"outsideWindow\",\"runCandidates\":52}");
+            Assert.Equal(HealthStatus.Healthy, (await CheckAsync(candidatesAt.AddHours(2))).Status);
+
+            // 17.12 06:28 (+02:00): і досі лише лічить — понад добу без видалення при кандидатах.
+            var now = Night.AddDays(1).AddHours(4).AddMinutes(13);
+            await AddRunAsync(now.AddMinutes(-2), "Succeeded", "{\"mode\":\"dryRun\",\"deleteDeferred\":\"outsideWindow\",\"runCandidates\":52}");
+            var stale = await CheckAsync(now);
+            Assert.Equal(HealthStatus.Degraded, stale.Status);
+            Assert.Equal(CalcPurgeHealthCheck.NotDeleting, stale.Data["reason"]);
+
+            // Наступна ніч: прохід видалення видалив — зелена.
+            await AddRunAsync(now.AddHours(20), "Succeeded", "{\"mode\":\"delete\",\"runCandidates\":52,\"batches\":289,\"complete\":true,\"stopReason\":null}");
+            Assert.Equal(HealthStatus.Healthy, (await CheckAsync(now.AddHours(21))).Status);
+        }
+        finally
+        {
+            await ClearAsync();
+        }
+    }
+
     private async Task ClearAsync()
     {
         await using var db = sql.CreateContext();
@@ -122,11 +162,12 @@ public sealed class CalcPurgeHealthDbTests(SqlServerFixture sql)
         await db.SaveChangesAsync();
     }
 
-    private async Task<HealthCheckResult> CheckAsync()
+    private async Task<HealthCheckResult> CheckAsync(DateTime? utcNow = null)
     {
         await using var db = sql.CreateContext();
         var check = new CalcPurgeHealthCheck(
-            db, Substitute.For<IUiStringCatalog>(), Substitute.For<ICurrentUser>(), NullLogger<CalcPurgeHealthCheck>.Instance);
+            db, Substitute.For<IUiStringCatalog>(), Substitute.For<ICurrentUser>(), NullLogger<CalcPurgeHealthCheck>.Instance,
+            new TestClock(utcNow ?? Night.AddHours(1)));
         return await check.CheckHealthAsync(
             new HealthCheckContext
             {

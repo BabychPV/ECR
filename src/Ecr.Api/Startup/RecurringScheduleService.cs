@@ -412,9 +412,7 @@ public sealed partial class RecurringScheduleService(
         // Q-17 (рішення людини 28.10): прибирання результатів/кроків/входів неактуальних прогонів - страховка швидкого
         // шляху й двигун разового прибирання. Вимкнено (`Calculations:SupersededPurge:Enabled=false`) і, навіть увімкнене,
         // лише лічить, доки `DeleteEnabled` не поставлено словом людини.
-        await scheduler
-            .ScheduleAsync<Infrastructure.Jobs.SupersededResultsSweepJob>(NightlyCron, null, CancellationToken.None)
-            .ConfigureAwait(false);
+        await ScheduleSupersededSweepAsync(scheduler, configuration, CancellationToken.None).ConfigureAwait(false);
 
         // D-NEW (людина 24.11): щоденного синку FLERT більше немає — склад газу належить ECR, FLERT читається разово
         // кнопкою «Імпортувати з FLERT» (FlertCompositionSyncJob без розкладу).
@@ -510,6 +508,18 @@ public sealed partial class RecurringScheduleService(
         await SaveCollectionScheduleStateAsync(db, logger, CancellationToken.None).ConfigureAwait(false);
 
         LogSchedulesDone(logger, applied, nightlyRecalcCount);
+    }
+
+    /// <summary>Розклад нічного прибирання прогонів (заглушка [TEST]-коміту: колишній жорсткий 02:15).</summary>
+    /// <param name="scheduler">Планувальник.</param>
+    /// <param name="configuration">Конфігурація.</param>
+    /// <param name="ct">Скасування.</param>
+    public static Task ScheduleSupersededSweepAsync(
+        IBackgroundJobScheduler scheduler, IConfiguration configuration, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(scheduler);
+        ArgumentNullException.ThrowIfNull(configuration);
+        return scheduler.ScheduleAsync<Infrastructure.Jobs.SupersededResultsSweepJob>(NightlyCron, null, ct);
     }
 
     /// <summary>Ставить у чергу нічні задачі, пропущені, поки застосунок не працював (<see cref="NightlyCatchUp"/>).</summary>

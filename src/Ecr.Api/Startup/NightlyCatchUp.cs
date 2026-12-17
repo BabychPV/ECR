@@ -88,11 +88,15 @@ public static class NightlyCatchUp
     /// <param name="scheduler">Планувальник.</param>
     /// <param name="utcNow">Тепер.</param>
     /// <param name="ct">Скасування.</param>
+    /// <param name="purge">Налаштування прибирання прогонів (нічне вікно); <c>null</c> — лише правило доби.</param>
+    /// <param name="zone">Пояс нічного вікна; <c>null</c> — пояс сервера.</param>
     public static async Task<IReadOnlyList<string>> EnqueueMissedAsync(
         IReadOnlyDictionary<string, DateTime> lastRuns,
         IBackgroundJobScheduler scheduler,
         DateTime utcNow,
-        CancellationToken ct)
+        CancellationToken ct,
+        SupersededPurgeOptions? purge = null,
+        TimeZoneInfo? zone = null)
     {
         ArgumentNullException.ThrowIfNull(lastRuns);
         ArgumentNullException.ThrowIfNull(scheduler);
