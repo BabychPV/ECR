@@ -45,7 +45,20 @@ test.describe('docNoPageScroll: сторінка документа не про�
           const root = document.documentElement;
           const grid = document.querySelector('revo-grid')?.getBoundingClientRect();
 
-          return { scroll: root.scrollHeight, client: root.clientHeight, gridHeight: grid?.height ?? 0, gridBottom: grid?.bottom ?? 0 };
+          // Діагностика: найнижчі елементи сторінки (хто тримає висоту) і висота слота з його змінною.
+          const lowest = Array.from(document.body.querySelectorAll('*'))
+            .map((element) => ({ element, bottom: element.getBoundingClientRect().bottom + window.scrollY }))
+            .sort((a, b) => b.bottom - a.bottom)
+            .slice(0, 4)
+            .map(({ element, bottom }) => `${element.tagName.toLowerCase()}[${element.getAttribute('data-testid') ?? ''}].${String(element.className).slice(0, 40)} bottom=${bottom.toFixed(0)} pos=${getComputedStyle(element).position}`);
+          const slot = document.querySelector('[data-table-slot]');
+          const host = slot?.parentElement;
+
+          return {
+            scroll: root.scrollHeight, client: root.clientHeight, gridHeight: grid?.height ?? 0, gridBottom: grid?.bottom ?? 0,
+            slotHeight: slot?.getBoundingClientRect().height ?? 0, slotTop: (slot?.getBoundingClientRect().top ?? 0) + window.scrollY,
+            gridVar: host?.style.getPropertyValue('--ecr-grid-h') ?? '', lowest,
+          };
         });
         expect(geometry.scroll - geometry.client, `${name}, ${href}: сторінка прокручується на ${String(geometry.scroll - geometry.client)} px (${JSON.stringify(geometry)})`).toBeLessThanOrEqual(0);
         expect(geometry.gridBottom, `${name}, ${href}: низ сітки за вікном`).toBeLessThanOrEqual(view.height);
