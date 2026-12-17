@@ -44111,6 +44111,38 @@ export interface components {
             /** @description Код виходу (кроку) методології, що пише колонку; `null` для `readBy`. */
             step: null | string;
         };
+        /** @description Група комірок однієї колонки з однаковим значенням. */
+        CompactCellGroupDto: {
+            /**
+             * Format: int32
+             * @description Індекс у IReadOnlyList&lt;string&gt; CompactTableSliceDto.CellColumns.
+             */
+            c: number;
+            /** @description Індекси рядків у IReadOnlyList&lt;CompactRowDto&gt; CompactTableSliceDto.Rows. */
+            r: number[];
+            /**
+             * Format: int32
+             * @description Індекс у `Values`.
+             */
+            v: number;
+        };
+        /** @description ✎ D3 (all1217): умовне форматування зрізу групами — як CompactPermissionMapDto. */
+        CompactFormatMapDto: {
+            /** @description Групи «колонка × формат → індекси рядків». */
+            groups: components["schemas"]["CompactCellGroupDto"][];
+            /** @description Різні формати, кожен один раз. */
+            values: components["schemas"]["CellFormatDto"][];
+        };
+        /**
+         * @description ✎ D3 (all1217): права комірок зрізу групами. Комірка — рядок `Rows[r]` × колонка `CellColumns[c]`,
+         *     значення — `Values[v]`. Клієнт розгортає назад у мапу «рядок:колонка».
+         */
+        CompactPermissionMapDto: {
+            /** @description Групи «колонка × значення → індекси рядків за зростанням». */
+            groups: components["schemas"]["CompactCellGroupDto"][];
+            /** @description Різні значення мапи (причина відмови / формат), кожне один раз. */
+            values: string[];
+        };
         /** @description ✎ perf-doc93: рядок компактного зрізу. Поле, якого немає, — типове значення RowDto. */
         CompactRowDto: {
             /**
@@ -44191,6 +44223,8 @@ export interface components {
         CompactTableSliceDto: {
             /** @description Коди колонок, на які посилаються індекси в IReadOnlyList&lt;object?&gt; CompactRowDto.Cells. */
             cellColumns: string[];
+            formats?: null | components["schemas"]["CompactFormatMapDto"];
+            permissions?: null | components["schemas"]["CompactPermissionMapDto"];
             /** @description Рядки в тому самому порядку, що й у IReadOnlyList&lt;RowDto&gt; TableSliceDto.Rows. */
             rows: components["schemas"]["CompactRowDto"][];
             /** @description Зріз БЕЗ рядків (IReadOnlyList&lt;RowDto&gt; TableSliceDto.Rows порожній): колонки, мапи заборон, стилі тощо. */

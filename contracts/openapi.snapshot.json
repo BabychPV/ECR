@@ -7681,6 +7681,83 @@
         ],
         "type": "object"
       },
+      "CompactCellGroupDto": {
+        "description": "Група комірок однієї колонки з однаковим значенням.",
+        "properties": {
+          "c": {
+            "description": "Індекс у IReadOnlyList&lt;string&gt; CompactTableSliceDto.CellColumns.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "r": {
+            "description": "Індекси рядків у IReadOnlyList&lt;CompactRowDto&gt; CompactTableSliceDto.Rows.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "v": {
+            "description": "Індекс у `Values`.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "c",
+          "v",
+          "r"
+        ],
+        "type": "object"
+      },
+      "CompactFormatMapDto": {
+        "description": "✎ D3 (all1217): умовне форматування зрізу групами — як CompactPermissionMapDto.",
+        "properties": {
+          "groups": {
+            "description": "Групи «колонка × формат → індекси рядків».",
+            "items": {
+              "$ref": "#/components/schemas/CompactCellGroupDto"
+            },
+            "type": "array"
+          },
+          "values": {
+            "description": "Різні формати, кожен один раз.",
+            "items": {
+              "$ref": "#/components/schemas/CellFormatDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "values",
+          "groups"
+        ],
+        "type": "object"
+      },
+      "CompactPermissionMapDto": {
+        "description": "✎ D3 (all1217): права комірок зрізу групами. Комірка — рядок `Rows[r]` × колонка `CellColumns[c]`,\nзначення — `Values[v]`. Клієнт розгортає назад у мапу «рядок:колонка».",
+        "properties": {
+          "groups": {
+            "description": "Групи «колонка × значення → індекси рядків за зростанням».",
+            "items": {
+              "$ref": "#/components/schemas/CompactCellGroupDto"
+            },
+            "type": "array"
+          },
+          "values": {
+            "description": "Різні значення мапи (причина відмови / формат), кожне один раз.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "values",
+          "groups"
+        ],
+        "type": "object"
+      },
       "CompactRowDto": {
         "description": "✎ perf-doc93: рядок компактного зрізу. Поле, якого немає, — типове значення RowDto.",
         "properties": {
@@ -7883,6 +7960,28 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "formats": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CompactFormatMapDto",
+                "description": "✎ D3: частина IReadOnlyDictionary&lt;string, CellFormatDto&gt;? TableSliceDto.CellFormats групами; решта — у мапі зрізу."
+              }
+            ]
+          },
+          "permissions": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CompactPermissionMapDto",
+                "description": "✎ D3: частина IReadOnlyDictionary&lt;string, string&gt; TableSliceDto.CellPermissions групами; решта (ключ поза рядками/колонками) — у мапі зрізу."
+              }
+            ]
           },
           "rows": {
             "description": "Рядки в тому самому порядку, що й у IReadOnlyList&lt;RowDto&gt; TableSliceDto.Rows.",

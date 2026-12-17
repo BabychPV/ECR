@@ -31,7 +31,48 @@ export function expandCompactSlice(compact: CompactTableSliceDto): TableSliceDto
     };
   });
 
-  return { ...compact.slice, rows };
+  const { permissions, formats } = compact;
+  if (permissions == null && formats == null) return { ...compact.slice, rows };
+
+  return {
+    ...compact.slice,
+    rows,
+    cellPermissions: ungroup(compact, permissions, compact.slice.cellPermissions),
+    ...(formats == null ? {} : { cellFormats: ungroup(compact, formats, compact.slice.cellFormats ?? undefined) }),
+  };
+}
+
+/** Група комірок компактної мапи: колонка `c` × значення `v` → індекси рядків `r`. */
+interface CellGroups<T> {
+  values: readonly T[];
+  groups: readonly { c: number; v: number; r: readonly number[] }[];
+}
+
+/**
+ * ✎ D3 (all1217): права й формати комірок сервер шле групами (`CompactTableSliceDto.Permissions/Formats`) — тут вони
+ * стають тією самою мапою «рядок:колонка», що й у повному зрізі; ключі поза групами (`rest`) лишаються як були.
+ * Лише форма передачі: `decide`/`userCellStyle` читають мапу, як і доти.
+ */
+function ungroup<T>(
+  compact: CompactTableSliceDto,
+  map: CellGroups<T> | null | undefined,
+  rest: Readonly<Record<string, T>> | undefined,
+): Record<string, T> {
+  const out: Record<string, T> = { ...rest };
+  if (map == null) return out;
+  for (const group of map.groups) {
+    const code = compact.cellColumns[group.c];
+    const value = map.values[group.v];
+    // ⛔ Не мовчати: загублена група відмов зробила б комірку на вигляд редаговною. Зламана відповідь — помилка запиту.
+    if (code === undefined || value === undefined) throw new Error(`compact slice: group ${group.c}/${group.v} out of range`);
+    for (const at of group.r) {
+      const row = compact.rows[at];
+      if (row === undefined) throw new Error(`compact slice: row ${at} out of range`);
+      out[`${row.k}:${code}`] = value;
+    }
+  }
+
+  return out;
 }
 
 /**
