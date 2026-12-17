@@ -88,17 +88,27 @@ public static class NightlyCatchUp
     /// <param name="scheduler">Планувальник.</param>
     /// <param name="utcNow">Тепер.</param>
     /// <param name="ct">Скасування.</param>
+    /// <param name="purge">Налаштування прибирання прогонів (нічне вікно); <c>null</c> — лише правило доби.</param>
+    /// <param name="zone">Пояс нічного вікна; <c>null</c> — пояс сервера.</param>
     public static async Task<IReadOnlyList<string>> EnqueueMissedAsync(
         IReadOnlyDictionary<string, DateTime> lastRuns,
         IBackgroundJobScheduler scheduler,
         DateTime utcNow,
-        CancellationToken ct)
+        CancellationToken ct,
+        SupersededPurgeOptions? purge = null,
+        TimeZoneInfo? zone = null)
     {
         ArgumentNullException.ThrowIfNull(lastRuns);
         ArgumentNullException.ThrowIfNull(scheduler);
 
+        // ✎ fx-calc-purge-schedule (live 17.12): служба, що піднялась ПОСЕРЕД нічного вікна прибирання, ставить прибирання
+        // одразу, хоч би якою свіжою була відмітка (нічний бюджет задачі не дасть видаляти двічі за вікно). Поза вікном —
+        // правило доби, як для решти (прохід лише лічить; видалення зробить найближчий тік вікна).
+        var sweepWindowOpen = purge is { Enabled: true } && purge.InNightWindowAt(utcNow, zone ?? TimeZoneInfo.Local);
         var missed = Codes
-            .Where(code => lastRuns.TryGetValue(code, out var last) && utcNow - last > MaxAge)
+            .Where(code => lastRuns.TryGetValue(code, out var last)
+                           && (utcNow - last > MaxAge
+                               || (sweepWindowOpen && code == Infrastructure.Jobs.SupersededResultsSweepJob.Code)))
             .ToList();
 
         // ⛔ Live 13.11 (приймання): збій постановки ОДНІЄЇ задачі обривав foreach, і решта — перевірка узгодженості

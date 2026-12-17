@@ -11,6 +11,12 @@ describe('gridFitHeight', () => {
     expect(gridHeightFor(-5)).toBe('max(12rem, min(70vh, calc(100dvh - 168px)))');
   });
 
+  it('поправка на виміряну прокрутку сторінки зменшує сітку, але в межах стелі (fx-b82-ui-meds)', () => {
+    expect(gridHeightFor(300, 45)).toBe('max(12rem, min(70vh, calc(100dvh - 513px)))');
+    expect(gridHeightFor(300, -9)).toBe(gridHeightFor(300));
+    expect(gridHeightFor(300, 9999)).toBe('max(12rem, min(70vh, calc(100dvh - 708px)))');
+  });
+
   it('сітка, перший екран і зарезервована висота слота читають одну змінну', () => {
     expect(GridHeight).toBe('var(--ecr-grid-h, 70vh)');
     expect(TableSlotMinHeight).toBe('calc(var(--ecr-grid-h, 70vh) + 160px)');
