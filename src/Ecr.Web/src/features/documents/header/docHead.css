@@ -2,7 +2,7 @@
  * ✎ doc-head-a2 (макет A″ `.sync-local/design/doc-head-1216`, людина 16.12): шапка документа.
  *   1) назва документа й ключ (`PageHeader`) … праворуч смуга місяців із назвами (`MonthStrip`) і «Year YYYY»;
  *   2) «<аркуш> · <Місяць YYYY>» + стан + хто · коли + термін + роль … праворуч Issues · Discussion · History | дії;
- *   3+) лише рядки з причиною: підсумок рішення, PROBLEM/CHECK з дією, «Waiting for you», повернення з «Reply».
+ *   3+) лише рядки з причиною: підсумок рішення, PROBLEM/CHECK з дією, повернення з «Reply».
  * ⛔ «Нічого не смикається» (людина 09.12): ширини місяця, чипа й блоку дій не залежать від вибраного місяця.
  */
 
@@ -240,6 +240,50 @@
   text-underline-offset: 2px;
 }
 
+/* ✎ ux-head-waiting-in-strip: місяць чекає цю людину — кутова мітка (форма + колір) і товстіша внутрішня рамка. */
+.ecr-month-strip-btn {
+  position: relative;
+}
+
+.ecr-month-strip-btn[data-waiting] {
+  box-shadow: inset 0 0 0 1px var(--ecr-accent);
+}
+
+.ecr-month-strip-wait {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 7px;
+  height: 7px;
+  box-sizing: border-box;
+  border: 1px solid var(--ecr-surface, #fff);
+  border-radius: 50%;
+  background: var(--ecr-warning, var(--ecr-accent));
+}
+
+.ecr-month-strip-btn[data-waiting='submit'] .ecr-month-strip-wait {
+  border-radius: 1px;
+  transform: rotate(45deg);
+}
+
+.ecr-month-strip-next {
+  display: inline-flex;
+  align-items: center;
+  height: 1.375rem;
+  padding: 0 6px;
+  border: 1px solid var(--ecr-accent);
+  border-radius: 2px;
+  color: var(--ecr-text);
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.ecr-month-strip-next:focus-visible {
+  outline: 2px solid var(--ecr-accent);
+  outline-offset: 1px;
+}
+
 .ecr-month-strip-glyph {
   font-size: 0.625rem;
 }
@@ -293,8 +337,7 @@
   display: none;
 }
 
-.ecr-head-warn,
-.ecr-head-waiting {
+.ecr-head-warn {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

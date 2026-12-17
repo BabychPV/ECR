@@ -5,7 +5,7 @@ import { MantineProvider } from '@mantine/core';
 import { mantineProviderProps } from '@/shared/theme/provider';
 import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { Themes } from '@/test/__tests__/a11yFixtures';
-import { DueText, MonthHead, MonthStrip, ResultRow, RoleText, WaitingRow, WarnRow } from '../DocumentHeadParts';
+import { DueText, MonthHead, MonthStrip, ResultRow, RoleText, WarnRow } from '../DocumentHeadParts';
 
 /**
  * ✎ doc-header-redesign AC-1 (макет v5): колір = стан — чип, смужка й легенда беруть ОДНУ клітинку палітри (`data-cell`), а
@@ -125,7 +125,7 @@ describe('doc-head-a2 (макет A″): смуга — назви місяці�
   });
 
   it('легенди-попапа на місяці більше немає (стан — у назві/знаку і в aria-label)', () => {
-    show(<MonthStrip months={Months} selected={202602} onSelect={() => undefined} />);
+    show(<MonthStrip months={Months} selected={202602} onSelect={() => undefined} waiting={new Map([[202603, 'decide' as const]])} next={202603} />);
     expect(screen.queryByTestId('document-month-legend-popup')).toBeNull();
     expect(screen.queryByRole('tooltip')).toBeNull();
   });
@@ -172,14 +172,15 @@ describe('doc-head-a2: рядок 2 і рядки з причиною', () => {
     expect(onAction).toHaveBeenCalledTimes(1);
   });
 
-  it('«Waiting for you»: чипи місяців і «Next waiting ›» вибирають місяць', () => {
+  it('смуга: мітка «чекає» (title/aria) і одна «Next waiting ›»', () => {
     const onSelect = vi.fn();
-    show(<WaitingRow waiting={[202603, 202605]} selected={202603} next={202605} onSelect={onSelect} />);
-    const chips = [...screen.getByTestId('document-head-waiting').querySelectorAll('[data-waiting-month]')];
-    expect(chips.map((c) => c.textContent)).toEqual(['Mar', 'May']);
-    expect(chips[0]!.getAttribute('aria-current')).toBe('true');
+    const waiting = new Map<number, 'decide' | 'submit'>([[202603, 'decide']]);
+    show(<MonthStrip months={Months} selected={202602} onSelect={onSelect} waiting={waiting} next={202603} />);
+    const cell = screen.getByTestId('document-month-strip').querySelector('[data-action-month="202603"]')!;
+    expect(cell.getAttribute('data-waiting')).toBe('decide');
+    expect(cell.getAttribute('title')).toContain('document.head.strip.waitDecide');
     fireEvent.click(screen.getByTestId('document-head-next-waiting'));
-    expect(onSelect).toHaveBeenCalledWith(202605);
+    expect(onSelect).toHaveBeenCalledWith(202603);
   });
 });
 
@@ -192,7 +193,6 @@ describe('axe — обидві теми', () => {
         <DueText due={{ day: '2026-12-17', daysLeft: 1, urgent: true }} />
         <RoleText role="viewApproved" />
         <WarnRow tone="check" kind="recalculatedAfterSubmit" text="Recalculated" action="Compare" onAction={() => undefined} />
-        <WaitingRow waiting={[202603, 202605]} selected={202603} next={202605} onSelect={() => undefined} />
         <ResultRow>
           <span>Mar approved.</span>
         </ResultRow>

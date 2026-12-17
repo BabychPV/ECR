@@ -481,12 +481,16 @@ for (const role of ['approver', 'owner'] as const) {
           // ✎ doc-head-a2: кнопки інспектора — в інструментах ряду 2; жодна дія не обрізана (кожна кнопка, рев'ю #1083).
           await expect(page.locator('[data-testid="document-head-tools"] [data-inspector-triggers]')).toBeVisible();
           expect(await clippedActions(page), `${role} ${String(size.width)} місяць ${key}`).toEqual([]);
+          // ✎ ux-head-waiting-in-strip: окремого рядка «Waiting for you» немає; «Next waiting ›» — одна й лише в смузі.
+          await expect(page.getByTestId('document-head-waiting')).toHaveCount(0);
+          expect(await page.getByTestId('document-head-next-waiting').count()).toBeLessThanOrEqual(1);
+          expect(await page.locator('[data-testid="document-month-strip"] [data-testid="document-head-next-waiting"]').count()).toBe(await page.getByTestId('document-head-next-waiting').count());
           samples.push({
             month: m,
             actions: await boxOf(page, 'document-actions'),
             row2: await boxOf(page, 'document-toolbar'),
             grid: await gridTop(page),
-            // ✎ doc-head-a2 (A″): рядки під станом (підсумок, CHECK/PROBLEM, «Waiting for you», повернення) з'являються лише
+            // ✎ doc-head-a2 (A″): рядки під станом (підсумок, CHECK/PROBLEM, повернення) з'являються лише
             // з причиною і свідомо зсувають сітку; решта шапки — ні. Тому стабільність сітки міряємо без їхньої висоти.
             rows: await page.evaluate(() => document.querySelector('[data-testid="document-head-rows"]')?.getBoundingClientRect().height ?? 0),
             buttons: (await page.getByTestId('document-actions').locator('button, a').allInnerTexts()).join(' · '),
