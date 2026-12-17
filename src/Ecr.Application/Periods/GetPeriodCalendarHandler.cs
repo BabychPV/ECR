@@ -90,6 +90,13 @@ public sealed class GetPeriodCalendarHandler(
             ? await sheetCounts.NotSubmittedSheetsByPeriodAsync(projectId, ct).ConfigureAwait(false)
             : null;
 
+        // ✎ project-window (§5.2 п. 9): ЧИННЕ зміщення вікна проєкту — своє або системне типове (резолвер), а не число
+        // політики. Поле контракту лишається тим самим (`projectYearGraceOffsetDays`), клієнт працює без змін.
+        var window = await windowResolver.ResolveAsync(windowDefaults, ProjectWindowFacts.Of(project), ct)
+            .ConfigureAwait(false);
+
+        // ✎ F-2 (рішення власника 17.12, «шаблон не може бути ширшим за проєкт»): межі місяця в календарі — не пізніше
+        // кінця вікна проєкту, min(політика, вікно); та сама межа, за якою стан закриває місяць (YearGraceWindow.Clip).
         var items = project.Periods
             .OrderBy(p => p.PeriodKeyValue)
             .Select(p => new PeriodDto(
@@ -103,8 +110,8 @@ public sealed class GetPeriodCalendarHandler(
                 // різні календарі.
                 p.State,
                 ToSite(p.ComputedOpenAt, zone),
-                ToSite(p.ComputedCloseAt, zone),
-                ToSite(p.ComputedGraceAt, zone),
+                ToSite(Clip(p.ComputedCloseAt, window), zone),
+                ToSite(Clip(p.ComputedGraceAt, window), zone),
 
                 // Поточний період — підказка UI, а не правило доступу (D-77).
                 project.CurrentPeriodId == p.Id,
@@ -122,11 +129,6 @@ public sealed class GetPeriodCalendarHandler(
             policy.Id, policy.Code, policy.OpenOffsetDays, policy.GraceOffsetDays,
             policy.HardCloseOffsetDays, policy.YearGraceOffsetDays);
 
-        // ✎ project-window (§5.2 п. 9): ЧИННЕ зміщення вікна проєкту — своє або системне типове (резолвер), а не число
-        // політики. Поле контракту лишається тим самим (`projectYearGraceOffsetDays`), клієнт працює без змін.
-        var window = await windowResolver.ResolveAsync(windowDefaults, ProjectWindowFacts.Of(project), ct)
-            .ConfigureAwait(false);
-
         return new PeriodCalendarDto(
             project.Id, project.TimeZoneId, project.PeriodKind, project.CurrentPeriodMode, policyDto, items,
             window.OffsetDays)
@@ -137,6 +139,10 @@ public sealed class GetPeriodCalendarHandler(
             WindowEndsAtUtc = window.EndsAtUtc,
         };
     }
+
+    /// <summary>Межа місяця, обрізана кінцем вікна проєкту (F-2); непорахована межа лишається як є.</summary>
+    private static DateTime Clip(DateTime utc, ProjectWindow window)
+        => utc == default ? utc : window.Grace.Clip(utc);
 
     /// <summary>UTC → момент у поясі майданчика зі збереженим зсувом.</summary>
     private static DateTimeOffset ToSite(DateTime utc, TimeZoneInfo zone)

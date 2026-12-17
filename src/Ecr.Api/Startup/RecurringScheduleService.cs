@@ -380,41 +380,7 @@ public sealed partial class RecurringScheduleService(
         await using var scope = services.CreateAsyncScope();
         var scheduler = scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>();
 
-        await scheduler
-            .ScheduleAsync<Infrastructure.Jobs.PartitionCheckJob>(NightlyCron, null, CancellationToken.None)
-            .ConfigureAwait(false);
-
-        await scheduler
-            .ScheduleAsync<Infrastructure.Jobs.ConsistencyCheckJob>(NightlyCron, null, CancellationToken.None)
-            .ConfigureAwait(false);
-
-        await scheduler
-            .ScheduleAsync<Infrastructure.Jobs.OrphanScanJob>(NightlyCron, null, CancellationToken.None)
-            .ConfigureAwait(false);
-
-        // P1-08: нічна ретенція прогонів перевірки документа (wf.ValidationResult). ✎ P-1124-3: прибирання зрізів
-        // звітності з неї прибрано разом зі зрізами; код задачі той самий (історія itg.MaintenanceRun).
-        await scheduler
-            .ScheduleAsync<Infrastructure.Jobs.ReportRetentionJob>(NightlyCron, null, CancellationToken.None)
-            .ConfigureAwait(false);
-
-        // RDS: нічна перевірка звітних наборів «рядки поза межею джерел» — лише читає, підсумок у журналі обслуговування.
-        await scheduler
-            .ScheduleAsync<Infrastructure.Jobs.DatasetRangeCheckJob>(NightlyCron, null, CancellationToken.None)
-            .ConfigureAwait(false);
-
-        // AN-134: прибирання старих зрізів подання. Нічне вікно; за замовчуванням лише рахує (dry-run) —
-        // видалення вмикає окремий ключ `Retention:SubmissionSnapshots:DeleteEnabled`.
-        await scheduler
-            .ScheduleAsync<Infrastructure.Jobs.SubmissionSnapshotRetentionJob>(NightlyCron, null, CancellationToken.None)
-            .ConfigureAwait(false);
-
-        // Q-17 (рішення людини 28.10): прибирання результатів/кроків/входів неактуальних прогонів - страховка швидкого
-        // шляху й двигун разового прибирання. Вимкнено (`Calculations:SupersededPurge:Enabled=false`) і, навіть увімкнене,
-        // лише лічить, доки `DeleteEnabled` не поставлено словом людини.
-        await scheduler
-            .ScheduleAsync<Infrastructure.Jobs.SupersededResultsSweepJob>(NightlyCron, null, CancellationToken.None)
-            .ConfigureAwait(false);
+        await ScheduleNightlyMaintenanceAsync(scheduler, configuration, CancellationToken.None).ConfigureAwait(false);
 
         // D-NEW (людина 24.11): щоденного синку FLERT більше немає — склад газу належить ECR, FLERT читається разово
         // кнопкою «Імпортувати з FLERT» (FlertCompositionSyncJob без розкладу).
@@ -517,6 +483,74 @@ public sealed partial class RecurringScheduleService(
         LogSchedulesDone(logger, applied, nightlyRecalcCount);
     }
 
+    /// <summary>
+    /// Нічні задачі обслуговування: перевірки й ретенції на <see cref="NightlyCron"/> (02:15), прибирання прогонів — розкладом
+    /// нічного вікна (<see cref="ScheduleSupersededSweepAsync"/>).
+    /// </summary>
+    /// <param name="scheduler">Планувальник.</param>
+    /// <param name="configuration">Конфігурація.</param>
+    /// <param name="ct">Скасування.</param>
+    public static async Task ScheduleNightlyMaintenanceAsync(
+        IBackgroundJobScheduler scheduler, IConfiguration configuration, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(scheduler);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        await scheduler
+            .ScheduleAsync<Infrastructure.Jobs.PartitionCheckJob>(NightlyCron, null, ct)
+            .ConfigureAwait(false);
+
+        await scheduler
+            .ScheduleAsync<Infrastructure.Jobs.ConsistencyCheckJob>(NightlyCron, null, ct)
+            .ConfigureAwait(false);
+
+        await scheduler
+            .ScheduleAsync<Infrastructure.Jobs.OrphanScanJob>(NightlyCron, null, ct)
+            .ConfigureAwait(false);
+
+        // P1-08: нічна ретенція прогонів перевірки документа (wf.ValidationResult). ✎ P-1124-3: прибирання зрізів
+        // звітності з неї прибрано разом зі зрізами; код задачі той самий (історія itg.MaintenanceRun).
+        await scheduler
+            .ScheduleAsync<Infrastructure.Jobs.ReportRetentionJob>(NightlyCron, null, ct)
+            .ConfigureAwait(false);
+
+        // RDS: нічна перевірка звітних наборів «рядки поза межею джерел» — лише читає, підсумок у журналі обслуговування.
+        await scheduler
+            .ScheduleAsync<Infrastructure.Jobs.DatasetRangeCheckJob>(NightlyCron, null, ct)
+            .ConfigureAwait(false);
+
+        // AN-134: прибирання старих зрізів подання. Нічне вікно; за замовчуванням лише рахує (dry-run) —
+        // видалення вмикає окремий ключ `Retention:SubmissionSnapshots:DeleteEnabled`.
+        await scheduler
+            .ScheduleAsync<Infrastructure.Jobs.SubmissionSnapshotRetentionJob>(NightlyCron, null, ct)
+            .ConfigureAwait(false);
+
+        // Q-17 (рішення людини 28.10): прибирання результатів/кроків/входів неактуальних прогонів - страховка швидкого
+        // шляху й двигун разового прибирання (D-560: увімкнено й видаляє за замовчуванням). ✎ fx-calc-purge-schedule: розклад
+        // — з нічного вікна `Calculations:SupersededPurge:NightWindow`, а не 02:15.
+        await ScheduleSupersededSweepAsync(scheduler, configuration, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Розклад нічного прибирання прогонів: тік на початку нічного вікна і щогодини в ньому
+    /// (<see cref="SupersededPurgeOptions.NightWindowCron"/>), у поясі сервера — тому ж, що й перевірка вікна задачі.
+    /// </summary>
+    /// <remarks>
+    /// ✎ fx-calc-purge-schedule (live 17.12, b82): жорсткий <see cref="NightlyCron"/> (02:15) не стежив за вікном, а ніч,
+    /// коли служба не працювала о 02:15, не повторювалась у вікні — видалення не було, наздоганяння вранці лише лічило.
+    /// </remarks>
+    /// <param name="scheduler">Планувальник.</param>
+    /// <param name="configuration">Конфігурація.</param>
+    /// <param name="ct">Скасування.</param>
+    public static Task ScheduleSupersededSweepAsync(
+        IBackgroundJobScheduler scheduler, IConfiguration configuration, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(scheduler);
+        ArgumentNullException.ThrowIfNull(configuration);
+        return scheduler.ScheduleAsync<Infrastructure.Jobs.SupersededResultsSweepJob>(
+            SupersededPurgeOptions.Read(configuration).NightWindowCron, null, ct);
+    }
+
     /// <summary>Ставить у чергу нічні задачі, пропущені, поки застосунок не працював (<see cref="NightlyCatchUp"/>).</summary>
     private async Task CatchUpNightlyAsync(EcrDbContext db, IBackgroundJobScheduler scheduler, IServiceProvider provider)
     {
@@ -533,7 +567,9 @@ public sealed partial class RecurringScheduleService(
                     lastRuns,
                     scheduler,
                     provider.GetRequiredService<Domain.Abstractions.IClock>().UtcNow,
-                    CancellationToken.None)
+                    CancellationToken.None,
+                    SupersededPurgeOptions.Read(configuration),
+                    TimeZoneInfo.Local)
                 .ConfigureAwait(false);
 
             if (missed.Count > 0)

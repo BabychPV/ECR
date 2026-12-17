@@ -187,7 +187,10 @@ public sealed class GetCampaignDocumentsHandler(
         var facts = new ProjectWindowFacts(fact.ProjectStart, fact.ProjectEnd, fact.WindowOffsetDays, fact.TimeZoneId);
         var window = windows.Resolve(facts, systemOffset);
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(now, DateTimeKind.Utc), zone));
-        return new ProjectContext(fact, zone, facts, window, today);
+
+        // ✎ F-1 (рішення власника 17.12): проєктний строк — не пізніше кінця вікна проєкту (min(політика, вікно)).
+        var clipped = fact.SubmissionDeadlineUtc is { } own ? fact with { SubmissionDeadlineUtc = window.Grace.Clip(own) } : fact;
+        return new ProjectContext(clipped, zone, facts, window, today);
     }
 
     /// <summary>

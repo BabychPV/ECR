@@ -8,8 +8,8 @@ namespace Ecr.Application.Reporting.Dto;
 /// </summary>
 /// <param name="PeriodKey">Період кампанії.</param>
 /// <param name="AtRiskDays">Поріг «під ризиком» (<c>Campaign:AtRiskDays</c>) — щоб підписи клієнта називали те саме число.</param>
-/// <param name="Totals">Підсумки по ВСІХ документах періоду — без фільтра й сторінки.</param>
-/// <param name="NextDeadline">Найближчий ще не минулий останній день подання серед незатверджених документів; <c>null</c> — немає.</param>
+/// <param name="Totals">Підсумки в обсязі «період ∩ проєкт ∩ пошук» (F-6): фільтр чипа/смуги й сторінка їх не звужують.</param>
+/// <param name="NextDeadline">Найближчий ще не минулий останній день подання серед незатверджених документів того самого обсягу; <c>null</c> — немає.</param>
 /// <param name="Projects">Усі проєкти періоду за кодом — заголовки секцій і вибір проєкту.</param>
 /// <param name="Items">Сторінка рядків за фільтром, «спершу найгірші».</param>
 /// <param name="Matching">Скільки документів відповідає фільтру всього (усі сторінки).</param>
@@ -35,7 +35,7 @@ public sealed record CampaignDocumentsResponse(
     string? NextCursor,
     bool FilterApplied);
 
-/// <summary>Підсумки кампанії по документах (сервер, по всіх проєктах періоду).</summary>
+/// <summary>Підсумки кампанії по документах (сервер; обсяг — період, вибраний проєкт і пошук).</summary>
 /// <param name="Projects">Проєктів у періоді.</param>
 /// <param name="Documents">Документів у них.</param>
 /// <param name="Draft">Документів, найгірший стан аркушів яких — чернетка.</param>
