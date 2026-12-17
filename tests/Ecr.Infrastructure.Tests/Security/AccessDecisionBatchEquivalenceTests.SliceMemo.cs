@@ -128,6 +128,59 @@ public sealed partial class AccessDecisionBatchEquivalenceTests
         Assert.Contains(EditDenyReason.None, reasons);
     }
 
+    /// <summary>
+    /// ✎ perf-open (all1217): сторінка зрізу (<c>CanEditSliceRowsAsync</c>/<c>CanStyleSliceRowsAsync</c>) — РІВНО рішення
+    /// зрізу цілком на рядках сторінки: ті самі адреси (лише цих рядків) і ті самі записи, на кожному профілі й екземплярі
+    /// строкатого набору. Мутація: не фільтрувати рядки (сторінка = увесь зріз) або загубити рядок → червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "PERF-SLICE")]
+    public async Task Сторінка_зрізу_тотожна_зрізу_цілком_на_своїх_рядках()
+    {
+        var world = await ArrangeAsync();
+        await ExecuteAsync("UPDATE cfg.RowDef SET IsReadOnly = 1 WHERE Id = @id", ("@id", world.Base.RowDefIds[1]));
+
+        var compared = 0;
+        foreach (var (name, profile) in world.Profiles)
+        {
+            foreach (var instanceId in world.InstanceIds)
+            {
+                await using var db = world.Builder.CreateContext();
+                var service = Service(db);
+
+                var edit = await service.CanEditSliceAsync(profile, instanceId, CancellationToken.None);
+                var style = await service.CanStyleSliceAsync(profile, instanceId, CancellationToken.None);
+
+                // Сторінка — кожен другий рядок зрізу (і рядок, якого в зрізі немає: його мовчки пропущено).
+                var rowIds = edit.Keys.Select(a => a.TableRowId).Distinct().Order().ToList();
+                var page = rowIds.Where((_, i) => i % 2 == 0).Append(long.MaxValue).ToHashSet();
+
+                var editPage = await service.CanEditSliceRowsAsync(profile, instanceId, page, CancellationToken.None);
+                var stylePage = await service.CanStyleSliceRowsAsync(profile, instanceId, page, CancellationToken.None);
+
+                AssertRecordsEqual(
+                    $"сторінка запису, профіль «{name}», екземпляр {instanceId}",
+                    edit.Where(kv => page.Contains(kv.Key.TableRowId)).ToDictionary(),
+                    editPage);
+                AssertRecordsEqual(
+                    $"сторінка фарбування, профіль «{name}», екземпляр {instanceId}",
+                    style.Where(kv => page.Contains(kv.Key.TableRowId)).ToDictionary(),
+                    stylePage);
+                Assert.True(rowIds.Count < 2 || editPage.Count < edit.Count, "Сторінка не відфільтрувала рядки.");
+                compared += editPage.Count;
+            }
+        }
+
+        Assert.True(compared > 0, "Набір не порівняв жодної комірки сторінки.");
+
+        // Порожня сторінка — жодного рішення (а не «увесь зріз»).
+        await using var ctx = world.Builder.CreateContext();
+        Assert.Empty(await Service(ctx).CanEditSliceRowsAsync(
+            world.Profiles.First().Value, world.Base.TableInstanceId, new HashSet<long>(), CancellationToken.None));
+    }
+
     /// <summary>Повна рівність записів рішень (усі поля <see cref="EditDecision"/>), набір адрес — той самий.</summary>
     private static void AssertRecordsEqual(
         string what,

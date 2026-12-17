@@ -8989,13 +8989,16 @@ export interface paths {
          * @description Ті самі права, видимість і дані, що Task&lt;ActionResult&lt;TableSliceDto&gt;&gt; CellsController.GetSlice(long documentId, long tableInstanceId, CancellationToken ct) (той самий обробник); лише рядки згорнуто: коди колонок —
          *     один раз, комірка — пара «індекс, значення», десяткові без хвостових нулів. HSE401 на live: 9,5 МБ → 4,4 МБ.
          *     ✎ perf-doc93: `rows` — лише перші рядки в порядку сітки (перший екран великої таблиці; межа
-         *     1..1000, поза нею — притискається) і `totalRows` — скільки рядків
+         *     1..2000, поза нею — притискається) і `totalRows` — скільки рядків
          *     у зрізі всього; без `rows` — увесь зріз, `totalRows` немає.
+         *     ✎ perf-open (all1217): `offset` (з `rows`) — сторінка зрізу: рядки з `offset` у тому самому порядку;
+         *     від'ємний притискається до 0, без `rows` не діє. Велика таблиця читається сторінками паралельно.
          */
         get: {
             parameters: {
                 query?: {
                     rows?: number;
+                    offset?: number;
                 };
                 header?: never;
                 path: {

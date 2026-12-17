@@ -180,6 +180,19 @@ public interface IAccessDecisionService
         AccessProfile profile, long tableInstanceId, CancellationToken ct);
 
     /// <summary>
+    /// ✎ perf-open (all1217): <see cref="CanEditSliceAsync"/> лише для рядків <paramref name="rowIds"/> (сторінка зрізу) —
+    /// той самий прохід із мемо класу рядка, рішення на кожну комірку цих рядків; рядки поза зрізом мовчки пропускаються.
+    /// </summary>
+    public Task<IReadOnlyDictionary<CellAddress, EditDecision>> CanEditSliceRowsAsync(
+        AccessProfile profile, long tableInstanceId, IReadOnlySet<long> rowIds, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ perf-open (all1217): <see cref="CanStyleSliceAsync"/> лише для рядків <paramref name="rowIds"/> (сторінка зрізу).
+    /// </summary>
+    public Task<IReadOnlyDictionary<CellAddress, EditDecision>> CanStyleSliceRowsAsync(
+        AccessProfile profile, long tableInstanceId, IReadOnlySet<long> rowIds, CancellationToken ct);
+
+    /// <summary>
     /// Те саме, що <see cref="CanEditSliceAsync"/>, але для КІЛЬКОХ зрізів
     /// одним викликом — за сталу кількість звернень до бази, а не за
     /// кількість таблиць (P8, перегляд імпорту книги).

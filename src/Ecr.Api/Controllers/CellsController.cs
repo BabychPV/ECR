@@ -1,4 +1,4 @@
-﻿using Ecr.Application.Documents;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Errors;
@@ -57,22 +57,24 @@ public sealed class CellsController(
     /// Ті самі права, видимість і дані, що <see cref="GetSlice"/> (той самий обробник); лише рядки згорнуто: коди колонок —
     /// один раз, комірка — пара «індекс, значення», десяткові без хвостових нулів. HSE401 на live: 9,5 МБ → 4,4 МБ.
     /// ✎ perf-doc93: <c>rows</c> — лише перші рядки в порядку сітки (перший екран великої таблиці; межа
-    /// 1..1000, поза нею — притискається) і <c>totalRows</c> — скільки рядків
+    /// 1..2000, поза нею — притискається) і <c>totalRows</c> — скільки рядків
     /// у зрізі всього; без <c>rows</c> — увесь зріз, <c>totalRows</c> немає.
+    /// ✎ perf-open (all1217): <c>offset</c> (з <c>rows</c>) — сторінка зрізу: рядки з <c>offset</c> у тому самому порядку;
+    /// від'ємний притискається до 0, без <c>rows</c> не діє. Велика таблиця читається сторінками паралельно.
     /// </remarks>
     [HttpGet("tables/{tableInstanceId:long}/compact")]
     [ProducesResponseType<CompactTableSliceDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<CompactTableSliceDto>> GetCompactSlice(
-        long documentId, long tableInstanceId, [FromQuery] int? rows, CancellationToken ct)
+        long documentId, long tableInstanceId, [FromQuery] int? rows, [FromQuery] int? offset, CancellationToken ct)
     {
         var profile = await ProfileAsync(ct).ConfigureAwait(false);
 
         if (rows is { } take)
         {
             var (head, totalRows) = await sliceHandler
-                .HandleHeadAsync(
-                    documentId, tableInstanceId, profile, currentUser.Language,
+                .HandlePageAsync(
+                    documentId, tableInstanceId, profile, currentUser.Language, Math.Max(offset ?? 0, 0),
                     Math.Clamp(take, 1, Ecr.Application.Documents.GetTableSliceHandler.MaxHeadRows), ct)
                 .ConfigureAwait(false);
             Observability.EcrMetrics.ReportCount(HttpContext, head.Rows.Sum(r => r.Cells.Count));

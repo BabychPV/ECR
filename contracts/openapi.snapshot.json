@@ -61596,7 +61596,7 @@
     },
     "/api/v1/documents/{documentId}/tables/{tableInstanceId}/compact": {
       "get": {
-        "description": "Ті самі права, видимість і дані, що Task&lt;ActionResult&lt;TableSliceDto&gt;&gt; CellsController.GetSlice(long documentId, long tableInstanceId, CancellationToken ct) (той самий обробник); лише рядки згорнуто: коди колонок —\nодин раз, комірка — пара «індекс, значення», десяткові без хвостових нулів. HSE401 на live: 9,5 МБ → 4,4 МБ.\n✎ perf-doc93: `rows` — лише перші рядки в порядку сітки (перший екран великої таблиці; межа\n1..1000, поза нею — притискається) і `totalRows` — скільки рядків\nу зрізі всього; без `rows` — увесь зріз, `totalRows` немає.",
+        "description": "Ті самі права, видимість і дані, що Task&lt;ActionResult&lt;TableSliceDto&gt;&gt; CellsController.GetSlice(long documentId, long tableInstanceId, CancellationToken ct) (той самий обробник); лише рядки згорнуто: коди колонок —\nодин раз, комірка — пара «індекс, значення», десяткові без хвостових нулів. HSE401 на live: 9,5 МБ → 4,4 МБ.\n✎ perf-doc93: `rows` — лише перші рядки в порядку сітки (перший екран великої таблиці; межа\n1..2000, поза нею — притискається) і `totalRows` — скільки рядків\nу зрізі всього; без `rows` — увесь зріз, `totalRows` немає.\n✎ perf-open (all1217): `offset` (з `rows`) — сторінка зрізу: рядки з `offset` у тому самому порядку;\nвід'ємний притискається до 0, без `rows` не діє. Велика таблиця читається сторінками паралельно.",
         "parameters": [
           {
             "in": "path",
@@ -61621,6 +61621,14 @@
           {
             "in": "query",
             "name": "rows",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
             "schema": {
               "format": "int32",
               "type": "integer"

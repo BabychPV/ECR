@@ -1,6 +1,7 @@
 // tests/Ecr.Application.Tests/Documents/TableSliceHeadTests.cs
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
+using Ecr.Application.Documents.Dto;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
@@ -51,22 +52,67 @@ public sealed class TableSliceHeadTests
 
         await f.Cells.DidNotReceive().ReadSliceAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
         await f.Access.DidNotReceive().CanEditSliceAsync(Arg.Any<AccessProfile>(), TableInstance, Arg.Any<CancellationToken>());
-        await f.Access.Received(1).CanEditCellsAsync(
-            Arg.Any<AccessProfile>(), TableInstance, Arg.Any<PeriodKey>(),
-            Arg.Is<IReadOnlyCollection<CellAddress>>(a => a.Count == 3 && a.All(c => head.Rows.Any(r => f.RowIds[r.RowKey] == c.TableRowId))),
+        // ✎ perf-open (all1217): права — той самий прохід зрізу з мемо, лише для своїх рядків (не поштучний `Decide`).
+        await f.Access.DidNotReceive().CanEditCellsAsync(
+            Arg.Any<AccessProfile>(), TableInstance, Arg.Any<PeriodKey>(), Arg.Any<IReadOnlyCollection<CellAddress>>(),
+            Arg.Any<CancellationToken>());
+        await f.Access.Received(1).CanEditSliceRowsAsync(
+            Arg.Any<AccessProfile>(), TableInstance,
+            Arg.Is<IReadOnlySet<long>>(ids => ids.Count == 3 && head.Rows.All(r => ids.Contains(f.RowIds[r.RowKey]))),
             Arg.Any<CancellationToken>());
 
         // ✎ perf-open (all1217): і «можна фарбувати» — лише свої рядки, не весь зріз.
         await f.Access.DidNotReceive().CanStyleSliceAsync(Arg.Any<AccessProfile>(), TableInstance, Arg.Any<CancellationToken>());
-        await f.Access.Received(1).CanClearCellsAsync(
-            Arg.Any<AccessProfile>(), TableInstance, Arg.Any<PeriodKey>(),
-            Arg.Is<IReadOnlyCollection<CellAddress>>(a => a.Count > 0 && a.All(c => head.Rows.Any(r => f.RowIds[r.RowKey] == c.TableRowId))),
+        await f.Access.Received(1).CanStyleSliceRowsAsync(
+            Arg.Any<AccessProfile>(), TableInstance,
+            Arg.Is<IReadOnlySet<long>>(ids => ids.Count == 3 && head.Rows.All(r => ids.Contains(f.RowIds[r.RowKey]))),
             Arg.Any<CancellationToken>());
         await f.Cells.Received(1).ReadSliceOfRowsAsync(
             TableInstance,
             Arg.Any<PeriodKey>(),
             Arg.Is<IReadOnlySet<long>>(ids => ids.Count == 3 && head.Rows.All(r => ids.Contains(f.RowIds[r.RowKey]))),
             Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// ✎ perf-open (all1217): сторінки (<see cref="GetTableSliceHandler.HandlePageAsync"/>), склеєні за зсувом, — рівно зріз
+    /// цілком: ті самі рядки в тому самому порядку, ті самі комірки, без дублів і пропусків; кожна читає комірки й права
+    /// лише своїх рядків. Мутація: не зсувати (`Skip`) → сторінки повторюють першу → червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    public async Task Сторінки_зрізу_склеєні_за_зсувом_це_зріз_цілком()
+    {
+        var f = Build(10);
+
+        var full = await f.Handler.HandleAsync(700, TableInstance, Profile(), "en", CancellationToken.None);
+        var pages = new List<(TableSliceDto Slice, int Total)>();
+        foreach (var offset in new[] { 0, 4, 8 })
+        {
+            pages.Add(await f.Handler.HandlePageAsync(700, TableInstance, Profile(), "en", offset, 4, CancellationToken.None));
+        }
+
+        Assert.All(pages, p => Assert.Equal(10, p.Total));
+        Assert.Equal([4, 4, 2], pages.Select(p => p.Slice.Rows.Count));
+        static string Cells(RowDto r) => string.Join(',', r.Cells.OrderBy(c => c.Key).Select(c => $"{c.Key}={c.Value}"));
+        Assert.Equal(full.Rows.Select(r => r.RowKey), pages.SelectMany(p => p.Slice.Rows).Select(r => r.RowKey));
+        Assert.Equal(full.Rows.Select(Cells), pages.SelectMany(p => p.Slice.Rows).Select(Cells));
+
+        // Кожна сторінка — права лише своїх рядків.
+        foreach (var (slice, _) in pages)
+        {
+            await f.Access.Received(1).CanEditSliceRowsAsync(
+                Arg.Any<AccessProfile>(), TableInstance,
+                Arg.Is<IReadOnlySet<long>>(ids => ids.Count == slice.Rows.Count && slice.Rows.All(r => ids.Contains(f.RowIds[r.RowKey]))),
+                Arg.Any<CancellationToken>());
+        }
+
+        // Зсув за межею — порожня сторінка з тією самою кількістю всіх рядків; від'ємний — помилка.
+        var (beyond, total) = await f.Handler.HandlePageAsync(700, TableInstance, Profile(), "en", 10, 4, CancellationToken.None);
+        Assert.Empty(beyond.Rows);
+        Assert.Equal(10, total);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => f.Handler.HandlePageAsync(700, TableInstance, Profile(), "en", -1, 4, CancellationToken.None));
     }
 
     [Fact]
@@ -221,6 +267,10 @@ public sealed class TableSliceHeadTests
         access.CanEditCellsAsync(
                 Arg.Any<AccessProfile>(), TableInstance, Arg.Any<PeriodKey>(), Arg.Any<IReadOnlyCollection<CellAddress>>(),
                 Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<CellAddress, EditDecision>());
+        access.CanEditSliceRowsAsync(Arg.Any<AccessProfile>(), TableInstance, Arg.Any<IReadOnlySet<long>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<CellAddress, EditDecision>());
+        access.CanStyleSliceRowsAsync(Arg.Any<AccessProfile>(), TableInstance, Arg.Any<IReadOnlySet<long>>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<CellAddress, EditDecision>());
         access.ReadScopeAsync(Arg.Any<AccessProfile>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(async _ => ReadScopes.Everything(await metadata.GetAsync(2, CancellationToken.None)));

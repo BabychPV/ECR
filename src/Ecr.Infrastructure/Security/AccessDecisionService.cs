@@ -1644,9 +1644,30 @@ public sealed class AccessDecisionService(
         return byColumn;
     }
 
+    /// <inheritdoc />
+    /// <remarks>✎ perf-open (all1217): сторінка зрізу — той самий <see cref="SliceDecisionsAsync"/>, рядки лише з <paramref name="rowIds"/>.</remarks>
+    public async Task<IReadOnlyDictionary<CellAddress, EditDecision>> CanEditSliceRowsAsync(
+        AccessProfile profile, long tableInstanceId, IReadOnlySet<long> rowIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(rowIds);
+        var all = await SliceDecisionsAsync(profile, [tableInstanceId], ignoreColumnFlags: false, ct, rowIds)
+            .ConfigureAwait(false);
+        return all[tableInstanceId];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<CellAddress, EditDecision>> CanStyleSliceRowsAsync(
+        AccessProfile profile, long tableInstanceId, IReadOnlySet<long> rowIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(rowIds);
+        var all = await SliceDecisionsAsync(profile, [tableInstanceId], ignoreColumnFlags: true, ct, rowIds)
+            .ConfigureAwait(false);
+        return all[tableInstanceId];
+    }
+
     private async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<CellAddress, EditDecision>>> SliceDecisionsAsync(
         AccessProfile profile, IReadOnlyCollection<long> tableInstanceIds, bool ignoreColumnFlags,
-        CancellationToken ct)
+        CancellationToken ct, IReadOnlySet<long>? onlyRows = null)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(tableInstanceIds);
@@ -1664,7 +1685,8 @@ public sealed class AccessDecisionService(
         {
             var ids = byPeriod.Select(s => s.Key).ToList();
 
-            var rows = (await SlicesRowsQuery(db, ids, byPeriod.Key)
+            // ✎ perf-open (all1217): сторінка зрізу — лише її рядки (порожня множина — жодного рядка, не «увесь зріз»).
+            var rows = (await SlicesRowsQuery(db, ids, byPeriod.Key, onlyRows?.ToList())
                     .Select(r => new { r.TableInstanceId, r.Id, r.RowKey })
                     .ToListAsync(ct)
                     .ConfigureAwait(false))

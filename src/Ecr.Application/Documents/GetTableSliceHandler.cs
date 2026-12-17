@@ -145,8 +145,8 @@ public sealed class GetTableSliceHandler(
                                            AccessProfile profile, string language, CancellationToken ct)
         => HandleCoreAsync(documentId, tableInstanceId, profile, language, rowLimit: null, head: null, ct);
 
-    /// <summary>Найбільше рядків «першого екрана» (<see cref="HandleHeadAsync"/>).</summary>
-    public const int MaxHeadRows = 1000;
+    /// <summary>Найбільше рядків «першого екрана» (<see cref="HandleHeadAsync"/>) і сторінки (<see cref="HandlePageAsync"/>).</summary>
+    public const int MaxHeadRows = 2000;
 
     /// <summary>
     /// ✎ perf-doc93: перші <paramref name="rows"/> рядків зрізу в порядку сітки — ті самі права, накладки й мапи, що й у
@@ -159,13 +159,32 @@ public sealed class GetTableSliceHandler(
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(rows, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MaxHeadRows);
-        var head = new HeadInfo();
+        return await HandlePageAsync(documentId, tableInstanceId, profile, language, offset: 0, rows, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// ✎ perf-open (all1217): сторінка зрізу — рядки <c>[offset, offset + rows)</c> у порядку сітки (той самий, що в
+    /// <see cref="HandleAsync"/>), з тими самими правами, накладками й мапами лише для них, і кількість рядків усього.
+    /// Сторінки, склеєні за порядком, дають той самий зріз, що й <see cref="HandleAsync"/> (`TableSlicePageTests`):
+    /// клієнт читає велику таблицю кількома такими запитами паралельно — робота сервера на запит обмежена сторінкою.
+    /// </summary>
+    /// <returns>Зріз рядків сторінки і кількість рядків усього зрізу.</returns>
+    public async Task<(TableSliceDto Slice, int TotalRows)> HandlePageAsync(
+        long documentId, long tableInstanceId, AccessProfile profile, string language, int offset, int rows,
+        CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(rows, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MaxHeadRows);
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
+        var head = new HeadInfo { Offset = offset };
         var slice = await HandleCoreAsync(documentId, tableInstanceId, profile, language, rows, head, ct).ConfigureAwait(false);
         return (slice, head.TotalRows);
     }
 
     private sealed class HeadInfo
     {
+        public int Offset { get; init; }
+
         public int TotalRows { get; set; }
     }
 
@@ -295,6 +314,7 @@ public sealed class GetTableSliceHandler(
             var kept = rowIds
                 .OrderBy(kv => ordinals.TryGetValue(kv.Key, out var o) ? o : int.MaxValue)
                 .ThenBy(kv => kv.Value)
+                .Skip(head.Offset)
                 .Take(limit)
                 .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
             rowIds = kept;
@@ -317,20 +337,12 @@ public sealed class GetTableSliceHandler(
                 .ConfigureAwait(false);
 
         // 3. Права — ОДИН виклик на весь зріз, не по комірці.
-        // ✎ perf-doc93: перший екран — той самий `Decide` лише на свої рядки (`CanEditCellsAsync`), не на весь зріз.
+        // ✎ perf-doc93: перший екран — той самий `Decide` лише на свої рядки, не на весь зріз.
+        // ✎ perf-open (all1217): сторінка — той самий прохід зрізу з мемо класу рядка (`CanEditSliceRowsAsync`), а не
+        // поштучний `Decide` на кожну адресу (`CanEditCellsAsync`: 2 000 рядків × 45 колонок = 90 тис. викликів на сторінку).
         var decisions = headRowIds is null
             ? await access.CanEditSliceAsync(profile, tableInstanceId, ct).ConfigureAwait(false)
-            : await access.CanEditCellsAsync(
-                    profile,
-                    tableInstanceId,
-                    new Domain.ValueObjects.PeriodKey(instance.PeriodKey),
-                    [
-                        .. headRowIds.SelectMany(rowId => table.Columns
-                            .Where(c => !c.IsDeleted)
-                            .Select(c => new Domain.ValueObjects.CellAddress(new Domain.ValueObjects.PeriodKey(instance.PeriodKey), rowId, c.Id))),
-                    ],
-                    ct)
-                .ConfigureAwait(false);
+            : await access.CanEditSliceRowsAsync(profile, tableInstanceId, headRowIds, ct).ConfigureAwait(false);
 
         var keyById = rowIds.ToDictionary(kv => kv.Value, kv => kv.Key);
 
@@ -583,20 +595,11 @@ public sealed class GetTableSliceHandler(
         // ⛔ CELL-STYLE P1A: «можна фарбувати» — рішення запису `PATCH …/cell-styles` (`CanStyleSliceAsync` = те саме
         // `Decide(ignoreColumnFlags: true)`, що й `CanClearCellsAsync`), НЕ `CellPermissions`: ті враховують ознаки
         // колонки «обчислювана»/«лише читання», а для кольору вони не заважають. Лише видимі колонки (S6).
-        // ✎ perf-open (all1217): перший екран — те саме рішення (`CanClearCellsAsync`) лише на свої рядки, як і права вище.
+        // ✎ perf-open (all1217): перший екран / сторінка — те саме рішення фарбування лише на свої рядки, як і права вище.
         // Доти перший екран HSE401 рахував колір для всіх 6 430 рядків (~75–180 мс із ~200–380 мс запиту), а віддавав сотню.
         var styleDecisions = headRowIds is null
             ? await access.CanStyleSliceAsync(profile, tableInstanceId, ct).ConfigureAwait(false)
-            : await access.CanClearCellsAsync(
-                    profile,
-                    tableInstanceId,
-                    new Domain.ValueObjects.PeriodKey(instance.PeriodKey),
-                    [
-                        .. headRowIds.SelectMany(rowId => columns.Select(c =>
-                            new Domain.ValueObjects.CellAddress(new Domain.ValueObjects.PeriodKey(instance.PeriodKey), rowId, c.Id))),
-                    ],
-                    ct)
-                .ConfigureAwait(false);
+            : await access.CanStyleSliceRowsAsync(profile, tableInstanceId, headRowIds, ct).ConfigureAwait(false);
         var styleAccess = CellStyleAccessPolicy.Build(
             styleDecisions, keyById, columns.ToDictionary(c => c.Id, c => c.Code));
 

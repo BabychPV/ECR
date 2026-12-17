@@ -166,6 +166,15 @@ public sealed class SimulationAwareAccessDecisionService(
     public Task<IReadOnlyDictionary<CellAddress, EditDecision>> CanStyleSliceAsync(
         AccessProfile profile, long tableInstanceId, CancellationToken ct)
         => inner.CanStyleSliceAsync(profile, tableInstanceId, ct);
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<CellAddress, EditDecision>> CanEditSliceRowsAsync(
+        AccessProfile profile, long tableInstanceId, IReadOnlySet<long> rowIds, CancellationToken ct)
+        => inner.CanEditSliceRowsAsync(profile, tableInstanceId, rowIds, ct);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<CellAddress, EditDecision>> CanStyleSliceRowsAsync(
+        AccessProfile profile, long tableInstanceId, IReadOnlySet<long> rowIds, CancellationToken ct)
+        => inner.CanStyleSliceRowsAsync(profile, tableInstanceId, rowIds, ct);
 
     /// <inheritdoc />
     public Task<IReadOnlyDictionary<long, IReadOnlyDictionary<CellAddress, EditDecision>>> CanEditSlicesAsync(
