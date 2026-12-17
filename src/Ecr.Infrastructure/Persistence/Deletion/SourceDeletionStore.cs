@@ -332,40 +332,56 @@ public sealed class SourceDeletionStore(EcrDbContext db, IClock? clock = null) :
             var sql = step.SetNullColumn is null
                 ? $"DELETE TOP (@n) FROM {step.Quoted} WHERE {step.Predicate};"
                 : $"UPDATE TOP (@n) {step.Quoted} SET [{step.SetNullColumn}] = NULL WHERE {step.Predicate};";
-            var own = db.Database.CurrentTransaction is null
-                ? await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false)
-                : null;
-            try
+            var counted = step.SetNullColumn is null;
+
+            // ⛔ Порція і лічильник — одна транзакція через стратегію виконання: службова база має повторювальну стратегію
+            // (ApiSqlRetryingExecutionStrategy), і власна BeginTransaction поза нею падає (AC-0, копія live). Лічильник
+            // збільшується в SQL, а не через відстежену сутність: повтор порції після збою не подвоїть його в пам'яті.
+            var affected = db.Database.CurrentTransaction is null
+                ? await db.Database.CreateExecutionStrategy().ExecuteAsync(
+                    (sql, counted),
+                    async (_, state, innerCt) =>
+                    {
+                        await using var tx = await db.Database.BeginTransactionAsync(innerCt).ConfigureAwait(false);
+                        var n = await RunBatchAsync(deletionId, state.sql, state.counted, parameters, batch, innerCt).ConfigureAwait(false);
+                        await tx.CommitAsync(innerCt).ConfigureAwait(false);
+                        return n;
+                    },
+                    null,
+                    ct).ConfigureAwait(false)
+                : await RunBatchAsync(deletionId, sql, counted, parameters, batch, ct).ConfigureAwait(false);
+
+            if (affected > 0)
             {
-                var affected = await db.Database.ExecuteSqlRawAsync(sql, parameters.ToSql(batch), ct).ConfigureAwait(false);
-                if (affected > 0 && step.SetNullColumn is null)
+                if (counted)
                 {
+                    // База вже має новий лічильник (RunBatchAsync) — пам'ять наздоганяє її без повторного запису.
                     deletion.AddPurged(affected);
-                    await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                    db.Entry(deletion).Property(d => d.RowsPurged).OriginalValue = deletion.RowsPurged;
                 }
 
-                if (own is not null)
-                {
-                    await own.CommitAsync(ct).ConfigureAwait(false);
-                }
-
-                if (affected > 0)
-                {
-                    return new SourcePurgeStep(step.SetNullColumn is null ? affected : 0, step.Table, false, deletion.RowsPurged, []);
-                }
-            }
-            finally
-            {
-                if (own is not null)
-                {
-                    await own.DisposeAsync().ConfigureAwait(false);
-                }
+                return new SourcePurgeStep(counted ? affected : 0, step.Table, false, deletion.RowsPurged, []);
             }
         }
 
         deletion.MarkPurged(utcNow);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return new SourcePurgeStep(0, null, true, deletion.RowsPurged, streamIds, deletion.DeletedByUserId);
+    }
+
+    /// <summary>Одна порція кроку плану і, якщо рядки стерто, приріст лічильника — у поточній транзакції.</summary>
+    private async Task<int> RunBatchAsync(
+        int deletionId, string sql, bool counted, PurgeParameters parameters, int batch, CancellationToken ct)
+    {
+        var affected = await db.Database.ExecuteSqlRawAsync(sql, parameters.ToSql(batch), ct).ConfigureAwait(false);
+        if (affected > 0 && counted)
+        {
+            await db.SourceDeletions.Where(d => d.Id == deletionId)
+                .ExecuteUpdateAsync(s => s.SetProperty(d => d.RowsPurged, d => d.RowsPurged + affected), ct)
+                .ConfigureAwait(false);
+        }
+
+        return affected;
     }
 
     /// <summary>Рядки, які зникнуть, за таблицями плану (без кроків «обнулити»).</summary>
