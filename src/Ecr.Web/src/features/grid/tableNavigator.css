@@ -413,6 +413,9 @@
   z-index: 150;
   padding: 8px 12px;
   background: var(--ecr-ground);
+  /* ✎ fx-sheetbottom-regress: на весь екран змінна підгонки сторінки (`--ecr-grid-h`) не діє: сітка тут calc(100dvh - 150px). Без цього
+     гонка перемикання режиму лишала б сітці/переглядові висоту, виміряну для звичайного виду. */
+  --ecr-grid-h: calc(100dvh - 150px);
   overflow: auto;
 }
 
