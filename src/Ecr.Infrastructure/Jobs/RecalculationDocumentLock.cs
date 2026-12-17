@@ -156,20 +156,20 @@ public static class RecalculationDocumentLock
 
         // ⚠ Номер звільнення — ДО спроби: звільнення між невдалою спробою і паркуванням будить задачу одразу.
         var generation = DocumentRecalcWaiters.Generation(documentId);
+        // ⛔ Позначка «змінено під час прогону» — у базі, в ТОМУ Ж зверненні, що й спроба лока (за будь-якого її результату):
+        // задача, що лока не взяла, піднімає ревізію ДО відкладення (процес, що зникне разом із запаркованою задачею, не
+        // забере правку з собою — DocumentRecalcMarkSweeper); прогін, що взяв, — ставить свою (зникне посеред прогону —
+        // прибиральник поставить перерахунок знову). Окремих звернень немає (стеля FormulaJobFixedCostTests).
+        var own = new Dictionary<int, long>();
         var held = await SqlDistributedLock
-            .AcquireAsync(connectionString, Resource(documentId), timeout, ct)
+            .AcquireAsync(
+                connectionString, Resource(documentId), timeout,
+                periods is { Count: > 0 } ? DocumentRecalcMarks.MarkBatch(documentId, periods, own) : null,
+                ct)
             .ConfigureAwait(false);
 
-        var marked = periods is { Count: > 0 };
         if (held is null)
         {
-            // ⛔ Позначка «змінено під час прогону» — у базі, ДО відкладення: процес, що зникне разом із запаркованою
-            // задачею, не забере правку з собою (DocumentRecalcMarkSweeper).
-            if (marked)
-            {
-                await DocumentRecalcMarks.MarkAsync(connectionString, documentId, periods!, ct).ConfigureAwait(false);
-            }
-
             throw new JobDeferredException(
                 DeferDelay,
                 string.Create(
@@ -182,42 +182,30 @@ public static class RecalculationDocumentLock
             };
         }
 
-        try
+        if (own.Count > 0)
         {
-            // Позначка прогону: процес, що зникне посеред прогону, лишить її — прибиральник поставить перерахунок знову.
-            var own = marked
-                ? await DocumentRecalcMarks.MarkAsync(connectionString, documentId, periods!, ct).ConfigureAwait(false)
-                : null;
-            return new DocumentRecalcLease(held, connectionString, documentId, own);
+            // Зняття своїх позначок — у зверненні звільнення лока (піднята під час прогону лишається наступному).
+            held.BeforeRelease(DocumentRecalcMarks.ClearBatch(documentId, own));
         }
-        catch
-        {
-            await held.DisposeAsync().ConfigureAwait(false);
-            DocumentRecalcWaiters.Release(documentId);
-            throw;
-        }
+
+        return new DocumentRecalcLease(held, documentId);
     }
 }
 
 /// <summary>
-/// ✎ integ-recalc-coalesce: взятий лок перерахунку документа. Звільнення: (1) знімає позначки, поставлені цим прогоном
-/// (піднята під час прогону — лишається наступному), (2) звільняє <c>sp_getapplock</c>, (3) будить задачі документа, що
-/// чекали лок у цьому процесі (<see cref="DocumentRecalcWaiters"/>).
+/// ✎ integ-recalc-coalesce: взятий лок перерахунку документа. Звільнення одним зверненням знімає позначки, поставлені цим
+/// прогоном (піднята під час прогону — лишається наступному), і звільняє <c>sp_getapplock</c>; далі будить задачі
+/// документа, що чекали лок у цьому процесі (<see cref="DocumentRecalcWaiters"/>).
 /// </summary>
 public sealed class DocumentRecalcLease : IAsyncDisposable
 {
     private readonly SqlDistributedLock held;
-    private readonly string connectionString;
-    private readonly IReadOnlyDictionary<int, long>? own;
     private bool released;
 
-    internal DocumentRecalcLease(
-        SqlDistributedLock held, string connectionString, long documentId, IReadOnlyDictionary<int, long>? own)
+    internal DocumentRecalcLease(SqlDistributedLock held, long documentId)
     {
         this.held = held;
-        this.connectionString = connectionString;
         DocumentId = documentId;
-        this.own = own;
     }
 
     /// <summary>Документ.</summary>
@@ -234,23 +222,10 @@ public sealed class DocumentRecalcLease : IAsyncDisposable
         released = true;
         try
         {
-            if (own is { Count: > 0 })
-            {
-                try
-                {
-                    await DocumentRecalcMarks.ClearOwnAsync(connectionString, DocumentId, own, CancellationToken.None)
-                        .ConfigureAwait(false);
-                }
-#pragma warning disable CA1031 // Незнята позначка — лише зайвий перерахунок прибиральника (SkipIfFresh), не втрата.
-                catch (Exception)
-#pragma warning restore CA1031
-                {
-                }
-            }
+            await held.DisposeAsync().ConfigureAwait(false);
         }
         finally
         {
-            await held.DisposeAsync().ConfigureAwait(false);
             DocumentRecalcWaiters.Release(DocumentId);
         }
     }
