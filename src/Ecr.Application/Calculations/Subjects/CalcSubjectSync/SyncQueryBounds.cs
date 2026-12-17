@@ -26,7 +26,7 @@ namespace Ecr.Application.Calculations.Subjects.CalcSubjectSync;
 /// імена в <c>[…]</c>/<c>"…"</c> порівнюються без дужок і без регістру.
 /// </para>
 /// </remarks>
-public static class SyncQueryBounds
+public static partial class SyncQueryBounds
 {
     private const string PeriodStart = "PeriodStart";
     private const string PeriodEnd = "PeriodEnd";

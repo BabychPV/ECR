@@ -35,9 +35,13 @@ public sealed partial class CalcSubjectSyncHandler(
     ILogger<CalcSubjectSyncHandler>? logger = null,
     CalcSubjectSyncOptions? options = null,
     CalcSubjectSyncGate? gate = null,
-    ICalcSubjectSourceLock? sourceLock = null)
+    ICalcSubjectSourceLock? sourceLock = null,
+    SyncProbeMemory? probes = null)
 {
     private readonly CalcSubjectSyncOptions settings = options ?? CalcSubjectSyncOptions.Default;
+
+    /// <summary>✎ integ-pi-read-architecture: памʼять проби змін (спільна на процес, у тестах — своя).</summary>
+    private SyncProbeMemory Probes => probes ?? SyncProbeMemory.Shared;
 
     /// <summary>Черга джерела і покинуті читання (спільна на процес, у тестах — своя).</summary>
     private CalcSubjectSyncGate Gate => gate ?? CalcSubjectSyncGate.Shared;
@@ -151,7 +155,8 @@ public sealed partial class CalcSubjectSyncHandler(
         }
 
         // ✎ integ-pi-sync-chunked: один синк за раз на джерело — синки інших потоків того ж джерела чекають у черзі.
-        using var turn = await Gate.EnterAsync(subject.DataSourceId, ct).ConfigureAwait(false);
+        // ✎ integ-pi-read-architecture: синк, запущений людиною, — перед синками розкладу, що ще чекають.
+        using var turn = await Gate.EnterAsync(subject.DataSourceId, userId is not null, ct).ConfigureAwait(false);
 
         // ✎ integ-pi-sync-own-query (D-32, ≥2 інстанси): черга вище — лише в межах процесу. Між інстансами — лок бази на джерело;
         // зайнято іншим інстансом — задача відкладається (CalcSubjectSourceBusyException → виконавець повертає її в чергу), потік
@@ -305,6 +310,12 @@ public sealed partial class CalcSubjectSyncHandler(
         var branches = splittable && ownQuery is not null ? SyncQueryBounds.UnionAllBranches(ownQuery, rangeColumn) : null;
         var clampUtc = clock.UtcNow + SyncChunks.FutureMargin;
 
+        // ✎ integ-pi-read-architecture (DESIGN §3): проба змін — для ділимого власного запиту з колонкою зміни: закритий місяць,
+        // чиї «ID + час зміни» в таблицях гілок не змінились від останнього повного читання цим потоком (і воно не старше
+        // ProbeFullRefresh), не перечитується. Власний запит без @Modified інакше читав увесь діапазон на кожному синку.
+        var probeTexts = splittable && ownQuery is not null && reopened.Count == 0 ? ProbeTexts(idSource, ownQuery, rangeColumn, stream) : null;
+        var skippedMonths = 0;
+
         // 1. Неподільний запит (небезпечна форма меж, перевизначення сервера): ID-звірка — ПО ІНТЕРВАЛУ кожного проєкту (review
         // HIGH-1: запобіжники рахуються на рядках саме цього інтервалу), цілим інтервалом і до дельти, як було.
         // ✎ fx-calc-streams-live-ready (AC-2): тим самим запитом, що й читання (ті самі вʼюхи, фільтри й псевдоніми), без
@@ -377,6 +388,9 @@ public sealed partial class CalcSubjectSyncHandler(
             var chunk = chunks.Count == 0 ? null : chunks[index];
             var rows = new List<CalcSubjectRowWrite>();
             var newOnly = false;
+            var skipMonth = false;
+            string? monthPrint = null;
+            var probedAt = clock.UtcNow;
             if (chunk is not null)
             {
                 // ✎ integ-pi-sync-b71 (огляд L): загальна межа читання синку — перед кожним місяцем (і перед кожним читанням частин).
@@ -386,7 +400,22 @@ public sealed partial class CalcSubjectSyncHandler(
                 }
 
                 ExternalTable result;
-                if (splittable)
+                if (splittable && probeTexts is not null && chunk.ToUtc + settings.ProbeSettle <= probedAt)
+                {
+                    monthPrint = await ProbeAsync(table, subject, queryKey, probeTexts, chunk, ct).ConfigureAwait(false);
+                    skipMonth = monthPrint is not null
+                                && Probes.Unchanged(subject.Id, signature, chunk, monthPrint, probedAt, settings.ProbeFullRefresh);
+                }
+
+                if (skipMonth)
+                {
+                    // Місяць без змін: ID для звірки — наші рядки цього місяця (нічого не зникло — відбиток той самий), рядків немає.
+                    monthIds.Add((chunk, heads.Where(h => chunk.Contains(h.SourceTime)).Select(h => h.EventId)
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase), false));
+                    result = new ExternalTable([], [], false);
+                    skippedMonths++;
+                }
+                else if (splittable)
                 {
                     await PauseAsync(reads++, ct).ConfigureAwait(false);
                     var part = await ReadChunkAsync(
@@ -459,7 +488,7 @@ public sealed partial class CalcSubjectSyncHandler(
                         });
                 }
 
-                var unpacked = Unpack(config, rangeColumn, driverZone, result, ref dropped, ref withoutId, ref duplicates);
+                var unpacked = skipMonth ? new List<CalcSubjectRowWrite>() : Unpack(config, rangeColumn, driverZone, result, ref dropped, ref withoutId, ref duplicates);
 
                 // ✎ integ-pi-sync-own-query: інтервали проєктів перекриваються хвостами — рядок, уже прочитаний попереднім
                 // інтервалом, береться один раз; різні версії — пізніша за часом зміни.
@@ -552,7 +581,7 @@ public sealed partial class CalcSubjectSyncHandler(
             // останнім шматком.
             var stateSignature = last ? signature : InProgress(signature, chunk!.ToUtc, useModified ? deltaMark : null);
             var message = last
-                ? Message(reconcile!, withoutId, unchanged, duplicates, cappedInterval && !splittable ? mode.NotSplittableReason ?? "not analysed" : null)
+                ? Message(reconcile!, withoutId, unchanged, duplicates, cappedInterval && !splittable ? mode.NotSplittableReason ?? "not analysed" : null, skippedMonths)
                 : string.Create(
                     CultureInfo.InvariantCulture,
                     $"in progress: {index + 1}/{chunks.Count} chunks written up to {chunk!.ToUtc:yyyy-MM-dd HH:mm}Z");
@@ -565,6 +594,13 @@ public sealed partial class CalcSubjectSyncHandler(
                 },
                 ct).ConfigureAwait(false);
             conflictCount += commit.Conflicts;
+            if (monthPrint is not null && !skipMonth)
+            {
+                // ⛔ Лише після запису місяця: відбиток проби, знятий ПЕРЕД повним читанням, — зміна між пробою і читанням дасть
+                // інший відбиток наступного разу, тобто ще одне повне читання, а не пропуск.
+                Probes.Remember(subject.Id, signature, chunk!, monthPrint, probedAt);
+            }
+
             if (!last)
             {
                 // Що скаже повідомлення про тайм-аут наступного місяця: задовгий проміжний підпис не зберігає межу — повтор спочатку.
@@ -578,6 +614,76 @@ public sealed partial class CalcSubjectSyncHandler(
         var enqueued = await EnqueueDirtyAsync(subject, commit!.DirtyPeriods, config.Projects, userId, ct).ConfigureAwait(false);
 
         return new CalcSubjectSyncResult(read, upserted, deleted, reconcile!.SkippedDeletes, dropped, conflictCount, withoutId, enqueued);
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-read-architecture: тексти проби змін власного запиту (по одному на різну таблицю гілок); <c>null</c> — проба
+    /// вимкнена, у потоку немає колонки зміни, запит не дає таблиць проби або адаптер проби не вміє.
+    /// </summary>
+    private IReadOnlyList<string>? ProbeTexts(IExternalEventIdSource idSource, string ownQuery, string rangeColumn, CalcSubjectStreamSettings stream)
+    {
+        if (settings.ProbeFullRefresh <= TimeSpan.Zero || stream.ModifiedColumn is null)
+        {
+            return null;
+        }
+
+        var sources = SyncQueryBounds.ChangeProbeSources(ownQuery, rangeColumn, stream.EventIdColumn, stream.ModifiedColumn);
+        if (sources is null || sources.Count == 0)
+        {
+            return null;
+        }
+
+        var texts = new List<string>(sources.Count);
+        foreach (var source in sources)
+        {
+            if (idSource.ProbeQuery(source.From, rangeColumn, source.IdColumn, source.ModifiedColumn) is not { } text)
+            {
+                return null;
+            }
+
+            texts.Add(text);
+        }
+
+        return [.. texts.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-read-architecture: відбиток проби змін місяця — по кожній таблиці (спільний із синками інших потоків того ж
+    /// джерела до <see cref="CalcSubjectSyncOptions.ProbeShareTtl"/>); <c>null</c> — проба не вдалась чи обрізана (місяць читається
+    /// повністю).
+    /// </summary>
+    private async Task<string?> ProbeAsync(
+        IExternalTableSource table, CalcSubjectInfo subject, string queryKey, IReadOnlyList<string> texts, SyncInterval chunk, CancellationToken ct)
+    {
+        var now = clock.UtcNow;
+        var prints = new List<string>(texts.Count);
+        foreach (var text in texts)
+        {
+            if (!Probes.TryShared(subject.DataSourceId, text, chunk, now, settings.ProbeShareTtl, out var print))
+            {
+                ExternalTable probe;
+                try
+                {
+                    probe = await ReadChunkOnceAsync(table, subject, queryKey, text, chunk, NoWatermark, ct).ConfigureAwait(false);
+                }
+                catch (SourceReadTimeoutException error) when (!ct.IsCancellationRequested && !IsAbandoned(error))
+                {
+                    return null;
+                }
+
+                if (probe.Truncated)
+                {
+                    return null;
+                }
+
+                print = SyncProbeMemory.Fingerprint(probe);
+                Probes.Share(subject.DataSourceId, text, chunk, print, now);
+            }
+
+            prints.Add(print);
+        }
+
+        return string.Join(';', prints);
     }
 
     /// <summary>Різні інтервали проєктів за зростанням, кожен — з поясом першого проєкту з цим інтервалом.</summary>
@@ -1241,9 +1347,14 @@ public sealed partial class CalcSubjectSyncHandler(
             CultureInfo.InvariantCulture,
             $"warning: the source query is read in whole project intervals ({reason}) and an interval returned more than {MaxDeltaRows} rows - deletions are skipped until the query can be read month by month");
 
-    private static string? Message(ReconcilePlan reconcile, int withoutId, int unchanged, int duplicates, string? cappedReason)
+    private static string? Message(ReconcilePlan reconcile, int withoutId, int unchanged, int duplicates, string? cappedReason, int skippedMonths = 0)
     {
         var parts = new List<string>();
+        if (skippedMonths > 0)
+        {
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{skippedMonths} closed months unchanged by the change probe (not re-read)"));
+        }
+
         if (reconcile.SkipReason is { } reason)
         {
             parts.Add(reason);
