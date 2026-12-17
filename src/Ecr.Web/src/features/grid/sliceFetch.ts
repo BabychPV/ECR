@@ -118,9 +118,11 @@ export async function fetchTableSliceHead(
   tableInstanceId: number,
   rows: number = HeadRows,
 ): Promise<TableSliceHead> {
-  const body = await apiFetch<CompactTableSliceDto>(
+  const body = await apiFetch<CompactTableSliceDto | TableSliceDto>(
     `/api/v1/documents/${String(documentId)}/tables/${String(tableInstanceId)}/compact?rows=${String(rows)}`,
   );
+  // Повна форма (тестові заглушки старого маршруту) — це весь зріз, як і в `fetchTableSlice`.
+  if (!isCompact(body)) return { slice: body, totalRows: body.rows.length };
   const slice = expandCompactSlice(body);
 
   return { slice, totalRows: body.totalRows ?? slice.rows.length };

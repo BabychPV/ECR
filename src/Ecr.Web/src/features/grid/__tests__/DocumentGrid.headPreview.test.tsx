@@ -164,6 +164,73 @@ describe('DocumentGrid: перший екран великої таблиці', 
   });
 });
 
+/**
+ * ✎ perf-open (all1217): перше читання — спершу перший екран, зріз цілком лише коли таблиця більша. Стану таблиць ще немає,
+ * а таблиця вміщається в перший екран (Land: 3 рядки × 439 колонок) — ОДИН запит, і сітка звичайна (не показ). Більша
+ * таблиця — зріз цілком лише ПІСЛЯ першого екрана (не паралельно).
+ * Мутації: повернути паралельне читання (зріз цілком без очікування першого екрана) → червоне «порядок»; не брати перший
+ * екран за зріз, коли він вміщає таблицю → червоне «один запит».
+ */
+describe('DocumentGrid: перший екран перед зрізом цілком', () => {
+  it('таблиця вміщається в перший екран — один запит і звичайна сітка', async () => {
+    const requested: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        requested.push(url);
+        if (url.includes('/tables/1/compact?rows=')) return json({ ...compactSlice(sliceOf(3)), totalRows: 3 });
+        if (url.endsWith('/tables/1/compact')) return json(compactSlice(sliceOf(3)));
+        return json([]);
+      }),
+    );
+
+    renderGrid(true, new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+
+    await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe('3'));
+    expect(document.querySelector('[data-slice-head-preview]')).toBeNull();
+    expect(screen.getByTestId('revogrid-stub').dataset.readonly).toBe('false');
+    expect(requested.filter((u) => u.includes('/tables/1/compact'))).toEqual([
+      expect.stringContaining('/tables/1/compact?rows='),
+    ]);
+  });
+
+  it('таблиця більша — зріз цілком лише після першого екрана', async () => {
+    const order: string[] = [];
+    let releaseHead: (() => void) | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/tables/1/compact?rows=')) {
+          order.push('head:start');
+          await new Promise<void>((resolve) => {
+            releaseHead = resolve;
+          });
+          order.push('head:end');
+          return json({ ...compactSlice(sliceOf(3)), totalRows: 500 });
+        }
+
+        if (url.endsWith('/tables/1/compact')) {
+          order.push('full:start');
+          return json(compactSlice(sliceOf(500)));
+        }
+
+        return json([]);
+      }),
+    );
+
+    renderGrid(true, new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+
+    await waitFor(() => expect(order).toContain('head:start'));
+    expect(order).not.toContain('full:start');
+    releaseHead?.();
+
+    await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe('500'));
+    expect(order).toEqual(['head:start', 'head:end', 'full:start']);
+  });
+});
+
 describe('headCoversSlice', () => {
   it('лише одна таблиця з цим описом і не більше рядків, ніж перший екран', () => {
     expect(headCoversSlice(undefined, 1)).toBe(false);

@@ -1,4 +1,5 @@
 import { announceIdleExpired } from '../shared/session/idleChannel';
+import { enterLane } from './requestLane';
 
 /**
  * Помилка API у форматі EcrProblemDetails.
@@ -626,7 +627,15 @@ async function apiFetchRaw(
   // D-471: дія людини, що пішла на сервер, — теж активність для годинника бездіяльності (сервер рахує її так само).
   if (activityListener !== null && isUserAction(path, init?.method, headers)) activityListener();
 
-  const response = await fetch(path, { ...init, headers, credentials: 'include' });
+  // ✎ perf-open (all1217): на відкритті документа спершу картка, перелік таблиць і зріз (`requestLane.ts`).
+  const lane = enterLane(path, init?.method);
+  const leaveLane = typeof lane === 'function' ? lane : await lane;
+  let response: Response;
+  try {
+    response = await fetch(path, { ...init, headers, credentials: 'include' });
+  } finally {
+    leaveLane();
+  }
 
   // ⛔ Аудит-пас 5: невірний пароль на самій формі входу — теж `401`, і до
   // цього фіксу він так само викликав `redirectToLogin` (реальний

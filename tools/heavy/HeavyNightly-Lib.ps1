@@ -39,7 +39,7 @@ function Select-NightlyStream {
 
 # Metric -> limit in seconds (initial values; the coordinator tunes them after the first nights).
 function Get-NightlyDefaultLimits {
-    return [ordered]@{ pi_sync = 900; recalc_93 = 600; recalc_96 = 600; open_doc = 15; report = 120 }
+    return [ordered]@{ pi_sync = 900; recalc_93 = 600; recalc_96 = 600; open_doc = 15; open_head = 3; report = 120 }
 }
 
 # Rows: objects with Metric, Seconds (double or $null), Status ('OK' or text). Previous: same shape or $null.
