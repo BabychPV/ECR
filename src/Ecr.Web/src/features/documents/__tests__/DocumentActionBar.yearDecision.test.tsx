@@ -273,6 +273,12 @@ async function chooseMonth(month: string): Promise<void> {
   }));
 }
 
+/** Місяці смуги з міткою «чекає на вас» (`data-waiting`), за порядком. */
+const waitingMonths = (kind?: string): string[] =>
+  [...(screen.queryByTestId('document-month-strip')?.querySelectorAll<HTMLElement>('[data-waiting]') ?? [])]
+    .filter((cell) => kind === undefined || cell.getAttribute('data-waiting') === kind)
+    .map((cell) => cell.getAttribute('data-action-month') ?? '');
+
 /** Місяць, який зараз вибрано в панелі дій. */
 const selectedMonth = (): string | null =>
   screen.queryByTestId('document-month-strip')?.querySelector('[aria-pressed="true"]')?.getAttribute('data-action-month') ?? null;
@@ -513,8 +519,8 @@ describe('банер річної розкладки (рецензія №3)', (
     expect(banner.textContent).not.toContain('grid.submittedReadOnlyHint');
     // ✎ doc-head-a2 (вада 4): «чекає вашого рішення» — рядок «Waiting for you: Apr», а не речення в чипі.
     expect(banner.getAttribute('data-can-decide')).toBe('true');
-    const waiting = await screen.findByTestId('document-head-waiting');
-    expect([...waiting.querySelectorAll('[data-waiting-month]')].map((chip) => chip.getAttribute('data-waiting-month'))).toEqual([String(Apr)]);
+    expect(screen.queryByTestId('document-head-waiting')).toBeNull();
+    expect(waitingMonths()).toEqual([String(Apr)]);
   });
 
   it('затверджений березень: «March 2026 is approved; its column is read-only»', async () => {
@@ -1247,13 +1253,13 @@ describe('шапка документа за макетом A″ (doc-head-a2)',
     expect(screen.getByTestId('document-sheet-banner').textContent).not.toContain('Ivan P.');
   });
 
-  it('вада 4: «Waiting for you: Feb · Apr» + «Next waiting ›» вибирає наступний місяць', async () => {
+  it('вада 4: місяці, що чекають, позначені в смузі; «Next waiting ›» вибирає наступний місяць', async () => {
     show({ 2: 'Submitted', 4: 'Submitted' }, { submit: { targetPeriodKey: null, periods: [] } });
     await approveButton('February 2026');
 
-    const waiting = await screen.findByTestId('document-head-waiting');
-    expect([...waiting.querySelectorAll('[data-waiting-month]')].map((chip) => chip.textContent)).toEqual(['Feb', 'Apr']);
-    fireEvent.click(within(waiting).getByTestId('document-head-next-waiting'));
+    expect(screen.queryByTestId('document-head-waiting')).toBeNull();
+    expect(waitingMonths()).toEqual([String(Feb), String(Apr)]);
+    fireEvent.click(within(screen.getByTestId('document-month-strip')).getByTestId('document-head-next-waiting'));
     await approveButton('April 2026');
     expect(selectedMonth()).toBe(String(Apr));
   });
@@ -1372,5 +1378,51 @@ describe('шапка документа за макетом A″ (doc-head-a2)',
     show({}, { user: Owner, yearLayout: false, submit: draftOpen([Jan]) });
     await actionButton('document-submit', 'January 2026');
     expect(screen.queryByTestId('document-head-due')).toBeNull();
+  });
+});
+
+/** ✎ ux-head-waiting-in-strip: рядка «Waiting for you» немає — місяці, що чекають цю людину, позначені в самій смузі. */
+describe.each([
+  {
+    name: 'погоджувач (випадок людини: березень–травень подано)',
+    months: { 1: 'Approved', 2: 'Approved', 3: 'Submitted', 4: 'Submitted', 5: 'Submitted', 6: 'Draft' } as Months,
+    options: { submit: { targetPeriodKey: null, periods: [] } } as ShowOptions,
+    kind: 'decide',
+    expected: [Mar, Apr, May],
+  },
+  {
+    name: 'погоджувач, інший розподіл (лютий і червень)',
+    months: { 2: 'Submitted', 6: 'Submitted' } as Months,
+    options: { submit: { targetPeriodKey: null, periods: [] } } as ShowOptions,
+    kind: 'decide',
+    expected: [Feb, 202606],
+  },
+  {
+    name: 'виконавець: місяці «треба подати»',
+    months: { 1: 'Approved', 2: { status: 'Draft', decide: false }, 3: { status: 'Draft', decide: false } } as Months,
+    options: {
+      user: { ...CurrentUser, grants: { 'Project:7': 'Submit' }, permissions: ['Document.View'] },
+      submit: {
+        targetPeriodKey: Feb,
+        periods: [Feb, Mar].map((key) => ({ periodKey: key, state: 'Open', sheetStatus: 'Draft', submittable: true })),
+      },
+    } as ShowOptions,
+    kind: 'submit',
+    expected: [Feb, Mar],
+  },
+])('мітка «чекає на вас» у смузі: $name', ({ months, options, kind, expected }) => {
+  it('рядка немає; позначені саме ці місяці, з title/aria; одна «Next waiting ›» у смузі', async () => {
+    show(months, options);
+    await screen.findByTestId('document-month-strip');
+    await waitFor(() => expect(waitingMonths()).toEqual(expected.map(String)));
+
+    expect(screen.queryByTestId('document-head-waiting')).toBeNull();
+    expect(waitingMonths(kind)).toEqual(expected.map(String));
+    const strip = screen.getByTestId('document-month-strip');
+    for (const cell of strip.querySelectorAll<HTMLElement>('[data-waiting]')) {
+      expect(cell.getAttribute('aria-label')).toContain(kind === 'decide' ? 'document.head.strip.waitDecide' : 'document.head.strip.waitSubmit');
+      expect(cell.getAttribute('title')).toBe(cell.getAttribute('aria-label'));
+    }
+    expect(strip.querySelectorAll('[data-testid="document-head-next-waiting"]')).toHaveLength(1);
   });
 });
