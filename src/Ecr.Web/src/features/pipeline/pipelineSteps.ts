@@ -26,9 +26,10 @@ export type PipelineStepKey = 'source' | 'schedule' | 'collect' | 'map' | 'emit'
  * - `warn` — крок працює, але є що перевірити (розкладу немає, прогін
  *   `Degraded`, точки лишаються сирими за свідомим вибором `RawOnly`);
  * - `off` — крок вимкнено людиною (сутність неактивна, розклад вимкнено);
- * - `error` — крок зламаний (останній прогін `Failed`, розклад не поставлено).
+ * - `error` — крок зламаний (останній прогін `Failed`, розклад не поставлено);
+ * - `syncing` — ✎ all1217-pi-data-flow: дані ще йдуть (синк потоку виконується) — замість `idle` «дані не доходять».
  */
-export type PipelineStepState = 'ok' | 'zero' | 'idle' | 'warn' | 'off' | 'error';
+export type PipelineStepState = 'ok' | 'zero' | 'idle' | 'warn' | 'off' | 'error' | 'syncing';
 
 /** Один крок конвеєра. */
 export interface PipelineStep {
