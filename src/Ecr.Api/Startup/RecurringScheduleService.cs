@@ -410,8 +410,8 @@ public sealed partial class RecurringScheduleService(
             .ConfigureAwait(false);
 
         // Q-17 (рішення людини 28.10): прибирання результатів/кроків/входів неактуальних прогонів - страховка швидкого
-        // шляху й двигун разового прибирання. Вимкнено (`Calculations:SupersededPurge:Enabled=false`) і, навіть увімкнене,
-        // лише лічить, доки `DeleteEnabled` не поставлено словом людини.
+        // шляху й двигун разового прибирання (D-560: увімкнено й видаляє за замовчуванням). ✎ fx-calc-purge-schedule: розклад
+        // — з нічного вікна `Calculations:SupersededPurge:NightWindow`, а не 02:15.
         await ScheduleSupersededSweepAsync(scheduler, configuration, CancellationToken.None).ConfigureAwait(false);
 
         // D-NEW (людина 24.11): щоденного синку FLERT більше немає — склад газу належить ECR, FLERT читається разово
@@ -510,7 +510,14 @@ public sealed partial class RecurringScheduleService(
         LogSchedulesDone(logger, applied, nightlyRecalcCount);
     }
 
-    /// <summary>Розклад нічного прибирання прогонів (заглушка [TEST]-коміту: колишній жорсткий 02:15).</summary>
+    /// <summary>
+    /// Розклад нічного прибирання прогонів: тік на початку нічного вікна і щогодини в ньому
+    /// (<see cref="SupersededPurgeOptions.NightWindowCron"/>), у поясі сервера — тому ж, що й перевірка вікна задачі.
+    /// </summary>
+    /// <remarks>
+    /// ✎ fx-calc-purge-schedule (live 17.12, b82): жорсткий <see cref="NightlyCron"/> (02:15) не стежив за вікном, а ніч,
+    /// коли служба не працювала о 02:15, не повторювалась у вікні — видалення не було, наздоганяння вранці лише лічило.
+    /// </remarks>
     /// <param name="scheduler">Планувальник.</param>
     /// <param name="configuration">Конфігурація.</param>
     /// <param name="ct">Скасування.</param>
@@ -519,7 +526,8 @@ public sealed partial class RecurringScheduleService(
     {
         ArgumentNullException.ThrowIfNull(scheduler);
         ArgumentNullException.ThrowIfNull(configuration);
-        return scheduler.ScheduleAsync<Infrastructure.Jobs.SupersededResultsSweepJob>(NightlyCron, null, ct);
+        return scheduler.ScheduleAsync<Infrastructure.Jobs.SupersededResultsSweepJob>(
+            SupersededPurgeOptions.Read(configuration).NightWindowCron, null, ct);
     }
 
     /// <summary>Ставить у чергу нічні задачі, пропущені, поки застосунок не працював (<see cref="NightlyCatchUp"/>).</summary>
@@ -538,7 +546,9 @@ public sealed partial class RecurringScheduleService(
                     lastRuns,
                     scheduler,
                     provider.GetRequiredService<Domain.Abstractions.IClock>().UtcNow,
-                    CancellationToken.None)
+                    CancellationToken.None,
+                    SupersededPurgeOptions.Read(configuration),
+                    TimeZoneInfo.Local)
                 .ConfigureAwait(false);
 
             if (missed.Count > 0)

@@ -84,6 +84,40 @@ public abstract partial class PurgeRunHealthCheck : IHealthCheck
         var reason = last is null ? null : Evaluate(last.Status, last.DetailsJson);
         if (reason is null)
         {
+            Stale? stale;
+            try
+            {
+                stale = await NotDeletingAsync(_db, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                LogStateUnavailable(_logger, _card.JobCode, ex);
+                var unknown = await Text("unknown", _card.Unknown, null, cancellationToken).ConfigureAwait(false);
+                return HealthCheckResult.Degraded(unknown);
+            }
+
+            if (stale is not null && _card.NotDeleting is { } notDeletingText)
+            {
+                var staleText = await Text(
+                        CalcPurgeHealthCheck.NotDeleting,
+                        notDeletingText,
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["since"] = stale.Since.ToString("yyyy-MM-dd HH:mm 'UTC'", CultureInfo.InvariantCulture),
+                            ["candidates"] = stale.Candidates.ToString(CultureInfo.InvariantCulture),
+                        },
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                return HealthCheckResult.Degraded(
+                    staleText,
+                    data: new Dictionary<string, object>(StringComparer.Ordinal)
+                    {
+                        ["reason"] = CalcPurgeHealthCheck.NotDeleting,
+                        ["lastDeletedAt"] = stale.Since,
+                        ["candidates"] = stale.Candidates,
+                    });
+            }
+
             var ok = await Text("ok", _card.Ok, null, cancellationToken).ConfigureAwait(false);
             return HealthCheckResult.Healthy(ok);
         }
@@ -161,6 +195,44 @@ public abstract partial class PurgeRunHealthCheck : IHealthCheck
 
     private sealed record LastRun(string Status, string? DetailsJson, DateTime StartedAt);
 
+    /// <summary>Прибирання «не зупинене», але й не видаляє: кандидати є, останнє звичайне видалення — <paramref name="Since"/>.</summary>
+    /// <param name="Since">Старт останнього проходу, що видаляв або доїв усе (або перший прохід задачі).</param>
+    /// <param name="Candidates">Скільки прогонів чекає за останнім проходом.</param>
+    protected sealed record Stale(DateTime Since, int Candidates);
+
+    /// <summary>Правило «кандидати є, а видалення немає задовго»; база — <c>null</c> (картка його не має).</summary>
+    /// <param name="db">Контекст.</param>
+    /// <param name="ct">Скасування.</param>
+    protected virtual Task<Stale?> NotDeletingAsync(
+        Ecr.Infrastructure.Persistence.EcrDbContext db, CancellationToken ct)
+        => Task.FromResult<Stale?>(null);
+
+    /// <summary>Ціле поле <paramref name="name"/> подробиць проходу; чужий вхід — <c>null</c>.</summary>
+    /// <param name="detailsJson">Подробиці.</param>
+    /// <param name="name">Ім'я поля.</param>
+    protected static int? IntField(string? detailsJson, string name)
+    {
+        if (string.IsNullOrWhiteSpace(detailsJson))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(detailsJson);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                   && doc.RootElement.TryGetProperty(name, out var value)
+                   && value.ValueKind == JsonValueKind.Number
+                   && value.TryGetInt32(out var number)
+                ? number
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     [LoggerMessage(
         Level = LogLevel.Warning,
         Message = "Картка прибирання: стан задачі {JobCode} (itg.MaintenanceRun) не прочитано.")]
@@ -178,7 +250,11 @@ public abstract partial class PurgeRunHealthCheck : IHealthCheck
 /// <param name="Stopped">Інший не-<c>Succeeded</c> статус.</param>
 public sealed record PurgeCard(
     string JobCode, string KeyPrefix, string Ok, string Unknown, string LogBackupRequired, string LogFull, string LogUnknown,
-    string Stopped);
+    string Stopped)
+{
+    /// <summary>Кандидати є, а видалення немає понад добу (<c>{since}</c>, <c>{candidates}</c>); <c>null</c> — правила немає.</summary>
+    public string? NotDeleting { get; init; }
+}
 
 /// <summary>
 /// Картка <c>calcpurge</c> на <c>/health/ready</c>: чи не стоїть нічне прибирання неактуальних прогонів розрахунку
@@ -197,10 +273,53 @@ public sealed class CalcPurgeHealthCheck(
     Ecr.Domain.Abstractions.IClock clock)
     : PurgeRunHealthCheck(db, catalog, currentUser, logger, Card)
 {
-    /// <summary>Причина: кандидати є, а видалення не було понад добу (заглушка [TEST]-коміту).</summary>
+    /// <summary>
+    /// Причина: прогони чекають прибирання (останній прохід лічить їх), а звичайного проходу видалення не було понад
+    /// <see cref="NotDeletingAfter"/>.
+    /// </summary>
+    /// <remarks>
+    /// ✎ fx-calc-purge-schedule (live 17.12): проходи поза вікном лише лічать (<c>outsideWindow</c>) і закриваються
+    /// <c>Succeeded</c> — картка писала «не заблоковано», хоча 115 996 рядків не видалялись.
+    /// </remarks>
     public const string NotDeleting = "notDeleting";
 
-    internal DateTime Now => clock.UtcNow;
+    /// <summary>Скільки можна жити з кандидатами без видалення: доба — одне нічне вікно з запасом.</summary>
+    public static readonly TimeSpan NotDeletingAfter = TimeSpan.FromHours(24);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// «Звичайний» прохід — видалення (<c>mode=delete</c>), що або видалило хоч один пакет, або доїло все
+    /// (<c>complete=true</c>). Без такого в журналі — відлік від першого проходу задачі (свіжа база не жовтіє одразу).
+    /// </remarks>
+    protected override async Task<Stale?> NotDeletingAsync(
+        Ecr.Infrastructure.Persistence.EcrDbContext db, CancellationToken ct)
+    {
+        var code = SupersededResultsSweepJob.Code;
+        var latest = await db.MaintenanceRuns.AsNoTracking()
+            .Where(r => r.JobCode == code && r.FinishedAt != null)
+            .OrderByDescending(r => r.StartedAt)
+            .Select(r => r.DetailsJson)
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (IntField(latest, "runCandidates") is not { } candidates || candidates <= 0)
+        {
+            return null;
+        }
+
+        var cleared = await db.MaintenanceRuns.AsNoTracking()
+            .Where(r => r.JobCode == code && r.FinishedAt != null && r.DetailsJson != null
+                        && r.DetailsJson.Contains("\"mode\":\"delete\"")
+                        && (r.DetailsJson.Contains("\"complete\":true")
+                            || !(r.DetailsJson.Contains("\"batches\":0,") || r.DetailsJson.Contains("\"batches\":0}"))))
+            .OrderByDescending(r => r.StartedAt)
+            .Select(r => (DateTime?)r.StartedAt)
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        var since = cleared
+                    ?? await db.MaintenanceRuns.AsNoTracking()
+                        .Where(r => r.JobCode == code)
+                        .MinAsync(r => (DateTime?)r.StartedAt, ct).ConfigureAwait(false);
+
+        return since is { } at && clock.UtcNow - at > NotDeletingAfter ? new Stale(at, candidates) : null;
+    }
 
     private static readonly PurgeCard Card = new(
         SupersededResultsSweepJob.Code,
@@ -215,7 +334,12 @@ public sealed class CalcPurgeHealthCheck(
         LogUnknown: "The cleanup of superseded calculation runs stopped at {at}: the transaction log usage could not be read, so "
             + "nothing is deleted. See the application log.",
         Stopped: "The last cleanup of superseded calculation runs ({at}) ended with the status {status}. See the job log "
-            + "(superseded-results-sweep) and the operations runbook, section 8.");
+            + "(superseded-results-sweep) and the operations runbook, section 8.")
+    {
+        NotDeleting = "The cleanup of superseded calculation runs has deleted nothing since {since}, although {candidates} runs "
+            + "are waiting. Check that the service runs during the night window (Calculations:SupersededPurge:NightWindow) "
+            + "and the job log (superseded-results-sweep).",
+    };
 }
 
 /// <summary>

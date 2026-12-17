@@ -109,8 +109,45 @@ public sealed record SupersededPurgeOptions(
         return (start, end);
     }
 
-    /// <summary>Cron нічного проходу (заглушка [TEST]-коміту: колишній жорсткий 02:15).</summary>
-    public string NightWindowCron => "0 15 2 * * ?";
+    /// <summary>
+    /// Cron Quartz нічного проходу, виведений із вікна: тік на початку вікна і далі щогодини, поки вікно триває
+    /// (<c>01:00-05:00</c> → <c>0 0 1,2,3,4 * * ?</c>; <c>22:30-02:00</c> → <c>0 30 22,23,0,1 * * ?</c>).
+    /// </summary>
+    /// <remarks>
+    /// ✎ fx-calc-purge-schedule (live 17.12, b82): був жорсткий 02:15 — ніч, коли служба не працювала саме о 02:15 (вікно
+    /// стенда), пропадала, а вікно без 02:15 не видаляло б ніколи. Повторні тіки ловлять старт служби посеред вікна й тік,
+    /// що випав на перехід часу; другий прохід у вікні лише лічить (нічний бюджет). Пояс — той самий, що в перевірці
+    /// вікна: тригер Quartz без поясу = пояс сервера.
+    /// </remarks>
+    public string NightWindowCron
+    {
+        get
+        {
+            var length = NightWindowEnd - NightWindowStart;
+            if (length <= TimeSpan.Zero)
+            {
+                length += TimeSpan.FromDays(1);
+            }
+
+            var hours = new List<int>();
+            for (var offset = TimeSpan.Zero; offset < length; offset += TimeSpan.FromHours(1))
+            {
+                hours.Add((NightWindowStart + offset).Hours);
+            }
+
+            return string.Create(
+                CultureInfo.InvariantCulture, $"0 {NightWindowStart.Minutes} {string.Join(',', hours)} * * ?");
+        }
+    }
+
+    /// <summary>Чи момент <paramref name="utcNow"/> у поясі <paramref name="zone"/> — усередині нічного вікна.</summary>
+    /// <param name="utcNow">Момент (UTC).</param>
+    /// <param name="zone">Пояс вікна (пояс сервера).</param>
+    public bool InNightWindowAt(DateTime utcNow, TimeZoneInfo zone)
+    {
+        ArgumentNullException.ThrowIfNull(zone);
+        return InNightWindow(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc), zone).TimeOfDay);
+    }
 
     /// <summary>Розбирає <c>HH:mm-HH:mm</c>; недійсне — <c>null</c>.</summary>
     /// <param name="text">Значення ключа.</param>

@@ -19,8 +19,8 @@ namespace Ecr.Api.Tests;
 /// щогодини, поки вікно триває, у ТОМУ Ж поясі, що й перевірка вікна (пояс сервера), для будь-якого вікна й поясу.
 /// </summary>
 /// <remarks>
-/// Мутації (AC-R): повернути <c>NightlyCron</c> у постановку — червоніє «Розклад_прибирання…»; лишити в cron лише годину
-/// початку — червоніє «…щоночі_хоч_один_тік…» на поясах із переходом часу (тік у «дірці» не спрацьовує).
+/// Мутації (AC-R): <c>NightWindowCron</c> = колишній жорсткий 02:15 — червоніють обидва тести (вікна без 02:15);
+/// годину тіку не за вікном (зсув на +1) — червоніє «Кожен_тік_у_вікні…».
 /// </remarks>
 [Trait("Requirement", "fx-calc-purge-schedule")]
 public sealed class SupersededSweepScheduleTests
@@ -55,10 +55,18 @@ public sealed class SupersededSweepScheduleTests
         for (var at = cron.GetTimeAfter(from); at is { } fire && fire < to; at = cron.GetTimeAfter(fire))
         {
             var local = TimeZoneInfo.ConvertTime(fire, zone).DateTime;
+
+            // Тік, що випав на «дірку» переходу на літній час, Quartz зсуває вперед на величину переходу — такий може
+            // вийти за кінець вікна (задача лише лічить: перевірка вікна в ній); решта ночі має свої тіки у вікні.
+            var shift = zone.GetUtcOffset(fire) - zone.GetUtcOffset(fire.AddDays(-1));
+            var shiftedOutOfGap = shift > TimeSpan.Zero && zone.IsInvalidTime(local - shift);
             Assert.True(
-                options.InNightWindow(local.TimeOfDay),
+                shiftedOutOfGap || options.InNightWindow(local.TimeOfDay),
                 $"{window} у {zoneId}: тік {fire:u} (місцевий {local:yyyy-MM-dd HH:mm}) поза вікном; cron «{options.NightWindowCron}».");
-            nights.Add((local - options.NightWindowStart).Date);
+            if (options.InNightWindow(local.TimeOfDay))
+            {
+                nights.Add((local - options.NightWindowStart).Date);
+            }
         }
 
         // Ночі, вікна яких повністю всередині року (перша/остання — на межі вибірки).
