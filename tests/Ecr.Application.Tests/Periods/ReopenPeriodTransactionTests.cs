@@ -448,7 +448,7 @@ public sealed class ReopenPeriodTransactionTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// ✎ Рішення 6-A (12.12): строк у межах 366 діб, але пізніший за кінець типового вікна (рік 2026 + 45 діб) —
+    /// ✎ Рішення 6-A (12.12): строк у межах 366 діб, але пізніший за кінець типового вікна (рік 2026 + типове зміщення системи) —
     /// відмова <c>reopenUntilAfterWindow</c>, період лишається закритим, журнал чистий.
     /// </summary>
     [Fact]
@@ -456,10 +456,15 @@ public sealed class ReopenPeriodTransactionTests(SqlServerFixture sql)
     {
         var arranged = await ArrangeAsync(PeriodState.Closed).ConfigureAwait(true);
 
+        // Кінець типового вікна 2026: 31.12.2026 19:00 UTC (Asia/Atyrau) + типове зміщення; строк — на добу пізніше, але ≤ 366 діб.
+        var until = new DateTime(2026, 12, 31, 19, 0, 0, DateTimeKind.Utc)
+            .AddDays(Ecr.Application.Ports.ProjectWindowSettings.DefaultOffsetDays + 1);
+        Assert.True((until - Now).TotalDays <= 366, "строк має лишатися в межах 366 діб, інакше тест перевіряє інше правило");
+
         await using var db = CreateContext();
         var error = await Assert.ThrowsAsync<DomainException>(
             () => Handler(new PeriodStore(db), db, new UnitOfWork(db), arranged.ProjectId)
-                .HandleAsync(arranged.PeriodId, "уточнення", Now.AddDays(330), CancellationToken.None))
+                .HandleAsync(arranged.PeriodId, "уточнення", until, CancellationToken.None))
             .ConfigureAwait(true);
 
         Assert.Equal("ECR-PRD-0422", error.ErrorCode);
