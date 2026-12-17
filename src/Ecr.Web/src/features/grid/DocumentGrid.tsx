@@ -505,7 +505,7 @@ function isAsOfRequired(error: unknown): boolean {
  * користувач бачить перелік заборонених. Часткове застосування заборонене на
  * рівні API (B04 §2.3), і UI не має його імітувати.
  */
-function DocumentGridView(props: DocumentGridProps): JSX.Element {
+export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const {
     documentId,
     tableInstanceId,
@@ -4879,5 +4879,6 @@ function blockNativePaste(node: HTMLElement): () => void {
  * `memo`: `SheetTables` перемальовується на кожну зміну стану аркуша (вибір таблиці, монтування сусідніх), а
  * змонтованих сіток на аркуші — десятки, і кожна без `memo` перебудовувала б свої колонки. Пропси — примітиви
  * і `navigateTo` зі стану, тож поверхневе порівняння тут достатнє; власні підписки сітки працюють як і раніше.
+ * `DocumentGridView` експортовано для тестів, яким потрібен саме повний повторний рендер сітки.
  */
 export const DocumentGrid = memo(DocumentGridView);
