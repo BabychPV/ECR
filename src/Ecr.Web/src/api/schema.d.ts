@@ -49805,6 +49805,19 @@ export interface components {
          * @enum {unknown}
          */
         NotificationEventKind: "JobFailed" | "ConsistencyIssuesFound" | "PartitionsRunningOut" | "CollectionFailed" | "ExportFailed" | "PeriodOpened" | "PeriodGraceStarted" | "SheetSubmitted" | "SheetReturned" | "SheetApproved";
+        /** @description Аудиторія листів: активні люди (без службового запису) і скільки з них без адреси. */
+        NotificationMailAudience: {
+            /**
+             * Format: int32
+             * @description Активні користувачі.
+             */
+            activeUsers: number;
+            /**
+             * Format: int32
+             * @description З них без пошти.
+             */
+            withoutEmail: number;
+        };
         /** @description Матриця правил цілком. */
         NotificationRuleMatrix: {
             /**
@@ -49813,6 +49826,7 @@ export interface components {
              *     «події не існує».
              */
             eventKinds: components["schemas"]["NotificationEventKind"][];
+            mailAudience?: null | components["schemas"]["NotificationMailAudience"];
             /** @description Заповнені клітинки. */
             rules: components["schemas"]["NotificationRuleView"][];
         };
@@ -61201,6 +61215,8 @@ export interface components {
             displayName: string;
             /** @description Пошта; без неї отримання алертів увімкнути не можна. */
             email: null | string;
+            /** @description ✎ integ-ad-email: `true` — пошту взято з AD під час входу; `false` — введена вручну. */
+            emailFromDirectory?: null | boolean;
             /**
              * Format: int32
              * @description Ідентифікатор.

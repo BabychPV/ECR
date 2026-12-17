@@ -176,6 +176,10 @@ public static partial class AuthenticationSetup
             });
         }
 
+        // ✎ integ-ad-email (16.12): пошта з AD під час Windows-входу; вимикач — Auth:Windows:SyncEmailFromDirectory.
+        services.AddMemoryCache();
+        services.AddSingleton<Ecr.Application.Ports.IDirectoryEmailLookup, ActiveDirectoryEmailLookup>();
+
         services.AddAuthorization();
         return services;
     }

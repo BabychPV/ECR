@@ -480,6 +480,20 @@ public interface IUserStore
     /// Сутність у пам'яті викликача цим методом НЕ змінюється.
     /// </remarks>
     public Task<bool> TryRegisterSuccessfulLoginAsync(int userId, DateTime utcNow, CancellationToken ct);
+    /// <summary>
+    /// ✎ integ-ad-email (огляд #1289): записує адресу з AD ОДНИМ умовним <c>UPDATE</c> — лише якщо в базі зараз адреса
+    /// порожня й не стерта адміністратором, або вже взята з AD і відрізняється (правило
+    /// <see cref="Domain.Entities.Security.User.AcceptsDirectoryEmail"/>).
+    /// </summary>
+    /// <param name="userId">Користувач.</param>
+    /// <param name="email">Адреса, уже нормалізована <see cref="Domain.Entities.Security.User.NormalizeDirectoryEmail"/>.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns><c>true</c> — адресу записано.</returns>
+    /// <remarks>
+    /// ⛔ Не «сутність → <c>ApplyDirectoryEmail</c> → зберегти»: між читанням запису і відповіддю AD (до 2 с) адміністратор
+    /// міг вписати адресу, і безумовний запис мовчки зробив би її «з AD». Сутність у пам'яті викликача НЕ змінюється.
+    /// </remarks>
+    public Task<bool> TryApplyDirectoryEmailAsync(int userId, string email, CancellationToken ct);
 }
 
 /// <summary>Стан лічильника невдалих спроб після атомарного оновлення.</summary>

@@ -291,13 +291,20 @@ test.describe('Live status: sheet state reaches the other open page without relo
       await notReloaded(b.page);
 
       // ── 4. B rejects from the refreshed buttons ──
-      // ✎ fx-livestatus-409 (BL-1): A's PATCH can land after B's baseline poll — then B is told "Updated by A" and the
-      // decision is bound to the state B SAW, so the approver refreshes first and only then decides (the 409 is the guard).
-      const dataRefresh = b.page.getByTestId('notice-live-refresh');
-      if (await dataRefresh.isVisible()) {
-        await dataRefresh.click();
-        await expect(b.page.getByTestId('notice-live-change'), 'чужа зміна не зникла після Refresh').toBeHidden({ timeout: 30_000 });
-      }
+      // ✎ fx-e2e-livestatus-flake (BL-1): the decision is bound to the state B SAW. A's PATCH + submit usually reach B in
+      // ONE poll answer ("Updated by A" + "Submitted"), and then the new approval revision is NOT acknowledged until the
+      // sheet is refreshed (`approvalRevision.ts`) — the approver refreshes first, only then decides (the 409 is the guard).
+      // ⚠ The «Updated by A» notice (priority 5) hides behind the status notice (priority 4) under «+1 more», so a check of
+      // its visibility races with the render: the toolbar Refresh is always there — press it unconditionally and wait for
+      // its re-read of the state (the unconditional `changes` call of `rebase`, which acknowledges the revision).
+      const rebased = b.page.waitForResponse(
+        (r) => r.url().includes(`/sheets/${String(sheetDefId)}/changes`) && r.url().includes('since=') && r.status() === 200,
+        { timeout: 30_000 },
+      );
+      await b.page.getByTestId('sheet-refresh').click();
+      await rebased;
+      await expect(b.page.getByTestId('sheet-refresh'), 'Refresh не завершився').toHaveAttribute('aria-busy', 'false', { timeout: 30_000 });
+      await expect(b.page.getByTestId('notice-live-change'), 'чужа зміна не зникла після Refresh').toBeHidden({ timeout: 30_000 });
       await reject.click();
       const dialog = b.page.getByRole('dialog');
       await expect(dialog).toBeVisible({ timeout: 15_000 });

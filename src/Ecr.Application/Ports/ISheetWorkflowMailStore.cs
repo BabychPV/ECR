@@ -52,13 +52,13 @@ public interface ISheetWorkflowMailStore
     public Task<SheetMailFacts?> GetFactsAsync(
         long documentId, int sheetDefId, PeriodKey periodKey, int actorUserId, CancellationToken ct);
 
-    /// <summary>Активні користувачі з поштою, яким роль призначено напряму.</summary>
+    /// <summary>Активні користувачі, яким роль призначено напряму (пошту перевіряє лише <see cref="MailboxesAsync"/>).</summary>
     /// <param name="roleId">Роль (кроку маршруту).</param>
     /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<int>> RoleHoldersAsync(int roleId, CancellationToken ct);
 
     /// <summary>
-    /// Маршруту немає: активні користувачі з поштою, що мають напряму роль із бодай одним дозвільним грантом
+    /// Маршруту немає: активні користувачі, що мають напряму роль із бодай одним дозвільним грантом
     /// рівня <c>Approve</c> і вище (передфільтр; рішення — <c>CanApproveAsync</c>).
     /// </summary>
     /// <param name="ct">Токен скасування.</param>
@@ -93,7 +93,7 @@ public interface ISheetWorkflowMailStore
 
     /// <summary>
     /// ✎ b50: документ проєкту в режимі власника — ЧИННІ (за строком призначення, ValidFrom/ValidTo, у поясі проєкту)
-    /// заступники власника: активні користувачі з поштою, яким напряму призначено роль <c>DocumentDeputy</c>. Legacy —
+    /// заступники власника: активні користувачі, яким напряму призначено роль <c>DocumentDeputy</c>. Legacy —
     /// порожньо. Лише передфільтр: видимість аркуша вирішує <c>SheetWorkflowNotifier</c>.
     /// </summary>
     /// <param name="documentId">Документ.</param>

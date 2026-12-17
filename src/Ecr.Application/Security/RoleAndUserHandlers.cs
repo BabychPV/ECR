@@ -76,6 +76,7 @@ public sealed record UserRoleAssignmentView(
 /// <param name="Email">Пошта; без неї отримання алертів увімкнути не можна.</param>
 /// <param name="ReceivesAlerts">Чи отримує алерти про збої (`D-125`).</param>
 /// <param name="LastSignInAt">Останній успішний вхід (UTC); <c>null</c> — не входив ніколи (BE-12).</param>
+/// <param name="EmailFromDirectory">✎ integ-ad-email: <c>true</c> — пошту взято з AD під час входу; <c>false</c> — введена вручну.</param>
 public sealed record UserView(
     int Id,
     string UserName,
@@ -87,7 +88,8 @@ public sealed record UserView(
     bool IsLockedOut,
     string? Email,
     bool ReceivesAlerts,
-    DateTime? LastSignInAt);
+    DateTime? LastSignInAt,
+    bool? EmailFromDirectory = null);
 
 /// <summary>Перелік ролей із правами. Право <c>Security.ManageRoles</c>.</summary>
 public sealed class ListRolesHandler(IUserStore users, IAccessDecisionService access, ICurrentUser currentUser)

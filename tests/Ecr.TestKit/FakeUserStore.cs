@@ -296,7 +296,7 @@ public sealed class FakeUserStore : IUserStore
             .Select(u => new UserView(
                 u.Id, u.UserName, u.DisplayName, u.Provider,
                 u.IsActive, u.IsBootstrapAdmin, u.MustChangePassword, u.IsLockedOut(utcNow),
-                u.Email, u.ReceivesAlerts, u.LastSignInAt))
+                u.Email, u.ReceivesAlerts, u.LastSignInAt, u.EmailFromDirectory))
             .ToList();
 
         return Task.FromResult(new PagedResult<UserView>(items, NextCursor: null, TotalCount: items.Count));
@@ -729,6 +729,10 @@ public sealed class FakeUserStore : IUserStore
         user.CorrectUnconfirmedWindowsSid(windowsSid);
         return Task.FromResult(true);
     }
+
+    /// <inheritdoc />
+    public Task<bool> TryApplyDirectoryEmailAsync(int userId, string email, CancellationToken ct)
+        => Task.FromResult(_users.Find(u => u.Id == userId)?.ApplyDirectoryEmail(email) == true);
 
     /// <inheritdoc />
     public Task<bool> TryRegisterSuccessfulLoginAsync(int userId, DateTime utcNow, CancellationToken ct)

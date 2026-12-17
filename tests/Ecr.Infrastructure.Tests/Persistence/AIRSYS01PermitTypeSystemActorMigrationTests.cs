@@ -33,24 +33,25 @@ public sealed class AIRSYS01PermitTypeSystemActorMigrationTests(SqlServerFixture
         try
         {
             // An existing published type, published by a real user — as on any customer base before the upgrade.
-            int typeId, userId;
+            int typeId;
+            // ✎ integ-ad-email: користувача — сирим SQL старої схеми; EF поточної моделі вставив би колонки, яких до цієї
+            // міграції ще немає (EmailFromDirectory, AD01).
+            var hash = new Ecr.Infrastructure.Security.PasswordHasher().Hash("Airsys01-Test-2026!");
+            var userId = await ScalarAsync<int>(connectionString,
+                "INSERT sec.[User] (UserName, DisplayName, Provider, PasswordHash, SecurityStamp, CreatedAt) OUTPUT INSERTED.Id "
+                + $"VALUES (N'airsys01', N'airsys01', {(byte)AuthProvider.Local}, N'{hash}', N'{Guid.NewGuid():N}', SYSUTCDATETIME());");
             await using (var db = CreateContext(connectionString))
             {
-                var user = new User("airsys01", "airsys01", AuthProvider.Local);
-                user.SetPassword(new Ecr.Infrastructure.Security.PasswordHasher().Hash("Airsys01-Test-2026!"));
-                db.Users.Add(user);
-                await db.SaveChangesAsync();
-
                 // ✎ no-hardcode-templates: заголовок — сирим SQL старої схеми; EF поточної моделі вставив би колонки,
                 // яких до цієї міграції ще немає (DeletionPolicy, SystemRole).
                 var headerId = await ScalarAsync<int>(connectionString,
                     "INSERT cfg.RegistryDef (Code, NameL10n, IsTemporal) OUTPUT INSERTED.Id VALUES (N'PRM_AIRSYS01', N'{\"en\":\"Header\"}', 1);");
                 var type = new PermitTypeDef(EcrCode.Create("AIRSYS01"), Name("Type"), PermitCategory.Air, headerId);
-                type.SaveDraft("{}", user.Id, DateTime.UtcNow);
-                type.Publish(user.Id, DateTime.UtcNow);
+                type.SaveDraft("{}", userId, DateTime.UtcNow);
+                type.Publish(userId, DateTime.UtcNow);
                 db.PermitTypeDefs.Add(type);
                 await db.SaveChangesAsync();
-                (typeId, userId) = (type.Id, user.Id);
+                typeId = type.Id;
             }
 
             // Before the migration «published by nobody» is refused (the old check).
