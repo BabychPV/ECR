@@ -25,11 +25,6 @@ public static partial class SyncQueryBounds
     /// <param name="rangeColumn">Колонка діапазону.</param>
     public static LocalUnionPlan? CompileLocal(string? query, string? rangeColumn)
     {
-        if (query is not null)
-        {
-            return null; // [TEST] заглушка
-        }
-
         if (!IsMonthSplittable(query, rangeColumn))
         {
             return null;

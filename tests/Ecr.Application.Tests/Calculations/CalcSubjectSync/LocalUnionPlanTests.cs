@@ -81,6 +81,32 @@ public sealed class LocalUnionPlanTests
         Assert.Equal(["d1|A|1", "d2|A|2", "d2|B|3"], result.Rows.Select(r => $"{r[0]}|{r[3]}|{r[4]}"));
     }
 
+    /// <summary>NULL тризначний усередині OR/AND/NOT: рядок проходить лише за умови TRUE.</summary>
+    /// <remarks>Мутація: <c>NULL AND TRUE → TRUE</c> — рядок «n» проходить, червоне.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "PI-READ-ARCH-3")]
+    public void NULL_у_вкладених_умовах_тризначний()
+    {
+        var plan = SyncQueryBounds.CompileLocal(
+            "SELECT ID AS EFID, StartTime FROM V WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd AND ((A = 1 AND B = 1) OR C = 1) AND NOT (B = 2 OR C = 2)",
+            "StartTime");
+        Assert.NotNull(plan);
+
+        var result = plan.Evaluate(
+            new Dictionary<string, ExternalTable>
+            {
+                ["V"] = new(
+                    ["ID", "StartTime", "A", "B", "C"],
+                    [["y", T, 1, 1, 0], ["n", T, null, 1, 0], ["c", T, null, null, 1], ["x", T, 2, null, 1], ["z", T, 1, 2, 0]],
+                    false),
+            },
+            10);
+
+        Assert.NotNull(result);
+        Assert.Equal(["y"], result.Rows.Select(r => (string)r[0]!));
+    }
+
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Requirement", "PI-READ-ARCH-3")]
