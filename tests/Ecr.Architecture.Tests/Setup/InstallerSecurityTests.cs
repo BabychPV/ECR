@@ -15,9 +15,9 @@ public sealed class InstallerSecurityTests
     private static readonly XNamespace Util = "http://wixtoolset.org/schemas/v4/wxs/util";
 
     private static readonly string[] DbRolesArguments =
-        ["\"[#EcrDbRolesPs1]\" \"=[DB_SERVER]\" \"=[DB_NAME]\" \"=[SERVICE_ACCOUNT]\" \"=[LEGACY_DB]\" \"=[DB_TRUST_SERVER_CERTIFICATE]\""];
+        ["\"[#EcrDbRolesPs1]\" \"=[DB_SERVER]\" \"=[DB_NAME]\" \"=[SERVICE_ACCOUNT]\" \"=[LEGACY_DB]\" \"=[DB_TRUST_SERVER_CERTIFICATE]\" \"=[DB_ALLOW_HOST_LOGIN]\""];
 
-    private static readonly string[] DbRolesProperties = ["DB_SERVER", "DB_NAME", "LEGACY_DB", "DB_TRUST_SERVER_CERTIFICATE"];
+    private static readonly string[] DbRolesProperties = ["DB_SERVER", "DB_NAME", "LEGACY_DB", "DB_TRUST_SERVER_CERTIFICATE", "DB_ALLOW_HOST_LOGIN"];
 
     /// <remarks>
     /// L10-02/N5-05/N5-02: logs, config і батьківська ECR — ядровий <c>PermissionEx</c> з SDDL
