@@ -7965,7 +7965,7 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   наявні проєкти зберегли своє число як власне. Додано `doc.Project.OwnerUserId`, колонки правила шаблону в
   `doc.ProjectTemplate` (`RuleKind`, `PeriodPolicyId`, `WindowOffsetDays`, `YearEndAutoReopen` — поки без поведінки) і
   журнал `doc.ProjectWindowChange`.
-- Системне налаштування `Projects.WindowOffsetDays` (`sys_ecr.SystemSetting`, типово 45, межі 0…3660).
+- Системне налаштування `Projects.WindowOffsetDays` (`sys_ecr.SystemSetting`, типово 90 (було 45), межі 0…3660).
 - Порти: `IProjectWindowResolver` (єдине місце арифметики вікна; прямий `YearGraceWindow.For` поза ним забороняє
   `ProjectWindowResolverOnlyTests`) і `IProjectWindowDefaults` (системне типове з кешем вузла).
 - Контракт API не змінено: `projectYearGraceOffsetDays` календаря періодів — чинне зміщення проєкту (своє або системне).

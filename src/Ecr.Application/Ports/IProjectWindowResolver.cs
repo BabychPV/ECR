@@ -129,8 +129,8 @@ public static class ProjectWindowSettings
     public static bool ParseFlag(string? raw)
         => raw?.Trim() is not ("0" or "false" or "False" or "FALSE");
 
-    /// <summary>Типове зміщення — 45 днів (те саме число, що доти стояло DEFAULT-ом колонки проєкту).</summary>
-    public const int DefaultOffsetDays = 45;
+    /// <summary>Типове зміщення — 90 днів (✎ 2026-12-17, рішення людини; було 45). Єдине місце значення; наявні проєкти мають власні числа з PW01.</summary>
+    public const int DefaultOffsetDays = 90;
 
     /// <summary>Нижня межа: нуль — вікна після кінця року немає.</summary>
     public const int MinOffsetDays = 0;
