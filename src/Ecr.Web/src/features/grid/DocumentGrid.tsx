@@ -7,7 +7,14 @@ import type { ColumnRegular } from '@revolist/revogrid';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { apiFetch, EcrApiError, isSessionClosed, type RequiredInputCell } from '@/api/client';
-import { fetchTableSlice, fetchTableSliceHead, headCoversSlice } from './sliceFetch';
+import {
+  PageRows,
+  fetchTableSlice,
+  fetchTableSliceHead,
+  fetchTableSlicePaged,
+  fetchTableSliceRest,
+  headCoversSlice,
+} from './sliceFetch';
 import { tableStatusKey } from '@/features/documents/tableStatusKey';
 import { SliceHeadPreview } from './SliceHeadPreview';
 import { queryKeys } from '@/api/queryKeys';
@@ -553,17 +560,22 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
     // стан таблиць ще не прийшов (Land 3 рядки × 439 колонок), читалась двічі. Перший екран, що вміщає всю таблицю
     // (`totalRows` ≤ рядків), — і є зрізом цілком: той самий обробник, ті самі права (`TableSliceHeadTests`). Перечитування
     // (дані вже в кеші) — одним запитом, як і доти.
+    // ✎ perf-open (all1217): більша за перший екран таблиця — далі СТОРІНКАМИ паралельно (`fetchTableSliceRest`), а не
+    // одним запитом на весь зріз: сервер на запит робить роботу лише своєї сторінки. Перечитування таблиці, що вже
+    // більша за сторінку, — теж сторінками (`fetchTableSlicePaged`). Сторінки не зійшлися — зріз цілком, як доти.
     queryFn: async () => {
-      if (
-        allowsDynamicRows && !hidden && !headIsWhole
-        && statusClient.getQueryData(['table-slice', tableInstanceId, periodKey]) === undefined
-      ) {
+      const cached = statusClient.getQueryData<TableSliceDto>(['table-slice', tableInstanceId, periodKey]);
+      if (allowsDynamicRows && !hidden && !headIsWhole && cached === undefined) {
         // Перший екран не прочитався — зріз цілком, як і без нього (його відмову, якщо вона та сама, покаже зріз).
         const first = await fetchTableSliceHead(documentId, tableInstanceId).catch(() => undefined);
         if (first !== undefined && first.totalRows <= first.slice.rows.length) return first.slice;
-        if (first !== undefined) statusClient.setQueryData(headKey, first);
+        if (first !== undefined) {
+          statusClient.setQueryData(headKey, first);
+          return fetchTableSliceRest(documentId, tableInstanceId, first);
+        }
       }
 
+      if (cached !== undefined && cached.rows.length > PageRows) return fetchTableSlicePaged(documentId, tableInstanceId);
       return fetchTableSlice(documentId, tableInstanceId);
     },
   });
