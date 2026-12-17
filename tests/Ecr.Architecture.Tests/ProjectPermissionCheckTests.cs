@@ -163,6 +163,7 @@ public sealed class ProjectPermissionCheckTests
                 "Ecr.Application.Calculations.ListMethodologyOutputsHandler::HandleAsync",
                 "Ecr.Application.Calculations.ListMethodologyPublicationsHandler::HandleAsync",
                 "Ecr.Application.Calculations.ListMethodologyRequiredInputsHandler::HandleAsync",
+                "Ecr.Api.Controllers.MethodologyInputSourcesController::InputSources", // ✎ all1217-pi-data-flow: «звідки дані» поля скрипту
                 "Ecr.Application.Calculations.ListMethodologyRulesHandler::HandleAsync",
                 "Ecr.Application.Calculations.ListMethodologySubstancesHandler::HandleAsync",
                 "Ecr.Application.Calculations.ListMethodologyTestCasesHandler::HandleAsync",
