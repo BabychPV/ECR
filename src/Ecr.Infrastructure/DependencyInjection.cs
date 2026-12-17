@@ -655,6 +655,10 @@ public static class DependencyInjection
         services.AddScoped<ISessionSettingsStore, Security.SessionSettingsStore>();
         services.AddSingleton<IIdleTimeoutPolicy, Security.IdleTimeoutPolicy>();
         services.AddSingleton<IProjectWindowDefaults, Caching.ProjectWindowDefaults>(); // project-window: Projects.WindowOffsetDays
+        // integ-job-windows-screen: час фонових задач з екрана — наживо (кеш 60 с), розклади переставляє звірник.
+        services.AddScoped<IJobWindowStore, JobWindowStore>();
+        services.AddSingleton<IJobWindowSettings, Caching.JobWindowSettings>();
+        services.AddSingleton<IJobWindowRescheduler, Jobs.JobWindowRescheduler>();
         services.AddSingleton<IMaintenanceWindow, Maintenance.MaintenanceWindowStore>(); // P3: пауза вікна обслуговування
 
         // BE-33. ⛔ Перелік хостів вебхука — лише з конфігурації процесу:

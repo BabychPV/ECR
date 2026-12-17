@@ -17677,6 +17677,239 @@
         ],
         "type": "object"
       },
+      "JobWindowPreview": {
+        "description": "Наслідки нового значення.",
+        "properties": {
+          "code": {
+            "description": "Задача.",
+            "type": "string"
+          },
+          "currentNextRunUtc": {
+            "description": "Найближчий запуск за чинним значенням.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "currentValue": {
+            "description": "Чинне значення.",
+            "type": "string"
+          },
+          "deploymentOverlaps": {
+            "description": "Вікна викладки, які перетинає нове значення (попередження, не відмова).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "lengthMinutes": {
+            "description": "Тривалість вікна, хв (щоденний запуск — 0).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "nextRunUtc": {
+            "description": "Найближчий запуск за новим; `null` — недійсне.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "valid": {
+            "description": "Чи значення розібрано.",
+            "type": "boolean"
+          },
+          "value": {
+            "description": "Нормалізоване значення; `null` — недійсне.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "valid",
+          "value",
+          "currentValue",
+          "currentNextRunUtc",
+          "nextRunUtc",
+          "lengthMinutes",
+          "deploymentOverlaps"
+        ],
+        "type": "object"
+      },
+      "JobWindowPreviewRequest": {
+        "description": "Попередній перегляд нового значення.",
+        "properties": {
+          "value": {
+            "description": "Нове значення.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "type": "object"
+      },
+      "JobWindowRunView": {
+        "description": "Останній прогін задачі.",
+        "properties": {
+          "durationSeconds": {
+            "description": "Тривалість, с; `null` — ще йде.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "finishedAt": {
+            "description": "Кінець (UTC); `null` — ще йде.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startedAt": {
+            "description": "Початок (UTC).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "description": "Стан (`Succeeded`, `Degraded`, `Failed`, `Running`).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "startedAt",
+          "finishedAt",
+          "status",
+          "durationSeconds"
+        ],
+        "type": "object"
+      },
+      "JobWindowView": {
+        "description": "Задача на екрані «Фонові задачі».",
+        "properties": {
+          "code": {
+            "description": "Код задачі.",
+            "type": "string"
+          },
+          "configKey": {
+            "description": "Ключ конфігурації початкового значення.",
+            "type": "string"
+          },
+          "configuredValue": {
+            "description": "Значення ключа конфігурації Api; `null` — ключа немає.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "defaultValue": {
+            "description": "Вбудоване значення.",
+            "type": "string"
+          },
+          "deploymentOverlaps": {
+            "description": "Вікна викладки, які перетинає чинне значення.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "description": "`Window` (`HH:mm-HH:mm`) або `DailyAt` (`HH:mm`).",
+            "type": "string"
+          },
+          "labelKey": {
+            "description": "Ключ назви в каталозі рядків.",
+            "type": "string"
+          },
+          "lastRun": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JobWindowRunView",
+                "description": "Останній прогін; `null` — ще не було."
+              }
+            ]
+          },
+          "modifiedAt": {
+            "description": "Коли змінено на екрані (UTC); `null` — не змінювалось.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modifiedBy": {
+            "description": "Хто змінив.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nextRunUtc": {
+            "description": "Найближчий запуск (UTC).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "source": {
+            "description": "`System` (екран), `Configuration` (початкове з конфігурації) або `Default`.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Чинне значення.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "labelKey",
+          "kind",
+          "value",
+          "source",
+          "configKey",
+          "configuredValue",
+          "defaultValue",
+          "nextRunUtc",
+          "lastRun",
+          "modifiedAt",
+          "modifiedBy",
+          "deploymentOverlaps"
+        ],
+        "type": "object"
+      },
+      "JobWindowsView": {
+        "description": "Екран «Фонові задачі».",
+        "properties": {
+          "deploymentWindows": {
+            "description": "Вікна викладки.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "items": {
+            "description": "Задачі — перелік віддає сервер (JobWindowCatalog).",
+            "items": {
+              "$ref": "#/components/schemas/JobWindowView"
+            },
+            "type": "array"
+          },
+          "serverTimeZone": {
+            "description": "Пояс сервера (час задач — місцевий час сервера).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "serverTimeZone",
+          "deploymentWindows",
+          "items"
+        ],
+        "type": "object"
+      },
       "JobsSummary": {
         "description": "Лічильники черги фонових задач.",
         "properties": {
@@ -34780,6 +35013,24 @@
           "nameL10n",
           "spec",
           "rowVersion"
+        ],
+        "type": "object"
+      },
+      "SaveJobWindowRequest": {
+        "description": "Запит збереження.",
+        "properties": {
+          "reason": {
+            "description": "Причина; обов'язкова.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Нове значення.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "reason"
         ],
         "type": "object"
       },
@@ -92163,6 +92414,280 @@
         ]
       }
     },
+    "/api/v1/settings/job-windows": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobWindowsView"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobWindowsView"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobWindowsView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "Задачі з чинним часом, джерелом, наступним запуском і останнім прогоном (`System.ViewHealth`).",
+        "tags": [
+          "JobWindows"
+        ]
+      }
+    },
+    "/api/v1/settings/job-windows/{code}": {
+      "put": {
+        "parameters": [
+          {
+            "description": "Код задачі.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveJobWindowRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveJobWindowRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveJobWindowRequest"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobWindowPreview"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobWindowPreview"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobWindowPreview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Зберігає час задачі з причиною (`System.RunJob`); 422 — недійсний формат або немає причини.",
+        "tags": [
+          "JobWindows"
+        ]
+      }
+    },
+    "/api/v1/settings/job-windows/{code}/preview": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Код задачі.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobWindowPreviewRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobWindowPreviewRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobWindowPreviewRequest"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobWindowPreview"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobWindowPreview"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobWindowPreview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Наслідки нового значення: наступний запуск, тривалість, перетин із вікнами викладки (лише читання).",
+        "tags": [
+          "JobWindows"
+        ]
+      }
+    },
     "/api/v1/settings/project-archive": {
       "get": {
         "responses": {
@@ -104726,6 +105251,9 @@
     },
     {
       "name": "JobsSummary"
+    },
+    {
+      "name": "JobWindows"
     },
     {
       "name": "Languages"

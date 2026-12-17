@@ -31304,6 +31304,206 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/job-windows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Задачі з чинним часом, джерелом, наступним запуском і останнім прогоном (`System.ViewHealth`). */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["JobWindowsView"];
+                        "text/json": components["schemas"]["JobWindowsView"];
+                        "text/plain": components["schemas"]["JobWindowsView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/job-windows/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Зберігає час задачі з причиною (`System.RunJob`); 422 — недійсний формат або немає причини. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Код задачі. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SaveJobWindowRequest"];
+                    "application/json": components["schemas"]["SaveJobWindowRequest"];
+                    "text/json": components["schemas"]["SaveJobWindowRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["JobWindowPreview"];
+                        "text/json": components["schemas"]["JobWindowPreview"];
+                        "text/plain": components["schemas"]["JobWindowPreview"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/job-windows/{code}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Наслідки нового значення: наступний запуск, тривалість, перетин із вікнами викладки (лише читання). */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Код задачі. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["JobWindowPreviewRequest"];
+                    "application/json": components["schemas"]["JobWindowPreviewRequest"];
+                    "text/json": components["schemas"]["JobWindowPreviewRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["JobWindowPreview"];
+                        "text/json": components["schemas"]["JobWindowPreview"];
+                        "text/plain": components["schemas"]["JobWindowPreview"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/project-archive": {
         parameters: {
             query?: never;
@@ -48571,6 +48771,102 @@ export interface components {
              */
             updatedAt: string;
         };
+        /** @description Наслідки нового значення. */
+        JobWindowPreview: {
+            /** @description Задача. */
+            code: string;
+            /**
+             * Format: date-time
+             * @description Найближчий запуск за чинним значенням.
+             */
+            currentNextRunUtc: string;
+            /** @description Чинне значення. */
+            currentValue: string;
+            /** @description Вікна викладки, які перетинає нове значення (попередження, не відмова). */
+            deploymentOverlaps: string[];
+            /**
+             * Format: int32
+             * @description Тривалість вікна, хв (щоденний запуск — 0).
+             */
+            lengthMinutes: number;
+            /**
+             * Format: date-time
+             * @description Найближчий запуск за новим; `null` — недійсне.
+             */
+            nextRunUtc: null | string;
+            /** @description Чи значення розібрано. */
+            valid: boolean;
+            /** @description Нормалізоване значення; `null` — недійсне. */
+            value: null | string;
+        };
+        /** @description Попередній перегляд нового значення. */
+        JobWindowPreviewRequest: {
+            /** @description Нове значення. */
+            value: string;
+        };
+        /** @description Останній прогін задачі. */
+        JobWindowRunView: {
+            /**
+             * Format: int32
+             * @description Тривалість, с; `null` — ще йде.
+             */
+            durationSeconds: null | number;
+            /**
+             * Format: date-time
+             * @description Кінець (UTC); `null` — ще йде.
+             */
+            finishedAt: null | string;
+            /**
+             * Format: date-time
+             * @description Початок (UTC).
+             */
+            startedAt: string;
+            /** @description Стан (`Succeeded`, `Degraded`, `Failed`, `Running`). */
+            status: string;
+        };
+        /** @description Задача на екрані «Фонові задачі». */
+        JobWindowView: {
+            /** @description Код задачі. */
+            code: string;
+            /** @description Ключ конфігурації початкового значення. */
+            configKey: string;
+            /** @description Значення ключа конфігурації Api; `null` — ключа немає. */
+            configuredValue: null | string;
+            /** @description Вбудоване значення. */
+            defaultValue: string;
+            /** @description Вікна викладки, які перетинає чинне значення. */
+            deploymentOverlaps: string[];
+            /** @description `Window` (`HH:mm-HH:mm`) або `DailyAt` (`HH:mm`). */
+            kind: string;
+            /** @description Ключ назви в каталозі рядків. */
+            labelKey: string;
+            lastRun: null | components["schemas"]["JobWindowRunView"];
+            /**
+             * Format: date-time
+             * @description Коли змінено на екрані (UTC); `null` — не змінювалось.
+             */
+            modifiedAt: null | string;
+            /** @description Хто змінив. */
+            modifiedBy: null | string;
+            /**
+             * Format: date-time
+             * @description Найближчий запуск (UTC).
+             */
+            nextRunUtc: string;
+            /** @description `System` (екран), `Configuration` (початкове з конфігурації) або `Default`. */
+            source: string;
+            /** @description Чинне значення. */
+            value: string;
+        };
+        /** @description Екран «Фонові задачі». */
+        JobWindowsView: {
+            /** @description Вікна викладки. */
+            deploymentWindows: string[];
+            /** @description Задачі — перелік віддає сервер (JobWindowCatalog). */
+            items: components["schemas"]["JobWindowView"][];
+            /** @description Пояс сервера (час задач — місцевий час сервера). */
+            serverTimeZone: string;
+        };
         /** @description Лічильники черги фонових задач. */
         JobsSummary: {
             /**
@@ -56668,6 +56964,13 @@ export interface components {
             rowVersion: null | string;
             /** @description The specification (validated; an invalid one is `422 regSpecInvalid`). */
             spec: components["schemas"]["RegistryImportSpec"];
+        };
+        /** @description Запит збереження. */
+        SaveJobWindowRequest: {
+            /** @description Причина; обов'язкова. */
+            reason: string;
+            /** @description Нове значення. */
+            value: string;
         };
         /** @description Запит на запис категорії переліку версії-чернетки (план CONST-CATEGORY). */
         SaveMethodologyCategoryRequest: {

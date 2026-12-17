@@ -699,12 +699,26 @@ Server Agent ідуть за локальним часом сервера SQL. �
 
 | Коли | Задачі |
 |---|---|
-| щоночі 02:15 | `PartitionCheckJob`, `ConsistencyCheckJob`, `OrphanScanJob`, `ReportRetentionJob` (P1-08: прогони перевірки документа; ✎ P-1124-3 — зрізи звітності прибрано), `SubmissionSnapshotRetentionJob` (AN-134, за замовчуванням лише dry-run); `SupersededResultsSweepJob` (Q-17 / `D-560`, п. 4.2) — не о 02:15, а на початку `Calculations:SupersededPurge:NightWindow` і щогодини в ньому |
+| щоночі 02:15 (✎ змінюється на екрані, нижче) | `PartitionCheckJob`, `ConsistencyCheckJob`, `OrphanScanJob`, `ReportRetentionJob` (P1-08: прогони перевірки документа; ✎ P-1124-3 — зрізи звітності прибрано), `SubmissionSnapshotRetentionJob` (AN-134, за замовчуванням лише dry-run); `SupersededResultsSweepJob` (Q-17 / `D-560`, п. 4.2) — не о 02:15, а на початку нічного вікна (типово `02:15-05:00`) і щогодини в ньому |
 | кожні 10 хв, хх:02/12/… | `PeriodStateJob` (також один раз на старті) |
 | щогодини, хх:05 | `NotificationJob`, `RowWindowRefetchJob` (повторне підтягування вікон рядків за пізніми даними PI), `ProjectRolloverJob` (чернетки проєктів наступного року, нагадування; вимикається `Projects.Rollover.Enabled`) |
 | щоночі 00:30 | ✎ PSS-15 (`D-562`): нічний перерахунок (типово увімкнений; вимикає `Jobs:NightlyRecalculation:Enabled=false`) — поточний рік і попередній у пільговому строку, лише змінені документи; до вікна прибирання 02:15–05:00 і до перевірок 02:15 (нижче) |
 | за cron розкладу сутності | збір даних (`ext.CollectionSchedule`, по одному розкладу на сутність джерела; формат і залежності — `admin-guide.md` §5.1–5.2) |
 | щохвилини / щогодини | прибирання покинутих задач і прогонів збору (`AbandonedWorkSweeper`) / видалення завершених записів `itg.JobProgress` (ретенція: 30 діб; успішні перерахунки формул — через добу, PERF-15, щоб «Мої задачі» не перебирала рутину) — цикл `RecurringScheduleService`, не Quartz |
+
+✎ 2026-12-17 (integ-job-windows-screen, рішення людини 17.12): **час нічних задач задає адміністратор на екрані**
+«Задачі» → вкладка «Розклад» (`/admin/jobs?tab=windows`; читання — `System.ViewHealth`, зміна — `System.RunJob`), з
+обов'язковою причиною; зміна пишеться в `sys_ecr.SystemSetting` (ключі `Jobs.Window.<код задачі>`) і в журнал безпеки
+(`JobWindowUpdated`: стара й нова величина, причина). **Перезапуск не потрібен:** розклад на вузлі збереження
+переставляється одразу, на інших вузлах `EcrApi` — за хвилину (цикл `RecurringScheduleService`), а саме вікно задача
+прибирання читає на кожному проході (у `EcrApi` і `EcrWorker`, кеш 60 с). Формат: вікно `HH:mm-HH:mm` (може переходити
+через північ) для прибирання прогонів, щоденний запуск `HH:mm` для решти. Перетин із вікнами викладки 02:00–02:45 і
+03:15–04:15 — попередження, не відмова. Ключі конфігурації — лише **початкове** значення (діють, доки на екрані нічого не
+збережено): `Calculations:SupersededPurge:NightWindow`, `Jobs:Schedules:ConsistencyCheck`,
+`Jobs:Schedules:SubmissionSnapshotRetention`, `Jobs:Schedules:PartitionCheck`, `Jobs:Schedules:ReportRetention`,
+`Jobs:Schedules:DatasetRangeCheck`, `Jobs:Schedules:OrphanScan` (типово `02:15`; недійсне — вбудоване). Повернути до
+файлу конфігурації — видалити рядок `Jobs.Window.<код>` з `sys_ecr.SystemSetting` (крок DBA). Перелік задач — у коді
+(`JobWindowCatalog`), екран його не дублює. Поза екраном лишається перенесення в архів (03:45: його час пов'язаний з паузою обслуговування).
 
 Нічний перерахунок ставиться окремо на кожен проєкт, **активний на момент старту**. Проєкт, активований пізніше,
 потрапить у нічний перерахунок лише після перезапуску `EcrApi`.

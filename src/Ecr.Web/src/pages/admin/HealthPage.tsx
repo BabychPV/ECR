@@ -1,7 +1,10 @@
 import { useState, type JSX, type ReactNode } from 'react';
-import { Box, Button, Card, Group, Skeleton, Stack, Text, Title } from '@mantine/core';
+import { Anchor, Box, Button, Card, Group, Skeleton, Stack, Text, Title } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
+import { routes } from '@/app/routes';
+import { JobWindowsTab } from '@/features/jobs/windows/jobWindowsApi';
 import type { components } from '@/api/schema';
 import type { HealthReport } from '@/api/types';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
@@ -397,6 +400,7 @@ export function HealthPage(): JSX.Element {
                       id={check.name}
                       title={checkLabel(check.name)}
                       check={check}
+                      extra={ScheduledCards.has(check.name) ? <JobWindowsLink /> : undefined}
                     />
                   ))}
               </Stack>
@@ -471,6 +475,22 @@ interface HealthSectionProps {
  * ⚠ Речення — опис САМОЇ перевірки з сервера (рядок каталогу, `health.*` у
  * `09-seed.sql`), а не вигадане клієнтом: клієнт не знає, чому `Degraded`.
  */
+/**
+ * ✎ integ-job-windows-screen (AC-4): картки нічних задач, час яких задає адміністратор, — посилання на вкладку розкладів
+ * екрана задач замість ключа конфігурації (`Calculations:SupersededPurge:NightWindow`). Імена карток — ідентифікатори
+ * перевірок `/health/ready`, не перелік задач (той віддає сервер).
+ */
+const ScheduledCards: ReadonlySet<string> = new Set(['calcpurge']);
+
+/** Посилання «Змінити нічне вікно» на вкладку розкладів екрана задач. */
+function JobWindowsLink(): JSX.Element {
+  return (
+    <Anchor component={Link} to={`${routes.adminJobs.path}?tab=${JobWindowsTab}`} size="sm" data-health-job-windows-link="">
+      {t('health.jobWindowsLink')}
+    </Anchor>
+  );
+}
+
 function HealthSection({ id, title, check, children, extra }: HealthSectionProps): JSX.Element {
   const headingId = `health-${id}-h`;
 

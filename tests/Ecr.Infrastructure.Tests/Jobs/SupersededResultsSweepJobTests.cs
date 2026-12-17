@@ -766,6 +766,49 @@ public sealed class SupersededResultsSweepJobTests(SweepDatabase database) : ICl
         return (run.Status, run.DetailsJson!);
     }
 
+    /// <summary>
+    /// ✎ integ-job-windows-screen (AC-2): вікно, задане на екрані «Фонові задачі», діє НАЖИВО — задача читає його з
+    /// <see cref="IJobWindowSettings"/> на кожному проході, без перезапуску служби; ключ конфігурації — лише початкове.
+    /// Мутація: <c>WithLiveWindowAsync</c> повертає налаштування з конфігурації — прохід о 13:00 лише лічить, тест червоніє.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Вікно_з_екрана_діє_наживо_без_перезапуску()
+    {
+        var data = await ArrangeAsync(202706);
+        var night = T0.Date.AddDays(20);
+        var definition = Ecr.Application.Health.JobWindows.JobWindowCatalog.Find(SupersededResultsSweepJob.Code)!;
+        var windows = Substitute.For<IJobWindowSettings>();
+        windows.GetAsync(definition, Arg.Any<CancellationToken>()).Returns(
+            Ecr.Application.Health.JobWindows.JobWindowCatalog.Resolve(definition, "12:00-14:00", null));
+
+        async Task<string> RunJobAsync(DateTime localTime)
+        {
+            await using (var db = data.Stand.Builder.CreateContext())
+            {
+                var job = new SupersededResultsSweepJob(
+                    db, new TestClock(LocalToUtc(localTime)), new ConfigurationBuilder().Build(),
+                    NullLogger<SupersededResultsSweepJob>.Instance, windows: windows);
+                await job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+            }
+
+            await using var verify = data.Stand.Builder.CreateContext();
+            return (await verify.MaintenanceRuns.AsNoTracking()
+                .Where(r => r.JobCode == SupersededResultsSweepJob.Code)
+                .OrderByDescending(r => r.Id)
+                .FirstAsync()).DetailsJson!;
+        }
+
+        // 03:00 — у вікні з конфігурації (02:15-05:00), але поза вікном з екрана: лише лічить.
+        Assert.Contains("\"deleteDeferred\":\"outsideWindow\"", await RunJobAsync(night.AddHours(3)), StringComparison.Ordinal);
+
+        // 13:00 — у вікні з екрана: видаляє.
+        Assert.Contains("\"mode\":\"delete\"", await RunJobAsync(night.AddHours(13)), StringComparison.Ordinal);
+        await using var after = data.Stand.Builder.CreateContext();
+        Assert.False(await PurgeKit.RunExistsAsync(after, data.Superseded));
+    }
+
     /// <summary>Місцевий час сервера → UTC (нічне вікно рахується в місцевому часі).</summary>
     private static DateTime LocalToUtc(DateTime local)
         => TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), TimeZoneInfo.Local);

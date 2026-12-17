@@ -239,6 +239,9 @@ public sealed partial class RecurringScheduleService(
 
                     var outcome = await SweepOnceAsync(scope.ServiceProvider, purge, ct).ConfigureAwait(false);
 
+                    // ✎ integ-job-windows-screen: час задач, змінений на екрані іншого вузла, — сюди за строком кешу.
+                    await ReconcileJobWindowsAsync(scope.ServiceProvider, ct).ConfigureAwait(false);
+
                     if (purge)
                     {
                         lastPurge = now;
@@ -262,6 +265,24 @@ public sealed partial class RecurringScheduleService(
         {
             // Зупинка застосунку — штатний вихід із циклу.
         }
+    }
+
+    /// <summary>
+    /// ✎ integ-job-windows-screen: переставляє розклади задач, час яких змінено на екрані (на цьому чи іншому вузлі), — без
+    /// перезапуску. До першої постановки на старті нічого не робить.
+    /// </summary>
+    /// <param name="provider">Провайдер області проходу.</param>
+    /// <param name="ct">Скасування.</param>
+    public static async Task<int> ReconcileJobWindowsAsync(IServiceProvider provider, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        if (provider.GetService<IJobWindowRescheduler>() is not { } windows
+            || provider.GetService<IBackgroundJobScheduler>() is not { } scheduler)
+        {
+            return 0;
+        }
+
+        return await windows.ApplyAsync(scheduler, force: false, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -380,7 +401,10 @@ public sealed partial class RecurringScheduleService(
         await using var scope = services.CreateAsyncScope();
         var scheduler = scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>();
 
-        await ScheduleNightlyMaintenanceAsync(scheduler, configuration, CancellationToken.None).ConfigureAwait(false);
+        await ScheduleNightlyMaintenanceAsync(
+                scheduler, configuration, CancellationToken.None,
+                scope.ServiceProvider.GetService<IJobWindowRescheduler>())
+            .ConfigureAwait(false);
 
         // D-NEW (людина 24.11): щоденного синку FLERT більше немає — склад газу належить ECR, FLERT читається разово
         // кнопкою «Імпортувати з FLERT» (FlertCompositionSyncJob без розкладу).
@@ -490,45 +514,28 @@ public sealed partial class RecurringScheduleService(
     /// <param name="scheduler">Планувальник.</param>
     /// <param name="configuration">Конфігурація.</param>
     /// <param name="ct">Скасування.</param>
+    /// <remarks>
+    /// ✎ integ-job-windows-screen (рішення людини 17.12): час кожної нічної задачі — з екрана «Фонові задачі»
+    /// (<see cref="Application.Health.JobWindows.JobWindowCatalog"/>, <c>sys_ecr.SystemSetting</c>); конфігурація — лише
+    /// початкове значення, без неї — колишні 02:15 (<see cref="NightlyCron"/>) і вікно прибирання.
+    /// </remarks>
+    /// <param name="windows">Звірник розкладів; <c>null</c> — лише з конфігурації (без бази).</param>
     public static async Task ScheduleNightlyMaintenanceAsync(
-        IBackgroundJobScheduler scheduler, IConfiguration configuration, CancellationToken ct)
+        IBackgroundJobScheduler scheduler, IConfiguration configuration, CancellationToken ct,
+        IJobWindowRescheduler? windows = null)
     {
         ArgumentNullException.ThrowIfNull(scheduler);
         ArgumentNullException.ThrowIfNull(configuration);
 
-        await scheduler
-            .ScheduleAsync<Infrastructure.Jobs.PartitionCheckJob>(NightlyCron, null, ct)
-            .ConfigureAwait(false);
+        if (windows is not null)
+        {
+            await windows.ApplyAsync(scheduler, force: true, ct).ConfigureAwait(false);
+            return;
+        }
 
-        await scheduler
-            .ScheduleAsync<Infrastructure.Jobs.ConsistencyCheckJob>(NightlyCron, null, ct)
+        await Infrastructure.Jobs.JobWindowRescheduler
+            .ScheduleFromConfigurationAsync(scheduler, definition => configuration[definition.ConfigKey], ct)
             .ConfigureAwait(false);
-
-        await scheduler
-            .ScheduleAsync<Infrastructure.Jobs.OrphanScanJob>(NightlyCron, null, ct)
-            .ConfigureAwait(false);
-
-        // P1-08: нічна ретенція прогонів перевірки документа (wf.ValidationResult). ✎ P-1124-3: прибирання зрізів
-        // звітності з неї прибрано разом зі зрізами; код задачі той самий (історія itg.MaintenanceRun).
-        await scheduler
-            .ScheduleAsync<Infrastructure.Jobs.ReportRetentionJob>(NightlyCron, null, ct)
-            .ConfigureAwait(false);
-
-        // RDS: нічна перевірка звітних наборів «рядки поза межею джерел» — лише читає, підсумок у журналі обслуговування.
-        await scheduler
-            .ScheduleAsync<Infrastructure.Jobs.DatasetRangeCheckJob>(NightlyCron, null, ct)
-            .ConfigureAwait(false);
-
-        // AN-134: прибирання старих зрізів подання. Нічне вікно; за замовчуванням лише рахує (dry-run) —
-        // видалення вмикає окремий ключ `Retention:SubmissionSnapshots:DeleteEnabled`.
-        await scheduler
-            .ScheduleAsync<Infrastructure.Jobs.SubmissionSnapshotRetentionJob>(NightlyCron, null, ct)
-            .ConfigureAwait(false);
-
-        // Q-17 (рішення людини 28.10): прибирання результатів/кроків/входів неактуальних прогонів - страховка швидкого
-        // шляху й двигун разового прибирання (D-560: увімкнено й видаляє за замовчуванням). ✎ fx-calc-purge-schedule: розклад
-        // — з нічного вікна `Calculations:SupersededPurge:NightWindow`, а не 02:15.
-        await ScheduleSupersededSweepAsync(scheduler, configuration, ct).ConfigureAwait(false);
     }
 
     /// <summary>

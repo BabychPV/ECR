@@ -39,7 +39,8 @@ public sealed partial class SupersededResultsSweepJob(
     IConfiguration configuration,
     ILogger<SupersededResultsSweepJob> logger,
     Func<CancellationToken, Task<double?>>? logUsedPercent = null,
-    Func<CancellationToken, Task<string?>>? logReuseWait = null)
+    Func<CancellationToken, Task<string?>>? logReuseWait = null,
+    IJobWindowSettings? windows = null)
     : IBackgroundJob
 {
     /// <summary>Код задачі в журналі обслуговування.</summary>
@@ -62,7 +63,7 @@ public sealed partial class SupersededResultsSweepJob(
 
         try
         {
-            var options = SupersededPurgeOptions.Read(configuration);
+            var options = await WithLiveWindowAsync(SupersededPurgeOptions.Read(configuration), ct).ConfigureAwait(false);
             SupersededSweepOutcome outcome;
             if (options.Enabled)
             {
@@ -155,6 +156,29 @@ public sealed partial class SupersededResultsSweepJob(
     private sealed record DeleteGate(bool Allowed, string? Reason, DateTime? UntilUtc);
 
     /// <summary>Чи можна цьому проходу видаляти: зараз нічне вікно і в ньому ще не було проходу видалення.</summary>
+    /// <summary>
+    /// ✎ integ-job-windows-screen: нічне вікно — НАЖИВО з екрана «Фонові задачі» (<see cref="IJobWindowSettings"/>, кеш із
+    /// інвалідацією), без перезапуску служби; ключ конфігурації — лише початкове значення.
+    /// </summary>
+    /// <param name="options">Налаштування з конфігурації процесу.</param>
+    /// <param name="ct">Скасування.</param>
+    private async Task<SupersededPurgeOptions> WithLiveWindowAsync(SupersededPurgeOptions options, CancellationToken ct)
+    {
+        if (windows is null || Application.Health.JobWindows.JobWindowCatalog.Find(Code) is not { } definition)
+        {
+            return options;
+        }
+
+        var effective = await windows.GetAsync(definition, ct).ConfigureAwait(false);
+        if (effective.Source != Application.Health.JobWindows.JobWindowSource.System
+            || effective.Window.End is not { } end)
+        {
+            return options;
+        }
+
+        return options with { NightWindowStart = effective.Window.Start, NightWindowEnd = end, NightWindowInvalid = false };
+    }
+
     private async Task<DeleteGate> DeleteGateAsync(SupersededPurgeOptions options, long thisRunId, CancellationToken ct)
     {
         var utcNow = clock.UtcNow;

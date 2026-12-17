@@ -195,6 +195,7 @@ public static class DependencyInjection
         services.AddScoped<Projects.SetProjectTemplateRuleHandler>();
         services.AddScoped<Projects.SetProjectOwnerHandler>();
         services.AddScoped<Projects.ProjectWindowSettingsHandlers>();
+        services.AddScoped<Health.JobWindows.JobWindowHandlers>(); // integ-job-windows-screen
         services.AddScoped<Projects.Rollover.ProjectSuccessorFactory>();  // project-window (етап 5)
         services.AddScoped<Projects.Rollover.ProjectRolloverHandlers>();
         services.AddScoped<Projects.Rollover.ProjectRolloverSettingsHandlers>();

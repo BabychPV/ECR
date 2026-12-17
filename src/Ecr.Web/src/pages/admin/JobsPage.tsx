@@ -11,6 +11,7 @@ import { projectsQuery } from '@/features/projects/allProjects';
 import { isProjectRecalculation, progressOf, projectRecalcTitle, recalcProgressText } from '@/features/recalc/recalcProgress';
 import { permissionLabel } from '@/features/security/permissionLabel';
 import { useJobsSummary } from '@/features/jobs/useJobsSummary';
+import { JobWindowsTab } from '@/features/jobs/windows/jobWindowsApi';
 import {
   ForeignJobPermission,
   JobAttempt,
@@ -44,6 +45,9 @@ const JobStatisticsPanel = lazy(() => import('@/features/jobs/statistics/JobStat
 
 /** Значення `?tab=` вкладки статистики; журнал — без параметра. */
 const StatisticsTab = 'stats';
+
+/** ✎ integ-job-windows-screen: вкладка «Schedules» (час фонових задач) — лінивим чанком. */
+const JobWindowsPanel = lazy(() => import('@/features/jobs/windows/JobWindowsPanel'));
 
 /** Діалог «Find a job by id» — лінивим чанком: потрібен рідко. */
 const FindJobModal = lazy(() => import('@/features/jobs/FindJobModal'));
@@ -385,13 +389,13 @@ export function JobsPage(): JSX.Element {
       }}
       wrapList={(list) => (
         <ListTabs
-          value={tab === StatisticsTab ? StatisticsTab : 'journal'}
+          value={tab === StatisticsTab || tab === JobWindowsTab ? tab : 'journal'}
           // ⚠ Параметри ІНШОЇ вкладки не переносяться: фільтри журналу нічого не значать для статистики, і навпаки —
           // її період та сортування не мають «прилипнути» до журналу. `mine` спільний і лишається.
           onChange={(next) =>
             setParams(
-              next === StatisticsTab
-                ? { tab: StatisticsTab, q: null, type: null, state: null, since: null, project: null, parent: null, sort: null }
+              next === StatisticsTab || next === JobWindowsTab
+                ? { tab: next, q: null, type: null, state: null, since: null, project: null, parent: null, sort: null, ...(next === JobWindowsTab ? { period: null, at: null, group: null, gsort: null } : {}) }
                 : { tab: null, period: null, at: null, group: null, gsort: null },
             )
           }
@@ -403,6 +407,15 @@ export function JobsPage(): JSX.Element {
               content: (
                 <Suspense fallback={<Text size="sm" c="dimmed">{t('common.loading')}</Text>}>
                   <JobStatisticsPanel />
+                </Suspense>
+              ),
+            },
+            {
+              value: JobWindowsTab,
+              label: t('jobs.tabWindows'),
+              content: (
+                <Suspense fallback={<Text size="sm" c="dimmed">{t('common.loading')}</Text>}>
+                  <JobWindowsPanel />
                 </Suspense>
               ),
             },
