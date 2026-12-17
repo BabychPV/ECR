@@ -1398,6 +1398,18 @@ describe.each([
     expected: [Feb, 202606],
   },
   {
+    name: 'погоджувач, що й подає (e2e-admin): лише подані місяці, чернетки не позначені',
+    months: { 1: 'Approved', 2: 'Submitted', 3: { status: 'Draft', decide: false }, 4: { status: 'Draft', decide: false }, 5: 'Submitted' } as Months,
+    options: {
+      submit: {
+        targetPeriodKey: Mar,
+        periods: [Mar, Apr].map((key) => ({ periodKey: key, state: 'Open', sheetStatus: 'Draft', submittable: true })),
+      },
+    } as ShowOptions,
+    kind: 'decide',
+    expected: [Feb, May],
+  },
+  {
     name: 'виконавець: місяці «треба подати»',
     months: { 1: 'Approved', 2: { status: 'Draft', decide: false }, 3: { status: 'Draft', decide: false } } as Months,
     options: {

@@ -468,8 +468,10 @@ export function DocumentActionBar({
   // погоджувач — подані до рішення, виконавець — місяці «треба подати» (його варіанти, що приймають подання).
   const waiting = new Map<number, WaitingKind>();
   if (month.active && !workflowOff) {
-    for (const key of actions.submit?.options ?? []) if (acceptsSubmit(key)) waiting.set(key, 'submit');
-    for (const key of actions.approve?.options ?? []) waiting.set(key, 'decide');
+    // Може погоджувати цей документ (є що рішати) — лише місяці, що чекають РІШЕННЯ; інакше — місяці, які треба подати.
+    const decide = actions.approve?.options ?? [];
+    if (decide.length > 0) for (const key of decide) waiting.set(key, 'decide');
+    else for (const key of actions.submit?.options ?? []) if (acceptsSubmit(key)) waiting.set(key, 'submit');
   }
   const nextWaiting = nextWaitingOf([...waiting.keys()], month.selected);
   const recalculatedShown =
