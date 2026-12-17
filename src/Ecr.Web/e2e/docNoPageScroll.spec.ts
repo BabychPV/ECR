@@ -109,16 +109,7 @@ test.describe('docNoPageScroll: сітка заповнює вікно дони�
           const root = document.documentElement;
           const bar = document.querySelector('.ecr-sheet-panel .doc-sheet-bar');
 
-          // Діагностика: що лежить під рядком аркушів до низу сторінки — по предках: відступ нижче дитини, padding/margin.
-          const below: string[] = [];
-          for (let child: Element | null = bar; child !== null && child.parentElement !== null && child !== document.body; child = child.parentElement) {
-            const parent: Element = child.parentElement;
-            const style = getComputedStyle(parent);
-            const childStyle = getComputedStyle(child);
-            below.push(`${parent.tagName.toLowerCase()}.${String(parent.className).split(' ')[0] ?? ''}: під=${(parent.getBoundingClientRect().bottom - child.getBoundingClientRect().bottom).toFixed(0)} pad=${style.paddingBottom} mb=${childStyle.marginBottom}`);
-          }
-
-          return { label: text + ' [' + below.slice(0, 9).join(' ; ') + ']', scroll: root.scrollHeight - root.clientHeight, gap: bar === null ? null : window.innerHeight - bar.getBoundingClientRect().bottom };
+          return { label: text, scroll: root.scrollHeight - root.clientHeight, gap: bar === null ? null : window.innerHeight - bar.getBoundingClientRect().bottom };
         }, label);
       };
 
