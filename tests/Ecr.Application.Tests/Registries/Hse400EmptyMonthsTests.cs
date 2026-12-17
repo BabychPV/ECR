@@ -96,5 +96,5 @@ public sealed class Hse400EmptyMonthsTests
     }
 
     private static Hse400DocumentCell Cell(int month, string stream, string row, decimal value, int year = 2026)
-        => new(year, month, stream, row, value);
+        => new(year, month, stream, row, value, IsCalculated: row.StartsWith("F_", StringComparison.Ordinal)); // фікстура: F_ = рядок «лише для читання»
 }

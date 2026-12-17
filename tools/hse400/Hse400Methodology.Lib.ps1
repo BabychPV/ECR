@@ -121,6 +121,9 @@ function New-Hse400RowBody {
     param([Parameter(Mandatory)]$Row, [Parameter(Mandatory)][int]$Ordinal)
     $body = @{ labelL10n = @{ en = [string]$Row.en; ru = [string]$Row.ru }; ordinal = $Ordinal; rowKind = 'Item'; parentRowKey = $null
         isReadOnly = ([string]$Row.kind -eq 'Calc') }
+    # no-hardcode PR11: роль у розрахунку місячних колонок - дані моделі (calculationRole), за замовчуванням Calc -> Calculated.
+    if ($null -ne $Row.PSObject.Properties['calculationRole']) { $body.calculationRole = [string]$Row.calculationRole }
+    elseif ([string]$Row.kind -eq 'Calc') { $body.calculationRole = 'Calculated' }
     # no-hardcode-templates: "назва для розрахунків" і запасні імена рядка - дані моделі (exportName/exportAliases), не код читача.
     if ($null -ne $Row.PSObject.Properties['exportName']) { $body.exportName = [string]$Row.exportName }
     if ($null -ne $Row.PSObject.Properties['exportAliases']) {

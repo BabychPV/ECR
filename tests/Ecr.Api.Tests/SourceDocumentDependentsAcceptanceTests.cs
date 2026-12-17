@@ -377,6 +377,7 @@ public sealed class SourceDocumentDependentsAcceptanceTests(SqlServerFixture sql
                 // ✎ no-hardcode-templates PR2: ім'я показника — «назва для розрахунків» рядка (дані), як заповнює NH01.
                 var density = new RowDef(table.Id, RowKey.Create("F_Density20"), 2, Name("F_Density20"), RowKind.Item);
                 density.SetExportName("Density20");
+                CalculatedRowFixture.Mark(density); // ✎ no-hardcode PR11: розрахунковий рядок — роль у шаблоні
                 db.RowDefs.Add(density);
                 var calc = new Methodology(EcrCode.Create($"L2B{tag}"), Name("L2b density"));
                 db.Methodologies.Add(calc);

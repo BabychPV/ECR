@@ -16,9 +16,12 @@ public static class AirTestSettings
     /// <summary>Substance registry (<c>air.substance</c>).</summary>
     public const string SubstanceRegistry = "LAND_AIR_SUBSTANCE";
 
+    /// <summary>Area registry (<c>air.area</c>), also the code provisioning creates it with.</summary>
+    public const string AreaRegistry = "AIR_AREA";
+
     /// <summary>Air permit settings as configured.</summary>
     public static AirLimitsSettings Air { get; } =
-        new(NaeTreeSchema.RegistryCode, SubstanceRegistry, RegionRegistry, AirLimitsSchema.DefaultAreaRegistry);
+        new(NaeTreeSchema.RegistryCode, SubstanceRegistry, RegionRegistry, AreaRegistry, AreaRegistry);
 
     /// <summary>Grouping segments of the NAE AF path — the value of <c>Nae:AfTree:SkipSegments</c> in <c>appsettings.json</c>.</summary>
     public const string NaeSkipSegments = "AIR,{region},{region}_AIR,ONSHORE,OFFSHORE,ON,OFF,{area}";

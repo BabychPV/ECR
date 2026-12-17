@@ -51,7 +51,8 @@ export type IssueKind = 'header' | 'gate' | 'source' | 'required' | 'rule' | 'ca
 export type IssueTarget =
   | { readonly type: 'finding'; readonly finding: ValidationFindingDto }
   | { readonly type: 'cell'; readonly tableInstanceId: number; readonly rowKey: string; readonly columnCode: string | null }
-  | { readonly type: 'hse400'; readonly periodKey: number }
+  // ✎ no-hardcode PR11 (огляд L #1286): документ шаблону-джерела; `templateCode` — що назвав сервер (`null` — будь-яке джерело документа).
+  | { readonly type: 'sourceDocument'; readonly periodKey: number; readonly templateCode: string | null }
   | { readonly type: 'source'; readonly documentId: number; readonly periodKey: number };
 
 /** Один рядок/комірка пункту (розгортання «N rows»). */
@@ -639,7 +640,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     const months = monthsLabel(acc.months);
     const severity: IssueSeverity =
       cause.kind === 'formula' ||
-      cause.kind === 'hse400' ||
+      cause.kind === 'sourceDocument' ||
       cause.kind === 'sourceNotApproved' ||
       cause.kind === 'sourceProjectMissing' ||
       cause.kind === 'blocked' ||
@@ -668,8 +669,8 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     // ✎ fx-source-stream-ambiguous-text: неоднозначна умова — причина у формулі рядка, тож перехід спершу до рядка.
     const sourceFirst = source !== undefined && cause.kind !== 'sourceAmbiguous';
     const target: IssueTarget | null =
-      cause.kind === 'hse400'
-        ? { type: 'hse400', periodKey: Math.min(...acc.months) }
+      cause.kind === 'sourceDocument'
+        ? { type: 'sourceDocument', periodKey: Math.min(...acc.months), templateCode: cause.sourceTemplateCode ?? null }
         : sourceFirst
           ? (sourceTarget ?? firstCell)
           : (firstCell ?? sourceTarget);
@@ -712,11 +713,11 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
       atLeast: acc.atLeast,
       entries,
       target,
-      targetLabel: cause.kind === 'hse400' || target?.type === 'source' ? 'openHse400' : 'goTo',
-      secondary: cause.kind === 'hse400' ? firstCell : null,
+      targetLabel: cause.kind === 'sourceDocument' || target?.type === 'source' ? 'openHse400' : 'goTo',
+      secondary: cause.kind === 'sourceDocument' ? firstCell : null,
       details: [
         // ✎ docvalue-missing-message: відома причина (немає складу HSE400) — людський рядок, код лишається технічним.
-        ...(cause.kind === 'hse400' && cause.errorCode === '#N/A' ? [calcErrorCause(cause.errorCode)] : []),
+        ...(cause.kind === 'sourceDocument' && cause.errorCode === '#N/A' ? [calcErrorCause(cause.errorCode)] : []),
         ...(cause.errorCode === null ? [] : [t('inspector.issues.errorCode', { code: cause.errorCode })]),
         ...(tableNames.length > 1 ? [tableNames.join(', ')] : []),
       ],
@@ -806,7 +807,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
         key: `gate:${gate}#${String(index)}`,
         where: sources.yearLayout || findings.length > 1 ? monthLabel(period) : '',
         text: null,
-        target: sourceGate ? { type: 'hse400', periodKey: period } : null,
+        target: sourceGate ? { type: 'sourceDocument', periodKey: period, templateCode: null } : null,
         pending: false,
       };
     });
@@ -996,7 +997,7 @@ function calcText(
       return { problem: t('inspector.issues.calc.sourceAmbiguous.problem', { months: params.months }), why: t('inspector.issues.calc.sourceAmbiguous.why') };
     case 'sourceOther':
       return { problem: t('inspector.issues.calc.sourceOther.problem', { months: params.months }), why: t('inspector.issues.calc.sourceOther.why') };
-    case 'hse400':
+    case 'sourceDocument':
       return {
         problem: t('inspector.issues.calc.hse400.problem', { months: params.months }),
         why: params.subjects.length > 0 ? t('inspector.issues.calc.hse400.whyFuels', { fuels: params.subjects }) : t('inspector.issues.calc.hse400.why'),

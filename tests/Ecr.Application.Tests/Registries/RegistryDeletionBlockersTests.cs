@@ -105,7 +105,7 @@ public sealed class RegistryDeletionBlockersTests
     [Trait("Finding", "direct-ref-cleanup")]
     public void Виведений_довідник_блокує_лише_жива_версія()
     {
-        const string code = "LAND_HSE400_COMPOSITION";
+        const string code = "SRC_RETIRED_COMPOSITION";
         var dead = new RegistryTextSource("cfg.FormulaDef#1", $"REGFIND('{code}', 1)", IsScript: false, Blocks: false);
         var live = new RegistryTextSource("cfg.FormulaDef#2", $"REGFIND('{code}', 1)", IsScript: false);
 
@@ -120,7 +120,6 @@ public sealed class RegistryDeletionBlockersTests
         Assert.Equal(RegistryDeletionHandler.InUseKey, RegistryDeletionHandler.PurgeBlockerKey(both, blockers));
 
         Assert.False(RegistryDeletionHandler.IsProtected(both with { DeletionPolicy = RegistryDeletionPolicy.Retired }));
-        Assert.Equal([code], RegistryDeletionHandler.RetiredCodes);
     }
 
     private static RegistryDeletionFacts Facts(string code, bool archived, params RegistryTextSource[] texts)

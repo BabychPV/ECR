@@ -274,6 +274,75 @@ public sealed class FormulaErrorStoreTests(SqlServerFixture sql)
         Assert.Equal("Diesel", only.Value.Get("en"));
     }
 
+    /// <summary>
+    /// ✎ no-hardcode-templates PR9d: «формула читає документ-джерело» — з ребра DOCVALUE (<c>cfg.FormulaDependency</c>,
+    /// вид 6) формули помилки: код шаблону-джерела (кілька — найменший Id), у ТІЙ САМІЙ команді; формула без такого ребра —
+    /// <c>null</c>. Клієнт більше не шукає код шаблону в тексті формули.
+    /// </summary>
+    /// <remarks>Мутація: вид ребра 6 → 0 у запиті — <c>SourceTemplateCode</c> порожній, тест червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Код_шаблону_джерела_з_ребра_DOCVALUE_формули_у_тій_самій_команді()
+    {
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: 202706);
+        var source = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: 202706);
+        var other = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: 202706);
+        var (first, second) = source.TemplateId < other.TemplateId ? (source, other) : (other, source);
+        int reading, plain;
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            reading = await InsertFormulaAsync(db, doc, "DOCVALUE('X', 'T', 'R', 'C')");
+            plain = await InsertFormulaAsync(db, doc, "[A] / [B]");
+
+            // Два ребра DOCVALUE однієї формули — береться шаблон із меншим Id; звичайне ребро (вид 0) — не джерело.
+            foreach (var (formula, kind, template) in new[] { (reading, 6, (int?)second.TemplateId), (reading, 6, first.TemplateId), (plain, 0, null) })
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"""
+                    INSERT INTO cfg.FormulaDependency (SourceKind, FormulaDefId, BindingId, DependsOnKind, TableDefId, RowKey, ColumnDefId, FilterJson, PeriodOffset, SortOrder, SourceTemplateId)
+                    VALUES (0, {formula}, NULL, {kind}, {doc.TableDefId}, NULL, NULL, NULL, NULL, 0, {template});
+                    """);
+            }
+
+            await new FormulaErrorStore(db).ApplyAsync(
+                [Row(doc, 0, FormulaError.ErrorKind, "#N/A") with { FormulaDefId = reading },
+                 Row(doc, 1, FormulaError.ErrorKind, "#DIV/0") with { FormulaDefId = plain }], [], CancellationToken.None);
+            await db.SaveChangesAsync();
+        }
+
+        string expected;
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            expected = await db.Templates.Where(t => t.Id == first.TemplateId).Select(t => t.Code).SingleAsync();
+        }
+
+        await using var reader = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var store = new FormulaErrorStore(reader);
+        using var counter = new SqlClientCommandCounter(new CommandTally());
+        counter.Tally.Reset();
+
+        var rows = await store.ListAsync(doc.DocumentId, doc.PeriodKey.Value, null, CancellationToken.None);
+
+        counter.AssertObserved();
+        Assert.Equal(1, counter.Tally.Snapshot().Total);
+        Assert.Equal(expected, rows.Single(r => r.Row.FormulaDefId == reading).SourceTemplateCode);
+        Assert.Null(rows.Single(r => r.Row.FormulaDefId == plain).SourceTemplateCode);
+
+        var many = await store.ListForPeriodsAsync(doc.DocumentId, [doc.PeriodKey.Value], null, CancellationToken.None);
+        Assert.Equal(expected, many[doc.PeriodKey.Value].Single(r => r.Row.FormulaDefId == reading).SourceTemplateCode);
+        Assert.Null(many[doc.PeriodKey.Value].Single(r => r.Row.FormulaDefId == plain).SourceTemplateCode);
+    }
+
+    private static async Task<int> InsertFormulaAsync(EcrDbContext db, TestDocument doc, string expression)
+    {
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT INTO cfg.FormulaDef (TableDefId, ColumnDefId, Scope, Dialect, Expression) VALUES ({doc.TableDefId}, {doc.ColumnDefIds[2]}, 0, 0, {expression});");
+        return await db.Database
+            .SqlQuery<int>($"SELECT MAX(Id) AS Value FROM cfg.FormulaDef WHERE TableDefId = {doc.TableDefId}")
+            .SingleAsync();
+    }
+
     private static LocalizedText Text(string en) => new(new Dictionary<string, string> { ["en"] = en });
 
     private static FormulaErrorRow Row(TestDocument doc, int row, string kind, string code)

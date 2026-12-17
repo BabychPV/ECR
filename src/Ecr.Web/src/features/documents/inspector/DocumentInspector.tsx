@@ -155,8 +155,11 @@ export interface DocumentInspectorProps {
   readonly calcIssues?: readonly MonthUnmatchedRows[] | undefined;
   /** ✎ D-584: перехід у рядок/комірку таблиці (причини розрахунку, обов'язкові комірки). */
   readonly onRevealCell?: ((tableInstanceId: number, rowKey: string, columnCode: string | null) => void) | undefined;
-  /** «Open HSE400» місяця; `false` — документа HSE400 не знайдено. */
-  readonly onOpenHse400?: ((periodKey: number) => Promise<boolean>) | undefined;
+  /**
+   * «Open HSE400» місяця — документ шаблону-джерела (`templateCode` з сервера; `null` — будь-яке джерело документа);
+   * `false` — документа не знайдено.
+   */
+  readonly onOpenSourceDocument?: ((periodKey: number, templateCode: string | null) => Promise<boolean>) | undefined;
   /** Відкрити документ-джерело (причини джерела HSE400). */
   readonly onOpenSource?: ((documentId: number, periodKey: number) => void) | undefined;
   /** «Check document» у Issues (та сама дія, що «Validate»). */
@@ -187,7 +190,7 @@ export function DocumentInspector({
   checkedAt = null,
   calcIssues = NoCalc,
   onRevealCell,
-  onOpenHse400,
+  onOpenSourceDocument,
   onOpenSource,
   onValidate,
   onRevalidate,
@@ -382,8 +385,8 @@ export function DocumentInspector({
       case 'source':
         onOpenSource?.(target.documentId, target.periodKey);
         return;
-      case 'hse400':
-        void onOpenHse400?.(target.periodKey).then(
+      case 'sourceDocument':
+        void onOpenSourceDocument?.(target.periodKey, target.templateCode).then(
           (found) => {
             if (!found) notifications.show({ color: 'statusWarning', message: t('document.calcIssues.hse400NotFound', { year: String(Math.trunc(target.periodKey / 100)) }) });
           },
@@ -413,9 +416,9 @@ export function DocumentInspector({
   const technical = useMemo(
     () =>
       canViewCalculation
-        ? { documentId, userId, tables, onOpenCell: onTechnicalCell, onOpenHse400, onOpenSource }
+        ? { documentId, userId, tables, onOpenCell: onTechnicalCell, onOpenSourceDocument, onOpenSource }
         : undefined,
-    [canViewCalculation, documentId, userId, tables, onTechnicalCell, onOpenHse400, onOpenSource],
+    [canViewCalculation, documentId, userId, tables, onTechnicalCell, onOpenSourceDocument, onOpenSource],
   );
 
   // ✎ LAND-YEAR L7b: документ «рік» — «Year 2026» замість місяця-якоря («January 2026» читалося як «показано січень»).

@@ -424,7 +424,8 @@ public sealed class MonthColumnArgumentsRoutedSqlTests(SqlServerFixture sql, ITe
             await ExecuteAsync($"UPDATE doc.Project SET PeriodKind = {(int)PeriodKind.Yearly} WHERE Id = {doc.ProjectId};");
         }
 
-        return new World(builder, doc, instances, rows, Metadata(doc, tableCode));
+        var keys = rowKeys.Concat(extra?.Values.SelectMany(k => k) ?? []).Distinct(StringComparer.Ordinal);
+        return new World(builder, doc, instances, rows, Metadata(doc, tableCode, keys));
     }
 
     private async Task<Dictionary<string, long>> InsertRowsAsync(
@@ -493,12 +494,12 @@ public sealed class MonthColumnArgumentsRoutedSqlTests(SqlServerFixture sql, ITe
         return new MonthColumnRouter(db, Substitute.For<IConfiguration>(), registry);
     }
 
-    private static IMetadataCache Metadata(TestDocument doc, string tableCode)
+    private static IMetadataCache Metadata(TestDocument doc, string tableCode, IEnumerable<string> rowKeys)
     {
         var sheet = new SheetDef(doc.TemplateVersionId, EcrCode.Create($"SH{doc.SheetDefId}"), Text("Sheet"), 1);
         SetId(sheet, doc.SheetDefId);
         var table = new TableDef(doc.SheetDefId, EcrCode.Create(tableCode), Text(tableCode), 1,
-            TableLayoutKind.MonthsInColumns, TableRowMode.Dynamic);
+            TableLayoutKind.MonthsInColumns, TableRowMode.Mixed /* ✎ PR11: розрахункові рядки — у шаблоні */);
         SetId(table, doc.TableDefId);
         for (var m = 1; m <= 12; m++)
         {
@@ -506,6 +507,13 @@ public sealed class MonthColumnArgumentsRoutedSqlTests(SqlServerFixture sql, ITe
             column.SetMonth(true, (byte)m);
             SetId(column, doc.MonthColumnDefIds[m - 1]);
             table.AddColumn(column);
+        }
+
+        // ✎ no-hardcode PR11: розрахункові рядки — рядки шаблону «лише для читання» (у фікстурі — ключі F_…).
+        var ordinal = 0;
+        foreach (var key in rowKeys)
+        {
+            table.AddRow(CalculatedRowFixture.Mark(new RowDef(doc.TableDefId, RowKey.Create(key), ++ordinal, Text(key), RowKind.Item)));
         }
 
         sheet.AddTable(table);

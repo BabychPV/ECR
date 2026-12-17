@@ -5525,6 +5525,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/{id}/sheets/{sheetDefId}/activity` | `Document.View` | 3 |
 | `GET` | `/api/v1/documents/{id}/sheets/{sheetDefId}/changes` | `Document.View` (живе оновлення сітки: `periodKey`, `since` — маркер попереднього опитування; → `SheetChangesDto { marker, changed, lastChangedByUserId, lastChangedBy, lastChangedAt, changedTables: [{ tableCode, tableInstanceId }] }`; власні записи викликача лише пересувають маркер; схована таблиця не потрапляє в `changedTables`; невидимий документ і схований аркуш — 404; `Cache-Control: no-store`) | 8 |
 | `GET` | `/api/v1/documents/{id}/calc-status` | `Document.View` (✎ D-577 L3: `periodKey`; → `DocumentCalcStatusDto { resultsStale, resultsStaleSince, staleMonths: [{ periodKey, since, recalculable, lockedReason }], activeJobs: [{ jobId, state, kind, percent, queuePosition, estimatedStartAt, stepDone, stepTotal, currentPeriodKey, own, startedByDisplayName }], calculatedAt, lastFailure }`; `resultsStale` — лише місяці, які перерахунок перерахує (Q3); невидимий документ — 404; `Cache-Control: no-store`) | 8 |
+| `GET` | `/api/v1/documents/{id}/source-templates` | `Document.View` (✎ no-hardcode-templates PR9d: → `DocumentSourceTemplateDto[] { templateId, templateCode }` — шаблони, документи яких цей документ читає напряму (ребра `DOCVALUE` графа залежностей), за Id; порожньо — джерел немає; невидимий документ — 404. Клієнт: «Відкрити джерело» панелі проблем шукає документ року цих шаблонів замість коду шаблону в коді) | 8 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/required-inputs` | `Document.View` (✎ D-577 L6 / D-578: порожні обов'язкові входи методологій у рядках з введеним значенням і наперед заданих; → `RequiredInputsDto { cells: [{ rowKey, columnCode, level: block або warn, methodologies, message, derived }], total, truncated }`; доступ як у зрізу; сховані колонки відсутні) | 8 |
 | `GET` | `/api/v1/documents/{id}/submission-target` | `Document.View` | 3 |
 | `GET` | `/api/v1/documents/{id}/submission-targets/compact` | `Document.View` (✎ perf-live-doc96 / perf-doc93: цілі кількох аркушів одним запитом — `periodKey`, `sheetDefId[]`, `sheetCopyId[]` (0 = оригінал); ціль аркуша — те саме, що окремий `submission-target`, або `null`, якщо окремий запит дав би 404/403 (клієнт питає такий аркуш окремо); ≤ 200 аркушів, решта `null`; невидимий документ — 404; повну пакетну форму `GET …/submission-targets` прибрано — її єдиним споживачем був клієнт; → `CompactSubmissionTargetItemDto[] { sheetDefId, sheetCopyId, target, full }`: `target` — `{ targetPeriodKey, nextPeriodKey, periods, monthStates[{periodKey, sheetStatus, canDecide, canRecall, canReturn, unapprovedSourcePeriodKey}], monthTables[], anchorUnapprovedSourcePeriodKey, monthColumnCodes }` — стан місяця один раз; `monthColumns` клієнт відновлює з `monthColumnCodes` колонок таблиць `monthTables`; `full` — повна ціль, якщо компактна форма втратила б дані) | 8 |
@@ -6426,6 +6427,13 @@ public sealed class NotFoundException(string errorCode, string message)
 > лише факт. `canOpen` (`B4`) — те саме рішення, що картка документа (`Document.View` у проєкті ∧ видимість / звужена роль
 > / надання учасника). R-1: усе, що залежить від станів аркушів, — `null`, фільтр класів не застосовується
 > (`filterApplied = false`), порядок — за кодами.
+>
+> ✎ 2026-12-17 (F-6, нічний прогін L9): `totals` і `nextDeadline` — по документах **обсягу** = період ∩ `projectId` ∩
+> `search` (не «по ВСІХ», як вище); фільтр класу (`filter`) обсяг не звужує — лічильник чипа = `matching` за цим чипом.
+> `totals.projects` — проєктів в обсязі (з пошуком — з знайденими документами). `projects` лишається повним переліком
+> періоду (вибір проєкту, секції); «у періоді немає документів» клієнт рахує з `Σ projects[].documents`. Форма відповіді
+> не змінилась; описи полів у `openapi.snapshot.json` (`CampaignDocumentsResponse.Totals` «по ВСІХ документах періоду»)
+> оновляться разом зі знімком контракту.
 >
 > ⛔ **B2 — розширення `Q15-07`** (рішення власника 16.12): «лише лічильники» доповнено **іменами тих, хто має діяти**
 > по документу (`nextStep { actor: DataEntry | Approver | None, names, namesTruncated }`), і для проєктів, на які в

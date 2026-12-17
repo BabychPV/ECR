@@ -126,7 +126,7 @@ public sealed partial class AirLimitsImportHttpTests(SqlServerFixture sql, ITest
         Assert.Equal(("Lookup", "LAND_REGION", true), (columns["REGION"].GetProperty("dataType").GetString(), columns["REGION"].GetProperty("listRegistryCode").GetString(), columns["REGION"].GetProperty("required").GetBoolean()));
         Assert.Equal(("Lookup", "AIR_AREA", false), (columns["AREA"].GetProperty("dataType").GetString(), columns["AREA"].GetProperty("listRegistryCode").GetString(), columns["AREA"].GetProperty("required").GetBoolean()));
 
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(new Uri($"/api/v1/permit-types/{AirLimitsSchema.RetiredTypeCode}", UriKind.Relative))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(new Uri($"/api/v1/permit-types/AIR_LIMITS", UriKind.Relative))).StatusCode);
     }
 
     /// <summary>
@@ -1481,7 +1481,7 @@ public sealed partial class AirLimitsImportHttpTests(SqlServerFixture sql, ITest
         var before = await db.PermitTypeDefs.AsNoTracking().Where(p => p.Code == AirLimitsSchema.TypeCode).Select(p => new { p.Id, p.Version, p.Status }).ToListAsync();
 
         var missing = $"NO_SUBST_{Guid.NewGuid():N}"[..20].ToUpperInvariant();
-        using (var broken = new EcrApiFactory(sql) { ExtraServices = s => s.AddSingleton(new AirLimitsSettings(NaeTreeSchema.RegistryCode, missing, AirTestSettings.RegionRegistry)) })
+        using (var broken = new EcrApiFactory(sql) { ExtraServices = s => s.AddSingleton(new AirLimitsSettings(NaeTreeSchema.RegistryCode, missing, AirTestSettings.RegionRegistry, AirTestSettings.AreaRegistry)) })
         {
             using var client = await SignedInAsync(broken, Admin);
             using var refused = await client.PostAsync(new Uri("/api/v1/air-limits/provision", UriKind.Relative), null);

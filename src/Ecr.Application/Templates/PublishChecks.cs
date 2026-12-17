@@ -669,6 +669,49 @@ public static class PublishChecks
     }
 
     /// <summary>
+    /// ✎ no-hardcode PR11: коди довідників, які називають літералом функції довідників (<c>REG*</c>, <c>ROW.*</c>) живі формули
+    /// й активні правила версії — ребра <see cref="DependencyExtractor.KindRegistry"/> без таблиці (той самий видобувач, що пише
+    /// <c>cfg.RegistryUse</c>). Замінює перелік «виведених» кодів у коді: довідник, якого немає, — це дані, а не константа.
+    /// </summary>
+    /// <param name="version">Версія зі структурою.</param>
+    /// <param name="formulaEngine">Рушій формул (розбір і видобування залежностей).</param>
+    /// <returns>Коди без регістру; нерозібрані вирази пропускаються (їх відхиляє синтаксична перевірка).</returns>
+    public static IReadOnlySet<string> MentionedRegistryCodes(TemplateVersion version, IFormulaEngine formulaEngine)
+    {
+        ArgumentNullException.ThrowIfNull(version);
+        ArgumentNullException.ThrowIfNull(formulaEngine);
+
+        var codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        TemplateVersionSnapshot? snapshot = null;
+        foreach (var table in LiveTables(version.Sheets))
+        {
+            var texts = table.Formulas.Where(f => !f.IsDeleted).Select(f => (f.Expression, f.Dialect))
+                .Concat(table.ValidationRules.Where(r => r.IsActive).Select(r => (r.Expression, Dialect: ExpressionDialect.Template)));
+            foreach (var (text, dialect) in texts)
+            {
+                if (formulaEngine.Parse(text, dialect).Expression is not { } parsed)
+                {
+                    continue;
+                }
+
+                snapshot ??= Snapshot(version);
+                var extraction = formulaEngine.ExtractDependencies(parsed, snapshot, new DependencyContext(table.Id, null, null));
+                foreach (var dependency in extraction.Dependencies)
+                {
+                    if (dependency.DependsOnKind == DependencyExtractor.KindRegistry
+                        && dependency.TableDefId is null
+                        && !string.IsNullOrWhiteSpace(dependency.RowKey))
+                    {
+                        codes.Add(dependency.RowKey);
+                    }
+                }
+            }
+        }
+
+        return codes;
+    }
+
+    /// <summary>
     /// ✎ P4: живі формули й активні правила версії, що називають довідник (те саме «ціле слово», що в остаточному видаленні
     /// довідника), — готові зауваження <c>expr.registryUnknown</c>; застосовні, коли довідника вже немає.
     /// </summary>

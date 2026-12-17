@@ -11991,6 +11991,25 @@
         ],
         "type": "object"
       },
+      "DocumentSourceTemplateDto": {
+        "description": "✎ no-hardcode-templates PR9d: шаблон, документ якого читає документ-споживач напряму.",
+        "properties": {
+          "templateCode": {
+            "description": "Його код (фільтр `templateCode` переліку документів).",
+            "type": "string"
+          },
+          "templateId": {
+            "description": "Шаблон-джерело.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "templateId",
+          "templateCode"
+        ],
+        "type": "object"
+      },
       "DocumentStatus": {
         "description": "Стан документа у робочому процесі.",
         "enum": [
@@ -14560,6 +14579,13 @@
                 "$ref": "#/components/schemas/FormulaErrorSourceDto",
                 "description": "Комірка-причина для Blocked; `null` — для Error або джерело закрите."
               }
+            ]
+          },
+          "sourceTemplateCode": {
+            "description": "✎ no-hardcode-templates PR9d: формула читає документ шаблону-джерела напряму (ребро DOCVALUE) — код цього шаблону;\nклієнт показує причину «дані джерела» і веде до документа цього шаблону. `null` — формула документа-джерела не\nчитає або хоч один вхід читачеві закритий (як і Formula).",
+            "type": [
+              "null",
+              "string"
             ]
           },
           "tableCode": {
@@ -33572,6 +33598,14 @@
         ],
         "type": "object"
       },
+      "RowCalculationRole": {
+        "enum": [
+          "None",
+          "Calculated",
+          "CalculatedZeroesTable",
+          null
+        ]
+      },
       "RowCalculationStatusDto": {
         "description": "✎ R3 F2 (AC-8): calculation status of a row in the current run.",
         "properties": {
@@ -33633,6 +33667,9 @@
       "RowDefDto": {
         "description": "Рядок у відповіді на запис/читання через цей обробник.",
         "properties": {
+          "calculationRole": {
+            "$ref": "#/components/schemas/RowCalculationRole"
+          },
           "cellDefaults": {
             "additionalProperties": {
               "type": "string"
@@ -35496,6 +35533,17 @@
       "SaveRowDefRequest": {
         "description": "Налаштування рядка фіксованої таблиці чернетки (`W5.2`).",
         "properties": {
+          "calculationRole": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RowCalculationRole",
+                "description": "✎ no-hardcode PR11: роль рядка в розрахунку таблиці «місяці в колонках» (вхід / розрахунковий / розрахунковий-запобіжник, чий\nнуль обнуляє таблицю місяця). `null`/відсутній — НЕ чіпати наявну."
+              }
+            ]
+          },
           "cellDefaults": {
             "additionalProperties": {
               "type": "string"
@@ -44202,6 +44250,16 @@
         "additionalProperties": false,
         "description": "Рядок таблиці.",
         "properties": {
+          "calculationRole": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RowCalculationRole"
+              }
+            ]
+          },
           "cellDefaults": {
             "additionalProperties": {
               "type": "string"
@@ -44765,6 +44823,10 @@
           "allowManualOverride": {
             "description": "✎ D-461: формула рядка дозволяє ручне значення. ⚠ Цілі формули рядка в колонках вводу редагуються й без\nпрапорця (поведінка до D-461 не змінена) — прапорець для них зберігається, але на редагування не впливає.",
             "type": "boolean"
+          },
+          "calculationRole": {
+            "$ref": "#/components/schemas/RowCalculationRole",
+            "description": "✎ no-hardcode PR11: роль рядка в розрахунку таблиці «місяці в колонках»."
           },
           "exportAliases": {
             "additionalProperties": {
@@ -63892,6 +63954,78 @@
         "summary": "B80 N5 (D-554, рішення людини 19.11): адміністратор явно просить перерахувати і ЗАТВЕРДЖЕНІ залежні документи-споживачі\nаркуша-джерела. Право `Calculation.RecalculateApprovedDependents` (інакше 403), причина обов'язкова (422),\nвідбиток впливу — з `GET …/source-impact?action=edit` (застарілий — 409). Усе логується.",
         "tags": [
           "Documents"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/source-templates": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Документ.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentSourceTemplateDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentSourceTemplateDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentSourceTemplateDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Шаблони, документи яких цей документ читає напряму (`DOCVALUE` у формулах шаблону чи методологій, що в нього\nпишуть), за Id шаблону. Порожньо — документ джерел не читає. Право `Document.View`; невидимий документ — 404.",
+        "tags": [
+          "DocumentSourceTemplates"
         ]
       }
     },
@@ -103211,6 +103345,9 @@
     },
     {
       "name": "DocumentSources"
+    },
+    {
+      "name": "DocumentSourceTemplates"
     },
     {
       "name": "DocumentVersions"

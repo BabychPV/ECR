@@ -480,7 +480,7 @@ public sealed class GetCalculationIssuesHandler(
                         .Select(i => new FormulaErrorInputDto(
                             i.TableCode ?? string.Empty, i.RowKey, i.ColumnCode ?? string.Empty, i.PeriodOffset, ValueOf(i)))]
                     : null,
-                source, v.Row.Since, dependentCount, monthNumber);
+                source, v.Row.Since, dependentCount, monthNumber, hidden ? null : v.SourceTemplateCode);
         })], visible.Count);
     }
 

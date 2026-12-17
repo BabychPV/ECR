@@ -2605,29 +2605,16 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'campaign.pickPeriod',             N'en', N'Pick a period', 1),
     (N'campaign.emptyTitle',             N'en', N'No projects in this period', 1),
     (N'campaign.emptyHint',              N'en', N'No project has reporting for this period, so there is no campaign to review.', 1),
-    (N'campaign.truncatedTitle',         N'en', N'Showing {shown} of {total} projects', 1),
-    -- ⚠ Обрізано лише ПЕРЕЛІК: підсумки й лічильники класів сервер рахує по
-    -- всіх проєктах періоду (`totals`). Колишня підказка `truncatedHint`
-    -- казала протилежне і прибрана разом із `laggingCount` і
-    -- `nobodyLaggingHint` — клієнт їх більше не просить. MERGE тут лише
-    -- додає, тож у вже розгорнутих базах ці рядки лишаються мертвими.
-    (N'campaign.truncatedListHint',      N'en', N'Only the list is cut short. The totals above count all {total} projects of the period.', 1),
-    (N'campaign.laggingTitle',           N'en', N'Holding up the campaign', 1),
-    (N'campaign.nobodyLagging',          N'en', N'Nobody is holding up the campaign', 1),
-    (N'campaign.nobodyLaggingServerHint', N'en', N'No project is past its submission deadline or close to it. Projects still in progress are counted in the totals.', 1),
+    -- Ключі старого огляду по проєктах (обрізаний перелік, «хто затримує», колонки) прибрано
+    -- (features/CAMPAIGN-scope-l9.sql, #UiRemoved): екран кампанії по документах їх не просить.
     -- Клас проєкту рахує сервер (`CampaignProgressRule`): Done — усе
     -- затверджено і є зріз; Overdue — строк минув; AtRisk — до останнього дня
     -- подання лишилося мало; решта — InProgress.
     (N'campaign.progress.Overdue',       N'en', N'Overdue', 1),
     (N'campaign.progress.AtRisk',        N'en', N'At risk', 1),
-    (N'campaign.progress.InProgress',    N'en', N'In progress', 1),
     (N'campaign.progress.Done',          N'en', N'Done', 1),
-    (N'campaign.progressColumn',         N'en', N'Status', 1),
     (N'campaign.lastSubmissionDay',      N'en', N'Last day to submit', 1),
     (N'campaign.deadlineUnknown',        N'en', N'No deadline yet', 1),
-    (N'campaign.projectCode',            N'en', N'Project code', 1),
-    (N'campaign.projectName',            N'en', N'Project', 1),
-    (N'campaign.documents',              N'en', N'Documents', 1),
     -- ⛔ UI-аудит, lane 6: побудова успішно завершується майже одразу, але
     -- список не оновлювався — ці два рядки супроводжують нове стеження за
     -- задачею (`jobFollow.ts`), не саму постановку в чергу.

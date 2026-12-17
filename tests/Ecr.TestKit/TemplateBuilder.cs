@@ -90,6 +90,11 @@ public sealed class TemplateBuilder
         ArgumentNullException.ThrowIfNull(table);
 
         var row = new RowDef(table.Id, RowKey.Create(rowKey), ordinal ?? table.Rows.Count + 1, Text(rowKey), kind);
+        if (table.LayoutKind == TableLayoutKind.MonthsInColumns)
+        {
+            CalculatedRowFixture.Mark(row); // ✎ no-hardcode PR11: розрахунковий рядок фікстури — «лише для читання»
+        }
+
         SetId(row, _nextId++);
         table.AddRow(row);
         _rows[(table.Id, rowKey)] = row;

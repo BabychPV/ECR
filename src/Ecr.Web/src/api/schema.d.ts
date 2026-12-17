@@ -11233,6 +11233,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{id}/source-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Шаблони, документи яких цей документ читає напряму (`DOCVALUE` у формулах шаблону чи методологій, що в нього
+         *     пишуть), за Id шаблону. Порожньо — документ джерел не читає. Право `Document.View`; невидимий документ — 404.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Документ. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocumentSourceTemplateDto"][];
+                        "text/json": components["schemas"]["DocumentSourceTemplateDto"][];
+                        "text/plain": components["schemas"]["DocumentSourceTemplateDto"][];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{id}/submission-target": {
         parameters: {
             query?: never;
@@ -44981,6 +45036,16 @@ export interface components {
              */
             templateId: number;
         };
+        /** @description ✎ no-hardcode-templates PR9d: шаблон, документ якого читає документ-споживач напряму. */
+        DocumentSourceTemplateDto: {
+            /** @description Його код (фільтр `templateCode` переліку документів). */
+            templateCode: string;
+            /**
+             * Format: int32
+             * @description Шаблон-джерело.
+             */
+            templateId: number;
+        };
         /**
          * @description Стан документа у робочому процесі.
          * @enum {unknown}
@@ -46365,6 +46430,12 @@ export interface components {
              */
             since: string;
             source: null | components["schemas"]["FormulaErrorSourceDto"];
+            /**
+             * @description ✎ no-hardcode-templates PR9d: формула читає документ шаблону-джерела напряму (ребро DOCVALUE) — код цього шаблону;
+             *     клієнт показує причину «дані джерела» і веде до документа цього шаблону. `null` — формула документа-джерела не
+             *     читає або хоч один вхід читачеві закритий (як і Formula).
+             */
+            sourceTemplateCode?: null | string;
             /** @description Код таблиці. */
             tableCode: string;
         };
@@ -55396,6 +55467,8 @@ export interface components {
             /** @description `null` — counted; `inactive` / `emptyStatus` — why not. */
             reason: null | string;
         };
+        /** @enum {unknown} */
+        RowCalculationRole: "None" | "Calculated" | "CalculatedZeroesTable" | null;
         /** @description ✎ R3 F2 (AC-8): calculation status of a row in the current run. */
         RowCalculationStatusDto: {
             /** @description Methodologies that counted the row. */
@@ -55419,6 +55492,7 @@ export interface components {
         };
         /** @description Рядок у відповіді на запис/читання через цей обробник. */
         RowDefDto: {
+            calculationRole?: components["schemas"]["RowCalculationRole"];
             cellDefaults?: null | {
                 [key: string]: string;
             };
@@ -56275,6 +56349,7 @@ export interface components {
         };
         /** @description Налаштування рядка фіксованої таблиці чернетки (`W5.2`). */
         SaveRowDefRequest: {
+            calculationRole?: null | components["schemas"]["RowCalculationRole"];
             /**
              * @description ✎ B175: значення комірок рядка за замовчуванням, код колонки → текст (Lookup — код запису; `""` — прибрати
              *     дефолт колонки). `null` — не чіпати наявні; `{}` — прибрати всі.
@@ -60068,6 +60143,7 @@ export interface components {
         };
         /** @description Рядок таблиці. */
         TemplatePackageRowDto: {
+            calculationRole?: null | components["schemas"]["RowCalculationRole"];
             cellDefaults: null | {
                 [key: string]: string;
             };
@@ -60218,6 +60294,8 @@ export interface components {
              *     прапорця (поведінка до D-461 не змінена) — прапорець для них зберігається, але на редагування не впливає.
              */
             allowManualOverride?: boolean;
+            /** @description ✎ no-hardcode PR11: роль рядка в розрахунку таблиці «місяці в колонках». */
+            calculationRole?: components["schemas"]["RowCalculationRole"];
             /** @description ✎ no-hardcode-templates: імена, які рядок дає як запасне джерело, → пріоритет; `null` — немає. */
             exportAliases?: null | {
                 [key: string]: number;

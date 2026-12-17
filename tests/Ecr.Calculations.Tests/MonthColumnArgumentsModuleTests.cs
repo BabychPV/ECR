@@ -75,7 +75,7 @@ public sealed class MonthColumnArgumentsModuleTests
         Assert.Equal(0m, cells[(InstanceC, "F_Inverse", "M01")]);
         Assert.Equal(0m, cells[(InstanceC, "F_Shifted", "M01")]);
 
-        foreach (var rowKey in RowsC.Keys.Where(MonthColumnArgumentsModule.IsCalculatedRow))
+        foreach (var rowKey in RowsC.Keys.Where(IsCalculatedKey))
         {
             var output = await module.ExecuteAsync(Input(InstanceC, rowKey), CancellationToken.None);
             Assert.DoesNotContain(output.Trace, s => s.StepCode == "M01");
@@ -89,6 +89,61 @@ public sealed class MonthColumnArgumentsModuleTests
 
         // Правило не виходить за межі таблиці: у TA лютневе ділення на нуль лишається порожнім.
         Assert.False(cells.ContainsKey((InstanceA, "F_Ratio", "M02")));
+    }
+
+    /// <summary>
+    /// ✎ огляд L #1286 (HIGH): запобіжник нуля — роль рядка в даних шаблону, а не ім'я цілі в коді. Рядок перейменовано
+    /// (<c>F_MolWeight</c>, ціль <c>MolWeight</c>) з роллю запобіжника — правило діє; рядок із колишнім ім'ям без ролі запобіжника —
+    /// звичайний розрахунок, таблиця не обнуляється.
+    /// </summary>
+    /// <remarks>Мутація: <c>ZeroesTableRows.Contains</c> → порівняння з колишнім ім'ям — обидва кроки червоні.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    public async Task Запобіжник_нуля_це_роль_рядка_а_не_імя_цілі()
+    {
+        // Перейменований рядок-запобіжник (інший шаблон/інша назва) — та сама поведінка, що й у старої системи.
+        var renamed = new Dictionary<string, long> { ["Gas"] = 21, ["F_MolWeight"] = 22, ["F_Inverse"] = 23, ["F_Shifted"] = 24 };
+        var cells = await RunAll(
+            NewModule(renamed, row =>
+            {
+                if (row.RowKeyValue == "F_MolWeight")
+                {
+                    row.SetCalculationRole(RowCalculationRole.CalculatedZeroesTable);
+                }
+            }, zeroTarget: "MolWeight"),
+            renamed);
+        Assert.Equal(0m, cells[(InstanceC, "F_MolWeight", "M01")]);
+        Assert.Equal(0m, cells[(InstanceC, "F_Inverse", "M01")]);
+        Assert.Equal(0m, cells[(InstanceC, "F_Shifted", "M01")]);
+
+        // Колишнє ім'я цілі без ролі запобіжника — звичайний розрахунок: ділення на нуль порожнє, константа рахується.
+        cells = await RunAll(NewModule(adjustC: row =>
+        {
+            if (row.RowKeyValue == "F_MolecularWeight")
+            {
+                row.SetCalculationRole(RowCalculationRole.Calculated);
+            }
+        }));
+        Assert.Equal(0m, cells[(InstanceC, "F_MolecularWeight", "M01")]);
+        Assert.False(cells.ContainsKey((InstanceC, "F_Inverse", "M01")));
+        Assert.Equal(5m, cells[(InstanceC, "F_Shifted", "M01")]);
+    }
+
+    /// <summary>
+    /// ✎ огляд L #1286 (LOW): два розрахункові рядки з однаковою короткою ціллю (<c>F_X</c>, <c>G_X</c>) — коротке ім'я не адресує
+    /// жоден (не «перший, хто встиг»); повний ключ адресує свій рядок.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    public void Неоднозначна_коротка_ціль_не_адресує_жоден_рядок()
+    {
+        var targets = MonthColumnCalculatedRows.Targets(["F_X", "G_X", "F_Y"]);
+
+        Assert.False(targets.ContainsKey("X"));
+        Assert.Equal("F_X", targets["F_X"]);
+        Assert.Equal("G_X", targets["G_X"]);
+        Assert.Equal("F_Y", targets["Y"]);
+        Assert.Equal("F_Y", targets["f_y"]);
     }
 
     [Fact]
@@ -228,17 +283,17 @@ public sealed class MonthColumnArgumentsModuleTests
         Assert.Equal(typeof(GenericCalculationModule), registered[^1]);
     }
 
-    private static IEnumerable<(long Instance, string RowKey)> AllRows()
+    private static IEnumerable<(long Instance, string RowKey)> AllRows(IReadOnlyDictionary<string, long>? rowsC = null)
         => RowsA.Keys.Select(k => (InstanceA, k))
             .Concat(RowsB.Keys.Select(k => (InstanceB, k)))
-            .Concat(RowsC.Keys.Select(k => (InstanceC, k)));
+            .Concat((rowsC ?? RowsC).Keys.Select(k => (InstanceC, k)));
 
     /// <summary>Як оркестратор: виклик на кожен рядок обох таблиць; результат — комірки (таблиця, рядок, колонка).</summary>
     private static async Task<Dictionary<(long Instance, string Row, string Column), decimal>> RunAll(
-        MonthColumnArgumentsModule module)
+        MonthColumnArgumentsModule module, IReadOnlyDictionary<string, long>? rowsC = null)
     {
         var cells = new Dictionary<(long Instance, string Row, string Column), decimal>();
-        foreach (var (instance, rowKey) in AllRows())
+        foreach (var (instance, rowKey) in AllRows(rowsC))
         {
             var output = await module.ExecuteAsync(Input(instance, rowKey), CancellationToken.None);
             Assert.Equal(instance, output.TableInstanceId);
@@ -266,12 +321,14 @@ public sealed class MonthColumnArgumentsModuleTests
             CalendarMode: CalendarMode.Actual,
             TraceLevel: trace);
 
-    private static MonthColumnArgumentsModule NewModule()
+    private static MonthColumnArgumentsModule NewModule(
+        Dictionary<string, long>? rowsC = null, Action<RowDef>? adjustC = null, string zeroTarget = "MolecularWeight")
     {
-        var tableA = Table(TableA, "TA", TableLayoutKind.MonthsInColumns, firstColumnId: 100);
-        var tableB = Table(TableB, "TB", TableLayoutKind.MonthsInColumns, firstColumnId: 200);
+        rowsC ??= RowsC;
+        var tableA = Table(TableA, "TA", TableLayoutKind.MonthsInColumns, firstColumnId: 100, rows: RowsA.Keys);
+        var tableB = Table(TableB, "TB", TableLayoutKind.MonthsInColumns, firstColumnId: 200, rows: RowsB.Keys);
         var plain = Table(TablePlain, "TP", TableLayoutKind.MonthsInColumns, firstColumnId: 300, months: false);
-        var tableC = Table(TableC, "TC", TableLayoutKind.MonthsInColumns, firstColumnId: 400);
+        var tableC = Table(TableC, "TC", TableLayoutKind.MonthsInColumns, firstColumnId: 400, rows: rowsC.Keys, adjust: adjustC);
 
         var sheet = new SheetDef(TemplateVersion, EcrCode.Create("S1"), Name("S1"), 1);
         sheet.AddTable(tableA);
@@ -295,7 +352,7 @@ public sealed class MonthColumnArgumentsModuleTests
             new TableInstanceRef(InstancePlain, DocumentId, TablePlain, TemplateVersion, Period),
             new TableInstanceRef(InstanceC, DocumentId, TableC, TemplateVersion, Period),
         ]);
-        rows.GetRowIdsAsync(InstanceC, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(RowsC);
+        rows.GetRowIdsAsync(InstanceC, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(rowsC);
         rows.GetRowIdsAsync(InstanceA, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(RowsA);
         rows.GetRowIdsAsync(InstanceB, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(RowsB);
         rows.GetRowIdsAsync(InstancePlain, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
@@ -321,8 +378,8 @@ public sealed class MonthColumnArgumentsModuleTests
         cellStore.ReadSliceAsync(InstancePlain, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns([]);
         cellStore.ReadSliceAsync(InstanceC, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(
         [
-            Cell(TableC, RowsC["Gas"], 400, 0m),
-            Cell(TableC, RowsC["Gas"], 401, 2m),
+            Cell(TableC, rowsC["Gas"], 400, 0m),
+            Cell(TableC, rowsC["Gas"], 401, 2m),
         ]);
 
         var periods = Substitute.For<IPeriodStore>();
@@ -339,7 +396,7 @@ public sealed class MonthColumnArgumentsModuleTests
 
         return new MonthColumnArgumentsModule(
             new RealFormulaEngine(),
-            Methodologies(),
+            Methodologies(zeroTarget),
             new ConstantResolver(Substitute.For<IConstantStore>()),
             new CalendarContext(),
             units,
@@ -350,7 +407,7 @@ public sealed class MonthColumnArgumentsModuleTests
             rows);
     }
 
-    private static IMethodologyStore Methodologies()
+    private static IMethodologyStore Methodologies(string zeroTarget = "MolecularWeight")
     {
         (string Code, string Expression)[] source =
         [
@@ -360,8 +417,8 @@ public sealed class MonthColumnArgumentsModuleTests
             ("X400_TA_Ratio", "Round(!X400_TA_Sum / @GCV.X400_TA_Methane, 2)"),
             ("X400_TA_Double", "!X400_TA_Ratio * 2"),
             ("X400_TB_Scaled", "Round(@GCV.X400_TB_Flow * !Common_K + !X400_TA_Sum, 1)"),
-            ("X400_TC_MolecularWeight", "@GCV.X400_TC_Gas * 2"),
-            ("X400_TC_Inverse", "1 / !X400_TC_MolecularWeight"),
+            ($"X400_TC_{zeroTarget}", "@GCV.X400_TC_Gas * 2"),
+            ("X400_TC_Inverse", $"1 / !X400_TC_{zeroTarget}"),
             ("X400_TC_Shifted", "5 + @GCV.X400_TC_Gas"),
         ];
 
@@ -383,10 +440,25 @@ public sealed class MonthColumnArgumentsModuleTests
         return store;
     }
 
-    private static TableDef Table(int id, string code, TableLayoutKind layout, int firstColumnId, bool months = true)
+    /// <summary>Фікстура: розрахункові рядки — ключі <c>F_…</c> (дані тесту), позначені в шаблоні «лише для читання».</summary>
+    private static bool IsCalculatedKey(string rowKey) => rowKey.StartsWith("F_", StringComparison.OrdinalIgnoreCase);
+
+    private static TableDef Table(
+        int id, string code, TableLayoutKind layout, int firstColumnId, bool months = true, IEnumerable<string>? rows = null,
+        Action<RowDef>? adjust = null)
     {
         var table = new TableDef(1, EcrCode.Create(code), Name(code), id, layout, TableRowMode.Fixed);
         SetId(table, id);
+
+        // ✎ no-hardcode PR11: модуль бере розрахункові рядки з шаблону (роль рядка), а не з префікса ключа.
+        var ordinal = 0;
+        foreach (var key in rows ?? [])
+        {
+            var row = new RowDef(id, RowKey.Create(key), ++ordinal, Name(key), RowKind.Item);
+            CalculatedRowFixture.Mark(row);
+            adjust?.Invoke(row);
+            table.AddRow(row);
+        }
 
         for (byte month = 1; month <= 3; month++)
         {

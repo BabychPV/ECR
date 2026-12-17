@@ -449,7 +449,7 @@ public sealed class TypeChecker(Func<string, FunctionSignature?>? signatures = n
         {
             Report(walk.Diagnostics, node.Arguments[0], "expr.sourceTemplateMustBeLiteral",
                 DiagnosticParams.Of(("function", node.Name)),
-                $"The source template of {node.Name} must be a string literal such as 'HSE400'.");
+                $"The source template of {node.Name} must be a string literal (a template code).");
             return Typed.Of(ExpressionValueType.Number);
         }
 
@@ -462,7 +462,7 @@ public sealed class TypeChecker(Func<string, FunctionSignature?>? signatures = n
         {
             Report(walk.Diagnostics, node.Arguments[0], "expr.sourceTemplateUnknown",
                 DiagnosticParams.Of(("function", node.Name), ("template", template)),
-                $"\"{template}\" is not a source template: {node.Name} reads a template with one document per project (HSE400).");
+                $"\"{template}\" is not a source template: {node.Name} reads a template with one document per project.");
             return Typed.Of(ExpressionValueType.Number);
         }
 
@@ -631,7 +631,7 @@ public sealed class TypeChecker(Func<string, FunctionSignature?>? signatures = n
             Infer(argument, walk, row);
             Report(walk.Diagnostics, argument,
                 "expr.registryCodeMustBeLiteral", DiagnosticParams.Of(("function", node.Name)),
-                $"The registry code of {node.Name} must be a string literal such as 'STREAM_CASE': "
+                $"The registry code of {node.Name} must be a string literal (a registry code): "
                 + "it is resolved when the formula is published.");
             return (null, null);
         }

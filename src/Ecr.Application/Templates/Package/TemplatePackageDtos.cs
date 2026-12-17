@@ -225,6 +225,7 @@ public sealed record TemplatePackageTableRefDto(string Sheet, string Table);
 // CellDefaults: Дефолти комірок: код колонки → текст.
 // ExportName: ✎ no-hardcode-templates — «назва для розрахунків» (null — ключ рядка, "" — не експортується).
 // ExportAliases: ✎ no-hardcode-templates — імена, які рядок дає як запасне джерело, → пріоритет.
+// CalculationRole: ✎ no-hardcode PR11 — роль рядка в розрахунку місячних колонок (null — рядок вводу).
 /// <summary>Рядок таблиці.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TemplatePackageRowDto(
@@ -237,7 +238,8 @@ public sealed record TemplatePackageRowDto(
     string? Style,
     IReadOnlyDictionary<string, string>? CellDefaults,
     string? ExportName = null,
-    IReadOnlyDictionary<string, int>? ExportAliases = null);
+    IReadOnlyDictionary<string, int>? ExportAliases = null,
+    RowCalculationRole? CalculationRole = null);
 
 // Column: Код колонки-цілі.
 // RowKey: Ключ рядка-цілі.

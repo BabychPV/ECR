@@ -54,7 +54,7 @@ const Issues: DocumentIssues = {
       problem: 'No HSE400 gas composition for June 2026',
       count: 3,
       entries: ['R1', 'R2', 'R3'].map((rowKey) => ({ key: rowKey, where: `Row ${rowKey}`, text: null, target: target(rowKey), pending: false })),
-      target: { type: 'hse400', periodKey: 202606 },
+      target: { type: 'sourceDocument', periodKey: 202606, templateCode: 'SRC_COMPOSITION' },
       targetLabel: 'openHse400',
     }),
   ],
@@ -187,7 +187,7 @@ describe('IssuesPanel', () => {
     expect(hse.querySelector('[data-issue-problem]')?.textContent).toBe('No HSE400 gas composition for June 2026');
     expect(hse.querySelector('[data-issue-count]')?.textContent).toContain('inspector.issues.rows');
     fireEvent.click(hse.querySelector<HTMLElement>('[data-issue-go]') as HTMLElement);
-    expect(onGo).toHaveBeenLastCalledWith({ type: 'hse400', periodKey: 202606 });
+    expect(onGo).toHaveBeenLastCalledWith({ type: 'sourceDocument', periodKey: 202606, templateCode: 'SRC_COMPOSITION' });
 
     fireEvent.click(hse.querySelector<HTMLElement>('[data-issue-expand]') as HTMLElement);
     const places = hse.querySelectorAll<HTMLElement>('[data-issue-place]');

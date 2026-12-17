@@ -83,18 +83,24 @@ public sealed class FlaringRegistryProvisioner(
     /// <summary>Операція рядка <c>aud.StructureChange</c> створеного довідника.</summary>
     public const string ProvisionOperation = "ProvisionFlaring";
 
+    // ✎ no-hardcode (людина 14.12): коди полів, які ця провізія САМА створює (схема системного довідника, не шаблон замовника);
+    // переглянутий виняток сторожа — NoTemplateCodeLiteralsTests.SystemCreated.
+    private const string FlareUnitField = "FLARE_UNIT";
+
+    private const string StreamField = "STREAM";
+
     private static readonly (string Code, string En, string Ru, CellDataType Type, bool Required)[] LocationFields =
     [
         ("AF_NAME", "AF location text", "Текст места AF", CellDataType.String, true),
         ("IS_ONSHORE", "Onshore", "Суша", CellDataType.Bool, true),
         ("TYPE_REPORT", "Report type (300/301/302)", "Тип отчёта (300/301/302)", CellDataType.Int, true),
-        ("FLARE_UNIT", "Flare unit (HP/LP)", "Факел (HP/LP)", CellDataType.String, false),
+        (FlareUnitField, "Flare unit (HP/LP)", "Факел (HP/LP)", CellDataType.String, false),
     ];
 
     private static readonly (string Code, string En, string Ru, CellDataType Type, bool Required)[] SplitFields =
     [
         ("SLOT", "Slot", "Слот", CellDataType.Int, true),
-        ("STREAM", "Stream", "Поток", CellDataType.Lookup, false),
+        (StreamField, "Stream", "Поток", CellDataType.Lookup, false),
         ("COEF", "Coefficient", "Коэффициент", CellDataType.Decimal, true),
         ("CASE_SUMMER", "Summer case (Apr–Sep)", "Летний кейс (апр–сен)", CellDataType.String, false),
         ("CASE_WINTER", "Winter case", "Зимний кейс", CellDataType.String, false),
@@ -104,7 +110,7 @@ public sealed class FlaringRegistryProvisioner(
     [
         ("COLUMN", "Gas column", "Столбец газа", CellDataType.String, true),
         ("TRAIN", "Train", "Поезд", CellDataType.String, true),
-        ("STREAM", "Stream", "Поток", CellDataType.Lookup, false),
+        (StreamField, "Stream", "Поток", CellDataType.Lookup, false),
         ("CASE_SOR", "SOR case", "Кейс SOR", CellDataType.String, false),
         ("CASE_EOR", "EOR case", "Кейс EOR", CellDataType.String, false),
     ];
@@ -160,7 +166,7 @@ public sealed class FlaringRegistryProvisioner(
         {
             var def = location;
             rows += await WriteAsync(def, [.. seed.Locations.Select(l => new RegistryEntryWrite(l.Code, Values(
-                ("AF_NAME", l.AfName), ("IS_ONSHORE", l.Onshore), ("TYPE_REPORT", l.TypeReport), ("FLARE_UNIT", l.Unit)))
+                ("AF_NAME", l.AfName), ("IS_ONSHORE", l.Onshore), ("TYPE_REPORT", l.TypeReport), (FlareUnitField, l.Unit)))
             {
                 DisplayName = l.AfName,
             })], warnings, ct).ConfigureAwait(false);
@@ -170,7 +176,7 @@ public sealed class FlaringRegistryProvisioner(
         if (split is null)
         {
             split = await flert.CreateAsync(codes.Split, "LP sour analyzers split", "Распределение LP-анализаторов",
-                isTemporal: true, RegistrySourceKind.Local, SplitFields, f => f == "STREAM" ? (streamRegistryId, false) : null, userId, ct)
+                isTemporal: true, RegistrySourceKind.Local, SplitFields, f => f == StreamField ? (streamRegistryId, false) : null, userId, ct)
                 .ConfigureAwait(false);
             await flert.AddKeyAsync(split, "PK", "Slot", isPrimary: true, ["SLOT"], userId, ct).ConfigureAwait(false);
             await flert.MarkRoleAsync(split, codes.Role(FlaringRegistryLock.SplitRole), ct).ConfigureAwait(false);
@@ -190,7 +196,7 @@ public sealed class FlaringRegistryProvisioner(
                     var coef = coefs[v];
                     var window = new ValidityWindow(from, to);
                     writes.Add(new RegistryEntryWrite(string.Create(CultureInfo.InvariantCulture, $"S{slot}_{suffix}"), Values(
-                        ("SLOT", slot), ("STREAM", stream), ("COEF", coef), ("CASE_SUMMER", seed.CaseSummer), ("CASE_WINTER", seed.CaseWinter)))
+                        ("SLOT", slot), (StreamField, stream), ("COEF", coef), ("CASE_SUMMER", seed.CaseSummer), ("CASE_WINTER", seed.CaseWinter)))
                     {
                         DisplayName = string.Create(CultureInfo.InvariantCulture, $"Slot {slot}: stream {streamId} × {coef}"),
                         Validity = window,
@@ -205,7 +211,7 @@ public sealed class FlaringRegistryProvisioner(
         if (pin is null)
         {
             pin = await flert.CreateAsync(codes.Pin, "Thermal oxidizer gas column → stream", "Столбец газа ТОх → поток",
-                isTemporal: true, RegistrySourceKind.Local, PinFields, f => f == "STREAM" ? (streamRegistryId, false) : null, userId, ct)
+                isTemporal: true, RegistrySourceKind.Local, PinFields, f => f == StreamField ? (streamRegistryId, false) : null, userId, ct)
                 .ConfigureAwait(false);
             await flert.AddKeyAsync(pin, "PK", "Column + train", isPrimary: true, ["COLUMN", "TRAIN"], userId, ct).ConfigureAwait(false);
             await flert.MarkRoleAsync(pin, codes.Role(FlaringRegistryLock.PinRole), ct).ConfigureAwait(false);
@@ -224,7 +230,7 @@ public sealed class FlaringRegistryProvisioner(
                 var stream = Stream(streams, streamId, label, warnings);
                 var names = stream is { } s && caseNames.TryGetValue(s, out var list) ? list : [];
                 writes.Add(new RegistryEntryWrite(PinCode(column, train), Values(
-                    ("COLUMN", column), ("TRAIN", train), ("STREAM", stream),
+                    ("COLUMN", column), ("TRAIN", train), (StreamField, stream),
                     ("CASE_SOR", OnlyCase(names, seed.SorMarker!, "SOR", label, warnings)),
                     ("CASE_EOR", sorOnly.Contains(column) ? null : OnlyCase(names, seed.EorMarker!, "EOR", label, warnings))))
                 {
@@ -268,7 +274,7 @@ public sealed class FlaringRegistryProvisioner(
             return id;
         }
 
-        warnings.Add(string.Create(CultureInfo.InvariantCulture, $"{label}: no STREAM with LEGACY_ID {legacyId} — stream left empty."));
+        warnings.Add(string.Create(CultureInfo.InvariantCulture, $"{label}: no {StreamField} with LEGACY_ID {legacyId} — stream left empty."));
         return null;
     }
 

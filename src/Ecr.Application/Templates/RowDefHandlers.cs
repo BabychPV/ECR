@@ -383,6 +383,12 @@ public sealed class SaveRowDefHandler(
         {
             row.SetExportAliases(aliases);
         }
+
+        // ✎ no-hardcode PR11 (огляд L #1286): роль у розрахунку місячних колонок — так само, null не чіпає.
+        if (command.CalculationRole is { } role)
+        {
+            row.SetCalculationRole(role);
+        }
     }
 
     /// <summary>Складає DTO рядка для відповіді.</summary>
@@ -396,7 +402,8 @@ public sealed class SaveRowDefHandler(
             row.Id, row.RowKeyValue, row.LabelL10n, row.Ordinal, row.RowKind, parentKey, row.IsReadOnly, row.StyleId,
             row.CellDefaults.Count == 0 ? null : row.CellDefaults,
             row.ExportName,
-            row.ExportAliases.Count == 0 ? null : row.ExportAliases);
+            row.ExportAliases.Count == 0 ? null : row.ExportAliases,
+            row.CalculationRole);
     }
 
     /// <summary>Стан рядка для аудиту.</summary>
@@ -463,6 +470,7 @@ public sealed class SaveRowDefHandler(
 /// ✎ no-hardcode-templates: імена, які рядок дає як запасне джерело, → пріоритет (менше — раніше). <c>null</c> — не чіпати;
 /// <c>{}</c> — прибрати.
 /// </param>
+/// <param name="CalculationRole">✎ no-hardcode PR11: роль рядка в розрахунку місячних колонок; <c>null</c> — не чіпати.</param>
 public sealed record SaveRowDefCommand(
     IReadOnlyDictionary<string, string> LabelL10n,
     int? Ordinal,
@@ -472,7 +480,8 @@ public sealed record SaveRowDefCommand(
     int? StyleId = null,
     IReadOnlyDictionary<string, string>? CellDefaults = null,
     string? ExportName = null,
-    IReadOnlyDictionary<string, int>? ExportAliases = null);
+    IReadOnlyDictionary<string, int>? ExportAliases = null,
+    RowCalculationRole? CalculationRole = null);
 
 /// <summary>Рядок у відповіді на запис/читання через цей обробник.</summary>
 /// <remarks>
@@ -491,7 +500,8 @@ public sealed record RowDefDto(
     int? StyleId = null,
     IReadOnlyDictionary<string, string>? CellDefaults = null,
     string? ExportName = null,
-    IReadOnlyDictionary<string, int>? ExportAliases = null);
+    IReadOnlyDictionary<string, int>? ExportAliases = null,
+    RowCalculationRole CalculationRole = RowCalculationRole.None);
 
 /// <summary>
 /// Прибирає рядок із таблиці версії-чернетки — м'яко (<c>ФВ-7.6</c>).
