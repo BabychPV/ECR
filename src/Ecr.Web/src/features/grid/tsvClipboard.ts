@@ -1,3 +1,6 @@
+import { neutralizeFormula, unescapeFormula } from './formulaGuard';
+
+export { neutralizeFormula, unescapeFormula };
 /**
  * Розбір і складання TSV-буфера Excel (RFC-4180 для комірок з переносом, табом, лапкою).
  *
@@ -112,30 +115,6 @@ function parseQuoted(text: string): string[][] {
   }
 
   return rows;
-}
-
-const FORMULA_TRIGGERS = '=+-@\t\r';
-/** Звичайне число: Excel читає його числом, а не формулою, тож `'` не потрібен. */
-const PLAIN_NUMBER = /^-?\d+(?:[.,]\d+)?$/;
-
-/** З початку поля, пропустивши апострофи, пробіли й лапки, стоїть тригер формули (дзеркало `CsvFormat.StartsFormula`). */
-function startsFormula(text: string): boolean {
-  let i = 0;
-  while (i < text.length && (text[i] === "'" || text[i] === ' ' || text[i] === '"')) i++;
-  return i < text.length && FORMULA_TRIGGERS.includes(text[i] as string);
-}
-
-/**
- * C-1: Excel виконує як формулу комірку, що починається з `= + - @ TAB CR`. Префікс `'` робить її текстом;
- * звичайні числа (`-5`, `-0,25`) лишаються як є. Зворотне — {@link unescapeFormula}.
- */
-export function neutralizeFormula(field: string): string {
-  return startsFormula(field) && !PLAIN_NUMBER.test(field) ? `'${field}` : field;
-}
-
-/** Знімає рівно один `'`, поставлений {@link neutralizeFormula}: власний буфер вставляється назад без змін. */
-export function unescapeFormula(field: string): string {
-  return field.startsWith("'") && startsFormula(field.slice(1)) ? field.slice(1) : field;
 }
 
 /** Поле, яке Excel бере в лапки: таб, перенос або лапка всередині. */

@@ -1,4 +1,4 @@
-import { neutralizeFormula, unescapeFormula } from '../grid/tsvClipboard';
+import { neutralizeFormula, unescapeFormula } from '../grid/formulaGuard';
 import { joinsOf, mapOf, mapText, type CellRef, type DatasetMapSpec, type DatasetSpec } from './draftModel';
 
 /** Зміна однієї клітинки матриці: нова відповідність або `null` — очистити. */
