@@ -20,8 +20,10 @@ import {
 /**
  * ✎ integ-source-delete-cascade: кошик джерел — видалені з'єднання, сутності й потоки; «Restore» до кінця утримання.
  *
- * ⚠ Порожній кошик не малюється зовсім: секція без рядків на сторінці джерел — шум. Відновлення недоступне (минув строк,
- * стирається, батько в кошику) — причину каже сервер (`409`), кнопки немає лише там, де `canRestore = false`.
+ * ✎ fx-delayed-job-overflow (тестер b85, MED): порожній кошик ПОКАЗУЄТЬСЯ — заголовок і рядок «кошик порожній», щоб
+ * адміністратор знав, де шукати видалене, ще до першого видалення (раніше секція зникала, і кошика «не було»). Відновлення
+ * недоступне (минув строк, стирається, батько в кошику) — причину каже сервер (`409`), кнопки немає лише там, де
+ * `canRestore = false`.
  */
 export function DeletedSourcesPanel(): JSX.Element | null {
   const queryClient = useQueryClient();
@@ -43,7 +45,7 @@ export function DeletedSourcesPanel(): JSX.Element | null {
   if (deletions.isError) {
     return <ErrorAlert error={deletions.error} onRetry={() => void deletions.refetch()} />;
   }
-  if (rows.length === 0) {
+  if (deletions.isPending) {
     return null;
   }
 
@@ -53,6 +55,11 @@ export function DeletedSourcesPanel(): JSX.Element | null {
         {t('sources.trash.title')}
       </Title>
       {restore.error !== null && <ErrorAlert error={restore.error} />}
+      {rows.length === 0 ? (
+        <Text size="sm" c="dimmed" data-deleted-sources-empty="">
+          {t('sources.trash.empty')}
+        </Text>
+      ) : (
       <Table.ScrollContainer minWidth={760}>
         <Table striped>
           <Table.Thead>
@@ -124,6 +131,7 @@ export function DeletedSourcesPanel(): JSX.Element | null {
           </Table.Tbody>
         </Table>
       </Table.ScrollContainer>
+      )}
     </Stack>
   );
 }

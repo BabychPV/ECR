@@ -57,12 +57,14 @@ afterEach(() => {
 });
 
 describe('DeletedSourcesPanel', () => {
-  it('порожній кошик (і лише відновлені) — секції немає', async () => {
+  it('порожній кошик (і лише відновлені) — секція є з рядком «кошик порожній», без таблиці (тестер b85, MED)', async () => {
     respond([row({ state: 'Restored', canRestore: false })]);
     show();
 
-    await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/source-deletions')).toBe(true));
-    expect(document.querySelector('[data-deleted-sources]')).toBeNull();
+    await waitFor(() => expect(document.querySelector('[data-deleted-sources-empty]')).not.toBeNull());
+    expect(calls.some((c) => c.path === '/api/v1/source-deletions')).toBe(true);
+    expect(document.querySelector('[data-deleted-sources]')).not.toBeNull();
+    expect(document.querySelector('[data-deleted-source]')).toBeNull();
   });
 
   it('Restore — POST на адресу виду об’єкта; без canRestore кнопки немає', async () => {
