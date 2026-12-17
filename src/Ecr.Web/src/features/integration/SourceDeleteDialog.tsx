@@ -323,7 +323,8 @@ function detailOf(kind: string, item: SourceDeleteImpactItem): string {
     return t('sources.delete.streamDetail', { months: formatNumber(Number(months)), results: formatNumber(Number(results)) });
   }
 
-  return detail;
+  // Шлях сутності, що збігається з кодом, — повтор, а не подробиця (AC-0: «FlareDailyReport_V FlareDailyReport_V»).
+  return detail === item.code ? '' : detail;
 }
 
 /** Підпис стану пункту (закритий набір, що його породжують збирачі наслідків на сервері). */

@@ -46,7 +46,7 @@ export function DeletedSourcesPanel(): JSX.Element | null {
   }
 
   return (
-    <Stack gap="sm" data-deleted-sources="">
+    <Stack gap="sm" mt="lg" data-deleted-sources="">
       <Title order={2} size="h4">
         {t('sources.trash.title')}
       </Title>

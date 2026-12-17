@@ -249,7 +249,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'sources.delete.status.Collecting', N'en', N'collecting', 1),
     (N'sources.delete.status.Running', N'en', N'running', 1),
     (N'sources.delete.more', N'en', N'and {count} more', 1),
-    (N'sources.delete.streamDetail', N'en', N'{months} months · {results} results', 1),
+    (N'sources.delete.streamDetail', N'en', N'months: {months} · results: {results}', 1),
     (N'sources.delete.reason', N'en', N'Reason', 1),
     (N'sources.delete.reasonPlaceholder', N'en', N'Why is it deleted? Saved in the audit log.', 1),
     (N'sources.delete.confirmLabel', N'en', N'Type {name} to confirm', 1),
