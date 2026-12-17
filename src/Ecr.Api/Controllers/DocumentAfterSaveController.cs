@@ -87,6 +87,9 @@ public sealed class DocumentAfterSaveController(
     /// побічних дій — тому лишається <c>GET</c>.
     /// </remarks>
     [HttpGet("{id:long}/jobs/{jobId}/settle")]
+    // ⛔ S-5 (аудит 17.12): довгий запит (до 20 с) зі зрізами й проблемами розрахунку — у тому самому лічильнику користувача,
+    // що й `validate`/`revalidate` (той самий потік «після збереження»); понад межу — 429.
+    [EnableRateLimiting(DocumentValidateRateLimitPolicy.PolicyName)]
     [ProducesResponseType<JobSettleResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Settle(
@@ -108,6 +111,13 @@ public sealed class DocumentAfterSaveController(
         // читанням (огляд #1078 (1): повний обробник щоразу рахував і місце в черзі — SQL на кожні 200 мс). Пауза росте
         // 250 мс → 2 с: задача правки зазвичай кінчається за секунду, а довга черга не коштує частих читань.
         var job = await jobStatus.HandleAsync(jobId, ct).ConfigureAwait(false);
+
+        // ⛔ S-5 (аудит 17.12): задача ІНШОГО документа — та сама відповідь, що й «задачі немає» (404): інакше стару задачу
+        // можна було б «дочікуватись» з будь-якого документа й щоразу діставати важкі читання.
+        if (job?.DocumentId is { } jobDocument && jobDocument != id)
+        {
+            return NotFound();
+        }
 
         var step = FirstPollStep;
         while (job is not null && IsPending(job) && timer.ElapsedMilliseconds < wait)

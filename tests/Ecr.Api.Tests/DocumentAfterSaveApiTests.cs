@@ -60,6 +60,39 @@ public sealed class DocumentAfterSaveApiTests(SqlServerFixture sql)
         Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
     }
 
+    /// <summary>
+    /// ⛔ S-5 (аудит 17.12): задача іншого документа — 404, як «задачі немає» (без важких читань); <c>settle</c> — у лічильнику
+    /// <c>validate</c>: понад межу — 429.
+    /// </summary>
+    /// <remarks>Мутація (червоніє): без звірки <c>DocumentId</c> — 200 зі станом чужої задачі; без <c>[EnableRateLimiting]</c> — 200 замість 429.</remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "S-5")]
+    public async Task Settle_задачі_іншого_документа_404_і_межа_частоти_429()
+    {
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        jobs.GetStatusAsync("IRecalculationJob-other", Arg.Any<CancellationToken>()).Returns(
+            new JobStatus("IRecalculationJob-other", "Succeeded", 100, null, null, DocumentId: long.MaxValue, WrittenCount: 3));
+        jobs.GetStatusAsync("IRecalculationJob-own", Arg.Any<CancellationToken>()).Returns(
+            new JobStatus("IRecalculationJob-own", "Queued", 0, null, null));
+        var (client, doc, app) = await SignInAsync(jobs, validatePermit: 3).ConfigureAwait(true);
+        using var _ = app;
+
+        using (var other = await client.GetAsync(SettleUri(doc, "IRecalculationJob-other", 0)).ConfigureAwait(true))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, other.StatusCode);
+        }
+
+        for (var i = 0; i < 2; i++)
+        {
+            using var own = await client.GetAsync(SettleUri(doc, "IRecalculationJob-own", 0)).ConfigureAwait(true);
+            Assert.Equal(HttpStatusCode.OK, own.StatusCode);
+        }
+
+        using var limited = await client.GetAsync(SettleUri(doc, "IRecalculationJob-own", 0)).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+    }
+
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "perf-phase2-cell-commit")]
