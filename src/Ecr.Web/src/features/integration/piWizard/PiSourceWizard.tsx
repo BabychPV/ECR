@@ -76,7 +76,13 @@ export function PiSourceWizard({
   const setPicked = useCallback((next: PickedObject | null) => {
     setPickedState((previous) => {
       // Інший об'єкт — інші колонки: вибір ролей попереднього тут нічого не значить.
-      if (previous?.code !== next?.code || previous?.method !== next?.method || previous?.sql !== next?.sql) setColumns(null);
+      if (
+        previous?.code !== next?.code ||
+        previous?.method !== next?.method ||
+        previous?.sql !== next?.sql ||
+        previous?.focus?.attribute !== next?.focus?.attribute
+      )
+        setColumns(null);
 
       return next;
     });
