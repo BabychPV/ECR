@@ -166,12 +166,14 @@ public sealed class UnarchiveProjectTests
     {
         var project = ArrangeArchived();
 
-        // Системні 45 днів: кінець вікна 14.02.2027 — уже минув.
+        // Типове зміщення системи (ProjectWindowSettings.DefaultOffsetDays): годинник — через 10 днів після кінця вікна 2026.
+        var late = new DateTime(2026, 12, 31, 9, 0, 0, DateTimeKind.Utc).AddDays(ProjectWindowSettings.DefaultOffsetDays + 10);
+        _clock.UtcNow.Returns(late);
         var error = await Assert.ThrowsAsync<BusinessRuleException>(
             () => Handler().HandleAsync(project.Id, new UnarchiveProjectRequest("причина", null), CancellationToken.None));
 
         Assert.Equal("err.ECR-REQ-0422.unarchiveWindowTooShort", error.Details!["messageKey"]);
-        Assert.Equal("2027-03-17", error.Details!["minDate"]);
+        Assert.Equal(late.AddDays(7).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), error.Details!["minDate"]);
         Assert.Equal(ProjectStatus.Archived, project.Status);
         await _uow.DidNotReceiveWithAnyArgs().ExecuteInTransactionAsync(default!, default);
     }
