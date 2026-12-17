@@ -308,6 +308,11 @@ public sealed partial class CalcSubjectSyncHandler(
         // ✎ integ-pi-sync-live-load (live b67): AF виконує гілки UNION ALL одного запиту паралельними запитами до своєї бази — 4
         // одночасні важкі запити на PIFD на кожен місяць. Безпечний власний запит читається гілками ПО ОДНІЙ.
         var branches = splittable && ownQuery is not null ? SyncQueryBounds.UnionAllBranches(ownQuery, rangeColumn) : null;
+
+        // ✎ integ-pi-read-architecture (DESIGN §2): власний запит, чиї гілки складаються з підтримуваних виразів, — кожна таблиця
+        // читається ОДИН раз за місяць (потрібні колонки, лише межі діапазону), гілки рахуються локально; читання таблиці спільне
+        // для синків інших потоків того ж джерела (ProbeShareTtl). Інакше — гілки джерелом по одній, як раніше.
+        var local = splittable && ownQuery is not null && settings.ProbeShareTtl > TimeSpan.Zero ? LocalPlan(idSource, ownQuery, rangeColumn) : null;
         var clampUtc = clock.UtcNow + SyncChunks.FutureMargin;
 
         // ✎ integ-pi-read-architecture (DESIGN §3): проба змін — для ділимого власного запиту з колонкою зміни: закритий місяць,
@@ -419,7 +424,8 @@ public sealed partial class CalcSubjectSyncHandler(
                 {
                     await PauseAsync(reads++, ct).ConfigureAwait(false);
                     var part = await ReadChunkAsync(
-                            table, subject, queryKey, idQuery ?? fullQuery, idQuery is null ? branches : null, chunk, NoWatermark, saved, sizes, ct)
+                            table, subject, queryKey, idQuery ?? fullQuery, idQuery is null ? branches : null, chunk, NoWatermark, saved, sizes, ct,
+                            idQuery is null ? local : null)
                         .ConfigureAwait(false);
                     var chunkIds = EventIds(part, stream.EventIdColumn, subject.Code);
 
@@ -686,6 +692,63 @@ public sealed partial class CalcSubjectSyncHandler(
         return string.Join(';', prints);
     }
 
+    /// <summary>✎ integ-pi-read-architecture: план локального виконання гілок і тексти читань таблиць; <c>null</c> — недоступно.</summary>
+    private static LocalReads? LocalPlan(IExternalEventIdSource idSource, string ownQuery, string rangeColumn)
+    {
+        if (SyncQueryBounds.CompileLocal(ownQuery, rangeColumn) is not { } plan)
+        {
+            return null;
+        }
+
+        var texts = new Dictionary<string, (string Text, IReadOnlyList<string> Columns)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var t in plan.Tables)
+        {
+            var columns = plan.ColumnsOf(t);
+            if (idSource.TableQuery(t, rangeColumn, columns) is not { } text)
+            {
+                return null;
+            }
+
+            texts[t] = (text, columns);
+        }
+
+        return new LocalReads(plan, texts, rangeColumn);
+    }
+
+    /// <summary>План локального виконання і читання його таблиць.</summary>
+    private sealed record LocalReads(LocalUnionPlan Plan, IReadOnlyDictionary<string, (string Text, IReadOnlyList<string> Columns)> Tables, string RangeColumn);
+
+    /// <summary>
+    /// ✎ integ-pi-read-architecture: місяць власного запиту — по одному читанню кожної таблиці (чи спільне читання іншого синку
+    /// джерела), гілки — локально. <c>null</c> — локальне виконання не вдалося (колонки немає, тип поза підтримкою): гілки читаються
+    /// джерелом. Тайм-аути й поділ шматка — ті самі, що в читання гілки.
+    /// </summary>
+    private async Task<ExternalTable?> ReadLocalAsync(
+        IExternalTableSource table, CalcSubjectInfo subject, string queryKey, LocalReads local, SyncInterval chunk, DateTime? modified,
+        SplitMemory sizes, CancellationToken ct)
+    {
+        var read = new Dictionary<string, ExternalTable>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, (text, columns)) in local.Tables)
+        {
+            var key = name + "|" + local.RangeColumn;
+            if (!Probes.TryRead(subject.DataSourceId, key, chunk, columns, clock.UtcNow, settings.ProbeShareTtl, out var rows))
+            {
+                if (read.Count > 0)
+                {
+                    await PauseAsync(1, ct).ConfigureAwait(false);
+                }
+
+                rows = await ReadSplitAsync(table, subject, queryKey, text, chunk, modified, new TimeoutBudget(MaxChunkTimeouts), sizes, ct)
+                    .ConfigureAwait(false);
+                Probes.KeepRead(subject.DataSourceId, key, chunk, rows, clock.UtcNow);
+            }
+
+            read[name] = rows;
+        }
+
+        return local.Plan.Evaluate(read, MaxDeltaRows);
+    }
+
     /// <summary>Різні інтервали проєктів за зростанням, кожен — з поясом першого проєкту з цим інтервалом.</summary>
     private static List<(SyncInterval Interval, TimeZoneInfo Zone)> ProjectIntervals(IReadOnlyList<CalcSubjectProjectLink> projects)
         => [.. projects
@@ -781,11 +844,16 @@ public sealed partial class CalcSubjectSyncHandler(
     /// <exception cref="SourceReadTimeoutException">Місяць не прочитано навіть частинами (<see cref="ErrorCodes.SourceUnavailable"/>).</exception>
     private async Task<ExternalTable> ReadChunkAsync(
         IExternalTableSource table, CalcSubjectInfo subject, string queryKey, string query, IReadOnlyList<string>? branches,
-        SyncInterval chunk, DateTime? modified, SavedProgress saved, SplitMemory sizes, CancellationToken ct)
+        SyncInterval chunk, DateTime? modified, SavedProgress saved, SplitMemory sizes, CancellationToken ct, LocalReads? local = null)
     {
         IReadOnlyList<string> texts = branches ?? [query];
         try
         {
+            if (local is not null && await ReadLocalAsync(table, subject, queryKey, local, chunk, modified, sizes, ct).ConfigureAwait(false) is { } evaluated)
+            {
+                return evaluated;
+            }
+
             ExternalTable? total = null;
             foreach (var text in texts)
             {

@@ -2097,6 +2097,12 @@ public sealed partial class CalcSubjectSyncHandlerTests
                 }
 
                 var truncated = TruncatedFor?.Invoke(fallbackQuery, from, to) ?? false;
+                if (fallbackQuery is not null && fallbackQuery.StartsWith(TablePrefix, StringComparison.Ordinal))
+                {
+                    // ✎ integ-pi-read-architecture: одне читання таблиці — усі колонки підробки (надмножина потрібних).
+                    return new ExternalTable([.. Columns], [.. rows], truncated);
+                }
+
                 if (fallbackQuery is not null && fallbackQuery.StartsWith(ProbePrefix, StringComparison.Ordinal))
                 {
                     // ✎ integ-pi-read-architecture: проба — лише «ID, час зміни» тих самих рядків.
@@ -2145,6 +2151,15 @@ public sealed partial class CalcSubjectSyncHandlerTests
 
         public string? ProbeQuery(string from, string rangeColumn, string idColumn, string modifiedColumn)
             => ProbeEnabled ? $"{ProbePrefix}{from}|{idColumn}|{modifiedColumn}" : null;
+
+        /// <summary>✎ integ-pi-read-architecture: префікс тексту читання таблиці підробки.</summary>
+        public const string TablePrefix = "TABLE ";
+
+        /// <summary>✎ integ-pi-read-architecture: адаптер уміє одне читання таблиці для локальних гілок (типово — ні).</summary>
+        public bool TableEnabled { get; set; }
+
+        public string? TableQuery(string from, string rangeColumn, IReadOnlyList<string> columns)
+            => TableEnabled ? $"{TablePrefix}{from}|{string.Join(',', columns)}" : null;
 
         /// <summary>Читання проби змін.</summary>
         public List<(string QueryKey, string? Fallback, IReadOnlyDictionary<string, object?> Parameters)> ProbeCalls

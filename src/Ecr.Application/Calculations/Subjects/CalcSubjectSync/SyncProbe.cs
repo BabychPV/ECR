@@ -98,6 +98,78 @@ public sealed class SyncProbeMemory
         shared[(dataSourceId, probe, month.FromUtc, month.ToUtc)] = (fingerprint, nowUtc);
     }
 
+    /// <summary>Найбільше рядків у спільних читаннях таблиць разом.</summary>
+    public const int MaxSharedRows = 400_000;
+
+    private readonly ConcurrentDictionary<(int Source, string Table, DateTime From, DateTime To), SharedRead> reads = new();
+
+    /// <summary>
+    /// ✎ integ-pi-read-architecture: читання таблиці за місяць, яке інший (чи цей) синк джерела зробив не давніше
+    /// <paramref name="ttl"/> і яке має всі потрібні колонки.
+    /// </summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="table">Таблиця з межами (ключ: таблиця + колонка діапазону).</param>
+    /// <param name="month">Місяць.</param>
+    /// <param name="columns">Потрібні колонки.</param>
+    /// <param name="nowUtc">Зараз.</param>
+    /// <param name="ttl">Вік, до якого читання спільне.</param>
+    /// <param name="read">Читання.</param>
+    public bool TryRead(
+        int dataSourceId, string table, SyncInterval month, IReadOnlyList<string> columns, DateTime nowUtc, TimeSpan ttl, out ExternalTable read)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        ArgumentNullException.ThrowIfNull(columns);
+        if (ttl > TimeSpan.Zero
+            && reads.TryGetValue((dataSourceId, table.ToUpperInvariant(), month.FromUtc, month.ToUtc), out var entry)
+            && nowUtc >= entry.At
+            && nowUtc - entry.At < ttl
+            && columns.All(c => entry.Table.Columns.Contains(c, StringComparer.OrdinalIgnoreCase)))
+        {
+            read = entry.Table;
+            return true;
+        }
+
+        read = new ExternalTable([], [], false);
+        return false;
+    }
+
+    /// <summary>Запамʼятати читання таблиці за місяць для інших синків джерела (обмежено <see cref="MaxSharedRows"/>).</summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="table">Таблиця з межами.</param>
+    /// <param name="month">Місяць.</param>
+    /// <param name="read">Читання.</param>
+    /// <param name="nowUtc">Зараз.</param>
+    public void KeepRead(int dataSourceId, string table, SyncInterval month, ExternalTable read, DateTime nowUtc)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        ArgumentNullException.ThrowIfNull(read);
+        if (read.Truncated || read.Rows.Count > MaxSharedRows)
+        {
+            return;
+        }
+
+        lock (reads)
+        {
+            var key = (dataSourceId, table.ToUpperInvariant(), month.FromUtc, month.ToUtc);
+            reads[key] = new SharedRead(read, nowUtc);
+            var total = reads.Values.Sum(e => (long)e.Table.Rows.Count);
+            foreach (var old in reads.OrderBy(e => e.Value.At).ToList())
+            {
+                if (total <= MaxSharedRows)
+                {
+                    break;
+                }
+
+                if (!old.Key.Equals(key) && reads.TryRemove(old.Key, out var gone))
+                {
+                    total -= gone.Table.Rows.Count;
+                }
+            }
+        }
+    }
+
+    private sealed record SharedRead(ExternalTable Table, DateTime At);
+
     /// <summary>
     /// Відбиток результату проби: перші дві колонки (ID, час зміни) кожного рядка, відсортовані, — SHA-256. Порядок рядків джерела
     /// не важить; час — у тіках UTC (інваріантно).

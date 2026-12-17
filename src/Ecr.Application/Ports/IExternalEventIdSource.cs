@@ -55,6 +55,16 @@ public interface IExternalEventIdSource
     public string? ProbeQuery(string from, string rangeColumn, string idColumn, string modifiedColumn) => null;
 
     /// <summary>
+    /// ✎ integ-pi-read-architecture: текст ОДНОГО читання таблиці <paramref name="from"/> для локального виконання гілок власного
+    /// запиту — лише колонки <paramref name="columns"/> і межі <c>@PeriodStart</c> (включно) / <c>@PeriodEnd</c> (виключно) колонки
+    /// <paramref name="rangeColumn"/>, без інших умов. <c>null</c> — адаптер не вміє, гілки читаються джерелом по одній.
+    /// </summary>
+    /// <param name="from">Таблиця (ланцюжок імен із запиту, перевірений розбором).</param>
+    /// <param name="rangeColumn">Колонка часу.</param>
+    /// <param name="columns">Колонки.</param>
+    public string? TableQuery(string from, string rangeColumn, IReadOnlyList<string> columns) => null;
+
+    /// <summary>
     /// ✎ integ-calc-streams-live (огляд #1118 LOW-3): чи перевизначено запит ключем налаштувань сервера (для потоку —
     /// <c>Sql:CalcSubject:&lt;код&gt;</c>); тоді адаптер читає його, а не запит із визначення потоку. Типово — ні.
     /// </summary>
