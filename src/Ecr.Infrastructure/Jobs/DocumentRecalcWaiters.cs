@@ -29,6 +29,33 @@ public static class DocumentRecalcWaiters
 
     private static readonly Dictionary<long, long> Generations = [];
 
+    /// <summary>
+    /// ⛔ L-огляд #1307 (LOW): скільки документів тримати в <see cref="Generations"/> — понад межу записи документів без
+    /// запаркованих задач викидаються, а їхнім номером стає <see cref="floor"/>.
+    /// </summary>
+    internal const int MaxTracked = 4096;
+
+    /// <summary>Наскрізний лічильник звільнень процесу (номер кожного звільнення унікальний і росте).</summary>
+    private static long clock;
+
+    /// <summary>
+    /// Номер документа без запису: <see cref="clock"/> на момент останнього викидання. Задача, що прочитала номер до
+    /// викидання, після нього бачить інший (≥ будь-якого викинутого) — розбудження не губиться, у гіршому разі зайве.
+    /// </summary>
+    private static long floor;
+
+    /// <summary>Скільки документів зараз у таблиці номерів (тести).</summary>
+    internal static int TrackedCount
+    {
+        get
+        {
+            lock (Gate)
+            {
+                return Generations.Count;
+            }
+        }
+    }
+
     private static readonly Dictionary<long, LinkedList<Func<Task<bool>>>> Parked = [];
 
     /// <summary>Спостерігач розбудження для тестів (документ); задається в async-контексті тесту.</summary>
@@ -41,7 +68,7 @@ public static class DocumentRecalcWaiters
     {
         lock (Gate)
         {
-            return Generations.GetValueOrDefault(documentId);
+            return Generations.TryGetValue(documentId, out var known) ? known : floor;
         }
     }
 
@@ -71,7 +98,7 @@ public static class DocumentRecalcWaiters
         bool now;
         lock (Gate)
         {
-            now = Generations.GetValueOrDefault(documentId) != seenGeneration;
+            now = (Generations.TryGetValue(documentId, out var known) ? known : floor) != seenGeneration;
             if (!now)
             {
                 if (!Parked.TryGetValue(documentId, out var list))
@@ -101,10 +128,20 @@ public static class DocumentRecalcWaiters
         List<Func<Task<bool>>>? all = null;
         lock (Gate)
         {
-            Generations[documentId] = Generations.GetValueOrDefault(documentId) + 1;
+            Generations[documentId] = ++clock;
             if (Parked.Remove(documentId, out var list))
             {
                 all = [.. list];
+            }
+
+            if (Generations.Count > MaxTracked)
+            {
+                foreach (var idle in Generations.Keys.Where(key => !Parked.ContainsKey(key)).ToList())
+                {
+                    Generations.Remove(idle);
+                }
+
+                floor = clock;
             }
         }
 

@@ -394,6 +394,25 @@ public sealed class RecalculationCoalesceTests(SqlServerFixture sql) : DbJobQueu
         Assert.Equal(0, DocumentRecalcWaiters.ParkedCount(documentId));
     }
 
+    /// <summary>⛔ L-огляд #1307 (LOW): таблиця номерів звільнень обмежена; викидання не губить розбудження.</summary>
+    [Fact]
+    public async Task Таблиця_номерів_звільнень_обмежена_і_викидання_не_губить_розбудження()
+    {
+        var watched = -Random.Shared.NextInt64(1_000_000, long.MaxValue / 2);
+        var seen = DocumentRecalcWaiters.Generation(watched); // задача прочитала номер ДО спроби лока (документа ще не було)
+
+        DocumentRecalcWaiters.Release(watched); // лок звільнили між спробою і паркуванням …
+        for (var i = 1; i <= DocumentRecalcWaiters.MaxTracked + 10; i++)
+        {
+            DocumentRecalcWaiters.Release(watched - i); // … і таблицю викинуло
+        }
+
+        Assert.True(DocumentRecalcWaiters.TrackedCount <= DocumentRecalcWaiters.MaxTracked + 1, $"{DocumentRecalcWaiters.TrackedCount} записів");
+        var woke = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        DocumentRecalcWaiters.Park(watched, seen, () => { woke.TrySetResult(); return Task.FromResult(true); });
+        await woke.Task.WaitAsync(TimeSpan.FromSeconds(1));
+    }
+
     /// <summary>
     /// Замір на копії (17.12): задача, що чекала в черзі документа раніше поставленої (<see cref="QuartzDocumentFifo"/>),
     /// стартувала через 2 с після неї — розбудження було лише на звільнення лока. Тепер його дає й зняття з черги.
