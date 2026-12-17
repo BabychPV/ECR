@@ -626,6 +626,31 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         => ChainResetTemplate.Replace("{0}", payloadExpression, StringComparison.Ordinal);
 
     /// <summary>
+    /// <c>SYSUTCDATETIME() + @delayMs</c> для затримки будь-якої довжини (fx-delayed-job-overflow, b85): <c>@delayMs</c> —
+    /// <c>bigint</c>, а <c>DATEADD</c> приймає лише <c>int</c> (мілісекунд — до ~24,8 доби), тому цілі доби додаються окремо
+    /// від залишку. Годинник — той самий, що в решті черги (UTC бази).
+    /// </summary>
+    internal const string DelayedFromNow =
+        "DATEADD(millisecond, CAST(@delayMs % 86400000 AS int), DATEADD(day, CAST(@delayMs / 86400000 AS int), SYSUTCDATETIME()))";
+
+    /// <summary>
+    /// Затримка в мілісекундах для <c>@delayMs</c> (<c>bigint</c>): від нуля до <see cref="JobQueueLimits.MaxDelay"/>; поза
+    /// межами — <see cref="ArgumentOutOfRangeException"/> ще до бази (не 500 з переповнення і не «запарковано»).
+    /// </summary>
+    /// <param name="delay">Затримка.</param>
+    /// <param name="paramName">Ім'я аргументу для винятку.</param>
+    internal static long DelayMsOf(TimeSpan delay, string paramName)
+    {
+        if (delay < TimeSpan.Zero || delay > JobQueueLimits.MaxDelay)
+        {
+            throw new ArgumentOutOfRangeException(
+                paramName, delay, $"Затримка задачі — від 0 до JobQueueLimits.MaxDelay ({JobQueueLimits.MaxDelay.TotalDays:0} діб).");
+        }
+
+        return (long)delay.TotalMilliseconds;
+    }
+
+    /// <summary>
     /// Новий <c>AvailableAt</c> рядка, у який зливається постановка з моментом <c>{0}</c>: раніший із двох; запаркований
     /// (огляд L8) — раніший із його колишнього місця й <c>{0}</c>.
     /// </summary>
@@ -687,8 +712,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         BEGIN TRANSACTION;
         DECLARE @jobId nvarchar(100) = NULL, @outcome int = 0;
         DECLARE @existing nvarchar(max) = NULL, @rewrite bit = 0;
-        DECLARE @available datetime2(3) = DATEADD(millisecond, @delayMs, SYSUTCDATETIME());
-        """ + "\n" + MergeDeclarations + "\n" + """
+        """ + "\n    DECLARE @available datetime2(3) = " + DelayedFromNow + ";\n" + MergeDeclarations + "\n" + """
         IF @target IS NOT NULL
             SELECT @jobId = q.JobId, @basePayload = q.Payload
             FROM itg.JobProgress AS q WITH (UPDLOCK, HOLDLOCK, INDEX(UX_JobProgress_Target_Queued))
@@ -769,7 +793,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         ArgumentOutOfRangeException.ThrowIfGreaterThan(
             request.CorrelationId?.Length ?? 0, JobProgress.MaxCorrelationIdLength, nameof(request));
         var delay = request.Delay ?? TimeSpan.Zero;
-        ArgumentOutOfRangeException.ThrowIfLessThan(delay, TimeSpan.Zero, nameof(request));
+        var delayMs = DelayMsOf(delay, nameof(request));
 
         var newId = $"{ShortCode(request.JobCode)}-{Guid.NewGuid():N}";
 
@@ -790,7 +814,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                     p.Add("@correlation", SqlDbType.NVarChar, JobProgress.MaxCorrelationIdLength).Value =
                         Db(request.CorrelationId);
                     p.Add("@document", SqlDbType.BigInt).Value = Db(request.DocumentId);
-                    p.Add("@delayMs", SqlDbType.Int).Value = checked((int)delay.TotalMilliseconds);
+                    p.Add("@delayMs", SqlDbType.BigInt).Value = delayMs;
                     p.Add("@supersede", SqlDbType.Bit).Value = request.SupersedeRunning;
                     BindMerge(p, JobPayloadMerge.ArrayPathOf(request.JobCode));
                     BindDeferral(p);
@@ -1128,7 +1152,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         JobClaimToken claim, TimeSpan delay, bool restoreAttempt, DeferralSince since, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(claim);
-        ArgumentOutOfRangeException.ThrowIfLessThan(delay, TimeSpan.Zero, nameof(delay));
+        var delayMs = DelayMsOf(delay, nameof(delay));
 
         var absorbed = JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(
             "jobs.absorbedBy", new Dictionary<string, string>(StringComparer.Ordinal) { ["jobId"] = AbsorbedMarker }));
@@ -1137,7 +1161,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             $"""
             BEGIN TRANSACTION;
             DECLARE @target nvarchar(200), @behind nvarchar(100), @ok int = 0, @code nvarchar(64), @absorb int = 0;
-            DECLARE @available datetime2(3) = DATEADD(millisecond, @delayMs, SYSUTCDATETIME());
+            DECLARE @available datetime2(3) = {DelayedFromNow};
             DECLARE @existing nvarchar(max) = NULL, @rewrite bit = 0, @payload nvarchar(max) = NULL;
             {MergeDeclarations}
             SELECT @target = TargetKey, @ok = 1, @code = JobCode, @addPayload = Payload
@@ -1219,7 +1243,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                 p.Add("@mergeCode", SqlDbType.NVarChar, 64).Value = JobPayloadMerge.MergeableJobCode;
                 p.Add("@restoreAttempt", SqlDbType.Bit).Value = restoreAttempt;
                 p.Add("@sinceMode", SqlDbType.TinyInt).Value = (byte)since;
-                p.Add("@delayMs", SqlDbType.Int).Value = checked((int)delay.TotalMilliseconds);
+                p.Add("@delayMs", SqlDbType.BigInt).Value = delayMs;
                 p.Add("@absorbed", SqlDbType.NVarChar, JobProgressMessageCodec.MaxEncodedLength).Value = absorbed;
                 BindDeferral(p);
                 BindPark(p);
@@ -1255,7 +1279,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         ArgumentNullException.ThrowIfNull(claim);
         ArgumentException.ThrowIfNullOrWhiteSpace(payloadJson);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(payloadJson.Length, JobQueueLimits.MaxPayloadLength, nameof(payloadJson));
-        ArgumentOutOfRangeException.ThrowIfLessThan(delay, TimeSpan.Zero, nameof(delay));
+        var delayMs = DelayMsOf(delay, nameof(delay));
 
         var absorbed = JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(
             "jobs.absorbedBy", new Dictionary<string, string>(StringComparer.Ordinal) { ["jobId"] = AbsorbedMarker }));
@@ -1296,7 +1320,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                 SET [State] = CASE WHEN CancelRequestedAt IS NULL THEN 'Queued' ELSE 'Cancelled' END,
                     -- ✎ Огляд H2: крок зберігає місце ланцюжка в FIFO (його AvailableAt) — рік документа йде вглиб, а не
                     -- «перший місяць кожного документа, потім другий». Відкладення — лише явне.
-                    AvailableAt = CASE WHEN @delayMs > 0 THEN DATEADD(millisecond, @delayMs, SYSUTCDATETIME()) ELSE AvailableAt END,
+                    AvailableAt = CASE WHEN @delayMs > 0 THEN {DelayedFromNow} ELSE AvailableAt END,
                     Payload = @nextPayload, ClaimToken = NULL, LeaseUntil = NULL, UpdatedAt = @shown, HeartbeatAt = @shown,
                     Attempt = CASE WHEN ISNULL(Attempt, 0) > 0 THEN Attempt - 1 ELSE Attempt END,
                     ReclaimCount = 0
@@ -1315,7 +1339,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                 BindPark(p);
                 p.Add("@restoreThrough", SqlDbType.Int).Value = stepPeriod;
                 p.Add("@nextPayload", SqlDbType.NVarChar, -1).Value = payloadJson;
-                p.Add("@delayMs", SqlDbType.Int).Value = checked((int)delay.TotalMilliseconds);
+                p.Add("@delayMs", SqlDbType.BigInt).Value = delayMs;
                 p.Add("@absorbed", SqlDbType.NVarChar, JobProgressMessageCodec.MaxEncodedLength).Value = absorbed;
                 AddShown(p);
             },

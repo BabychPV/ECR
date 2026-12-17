@@ -66,6 +66,8 @@ public sealed class WorkerPoolOptionsTests
     [InlineData("MaxDuration", "0")]
     [InlineData("MaxDuration", "-00:05:00")]
     [InlineData("MaxDuration", "півгодини")]
+    [InlineData("MaxDuration", "30.00:00:01")] // fx-delayed-job-overflow: CancelAfter — до ~49,7 доби; стеля 30 діб
+    [InlineData("MaxDuration", "60.00:00:00")]
     public void Недійсне_значення_називає_ключ_і_не_підміняється_мовчки(string key, string value)
     {
         var configuration = new ConfigurationBuilder()
