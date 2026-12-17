@@ -660,10 +660,12 @@ BEGIN
     -- Q-17.slotmap: агрегати за слотом (pc / sc), літерал імені вʼюхи, бажані рядки rpt.ViewSlot і чи їх треба переписати.
     DECLARE @plainAggS nvarchar(max), @scAggS nvarchar(max), @vnLit nvarchar(300), @useSlots bit, @mapDiff bit, @ddl bit;
     DECLARE @mCodes nvarchar(max), @mNeed bit, @mAction nvarchar(16);   -- ✎ D-573: вʼюха _m
-    -- ✎ P5 (project-window §10.4): архівна гілка. @pcPass = 1 - прохід, що будує текст у формі pc (усі немаршрутизовані колонки
-    -- одним apply, як при @MonthRouting = 1), - джерело архівної гілки вʼюхи без маршрутизації (@mr = 0); @pcBody - його текст
-    -- SELECT..WHERE, @arcCnt / @arcRv / @arcOrv - таблиці в ньому й чи є там rv / orv; @body / @hotCnt - те саме гарячого проходу.
-    DECLARE @pcPass bit, @pcBody nvarchar(max), @body nvarchar(max), @arcCnt int, @arcRv bit, @arcOrv bit, @hotCnt int;
+    -- ✎ P5 (project-window §10.4): архівна гілка - той самий текст SELECT..WHERE, що й гаряча (форма pc), з архівними джерелами;
+    -- @pcBody - її текст, @arcCnt / @arcRv / @arcOrv - таблиці в ній і чи є там rv / orv; @body / @hotCnt - те саме гарячої.
+    -- ✎ F-9 (RPT-VIEWS-2026-12): гаряча гілка без маршрутизації (@mr = 0) більше НЕ має форми «LEFT JOIN doc.CellValue на колонку»:
+    -- ~200 приєднань + архівна гілка UNION ALL компілювалися 15-150+ с (план не кешується між різними літералами фільтра,
+    -- оптимізатор упирається в TimeOut, час залежить від статистики), хоча рядків 0. Тепер обидві гілки - форма pc (один apply).
+    DECLARE @pcBody nvarchar(max), @body nvarchar(max), @arcCnt int, @arcRv bit, @arcOrv bit, @hotCnt int, @limExtra int;
     DECLARE @slot TABLE (ColumnDefId int NOT NULL, Slot int NOT NULL, Mo int NULL, PRIMARY KEY (ColumnDefId, Slot));
     -- D-474: маршрутизація місяців версії поточної вʼюхи (@MonthRouting = 1 або cfg.TemplateVersion.Layout = 1).
     DECLARE @mr bit;
@@ -692,8 +694,7 @@ BEGIN
     FETCH NEXT FROM cur_views INTO @id, @sheet, @header, @view;
     WHILE @@FETCH_STATUS = 0
     BEGIN
-        SELECT @pcPass = NULL, @pcBody = NULL, @arcCnt = 0, @arcRv = 0, @arcOrv = 0;
-build_view:
+        SELECT @pcBody = NULL, @arcCnt = 0, @arcRv = 0, @arcOrv = 0;
         -- ⚠ Цикл, а не `STRING_AGG`: підлога сервера — 2016 SP1 (`D-101`).
         SELECT @select = N'', @selectText = N'', @joins = N'', @n = 0,
                @ownerRows = N'', @ownerCells = N'', @monthMask = 0, @needAnchor = 0, @extra = 0,
@@ -708,10 +709,6 @@ build_view:
         SET @mr = CASE WHEN @MonthRouting = 1
                          OR EXISTS (SELECT 1 FROM cfg.SheetDef AS lsd JOIN cfg.TemplateVersion AS ltv ON ltv.Id = lsd.TemplateVersionId
                                      WHERE lsd.Id = @sheet AND ltv.Layout = 1) THEN 1 ELSE 0 END;
-        -- ✎ P5: без маршрутизації (@mr = 0) спершу прохід pc (архівна гілка: одна таблиця на всі колонки замість приєднання на
-        -- колонку - інакше UNION ALL двох гілок подвоїв би лічильник таблиць запиту), потім гарячий (текст як до P5).
-        IF @pcPass IS NULL
-            SET @pcPass = CASE WHEN @mr = 0 THEN 1 ELSE 0 END;
         -- ✎ L5: обчислювані маршрутизуються лише за розкладкою версії (та сама умова, без прапора).
         SET @rc = CASE WHEN EXISTS (SELECT 1 FROM cfg.SheetDef AS lsd JOIN cfg.TemplateVersion AS ltv ON ltv.Id = lsd.TemplateVersionId
                                      WHERE lsd.Id = @sheet AND ltv.Layout = 1) THEN 1 ELSE 0 END;
@@ -776,12 +773,12 @@ build_view:
 
             SET @numRef = @alias + N'.ValueNumeric';
             SET @strRef = @alias + N'.ValueString';
-            IF @routed = 0 AND (@mr = 1 OR @pcPass = 1)
+            IF @routed = 0
             BEGIN
-                -- Q-17.perf (T3_00 Land: 232 колонки = 232 LEFT JOIN doc.CellValue = 233 seek-ів на рядок, 5,4 млн виконань): при прапорі ON
+                -- Q-17.perf (T3_00 Land: 232 колонки = 232 LEFT JOIN doc.CellValue = 233 seek-ів на рядок, 5,4 млн виконань):
                 -- усі НЕмаршрутизовані колонки (PerPeriodInstance/Static, а в MonthsInColumns - Formula/Calculated) читає ОДИН
                 -- apply pc по ключу рядка (PeriodKey, TableRowId) з умовною агрегацією; ключ комірки унікальний, тож MAX = саме значення.
-                -- Прапор вимкнено - текст вʼюхи як раніше (c<n>).
+                -- ✎ F-9: і без прапора теж (раніше - LEFT JOIN doc.CellValue c<n> на колонку; компіляція 15-150+ с).
                 SET @raw1 = SUBSTRING(@valueCol, LEN(@alias) + 2, 64);
                 SET @plainAgg = @plainAgg + N', '
                     + CASE WHEN @colType = 3
@@ -806,12 +803,6 @@ build_view:
                 SET @plainCnt = @plainCnt + 1;
                 SET @valueCol = CASE WHEN @colType = 3 THEN N'CAST(pc.v' + CAST(@n AS nvarchar(10)) + N' AS bit)'
                                      ELSE N'pc.v' + CAST(@n AS nvarchar(10)) END;
-            END
-            ELSE IF @routed = 0
-            BEGIN
-                SET @joins = @joins + N'
-LEFT JOIN doc.CellValue AS ' + @alias + N' ON ' + @alias + N'.PeriodKey = r.PeriodKey AND '
-                    + @alias + N'.TableRowId = r.Id AND ' + @alias + N'.ColumnDefId = ' + CAST(@colId AS nvarchar(10));
             END
             ELSE
             BEGIN
@@ -1246,8 +1237,11 @@ CROSS APPLY (SELECT ' + STUFF(@orvStubRv, 1, 2, N'') + N') AS orv';
         -- 256 таблиць у запиті: 5 службових + по одній на колонку.
         -- Q-17.7: у MonthsInColumns кожна введена колонка додає ще одну таблицю (комірка власника), плюс
         -- екземпляр+рядок на потрібний місяць і якір (@extra) — ліміт той самий, лічильник більший.
-        -- ✎ P5: межа гарячої вʼюхи - як до P5 (прохід pc архівної гілки її не перевіряє: його лічильник іде в суму нижче).
-        IF @pcPass = 0 AND @n + @extra > 250
+        -- ✎ P5: межа гарячої вʼюхи - як до P5 (лічильник архівної гілки іде в суму нижче).
+        -- ✎ F-9: без маршрутизації межа - та сама, що до форми pc (по таблиці на колонку): контракт ширини вʼюхи (250 колонок
+        -- приймається, 251 - 50422) не змінюється, хоча pc читає всі колонки однією таблицею.
+        SET @limExtra = @extra + CASE WHEN @mr = 0 AND @plainCnt > 0 THEN @plainCnt - 1 ELSE 0 END;
+        IF @n + @limExtra > 250
         BEGIN
             -- ⚠ Не THROW тут: на старті (виклик без параметра) одна задовга
             -- таблиця не має лишати без вʼюх усі інші. Помилка — наприкінці.
@@ -1255,7 +1249,7 @@ CROSS APPLY (SELECT ' + STUFF(@orvStubRv, 1, 2, N'') + N') AS orv';
             -- читає /health/ready і журнал публікації, там голий Id нічого не каже.
             SET @failure = COALESCE(@failure, CONCAT(N'rpt.usp_GenerateTemplateViews: ', @header, N' (таблиця ', @id,
                                   N') має ', @n, N' колонок',
-                                  CASE WHEN @extra <> 0 THEN CONCAT(N' (з приєднаннями власників значень — ', @n + @extra, N' таблиць у запиті)') ELSE N'' END,
+                                  CASE WHEN @limExtra <> 0 THEN CONCAT(N' (з приєднаннями власників значень — ', @n + @limExtra, N' таблиць у запиті)') ELSE N'' END,
                                   N', вʼюха вміщує щонайбільше 250.'));
             GOTO next_table;
         END
@@ -1327,24 +1321,14 @@ WHERE ti.TableDefId = ', CAST(@id AS nvarchar(10)),
   AND (ti.PeriodKey = (SELECT MIN(yp.PeriodKey) FROM doc.Period AS yp WHERE yp.ProjectId = d.ProjectId AND yp.PeriodKey / 100 = ti.PeriodKey / 100)
        OR EXISTS (SELECT 1 FROM doc.CellValue AS yc WHERE yc.PeriodKey = r.PeriodKey AND yc.TableRowId = r.Id AND yc.IsEmpty = 0))' ELSE N'' END);
 
-        -- ✎ P5: прохід pc (лише @mr = 0) дав текст архівної гілки - тепер гарячий прохід з тими самими входами.
-        IF @pcPass = 1
-        BEGIN
-            SELECT @pcBody = @body, @arcCnt = @n + @extra, @arcOrv = @orvOn, @pcPass = 0,
-                   @arcRv = CASE WHEN @rowApply <> N'' OR @rvApply <> N'' THEN 1 ELSE 0 END;
-            GOTO build_view;
-        END
+        -- ✎ F-9: гаряча гілка завжди у формі pc, архівна - той самий текст (з архівними джерелами нижче).
         SET @hotCnt = @n + @extra;
-        IF @pcBody IS NULL   -- @mr = 1: гаряча гілка вже у формі pc, архівна - той самий текст
-            SELECT @pcBody = @body, @arcCnt = @hotCnt, @arcOrv = @orvOn,
-                   @arcRv = CASE WHEN @rowApply <> N'' OR @rvApply <> N'' THEN 1 ELSE 0 END;
+        SELECT @pcBody = @body, @arcCnt = @hotCnt, @arcOrv = @orvOn,
+               @arcRv = CASE WHEN @rowApply <> N'' OR @rvApply <> N'' THEN 1 ELSE 0 END;
         -- ⛔ П5 (людина 15.12: «рік не переноситься через ліміт» - небажано): ліміт таблиць запиту - на ОБИДВІ гілки разом. Архівна
         -- гілка в формі pc, плюс її 9 службових таблиць (ti, d, p, r, a, ras x2, dsh, g), умова «немає в doc.*» і чинні джерела
-        -- (arc.v_Calc*Eff - 4 таблиці замість однієї, 4 посилання): +12 на rv і на orv. Гаряча з приєднанням на колонку, що
-        -- разом не вміщується, бере форму pc (ті самі значення одним apply; таблиця понад 250 колонок - і далі 50422 вище).
+        -- (arc.v_Calc*Eff - 4 таблиці замість однієї, 4 посилання): +12 на rv і на orv.
         SET @arcCnt = @arcCnt + 10 + 12 * CAST(@arcRv AS int) + 12 * CAST(@arcOrv AS int);
-        IF @hotCnt + @arcCnt > 250 AND @body <> @pcBody
-            SELECT @body = @pcBody, @hotCnt = @arcCnt - 10 - 12 * CAST(@arcRv AS int) - 12 * CAST(@arcOrv AS int);
         IF @hotCnt + @arcCnt > 250
         BEGIN
             SET @failure = COALESCE(@failure, CONCAT(N'rpt.usp_GenerateTemplateViews: ', @header, N' (таблиця ', @id,
