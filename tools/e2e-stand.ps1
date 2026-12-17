@@ -691,7 +691,9 @@ try {
             'Integration.View', 'Integration.Manage', 'Integration.EditSchedule', 'System.ViewHealth', 'System.ManageLocalization',
             # ✎ 24.11: `System.RunJob` — `consistencyChecks.spec` запускає перевірку узгодженості кнопкою «Run check now»
             # (без права кнопки немає). Лише тестова роль стенда; ролі продукту не змінюються.
-            'System.ManageNotifications', 'System.RunJob')
+            # ✎ огляд #1307: `System.ManageJobSchedules` — `jobWindows.spec` змінює час задачі на вкладці «Schedules» (`System.RunJob`
+            # вікон більше не змінює). Лише тестова роль стенда.
+            'System.ManageNotifications', 'System.RunJob', 'System.ManageJobSchedules')
     }
     Call POST '/api/v1/roles' $e2eAdminRole | Out-Null
 

@@ -9,11 +9,12 @@ import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { TwoLine } from '@/shared/ui/TwoLine';
+import { DeploymentWindowsDialog } from './DeploymentWindowsDialog';
 import { JobWindowDialog } from './JobWindowDialog';
-import { fetchJobWindows, jobWindowsKey, type JobWindowView } from './jobWindowsApi';
+import { fetchJobWindows, jobWindowsKey, type DeploymentWindowsView, type JobWindowView } from './jobWindowsApi';
 
 /** Право зміни часу (`JobWindowHandlers.ManagePermission`); без нього вкладка лише показує. */
-export const ManageJobWindowsPermission = 'System.RunJob';
+export const ManageJobWindowsPermission = 'System.ManageJobSchedules';
 
 /** Підпис джерела значення: екран, файл конфігурації чи вбудоване. */
 function sourceLabel(source: string): string {
@@ -45,6 +46,57 @@ function runState(status: string): string {
 }
 
 /**
+ * ✎ огляд #1307 (HIGH): вікна викладки майданчика — дані екрана, не код: перелік, хто задав, «Change…» з правом зміни.
+ * Порожній перелік — вікон немає, попереджень про перетин теж.
+ */
+function DeploymentWindows({
+  view,
+  canManage,
+  onChange,
+}: {
+  readonly view: DeploymentWindowsView;
+  readonly canManage: boolean;
+  readonly onChange: () => void;
+}): JSX.Element {
+  return (
+    <Stack gap="xs" data-deployment-windows="">
+      <Text size="sm" fw={600}>
+        {t('jobWindows.deploymentTitle')}
+      </Text>
+      <Text size="sm" c="dimmed">
+        {t('jobWindows.deploymentHint')}
+      </Text>
+      <Group gap="sm" wrap="wrap">
+        {view.windows.length === 0 ? (
+          <Text size="sm" data-deployment-windows-value="">
+            {t('jobWindows.deploymentNone')}
+          </Text>
+        ) : (
+          <Text size="sm" ff="monospace" data-deployment-windows-value="">
+            {view.value}
+          </Text>
+        )}
+        <Text size="sm" c="dimmed" data-deployment-windows-source={view.source}>
+          {sourceLabel(view.source)}
+          {view.modifiedAt == null ? null : (
+            <>
+              {', '}
+              <Timestamp value={view.modifiedAt} />
+              {view.modifiedBy == null ? null : ` ${t('jobWindows.modifiedBy', { user: view.modifiedBy })}`}
+            </>
+          )}
+        </Text>
+        {canManage && (
+          <Button size="xs" variant="default" onClick={onChange} data-deployment-windows-change="">
+            {t('jobWindows.deploymentChange')}
+          </Button>
+        )}
+      </Group>
+    </Stack>
+  );
+}
+
+/**
  * ✎ integ-job-windows-screen (рішення людини 17.12): вкладка «Schedules» екрана задач — фонові задачі з часовим вікном чи
  * розкладом, чинне значення і хто його задав, наступний запуск, остання тривалість; «Change time…» відкриває діалог із
  * попереднім переглядом і обов'язковою причиною. Перелік задач — із сервера (`GET /settings/job-windows`).
@@ -53,6 +105,7 @@ export default function JobWindowsPanel(): JSX.Element {
   const windows = useQuery({ queryKey: jobWindowsKey, queryFn: fetchJobWindows });
   const canManage = can(useSession().data, ManageJobWindowsPermission);
   const [editing, setEditing] = useState<JobWindowView | null>(null);
+  const [editingDeployment, setEditingDeployment] = useState<DeploymentWindowsView | null>(null);
 
   const columns: DataTableColumn<JobWindowView>[] = [
     {
@@ -163,10 +216,16 @@ export default function JobWindowsPanel(): JSX.Element {
               </Text>
             )}
             <DataTable<JobWindowView> columns={columns} rows={value.items} rowKey={(row) => row.code} />
+            <DeploymentWindows
+              view={value.deploymentWindows}
+              canManage={canManage}
+              onChange={() => setEditingDeployment(value.deploymentWindows)}
+            />
           </Stack>
         )}
       </AsyncBoundary>
       <JobWindowDialog job={editing} onClose={() => setEditing(null)} />
+      <DeploymentWindowsDialog view={editingDeployment} onClose={() => setEditingDeployment(null)} />
     </Stack>
   );
 }

@@ -33,7 +33,20 @@ public sealed class JobWindowsController(JobWindowHandlers handlers) : Controlle
     public async Task<IActionResult> Preview(string code, [FromBody] JobWindowPreviewRequest request, CancellationToken ct)
         => Ok(await handlers.PreviewAsync(code, request, ct).ConfigureAwait(false));
 
-    /// <summary>Зберігає час задачі з причиною (<c>System.RunJob</c>); 422 — недійсний формат або немає причини.</summary>
+    /// <summary>
+    /// Зберігає вікна викладки майданчика з причиною (<c>System.ManageJobSchedules</c>); 422 — недійсний перелік або немає
+    /// причини. Порожній перелік — вікон немає.
+    /// </summary>
+    /// <param name="request">Перелік <c>HH:mm-HH:mm</c> через кому й причина.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpPut("deployment-windows")]
+    [ProducesResponseType<DeploymentWindowsView>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> PutDeploymentWindows([FromBody] SaveDeploymentWindowsRequest request, CancellationToken ct)
+        => Ok(await handlers.SaveDeploymentWindowsAsync(request, ct).ConfigureAwait(false));
+
+    /// <summary>Зберігає час задачі з причиною (<c>System.ManageJobSchedules</c>); 422 — недійсний формат або немає причини.</summary>
     /// <param name="code">Код задачі.</param>
     /// <param name="request">Нове значення й причина.</param>
     /// <param name="ct">Скасування.</param>

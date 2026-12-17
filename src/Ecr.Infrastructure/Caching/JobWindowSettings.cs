@@ -50,6 +50,14 @@ public sealed class JobWindowSettings(
     }
 
     /// <inheritdoc />
+    public string? ConfiguredDeploymentWindows()
+    {
+        var section = configuration.GetSection(DeploymentWindowList.ConfigKey);
+        var value = section.Value ?? string.Join(", ", section.GetChildren().Select(c => c.Value).Where(v => !string.IsNullOrWhiteSpace(v)));
+        return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    }
+
+    /// <inheritdoc />
     public void Invalidate()
     {
         lock (_gate)

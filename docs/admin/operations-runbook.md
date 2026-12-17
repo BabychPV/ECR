@@ -450,6 +450,7 @@ IF @@ROWCOUNT = 0
 | `Integration:SourceColumnHints:Key` | ні | `ID,EventId,EventFrameID,ElementId` | Значення на старті не перевіряється. |
 | `Integration:SourceColumnHints:Start` | ні | `StartTime` | Значення на старті не перевіряється. |
 | `Jobs:Api:MaxConcurrency` | ні | — | Ціле число, не менше 1. |
+| `Jobs:DeploymentWindows` | ні | `02:00-02:45, 03:15-04:15` | Значення на старті не перевіряється. |
 | `Jobs:Excel:MaxConcurrency` | ні | `2` | Ціле число, не менше 1. |
 | `Jobs:Interactive:ReservedConcurrency` | ні | — | Ціле число, не менше 1. |
 | `Jobs:NightlyRecalculation:Enabled` | ні | `true` | `true` або `false`. |
@@ -707,13 +708,16 @@ Server Agent ідуть за локальним часом сервера SQL. �
 | щохвилини / щогодини | прибирання покинутих задач і прогонів збору (`AbandonedWorkSweeper`) / видалення завершених записів `itg.JobProgress` (ретенція: 30 діб; успішні перерахунки формул — через добу, PERF-15, щоб «Мої задачі» не перебирала рутину) — цикл `RecurringScheduleService`, не Quartz |
 
 ✎ 2026-12-17 (integ-job-windows-screen, рішення людини 17.12): **час нічних задач задає адміністратор на екрані**
-«Задачі» → вкладка «Розклад» (`/admin/jobs?tab=windows`; читання — `System.ViewHealth`, зміна — `System.RunJob`), з
+«Задачі» → вкладка «Розклад» (`/admin/jobs?tab=windows`; читання — `System.ViewHealth`, зміна — `System.ManageJobSchedules`, ✎ огляд #1307: не `System.RunJob`), з
 обов'язковою причиною; зміна пишеться в `sys_ecr.SystemSetting` (ключі `Jobs.Window.<код задачі>`) і в журнал безпеки
 (`JobWindowUpdated`: стара й нова величина, причина). **Перезапуск не потрібен:** розклад на вузлі збереження
 переставляється одразу, на інших вузлах `EcrApi` — за хвилину (цикл `RecurringScheduleService`), а саме вікно задача
 прибирання читає на кожному проході (у `EcrApi` і `EcrWorker`, кеш 60 с). Формат: вікно `HH:mm-HH:mm` (може переходити
-через північ) для прибирання прогонів, щоденний запуск `HH:mm` для решти. Перетин із вікнами викладки 02:00–02:45 і
-03:15–04:15 — попередження, не відмова. Ключі конфігурації — лише **початкове** значення (діють, доки на екрані нічого не
+через північ) для прибирання прогонів, щоденний запуск `HH:mm` для решти. Перетин із вікнами викладки майданчика — попередження, не відмова.
+✎ Огляд #1307: **вікна викладки — дані, не код**: задаються на тій самій вкладці («Change deployment windows…», причина
+обов'язкова, подія `JobDeploymentWindowsUpdated`, ключ `sys_ecr.SystemSetting` `Jobs.DeploymentWindows`); початкове значення —
+`Jobs:DeploymentWindows` в `appsettings.json` Api (рядок `HH:mm-HH:mm` через кому або масив; постачається з вікнами майданчика
+замовника); ніде не задано або порожньо — вікон немає й попереджень теж. Ключі конфігурації — лише **початкове** значення (діють, доки на екрані нічого не
 збережено): `Calculations:SupersededPurge:NightWindow`, `Jobs:Schedules:ConsistencyCheck`,
 `Jobs:Schedules:SubmissionSnapshotRetention`, `Jobs:Schedules:PartitionCheck`, `Jobs:Schedules:ReportRetention`,
 `Jobs:Schedules:DatasetRangeCheck`, `Jobs:Schedules:OrphanScan` (типово `02:15`; недійсне — вбудоване). Повернути до

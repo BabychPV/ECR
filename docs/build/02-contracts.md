@@ -5349,7 +5349,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/settings/project-archive/transfer-preview` | глобальне `Project.Manage` (✎ archive-tails: які роки й проєкти нічне перенесення забрало б найближчої ночі; лише читання) | 8 |
 | `GET` | `/api/v1/settings/job-windows` | `System.ViewHealth` (✎ integ-job-windows-screen, 17.12: час нічних фонових задач — перелік від сервера, чинне значення, джерело System/Configuration/Default, наступний запуск, останній прогін, перетин із вікнами викладки) | 8 |
 | `POST` | `/api/v1/settings/job-windows/{code}/preview` | `System.ViewHealth` (нічого не змінює; недійсне значення — `valid: false`, не 422) | 8 |
-| `PUT` | `/api/v1/settings/job-windows/{code}` | `System.RunJob` (причина обов'язкова, ≤ 300; `HH:mm-HH:mm` для вікна (через північ — можна), `HH:mm` для щоденного запуску, інакше `422 ECR-REQ-0422`; невідомий код — `404 ECR-JOB-0404`; перетин із вікнами викладки — попередження у відповіді; подія безпеки `JobWindowUpdated`; діє без перезапуску) | 8 |
+| `PUT` | `/api/v1/settings/job-windows/deployment-windows` | `System.ManageJobSchedules` (✎ огляд #1307: вікна викладки майданчика — дані, не код; тіло `{ value, reason }`, `value` — `HH:mm-HH:mm` через кому, порожньо — вікон немає, ≤ 10; інакше `422 ECR-REQ-0422` `deploymentWindowsInvalid`; причина обов'язкова; рядок `sys_ecr.SystemSetting` `Jobs.DeploymentWindows`, початкове — конфігурація `Jobs:DeploymentWindows`; подія безпеки `JobDeploymentWindowsUpdated`; відповідь — `DeploymentWindowsView`) | 8 |
+| `PUT` | `/api/v1/settings/job-windows/{code}` | `System.ManageJobSchedules` (✎ огляд #1307: було `System.RunJob`; причина обов'язкова, ≤ 300; `HH:mm-HH:mm` для вікна (через північ — можна), `HH:mm` для щоденного запуску, інакше `422 ECR-REQ-0422`; невідомий код — `404 ECR-JOB-0404`; перетин із вікнами викладки — попередження у відповіді; подія безпеки `JobWindowUpdated`; діє без перезапуску) | 8 |
 | `GET` | `/api/v1/maintenance/window` | — (будь-хто, хто увійшов; ✎ project-window, етап 7, порція 2, P7b: стан вікна обслуговування нічного перенесення для банера) | 8 |
 | `POST` | `/api/v1/maintenance/archive-transfer/run-now` | `System.RunJob` (✎ integ-archive-test-trigger, 16.12: ЛИШЕ ТЕСТОВІ СТЕНДИ — ручний запуск нічного диригента перенесення зі стиснутим розкладом; вимкнено типово — `404` без тіла, вмикає лише ключ `Testing:ArchiveTransferManualRun = true`; `202` `{ jobId }`, `409 ECR-JOB-0409` (`archiveTransferRunning`) — вікно обслуговування оголошено/пауза чи диригент у черзі; подія `ArchiveTransferManualRunRequested`) | 8 |
 | `GET` | `/api/v1/me` | — | 1 |
@@ -8464,3 +8465,9 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   `itg.MaintenanceRun`; `IJobWindowSettings` — чинне значення з кешем вузла (60 с, `Invalidate`); `IJobWindowRescheduler` —
   переставляє тригери Quartz змінених задач (одразу після збереження і щохвилинною звіркою `RecurringScheduleService`).
 - Нових об'єктів БД немає (GRANT без змін).
+- ✎ Огляд #1307: `GET` віддає `deploymentWindows` як `DeploymentWindowsView` `{ windows, value, source, configKey, configuredValue,
+  modifiedAt, modifiedBy, maxCount }` (було — масив рядків); вікна викладки рахуються з `sys_ecr.SystemSetting`
+  `Jobs.DeploymentWindows` → конфігурація `Jobs:DeploymentWindows` → немає (`DeploymentWindowList`), у коді їх немає (сторож
+  `DeploymentWindowsNotInCodeTests`). Зміна часу задач і вікон викладки — нове глобальне право `System.ManageJobSchedules`
+  (безпечне; з вбудованих ролей — лише `SystemAdministrator` шаблоном `%`); `System.RunJob` вікон більше не змінює. Порт
+  `IJobWindowStore` + `GetDeploymentWindowsAsync`/`WriteDeploymentWindowsAsync`, `IJobWindowSettings` + `ConfiguredDeploymentWindows`.

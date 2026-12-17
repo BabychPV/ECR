@@ -32,6 +32,20 @@ public interface IJobWindowStore
     /// <param name="ct">Скасування.</param>
     public Task WriteSettingAsync(JobWindowDefinition definition, string value, int byUserId, DateTime at, CancellationToken ct);
 
+    /// <summary>
+    /// ✎ огляд #1307: збережений на екрані перелік вікон викладки (ключ <see cref="DeploymentWindowList.SettingKey"/>);
+    /// <c>null</c> — рядка немає. Код рядка — <see cref="DeploymentWindowList.SettingKey"/>.
+    /// </summary>
+    /// <param name="ct">Скасування.</param>
+    public Task<JobWindowSettingRow?> GetDeploymentWindowsAsync(CancellationToken ct);
+
+    /// <summary>✎ огляд #1307: записує перелік вікон викладки (порожній текст — вікон немає).</summary>
+    /// <param name="value">Нормалізований перелік.</param>
+    /// <param name="byUserId">Хто.</param>
+    /// <param name="at">Коли (UTC).</param>
+    /// <param name="ct">Скасування.</param>
+    public Task WriteDeploymentWindowsAsync(string value, int byUserId, DateTime at, CancellationToken ct);
+
     /// <summary>Останній прогін кожної задачі.</summary>
     /// <param name="codes">Коди задач.</param>
     /// <param name="ct">Скасування.</param>
@@ -52,6 +66,12 @@ public interface IJobWindowSettings
     /// <summary>Початкове значення з конфігурації ЦЬОГО процесу; <c>null</c> — ключа немає.</summary>
     /// <param name="definition">Задача.</param>
     public string? ConfiguredValue(JobWindowDefinition definition);
+
+    /// <summary>
+    /// ✎ огляд #1307: початковий перелік вікон викладки з конфігурації ЦЬОГО процесу (<see cref="DeploymentWindowList.ConfigKey"/>,
+    /// рядок або масив); <c>null</c> — ключа немає.
+    /// </summary>
+    public string? ConfiguredDeploymentWindows();
 
     /// <summary>Скидає кеш (після збереження на цьому вузлі).</summary>
     public void Invalidate();

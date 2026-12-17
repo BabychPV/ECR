@@ -62,6 +62,45 @@ public sealed class JobWindowStore(EcrDbContext db) : IJobWindowStore
     }
 
     /// <inheritdoc />
+    public async Task<JobWindowSettingRow?> GetDeploymentWindowsAsync(CancellationToken ct)
+    {
+        var key = DeploymentWindowList.SettingKey;
+        var rows = await db.Database
+            .SqlQuery<SettingRow>(
+                $"""
+                SELECT s.[Key] AS [Key], s.Value AS [Value], s.ModifiedAt AS ModifiedAt, u.DisplayName AS ModifiedBy
+                  FROM sys_ecr.SystemSetting s
+                  LEFT JOIN sec.[User] u ON u.Id = s.ModifiedByUserId
+                 WHERE s.[Key] = {key}
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return rows.Count == 0
+            ? null
+            : new JobWindowSettingRow(key, rows[0].Value, DateTime.SpecifyKind(rows[0].ModifiedAt, DateTimeKind.Utc), rows[0].ModifiedBy);
+    }
+
+    /// <inheritdoc />
+    public async Task WriteDeploymentWindowsAsync(string value, int byUserId, DateTime at, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        var key = DeploymentWindowList.SettingKey;
+        const string description = "Deployment windows of the site (server local time, HH:mm-HH:mm, comma-separated)";
+
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            UPDATE sys_ecr.SystemSetting WITH (UPDLOCK, HOLDLOCK)
+               SET Value = {value}, ModifiedAt = {at}, ModifiedByUserId = {byUserId}
+             WHERE [Key] = {key};
+            IF @@ROWCOUNT = 0
+                INSERT INTO sys_ecr.SystemSetting ([Key], Value, Description, ModifiedAt, ModifiedByUserId)
+                VALUES ({key}, {value}, {description}, {at}, {byUserId});
+            """,
+            ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<JobWindowLastRun>> LastRunsAsync(IReadOnlyCollection<string> codes, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(codes);

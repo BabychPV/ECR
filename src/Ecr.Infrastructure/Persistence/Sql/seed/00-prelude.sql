@@ -96,6 +96,11 @@ USING (VALUES
   (N'Security.ViewAudit',       N'Security',    0), (N'Security.Simulate',    N'Security',    1),
   (N'System.ViewHealth',        N'System',      0), (N'System.RunJob',        N'System',      1),
   (N'System.ManageLocalization', N'System',     0),
+  -- JOBS:schedule-rights ── право «Змінювати час фонових задач і вікна викладки» (✎ огляд #1307, 17.12) ──
+  -- Глобальне (`PermissionScopes.Global`), окреме від `System.RunJob`: хто лише запускає задачі, нічних вікон не рухає.
+  -- Не небезпечне (0): зміна з причиною в журналі безпеки, даних не змінює. З вбудованих ролей його бере лише
+  -- `SystemAdministrator` (шаблон `%` і явна пара в seed/features/JOBS-schedule-rights.sql); решті — свідомо.
+  (N'System.ManageJobSchedules', N'System',    0),
   -- НЕБЕЗПЕЧНЕ (1), як `Integration.Manage`: носій вирішує, КУДИ сервер шле
   -- повідомлення про збої (адресати SMTP, URL вебхука), і замінює секрети
   -- каналів. Тому шаблон `%` системного адміністратора його не роздає —

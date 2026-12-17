@@ -206,16 +206,6 @@ public static class JobWindowCatalog
         new("orphan-scan", JobWindowKind.DailyAt, "Jobs:Schedules:OrphanScan", NightlyDefault),
     ];
 
-    /// <summary>
-    /// Вікна викладки на майданчику замовника (02:00–02:45, 03:15–04:15): задача в них може зустріти зупинену службу —
-    /// збереження дозволене, але з попередженням.
-    /// </summary>
-    public static IReadOnlyList<JobWindow> DeploymentWindows { get; } =
-    [
-        new(new TimeSpan(2, 0, 0), new TimeSpan(2, 45, 0)),
-        new(new TimeSpan(3, 15, 0), new TimeSpan(4, 15, 0)),
-    ];
-
     /// <summary>Задача за кодом; <c>null</c> — такої немає.</summary>
     /// <param name="code">Код.</param>
     public static JobWindowDefinition? Find(string? code)
@@ -241,8 +231,82 @@ public static class JobWindowCatalog
             : new EffectiveJobWindow(definition, definition.Default, JobWindowSource.Default, configuredValue);
     }
 
-    /// <summary>Вікна викладки, які перетинає <paramref name="window"/>.</summary>
+}
+
+/// <summary>Чинний перелік вікон викладки.</summary>
+/// <param name="Windows">Вікна (за часом початку); порожньо — вікон викладки немає, попереджень теж.</param>
+/// <param name="Source">Звідки взято (<see cref="JobWindowSource.Default"/> — ніде не задано: порожньо).</param>
+/// <param name="ConfiguredValue">Значення ключа конфігурації процесу (сирий текст; <c>null</c> — ключа немає).</param>
+public sealed record DeploymentWindowSet(IReadOnlyList<JobWindow> Windows, JobWindowSource Source, string? ConfiguredValue)
+{
+    /// <summary>Текст у тій самій формі, що приймає <see cref="DeploymentWindowList.Parse"/>.</summary>
+    public string Value => DeploymentWindowList.Format(Windows);
+
+    /// <summary>Вікна викладки, які перетинає час задачі <paramref name="window"/>.</summary>
     /// <param name="window">Час задачі.</param>
-    public static IReadOnlyList<JobWindow> DeploymentOverlaps(JobWindow window)
-        => DeploymentWindows.Where(window.Overlaps).ToList();
+    public IReadOnlyList<JobWindow> Overlaps(JobWindow window) => Windows.Where(window.Overlaps).ToList();
+}
+
+/// <summary>
+/// ✎ integ-job-windows-screen, огляд #1307 (HIGH): вікна викладки майданчика (коли служба може стояти) — ДАНІ, не код:
+/// задає адміністратор на тому ж екрані (<c>sys_ecr.SystemSetting</c>, ключ <see cref="SettingKey"/>), початкове значення —
+/// конфігурація <see cref="ConfigKey"/>; ніде не задано — вікон немає. Перетин задачі з вікном — попередження, не відмова.
+/// </summary>
+public static class DeploymentWindowList
+{
+    /// <summary>Ключ рядка <c>sys_ecr.SystemSetting</c> (поза префіксом <see cref="JobWindowCatalog.SettingKeyPrefix"/>).</summary>
+    public const string SettingKey = "Jobs.DeploymentWindows";
+
+    /// <summary>Ключ конфігурації початкового значення (рядок через кому або масив рядків).</summary>
+    public const string ConfigKey = "Jobs:DeploymentWindows";
+
+    /// <summary>Найбільше вікон у переліку.</summary>
+    public const int MaxCount = 10;
+
+    private static readonly char[] Separators = [',', ';', '\n', '\r'];
+
+    /// <summary>
+    /// Розбирає перелік <c>HH:mm-HH:mm</c> через кому (крапку з комою, новий рядок); порожній текст — порожній перелік.
+    /// Недійсне вікно, однакові межі чи понад <see cref="MaxCount"/> вікон — <c>null</c>. Повтори прибираються, порядок — за
+    /// початком.
+    /// </summary>
+    /// <param name="text">Текст.</param>
+    public static IReadOnlyList<JobWindow>? Parse(string? text)
+    {
+        var parts = (text ?? string.Empty).Split(Separators, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var windows = new List<JobWindow>();
+        foreach (var part in parts)
+        {
+            if (JobWindow.Parse(JobWindowKind.Window, part) is not { } window)
+            {
+                return null;
+            }
+
+            if (!windows.Contains(window))
+            {
+                windows.Add(window);
+            }
+        }
+
+        return windows.Count > MaxCount ? null : windows.OrderBy(w => w.Start).ThenBy(w => w.End).ToList();
+    }
+
+    /// <summary>Текст переліку: вікна через «, ».</summary>
+    /// <param name="windows">Вікна.</param>
+    public static string Format(IEnumerable<JobWindow> windows) => string.Join(", ", windows.Select(w => w.ToString()));
+
+    /// <summary>Чинний перелік: заданий на екрані (і порожній теж) → конфігурація → порожньо. Недійсне пропускається.</summary>
+    /// <param name="systemValue">Значення з <c>sys_ecr.SystemSetting</c>; <c>null</c> — рядка немає.</param>
+    /// <param name="configuredValue">Значення ключа конфігурації процесу.</param>
+    public static DeploymentWindowSet Resolve(string? systemValue, string? configuredValue)
+    {
+        if (systemValue is not null && Parse(systemValue) is { } system)
+        {
+            return new DeploymentWindowSet(system, JobWindowSource.System, configuredValue);
+        }
+
+        return !string.IsNullOrWhiteSpace(configuredValue) && Parse(configuredValue) is { } configured
+            ? new DeploymentWindowSet(configured, JobWindowSource.Configuration, configuredValue)
+            : new DeploymentWindowSet([], JobWindowSource.Default, configuredValue);
+    }
 }
