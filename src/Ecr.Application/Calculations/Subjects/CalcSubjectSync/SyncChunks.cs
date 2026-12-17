@@ -243,7 +243,7 @@ public sealed record CalcSubjectSyncOptions(TimeSpan ChunkTimeout, TimeSpan Chun
 /// </summary>
 public sealed class CalcSubjectSyncGate
 {
-    private readonly ConcurrentDictionary<int, SemaphoreSlim> gates = new();
+    private readonly ConcurrentDictionary<int, SourceQueue> gates = new();
 
     private readonly ConcurrentDictionary<int, Task> abandoned = new();
 
@@ -264,8 +264,8 @@ public sealed class CalcSubjectSyncGate
     /// <param name="ct">Скасування.</param>
     public async Task<IDisposable> EnterAsync(int dataSourceId, bool priority, CancellationToken ct)
     {
-        var gate = gates.GetOrAdd(dataSourceId, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct).ConfigureAwait(false);
+        var gate = gates.GetOrAdd(dataSourceId, _ => new SourceQueue());
+        await gate.EnterAsync(priority, ct).ConfigureAwait(false);
         return new Release(gate);
     }
 
@@ -328,7 +328,7 @@ public sealed class CalcSubjectSyncGate
         return done;
     }
 
-    private sealed class Release(SemaphoreSlim gate) : IDisposable
+    private sealed class Release(SourceQueue gate) : IDisposable
     {
         private int released;
 
@@ -336,8 +336,76 @@ public sealed class CalcSubjectSyncGate
         {
             if (Interlocked.Exchange(ref released, 1) == 0)
             {
-                gate.Release();
+                gate.Exit();
             }
+        }
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-read-architecture: черга одного джерела — один власник; очікувачі з пріоритетом (синк людини) обслуговуються
+    /// раніше за очікувачів розкладу, всередині кожної групи — за порядком приходу. Скасований очікувач покидає чергу.
+    /// </summary>
+    private sealed class SourceQueue
+    {
+        private readonly Lock sync = new();
+        private readonly LinkedList<TaskCompletionSource> high = new();
+        private readonly LinkedList<TaskCompletionSource> low = new();
+        private bool busy;
+
+        public async Task EnterAsync(bool priority, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            TaskCompletionSource waiter;
+            LinkedListNode<TaskCompletionSource> node;
+            lock (sync)
+            {
+                if (!busy)
+                {
+                    busy = true;
+                    return;
+                }
+
+                waiter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                node = (priority ? high : low).AddLast(waiter);
+            }
+
+            using (ct.Register(() => Cancel(node, ct)))
+            {
+                await waiter.Task.ConfigureAwait(false);
+            }
+        }
+
+        public void Exit()
+        {
+            lock (sync)
+            {
+                var next = high.First ?? low.First;
+                if (next is null)
+                {
+                    busy = false;
+                    return;
+                }
+
+                next.List!.Remove(next);
+
+                // Черга лишається зайнятою — її отримує наступний (передача без звільнення).
+                next.Value.TrySetResult();
+            }
+        }
+
+        private void Cancel(LinkedListNode<TaskCompletionSource> node, CancellationToken ct)
+        {
+            lock (sync)
+            {
+                if (node.List is null)
+                {
+                    return; // уже отримав чергу — звільнить сам через Dispose
+                }
+
+                node.List.Remove(node);
+            }
+
+            node.Value.TrySetCanceled(ct);
         }
     }
 }
