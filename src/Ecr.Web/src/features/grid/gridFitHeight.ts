@@ -22,6 +22,10 @@ const GridMinHeight = '12rem';
 
 /** Найбільша поправка на обвʼязку, якої не знає `SlotChrome` (поля сторінки, рамка панелі, нижній рядок вкладок). */
 const MaxExtra = 240;
+/** Найбільше, на скільки сітку можна збільшити проти `SlotChrome` (коли обвʼязка слота менша за припущену). */
+const MaxGrow = 80;
+/** Порожнє місце під вмістом, що лишається, коли сторінка вже не прокручується. */
+const TargetSlack = 12;
 
 /**
  * Значення змінної для слота, що починається на `slotTop` px від верху сторінки. `extra` — виміряна поправка: на скільки
@@ -29,7 +33,7 @@ const MaxExtra = 240;
  */
 export function gridHeightFor(slotTop: number, extra = 0): string {
   const top = Math.max(0, Math.round(slotTop));
-  const more = Math.min(MaxExtra, Math.max(0, Math.round(extra)));
+  const more = Math.min(MaxExtra, Math.max(-MaxGrow, Math.round(extra)));
 
   return `max(${GridMinHeight}, min(70vh, calc(100dvh - ${String(top + SlotChrome + BottomGap + more)}px)))`;
 }
@@ -64,11 +68,23 @@ export function useGridFitHeight(firstSlot: () => HTMLElement | null, enabled: b
       // ⚠ Не залежить від того, чи змонтована сітка: слот-заглушка й змонтований слот резервують ту саму висоту (`TableSlotMinHeight`),
       // тож поправка знаходиться ДО появи сітки і висота слота на монтуванні не міняється (`lazyTables.spec.ts`).
       const floor = parseFloat(getComputedStyle(root).fontSize) * 12 + SlotChrome;
-      for (let step = 0; step < 3 && extra < MaxExtra; step += 1) {
+      for (let step = 0; step < 3; step += 1) {
         const overflow = root.scrollHeight - root.clientHeight;
         const slot = firstSlot();
-        if (overflow <= 0 || slot === null || slot.getBoundingClientRect().height <= floor + 1) return;
-        extra = Math.min(MaxExtra, extra + overflow);
+        if (slot === null) return;
+        if (overflow > 0) {
+          if (extra >= MaxExtra || slot.getBoundingClientRect().height <= floor + 1) return;
+          extra = Math.min(MaxExtra, extra + overflow);
+          apply();
+          continue;
+        }
+        // Сторінка не прокручується, але під вмістом лишилось більше порожнього місця, ніж `TargetSlack` (✎ fx-grid-fill-bottom: сітка
+        // мусить доходити до низу вікна) — повертаємо надлишок сітці. Вміст — до низу останнього блоку сторінки.
+        const content = document.getElementById('main-content')?.lastElementChild;
+        if (content === null || content === undefined) return;
+        const slack = root.clientHeight - content.getBoundingClientRect().bottom - TargetSlack;
+        if (slack <= 8 || extra <= -MaxGrow) return;
+        extra = Math.max(-MaxGrow, extra - slack);
         apply();
       }
     };

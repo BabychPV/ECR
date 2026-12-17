@@ -128,7 +128,7 @@ test.describe('docNoPageScroll: сітка заповнює вікно дони�
           const bar = document.querySelector('.ecr-sheet-panel .doc-sheet-bar');
           const barGap = bar === null ? 0 : window.innerHeight - bar.getBoundingClientRect().bottom;
 
-          return { label: `${text} (рядок аркушів: ${barGap.toFixed(0)} px від низу)`, scroll: root.scrollHeight - root.clientHeight, gap: bar === null ? null : window.innerHeight - bottom };
+          return { label: `${text} (рядок аркушів: ${barGap.toFixed(0)} px від низу)`, scroll: root.scrollHeight - root.clientHeight, gap: bar === null ? null : document.querySelector('.ecr-doc-work--full') === null ? window.innerHeight - bottom : barGap };
         }, label);
       };
 
