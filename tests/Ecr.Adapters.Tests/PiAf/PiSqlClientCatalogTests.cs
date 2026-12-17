@@ -72,10 +72,12 @@ public sealed class PiSqlClientCatalogTests
     {
         // Колега людини: «Name_En повторюється стільки разів, скільки елементів».
         using var rows = Attributes(withTemplate: false);
+        // ✎ all1217-pi-data-flow: рядки одного елемента несуть ОДИН ID (як у RTQP); елементи тепер розрізняються за ID.
         foreach (var element in new[] { "0001", "0004" })
         {
-            rows.Rows.Add(element, "Name_En", DBNull.Value, "String", Guid.NewGuid());
-            rows.Rows.Add(element, "On_Offshore", DBNull.Value, "String", Guid.NewGuid());
+            var id = Guid.NewGuid();
+            rows.Rows.Add(element, "Name_En", DBNull.Value, "String", id);
+            rows.Rows.Add(element, "On_Offshore", DBNull.Value, "String", id);
         }
 
         var items = await PiSqlClientDataSource.ReadTemplateNodeAsync(rows.CreateDataReader(), "PermitMetaDataArea", CancellationToken.None);
