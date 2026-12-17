@@ -1,7 +1,9 @@
 using System.Collections;
 using System.Globalization;
 using System.Reflection;
+using Ecr.Application.Common;
 using Ecr.Application.Errors;
+using Ecr.Application.Security;
 using Ecr.Application.Sources.Deletion;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Errors;
@@ -39,6 +41,14 @@ public sealed class RejectTrashedSourceAttribute(SourceDeletionKind kind) : Attr
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(next);
+
+        // ⛔ S-8 (аудит 17.12): про кошик знає лише той, хто бачить ці об'єкти (їхні читання кошик показують). Решті сторож не
+        // відповідає «у кошику» ДО права обробника — інакше 404/403 розкривали б, які ідентифікатори в кошику; відмову дає обробник.
+        if (!await MayKnowTrashAsync(context.HttpContext).ConfigureAwait(false))
+        {
+            await next().ConfigureAwait(false);
+            return;
+        }
 
         var store = (ISourceDeletionStore)context.HttpContext.RequestServices.GetService(typeof(ISourceDeletionStore))!;
         if (Body is not null)
@@ -107,6 +117,28 @@ public sealed class RejectTrashedSourceAttribute(SourceDeletionKind kind) : Attr
         {
             yield return id;
         }
+    }
+
+    /// <summary>
+    /// Чи може користувач знати про кошик джерел: має хоч одне глобальне право, з яким джерела й потоки читають чи ними
+    /// керують (<c>Integration.*</c>, <c>Calculation.ManageSourceBinding</c>, <c>Calculation.View</c> без області — ним обробники потоків
+    /// перевіряють КОЖНУ дію — і глобальні права розрахунку) — для них сторож як доти.
+    /// </summary>
+    private async Task<bool> MayKnowTrashAsync(HttpContext httpContext)
+    {
+        var services = httpContext.RequestServices;
+        if (services.GetService(typeof(ICurrentUser)) is not ICurrentUser { UserId: { } userId }
+            || services.GetService(typeof(IAccessDecisionService)) is not IAccessDecisionService access)
+        {
+            return false;
+        }
+
+        var profile = await access.BuildProfileAsync(userId, httpContext.RequestAborted).ConfigureAwait(false);
+        return profile.Has("Integration.View") || profile.Has("Integration.Manage") || profile.Has("Integration.EditSchedule")
+               || profile.Has("Calculation.ManageSourceBinding") || profile.Has("Calculation.View")
+               || profile.Has("Calculation.EditFormula") || profile.Has("Calculation.EditRule")
+               || profile.Has("Calculation.EditConstant") || profile.Has("Calculation.Publish")
+               || profile.Has("Calculation.ReopenSubjectPeriod");
     }
 
     private async Task RejectAsync(ISourceDeletionStore store, int id, CancellationToken ct)
