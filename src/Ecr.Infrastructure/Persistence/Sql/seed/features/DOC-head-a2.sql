@@ -1,5 +1,5 @@
 -- DOC-head-a2 ── ru/kz: шапка документа за макетом A″ (людина 16.12: «так, реалізуй A″»): термін, роль, попередження з дією,
--- «Waiting for you», підсумок затвердження, причини недоступної дії; власна порція ──
+-- підсумок затвердження, причини недоступної дії; власна порція ──
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
@@ -25,8 +25,10 @@ SELECT v.[Key], v.Lang, v.Val
     (N'document.head.sourceChanged', N'kz', N'Бекітуден кейін дереккөз өзгерді'),
     (N'document.head.reviewChanges', N'ru', N'Посмотреть изменения'),
     (N'document.head.reviewChanges', N'kz', N'Өзгерістерді қарау'),
-    (N'document.head.waitingForYou', N'ru', N'Ждут вашего решения:'),
-    (N'document.head.waitingForYou', N'kz', N'Сіздің шешіміңізді күтуде:'),
+    (N'document.head.strip.waitDecide', N'ru', N'ждёт вашего решения'),
+    (N'document.head.strip.waitDecide', N'kz', N'сіздің шешіміңізді күтуде'),
+    (N'document.head.strip.waitSubmit', N'ru', N'нужно подать вам'),
+    (N'document.head.strip.waitSubmit', N'kz', N'сізге тапсыру керек'),
     (N'document.head.nextWaiting', N'ru', N'Следующий ожидающий'),
     (N'document.head.nextWaiting', N'kz', N'Келесі күтудегі'),
     (N'document.head.approvedNext', N'ru', N'{month} утверждён. Открыт следующий ожидающий месяц: {next}.'),
@@ -74,7 +76,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'document.head.compareSubmitted', N'en', N'Compare with submitted', 1),
     (N'document.head.sourceChanged', N'en', N'Source changed after approval', 1),
     (N'document.head.reviewChanges', N'en', N'Review changes', 1),
-    (N'document.head.waitingForYou', N'en', N'Waiting for you:', 1),
+    (N'document.head.strip.waitDecide', N'en', N'waiting for your decision', 1),
+    (N'document.head.strip.waitSubmit', N'en', N'to be submitted by you', 1),
     (N'document.head.nextWaiting', N'en', N'Next waiting', 1),
     (N'document.head.approvedNext', N'en', N'{month} approved. Opened next waiting month: {next}.', 1),
     (N'document.head.approvedDone', N'en', N'{month} approved.', 1),
@@ -189,6 +192,17 @@ SELECT v.[Key], v.Lang, v.OldVal
     (N'workflow.pickReopenPeriod', N'kz', N'Қайта ашу кезеңін таңдау'),
     (N'workflow.pickApprovePeriod', N'en', N'Choose the period to approve'),
     (N'workflow.pickReopenPeriod', N'en', N'Choose the period to return for edits')
+       ) AS v ([Key], Lang, OldVal)
+OPTION (RECOMPILE);
+GO
+-- DOC-head-a2 ── кінець секції ──
+-- DOC-head-a2 ── прибрано рядок «Waiting for you» (людина 17.12): місяці, що чекають, позначені в смузі ──
+INSERT INTO #UiRemoved ([Key], Lang, OldVal)
+SELECT v.[Key], v.Lang, v.OldVal
+  FROM (VALUES
+    (N'document.head.waitingForYou', N'en', N'Waiting for you:'),
+    (N'document.head.waitingForYou', N'ru', N'Ждут вашего решения:'),
+    (N'document.head.waitingForYou', N'kz', N'Сіздің шешіміңізді күтуде:')
        ) AS v ([Key], Lang, OldVal)
 OPTION (RECOMPILE);
 GO
