@@ -33,6 +33,7 @@ public sealed class CalcSubjectConfiguration : IEntityTypeConfiguration<CalcSubj
         builder.Property(x => x.DateColumn).HasMaxLength(CalcSubject.MaxColumnLength);
         builder.Property(x => x.Grain).HasConversion<byte>().IsRequired();
         builder.Property(x => x.IsActive).HasDefaultValue(true, "DF_CalcSubject_IsActive").ValueGeneratedNever();
+        builder.Property(x => x.DeletedAt).HasColumnType("datetime2(3)"); // ✎ integ-source-delete-cascade
 
         builder.HasIndex(x => x.Code).IsUnique().HasDatabaseName("UX_CalcSubject_Code");
 
