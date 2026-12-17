@@ -17,6 +17,8 @@ import { cronOfFrequency, DefaultEventFrequency, EventFrequencies, frequencyOfCr
 /** Значення `Select` для cron поза набором частот. */
 const Custom = 'custom';
 
+const HintId = 'source-event-frequency-hint';
+
 /** Підпис частоти — ЛІТЕРАЛАМИ ключів: сторож `EndpointCoverageTests` не знає, що доходить у `t(змінна)`. */
 function frequencyLabel(value: string): string {
   switch (value) {
@@ -106,8 +108,8 @@ export function SourceEventFrequency({
       <Group align="flex-end" gap="sm">
         <Select
           label={t('sourceEvents.frequency.label')}
-          description={t('sourceEvents.frequency.hint')}
           data={options}
+          aria-describedby={HintId}
           value={value}
           allowDeselect={false}
           onChange={(next) => setDraft(next)}
@@ -122,6 +124,10 @@ export function SourceEventFrequency({
           {t('sourceEvents.frequency.save')}
         </Button>
       </Group>
+      {/* ✎ fx-b82-ui-meds: підказка під рядком «вибір + кнопка», а не в описі вибору — інакше кнопка вирівнювалась по підказці, а не по полю. */}
+      <Text size="xs" c="dimmed" id={HintId} data-source-event-frequency-hint="">
+        {t('sourceEvents.frequency.hint')}
+      </Text>
       {schedule === null && (
         <Text size="sm" c="dimmed" data-source-event-frequency-none="">
           {t('sourceEvents.frequency.none')}
