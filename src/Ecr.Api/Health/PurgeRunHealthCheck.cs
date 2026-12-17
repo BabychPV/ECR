@@ -84,6 +84,15 @@ public abstract partial class PurgeRunHealthCheck : IHealthCheck
         var reason = last is null ? null : Evaluate(last.Status, last.DetailsJson);
         if (reason is null)
         {
+            // ✎ Огляд L #1295 (MED): видалення вимкнено ключем — свідомий dry-run: окремий інформаційний стан (зелена),
+            // а не notDeleting.
+            if (InformationalReason() is { } info && _card.DryRunOnly is { } infoText)
+            {
+                var informational = await Text(info, infoText, null, cancellationToken).ConfigureAwait(false);
+                return HealthCheckResult.Healthy(
+                    informational, new Dictionary<string, object>(StringComparer.Ordinal) { ["reason"] = info });
+            }
+
             Stale? stale;
             try
             {
@@ -207,6 +216,9 @@ public abstract partial class PurgeRunHealthCheck : IHealthCheck
         Ecr.Infrastructure.Persistence.EcrDbContext db, CancellationToken ct)
         => Task.FromResult<Stale?>(null);
 
+    /// <summary>Інформаційний (зелений) стан замість «не заблоковано»; база — <c>null</c>.</summary>
+    protected virtual string? InformationalReason() => null;
+
     /// <summary>Ціле поле <paramref name="name"/> подробиць проходу; чужий вхід — <c>null</c>.</summary>
     /// <param name="detailsJson">Подробиці.</param>
     /// <param name="name">Ім'я поля.</param>
@@ -252,8 +264,11 @@ public sealed record PurgeCard(
     string JobCode, string KeyPrefix, string Ok, string Unknown, string LogBackupRequired, string LogFull, string LogUnknown,
     string Stopped)
 {
-    /// <summary>Кандидати є, а видалення немає понад добу (<c>{since}</c>, <c>{candidates}</c>); <c>null</c> — правила немає.</summary>
+    /// <summary>Кандидати є, а видалення немає понад поріг (<c>{since}</c>, <c>{candidates}</c>); <c>null</c> — правила немає.</summary>
     public string? NotDeleting { get; init; }
+
+    /// <summary>Інформаційний стан: видалення вимкнено ключем (прохід лише лічить); <c>null</c> — стану немає.</summary>
+    public string? DryRunOnly { get; init; }
 }
 
 /// <summary>
@@ -274,14 +289,22 @@ public sealed class CalcPurgeHealthCheck(
     IConfiguration configuration)
     : PurgeRunHealthCheck(db, catalog, currentUser, logger, Card)
 {
-    /// <summary>Стан (інформаційний): видалення вимкнено ключем — прохід свідомо лише лічить (заглушка [TEST]-коміту).</summary>
+    /// <summary>
+    /// Інформаційний стан (картка зелена): прибирання або видалення вимкнено ключем
+    /// (<c>Calculations:SupersededPurge:Enabled</c>/<c>DeleteEnabled</c> = <c>false</c>) — свідомий dry-run.
+    /// </summary>
     public const string DryRunOnly = "dryRunOnly";
 
-    internal bool DeleteEnabledStub => configuration is not null;
+    private readonly Ecr.Infrastructure.Persistence.SupersededPurgeOptions _options =
+        Ecr.Infrastructure.Persistence.SupersededPurgeOptions.Read(configuration);
+
+    /// <inheritdoc />
+    protected override string? InformationalReason()
+        => _options.Enabled && _options.DeleteEnabled ? null : DryRunOnly;
 
     /// <summary>
     /// Причина: прогони чекають прибирання (останній прохід лічить їх), а звичайного проходу видалення не було понад
-    /// <see cref="NotDeletingAfter"/>.
+    /// поріг <c>Calculations:SupersededPurge:NotDeletingAfterHours</c> (типово 48 год).
     /// </summary>
     /// <remarks>
     /// ✎ fx-calc-purge-schedule (live 17.12): проходи поза вікном лише лічать (<c>outsideWindow</c>) і закриваються
@@ -289,20 +312,20 @@ public sealed class CalcPurgeHealthCheck(
     /// </remarks>
     public const string NotDeleting = "notDeleting";
 
-    /// <summary>Скільки можна жити з кандидатами без видалення: доба — одне нічне вікно з запасом.</summary>
-    public static readonly TimeSpan NotDeletingAfter = TimeSpan.FromHours(24);
-
     /// <inheritdoc />
     /// <remarks>
     /// «Звичайний» прохід — видалення (<c>mode=delete</c>), що або видалило хоч один пакет, або доїло все
     /// (<c>complete=true</c>). Без такого в журналі — відлік від першого проходу задачі (свіжа база не жовтіє одразу).
+    /// Кандидати — з останнього проходу, що їх лічив (пропущений <c>busy</c>/<c>calcRunning</c> їх не лічить).
     /// </remarks>
     protected override async Task<Stale?> NotDeletingAsync(
         Ecr.Infrastructure.Persistence.EcrDbContext db, CancellationToken ct)
     {
         var code = SupersededResultsSweepJob.Code;
+        var skipped = $"\"mode\":\"{SupersededSweepOutcome.SkippedMode}\"";
         var latest = await db.MaintenanceRuns.AsNoTracking()
-            .Where(r => r.JobCode == code && r.FinishedAt != null)
+            .Where(r => r.JobCode == code && r.FinishedAt != null
+                        && (r.DetailsJson == null || !r.DetailsJson.Contains(skipped)))
             .OrderByDescending(r => r.StartedAt)
             .Select(r => r.DetailsJson)
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
@@ -324,7 +347,7 @@ public sealed class CalcPurgeHealthCheck(
                         .Where(r => r.JobCode == code)
                         .MinAsync(r => (DateTime?)r.StartedAt, ct).ConfigureAwait(false);
 
-        return since is { } at && clock.UtcNow - at > NotDeletingAfter ? new Stale(at, candidates) : null;
+        return since is { } at && clock.UtcNow - at > _options.NotDeletingAfter ? new Stale(at, candidates) : null;
     }
 
     private static readonly PurgeCard Card = new(
@@ -345,6 +368,8 @@ public sealed class CalcPurgeHealthCheck(
         NotDeleting = "The cleanup of superseded calculation runs has deleted nothing since {since}, although {candidates} runs "
             + "are waiting. Check that the service runs during the night window (Calculations:SupersededPurge:NightWindow) "
             + "and the job log (superseded-results-sweep).",
+        DryRunOnly = "Deletion by the cleanup of superseded calculation runs is switched off "
+            + "(Calculations:SupersededPurge:Enabled or DeleteEnabled = false): passes only count candidates.",
     };
 }
 

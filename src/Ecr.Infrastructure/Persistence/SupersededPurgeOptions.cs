@@ -67,20 +67,55 @@ public sealed record SupersededPurgeOptions(
     /// <summary>Ключ: через скільки годин без видалення при кандидатах картка <c>calcpurge</c> жовтіє.</summary>
     public const string NotDeletingAfterHoursKey = "Calculations:SupersededPurge:NotDeletingAfterHours";
 
-    /// <summary>Дефолт <see cref="NotDeletingAfterHoursKey"/> (заглушка [TEST]-коміту: 24).</summary>
-    public const int DefaultNotDeletingAfterHours = 24;
+    /// <summary>
+    /// Дефолт <see cref="NotDeletingAfterHoursKey"/>: 48 год. ✎ Огляд L #1295: 24 год збігаються з нічною каденцією —
+    /// картка жовтіла б під час звичайного проходу і на 25-годинну ніч переходу часу.
+    /// </summary>
+    public const int DefaultNotDeletingAfterHours = 48;
 
-    /// <summary>Поріг «немає видалення» для картки (заглушка [TEST]-коміту: ключ не читається).</summary>
+    /// <summary>Поріг «кандидати є, а видалення немає» для картки <c>calcpurge</c> (ключ, мінімум 1 год).</summary>
     public TimeSpan NotDeletingAfter { get; init; } = TimeSpan.FromHours(DefaultNotDeletingAfterHours);
 
-    /// <summary>Початок поточного входження вікна в UTC (заглушка [TEST]-коміту: колишня різниця від «тепер»).</summary>
+    /// <summary>Початок поточного входження вікна в UTC; <c>null</c> — зараз поза вікном.</summary>
     /// <param name="utcNow">Тепер (UTC).</param>
-    /// <param name="zone">Пояс вікна.</param>
-    public DateTime? NightWindowStartUtc(DateTime utcNow, TimeZoneInfo zone)
+    /// <param name="zone">Пояс вікна (пояс сервера).</param>
+    public DateTime? NightWindowStartUtc(DateTime utcNow, TimeZoneInfo zone) => NightWindowUtc(utcNow, zone)?.StartUtc;
+
+    /// <summary>
+    /// Межі поточного входження вікна в UTC; <c>null</c> — зараз поза вікном. Межа, що припала на повторну годину
+    /// переходу на зимовий час, — її ПЕРШЕ входження для початку і друге для кінця (ширше вікно — нічний бюджет бачить
+    /// усі проходи цієї ночі); межа в «дірці» переходу на літній — різницею від «тепер».
+    /// </summary>
+    /// <param name="utcNow">Тепер (UTC).</param>
+    /// <param name="zone">Пояс вікна (пояс сервера).</param>
+    public (DateTime StartUtc, DateTime EndUtc)? NightWindowUtc(DateTime utcNow, TimeZoneInfo zone)
     {
         ArgumentNullException.ThrowIfNull(zone);
-        var localNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc), zone);
-        return NightWindowAround(localNow) is { } window ? utcNow - (localNow - window.Start) : null;
+        utcNow = DateTime.SpecifyKind(utcNow, DateTimeKind.Utc);
+        var localNow = TimeZoneInfo.ConvertTimeFromUtc(utcNow, zone);
+        if (NightWindowAround(localNow) is not { } window)
+        {
+            return null;
+        }
+
+        return (ToUtc(window.Start, earliest: true), ToUtc(window.End, earliest: false));
+
+        DateTime ToUtc(DateTime local, bool earliest)
+        {
+            local = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
+            if (zone.IsInvalidTime(local))
+            {
+                return utcNow + (local - localNow);
+            }
+
+            if (zone.IsAmbiguousTime(local))
+            {
+                var offsets = zone.GetAmbiguousTimeOffsets(local);
+                return DateTime.SpecifyKind(local - (earliest ? offsets.Max() : offsets.Min()), DateTimeKind.Utc);
+            }
+
+            return TimeZoneInfo.ConvertTimeToUtc(local, zone);
+        }
     }
 
     /// <summary>Дефолт початку нічного вікна — 01:00.</summary>
@@ -299,6 +334,8 @@ public sealed record SupersededPurgeOptions(
             NightWindowEnd = ParseNightWindow(configuration[NightWindowKey])?.End ?? DefaultNightWindowEnd,
             NightWindowInvalid = !string.IsNullOrWhiteSpace(configuration[NightWindowKey])
                                  && ParseNightWindow(configuration[NightWindowKey]) is null,
+            NotDeletingAfter = TimeSpan.FromHours(
+                Math.Max(1, Number(configuration, NotDeletingAfterHoursKey, DefaultNotDeletingAfterHours))),
         };
     }
 

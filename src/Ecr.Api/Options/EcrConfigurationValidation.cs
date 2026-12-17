@@ -158,6 +158,7 @@ public static partial class EcrConfigurationValidation
         (Ecr.Infrastructure.Persistence.SupersededPurgeOptions.LogPauseSecondsKey, 0),
         (Ecr.Infrastructure.Persistence.SupersededPurgeOptions.MaxLogPausesKey, 0),
         (Ecr.Infrastructure.Persistence.SupersededPurgeOptions.CheckpointEveryBatchesKey, 1),
+        (Ecr.Infrastructure.Persistence.SupersededPurgeOptions.NotDeletingAfterHoursKey, 1),
 
         // R2: поріг рядків ext.RawDataPoint у картці db; 0 вимикає перевірку, від'ємне — помилка.
         (RawDataPointHealthKey, 0),

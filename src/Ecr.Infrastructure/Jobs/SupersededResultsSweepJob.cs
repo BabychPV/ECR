@@ -45,7 +45,7 @@ public sealed partial class SupersededResultsSweepJob(
     /// <summary>Код задачі в журналі обслуговування.</summary>
     public static string Code => "superseded-results-sweep";
 
-    /// <summary>Ресурс <c>sp_getapplock</c> проходу видалення (заглушка [TEST]-коміту: не береться).</summary>
+    /// <summary>Ресурс сесійного <c>sp_getapplock</c>, який тримає прохід видалення (один на базу, будь-який інстанс).</summary>
     public const string DeleteLockResource = "ecr.superseded-results-sweep:delete";
 
     /// <summary>Статуси прогонів, яким задача знає раду. Усе інше - стоп.</summary>
@@ -74,12 +74,56 @@ public sealed partial class SupersededResultsSweepJob(
                 // ✎ D-560 (H1): накопичене видаляється ЛИШЕ в нічному вікні і не більше одного проходу видалення за вікно
                 // (нічний бюджет). Поза вікном (наздоганяння на старті служби, ручний запуск удень) — лише лічить.
                 var gate = await DeleteGateAsync(options, run.Id, ct).ConfigureAwait(false);
-                var effective = options.DeleteEnabled && gate.Allowed ? options : options with { DeleteEnabled = false };
-                outcome = await RunAsync(effective, progress, ct, gate.UntilUtc).ConfigureAwait(false);
-                if (options.DeleteEnabled && !gate.Allowed)
+
+                // ✎ Огляд L #1295 (HIGH): наздоганяння на старті і тік вікна — різні задачі Quartz, а незавершений прохід
+                // видалення нічний бюджет не бачить (подробиці пишуться в кінці). Прохід видалення тримає ексклюзивний
+                // сесійний applock; не взято — інший прохід уже видаляє (будь-який інстанс): виходимо «busy», нічого не
+                // лічачи. Під локом бюджет перевіряється ЗНОВУ (той прохід міг щойно завершитись).
+                // ✎ MED (D-562 «спершу перерахунок, потім прибирання»): поки йде задача розрахунку — відкладаємо до
+                // наступного тіку вікна (calcRunning). Обидва пропуски бюджет ночі не витрачають (mode=skipped).
+                IAsyncDisposable? deleteLock = null;
+                string? skipped = null;
+                if (options.DeleteEnabled && gate.Allowed)
                 {
-                    LogDeleteDeferred(logger, gate.Reason!);
-                    outcome = outcome with { DeleteDeferred = gate.Reason };
+                    deleteLock = await TryDeleteLockAsync(ct).ConfigureAwait(false);
+                    if (deleteLock is null)
+                    {
+                        skipped = SupersededSweepOutcome.Busy;
+                    }
+                    else
+                    {
+                        gate = await DeleteGateAsync(options, run.Id, ct).ConfigureAwait(false);
+                        if (gate.Allowed && await CalcJobRunningAsync(ct).ConfigureAwait(false))
+                        {
+                            skipped = SupersededSweepOutcome.CalcRunning;
+                        }
+                    }
+                }
+
+                try
+                {
+                    if (skipped is not null)
+                    {
+                        LogDeleteDeferred(logger, skipped);
+                        outcome = new SupersededSweepOutcome(SupersededSweepOutcome.SkippedMode) { DeleteDeferred = skipped };
+                    }
+                    else
+                    {
+                        var effective = options.DeleteEnabled && gate.Allowed ? options : options with { DeleteEnabled = false };
+                        outcome = await RunAsync(effective, progress, ct, gate.UntilUtc).ConfigureAwait(false);
+                        if (options.DeleteEnabled && !gate.Allowed)
+                        {
+                            LogDeleteDeferred(logger, gate.Reason!);
+                            outcome = outcome with { DeleteDeferred = gate.Reason };
+                        }
+                    }
+                }
+                finally
+                {
+                    if (deleteLock is not null)
+                    {
+                        await deleteLock.DisposeAsync().ConfigureAwait(false);
+                    }
                 }
             }
             else
@@ -111,15 +155,14 @@ public sealed partial class SupersededResultsSweepJob(
     private async Task<DeleteGate> DeleteGateAsync(SupersededPurgeOptions options, long thisRunId, CancellationToken ct)
     {
         var utcNow = clock.UtcNow;
-        var localNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc), TimeZoneInfo.Local);
-        if (options.NightWindowAround(localNow) is not { } window)
+        if (options.NightWindowUtc(utcNow, TimeZoneInfo.Local) is not { } window)
         {
             return new DeleteGate(false, SupersededSweepOutcome.OutsideWindow, null);
         }
 
-        // Межі вікна в UTC — різницею від «тепер», без перетворення інших моментів (перехід на літній час не зсуває).
-        var windowStartUtc = utcNow - (localNow - window.Start);
-        var untilUtc = utcNow + (window.End - localNow);
+        // ✎ Огляд L #1295 (LOW): межі в UTC — з поясом (повторна година переходу часу не «з'їдає» початок вікна).
+        var windowStartUtc = window.StartUtc;
+        var untilUtc = window.EndUtc;
 
         var spent = await db.MaintenanceRuns
             .AsNoTracking()
@@ -132,6 +175,55 @@ public sealed partial class SupersededResultsSweepJob(
         return spent
             ? new DeleteGate(false, SupersededSweepOutcome.NightBudgetSpent, null)
             : new DeleteGate(true, null, untilUtc);
+    }
+
+    /// <summary>
+    /// Задачі розрахунку, під час яких прохід видалення не стартує (повні імена типів і маркерів, як
+    /// <c>itg.JobProgress.JobCode</c>): усі, що створюють і перемикають прогони <c>calc.CalculationRun</c>.
+    /// </summary>
+    public static readonly IReadOnlyList<string> CalcJobCodes =
+    [
+        .. new[]
+        {
+            typeof(IRecalculationJob), typeof(RecalculationJob),
+            typeof(IFormulaRecalculationJob), typeof(FormulaRecalculationJob),
+            typeof(IRegistryImpactRecalculationJob), typeof(RegistryImpactRecalculationJob),
+            typeof(Application.Calculations.Subjects.ICalcSubjectRunJob), typeof(CalcSubjectRunJob),
+            typeof(Application.Calculations.Subjects.ICalcSubjectStreamRunJob), typeof(CalcSubjectStreamRunJob),
+        }.Select(t => t.FullName!),
+    ];
+
+    /// <summary>Чи живе зараз хоч одна задача розрахунку (стан <c>Running</c> зі свіжим серцебиттям).</summary>
+    private async Task<bool> CalcJobRunningAsync(CancellationToken ct)
+    {
+        var threshold = clock.UtcNow - IJobProgressStore.StaleAfter;
+        var codes = CalcJobCodes.ToList();
+        return await db.JobProgresses.AsNoTracking()
+            .AnyAsync(
+                j => j.State == "Running" && (j.HeartbeatAt ?? j.UpdatedAt) >= threshold && codes.Contains(j.JobCode),
+                ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Ексклюзивний сесійний applock проходу видалення на власному з'єднанні (<see cref="SqlDistributedLock"/>, без
+    /// очікування); <c>null</c> — його тримає інший прохід. Не SQL Server (тести на пам'яті) — без лока.
+    /// </summary>
+    private async Task<IAsyncDisposable?> TryDeleteLockAsync(CancellationToken ct)
+    {
+        if (!db.Database.IsSqlServer() || db.Database.GetConnectionString() is not { } connectionString)
+        {
+            return NoLock.Instance;
+        }
+
+        return await SqlDistributedLock.TryAcquireAsync(connectionString, DeleteLockResource, ct).ConfigureAwait(false);
+    }
+
+    private sealed class NoLock : IAsyncDisposable
+    {
+        public static readonly NoLock Instance = new();
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     /// <summary>Один прохід: перевірки, dry-run (лічить) або видалення пакетами. Публічний для тестів і ручного запуску.</summary>
