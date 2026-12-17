@@ -31,7 +31,8 @@ public sealed class SupersededPurgeConfigurationTests
         Assert.Equal(SupersededPurgeOptions.DefaultMaxBatchesPerRun, options.MaxBatchesPerRun);
         Assert.True(options.IncludeTrace);
         Assert.False(options.RebuildAfter);
-        Assert.Equal(TimeSpan.FromHours(1), options.NightWindowStart);
+        // ✎ fx-calc-purge-schedule (огляд L #1295, D-562): вікно з постачання — після нічного перерахунку 00:30.
+        Assert.Equal(new TimeSpan(2, 15, 0), options.NightWindowStart);
         Assert.Equal(TimeSpan.FromHours(5), options.NightWindowEnd);
         Assert.False(options.NightWindowInvalid);
         Assert.Empty(EcrConfigurationValidation.Validate(shipped));

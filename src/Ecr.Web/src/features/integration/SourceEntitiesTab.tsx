@@ -31,6 +31,8 @@ const Unbound = '';
 
 /** Службові колонки таблиці сутностей не переносяться: на 1366 «by PI ID» і кнопка «Change» ламались у два рядки. */
 const NoWrap = { whiteSpace: 'nowrap' } as const;
+/** Ім'я сутності читається повністю: рядок переноситься (і посеред довгого слова без пробілів), а не обрізається. */
+const WrapName = { overflowWrap: 'anywhere', whiteSpace: 'normal', minWidth: 0 } as const;
 
 /**
  * Чинна політика синку сутності (`D-212`) — з рядка `GET /api/v1/sources`:
@@ -230,7 +232,8 @@ export function SourceEntitiesTab({
                 >
                   <Table.Td>
                     {/* Один рядок: вид · назва (сторінка сутності: PI → атрибути → куди пишемо → методологія) · код. */}
-                    <Group gap="xs" wrap="nowrap" miw={0}>
+                    {/* ✎ fx-b82-ui-meds: імена не обрізаються (тестер b82: «HSE_Thermaloxidizer_Limi…» ×2 не розрізнити) — переносяться, підказка лишається. */}
+                    <Group gap="xs" wrap="wrap" miw={0} align="baseline" data-entity-name-group="">
                       {view.kind !== null && (
                         <Hint label={catalogKindHint(view.kind)} focusable>
                           <Badge size="xs" variant="light" color="gray" tt="none" style={{ flexShrink: 0 }} data-entity-kind={view.kind}>
@@ -242,8 +245,8 @@ export function SourceEntitiesTab({
                         component={Link}
                         to={`?entity=${String(view.id)}`}
                         size="sm"
-                        truncate="end"
-                        maw={240}
+                        miw={0}
+                        style={WrapName}
                         title={view.path ?? view.label}
                         {...(view.isActive ? {} : { c: 'dimmed' as const })}
                         data-entity-open={view.code}
@@ -251,7 +254,7 @@ export function SourceEntitiesTab({
                         {view.label}
                       </Anchor>
                       {view.label !== view.code && (
-                        <Text size="xs" c="dimmed" ff="monospace" truncate="end" maw={160} title={view.code}>
+                        <Text size="xs" c="dimmed" ff="monospace" miw={0} style={WrapName} title={view.code}>
                           {view.code}
                         </Text>
                       )}

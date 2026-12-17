@@ -64,8 +64,62 @@ public sealed record SupersededPurgeOptions(
     /// <summary>Ключ: нічне вікно видалення, <c>HH:mm-HH:mm</c> місцевого часу сервера.</summary>
     public const string NightWindowKey = "Calculations:SupersededPurge:NightWindow";
 
-    /// <summary>Дефолт початку нічного вікна — 01:00.</summary>
-    public static readonly TimeSpan DefaultNightWindowStart = TimeSpan.FromHours(1);
+    /// <summary>Ключ: через скільки годин без видалення при кандидатах картка <c>calcpurge</c> жовтіє.</summary>
+    public const string NotDeletingAfterHoursKey = "Calculations:SupersededPurge:NotDeletingAfterHours";
+
+    /// <summary>
+    /// Дефолт <see cref="NotDeletingAfterHoursKey"/>: 48 год. ✎ Огляд L #1295: 24 год збігаються з нічною каденцією —
+    /// картка жовтіла б під час звичайного проходу і на 25-годинну ніч переходу часу.
+    /// </summary>
+    public const int DefaultNotDeletingAfterHours = 48;
+
+    /// <summary>Поріг «кандидати є, а видалення немає» для картки <c>calcpurge</c> (ключ, мінімум 1 год).</summary>
+    public TimeSpan NotDeletingAfter { get; init; } = TimeSpan.FromHours(DefaultNotDeletingAfterHours);
+
+    /// <summary>Початок поточного входження вікна в UTC; <c>null</c> — зараз поза вікном.</summary>
+    /// <param name="utcNow">Тепер (UTC).</param>
+    /// <param name="zone">Пояс вікна (пояс сервера).</param>
+    public DateTime? NightWindowStartUtc(DateTime utcNow, TimeZoneInfo zone) => NightWindowUtc(utcNow, zone)?.StartUtc;
+
+    /// <summary>
+    /// Межі поточного входження вікна в UTC; <c>null</c> — зараз поза вікном. Межа, що припала на повторну годину
+    /// переходу на зимовий час, — її ПЕРШЕ входження для початку і друге для кінця (ширше вікно — нічний бюджет бачить
+    /// усі проходи цієї ночі); межа в «дірці» переходу на літній — різницею від «тепер».
+    /// </summary>
+    /// <param name="utcNow">Тепер (UTC).</param>
+    /// <param name="zone">Пояс вікна (пояс сервера).</param>
+    public (DateTime StartUtc, DateTime EndUtc)? NightWindowUtc(DateTime utcNow, TimeZoneInfo zone)
+    {
+        ArgumentNullException.ThrowIfNull(zone);
+        utcNow = DateTime.SpecifyKind(utcNow, DateTimeKind.Utc);
+        var localNow = TimeZoneInfo.ConvertTimeFromUtc(utcNow, zone);
+        if (NightWindowAround(localNow) is not { } window)
+        {
+            return null;
+        }
+
+        return (ToUtc(window.Start, earliest: true), ToUtc(window.End, earliest: false));
+
+        DateTime ToUtc(DateTime local, bool earliest)
+        {
+            local = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
+            if (zone.IsInvalidTime(local))
+            {
+                return utcNow + (local - localNow);
+            }
+
+            if (zone.IsAmbiguousTime(local))
+            {
+                var offsets = zone.GetAmbiguousTimeOffsets(local);
+                return DateTime.SpecifyKind(local - (earliest ? offsets.Max() : offsets.Min()), DateTimeKind.Utc);
+            }
+
+            return TimeZoneInfo.ConvertTimeToUtc(local, zone);
+        }
+    }
+
+    /// <summary>Дефолт початку нічного вікна — 02:15 (як у appsettings.json; служба EcrWorker ключа не має): після перерахунку 00:30.</summary>
+    public static readonly TimeSpan DefaultNightWindowStart = new(2, 15, 0);
 
     /// <summary>Дефолт кінця нічного вікна — 05:00.</summary>
     public static readonly TimeSpan DefaultNightWindowEnd = TimeSpan.FromHours(5);
@@ -107,6 +161,46 @@ public sealed record SupersededPurgeOptions(
         }
 
         return (start, end);
+    }
+
+    /// <summary>
+    /// Cron Quartz нічного проходу, виведений із вікна: тік на початку вікна і далі щогодини, поки вікно триває
+    /// (<c>01:00-05:00</c> → <c>0 0 1,2,3,4 * * ?</c>; <c>22:30-02:00</c> → <c>0 30 22,23,0,1 * * ?</c>).
+    /// </summary>
+    /// <remarks>
+    /// ✎ fx-calc-purge-schedule (live 17.12, b82): був жорсткий 02:15 — ніч, коли служба не працювала саме о 02:15 (вікно
+    /// стенда), пропадала, а вікно без 02:15 не видаляло б ніколи. Повторні тіки ловлять старт служби посеред вікна й тік,
+    /// що випав на перехід часу; другий прохід у вікні лише лічить (нічний бюджет). Пояс — той самий, що в перевірці
+    /// вікна: тригер Quartz без поясу = пояс сервера.
+    /// </remarks>
+    public string NightWindowCron
+    {
+        get
+        {
+            var length = NightWindowEnd - NightWindowStart;
+            if (length <= TimeSpan.Zero)
+            {
+                length += TimeSpan.FromDays(1);
+            }
+
+            var hours = new List<int>();
+            for (var offset = TimeSpan.Zero; offset < length; offset += TimeSpan.FromHours(1))
+            {
+                hours.Add((NightWindowStart + offset).Hours);
+            }
+
+            return string.Create(
+                CultureInfo.InvariantCulture, $"0 {NightWindowStart.Minutes} {string.Join(',', hours)} * * ?");
+        }
+    }
+
+    /// <summary>Чи момент <paramref name="utcNow"/> у поясі <paramref name="zone"/> — усередині нічного вікна.</summary>
+    /// <param name="utcNow">Момент (UTC).</param>
+    /// <param name="zone">Пояс вікна (пояс сервера).</param>
+    public bool InNightWindowAt(DateTime utcNow, TimeZoneInfo zone)
+    {
+        ArgumentNullException.ThrowIfNull(zone);
+        return InNightWindow(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc), zone).TimeOfDay);
     }
 
     /// <summary>Розбирає <c>HH:mm-HH:mm</c>; недійсне — <c>null</c>.</summary>
@@ -235,11 +329,13 @@ public sealed record SupersededPurgeOptions(
                 1, Number(configuration, CheckpointEveryBatchesKey, DefaultCheckpointEveryBatches)),
             RebuildAfter: Flag(configuration, RebuildAfterKey, defaultValue: false))
         {
-            // Недійсне вікно — дефолт 01:00-05:00 (задача пише попередження в журнал, NightWindowInvalid).
+            // Недійсне вікно — дефолт 02:15-05:00 (задача пише попередження в журнал, NightWindowInvalid).
             NightWindowStart = ParseNightWindow(configuration[NightWindowKey])?.Start ?? DefaultNightWindowStart,
             NightWindowEnd = ParseNightWindow(configuration[NightWindowKey])?.End ?? DefaultNightWindowEnd,
             NightWindowInvalid = !string.IsNullOrWhiteSpace(configuration[NightWindowKey])
                                  && ParseNightWindow(configuration[NightWindowKey]) is null,
+            NotDeletingAfter = TimeSpan.FromHours(
+                Math.Max(1, Number(configuration, NotDeletingAfterHoursKey, DefaultNotDeletingAfterHours))),
         };
     }
 
