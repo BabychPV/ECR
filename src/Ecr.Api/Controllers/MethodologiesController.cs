@@ -28,22 +28,13 @@ public sealed class MethodologiesController(
     ListMethodologyVersionsHandler listVersions,
     CreateMethodologyVersionHandler createVersion,
     ListMethodologyFormulasHandler listFormulas,
-    SaveMethodologyFormulaHandler saveFormula,
-    DeleteMethodologyFormulaHandler deleteFormula,
     CreateMethodologyHandler createMethodology,
-    ListMethodologyConstantsHandler listConstants,
-    SaveMethodologyConstantHandler saveConstant,
     ListMethodologyRulesHandler listRules,
     SaveMethodologyRuleHandler saveRule,
-    GetMethodologyCategoryRuleHandler getCategoryRule,
-    SaveMethodologyCategoryRuleHandler saveCategoryRule,
-    DeleteMethodologyCategoryRuleHandler deleteCategoryRule,
     ListMethodologyRequiredInputsHandler listRequiredInputs,
     ListDerivedRequiredInputsHandler listDerivedInputs,
     SaveMethodologyRequiredInputHandler saveRequiredInput,
     DeleteMethodologyRequiredInputHandler deleteRequiredInput,
-    ListMethodologyOutputsHandler listOutputs,
-    SaveMethodologyOutputHandler saveOutput,
     ListMethodologyTestCasesHandler listTests,
     SaveMethodologyTestCaseHandler saveTest,
     SetMethodologyModesHandler setModes,
@@ -55,9 +46,6 @@ public sealed class MethodologiesController(
     SaveCalculationBindingHandler saveBinding,
     ListMethodologySubstancesHandler listSubstances,
     SaveMethodologySubstancesHandler saveSubstances,
-    ListMethodologyCategoriesHandler listCategories,
-    SaveMethodologyCategoryHandler saveCategory,
-    DeleteMethodologyCategoryHandler deleteCategory,
     MethodologyVersionScope scope) : ControllerBase
 {
     // ⛔ B-07 (UX-прохід, четвертий раунд): кожна дія з `{vid}` спершу
@@ -171,196 +159,6 @@ public sealed class MethodologiesController(
         return Ok(await listFormulas.HandleAsync(vid, ct).ConfigureAwait(false));
     }
 
-    /// <summary>
-    /// Записує формулу версії-чернетки. Право <c>Calculation.EditFormula</c>.
-    /// </summary>
-    /// <param name="id">Методологія.</param>
-    /// <param name="vid">Версія-чернетка.</param>
-    /// <param name="code">Код формули.</param>
-    /// <param name="request">Вираз, тип результату й одиниця.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <remarks>
-    /// ⚠ <c>PUT</c>, а не <c>POST</c>: адресою формули є її **код** у межах
-    /// версії, і повторний запит із тим самим тілом має дати той самий стан.
-    /// Створення й зміна — та сама дія рівно тому, що код задає викликач.
-    ///
-    /// ⛔ Стан версії перевіряє домен, а не ця дія: опублікована версія
-    /// відхиляє правку сама (<c>ECR-CALC-0409</c>, ФВ-13.2).
-    /// </remarks>
-    [HttpPut("{id:int}/versions/{vid:int}/formulas/{code}")]
-    [ProducesResponseType<MethodologyFormulaDto>(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<ActionResult<MethodologyFormulaDto>> SaveFormula(
-        int id, int vid, string code, [FromBody] SaveMethodologyFormulaRequest request,
-        CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        await scope.RequireAsync(id, vid, SaveMethodologyFormulaHandler.Permission, ct).ConfigureAwait(false);
-        await scope.RequireHandEditableAsync(vid, ct).ConfigureAwait(false);
-
-        return Ok(await saveFormula
-            .HandleAsync(
-                vid, code, request.Expression, request.ResultType, request.OutputUnitId,
-                request.ArgumentsCsv, request.Scope, ct)
-            .ConfigureAwait(false));
-    }
-
-    /// <summary>Константи версії. Право <c>Calculation.View</c>.</summary>
-    /// <param name="id">Методологія.</param>
-    /// <param name="vid">Версія.</param>
-    /// <param name="category">Точні коди категорій (повторюваний параметр); порожньо — без фільтра.</param>
-    /// <param name="shared">
-    /// <c>true</c> — спільні (без категорії) теж (з <paramref name="category"/>) або лише вони (без нього);
-    /// <c>false</c> — без спільних.
-    /// </param>
-    /// <param name="code">Частина коду константи, без регістру.</param>
-    /// <param name="substanceEntryId">Речовина звуження.</param>
-    /// <param name="sort"><c>Code</c> (типово), <c>Category</c>, <c>ValidFrom</c>.</param>
-    /// <param name="desc">Зворотний порядок першого ключа.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <remarks>
-    /// ✎ План CONST-CATEGORY: фільтр і сортування — на сервері; без параметрів відповідь — уся версія за кодом,
-    /// далі категорією і початком дії. Рядок несе <c>category</c> і <c>substanceEntryId</c>.
-    /// </remarks>
-    [HttpGet("{id:int}/versions/{vid:int}/constants")]
-    [ProducesResponseType<IReadOnlyList<MethodologyConstantDto>>(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<IReadOnlyList<MethodologyConstantDto>>> Constants(
-        int id,
-        int vid,
-        [FromQuery] string[]? category,
-        [FromQuery] bool? shared,
-        [FromQuery] string? code,
-        [FromQuery] long? substanceEntryId,
-        [FromQuery] MethodologyConstantSort? sort,
-        [FromQuery] bool? desc,
-        CancellationToken ct)
-    {
-        await scope.RequireAsync(id, vid, ListMethodologyConstantsHandler.Permission, ct).ConfigureAwait(false);
-
-        var query = new MethodologyConstantsQuery(
-            category ?? [], shared, code, substanceEntryId, sort ?? MethodologyConstantSort.Code, desc ?? false);
-
-        return Ok(await listConstants.HandleAsync(vid, query, ct).ConfigureAwait(false));
-    }
-
-    /// <summary>
-    /// Перелік категорій констант версії з кількістю констант під кожною. Право <c>Calculation.View</c>.
-    /// </summary>
-    /// <param name="id">Методологія.</param>
-    /// <param name="vid">Версія.</param>
-    /// <param name="ct">Токен скасування.</param>
-    [HttpGet("{id:int}/versions/{vid:int}/categories")]
-    [ProducesResponseType<IReadOnlyList<MethodologyCategoryDto>>(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<IReadOnlyList<MethodologyCategoryDto>>> Categories(
-        int id, int vid, CancellationToken ct)
-    {
-        await scope.RequireAsync(id, vid, ListMethodologyCategoriesHandler.Permission, ct).ConfigureAwait(false);
-
-        return Ok(await listCategories.HandleAsync(vid, ct).ConfigureAwait(false));
-    }
-
-    /// <summary>
-    /// Заводить категорію в переліку версії-чернетки або змінює її опис, порядок, стан. Право
-    /// <c>Calculation.EditConstant</c>.
-    /// </summary>
-    /// <param name="id">Методологія.</param>
-    /// <param name="vid">Версія-чернетка.</param>
-    /// <param name="code">Код категорії — ключ зіставлення, точно як його повертає правило категорії.</param>
-    /// <param name="request">Опис, порядок, виведення з ужитку.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <remarks>
-    /// ⛔ Перейменування немає: код — адреса. Той самий код в іншому регістрі — <c>409 categoryRename</c>; вивести з
-    /// ужитку категорію з константами — <c>409 categoryInUse</c>.
-    /// </remarks>
-    [HttpPut("{id:int}/versions/{vid:int}/categories/{code}")]
-    [ProducesResponseType<MethodologyCategoryDto>(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<ActionResult<MethodologyCategoryDto>> SaveCategory(
-        int id, int vid, string code, [FromBody] SaveMethodologyCategoryRequest request, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        await scope.RequireAsync(id, vid, SaveMethodologyCategoryHandler.Permission, ct).ConfigureAwait(false);
-        await scope.RequireHandEditableAsync(vid, ct).ConfigureAwait(false);
-
-        return Ok(await saveCategory
-            .HandleAsync(vid, code, request.Description, request.Ordinal, request.IsRetired, ct)
-            .ConfigureAwait(false));
-    }
-
-    /// <summary>
-    /// Прибирає категорію з переліку версії-чернетки. Право <c>Calculation.EditConstant</c>.
-    /// </summary>
-    /// <param name="id">Методологія.</param>
-    /// <param name="vid">Версія-чернетка.</param>
-    /// <param name="code">Код категорії.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <remarks>⛔ Категорію, під якою є константи, не прибирають: <c>409 categoryInUse</c> з кількістю.</remarks>
-    [HttpDelete("{id:int}/versions/{vid:int}/categories/{code}")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> DeleteCategory(int id, int vid, string code, CancellationToken ct)
-    {
-        await scope.RequireAsync(id, vid, DeleteMethodologyCategoryHandler.Permission, ct).ConfigureAwait(false);
-        await scope.RequireHandEditableAsync(vid, ct).ConfigureAwait(false);
-        await deleteCategory.HandleAsync(vid, code, ct).ConfigureAwait(false);
-
-        return NoContent();
-    }
-
-    /// <summary>
-    /// Записує константу версії-чернетки. Право <c>Calculation.EditConstant</c>.
-    /// </summary>
-    /// <param name="id">Методологія.</param>
-    /// <param name="vid">Версія-чернетка.</param>
-    /// <param name="code">Код константи — те, що стоїть після <c>CST.</c>.</param>
-    /// <param name="request">Значення, одиниця, вид, вікно чинності, звуження.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <remarks>
-    /// ⛔ Доти константа потрапляла у версію рівно одним шляхом — копіюванням при
-    /// клонуванні. Первісну завести не було чим, тобто методологія, створена з
-    /// нуля, рахувала правильними виразами по порожніх коефіцієнтах.
-    ///
-    /// ⚠ <c>ValidTo</c> — перший НЕчинний день (виключна межа): коефіцієнт,
-    /// чинний увесь 2024 рік, має тут <c>2025-01-01</c>.
-    /// </remarks>
-    [HttpPut("{id:int}/versions/{vid:int}/constants/{code}")]
-    [ProducesResponseType<MethodologyConstantDto>(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<ActionResult<MethodologyConstantDto>> SaveConstant(
-        int id, int vid, string code, [FromBody] SaveMethodologyConstantRequest request,
-        CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        await scope.RequireAsync(id, vid, SaveMethodologyConstantHandler.Permission, ct).ConfigureAwait(false);
-        await scope.RequireHandEditableAsync(vid, ct).ConfigureAwait(false);
-
-        return Ok(await saveConstant
-            .HandleAsync(
-                vid,
-                code,
-                new SaveMethodologyConstant(
-                    request.Kind,
-                    request.Value,
-                    request.UnitId,
-                    request.TextValue,
-                    request.ValidFrom,
-                    request.ValidTo,
-                    request.Category,
-                    request.SubstanceEntryId,
-                    request.Source),
-                ct)
-            .ConfigureAwait(false));
-    }
-
     /// <summary>Правила відбору рядків версії. Право <c>Calculation.View</c>.</summary>
     /// <param name="id">Методологія.</param>
     /// <param name="vid">Версія.</param>
@@ -417,73 +215,6 @@ public sealed class MethodologiesController(
         return Ok(await saveRule
             .HandleAsync(vid, code, request.MatchJson, request.Priority, request.IsActive, ct)
             .ConfigureAwait(false));
-    }
-
-    /// <summary>
-    /// Правило категорії константи версії (L-2). Право <c>Calculation.View</c>.
-    /// </summary>
-    /// <param name="id">Методологія.</param>
-    /// <param name="vid">Версія.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <remarks>
-    /// ⚠ Правила може не бути — тоді <c>200</c> з <c>expression = null</c> (версія без категорій),
-    /// а <c>404</c> лишається для версії, якої немає.
-    /// </remarks>
-    [HttpGet("{id:int}/versions/{vid:int}/category-rule")]
-    [ProducesResponseType<MethodologyCategoryRuleDto>(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<MethodologyCategoryRuleDto>> CategoryRule(
-        int id, int vid, CancellationToken ct)
-    {
-        await scope.RequireAsync(id, vid, GetMethodologyCategoryRuleHandler.Permission, ct).ConfigureAwait(false);
-
-        return Ok(await getCategoryRule.HandleAsync(vid, ct).ConfigureAwait(false));
-    }
-
-    /// <summary>
-    /// Ставить правило категорії константи версії-чернетки. Право <c>Calculation.EditRule</c>.
-    /// </summary>
-    /// <param name="id">Методологія.</param>
-    /// <param name="vid">Версія-чернетка.</param>
-    /// <param name="request">Вираз діалекту Methodology, що дає ключ категорії.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <remarks>
-    /// ⛔ Одне правило на версію (B13): вираз над РЯДКОМ документа, що дає текст — ключ категорії
-    /// (<c>Diesel</c>, <c>Loc_BeforeMR_B</c>). Рушій рахує його раз на рядок, після Row-формул і до
-    /// циклу речовин; рядок, для якого правило не дало ключа, не рахується.
-    /// </remarks>
-    [HttpPut("{id:int}/versions/{vid:int}/category-rule")]
-    [ProducesResponseType<MethodologyCategoryRuleDto>(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<ActionResult<MethodologyCategoryRuleDto>> SaveCategoryRule(
-        int id, int vid, [FromBody] SaveMethodologyCategoryRuleRequest request, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        await scope.RequireAsync(id, vid, SaveMethodologyCategoryRuleHandler.Permission, ct).ConfigureAwait(false);
-        await scope.RequireHandEditableAsync(vid, ct).ConfigureAwait(false);
-
-        return Ok(await saveCategoryRule.HandleAsync(vid, request.Expression, ct).ConfigureAwait(false));
-    }
-
-    /// <summary>
-    /// Прибирає правило категорії константи версії-чернетки. Право <c>Calculation.EditRule</c>.
-    /// </summary>
-    /// <param name="id">Методологія.</param>
-    /// <param name="vid">Версія-чернетка.</param>
-    /// <param name="ct">Токен скасування.</param>
-    [HttpDelete("{id:int}/versions/{vid:int}/category-rule")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> DeleteCategoryRule(int id, int vid, CancellationToken ct)
-    {
-        await scope.RequireAsync(id, vid, DeleteMethodologyCategoryRuleHandler.Permission, ct).ConfigureAwait(false);
-        await scope.RequireHandEditableAsync(vid, ct).ConfigureAwait(false);
-        await deleteCategoryRule.HandleAsync(vid, ct).ConfigureAwait(false);
-
-        return NoContent();
     }
 
     /// <summary>Склад речовин версії. Право <c>Calculation.View</c>.</summary>
@@ -616,53 +347,6 @@ public sealed class MethodologiesController(
 
         return NoContent();
     }
-    /// <summary>Оголошені виходи версії. Право <c>Calculation.View</c>.</summary>
-    /// <param name="id">Методологія.</param>
-    /// <param name="vid">Версія.</param>
-    /// <param name="ct">Токен скасування.</param>
-    [HttpGet("{id:int}/versions/{vid:int}/outputs")]
-    [ProducesResponseType<IReadOnlyList<MethodologyOutputDto>>(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<IReadOnlyList<MethodologyOutputDto>>> Outputs(
-        int id, int vid, CancellationToken ct)
-    {
-        await scope.RequireAsync(id, vid, ListMethodologyOutputsHandler.Permission, ct).ConfigureAwait(false);
-
-        return Ok(await listOutputs.HandleAsync(vid, ct).ConfigureAwait(false));
-    }
-
-    /// <summary>
-    /// Оголошує вихід версії. Право <c>Calculation.EditFormula</c>.
-    /// </summary>
-    /// <param name="id">Методологія.</param>
-    /// <param name="vid">Версія-чернетка.</param>
-    /// <param name="code">Код виходу — адреса, на яку посилається прив'язка.</param>
-    /// <param name="request">Одиниця результату й порядок.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <remarks>
-    /// ⛔ Без жодного виходу модуль рахує всі формули і не записує НІЧОГО: цикл
-    /// запису йде по оголошених виходах, а не по формулах. Методологія з
-    /// правильними виразами дає при цьому порожній результат, і жодна перевірка
-    /// публікації цього не називає.
-    /// </remarks>
-    [HttpPut("{id:int}/versions/{vid:int}/outputs/{code}")]
-    [ProducesResponseType<MethodologyOutputDto>(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<ActionResult<MethodologyOutputDto>> SaveOutput(
-        int id, int vid, string code, [FromBody] SaveMethodologyOutputRequest request,
-        CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        await scope.RequireAsync(id, vid, SaveMethodologyOutputHandler.Permission, ct).ConfigureAwait(false);
-        await scope.RequireHandEditableAsync(vid, ct).ConfigureAwait(false);
-
-        return Ok(await saveOutput
-            .HandleAsync(vid, code, request.UnitId, request.Ordinal, ct)
-            .ConfigureAwait(false));
-    }
-
     /// <summary>Золотий набір версії. Право <c>Calculation.View</c>.</summary>
     /// <param name="id">Методологія.</param>
     /// <param name="vid">Версія.</param>
@@ -874,26 +558,6 @@ public sealed class MethodologiesController(
     }
 
     /// <summary>
-    /// Прибирає формулу з версії-чернетки. Право <c>Calculation.EditFormula</c>.
-    /// </summary>
-    /// <param name="id">Методологія.</param>
-    /// <param name="vid">Версія-чернетка.</param>
-    /// <param name="code">Код формули.</param>
-    /// <param name="ct">Токен скасування.</param>
-    [HttpDelete("{id:int}/versions/{vid:int}/formulas/{code}")]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> DeleteFormula(int id, int vid, string code, CancellationToken ct)
-    {
-        await scope.RequireAsync(id, vid, DeleteMethodologyFormulaHandler.Permission, ct).ConfigureAwait(false);
-        await scope.RequireHandEditableAsync(vid, ct).ConfigureAwait(false);
-        await deleteFormula.HandleAsync(vid, code, ct).ConfigureAwait(false);
-
-        return NoContent();
-    }
-
-    /// <summary>
     /// Публікує версію методології. Право <c>Calculation.Publish</c>.
     /// </summary>
     /// <param name="id">Методологія.</param>
@@ -977,46 +641,12 @@ public sealed record PublishMethodologyRequest(string ChangeReason, DateOnly? Ef
 /// редакція (ФВ-9.2).
 /// </param>
 /// <param name="Engine">
-/// Рушій ПОРОЖНЬОЇ чернетки (MS): <c>Script</c> — текст методології із заготовкою, <c>Formulas</c> — формули й
-/// константи. Не вказано — <c>Formulas</c> (поведінка до MS). Клон рушія не змінює: бере його разом зі скриптом із джерела.
+/// Рушій ПОРОЖНЬОЇ чернетки (MS): <c>Script</c> — текст методології із заготовкою. Не вказано — <c>Script</c>.
+/// <c>Formulas</c> відхиляється (<c>err.ECR-CALC-0422.formulaEngineRetired</c>): формульний авторинг виведено (P-1124-1,
+/// 17.12). Клон рушія не змінює: бере його разом зі скриптом із джерела; клон формульної версії відхиляється.
 /// </param>
 public sealed record CreateMethodologyVersionRequest(
     string VersionNumber, int? CopyFromVersionId, CalculationLevel Level, MethodologyEngine? Engine = null);
-
-/// <summary>Запит на запис формули версії-чернетки.</summary>
-/// <param name="Expression">Вираз діалекту методологій.</param>
-/// <param name="ResultType">
-/// Що формула повертає: число чи текст. Оголошується явно — у корпусі формула
-/// повертає <c>'Сверхнорматив'</c> як ЗНАЧЕННЯ, і без типу воно пішло б у
-/// числову колонку результату.
-/// </param>
-/// <param name="OutputUnitId">
-/// Одиниця результату; <c>null</c> — зняти. На текстовому результаті одиниця
-/// відхиляється: вимір — властивість числа (ФВ-16.6).
-/// </param>
-/// <param name="ArgumentsCsv">
-/// ⚠ ЗАСТАРІЛЕ (похідні аргументи, 2026-11-02; приймається ОДИН реліз, далі — прибрати з запиту). Список
-/// аргументів більше не вводиться: відповідь несе ПОХІДНИЙ від виразу <c>argumentsCsv</c>/<c>arguments</c>.
-/// Із цього поля беруться лише маркери <c>Name?</c> і переносяться у вираз як <c>@Name?</c>; решта ігнорується.
-/// Необов'язковий аргумент пишеться прямо у виразі: <c>@Land_Measure_RunningHours?</c>.
-/// </param>
-/// <param name="Scope">
-/// Область формули (L2-1): <c>Row</c> - раз на рядок, до циклу речовин (саме такі формули бачить правило
-/// категорії, <c>!Name</c>); <c>Substance</c> - на кожну речовину. ⚠ Необов'язкове: пропуск = «не змінювати»
-/// (нова формула лишається <c>Substance</c>, наявна зберігає область). Значення поза переліком - 422.
-/// </param>
-public sealed record SaveMethodologyFormulaRequest(
-    string Expression,
-    FormulaResultType ResultType,
-    int? OutputUnitId,
-    string? ArgumentsCsv = null,
-    MethodologyFormulaScope? Scope = null);
-
-/// <summary>Запит на запис категорії переліку версії-чернетки (план CONST-CATEGORY).</summary>
-/// <param name="Description">Опис для методолога; <c>null</c> — зняти. До 400 символів.</param>
-/// <param name="Ordinal">Порядок у переліку; <c>null</c> — нова в кінець, наявна не зсувається.</param>
-/// <param name="IsRetired">Вивести з ужитку; <c>null</c> — не змінювати. Категорію з константами — 409.</param>
-public sealed record SaveMethodologyCategoryRequest(string? Description, int? Ordinal, bool? IsRetired);
 
 /// <summary>Запит на заведення методології-контейнера.</summary>
 /// <param name="Code">
@@ -1036,34 +666,6 @@ public sealed record CreateMethodologyRequest(
     MethodologyKind Kind,
     string? Group);
 
-/// <summary>Запит на запис константи версії-чернетки.</summary>
-/// <param name="Kind">
-/// Число, текст або мітка категорії. ⛔ Константа не завжди число: з 6507
-/// констант корпусу 108 нечислові, і ~90 із них ужиті у виразах операндом
-/// порівняння (поправка 2-біс директиви ПК-1 №05).
-/// </param>
-/// <param name="Value">Число; обов'язкове для <c>Numeric</c>.</param>
-/// <param name="UnitId">Одиниця; для числа обов'язкова, для тексту знімається (ФВ-16.1).</param>
-/// <param name="TextValue">Текст; обов'язковий для нечислових видів.</param>
-/// <param name="ValidFrom">Перший чинний день; <c>null</c> — від початку.</param>
-/// <param name="ValidTo">
-/// Перший НЕчинний день, **виключно**: коефіцієнт, чинний увесь 2024 рік, має
-/// тут <c>2025-01-01</c>.
-/// </param>
-/// <param name="Category">Категорія звуження; <c>null</c> — константа спільна.</param>
-/// <param name="SubstanceEntryId">Речовина звуження; <c>null</c> — спільна.</param>
-/// <param name="Source">Звідки взято значення: наказ, паспорт установки, вимірювання.</param>
-public sealed record SaveMethodologyConstantRequest(
-    ConstantKind Kind,
-    decimal? Value,
-    int? UnitId,
-    string? TextValue,
-    DateOnly? ValidFrom,
-    DateOnly? ValidTo,
-    string? Category,
-    long? SubstanceEntryId,
-    string? Source);
-
 /// <summary>Запит на запис правила відбору рядків.</summary>
 /// <param name="MatchJson">
 /// Структурований предикат «колонка → очікуване значення»; <c>{}</c> — уся
@@ -1073,10 +675,6 @@ public sealed record SaveMethodologyConstantRequest(
 /// <param name="Priority">Менше значення — вищий пріоритет; перший збіг виграє (ФВ-13.4).</param>
 /// <param name="IsActive">Вимкнене правило не бере участі ні в зіставленні, ні в матриці покриття.</param>
 public sealed record SaveMethodologyRuleRequest(string MatchJson, int Priority, bool IsActive);
-
-/// <summary>Правило категорії константи версії (L-2): вираз діалекту Methodology.</summary>
-/// <param name="Expression">Вираз, що з рядка документа дає ключ категорії (текст).</param>
-public sealed record SaveMethodologyCategoryRuleRequest(string Expression);
 
 /// <summary>Запит на заміну складу речовин версії-чернетки.</summary>
 /// <param name="SubstanceEntryIds">
@@ -1093,11 +691,6 @@ public sealed record SaveMethodologySubstancesRequest(IReadOnlyList<long>? Subst
 /// </param>
 public sealed record SaveMethodologyRequiredInputRequest(
     RequiredInputSeverity Severity, Dictionary<string, string>? HintL10n);
-
-/// <summary>Запит на оголошення виходу версії.</summary>
-/// <param name="UnitId">Одиниця результату; обов'язкова — на ній тримається перевірка розмірностей.</param>
-/// <param name="Ordinal">Порядок у переліку виходів.</param>
-public sealed record SaveMethodologyOutputRequest(int UnitId, int Ordinal);
 
 /// <summary>Запит на запис тесту золотого набору.</summary>
 /// <param name="InputJson">Вхід прогону у формі <c>CalculationInput</c>.</param>

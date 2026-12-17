@@ -9,7 +9,7 @@ namespace Ecr.Api.Controllers;
 /// <summary>Пакет скриптових методологій <c>ecr-methodology-package</c> v2: експорт вибраних версій та імпорт чернетками.</summary>
 /// <remarks>
 /// ⚠ Окремий контролер: <see cref="MethodologiesController"/> уже тримає кілька десятків обробників, а пакет не
-/// адресується однією методологією. Пакет v1 (формули зі старої системи) приймає <see cref="MethodologyImportController"/>.
+/// адресується однією методологією. Пакет v1 (формули зі старої системи) виведено разом із формульним авторингом (17.12).
 /// </remarks>
 [ApiController]
 [Route("api/v1/methodologies/package")]

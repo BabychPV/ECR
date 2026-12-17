@@ -3,6 +3,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Scenarios.Tests;
@@ -384,13 +386,10 @@ public sealed class CalculationScenarios(SqlServerFixture sql)
         // ⚠ F-09 (четвертий раунд UX): прив'язка приймається лише для виходу,
         // оголошеного хоч однією версією методології — інакше вона чекала б
         // числа, якого ніхто не порахує. Тож вихід EMISSION заводиться першим.
-        var units = await admin.Client.GetAsync(new Uri("/api/v1/units", UriKind.Relative));
-        Assert.Equal(HttpStatusCode.OK, units.StatusCode);
-        var unitId = (await units.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray()
-            .First(u => string.Equals(u.GetProperty("code").GetString(), "t", StringComparison.Ordinal))
-            .GetProperty("id").GetInt32();
         var versionId = await CreateDraftVersionAsync(app, admin.Client, methodologyId, "1.0.0");
-        await SaveOutputAsync(app, admin.Client, methodologyId, versionId, "EMISSION", unitId);
+        await SaveScriptAsync(
+            app, admin.Client, methodologyId, versionId,
+            $"rows from {await LiveTableAsync(app, structure.TemplateVersionId, TableCode)};\noutput EMISSION : t = row.A;");
 
         var address =
             $"/api/v1/methodologies/{methodologyId}/bindings/{structure.ResultColumnId}/EMISSION";
@@ -498,10 +497,9 @@ public sealed class CalculationScenarios(SqlServerFixture sql)
         var methodologyId = await CreateMethodologyAsync(app, stand.Admin.Client, "S24d");
         var versionId = await CreateDraftVersionAsync(app, stand.Admin.Client, methodologyId, "1.0.0");
 
-        await SaveConstantAsync(app, stand.Admin.Client, methodologyId, versionId, "EF", 2.5m, stand.UnitId);
-        await SaveFormulaAsync(app, stand.Admin.Client, methodologyId, versionId, "EMISSION", "@A * CST.EF", "A", stand.UnitId);
-        await SaveOutputAsync(app, stand.Admin.Client, methodologyId, versionId, "EMISSION", stand.UnitId);
-        await SaveRuleAsync(app, stand.Admin.Client, methodologyId, versionId, "ALL_ROWS", "{}", priority: 1);
+        await SaveScriptAsync(
+            app, stand.Admin.Client, methodologyId, versionId,
+            EmissionScript(await LiveTableAsync(app, stand.TemplateVersionId, TableCode)));
         await SaveTestCaseAsync(
             app, stand.Admin.Client, methodologyId, versionId, "GOLDEN",
             Input(stand, argument: 4m, divisor: 2m), """{"EMISSION":10}""");
@@ -588,10 +586,9 @@ public sealed class CalculationScenarios(SqlServerFixture sql)
         var methodologyId = await CreateMethodologyAsync(app, stand.Admin.Client, "S24");
         var versionId = await CreateDraftVersionAsync(app, stand.Admin.Client, methodologyId, "1.0.0");
 
-        await SaveConstantAsync(app, stand.Admin.Client, methodologyId, versionId, "EF", 2.5m, stand.UnitId);
-        await SaveFormulaAsync(app, stand.Admin.Client, methodologyId, versionId, "EMISSION", "@A * CST.EF", "A", stand.UnitId);
-        await SaveOutputAsync(app, stand.Admin.Client, methodologyId, versionId, "EMISSION", stand.UnitId);
-        await SaveRuleAsync(app, stand.Admin.Client, methodologyId, versionId, "ALL_ROWS", "{}", priority: 1);
+        await SaveScriptAsync(
+            app, stand.Admin.Client, methodologyId, versionId,
+            EmissionScript(await LiveTableAsync(app, stand.TemplateVersionId, TableCode)));
         await SaveTestCaseAsync(
             app, stand.Admin.Client, methodologyId, versionId, "GOLDEN",
             Input(stand, argument: 4m, divisor: 2m), """{"EMISSION":10}""");
@@ -641,10 +638,9 @@ public sealed class CalculationScenarios(SqlServerFixture sql)
         var methodologyId = await CreateMethodologyAsync(app, stand.Admin.Client, "S24c");
         var versionId = await CreateDraftVersionAsync(app, stand.Admin.Client, methodologyId, "1.0.0");
 
-        await SaveConstantAsync(app, stand.Admin.Client, methodologyId, versionId, "EF", 2.5m, stand.UnitId);
-        await SaveFormulaAsync(app, stand.Admin.Client, methodologyId, versionId, "EMISSION", "@A * CST.EF", "A", stand.UnitId);
-        await SaveOutputAsync(app, stand.Admin.Client, methodologyId, versionId, "EMISSION", stand.UnitId);
-        await SaveRuleAsync(app, stand.Admin.Client, methodologyId, versionId, "ALL_ROWS", "{}", priority: 1);
+        await SaveScriptAsync(
+            app, stand.Admin.Client, methodologyId, versionId,
+            EmissionScript(await LiveTableAsync(app, stand.TemplateVersionId, TableCode)));
         await SaveTestCaseAsync(
             app, stand.Admin.Client, methodologyId, versionId, "GOLDEN",
             Input(stand, argument: 4m, divisor: 2m), """{"EMISSION":10}""");
@@ -712,10 +708,9 @@ public sealed class CalculationScenarios(SqlServerFixture sql)
         var methodologyId = await CreateMethodologyAsync(app, stand.Admin.Client, "S24b");
         var versionId = await CreateDraftVersionAsync(app, stand.Admin.Client, methodologyId, "1.0.0");
 
-        await SaveConstantAsync(app, stand.Admin.Client, methodologyId, versionId, "EF", 2.5m, stand.UnitId);
-        await SaveFormulaAsync(app, stand.Admin.Client, methodologyId, versionId, "EMISSION", "@A * CST.EF", "A", stand.UnitId);
-        await SaveOutputAsync(app, stand.Admin.Client, methodologyId, versionId, "EMISSION", stand.UnitId);
-        await SaveRuleAsync(app, stand.Admin.Client, methodologyId, versionId, "ALL_ROWS", "{}", priority: 1);
+        await SaveScriptAsync(
+            app, stand.Admin.Client, methodologyId, versionId,
+            EmissionScript(await LiveTableAsync(app, stand.TemplateVersionId, TableCode)));
         await SaveTestCaseAsync(
             app, stand.Admin.Client, methodologyId, versionId, "GOLDEN",
             Input(stand, argument: 4m, divisor: 2m), """{"EMISSION":10}""");
@@ -1046,9 +1041,9 @@ public sealed class CalculationScenarios(SqlServerFixture sql)
         var methodologyId = await CreateMethodologyAsync(app, stand.Admin.Client, "S26");
         var legacyVersionId = await CreateDraftVersionAsync(app, stand.Admin.Client, methodologyId, "1.0.0");
 
-        await SaveFormulaAsync(app, stand.Admin.Client, methodologyId, legacyVersionId, "EMISSION", "@A / @B", "A;B", stand.UnitId);
-        await SaveOutputAsync(app, stand.Admin.Client, methodologyId, legacyVersionId, "EMISSION", stand.UnitId);
-        await SaveRuleAsync(app, stand.Admin.Client, methodologyId, legacyVersionId, "ALL_ROWS", "{}", priority: 1);
+        await SaveScriptAsync(
+            app, stand.Admin.Client, methodologyId, legacyVersionId,
+            $"rows from {await LiveTableAsync(app, stand.TemplateVersionId, TableCode)};\noutput EMISSION : t = row.A / row.B;");
         await SaveTestCaseAsync(
             app, stand.Admin.Client, methodologyId, legacyVersionId, "GOLDEN",
             Input(stand, argument: 10m, divisor: 2m), """{"EMISSION":5}""");
@@ -1451,7 +1446,7 @@ public sealed class CalculationScenarios(SqlServerFixture sql)
     {
         var response = await client.PostAsJsonAsync(
             new Uri($"/api/v1/methodologies/{methodologyId}/versions", UriKind.Relative),
-            new { versionNumber, copyFromVersionId = (int?)null, level = "Configuration" });
+            new { versionNumber, copyFromVersionId = (int?)null, level = "Configuration", engine = "Script" });
 
         Assert.True(response.StatusCode == HttpStatusCode.OK, $"версія {versionNumber}: {response.StatusCode}: {app.ErrorsText}");
 
@@ -1471,71 +1466,48 @@ public sealed class CalculationScenarios(SqlServerFixture sql)
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
     }
 
-    /// <summary>Заводить числову константу версії.</summary>
-    private static async Task SaveConstantAsync(
-        EcrApiFactory app, HttpClient client, int methodologyId, int versionId,
-        string code, decimal value, int unitId)
-    {
-        var response = await client.PutAsJsonAsync(
-            new Uri($"/api/v1/methodologies/{methodologyId}/versions/{versionId}/constants/{code}", UriKind.Relative),
-            new
-            {
-                kind = "Numeric",
-                value,
-                unitId,
-                textValue = (string?)null,
-                validFrom = (string?)null,
-                validTo = (string?)null,
-                category = (string?)null,
-                substanceEntryId = (long?)null,
-                source = "S-24 acceptance",
-            });
+    /// <summary>Код таблиці стенда (<c>ArrangeStructureAsync</c>).</summary>
+    private const string TableCode = "TABLE1";
 
-        Assert.True(response.StatusCode == HttpStatusCode.OK, $"константа {code}: {response.StatusCode}: {app.ErrorsText}");
+    /// <summary>
+    /// ✎ 17.12 (integ-ms-formulas-api-retire): методологія S-24 — скриптом (формульного авторингу немає):
+    /// <c>EF = 2.5</c>, <c>EMISSION = A × EF</c> по всіх рядках таблиці (як формула <c>@A * CST.EF</c> з правилом ALL_ROWS).
+    /// </summary>
+    private static string EmissionScript(string table) => $"rows from {table};\nconst EF = 2.5;\noutput EMISSION : t = row.A * EF;";
+
+    /// <summary>
+    /// Таблиця для <c>rows from</c>: <c>Шаблон.Таблиця</c> (код таблиці стендів спільний — без шаблону він неоднозначний).
+    /// Скрипт бачить лише ОПУБЛІКОВАНУ версію шаблону, тож чернетку стенда публікує тут (як зробив би методолог до
+    /// методології). ⚠ Лише приготування: читання/публікація повз API, бо в адміністратора стенда немає <c>Template.Publish</c>.
+    /// </summary>
+    internal static async Task<string> LiveTableAsync(EcrApiFactory app, int templateVersionId, string tableCode)
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<Ecr.Infrastructure.Persistence.EcrDbContext>();
+        var version = await db.TemplateVersions.SingleAsync(v => v.Id == templateVersionId);
+        if (version.Status != Ecr.Domain.Enums.TemplateVersionStatus.Published)
+        {
+            version.Publish(1, DateTime.UtcNow);
+            await db.SaveChangesAsync();
+        }
+
+        var templateCode = await db.Templates.AsNoTracking().Where(t => t.Id == version.TemplateId).Select(t => t.Code).SingleAsync();
+        return $"{templateCode}.{tableCode}";
     }
 
-    /// <summary>Заводить формулу версії разом з оголошеним списком аргументів.</summary>
-    private static async Task SaveFormulaAsync(
-        EcrApiFactory app, HttpClient client, int methodologyId, int versionId,
-        string code, string expression, string argumentsCsv, int unitId)
+    /// <summary>Зберігає текст скрипта версії; діагностик бути не повинно.</summary>
+    private static async Task SaveScriptAsync(
+        EcrApiFactory app, HttpClient client, int methodologyId, int versionId, string text)
     {
         var response = await client.PutAsJsonAsync(
-            new Uri($"/api/v1/methodologies/{methodologyId}/versions/{versionId}/formulas/{code}", UriKind.Relative),
-            new
-            {
-                expression,
-                resultType = "Number",
-                outputUnitId = unitId,
+            new Uri($"/api/v1/methodologies/{methodologyId}/versions/{versionId}/script", UriKind.Relative),
+            new { text });
+        var body = await response.Content.ReadAsStringAsync();
 
-                // ⛔ Без списку звірка пастки 2 (`ECR-CALC-0432`) мовчить: вона
-                // отримує `null` і не має чого порівнювати з текстом виразу.
-                argumentsCsv,
-            });
-
-        Assert.True(response.StatusCode == HttpStatusCode.OK, $"формула {code}: {response.StatusCode}: {app.ErrorsText}");
-    }
-
-    /// <summary>Оголошує вихід версії — без нього модуль не записує нічого.</summary>
-    private static async Task SaveOutputAsync(
-        EcrApiFactory app, HttpClient client, int methodologyId, int versionId, string code, int unitId)
-    {
-        var response = await client.PutAsJsonAsync(
-            new Uri($"/api/v1/methodologies/{methodologyId}/versions/{versionId}/outputs/{code}", UriKind.Relative),
-            new { unitId, ordinal = 1 });
-
-        Assert.True(response.StatusCode == HttpStatusCode.OK, $"вихід {code}: {response.StatusCode}: {app.ErrorsText}");
-    }
-
-    /// <summary>Заводить правило відбору рядків документа.</summary>
-    private static async Task SaveRuleAsync(
-        EcrApiFactory app, HttpClient client, int methodologyId, int versionId,
-        string code, string matchJson, int priority)
-    {
-        var response = await client.PutAsJsonAsync(
-            new Uri($"/api/v1/methodologies/{methodologyId}/versions/{versionId}/rules/{code}", UriKind.Relative),
-            new { matchJson, priority, isActive = true });
-
-        Assert.True(response.StatusCode == HttpStatusCode.OK, $"правило {code}: {response.StatusCode}: {app.ErrorsText}");
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"скрипт: {response.StatusCode}: {body}: {app.ErrorsText}");
+        Assert.True(
+            JsonDocument.Parse(body).RootElement.GetProperty("diagnostics").GetArrayLength() == 0,
+            $"діагностики скрипта: {body}");
     }
 
     /// <summary>Заводить тест золотого набору — без нього версія не публікується.</summary>

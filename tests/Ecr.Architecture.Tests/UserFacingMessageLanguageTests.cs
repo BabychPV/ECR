@@ -144,7 +144,8 @@ public sealed partial class UserFacingMessageLanguageTests
         "notify.delivery.duplicateSuppressed",
         "notify.delivery.noSender",
         "notify.delivery.noRecipients",
-        "audit.reason.methodologyImported",
+        // ✎ 17.12 (integ-ms-formulas-api-retire): audit.reason.methodologyImported сервер більше не пише (імпорт пакета v1
+        // прибрано); ключ лишається в сіді й клієнті (structureChangeReason.ts) — ним читаються наявні записи журналу.
         "audit.reason.permitActivated",
         "audit.reason.permitDraftDeleted",
         "audit.reason.permitRenewed",

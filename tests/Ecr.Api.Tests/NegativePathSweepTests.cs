@@ -119,42 +119,6 @@ public sealed class NegativePathSweepTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "negative-path-sweep")]
-    public async Task Задовгий_вираз_формули_дає_422_formulaTooLong()
-    {
-        var stand = await ArrangeAsync().ConfigureAwait(true);
-        using var app = new EcrApiFactory(sql);
-        using var client = await SignedInAsync(app, stand.UserName).ConfigureAwait(true);
-
-        var url = $"/api/v1/methodologies/{stand.MethodologyId}/versions/{stand.DraftId}/formulas/";
-
-        using var response = await client.PutAsJsonAsync(
-            new Uri(url + "tons", UriKind.Relative),
-            new { expression = "1+" + new string('1', 3999), resultType = 0, outputUnitId = (int?)null, argumentsCsv = (string?)null })
-            .ConfigureAwait(true);
-
-        var problem = await AssertRefusalAsync(
-            app, response, HttpStatusCode.UnprocessableEntity, "ECR-CALC-0422", "err.ECR-CALC-0422.formulaTooLong").ConfigureAwait(true);
-        Assert.Equal("tons", problem.GetProperty("code").GetString());
-
-        // ✎ AN-5: формули Thermaloxidizer мають 2409 символів — раніше це було `formulaTooLong`.
-        using var thermal = await client.PutAsJsonAsync(
-            new Uri(url + "thermal", UriKind.Relative),
-            new { expression = "1+" + new string('1', 2407), resultType = 0, outputUnitId = (int?)null, argumentsCsv = (string?)null })
-            .ConfigureAwait(true);
-        Assert.True(thermal.IsSuccessStatusCode, $"{(int)thermal.StatusCode} {await thermal.Content.ReadAsStringAsync().ConfigureAwait(true)}");
-
-        // Рівно 4000 символів — межа колонки — зберігається.
-        using var ok = await client.PutAsJsonAsync(
-            new Uri(url + "edge", UriKind.Relative),
-            new { expression = "1+" + new string('1', 3998), resultType = 0, outputUnitId = (int?)null, argumentsCsv = (string?)null })
-            .ConfigureAwait(true);
-        Assert.True(ok.IsSuccessStatusCode, $"{(int)ok.StatusCode} {await ok.Content.ReadAsStringAsync().ConfigureAwait(true)}");
-    }
-
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage7)]
-    [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Finding", "negative-path-sweep")]
     public async Task Від_ємний_допуск_тесту_дає_422_і_для_нового_і_для_наявного()
     {
         var stand = await ArrangeAsync().ConfigureAwait(true);

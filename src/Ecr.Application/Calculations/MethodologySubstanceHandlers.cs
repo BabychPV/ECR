@@ -150,7 +150,14 @@ public sealed class SaveMethodologySubstancesHandler(
     /// <param name="methodologyVersionId">Версія з маршруту.</param>
     /// <returns>Виняток 404 <c>ECR-CALC-0404</c>.</returns>
     internal static NotFoundException VersionNotFound(int methodologyVersionId)
-        => SaveMethodologyCategoryRuleHandler.VersionNotFound(methodologyVersionId);
+        => new(
+            "ECR-CALC-0404",
+            $"Версії методології {methodologyVersionId} не існує.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-CALC-0404.version",
+                ["methodologyVersionId"] = methodologyVersionId.ToString(CultureInfo.InvariantCulture),
+            });
 
     private static List<long> Validate(IReadOnlyList<long>? ids)
     {

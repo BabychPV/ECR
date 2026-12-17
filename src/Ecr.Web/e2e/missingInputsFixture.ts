@@ -236,9 +236,7 @@ export async function arrange(page: Page, editor: APIRequestContext): Promise<Ar
     'значення рядків',
   );
 
-  // 4. Методологія: вихід, формула `@A * 2`, правило «KIND = Gas», золотий тест, прив'язка до OUT, публікація.
-  const units = await ok<{ id: number; code: string }[]>(await editor.get('/api/v1/units'), 'одиниці');
-  const unitId = (units.find((unit) => unit.code === 't') ?? units[0])?.id ?? 0;
+  // 4. Методологія-скрипт: вихід EMISSION = A × 2 лише для KIND = Gas, золотий тест, прив'язка до OUT, публікація.
   const methodologyCode = `E2EMI_${stamp}`;
   const methodology = await ok<{ id: number }>(
     await editor.post('/api/v1/methodologies', {
@@ -248,25 +246,21 @@ export async function arrange(page: Page, editor: APIRequestContext): Promise<Ar
   );
   const draftVersion = await ok<{ id: number }>(
     await editor.post(`/api/v1/methodologies/${String(methodology.id)}/versions`, {
-      data: { versionNumber: '1.0', copyFromVersionId: null, level: 'Configuration' },
+      data: { versionNumber: '1.0', copyFromVersionId: null, level: 'Configuration', engine: 'Script' },
     }),
     'чернетка методології',
   );
   const mBase = `/api/v1/methodologies/${String(methodology.id)}`;
   const vBase = `${mBase}/versions/${String(draftVersion.id)}`;
-  await ok(await editor.put(`${vBase}/outputs/EMISSION`, { data: { unitId, ordinal: 1 } }), 'вихід EMISSION');
-  await ok(
-    await editor.put(`${vBase}/formulas/EMISSION`, {
-      data: { expression: '@A * 2', resultType: 'Number', outputUnitId: unitId, argumentsCsv: 'A' },
+  // ✎ 17.12 (integ-ms-formulas-api-retire): методологія — скриптом (формульного авторингу немає); `where` за KIND —
+  // те саме, що правило ONLY_GAS: рядок Coal не охоплено -> NoMatchingRule.
+  const script = await ok<{ diagnostics: unknown[] }>(
+    await editor.put(`${vBase}/script`, {
+      data: { text: `rows from E2EMi${stamp}.${TableCalc} where row.KIND == "Gas";\noutput EMISSION : t = row.A * 2;` },
     }),
-    'формула EMISSION',
+    'скрипт методології',
   );
-  await ok(
-    await editor.put(`${vBase}/rules/ONLY_GAS`, {
-      data: { matchJson: JSON.stringify({ [String(columnId('KIND'))]: 'Gas' }), priority: 1, isActive: true },
-    }),
-    'правило ONLY_GAS',
-  );
+  expect(script.diagnostics, 'діагностики скрипта').toEqual([]);
   await ok(
     await editor.put(`${vBase}/tests/GOLDEN`, {
       data: {
