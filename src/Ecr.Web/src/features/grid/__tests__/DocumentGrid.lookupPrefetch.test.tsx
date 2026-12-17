@@ -91,8 +91,7 @@ describe('DocumentGrid: перелік цілей Lookup — паралельн�
     const requested = renderWithHead('Lookup');
 
     await waitFor(() => expect(requested.some((u) => u.includes('/api/v1/registries?includePermitHeaders=true'))).toBe(true));
-    // ✎ perf-open (all1217): решта зрізу — сторінками (`compact?offset=…`), а не одним `/compact`.
-    expect(requested.some((u) => u.includes('/tables/1/compact?offset='))).toBe(true);
+    expect(requested.some((u) => u.endsWith('/tables/1/compact'))).toBe(true);
   });
 
   // debts-1216 (#2): записи довідника теж не чекають зрізу — колонки відомі з першого екрана. Мутація: брати Lookup-колонки

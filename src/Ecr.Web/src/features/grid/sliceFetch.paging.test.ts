@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TableSliceDto } from '@/api/types';
-import { compactSlice, fetchTableSliceRest, mergeSlicePages, PageConcurrency, PageRows, type TableSliceHead } from './sliceFetch';
+import {
+  compactSlice,
+  fetchTableSliceRest,
+  mergeSlicePages,
+  PageConcurrency,
+  PagedFromRows,
+  PageRows,
+  type TableSliceHead,
+} from './sliceFetch';
 
 /**
  * ✎ perf-open (all1217): зріз сторінками склеюється в ТОЙ САМИЙ `TableSliceDto`, що й зріз цілком: рядки підряд,
@@ -131,7 +139,7 @@ describe('fetchTableSliceRest', () => {
   }
 
   it('reads the rest in pages of PageRows, at most PageConcurrency at once, and glues the whole slice', async () => {
-    const total = 100 + PageRows * (PageConcurrency + 2);
+    const total = 100 + PagedFromRows;
     const server = serve(total);
     const first = page(Array.from({ length: 100 }, (_, i) => `r${String(i)}`), total);
 
@@ -139,14 +147,31 @@ describe('fetchTableSliceRest', () => {
 
     expect(slice.rows).toHaveLength(total);
     expect(slice.rows.map((r) => r.rowKey)).toEqual(Array.from({ length: total }, (_, i) => `r${String(i)}`));
-    expect(server.urls).toHaveLength(PageConcurrency + 2);
+    expect(server.urls).toHaveLength(Math.ceil(PagedFromRows / PageRows));
+    expect(server.urls.length).toBeGreaterThan(PageConcurrency);
     expect(server.urls.every((u) => u.includes(`rows=${String(PageRows)}`))).toBe(true);
     expect(server.urls[0]).toContain('offset=100&');
     expect(server.peak()).toBe(PageConcurrency);
   });
 
+  /**
+   * ✎ perf-open (all1217): таблиця менше `PagedFromRows` рядків — решта ОДНИМ запитом: сторінки множать незалежну від
+   * рядків роботу сервера (процесорний час відкриття HSE401 сторінками ~+30 %). Мутація: прибрати поріг → червоне.
+   */
+  it('a table below PagedFromRows — the rest in ONE request, not pages', async () => {
+    const total = PagedFromRows - 1;
+    const server = serve(total);
+    const first = page(Array.from({ length: 100 }, (_, i) => `r${String(i)}`), total);
+
+    const slice = await fetchTableSliceRest(1, 7, first);
+
+    expect(slice.rows).toHaveLength(total);
+    expect(server.urls).toHaveLength(1);
+    expect(server.urls[0]).toMatch(/\/compact$/);
+  });
+
   it('pages that do not agree (a row moved between requests) — the whole slice in one request', async () => {
-    const total = 100 + PageRows;
+    const total = 100 + PagedFromRows;
     const server = serve(total, 1);
     const first = page(Array.from({ length: 100 }, (_, i) => `r${String(i)}`), total);
 

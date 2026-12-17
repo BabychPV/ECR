@@ -8,7 +8,7 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { apiFetch, EcrApiError, isSessionClosed, type RequiredInputCell } from '@/api/client';
 import {
-  PageRows,
+  PagedFromRows,
   fetchTableSlice,
   fetchTableSliceHead,
   fetchTableSlicePaged,
@@ -563,6 +563,8 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
     // ✎ perf-open (all1217): більша за перший екран таблиця — далі СТОРІНКАМИ паралельно (`fetchTableSliceRest`), а не
     // одним запитом на весь зріз: сервер на запит робить роботу лише своєї сторінки. Перечитування таблиці, що вже
     // більша за сторінку, — теж сторінками (`fetchTableSlicePaged`). Сторінки не зійшлися — зріз цілком, як доти.
+    // ✎ perf-open (all1217): сторінки — лише від `PagedFromRows` рядків; менша таблиця — рештою ОДНИМ запитом (процесорний
+    // час сервера на відкриття не росте).
     queryFn: async () => {
       const cached = statusClient.getQueryData<TableSliceDto>(['table-slice', tableInstanceId, periodKey]);
       if (allowsDynamicRows && !hidden && !headIsWhole && cached === undefined) {
@@ -575,7 +577,7 @@ export function DocumentGrid(props: DocumentGridProps): JSX.Element {
         }
       }
 
-      if (cached !== undefined && cached.rows.length > PageRows) return fetchTableSlicePaged(documentId, tableInstanceId);
+      if (cached !== undefined && cached.rows.length >= PagedFromRows) return fetchTableSlicePaged(documentId, tableInstanceId);
       return fetchTableSlice(documentId, tableInstanceId);
     },
   });

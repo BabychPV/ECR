@@ -194,8 +194,16 @@ export const PageRows = 1600;
 export const PageConcurrency = 4;
 
 /**
+ * ✎ perf-open (all1217): з якої кількості рядків таблиця читається СТОРІНКАМИ. Менша — решта зрізу ОДНИМ запитом: кожна
+ * сторінка платить свою частку незалежної від рядків роботи (контекст зрізу, опис таблиці, мапи), і на копії live
+ * HSE401 (6 430 рядків) сторінки по 1 600 давали ~+30 % процесорного часу сервера на відкриття проти одного запиту —
+ * при 1000 користувачів це регрес. Сторінки лишаються для таблиць, де одна відповідь була б завеликою.
+ */
+export const PagedFromRows = 20_000;
+
+/**
  * ✎ perf-open (all1217): зріз цілком сторінками — `first` (уже прочитаний перший екран чи перша сторінка) і решта сторінок
- * по `PageRows` паралельно (не більше `PageConcurrency` одночасно), склеєні в той самий `TableSliceDto`, що й
+ * по `PageRows` паралельно (не більше `PageConcurrency` одночасно; лише від `PagedFromRows` рядків, менша таблиця — одним\n * запитом), склеєні в той самий `TableSliceDto`, що й
  * `fetchTableSlice`. Сторінки не зійшлися (рядок додали/видалили між запитами, інший склад колонок) — зріз цілком одним
  * запитом, як доти: результат завжди узгоджений.
  */
@@ -204,9 +212,11 @@ export async function fetchTableSliceRest(
   tableInstanceId: number,
   first: TableSliceHead,
 ): Promise<TableSliceDto> {
+  if (first.totalRows <= first.slice.rows.length) return first.slice;
+  if (first.totalRows < PagedFromRows) return fetchTableSlice(documentId, tableInstanceId);
+
   const offsets: number[] = [];
   for (let at = first.slice.rows.length; at < first.totalRows; at += PageRows) offsets.push(at);
-  if (offsets.length === 0) return first.slice;
 
   const pages = await mapLimited(offsets, PageConcurrency, (offset) =>
     fetchTableSlicePage(documentId, tableInstanceId, offset, PageRows),
