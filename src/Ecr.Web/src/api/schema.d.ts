@@ -5045,6 +5045,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/data-sources/{id}/objects/element-paths": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ✎ all1217-pi-data-flow: повні шляхи ієрархії AF елемента (імена елементів повторюються — шлях їх розрізняє). */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Елемент (`ID` з каталогу, вузол `?element=`). */
+                    elementId?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description Джерело. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceElementPathsDto"];
+                        "text/json": components["schemas"]["SourceElementPathsDto"];
+                        "text/plain": components["schemas"]["SourceElementPathsDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/data-sources/{id}/objects/preview": {
         parameters: {
             query?: never;
@@ -17304,6 +17388,74 @@ export interface paths {
                 };
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/methodologies/{id}/versions/{vid}/input-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Для кожного поля, яке читає скрипт версії, — сутності джерел (PI тощо), що його заповнюють; і потоки розрахунку
+         *     методології з сутністю джерела. Лише читання; право `Calculation.View`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Методологія. */
+                    id: number;
+                    /** @description Версія. */
+                    vid: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MethodologyInputSourcesDto"];
+                        "text/json": components["schemas"]["MethodologyInputSourcesDto"];
+                        "text/plain": components["schemas"]["MethodologyInputSourcesDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -49250,6 +49402,38 @@ export interface components {
              */
             versionId: null | number;
         };
+        /** @description Поле, яке читає скрипт версії, і хто його збирає (порожньо — вводиться в документі чи рахується). */
+        MethodologyInputSourceDto: {
+            /** @description Сутності джерел, що пишуть у колонку поля. */
+            collectedBy: components["schemas"]["ColumnChainCollectorDto"][];
+            /** @description Код поля. */
+            fieldCode: string;
+        };
+        /** @description Звідки методологія бере дані. */
+        MethodologyInputSourcesDto: {
+            /** @description Поля скрипту версії. */
+            fields: components["schemas"]["MethodologyInputSourceDto"][];
+            /**
+             * Format: int32
+             * @description Версія.
+             */
+            methodologyVersionId: number;
+            /** @description Потоки розрахунку методології. */
+            streams: components["schemas"]["MethodologyInputStreamDto"][];
+        };
+        /** @description Потік розрахунку методології і сутність джерела, яку він читає. */
+        MethodologyInputStreamDto: {
+            /**
+             * Format: int32
+             * @description Потік.
+             */
+            calcSubjectId: number;
+            /** @description Код потоку. */
+            code: string;
+            source: null | components["schemas"]["ColumnChainCollectorDto"];
+            /** @description Код джерела потоку. */
+            sourceCode: string;
+        };
         /**
          * @description Природа методології (директива ПК-1 №05, поправка 6).
          * @enum {unknown}
@@ -58568,6 +58752,13 @@ export interface components {
             /** @description Різні незіставлені значення (не більше int SourceDryRunHandler.MaxUnmatchedValues). */
             values: string[];
         };
+        /** @description ✎ all1217-pi-data-flow: повні шляхи ієрархії AF одного елемента. */
+        SourceElementPathsDto: {
+            /** @description Елемент. */
+            elementId: string;
+            /** @description Шляхи `\…\ім'я`, спершу найглибший; порожньо — PI шляху не дав. */
+            paths: string[];
+        };
         /** @description Обрана колонка сутності збору з роллю (integ-pi-source-wizard lane 2). */
         SourceEntityColumnDto: {
             /** @description Ім'я колонки в джерелі. */
@@ -59336,6 +59527,10 @@ export interface components {
         };
         /** @description Запит попереднього перегляду майстра. */
         SourceObjectPreviewRequest: {
+            /** @description Атрибути шаблону (1–`MaxTemplateAttributes`). */
+            attributes?: null | string[];
+            /** @description Лише цей елемент шаблону (`ID` з каталогу). */
+            elementId?: null | string;
             /**
              * Format: date-time
              * @description Початок вікна для власного запиту; `null` — 31 день до кінця.
@@ -59348,6 +59543,11 @@ export interface components {
             rows: null | number;
             /** @description Власний запит RTQP (один `SELECT`; `@PeriodStart`/`@PeriodEnd` — межі вікна). */
             sql: null | string;
+            /**
+             * @description ✎ all1217-pi-data-flow: шаблон елементів AF — поточні значення Attributes його елементів; задано —
+             *     View і Sql не задаються.
+             */
+            template?: null | string;
             /**
              * Format: date-time
              * @description Кінець вікна; `null` — зараз.

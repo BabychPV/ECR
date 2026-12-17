@@ -34,7 +34,9 @@ import { SourceReadError } from './SourceReadError';
 import { useDebouncedFilter } from '@/shared/ui/useDebouncedFilter';
 import { PreviewTable } from './PreviewTable';
 import { KindBadge } from './KindBadge';
-import { entityKindOf, methodOf, type PickedObject } from './wizardModel';
+import { AfTree, ChosenBar } from './AfTree';
+import { TemplateValues } from './TemplateValues';
+import { entityKindOf, methodOf, type PickedFocus, type PickedObject } from './wizardModel';
 import {
   eventTemplatesQuery,
   latestEventsQuery,
@@ -100,13 +102,14 @@ export function StepSource({
                 onChange={(event) => setSearch(event.currentTarget.value)}
                 data-wizard-search=""
               />
+              {way === 'Template' && <ChosenBar dataSourceId={dataSourceId} picked={picked} onClear={() => onPick(null)} />}
               <ScrollArea.Autosize mah="var(--pi-wizard-pane-h, 52vh)" type="auto" offsetScrollbars>
                 <CatalogTree
                   dataSourceId={dataSourceId}
                   debouncedTerm={debouncedTerm}
                   kinds={Groups[way]}
                   chosen={picked}
-                  onChoose={(item) => {
+                  onChoose={(item, focus) => {
                     const kind = entityKindOf(catalogKind(item));
                     if (kind === null) return;
                     onPick({
@@ -116,6 +119,7 @@ export function StepSource({
                       displayName: item.displayName,
                       path: item.path,
                       sql: null,
+                      focus,
                     });
                   }}
                 />
@@ -157,7 +161,7 @@ function CatalogTree({
   readonly debouncedTerm: string;
   readonly kinds: readonly CatalogKind[];
   readonly chosen: PickedObject | null;
-  readonly onChoose: (item: SourceCatalogItem) => void;
+  readonly onChoose: (item: SourceCatalogItem, focus?: PickedFocus) => void;
 }): JSX.Element {
   const catalog = useInfiniteQuery({
     queryKey: ['piaf-catalog', dataSourceId, 'wizard-root', debouncedTerm] as const,
@@ -179,6 +183,26 @@ function CatalogTree({
   }
 
   const items = catalog.data.pages.flatMap((page) => page.items).filter((item) => !isTruncatedMarker(item));
+  const more = catalog.hasNextPage && (
+    <Button size="xs" variant="subtle" loading={catalog.isFetchingNextPage} onClick={() => void catalog.fetchNextPage()}>
+      {t('sources.catalogMore')}
+    </Button>
+  );
+
+  // ✎ all1217-pi-data-flow: шаблони — деревом AF (шаблон → атрибути й елементи → атрибути елемента).
+  if (kinds.includes('ElementTemplate')) {
+    return (
+      <Stack gap="xs">
+        <AfTree
+          dataSourceId={dataSourceId}
+          rootItems={items}
+          chosen={chosen}
+          onPick={(pick) => onChoose(pick.template, pick.focus)}
+        />
+        {more}
+      </Stack>
+    );
+  }
 
   return (
     <Stack gap="xs">
@@ -295,11 +319,7 @@ function ObjectDetail({
       </Table>
       {picked.kind === 'TemplateView' && <ViewRows dataSourceId={dataSourceId} view={picked.code} />}
       {picked.kind === 'EventTemplate' && <EventRows dataSourceId={dataSourceId} template={picked.code} />}
-      {picked.kind === 'ElementTemplate' && (
-        <Text size="sm" c="dimmed">
-          {t('piWizard.elementTemplateNote')}
-        </Text>
-      )}
+      {picked.kind === 'ElementTemplate' && <TemplateValues dataSourceId={dataSourceId} picked={picked} />}
     </Stack>
   );
 }

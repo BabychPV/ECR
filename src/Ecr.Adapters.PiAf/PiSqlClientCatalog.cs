@@ -62,6 +62,48 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource
         """;
 
     /// <summary>
+    /// ✎ all1217-pi-data-flow: атрибути шаблону елементів з <c>[Master].[Element].[AttributeTemplate]</c> (параметр <c>?</c> —
+    /// ім'я шаблону; успадковані від базового шаблону теж). Разом з <see cref="DefaultCatalogTemplateElementListQuery"/>
+    /// замінює типовий <see cref="DefaultCatalogTemplateQuery"/>: той читав добуток «елементи × атрибути» і на шаблоні з
+    /// тисячами елементів упирався в стелю <see cref="PiSqlClientDataSource.MaxCatalogRows"/> (Flert_real 17.12:
+    /// FlareValve_EDV — 150 × 48 = 7 202 рядки проти 48 + 150).
+    /// </summary>
+    public const string DefaultCatalogTemplateAttributesQuery = """
+        SELECT at.Name AS AttributeName, at.UnitOfMeasure AS Uom, at.ValueType AS DataType
+        FROM [Master].[Element].[AttributeTemplate] at
+        WHERE at.ElementTemplate = ?
+        ORDER BY at.Name
+        """;
+
+    /// <summary>Ключ перевизначення <see cref="DefaultCatalogTemplateAttributesQuery"/>: колонки <c>AttributeName</c>, <c>Uom</c>, <c>DataType</c>.</summary>
+    public const string CatalogTemplateAttributesQueryKey = "PiSqlClient:CatalogTemplateAttributesQuery";
+
+    /// <summary>Елементи шаблону з <c>ID</c> (параметр <c>?</c> — ім'я шаблону): імена в AF не унікальні, вузол — за <c>ID</c>.</summary>
+    public const string DefaultCatalogTemplateElementListQuery = """
+        SELECT e.ID AS ElementId, e.Name AS ElementName
+        FROM [Master].[Element].[Element] e
+        WHERE e.Template = ?
+        ORDER BY e.Name
+        """;
+
+    /// <summary>Ключ перевизначення <see cref="DefaultCatalogTemplateElementListQuery"/>: колонки <c>ElementName</c>, необов'язкова <c>ElementId</c>.</summary>
+    public const string CatalogTemplateElementListQueryKey = "PiSqlClient:CatalogTemplateElementListQuery";
+
+    /// <summary>
+    /// ✎ all1217-pi-data-flow: усі шляхи ієрархії AF елемента (параметр <c>?</c> — <c>ID</c>): елемент може стояти в кількох
+    /// місцях (посилання, агрегати), а імена елементів повторюються — повний шлях їх розрізняє. Колонки <c>Path</c>
+    /// (батьківський шлях з <c>\</c> наприкінці) і <c>Name</c>.
+    /// </summary>
+    public const string DefaultElementPathsQuery = """
+        SELECT eh.Path AS Path, eh.Name AS Name
+        FROM [Master].[Element].[ElementHierarchy] eh
+        WHERE eh.ElementID = ?
+        """;
+
+    /// <summary>Ключ перевизначення <see cref="DefaultElementPathsQuery"/>.</summary>
+    public const string ElementPathsQueryKey = "PiSqlClient:ElementPathsQuery";
+
+    /// <summary>
     /// Ключ перевизначення <see cref="DefaultCatalogTemplateQuery"/> (параметр — ім'я шаблону): колонки
     /// <c>ElementName</c>, <c>AttributeName</c>, <c>Uom</c>, <c>DataType</c>, необов'язкова <c>ElementId</c> — у будь-якому
     /// порядку. Без <c>ElementId</c> вузол елемента адресується іменем (<see cref="CatalogElementQueryKey"/>).
@@ -197,12 +239,15 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource
                     }
 
                     var template = parentPath[TemplateNodePrefix.Length..];
-                    return await RunAsync(
-                            connection,
-                            TemplateCommand(source.Code, template, search),
-                            reader => ReadTemplateNodeAsync(reader, template, ct),
-                            ct)
-                        .ConfigureAwait(false);
+                    var node = new List<SourceEntityDescriptor>();
+                    foreach (var command in TemplateCommands(source.Code, template, search))
+                    {
+                        node.AddRange(await RunAsync(
+                                connection, command, reader => ReadTemplateNodeAsync(reader, template, ct), ct)
+                            .ConfigureAwait(false));
+                    }
+
+                    return TemplateNodeOrdered(node);
                 },
                 ct)
             .ConfigureAwait(false);
@@ -300,6 +345,52 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource
 
         return result;
     }
+
+    /// <summary>
+    /// Команди вузла шаблону: перевизначений <see cref="CatalogTemplateQueryKey"/> — як був (одна команда); інакше — атрибути
+    /// шаблону й перелік елементів окремо (два звернення, кожне O(n), а не O(елементи × атрибути)).
+    /// </summary>
+    internal IReadOnlyList<CatalogCommand> TemplateCommands(string dataSourceCode, string template, string? search)
+    {
+        if (ConfiguredQuery(settings, dataSourceCode, CatalogTemplateQueryKey) is not null)
+        {
+            return [TemplateCommand(dataSourceCode, template, search)];
+        }
+
+        var term = Term(search);
+        return
+        [
+            Command(
+                dataSourceCode, CatalogTemplateAttributesQueryKey, DefaultCatalogTemplateAttributesQuery,
+                SourceCatalogKinds.TemplateAttribute, "at.Name LIKE ?", term, Text("template", template)),
+            Command(
+                dataSourceCode, CatalogTemplateElementListQueryKey, DefaultCatalogTemplateElementListQuery,
+                SourceCatalogKinds.Element, "e.Name LIKE ?", term, Text("template", template)),
+        ];
+    }
+
+    /// <summary>Вузол шаблону з кількох читань: атрибути шаблону, далі елементи, позначка обрізання — одна, останньою.</summary>
+    internal static IReadOnlyList<SourceEntityDescriptor> TemplateNodeOrdered(IReadOnlyList<SourceEntityDescriptor> items)
+    {
+        var truncated = items.Any(i => i.Kind == SourceCatalogKinds.Truncated);
+        var result = items.Where(i => i.Kind == SourceCatalogKinds.TemplateAttribute)
+            .Concat(items.Where(i => i.Kind != SourceCatalogKinds.TemplateAttribute && i.Kind != SourceCatalogKinds.Truncated))
+            .ToList();
+        if (truncated)
+        {
+            result.Add(PiAfCatalogReader.TruncatedMarker(result.Count));
+        }
+
+        return result;
+    }
+
+    /// <summary>Команда шляхів ієрархії елемента за <c>ID</c>.</summary>
+    internal CatalogCommand ElementPathsCommand(string dataSourceCode, string elementId)
+        => Command(
+            dataSourceCode, ElementPathsQueryKey, DefaultElementPathsQuery, SourceCatalogKinds.Element, null, null,
+            Guid.TryParse(elementId, out var guid)
+                ? new CatalogParameter("elementId", OdbcType.UniqueIdentifier, guid)
+                : Text("elementId", elementId));
 
     /// <summary>Команда вузла шаблону: ім'я шаблону — параметром, не в тексті.</summary>
     internal CatalogCommand TemplateCommand(string dataSourceCode, string template, string? search)
@@ -559,7 +650,9 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource
         ArgumentException.ThrowIfNullOrWhiteSpace(template);
 
         var row = new CatalogRow(reader);
-        var elements = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        // ✎ all1217-pi-data-flow: ключ — ID елемента (імена в AF повторюються: Flert_real має два «1300-EDV-001» у різних
+        // гілках — другий раніше губився); без ID — ім'я, як було.
+        var elements = new Dictionary<string, (string Name, string? Id)>(StringComparer.OrdinalIgnoreCase);
         var attributes = new Dictionary<string, (string? Uom, string? DataType)>(StringComparer.OrdinalIgnoreCase);
         var rows = 0;
         var truncated = false;
@@ -579,7 +672,8 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource
 
             if (!string.IsNullOrWhiteSpace(element))
             {
-                elements.TryAdd(element, elementId is null ? null : Convert.ToString(elementId, CultureInfo.InvariantCulture));
+                var id = elementId is null ? null : Convert.ToString(elementId, CultureInfo.InvariantCulture);
+                elements.TryAdd(id ?? element, (element, id));
             }
 
             if (!string.IsNullOrWhiteSpace(attribute))
@@ -596,8 +690,8 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource
             $"{template}|{a.Key}", Chain(template, a.Key), null, a.Value.Uom, a.Value.DataType, null,
             SourceCatalogKinds.TemplateAttribute)));
 
-        result.AddRange(elements.Select(e => new SourceEntityDescriptor(
-            e.Key, Chain(template, e.Key), e.Value is { } id ? ElementNode(id) : e.Key, null, "Element", e.Value,
+        result.AddRange(elements.Values.Select(e => new SourceEntityDescriptor(
+            e.Name, Chain(template, e.Name), e.Id is { } id ? ElementNode(id) : e.Name, null, "Element", e.Id,
             SourceCatalogKinds.Element)));
 
         if (truncated)

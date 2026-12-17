@@ -137,6 +137,60 @@ public sealed class DataLineageReader(EcrDbContext db, Microsoft.Extensions.Cach
         return result;
     }
 
+    /// <inheritdoc />
+    public async Task<MethodologyInputSources> ReadMethodologyInputsAsync(int methodologyId, int versionId, CancellationToken ct)
+    {
+        var catalog = new Catalog(
+            (await EntitiesAsync(ct).ConfigureAwait(false)).ToDictionary(e => e.Id),
+            await db.DataSources.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.Code, ct).ConfigureAwait(false));
+
+        var fields = await db.MethodologyReadFields.AsNoTracking()
+            .Where(r => r.MethodologyVersionId == versionId && r.FieldCode != "")
+            .Select(r => r.FieldCode)
+            .Distinct()
+            .ToListAsync(ct).ConfigureAwait(false);
+        var tables = await db.CalculationBindings.AsNoTracking()
+            .Where(b => b.MethodologyId == methodologyId)
+            .Select(b => b.TableDefId)
+            .Distinct()
+            .ToListAsync(ct).ConfigureAwait(false);
+        var inputColumns = fields.Count == 0 || tables.Count == 0
+            ? []
+            : await db.ColumnDefs.AsNoTracking()
+                .Where(c => tables.Contains(c.TableDefId) && fields.Contains(c.Code))
+                .Select(c => new { c.Id, c.Code })
+                .ToListAsync(ct).ConfigureAwait(false);
+        var collectors = inputColumns.Count == 0
+            ? []
+            : await CollectorsAsync([.. inputColumns.Select(c => c.Id)], catalog, ct).ConfigureAwait(false);
+
+        var inputs = fields.Order(StringComparer.OrdinalIgnoreCase).Select(f => new LineageInput(
+            f,
+            [.. inputColumns.Where(c => string.Equals(c.Code, f, StringComparison.OrdinalIgnoreCase))
+                .SelectMany(c => collectors.GetValueOrDefault(c.Id) ?? [])
+                .DistinctBy(x => (x.EntityId, x.SourceField))])).ToList();
+
+        var streams = await db.CalcSubjects.AsNoTracking()
+            .Where(c => c.MethodologyId == methodologyId && c.DeletedAt == null)
+            .OrderBy(c => c.Code)
+            .Select(c => new { c.Id, c.Code, c.DataSourceId, c.SourceEntityId })
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        return new MethodologyInputSources(
+            inputs,
+            [.. streams.Select(c =>
+            {
+                LineageCollector? source = null;
+                if (c.SourceEntityId is { } entityId && catalog.Entities.TryGetValue(entityId, out var e))
+                {
+                    source = new LineageCollector(
+                        e.DataSourceId, catalog.Sources.GetValueOrDefault(e.DataSourceId) ?? string.Empty, e.Id, e.Kind, e.OwnerCode, e.Code, string.Empty);
+                }
+
+                return new LineageStream(c.Id, c.Code, source, catalog.Sources.GetValueOrDefault(c.DataSourceId) ?? string.Empty);
+            })]);
+    }
+
     private async Task<List<LineageMethodology>> WritersAsync(List<int> columns, Catalog catalog, CancellationToken ct)
     {
         var bindings = await (
