@@ -24,7 +24,7 @@ public sealed class Project : Entity<int>
     /// <param name="windowOffsetDays">
     /// ✎ project-window (етап 2, M1): власне зміщення вікна проєкту — днів після <paramref name="periodEnd"/>, доки
     /// дані року ще правляться й перераховуються (<c>IProjectWindowResolver</c>). <c>null</c> — «як у системі»
-    /// (<c>Projects.WindowOffsetDays</c>, типово 45), значення обчислюється наживо, без копії.
+    /// (<c>Projects.WindowOffsetDays</c>, типово 90), значення обчислюється наживо, без копії.
     /// </param>
     /// <param name="customPeriodCount">
     /// Кількість періодів для <see cref="Enums.PeriodKind.Custom"/> (T6/#36);
