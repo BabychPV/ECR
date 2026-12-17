@@ -1,5 +1,6 @@
 // src/Ecr.Application/Projects/Rollover/ProjectRolloverRecipientResolver.cs
 using Ecr.Application.Ports;
+using Ecr.Application.Security;
 
 namespace Ecr.Application.Projects.Rollover;
 
@@ -47,9 +48,17 @@ public sealed record ProjectRolloverRecipients(ProjectRolloverRecipientSource So
 /// ⚠ Ролі — лише ПРЯМІ призначення користувачу (як адресати-ролі каналу й листи аркуша): членство в групах AD поза
 /// сесією людини системі невідоме.
 /// </para>
+/// <para>
+/// ⛔ S-4 (аудит 17.12): кожен ланцюжок віддає лише тих, хто проєкт БАЧИТЬ (<see cref="ProjectVisibility.IsKnownByRole"/> за
+/// профілем доступу адресата: грант чи роль режиму власника, без заборони) — лист несе код, посилання й лічильники проєкту.
+/// </para>
 /// </remarks>
-public sealed class ProjectRolloverRecipientResolver(IProjectRolloverRecipientStore store)
+/// <param name="store">Сховище переліків і адресатів.</param>
+/// <param name="access">Профілі доступу адресатів; <c>null</c> — лише в ручних конструкціях тестів (без фільтра).</param>
+public sealed class ProjectRolloverRecipientResolver(IProjectRolloverRecipientStore store, IAccessDecisionService? access = null)
 {
+    private readonly Dictionary<int, AccessProfile> _profiles = [];
+
     /// <summary>Право ролей запасного отримувача.</summary>
     public const string ManagePermission = "Project.Manage";
 
@@ -68,7 +77,8 @@ public sealed class ProjectRolloverRecipientResolver(IProjectRolloverRecipientSt
 
         if (entries.Count > 0)
         {
-            var listed = await ExpandAsync(entries, projectId, ct).ConfigureAwait(false);
+            var listed = await VisibleAsync(await ExpandAsync(entries, projectId, ct).ConfigureAwait(false), projectId, ct)
+                .ConfigureAwait(false);
             if (listed.Count > 0)
             {
                 return new ProjectRolloverRecipients(source, listed);
@@ -88,7 +98,8 @@ public sealed class ProjectRolloverRecipientResolver(IProjectRolloverRecipientSt
     public async Task<ProjectRolloverRecipients> ResolveOwnerOrManagersAsync(int projectId, CancellationToken ct)
     {
         if (await store.OwnerAsync(projectId, ct).ConfigureAwait(false) is { } owner
-            && (await store.UsersAsync([owner], ct).ConfigureAwait(false)).Any(u => u.Id == owner && u.IsActive))
+            && (await store.UsersAsync([owner], ct).ConfigureAwait(false)).Any(u => u.Id == owner && u.IsActive)
+            && await SeesProjectAsync(owner, projectId, ct).ConfigureAwait(false))
         {
             return new ProjectRolloverRecipients(
                 ProjectRolloverRecipientSource.Owner, [new ProjectRolloverRecipient(owner, Email: true, MyTasks: true)]);
@@ -100,7 +111,52 @@ public sealed class ProjectRolloverRecipientResolver(IProjectRolloverRecipientSt
             : await store.RoleHoldersAsync(manageRoles, projectId, ct).ConfigureAwait(false);
         return new ProjectRolloverRecipients(
             ProjectRolloverRecipientSource.ManageRole,
-            [.. holders.Distinct().Order().Select(id => new ProjectRolloverRecipient(id, Email: true, MyTasks: true))]);
+            await VisibleAsync(
+                [.. holders.Distinct().Order().Select(id => new ProjectRolloverRecipient(id, Email: true, MyTasks: true))],
+                projectId, ct).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// ⛔ S-4: чи бачить користувач проєкт (<see cref="ProjectVisibility.IsKnownByRole"/>). Без служби доступу (ручні
+    /// конструкції тестів) — так.
+    /// </summary>
+    /// <param name="userId">Користувач.</param>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<bool> SeesProjectAsync(int userId, int projectId, CancellationToken ct)
+    {
+        if (access is null)
+        {
+            return true;
+        }
+
+        if (!_profiles.TryGetValue(userId, out var profile))
+        {
+            profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
+            _profiles[userId] = profile;
+        }
+
+        return ProjectVisibility.IsKnownByRole(profile, projectId);
+    }
+
+    private async Task<IReadOnlyList<ProjectRolloverRecipient>> VisibleAsync(
+        IReadOnlyList<ProjectRolloverRecipient> users, int projectId, CancellationToken ct)
+    {
+        if (access is null)
+        {
+            return users;
+        }
+
+        var visible = new List<ProjectRolloverRecipient>(users.Count);
+        foreach (var user in users)
+        {
+            if (await SeesProjectAsync(user.UserId, projectId, ct).ConfigureAwait(false))
+            {
+                visible.Add(user);
+            }
+        }
+
+        return visible;
     }
 
     /// <summary>Рядки переліку → активні користувачі з об'єднаними каналами.</summary>

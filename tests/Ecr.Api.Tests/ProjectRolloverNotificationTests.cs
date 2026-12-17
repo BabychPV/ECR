@@ -198,6 +198,8 @@ public sealed class ProjectRolloverNotificationTests(SqlServerFixture sql)
         var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
         var email = $"owner-{Guid.NewGuid():N}@example.test";
         var ownerId = await AddUserAsync(email);
+        // ⛔ S-4 (аудит 17.12): листи — лише тим, хто проєкт бачить; власник тут бачить (грант Read).
+        await GrantReadAsync(ownerId, doc.ProjectId);
         await ExecuteAsync($"""
             UPDATE doc.Project SET TimeZoneId = N'Asia/Atyrau', RolloverEnabled = 1, RolloverLeadDays = 45, OwnerUserId = {ownerId},
                    PeriodStart = '2026-01-01', PeriodEnd = '2026-12-31', Status = {(byte)ProjectStatus.Active}
@@ -228,10 +230,23 @@ public sealed class ProjectRolloverNotificationTests(SqlServerFixture sql)
         db.Roles.Add(role);
         await db.SaveChangesAsync();
         db.RoleAssignments.Add(new RoleAssignment(role.Id, userId, null));
+        db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, projectId, GrantLevel.Read)); // S-4: бачить проєкт
         await db.SaveChangesAsync();
         await ExecuteAsync(
             $"INSERT sys_ecr.ProjectRolloverRecipient (ProjectId, RoleId, Email, MyTasks) VALUES ({projectId}, {role.Id}, 1, 0)");
         return email;
+    }
+
+    /// <summary>Окрема роль із грантом <c>Read</c> на проєкт — користувач проєкт бачить.</summary>
+    private async Task GrantReadAsync(int userId, int projectId)
+    {
+        await using var db = Context();
+        var role = new Role(EcrCode.Create($"RNR_{Guid.NewGuid():N}"[..20].ToUpperInvariant()), Name("Rollover reader"));
+        db.Roles.Add(role);
+        await db.SaveChangesAsync();
+        db.RoleAssignments.Add(new RoleAssignment(role.Id, userId, null));
+        db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, projectId, GrantLevel.Read));
+        await db.SaveChangesAsync();
     }
 
     /// <summary>Розрахунковий потік (з методологією), прив'язаний до проєкту.</summary>
