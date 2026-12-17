@@ -13,7 +13,8 @@ describe('gridFitHeight', () => {
 
   it('поправка на виміряну прокрутку сторінки зменшує сітку, але в межах стелі (fx-b82-ui-meds)', () => {
     expect(gridHeightFor(300, 45)).toBe('max(12rem, min(70vh, calc(100dvh - 513px)))');
-    expect(gridHeightFor(300, -9)).toBe(gridHeightFor(300));
+    expect(gridHeightFor(300, -9)).toBe('max(12rem, min(70vh, calc(100dvh - 459px)))');
+    expect(gridHeightFor(300, -9999)).toBe('max(12rem, min(70vh, calc(100dvh - 388px)))');
     expect(gridHeightFor(300, 9999)).toBe('max(12rem, min(70vh, calc(100dvh - 708px)))');
   });
 
