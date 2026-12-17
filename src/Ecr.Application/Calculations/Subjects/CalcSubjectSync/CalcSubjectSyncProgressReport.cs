@@ -27,6 +27,35 @@ public static class CalcSubjectSyncProgressReport
     /// <summary>Шматок <c>{step}</c> з <c>{steps}</c> (<c>{period}</c>), прочитано <c>{rows}</c> рядків.</summary>
     public const string StepKey = "jobs.calcSubjectSync.step";
 
+    /// <summary>Чекає в черзі джерела: <c>{source}</c>, без позиції.</summary>
+    public const string WaitingKey = "jobs.calcSubjectSync.waiting";
+
+    /// <summary>Чекає в черзі джерела: <c>{source}</c>, попереду <c>{ahead}</c>.</summary>
+    public const string WaitingAheadKey = "jobs.calcSubjectSync.waitingAhead";
+
+    /// <summary>
+    /// Синк чекає своєї черги до джерела (ворота джерела, ДО входу) — 0 % і «чекає джерело {source} (попереду N)», а не
+    /// «виконується 0 %» (людина 17.12: «8 хв на 0 %»). Кличе той, хто входить у ворота, — перед <c>EnterAsync</c>.
+    /// </summary>
+    /// <param name="progress">Канал прогресу задачі.</param>
+    /// <param name="source">Код джерела.</param>
+    /// <param name="ahead">Скільки синків попереду; <c>null</c> — невідомо.</param>
+    /// <param name="ct">Скасування.</param>
+    public static Task WaitingAsync(IJobProgress progress, string source, int? ahead, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(progress);
+        ArgumentException.ThrowIfNullOrWhiteSpace(source);
+
+        var parameters = new Dictionary<string, string>(StringComparer.Ordinal) { ["source"] = source };
+        if (ahead is { } count)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(count);
+            parameters["ahead"] = count.ToString(CultureInfo.InvariantCulture);
+        }
+
+        return progress.ReportKeyAsync(0, ahead is null ? WaitingKey : WaitingAheadKey, parameters, ct);
+    }
+
     /// <summary>Старт: 0 % і ключ «починаємо читати джерело».</summary>
     public static Task StartingAsync(IJobProgress progress, CancellationToken ct)
         => progress.ReportKeyAsync(0, StartingKey, ct);

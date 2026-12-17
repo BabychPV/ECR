@@ -3,6 +3,8 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'jobs.calcSubjectSync.starting', N'en', N'Starting: waiting for the source to answer…', 1),
+    (N'jobs.calcSubjectSync.waiting', N'en', N'Waiting for source {source}: another synchronisation is reading it', 1),
+    (N'jobs.calcSubjectSync.waitingAhead', N'en', N'Waiting for source {source} ({ahead} ahead)', 1),
     (N'jobs.calcSubjectSync.step', N'en', N'Month {step} of {steps} ({period}): {rows} rows read so far', 1),
     (N'extcalc.syncStarted', N'en', N'Synchronisation started. Progress is shown in the stream panel.', 1),
     (N'extcalc.syncProgress.title', N'en', N'Synchronisation in progress', 1),
@@ -25,6 +27,10 @@ SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'jobs.calcSubjectSync.starting', N'ru', N'Начало: ждём ответа источника…'),
     (N'jobs.calcSubjectSync.starting', N'kz', N'Басталды: көздің жауабын күтеміз…'),
+    (N'jobs.calcSubjectSync.waiting', N'ru', N'Ждёт источник {source}: его читает другая синхронизация'),
+    (N'jobs.calcSubjectSync.waiting', N'kz', N'{source} көзін күтуде: оны басқа синхрондау оқып жатыр'),
+    (N'jobs.calcSubjectSync.waitingAhead', N'ru', N'Ждёт источник {source} (впереди {ahead})'),
+    (N'jobs.calcSubjectSync.waitingAhead', N'kz', N'{source} көзін күтуде (алда {ahead})'),
     (N'jobs.calcSubjectSync.step', N'ru', N'Месяц {step} из {steps} ({period}): прочитано строк — {rows}'),
     (N'jobs.calcSubjectSync.step', N'kz', N'{steps} айдың {step}-і ({period}): оқылған жол — {rows}'),
     (N'extcalc.syncStarted', N'ru', N'Синхронизация запущена. Ход — на панели потока.'),
