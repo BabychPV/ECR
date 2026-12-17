@@ -32,7 +32,8 @@ public sealed class GetCalculationResultsHandler(
     IMethodologyStore methodologies,
     IAccessDecisionService access,
     ICurrentUser currentUser,
-    IRowStore? rowStore = null)
+    IRowStore? rowStore = null,
+    IArchivedCalculationSnapshot? snapshot = null)
 {
     /// <summary>Право на читання результатів розрахунку (`02-contracts.md` §9).</summary>
     public const string Permission = "Calculation.View";
@@ -65,7 +66,13 @@ public sealed class GetCalculationResultsHandler(
         // «NoGrant»: різниця відповідей сама розкривала б, що документ існує.
         await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, Permission, ct).ConfigureAwait(false);
 
-        var rows = await results.ReadCurrentAsync(documentId, periodKey, ct).ConfigureAwait(false);
+        // ⛔ F-11 (рішення власника 17.12): гарячі результати заархівованого періоду прибирає перенесення в архів після
+        // порядкової звірки зі знімком — період із маркером читається зі знімка (тим самим правилом вибору прогону), як і
+        // зріз таблиці (P6). Без цього панель результатів заархівованого року була б порожньою.
+        var archived = snapshot is not null && await snapshot.IsSnapshotPeriodAsync(periodKey, ct).ConfigureAwait(false);
+        var rows = archived
+            ? await snapshot!.ReadCurrentAsync(documentId, periodKey, filter: null, ct).ConfigureAwait(false)
+            : await results.ReadCurrentAsync(documentId, periodKey, ct).ConfigureAwait(false);
         if (rows.Count == 0)
         {
             return [];
@@ -78,7 +85,10 @@ public sealed class GetCalculationResultsHandler(
         var narrowed = scope is not null;
         if (scope is not null)
         {
-            var bindings = await methodologies.GetColumnResultBindingsAsync(scope.TableIds(), ct).ConfigureAwait(false);
+            // Прив'язки заархівованого періоду — зі знімка (зміна прив'язки після архівації архівних цифр не міняє).
+            var bindings = archived
+                ? await snapshot!.GetColumnResultBindingsAsync(periodKey, scope.TableIds(), ct).ConfigureAwait(false)
+                : await methodologies.GetColumnResultBindingsAsync(scope.TableIds(), ct).ConfigureAwait(false);
 
             // ⛔ D-401: результат з екземпляром таблиці відсікається точно — прив'язки лише ТІЄЇ таблиці,
             // що дала число (інакше однойменний вихід іншої таблиці з видимою колонкою відкривав би чуже).
