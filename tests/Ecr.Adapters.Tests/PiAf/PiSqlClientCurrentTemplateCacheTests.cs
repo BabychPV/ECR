@@ -26,14 +26,14 @@ public sealed class PiSqlClientCurrentTemplateCacheTests
 
         var result = await PiSqlClientDataSource.ReadCurrentPathsAsync(
             ["Stack1|Capacity", "Stack1|Name", "Stack1|Height", "Stack2|Capacity", "Gone|Capacity", "Gone|Name"],
-            element =>
+            (element, _) =>
             {
                 templateCalls.Add(element);
                 return Task.FromResult(element == "Gone"
                     ? PiSqlClientDataSource.TemplateLookup.Missing
                     : PiSqlClientDataSource.TemplateLookup.Found("StackTemplate"));
             },
-            (path, element, template, attribute) =>
+            (path, element, _, template, attribute) =>
             {
                 pointCalls.Add(path);
                 Assert.Equal("StackTemplate", template);
@@ -62,14 +62,14 @@ public sealed class PiSqlClientCurrentTemplateCacheTests
 
         var result = await PiSqlClientDataSource.ReadCurrentPathsAsync(
             ["Twin|Capacity", "Twin|Name", "Stack1|Capacity"],
-            element =>
+            (element, _) =>
             {
                 templateCalls.Add(element);
                 return Task.FromResult(element == "Twin"
                     ? PiSqlClientDataSource.TemplateLookup.AmbiguousName
                     : PiSqlClientDataSource.TemplateLookup.Found("StackTemplate"));
             },
-            (path, _, _, _) =>
+            (path, _, _, _, _) =>
             {
                 pointCalls.Add(path);
                 return Task.FromResult<SourceDataPoint?>(new SourceDataPoint(path, Now, 1m, null, null, "Good"));
@@ -114,8 +114,8 @@ public sealed class PiSqlClientCurrentTemplateCacheTests
     {
         var result = await PiSqlClientDataSource.ReadCurrentPathsAsync(
             ["Stack1|Capacity", "Stack1|Name"],
-            _ => Task.FromResult(PiSqlClientDataSource.TemplateLookup.Found("StackTemplate")),
-            (path, _, _, _) => Task.FromResult(path.EndsWith("Name", StringComparison.Ordinal)
+            (_, _) => Task.FromResult(PiSqlClientDataSource.TemplateLookup.Found("StackTemplate")),
+            (path, _, _, _, _) => Task.FromResult(path.EndsWith("Name", StringComparison.Ordinal)
                 ? null
                 : new SourceDataPoint(path, Now, 1m, null, null, "Good")));
 

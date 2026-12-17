@@ -99,6 +99,13 @@ public sealed class SourceEntity : Entity<int>
     /// <summary>Чи адресує вид сутності один елемент (і тому має ID елемента).</summary>
     public bool AddressesElement => Kind is SourceEntityKind.Element or SourceEntityKind.Attribute;
 
+    /// <summary>
+    /// ✎ all1217-pi-data-flow: ID елемента для читання шляху <paramref name="sourcePath"/> — лише коли ID визначено і шлях
+    /// адресує саме елемент сутності (ім'я до першого <c>|</c>); інакше <c>null</c> — читання за іменем.
+    /// </summary>
+    /// <param name="sourcePath">Шлях «елемент|атрибут» або ім'я елемента.</param>
+    public string? ElementIdFor(string sourcePath) => null;
+
     /// <summary>Ім'я елемента, яке адресує сутність: код до <c>|</c> (атрибут) або весь код (елемент).</summary>
     public string ElementName
     {
