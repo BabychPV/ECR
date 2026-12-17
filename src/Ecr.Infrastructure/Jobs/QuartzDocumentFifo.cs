@@ -135,13 +135,16 @@ public static class QuartzDocumentFifo
     /// <summary>Знімає запис задачі, лише якщо його покоління — <paramref name="generation"/> (не перезаписаний новим Track).</summary>
     internal static void ForgetIfGeneration(string scheduler, string jobId, long generation)
     {
+        long? document = null;
         lock (IndexGate)
         {
             if (ByJob.TryGetValue((scheduler, jobId), out var entry) && entry.Generation == generation)
             {
-                ForgetLocked(scheduler, jobId);
+                document = ForgetLocked(scheduler, jobId);
             }
         }
+
+        WakeWaiters(document);
     }
 
     /// <summary>Запис задачі в індексі (знімок для відкату перезапуску); <c>null</c> — немає.</summary>
@@ -173,7 +176,7 @@ public static class QuartzDocumentFifo
                 return;
             }
 
-            ForgetLocked(scheduler, jobId);
+            _ = ForgetLocked(scheduler, jobId);
             if (previous is not { } before)
             {
                 return;
@@ -220,18 +223,34 @@ public static class QuartzDocumentFifo
     /// <param name="jobId">Задача.</param>
     public static void Forget(string scheduler, string jobId)
     {
+        long? document;
         lock (IndexGate)
         {
-            ForgetLocked(scheduler, jobId);
+            document = ForgetLocked(scheduler, jobId);
+        }
+
+        WakeWaiters(document);
+    }
+
+    /// <summary>
+    /// integ-recalc-coalesce: задача документа зійшла з черги — запарковані задачі цього документа (черга чи лок,
+    /// <see cref="DocumentRecalcWaiters"/>) перевіряють голову одразу, а не за <see cref="DefaultRetryDelay"/>.
+    /// Поза <c>IndexGate</c>: розбудження перепланує триґери.
+    /// </summary>
+    private static void WakeWaiters(long? document)
+    {
+        if (document is { } waiting)
+        {
+            DocumentRecalcWaiters.Release(waiting);
         }
     }
 
-    private static void ForgetLocked(string scheduler, string jobId)
+    private static long? ForgetLocked(string scheduler, string jobId)
     {
         {
             if (!ByJob.Remove((scheduler, jobId), out var entry))
             {
-                return;
+                return null;
             }
 
             if (Index.TryGetValue((scheduler, entry.Document), out var queue)
@@ -243,6 +262,8 @@ public static class QuartzDocumentFifo
                     Index.Remove((scheduler, entry.Document));
                 }
             }
+
+            return entry.Document;
         }
     }
 

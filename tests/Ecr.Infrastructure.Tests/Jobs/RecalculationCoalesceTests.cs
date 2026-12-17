@@ -269,6 +269,34 @@ public sealed class RecalculationCoalesceTests(SqlServerFixture sql) : DbJobQueu
         Assert.Equal(0, DocumentRecalcWaiters.ParkedCount(documentId));
     }
 
+    /// <summary>
+    /// Замір на копії (17.12): задача, що чекала в черзі документа раніше поставленої (<see cref="QuartzDocumentFifo"/>),
+    /// стартувала через 2 с після неї — розбудження було лише на звільнення лока. Тепер його дає й зняття з черги.
+    /// </summary>
+    [Fact]
+    public async Task Зняття_задачі_з_черги_документа_будить_запарковану_одразу()
+    {
+        var documentId = Random.Shared.NextInt64(9_000_000_000, 9_900_000_000);
+        const string scheduler = "coalesce-fifo-wake";
+        var head = JobBuilder.Create<QuartzJobAdapter>()
+            .WithIdentity($"fifo-head-{documentId}")
+            .UsingJobData(QuartzDocumentFifo.DocumentKey, documentId)
+            .UsingJobData(QuartzDocumentFifo.SequenceKey, QuartzDocumentFifo.NextSequence())
+            .StoreDurably()
+            .Build();
+        QuartzDocumentFifo.Scheduled(scheduler, head.Key.Name, QuartzDocumentFifo.Track(scheduler, head));
+
+        var woke = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        DocumentRecalcWaiters.Park(
+            documentId, DocumentRecalcWaiters.Generation(documentId), () => { woke.TrySetResult(); return Task.FromResult(true); });
+        await Task.Delay(200);
+        Assert.False(woke.Task.IsCompleted);
+
+        QuartzDocumentFifo.Forget(scheduler, head.Key.Name);
+        await woke.Task.WaitAsync(TimeSpan.FromSeconds(1));
+        Assert.Equal(0, DocumentRecalcWaiters.ParkedCount(documentId));
+    }
+
     // ── Світ ─────────────────────────────────────────────────────────────────────────────────────────────────
 
     private static object Payload(TestDocument doc)
