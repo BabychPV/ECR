@@ -5713,6 +5713,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/sources/{id}/registry` | `Integration.Manage` | 7 |
 | `PUT` | `/api/v1/sources/{id}/registry/policy` | `Integration.Manage` | 7 |
 | `PUT` | `/api/v1/sources/{id}/key-attribute` | `Integration.Manage` | 7 |
+| `PUT` | `/api/v1/sources/{id}/element-id` | `Integration.Manage` (✎ all1217-pi-data-flow: `{ elementId }` — вибір адміністратора для неоднозначного імені елемента AF; лише ID з кандидатів того самого імені, інакше `422 ECR-REQ-0422` `elementIdInvalid`; журнал `ResolveSourceElementId`) | 7 |
 | `PUT` | `/api/v1/sources/{id}/columns` | `Integration.Manage` | 7 |
 | `PUT` | `/api/v1/sources/{id}/active` | `Integration.Manage` (fx-source-entity-active-toggle: `{ isActive }`, вмикає/вимикає окрему сутність збору; ідемпотентно; журнал `aud.StructureChange`; вимкнена не збирається — розклад знімається з планувальника; 404 `err.ECR-INT-0404.sourceEntity`) | 7 |
 | `POST` | `/api/v1/sources/{id}/dry-run` | `Integration.Manage` (integ-pi-source-wizard lane 4: пробне читання по місяцях `yyyy-MM`, ≤ 12, місяць за Start у поясі майданчика; по одному місяцю, стеля 5000 подій на місяць; подій, суми Value, незіставлені Dimension; нічого не зберігає) | 7 |
@@ -5786,6 +5787,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/data-sources/{id}/objects/element-paths` | `Integration.Manage` (✎ all1217-pi-data-flow: `?elementId=` — усі повні шляхи ієрархії AF елемента (`[Master].[Element].[ElementHierarchy]`, перевизначення `PiSqlClient:[код:]ElementPathsQuery`), спершу найглибший, до 20; імена елементів в AF повторюються — шлях їх розрізняє; лише читання) | 7 |
 | `POST` | `/api/v1/data-sources/{id}/probe` | `Integration.Manage` | 7 |
 | `POST` | `/api/v1/data-sources/{id}/entities/reclassify` | `Integration.Manage` (D-597, AC-R: перекласифікація наявних сутностей збору за видами; `?apply=false` — лише звіт, `true` — запис однією транзакцією з журналом; нових рядків не створює; `?revert=true` — зворотна дія: усі класифіковані рядки знову `Element` без власника, зайнята пара — `conflict`; неоднозначне ім'я — і шаблон, і елемент `x` — лишає код «x, атрибут y» елементом з `conflict`) | 7 |
+| `POST` | `/api/v1/data-sources/{id}/entities/element-ids` | `Integration.Manage` (✎ all1217-pi-data-flow: звірка ID елементів AF сутностей `Element`/`Attribute` — імена AF не унікальні, збір читає за `ext.SourceEntity.ExternalElementId`; `?apply=false` — лише звіт; правила: `?element=<ID>` → `token`, одне ім'я → `unique`, кілька → `Ambiguous` з кандидатами (ID + шляхи) БЕЗ вгадування, нуль → `NotFound`, каталог не відповів → без змін; запит `PiSqlClient:[код:]ElementsByNameQuery` над `[Master].[Element].[ElementHierarchy]`; збір сутності `Ambiguous` відмовляє `ECR-INT-0422` `elementAmbiguous`) | 7 |
 | `POST` | `/api/v1/entity-field-maps` | `Integration.Manage` | 5 |
 | `POST` | `/api/v1/entity-field-maps/{id}/pause` | `Integration.Manage` | 5 |
 | `POST` | `/api/v1/entity-field-maps/{id}/resume` | `Integration.Manage` | 5 |
