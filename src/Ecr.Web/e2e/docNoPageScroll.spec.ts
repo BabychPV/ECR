@@ -68,7 +68,7 @@ test.describe('docNoPageScroll: сторінка документа не про�
               return `bottom=${bottom.toFixed(0)} ${chain.join(' < ')}`;
             });
           const slot = document.querySelector('[data-table-slot]');
-          const host = slot?.closest('.ecr-doc-split');
+          const host = slot?.closest<HTMLElement>('.ecr-doc-split');
 
           return {
             scroll: root.scrollHeight, client: root.clientHeight, gridHeight: grid?.height ?? 0, gridBottom: grid?.bottom ?? 0,

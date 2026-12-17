@@ -96,6 +96,20 @@ test.describe('sourceEntityNamesFit: ім’я сутності читаєтьс
           expect(clipped.textBeyond, `${name}, ${connection.code}, ${label}: текст виходить за рамку`).toBeLessThanOrEqual(1);
         }
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name}: сторінка їде вбік`).toBe(true);
+
+        // AC-2: вкладка «Events from PI» — кнопка «Save frequency» в одному рядку з вибором, верх і низ збігаються з полем.
+        await page.goto(`/admin/sources?panel=${encodeURIComponent(connection.code)}&tab=events`);
+        const frequency = page.locator('[data-source-event-frequency]').first();
+        await expect(frequency, `${connection.code}: блоку частоти немає`).toBeVisible({ timeout: 30_000 });
+        const select = await frequency.locator('input').first().boundingBox();
+        const save = await frequency.locator('[data-source-event-frequency-save]').boundingBox();
+        const hint = await frequency.locator('[data-source-event-frequency-hint]').boundingBox();
+        expect(select, 'поле частоти').not.toBeNull();
+        expect(save, 'кнопка «Save frequency»').not.toBeNull();
+        expect(Math.abs((save?.y ?? 0) - (select?.y ?? 0)), `${name}, ${connection.code}: верх кнопки не збігається з полем`).toBeLessThanOrEqual(2);
+        expect(Math.abs((save?.y ?? 0) + (save?.height ?? 0) - ((select?.y ?? 0) + (select?.height ?? 0))), `${name}, ${connection.code}: низ кнопки не збігається з полем`).toBeLessThanOrEqual(2);
+        expect(hint?.y ?? 0, `${name}, ${connection.code}: підказка не під рядком`).toBeGreaterThanOrEqual((select?.y ?? 0) + (select?.height ?? 0) - 1);
+        await page.screenshot({ path: path.join(ReportDir, `source-frequency-${String(view.width)}${view.xl ? '-xl' : ''}-${connection.code}.png`) });
         mkdirSync(ReportDir, { recursive: true });
         await page.screenshot({ path: path.join(ReportDir, `source-names-${String(view.width)}${view.xl ? '-xl' : ''}-${connection.code}.png`) });
       }
