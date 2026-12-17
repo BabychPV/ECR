@@ -270,9 +270,15 @@ public sealed class CalcPurgeHealthCheck(
     IUiStringCatalog catalog,
     ICurrentUser currentUser,
     ILogger<CalcPurgeHealthCheck> logger,
-    Ecr.Domain.Abstractions.IClock clock)
+    Ecr.Domain.Abstractions.IClock clock,
+    IConfiguration configuration)
     : PurgeRunHealthCheck(db, catalog, currentUser, logger, Card)
 {
+    /// <summary>Стан (інформаційний): видалення вимкнено ключем — прохід свідомо лише лічить (заглушка [TEST]-коміту).</summary>
+    public const string DryRunOnly = "dryRunOnly";
+
+    internal bool DeleteEnabledStub => configuration is not null;
+
     /// <summary>
     /// Причина: прогони чекають прибирання (останній прохід лічить їх), а звичайного проходу видалення не було понад
     /// <see cref="NotDeletingAfter"/>.

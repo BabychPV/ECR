@@ -510,6 +510,18 @@ public sealed partial class RecurringScheduleService(
         LogSchedulesDone(logger, applied, nightlyRecalcCount);
     }
 
+    /// <summary>Нічні задачі обслуговування (заглушка [TEST]-коміту: прибирання на колишньому 02:15).</summary>
+    /// <param name="scheduler">Планувальник.</param>
+    /// <param name="configuration">Конфігурація.</param>
+    /// <param name="ct">Скасування.</param>
+    public static Task ScheduleNightlyMaintenanceAsync(
+        IBackgroundJobScheduler scheduler, IConfiguration configuration, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(scheduler);
+        ArgumentNullException.ThrowIfNull(configuration);
+        return scheduler.ScheduleAsync<Infrastructure.Jobs.SupersededResultsSweepJob>(NightlyCron, null, ct);
+    }
+
     /// <summary>
     /// Розклад нічного прибирання прогонів: тік на початку нічного вікна і щогодини в ньому
     /// (<see cref="SupersededPurgeOptions.NightWindowCron"/>), у поясі сервера — тому ж, що й перевірка вікна задачі.

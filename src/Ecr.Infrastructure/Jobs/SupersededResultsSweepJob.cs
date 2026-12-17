@@ -45,6 +45,9 @@ public sealed partial class SupersededResultsSweepJob(
     /// <summary>Код задачі в журналі обслуговування.</summary>
     public static string Code => "superseded-results-sweep";
 
+    /// <summary>Ресурс <c>sp_getapplock</c> проходу видалення (заглушка [TEST]-коміту: не береться).</summary>
+    public const string DeleteLockResource = "ecr.superseded-results-sweep:delete";
+
     /// <summary>Статуси прогонів, яким задача знає раду. Усе інше - стоп.</summary>
     public static readonly IReadOnlyList<string> KnownStatuses = ["Current", "Running", "Superseded", "Failed"];
 
@@ -811,6 +814,15 @@ public sealed record SupersededSweepOutcome(string Mode)
 
     /// <summary>Видалення відкладено: у цьому нічному вікні прохід видалення вже був (нічний бюджет).</summary>
     public const string NightBudgetSpent = "nightBudgetSpent";
+
+    /// <summary>Видалення відкладено: інший прохід видалення вже йде (лок <c>DeleteLockResource</c>).</summary>
+    public const string Busy = "busy";
+
+    /// <summary>Видалення відкладено: йде перерахунок / розрахунок (до наступного тіку вікна).</summary>
+    public const string CalcRunning = "calcRunning";
+
+    /// <summary>Режим: прохід пропущено без підрахунку (<see cref="Busy"/>, <see cref="CalcRunning"/>).</summary>
+    public const string SkippedMode = "skipped";
 
     /// <summary>
     /// Чому прохід з увімкненим видаленням лише лічив (<see cref="OutsideWindow"/>, <see cref="NightBudgetSpent"/>);

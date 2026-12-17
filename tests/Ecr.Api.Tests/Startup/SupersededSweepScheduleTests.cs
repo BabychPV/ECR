@@ -108,6 +108,78 @@ public sealed class SupersededSweepScheduleTests
         }
     }
 
+    /// <summary>
+    /// Огляд L #1295 (LOW): службовий набір нічних розкладів ставить прибирання розкладом вікна, решту — на 02:15.
+    /// Мутація: повернути <c>NightlyCron</c> у постановку прибирання — тест червоніє.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    public async Task Нічні_розклади_ставлять_прибирання_за_вікном_а_не_на_02_15()
+    {
+        var scheduler = Substitute.For<IBackgroundJobScheduler>();
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [SupersededPurgeOptions.NightWindowKey] = "22:00-02:00" })
+            .Build();
+
+        await RecurringScheduleService.ScheduleNightlyMaintenanceAsync(scheduler, configuration, CancellationToken.None);
+
+        var crons = scheduler.ReceivedCalls()
+            .Where(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.ScheduleAsync))
+            .ToDictionary(c => c.GetMethodInfo().GetGenericArguments()[0], c => (string)c.GetArguments()[0]!);
+        Assert.Equal(Options("22:00-02:00").NightWindowCron, crons[typeof(SupersededResultsSweepJob)]);
+        Assert.Equal(RecurringScheduleService.NightlyCron, crons[typeof(ConsistencyCheckJob)]);
+        Assert.Equal(RecurringScheduleService.NightlyCron, crons[typeof(PartitionCheckJob)]);
+    }
+
+    /// <summary>
+    /// Огляд L #1295 (MED, D-562): вікно, що постачається, починається ПІСЛЯ нічного перерахунку (00:30) — спершу
+    /// перерахунок, потім прибирання; перший тік — колишні 02:15. Мутація: повернути 01:00-05:00 — тест червоніє.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    public void Вікно_з_постачання_починається_після_нічного_перерахунку()
+    {
+        var shipped = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(RepositoryRoot(), "src", "Ecr.Api", "appsettings.json"), optional: false)
+            .Build();
+        var options = SupersededPurgeOptions.Read(shipped);
+        var recalc = new CronExpression(NightlyRecalculationScheduling.Cron) { TimeZone = TimeZoneInfo.Utc }
+            .GetTimeAfter(new DateTimeOffset(2026, 12, 17, 0, 0, 0, TimeSpan.Zero))!.Value.TimeOfDay;
+
+        Assert.False(options.NightWindowInvalid);
+        Assert.Equal(new TimeSpan(2, 15, 0), options.NightWindowStart);
+        Assert.True(options.NightWindowStart > recalc + TimeSpan.FromHours(1));
+    }
+
+    /// <summary>
+    /// Огляд L #1295 (LOW): початок вікна в UTC у годину, що повторюється при переході на зимовий час, — справжній
+    /// (перше входження), а не різниця місцевих годинників, що «з'їдає» годину (бюджет ночі не бачив би проходу).
+    /// Kyiv 25.10.2026: 04:00 (+03:00) → 03:00 (+02:00); вікно 02:15-05:00, тепер — друге 03:30 (01:30Z).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    public void Початок_вікна_в_UTC_у_повторну_годину_переходу_часу()
+    {
+        var kyiv = TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv");
+        var options = Options("02:15-05:00");
+
+        var start = options.NightWindowStartUtc(new DateTime(2026, 10, 25, 1, 30, 0, DateTimeKind.Utc), kyiv);
+
+        Assert.Equal(new DateTime(2026, 10, 24, 23, 15, 0, DateTimeKind.Utc), start);
+        Assert.Null(options.NightWindowStartUtc(new DateTime(2026, 10, 25, 12, 0, 0, DateTimeKind.Utc), kyiv));
+    }
+
+    private static string RepositoryRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Ecr.sln")))
+        {
+            dir = dir.Parent;
+        }
+
+        return dir?.FullName ?? throw new InvalidOperationException("Корінь репозиторію (Ecr.sln) не знайдено.");
+    }
+
     private static SupersededPurgeOptions Options(string window)
         => SupersededPurgeOptions.Read(new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { [SupersededPurgeOptions.NightWindowKey] = window })

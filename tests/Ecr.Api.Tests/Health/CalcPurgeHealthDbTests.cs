@@ -5,7 +5,9 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
+using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -132,6 +134,42 @@ public sealed class CalcPurgeHealthDbTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// Огляд L #1295 (MED ×2): поріг «немає видалення» — 48 год за замовчуванням (24 год збігаються з нічною каденцією:
+    /// жовтий під час звичайного проходу й на 25-годинну ніч переходу часу), налаштовується ключем; а
+    /// <c>DeleteEnabled=false</c> — свідомий dry-run: не <c>notDeleting</c>, а окремий інформаційний стан (зелена картка).
+    /// Мутації: поріг назад у 24 год — червоніє перша половина; прибрати гілку dry-run — друга.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Поріг_48_год_налаштовується_а_вимкнене_видалення_не_notDeleting()
+    {
+        await ClearAsync();
+        try
+        {
+            // Звичайний прохід 30 год тому, з того часу лише лічить — менше 48 год: зелена; з ключем 24 — жовта.
+            await AddRunAsync(Night, "Succeeded", "{\"mode\":\"delete\",\"runCandidates\":0,\"batches\":0,\"complete\":true,\"stopReason\":null}");
+            await AddRunAsync(Night.AddHours(29), "Succeeded", "{\"mode\":\"dryRun\",\"deleteDeferred\":\"outsideWindow\",\"runCandidates\":52}");
+            var now = Night.AddHours(30);
+            Assert.Equal(HealthStatus.Healthy, (await CheckAsync(now)).Status);
+            var tight = await CheckAsync(now, new() { [SupersededPurgeOptions.NotDeletingAfterHoursKey] = "24" });
+            Assert.Equal(HealthStatus.Degraded, tight.Status);
+            Assert.Equal(CalcPurgeHealthCheck.NotDeleting, tight.Data["reason"]);
+
+            // Понад 48 год, але видалення вимкнено ключем — інформаційний стан, не жовтий.
+            var later = Night.AddHours(60);
+            Assert.Equal(HealthStatus.Degraded, (await CheckAsync(later)).Status);
+            var dryRun = await CheckAsync(later, new() { [SupersededPurgeOptions.DeleteEnabledKey] = "false" });
+            Assert.Equal(HealthStatus.Healthy, dryRun.Status);
+            Assert.Equal(CalcPurgeHealthCheck.DryRunOnly, dryRun.Data["reason"]);
+        }
+        finally
+        {
+            await ClearAsync();
+        }
+    }
+
     private async Task ClearAsync()
     {
         await using var db = sql.CreateContext();
@@ -162,12 +200,13 @@ public sealed class CalcPurgeHealthDbTests(SqlServerFixture sql)
         await db.SaveChangesAsync();
     }
 
-    private async Task<HealthCheckResult> CheckAsync(DateTime? utcNow = null)
+    private async Task<HealthCheckResult> CheckAsync(DateTime? utcNow = null, Dictionary<string, string?>? settings = null)
     {
         await using var db = sql.CreateContext();
         var check = new CalcPurgeHealthCheck(
             db, Substitute.For<IUiStringCatalog>(), Substitute.For<ICurrentUser>(), NullLogger<CalcPurgeHealthCheck>.Instance,
-            new TestClock(utcNow ?? Night.AddHours(1)));
+            new TestClock(utcNow ?? Night.AddHours(1)),
+            new ConfigurationBuilder().AddInMemoryCollection(settings ?? []).Build());
         return await check.CheckHealthAsync(
             new HealthCheckContext
             {

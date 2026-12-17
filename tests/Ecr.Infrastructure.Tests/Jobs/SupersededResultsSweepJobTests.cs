@@ -611,6 +611,101 @@ public sealed class SupersededResultsSweepJobTests(SweepDatabase database) : ICl
         }
     }
 
+    /// <summary>
+    /// Огляд L #1295 (HIGH): наздоганяння на старті і щогодинний тік — різні задачі Quartz, і незавершений прохід
+    /// видалення бюджет ночі не бачить (подробиці пишуться в кінці). Тепер прохід видалення тримає ексклюзивний
+    /// <c>sp_getapplock</c> (<see cref="SupersededResultsSweepJob.DeleteLockResource"/>): другий прохід, поки лок у
+    /// когось, нічого не лічить і не видаляє (<c>busy</c>), без помилки, і бюджет ночі не витрачає.
+    /// Мутація: не брати лок — другий прохід видаляє, тест червоніє.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Другий_одночасний_прохід_не_видаляє_а_виходить_busy()
+    {
+        var data = await ArrangeAsync(202710);
+        var night = T0.Date.AddDays(20);
+
+        await using (var held = await SqlDistributedLock.TryAcquireAsync(
+                         database.ConnectionString, SupersededResultsSweepJob.DeleteLockResource, CancellationToken.None))
+        {
+            Assert.NotNull(held);
+            var (status, details) = await ExecuteAtAsync(data.Stand, night.AddHours(3), []);
+            Assert.Equal("Succeeded", status);
+            Assert.Contains("\"deleteDeferred\":\"busy\"", details, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"mode\":\"delete\"", details, StringComparison.Ordinal);
+            await using var db = data.Stand.Builder.CreateContext();
+            Assert.True(await PurgeKit.RunExistsAsync(db, data.Superseded));
+        }
+
+        // Лок звільнено — наступний тік ТОГО САМОГО вікна видаляє (busy бюджет не витратив).
+        var (_, next) = await ExecuteAtAsync(data.Stand, night.AddHours(4), []);
+        Assert.Contains("\"mode\":\"delete\"", next, StringComparison.Ordinal);
+        await using var after = data.Stand.Builder.CreateContext();
+        Assert.False(await PurgeKit.RunExistsAsync(after, data.Superseded));
+    }
+
+    /// <summary>
+    /// Огляд L #1295 (MED, D-562 «спершу перерахунок, потім прибирання»): поки йде перерахунок/розрахунок (живий рядок
+    /// <c>itg.JobProgress</c> задачі розрахунку), прохід видалення не стартує — відкладено до наступного тіку
+    /// (<c>calcRunning</c>), бюджет не витрачено. Мутація: прибрати перевірку — прохід видаляє, тест червоніє.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Поки_йде_перерахунок_видалення_відкладено_до_наступного_тіку()
+    {
+        var data = await ArrangeAsync(202711);
+        var night = T0.Date.AddDays(22);
+        var jobId = $"sweep-test-{Guid.NewGuid():N}";
+        await using (var db = data.Stand.Builder.CreateContext())
+        {
+            db.JobProgresses.Add(new JobProgress(jobId, JobListKinds.RecalculationJobCode, LocalToUtc(night.AddHours(3)).AddMinutes(-1)));
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            var (_, busy) = await ExecuteAtAsync(data.Stand, night.AddHours(3), []);
+            Assert.Contains("\"deleteDeferred\":\"calcRunning\"", busy, StringComparison.Ordinal);
+            await using (var db = data.Stand.Builder.CreateContext())
+            {
+                Assert.True(await PurgeKit.RunExistsAsync(db, data.Superseded));
+            }
+        }
+        finally
+        {
+            await using var db = data.Stand.Builder.CreateContext();
+            await db.JobProgresses.Where(j => j.JobId == jobId).ExecuteDeleteAsync();
+        }
+
+        // Перерахунок завершився — наступний тік того самого вікна видаляє.
+        var (_, next) = await ExecuteAtAsync(data.Stand, night.AddHours(4), []);
+        Assert.Contains("\"mode\":\"delete\"", next, StringComparison.Ordinal);
+        await using var after = data.Stand.Builder.CreateContext();
+        Assert.False(await PurgeKit.RunExistsAsync(after, data.Superseded));
+    }
+
+    /// <summary>Запуск задачі в місцевий момент <paramref name="local"/>; статус і подробиці запису журналу.</summary>
+    private static async Task<(string Status, string Details)> ExecuteAtAsync(
+        PurgeStand stand, DateTime local, Dictionary<string, string?> settings)
+    {
+        await using (var db = stand.Builder.CreateContext())
+        {
+            var job = new SupersededResultsSweepJob(
+                db, new TestClock(LocalToUtc(local)), new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),
+                NullLogger<SupersededResultsSweepJob>.Instance);
+            await job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+        }
+
+        await using var verify = stand.Builder.CreateContext();
+        var run = await verify.MaintenanceRuns.AsNoTracking()
+            .Where(r => r.JobCode == SupersededResultsSweepJob.Code)
+            .OrderByDescending(r => r.Id)
+            .FirstAsync();
+        return (run.Status, run.DetailsJson!);
+    }
+
     /// <summary>Місцевий час сервера → UTC (нічне вікно рахується в місцевому часі).</summary>
     private static DateTime LocalToUtc(DateTime local)
         => TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), TimeZoneInfo.Local);

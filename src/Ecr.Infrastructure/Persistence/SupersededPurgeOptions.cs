@@ -64,6 +64,25 @@ public sealed record SupersededPurgeOptions(
     /// <summary>Ключ: нічне вікно видалення, <c>HH:mm-HH:mm</c> місцевого часу сервера.</summary>
     public const string NightWindowKey = "Calculations:SupersededPurge:NightWindow";
 
+    /// <summary>Ключ: через скільки годин без видалення при кандидатах картка <c>calcpurge</c> жовтіє.</summary>
+    public const string NotDeletingAfterHoursKey = "Calculations:SupersededPurge:NotDeletingAfterHours";
+
+    /// <summary>Дефолт <see cref="NotDeletingAfterHoursKey"/> (заглушка [TEST]-коміту: 24).</summary>
+    public const int DefaultNotDeletingAfterHours = 24;
+
+    /// <summary>Поріг «немає видалення» для картки (заглушка [TEST]-коміту: ключ не читається).</summary>
+    public TimeSpan NotDeletingAfter { get; init; } = TimeSpan.FromHours(DefaultNotDeletingAfterHours);
+
+    /// <summary>Початок поточного входження вікна в UTC (заглушка [TEST]-коміту: колишня різниця від «тепер»).</summary>
+    /// <param name="utcNow">Тепер (UTC).</param>
+    /// <param name="zone">Пояс вікна.</param>
+    public DateTime? NightWindowStartUtc(DateTime utcNow, TimeZoneInfo zone)
+    {
+        ArgumentNullException.ThrowIfNull(zone);
+        var localNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc), zone);
+        return NightWindowAround(localNow) is { } window ? utcNow - (localNow - window.Start) : null;
+    }
+
     /// <summary>Дефолт початку нічного вікна — 01:00.</summary>
     public static readonly TimeSpan DefaultNightWindowStart = TimeSpan.FromHours(1);
 
