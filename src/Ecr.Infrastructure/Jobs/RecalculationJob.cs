@@ -324,7 +324,9 @@ public sealed partial class RecalculationJob(
         // лише накопиченому.
         var supersededRuns = new List<SupersededRun>();
         await using var purgeAfterLock = new PurgeAfterDocumentLock(runs, lease, supersededRuns, logger, ct);
-        await using var documentLock = await AcquireDocumentLockAsync(request.DocumentId, ct).ConfigureAwait(false);
+        await using var documentLock = await AcquireDocumentLockAsync(
+                request.DocumentId, request.PeriodKey is { } lockedPeriod ? [lockedPeriod] : null, ct)
+            .ConfigureAwait(false);
 
         // ✎ C-02a: очікування лока документа може бути довгим — документ могли видалити за цей час; перевірка ще раз
         // ПЕРЕД першим записом прогону (INSERT calc.CalculationRun).
@@ -3885,9 +3887,17 @@ public sealed partial class RecalculationJob(
     /// ⛔ O1 (I2 ФВ-9.8): очікування — лише <see cref="RecalculationDocumentLock.BusyWait"/>,
     /// а не 15 хв. Документ рахує інша задача — <see cref="JobDeferredException"/>:
     /// виконавець повертає задачу в чергу, звільнивши слот, без спроби ретраю.
+    /// <para>
+    /// ✎ integ-recalc-coalesce: <paramref name="periods"/> — довговічна позначка прогону (поперіодна задача); річна —
+    /// без неї.
+    /// </para>
     /// </remarks>
-    private Task<SqlDistributedLock?> AcquireDocumentLockAsync(long documentId, CancellationToken ct)
-        => RecalculationDocumentLock.AcquireAsync(db, documentId, RecalculationDocumentLock.BusyWait, ct);
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periods">Періоди позначки.</param>
+    /// <param name="ct">Скасування.</param>
+    private Task<DocumentRecalcLease?> AcquireDocumentLockAsync(
+        long documentId, IReadOnlyCollection<int>? periods, CancellationToken ct)
+        => RecalculationDocumentLock.AcquireAsync(db, documentId, RecalculationDocumentLock.BusyWait, ct, periods);
 
     /// <summary>Усі документи проєкту — для перерахунку «на весь проєкт».</summary>
     /// <remarks>

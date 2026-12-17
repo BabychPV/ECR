@@ -347,6 +347,14 @@ public static class QuartzDocumentFifo
            && trigger.GetNextFireTimeUtc() is { } next
            && next > SystemTime.UtcNow().AddSeconds(1);
 
+    /// <summary>✎ integ-recalc-coalesce: документ задачі черги документа; <c>null</c> — задача поза чергою.</summary>
+    /// <param name="detail">Деталь задачі.</param>
+    internal static long? DocumentOf(IJobDetail detail)
+    {
+        ArgumentNullException.ThrowIfNull(detail);
+        return detail.JobDataMap is { } map && TryRead(map, out var documentId, out _) ? documentId : null;
+    }
+
     private static bool TryRead(JobDataMap map, out long documentId, out long sequence)
     {
         documentId = 0;

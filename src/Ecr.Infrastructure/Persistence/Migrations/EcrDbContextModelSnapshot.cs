@@ -6833,6 +6833,26 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.ToTable("CollectionRun", "itg");
                 });
 
+            modelBuilder.Entity("Ecr.Domain.Entities.Integration.DocumentRecalcMark", b =>
+                {
+                    b.Property<long>("DocumentId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("PeriodKey")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("MarkedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("DocumentId", "PeriodKey")
+                        .HasName("PK_DocumentRecalcMark");
+
+                    b.ToTable("DocumentRecalcMark", "itg");
+                });
+
             modelBuilder.Entity("Ecr.Domain.Entities.Integration.JobProgress", b =>
                 {
                     b.Property<string>("JobId")

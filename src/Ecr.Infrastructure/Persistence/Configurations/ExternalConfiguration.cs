@@ -513,6 +513,20 @@ public sealed class PendingDelayedJobConfiguration : IEntityTypeConfiguration<Pe
     }
 }
 
+/// <summary>Конфігурація <see cref="DocumentRecalcMark"/> (✎ integ-recalc-coalesce).</summary>
+public sealed class DocumentRecalcMarkConfiguration : IEntityTypeConfiguration<DocumentRecalcMark>
+{
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<DocumentRecalcMark> builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        builder.ToTable("DocumentRecalcMark", "itg");
+        builder.HasKey(x => new { x.DocumentId, x.PeriodKey }).HasName("PK_DocumentRecalcMark");
+        builder.Property(x => x.MarkedAt).HasColumnType("datetime2(3)");
+    }
+}
+
 /// <summary>Конфігурація <see cref="JobProgress"/>.</summary>
 public sealed class JobProgressConfiguration : IEntityTypeConfiguration<JobProgress>
 {

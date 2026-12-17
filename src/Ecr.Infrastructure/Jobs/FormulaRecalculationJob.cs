@@ -152,7 +152,7 @@ public sealed partial class FormulaRecalculationJob(
 
         var busyWait = RecalculationDocumentLock.BusyWait;
         await using var documentLock =
-            await RecalculationDocumentLock.AcquireAsync(db, documentId, busyWait, ct).ConfigureAwait(false);
+            await RecalculationDocumentLock.AcquireAsync(db, documentId, busyWait, ct, [.. work.Keys]).ConfigureAwait(false);
 
         int written = 0;
         var writtenPeriods = new SortedSet<int>();

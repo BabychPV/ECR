@@ -345,6 +345,9 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     /// <summary>✎ D-582: відкладені постановки Quartz, що чекають старту (див. <see cref="PendingDelayedJob"/>).</summary>
     public DbSet<PendingDelayedJob> PendingDelayedJobs => Set<PendingDelayedJob>();
 
+    /// <summary>✎ integ-recalc-coalesce: довговічні позначки «документ × період треба перерахувати» (<see cref="DocumentRecalcMark"/>).</summary>
+    public DbSet<DocumentRecalcMark> DocumentRecalcMarks => Set<DocumentRecalcMark>();
+
     /// <summary>Позиції відновлюваних сканувань (див. <see cref="ScanCursor"/>).</summary>
     public DbSet<ScanCursor> ScanCursors => Set<ScanCursor>();
 
