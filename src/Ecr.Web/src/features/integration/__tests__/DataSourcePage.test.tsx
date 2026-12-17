@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, waitFor, within } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -155,56 +155,152 @@ describe("DataSourcePage: вкладка Connection", () => {
   });
 });
 
-describe("DataSourcePage: видалення з'єднання, що використовується", () => {
-  async function deleteButton(): Promise<HTMLButtonElement> {
-    const drawer = await findPage();
+describe("DataSourcePage: видалення з'єднання — діалог наслідків (integ-source-delete-cascade)", () => {
+  function impact(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      kind: 'DataSource',
+      id: 7,
+      code: 'PI-MAIN',
+      name: 'PI-MAIN',
+      version: 'AAAAAAAAB9E=',
+      impactHash: 'f00d',
+      retentionDays: 30,
+      blocker: null,
+      blockers: [],
+      running: [],
+      counts: { 'calc.CalculationResult': 1200, 'ext.RawDataPoint': 50 },
+      groups: [
+        { kind: 'entities', count: 2, items: [{ code: 'VIEW_A', status: 'Active' }, { code: 'VIEW_B', status: 'Inactive' }] },
+        { kind: 'streams', count: 1, items: [{ code: 'CS_1', status: 'Active', detail: '3/1200' }] },
+        { kind: 'documents', count: 1, items: [{ code: 'DOC-1', status: 'Draft' }] },
+      ],
+      ...overrides,
+    };
+  }
 
-    return within(drawer).findByRole<HTMLButtonElement>('button', {
-      name: /sources\.deleteConnection/,
+  const calls: { method: string; path: string; init: RequestInit | undefined }[] = [];
+
+  function respondWithImpact(body: Record<string, unknown>): void {
+    calls.length = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = new URL(String(input), 'http://localhost').pathname;
+        calls.push({ method: init?.method ?? 'GET', path, init });
+
+        if (path.endsWith('/api/v1/me')) {
+          return json({
+            denies: [],
+            grants: {},
+            isSimulation: false,
+            language: 'en',
+            mustChangePassword: false,
+            permissions: ['Integration.Manage'],
+            simulatedForUserId: null,
+            userId: 1,
+            userName: 'tester',
+          });
+        }
+        if (path.endsWith('/delete-impact')) return json(body);
+        if (path.endsWith('/api/v1/data-sources/7') && init?.method === 'DELETE') {
+          return new Response(JSON.stringify({ deletionId: 1, jobId: 'job-1', purgeAfter: '2027-01-16T00:00:00Z' }), {
+            status: 202,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (path.endsWith('/api/v1/data-sources')) return json([connection({ sourceEntities: 12, collectionSchedules: 3 })]);
+        if (path.endsWith('/api/v1/sources')) return json([]);
+        if (path.endsWith('/api/v1/source-deletions')) return json([]);
+
+        return json(null);
+      }),
+    );
+  }
+
+  async function openDialog(): Promise<HTMLElement> {
+    const page = await findPage();
+    const button = await within(page).findByRole<HTMLButtonElement>('button', { name: /sources\.deleteConnection/ });
+
+    // ⛔ Раніше кнопку вимикали, щойно є сутності/розклади; тепер усе, що зачепить, показує діалог.
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+
+    return waitFor(() => {
+      const dialog = document.querySelector<HTMLElement>('[data-source-delete-dialog="DataSource"]');
+      expect(dialog?.querySelector('[data-source-delete-submit]')).toBeTruthy();
+      return dialog as HTMLElement;
     });
   }
 
-  it.each([
-    ['сутності збору', { sourceEntities: 12, collectionSchedules: 0 }],
-    ['розклади', { sourceEntities: 0, collectionSchedules: 3 }],
-    ['обидва', { sourceEntities: 12, collectionSchedules: 3 }],
-  ])('спирається %s — кнопка вимкнена заздалегідь', async (_, counters) => {
-    respond(connection(counters), ['Integration.Manage']);
-    show();
+  function submit(dialog: HTMLElement): HTMLButtonElement {
+    return dialog.querySelector<HTMLButtonElement>('[data-source-delete-submit]')!;
+  }
 
-    expect((await deleteButton()).disabled).toBe(true);
+  function fill(dialog: HTMLElement, reason: string, name: string): void {
+    fireEvent.change(dialog.querySelector('[data-source-delete-reason]')!, { target: { value: reason } });
+    fireEvent.change(dialog.querySelector('[data-source-delete-confirm]')!, { target: { value: name } });
+  }
+
+  it('показує групи й лічильники; видалення — лише з причиною і ТОЧНОЮ назвою', async () => {
+    respondWithImpact(impact());
+    show();
+    const dialog = await openDialog();
+
+    expect(dialog.querySelector('[data-source-delete-group="entities"]')?.getAttribute('data-count')).toBe('2');
+    expect(dialog.querySelector('[data-source-delete-item="CS_1"]')).toBeTruthy();
+    expect(dialog.querySelector('[data-source-delete-allowed]')).toBeTruthy();
+    expect(submit(dialog).disabled).toBe(true);
+
+    fill(dialog, 'old server', 'pi-main');
+    expect(submit(dialog).disabled).toBe(true);
+
+    fill(dialog, '   ', 'PI-MAIN');
+    expect(submit(dialog).disabled).toBe(true);
+
+    fill(dialog, 'old server', 'PI-MAIN');
+    expect(submit(dialog).disabled).toBe(false);
   });
 
-  it('причина — видимим текстом поруч і через aria-describedby, а не лише підказкою', async () => {
-    respond(connection({ sourceEntities: 12, collectionSchedules: 3 }), ['Integration.Manage']);
+  it('DELETE несе If-Match версії перегляду і тіло з назвою, причиною та хешем наслідків', async () => {
+    respondWithImpact(impact());
     show();
+    const dialog = await openDialog();
 
-    const button = await deleteButton();
-    const describedBy = button.getAttribute('aria-describedby');
+    fill(dialog, 'old server', 'PI-MAIN');
+    fireEvent.click(submit(dialog));
 
-    expect(describedBy).toBeTruthy();
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true));
+    const sent = calls.find((c) => c.method === 'DELETE')!;
 
-    const reason = document.getElementById(describedBy ?? '');
-
-    expect(reason).not.toBeNull();
-    // ⛔ Та сама причина, що й у серверній відмові, — з числами цього рядка.
-    expect(reason?.textContent).toContain('err.ECR-JOB-0409.dataSourceInUse');
-    expect(reason?.textContent).toContain('sourceEntities=12');
-    expect(reason?.textContent).toContain('collectionSchedules=3');
-    // Видимий текст на сторінці з'єднання, а не атрибут кнопки.
-    expect(reason?.closest('[data-connection-page]')).not.toBeNull();
-    expect(button.contains(reason)).toBe(false);
+    expect(sent.path).toBe('/api/v1/data-sources/7');
+    expect(new Headers(sent.init?.headers).get('If-Match')).toBe('"AAAAAAAAB9E="');
+    expect(JSON.parse(String(sent.init?.body))).toEqual({ confirmName: 'PI-MAIN', reason: 'old server', impactHash: 'f00d' });
   });
 
-  it('обидва лічильники = 0 — кнопка активна, причини немає', async () => {
-    respond(connection({ sourceEntities: 0, collectionSchedules: 0 }), ['Integration.Manage']);
+  it('блок (погоджене) — перелік видно, кнопка вимкнена навіть із назвою', async () => {
+    respondWithImpact(
+      impact({
+        blocker: 'err.ECR-JOB-0409.sourceDeleteApproved',
+        blockers: [{ key: 'err.ECR-JOB-0409.sourceDeleteApproved', items: [{ code: 'CS_1', detail: '2026-03' }] }],
+      }),
+    );
     show();
+    const dialog = await openDialog();
 
-    const button = await deleteButton();
-    const drawer = await findPage();
+    expect(dialog.querySelector('[data-source-delete-blocker="err.ECR-JOB-0409.sourceDeleteApproved"]')?.textContent).toContain(
+      'CS_1 (2026-03)',
+    );
+    fill(dialog, 'old server', 'PI-MAIN');
+    expect(submit(dialog).disabled).toBe(true);
+  });
 
-    expect(button.disabled).toBe(false);
-    expect(button.hasAttribute('aria-describedby')).toBe(false);
-    expect(drawer.querySelector('[data-delete-blocked-reason]')).toBeNull();
+  it('збір чи розрахунок іде зараз — кнопка вимкнена', async () => {
+    respondWithImpact(impact({ running: [{ code: 'VIEW_A', status: 'Collecting' }] }));
+    show();
+    const dialog = await openDialog();
+
+    expect(dialog.querySelector('[data-source-delete-busy]')).toBeTruthy();
+    fill(dialog, 'old server', 'PI-MAIN');
+    expect(submit(dialog).disabled).toBe(true);
   });
 });

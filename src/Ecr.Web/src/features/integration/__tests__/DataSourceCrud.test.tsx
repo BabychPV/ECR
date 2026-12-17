@@ -77,10 +77,12 @@ function respond({
   permissions = ['Integration.View', 'Integration.Manage'],
   change = () => json(Connection),
   list = () => [Connection],
+  impact = () => null,
 }: {
   permissions?: string[];
   change?: (call: Call) => Response;
   list?: () => unknown[];
+  impact?: () => unknown;
 } = {}): void {
   calls = [];
 
@@ -116,6 +118,8 @@ function respond({
 
       if (path.endsWith('/api/v1/data-sources')) return json(list());
       if (path.endsWith('/api/v1/sources')) return json([]);
+      if (path.endsWith('/delete-impact')) return json(impact());
+      if (path.endsWith('/api/v1/source-deletions')) return json([]);
 
       return json(null);
     }),
@@ -754,81 +758,66 @@ describe("З'єднання: правка", () => {
   });
 });
 
-describe("З'єднання: видалення", () => {
-  it('L6: спершу підтвердження з фокусом на Cancel; DELETE — лише після дієслова', async () => {
-    respond({ change: () => new Response(null, { status: 204 }) });
-    show('/admin/sources?panel=PI-MAIN');
+describe("З'єднання: видалення (integ-source-delete-cascade — діалог наслідків, кошик)", () => {
+  const Impact = {
+    kind: 'DataSource',
+    id: 7,
+    code: 'PI-MAIN',
+    name: 'PI-MAIN',
+    version: Connection.rowVersion,
+    impactHash: 'h1',
+    retentionDays: 30,
+    blocker: null,
+    blockers: [],
+    running: [],
+    counts: {},
+    groups: [],
+  };
 
+  async function confirmDeletion(): Promise<HTMLElement> {
     const drawer = await findConnectionPage();
     fireEvent.click(await within(drawer).findByRole('button', { name: /sources\.deleteConnection/ }));
 
-    const cancel = await screen.findByTestId('confirm-cancel');
-    await waitFor(() => expect(document.activeElement).toBe(cancel));
+    const dialog = await waitFor(() => {
+      const node = document.querySelector<HTMLElement>('[data-source-delete-dialog="DataSource"]');
+      expect(node?.querySelector('[data-source-delete-submit]')).toBeTruthy();
+      return node as HTMLElement;
+    });
+    // ⛔ Нічого не змінюється до підтвердження назвою.
     expect(changes()).toHaveLength(0);
 
+    fireEvent.change(dialog.querySelector('[data-source-delete-reason]')!, { target: { value: 'retired' } });
+    fireEvent.change(dialog.querySelector('[data-source-delete-confirm]')!, { target: { value: 'PI-MAIN' } });
+    fireEvent.click(dialog.querySelector('[data-source-delete-submit]')!);
+
+    return dialog;
+  }
+
+  const impactReads = () => calls.filter((c) => c.path.endsWith('/delete-impact')).length;
+
+  it('202 — перелік перечитано, сторінка повертається до переліку', async () => {
+    respond({
+      impact: () => Impact,
+      change: () => json({ deletionId: 3, jobId: 'job-3', purgeAfter: '2027-01-16T00:00:00Z' }, 202),
+    });
+    show('/admin/sources?panel=PI-MAIN');
+
     const before = listReads();
-    fireEvent.click(screen.getByTestId('confirm-verb'));
+    await confirmDeletion();
 
     await waitFor(() => expect(changes()).toHaveLength(1));
     expect(changes()[0]?.method).toBe('DELETE');
     expect(changes()[0]?.path).toBe('/api/v1/data-sources/7');
     expect(changes()[0]?.headers.get('If-Match')).toBe(`"${Connection.rowVersion}"`);
+    expect(changes()[0]?.body).toEqual({ confirmName: 'PI-MAIN', reason: 'retired', impactHash: 'h1' });
 
     await waitFor(() => expect(listReads()).toBeGreaterThan(before));
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe(''));
   });
 
-  it('409 dataSourceChanged: причина видима, рядок перечитано; повтор — лише через нове підтвердження й зі свіжою версією', async () => {
-    let fresh = false;
-
+  it('409 deleteImpactChanged — причина в діалозі, наслідки перечитано, повтору немає', async () => {
     respond({
-      change: () => {
-        if (changes().length === 1) {
-          fresh = true;
-
-          return changed();
-        }
-
-        return new Response(null, { status: 204 });
-      },
-      list: () => [fresh ? { ...Connection, rowVersion: FreshVersion, catalog: 'MovedAF' } : Connection],
-    });
-    show('/admin/sources?panel=PI-MAIN');
-
-    const drawer = await findConnectionPage();
-    fireEvent.click(await within(drawer).findByRole('button', { name: /sources\.deleteConnection/ }));
-
-    const before = listReads();
-    fireEvent.click(await screen.findByTestId('confirm-verb'));
-
-    const failure = await waitFor(() => {
-      const node = drawer.querySelector<HTMLElement>('[data-delete-failure]');
-      expect(node).not.toBeNull();
-
-      return node as HTMLElement;
-    });
-    expect(failure.textContent).toContain('Someone else changed this data source');
-
-    // Перечитано: шухляда показує чинний рядок, а не той, що бачили до відмови.
-    await waitFor(() => expect(listReads()).toBeGreaterThan(before));
-    // Каталог — у шапці сторінки поруч з адресою («endpoint · catalog»).
-    await within(drawer).findByText(/MovedAF/);
-
-    // ⛔ Сам повтор не пішов: підтвердження закрите, DELETE був один.
-    await waitFor(() => expect(screen.queryByTestId('confirm-verb')).toBeNull());
-    expect(changes()).toHaveLength(1);
-    expect(screen.getByTestId('location').textContent).toBe('?panel=PI-MAIN');
-
-    fireEvent.click(within(drawer).getByRole('button', { name: /sources\.deleteConnection/ }));
-    fireEvent.click(await screen.findByTestId('confirm-verb'));
-
-    await waitFor(() => expect(changes()).toHaveLength(2));
-    expect(changes()[0]?.headers.get('If-Match')).toBe(`"${Connection.rowVersion}"`);
-    expect(changes()[1]?.headers.get('If-Match')).toBe(`"${FreshVersion}"`);
-  });
-
-  it('409 dataSourceInUse — причина в шухляді, а не «не вдалося»', async () => {
-    respond({
+      impact: () => Impact,
       change: () =>
         json(
           {
@@ -836,31 +825,20 @@ describe("З'єднання: видалення", () => {
             status: 409,
             errorCode: 'ECR-JOB-0409',
             correlationId: 'c-409',
-            detail: 'This data source still carries 12 collection entities and 3 schedules.',
-            messageKey: 'err.ECR-JOB-0409.dataSourceInUse',
-            sourceEntities: '12',
-            collectionSchedules: '3',
+            detail: 'What will be deleted changed after you opened the list.',
+            messageKey: 'err.ECR-JOB-0409.deleteImpactChanged',
           },
           409,
         ),
     });
     show('/admin/sources?panel=PI-MAIN');
 
-    const drawer = await findConnectionPage();
-    fireEvent.click(await within(drawer).findByRole('button', { name: /sources\.deleteConnection/ }));
-    fireEvent.click(await screen.findByTestId('confirm-verb'));
+    const dialog = await confirmDeletion();
+    const before = impactReads();
 
-    const failure = await waitFor(() => {
-      const node = drawer.querySelector<HTMLElement>('[data-delete-failure]');
-      expect(node).not.toBeNull();
-
-      return node as HTMLElement;
-    });
-
-    expect(failure.textContent).toContain('12 collection entities and 3 schedules');
-    expect(failure.textContent).toContain('ECR-JOB-0409');
-
-    // Шухляда лишилася відкритою: з'єднання нікуди не ділося.
+    await waitFor(() => expect(dialog.textContent).toContain('What will be deleted changed'));
+    await waitFor(() => expect(impactReads()).toBeGreaterThan(before));
+    expect(changes()).toHaveLength(1);
     expect(screen.getByTestId('location').textContent).toBe('?panel=PI-MAIN');
   });
 });
