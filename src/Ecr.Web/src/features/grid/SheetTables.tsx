@@ -1,7 +1,7 @@
 import { clearNeedsInput, publishNeedsInput, publishUnmountedTables } from './needsInputStore';
 import { getRequiredInputs, requiredInputsKey } from './requiredInputsServer';
 import { QueryClientContext, useQueries } from '@tanstack/react-query';
-import { useCallback, useContext, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState, type JSX, type ReactNode, type RefObject } from 'react';
 import { GridHeight, useGridFitHeight } from './gridFitHeight';
 import { Box, Button, Group, Skeleton, Stack, Text } from '@mantine/core';
 import type { DocumentTableDto } from '@/api/types';
@@ -120,6 +120,8 @@ export interface SheetTablesProps {
   readonly titleEnd?: ReactNode;
   /** ✎ ui-sheet-focus: таблиця «на весь екран» — слот без зарезервованої висоти `TableSlotMinHeight`. */
   readonly fullScreen?: boolean;
+  /** ✎ fx-b82-ui-meds: предок і слотів, і дерева таблиць — на ньому `--ecr-grid-h`, щоб дерево (липка колонка) теж не тягнуло сторінку. */
+  readonly fitHost?: RefObject<HTMLElement | null>;
 }
 
 /**
@@ -186,6 +188,7 @@ export function SheetTables({
   titleStart,
   titleEnd,
   fullScreen = false,
+  fitHost,
 }: SheetTablesProps): JSX.Element {
   const single = layout === 'single';
 
@@ -229,7 +232,7 @@ export function SheetTables({
 
     return first === undefined ? null : (slots.current.get(first.tableInstanceId) ?? null);
   }, [tables]);
-  useGridFitHeight(firstSlot, !fullScreen);
+  useGridFitHeight(firstSlot, !fullScreen, fitHost);
 
   // ⛔ T3-10: ліниві таблиці були недосяжні клавіатурою — у заглушці не було фокусованого елемента,
   // тож Tab проходив повз 90 слотів, і таблицю мав «відкрити» лише скрол. Тепер у заглушці є кнопка

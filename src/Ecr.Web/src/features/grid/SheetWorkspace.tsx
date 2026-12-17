@@ -422,6 +422,7 @@ export function SheetWorkspace({
             tables={tables}
             layout="single"
             fullScreen={full}
+            fitHost={split}
             selectedTableInstanceId={selectedId}
             onSelectTable={select}
             titleStart={full ? undefined : toggle}

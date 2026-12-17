@@ -45,6 +45,37 @@ public sealed class NightlyCatchUpTests
             Arg.Any<string>(), Arg.Any<object?>(), Arg.Any<CancellationToken>(), Arg.Any<int?>());
     }
 
+    /// <summary>
+    /// fx-calc-purge-schedule (live 17.12): служба піднялась УСЕРЕДИНІ нічного вікна прибирання, а тік вікна вже минув —
+    /// прибирання ставиться одразу, навіть якщо попередній прохід був менше доби тому (інакше ніч пропадає до наступного
+    /// тіку чи наступної ночі). Мутація: прибрати гілку «у вікні» — тест червоніє.
+    /// </summary>
+    [Fact]
+    public async Task Старт_у_нічному_вікні_ставить_прибирання_навіть_зі_свіжою_відміткою()
+    {
+        var scheduler = Substitute.For<IBackgroundJobScheduler>();
+        var purge = SupersededPurgeOptions.Read(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [SupersededPurgeOptions.NightWindowKey] = "22:00-02:00" })
+            .Build());
+        var inWindow = new DateTime(2026, 12, 17, 23, 40, 0, DateTimeKind.Utc);
+        var lastRuns = new Dictionary<string, DateTime>(StringComparer.Ordinal)
+        {
+            [SupersededResultsSweepJob.Code] = inWindow.AddHours(-20),
+        };
+
+        var missed = await NightlyCatchUp.EnqueueMissedAsync(
+            lastRuns, scheduler, inWindow, CancellationToken.None, purge, TimeZoneInfo.Utc);
+
+        Assert.Equal([SupersededResultsSweepJob.Code], missed);
+        await scheduler.Received(1).EnqueueCoalescedAsync<SupersededResultsSweepJob>(
+            "nightly-catch-up", null, Arg.Any<CancellationToken>());
+
+        // Поза вікном зі свіжою відміткою — не ставиться (наступний тік вікна зробить прохід).
+        var outside = Substitute.For<IBackgroundJobScheduler>();
+        Assert.Empty(await NightlyCatchUp.EnqueueMissedAsync(
+            lastRuns, outside, inWindow.AddHours(4), CancellationToken.None, purge, TimeZoneInfo.Utc));
+    }
+
     [Fact]
     public async Task Прибирання_ставиться_раніше_за_перевірку_узгодженості()
     {
@@ -148,8 +179,12 @@ public sealed class NightlyCatchUpTests
         // Свіжа база (розгортання, стенд smoke/e2e): наздоганяти нічого — перший прохід зробить нічний cron.
         var scheduler = Substitute.For<IBackgroundJobScheduler>();
 
+        // Навіть усередині вікна прибирання (вікно взято навколо Now).
+        var purge = SupersededPurgeOptions.Read(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [SupersededPurgeOptions.NightWindowKey] = "12:00-14:00" })
+            .Build());
         var missed = await NightlyCatchUp.EnqueueMissedAsync(
-            new Dictionary<string, DateTime>(StringComparer.Ordinal), scheduler, Now, CancellationToken.None);
+            new Dictionary<string, DateTime>(StringComparer.Ordinal), scheduler, Now, CancellationToken.None, purge, TimeZoneInfo.Utc);
 
         Assert.Empty(missed);
         Assert.Empty(scheduler.ReceivedCalls());
