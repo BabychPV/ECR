@@ -36,8 +36,21 @@ describe('integ-calc-pi-4: модель потоку', () => {
     const failed = { subjectId: 1, steps: [step('source', 0, 'Failed'), step('stored', 5), step('results', 5)] };
     expect(chainOf(failed)[0]?.state).toBe('error');
     const running = chainOf(failed, undefined, true);
-    expect(running[0]?.state).toBe('idle');
+    expect(running[0]?.state).toBe('syncing');
     expect(running[1]?.state).toBe('warn');
+  });
+
+  // ✎ all1217-pi-data-flow (дефект людини 17.12, FLERT_CONT_SG_PI): перший синк іде, нічого ще не збережено — жодного
+  // «No data reaches it», а «Synchronising…»; після синку (не активний) — як було.
+  it('AC-0: перший синк іде — кроки без даних «syncing», а не idle', () => {
+    const first = { subjectId: 19, steps: [step('source', 0, 'Never'), step('stored', 0), step('results', 0)] };
+    expect(chainOf(first, undefined, true).map((c) => c.state)).toEqual(['syncing', 'syncing', 'syncing', 'off', 'off']);
+    expect(chainOf(first).map((c) => c.state)).toEqual(['idle', 'idle', 'idle', 'off', 'off']);
+  });
+
+  it('AC-U: будь-який потік з даними — синк, що йде, не чіпає ok/warn/zero збереженого', () => {
+    const stream = { subjectId: 3, steps: [step('source', 7, 'Succeeded'), step('stored', 7), step('results', 0)] };
+    expect(chainOf(stream, undefined, true).map((c) => c.state)).toEqual(['syncing', 'ok', 'zero', 'off', 'off']);
   });
 
   it('groupResultRows зводить виходи за ключем рядка у порядку появи', () => {
