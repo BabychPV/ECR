@@ -32,7 +32,7 @@ public sealed class CalcSubjectSyncJob(CalcSubjectSyncHandler handler) : ICalcSu
         CalcSubjectSyncResult result;
         try
         {
-            result = await handler.SyncAsync(request.SubjectId, request.UserId, ct).ConfigureAwait(false);
+            result = await handler.SyncAsync(request.SubjectId, request.UserId, progress, ct).ConfigureAwait(false);
         }
         catch (CalcSubjectSourceBusyException busy)
         {
