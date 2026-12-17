@@ -228,18 +228,46 @@ public sealed class ArchiveReadinessMailNotifier(
     {
         ArgumentNullException.ThrowIfNull(projectIds);
         ArgumentNullException.ThrowIfNull(args);
+        var ids = projectIds.Distinct().ToList();
         var users = new SortedSet<int>();
-        foreach (var projectId in projectIds.Distinct())
+        foreach (var projectId in ids)
         {
             var recipients = await resolver.ResolveOwnerOrManagersAsync(projectId, ct).ConfigureAwait(false);
             users.UnionWith(recipients.Users.Where(u => u.Email).Select(u => u.UserId));
         }
 
-        _ = await ProjectMailQueue
-            .EnqueueAsync(
-                mailboxes, catalog, outbox, TransferEventCode(kind), TransferSubjectKey(kind), TransferBodyKey(kind), users,
-                _ => new Dictionary<string, string>(args, StringComparer.Ordinal), ct)
-            .ConfigureAwait(false);
+        // ⛔ S-4 (аудит 17.12): `{projects}` кожному адресату — лише коди проєктів року, які ВІН бачить; інші — ні кодом, ні
+        // числом. Коди — з `args["projects"]` у порядку `projectIds` (так їх складає диригент); не зійшлося — без кодів.
+        var codes = args.TryGetValue("projects", out var joined) ? joined.Split(", ") : [];
+        var byProjects = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        foreach (var user in users)
+        {
+            var seen = new List<string>();
+            for (var i = 0; i < ids.Count; i++)
+            {
+                if (codes.Length == ids.Count && await resolver.SeesProjectAsync(user, ids[i], ct).ConfigureAwait(false))
+                {
+                    seen.Add(codes[i]);
+                }
+            }
+
+            var list = codes.Length == ids.Count ? string.Join(", ", seen) : string.Empty;
+            if (!byProjects.TryGetValue(list, out var group))
+            {
+                byProjects[list] = group = [];
+            }
+
+            group.Add(user);
+        }
+
+        foreach (var (list, group) in byProjects)
+        {
+            _ = await ProjectMailQueue
+                .EnqueueAsync(
+                    mailboxes, catalog, outbox, TransferEventCode(kind), TransferSubjectKey(kind), TransferBodyKey(kind), group,
+                    _ => new Dictionary<string, string>(args, StringComparer.Ordinal) { ["projects"] = list }, ct)
+                .ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc />

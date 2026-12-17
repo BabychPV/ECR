@@ -2,9 +2,12 @@
 using System.Reflection;
 using Ecr.Api.Controllers;
 using Ecr.Api.Security;
+using Ecr.Application.Common;
 using Ecr.Application.Errors;
+using Ecr.Application.Security;
 using Ecr.Application.Sources.Deletion;
 using Ecr.Domain.Entities.External;
+using Ecr.TestKit;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
@@ -229,11 +232,44 @@ public sealed class RejectTrashedSourceTests
         Assert.True(ran);
     }
 
-    private static ActionExecutingContext Context(ISourceDeletionStore store, string method, int id)
+    /// <summary>
+    /// ⛔ S-8 (аудит 17.12): користувач без прав джерел і розрахунку не дізнається від сторожа, що об'єкт у кошику: дія йде до
+    /// обробника (той відмовить 403 за правом), а не 404 «у кошику» до перевірки права.
+    /// </summary>
+    /// <remarks>Мутація (червоніє): без <c>MayKnowTrashAsync</c> — 404 <c>sourceDeleted</c> до права.</remarks>
+    [Theory]
+    [InlineData(SourceDeletionKind.DataSource)]
+    [InlineData(SourceDeletionKind.CalcSubject)]
+    [Trait("Finding", "S-8")]
+    public async Task Без_прав_джерел_сторож_не_розкриває_кошик(SourceDeletionKind kind)
     {
+        var store = Substitute.For<ISourceDeletionStore>();
+        store.IsTrashedAsync(kind, 41, Arg.Any<CancellationToken>()).Returns(true);
+        var ran = false;
+
+        await new RejectTrashedSourceAttribute(kind).OnActionExecutionAsync(
+            Context(store, HttpMethods.Post, 41, new AccessBuilder { UserId = 9 }.Permission("Document.View")),
+            () =>
+            {
+                ran = true;
+                return Task.FromResult<ActionExecutedContext>(null!);
+            });
+
+        Assert.True(ran);
+        await store.DidNotReceiveWithAnyArgs().IsTrashedAsync(default, default, default);
+    }
+
+    private static ActionExecutingContext Context(
+        ISourceDeletionStore store, string method, int id, AccessBuilder? caller = null)
+    {
+        var user = Substitute.For<ICurrentUser>();
+        user.UserId.Returns(9);
+        var access = Substitute.For<IAccessDecisionService>();
+        access.BuildProfileAsync(9, Arg.Any<CancellationToken>())
+            .Returns((caller ?? new AccessBuilder { UserId = 9 }.Permission("Integration.Manage")).Build());
         var http = new DefaultHttpContext
         {
-            RequestServices = new ServiceCollection().AddSingleton(store).BuildServiceProvider(),
+            RequestServices = new ServiceCollection().AddSingleton(store).AddSingleton(user).AddSingleton(access).BuildServiceProvider(),
         };
         http.Request.Method = method;
         var route = new RouteData();

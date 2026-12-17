@@ -1,6 +1,8 @@
+using Ecr.Api.Security;
 using Ecr.Application.Integration;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Ecr.Api.Controllers;
 
@@ -31,6 +33,8 @@ public sealed class JobsStatisticsController(GetJobStatisticsHandler statistics)
     /// змінює. Джерело — історія завершених запусків (<c>itg.JobRunHistory</c>), а не журнал <c>/jobs</c>.
     /// </remarks>
     [HttpGet("statistics")]
+    // ⛔ S-9 (аудит 17.12): важкий запит без межі частоти — та сама межа, що в пошуку (30 за 10 с на користувача).
+    [EnableRateLimiting(SearchRateLimitPolicy.PolicyName)]
     [ProducesResponseType<JobStatistics>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]

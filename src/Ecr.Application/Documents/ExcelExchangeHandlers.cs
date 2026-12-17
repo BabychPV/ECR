@@ -34,7 +34,10 @@ public sealed class ExportDocumentHandler(
     IMetadataCache? metadata = null,
     IMonthColumnRouter? monthRouter = null,
     // X-1 (аудит 2026-11): назва, File Number і періодичність — для людського імені файлу. `null` — ім'я за id.
-    IDocumentStore? documents = null)
+    IDocumentStore? documents = null,
+    // ⛔ S-2 (аудит 17.12): період має бути в проєкті документа ДО постановки задачі (`DocumentPeriodGuard`). Необов'язковий
+    // лише заради тестів, що конструюють обробник вручну; у контейнері розв'язується завжди.
+    IPeriodStore? periods = null)
 {
     /// <summary>Право на експорт (`02-contracts.md` §9).</summary>
     public const string Permission = "Document.Export";
@@ -79,8 +82,13 @@ public sealed class ExportDocumentHandler(
         // вивантаження. Задача в черзі не знає користувача, тож межі читання
         // рахуються ТУТ, з профілю, і їдуть у завданні. Перезаписуються завжди —
         // що б не прийшло від викликача.
+        // ⛔ S-2 (аудит 17.12, CNT-4): ключ — з запиту, а задача заводить екземпляри таблиць, рядки дозволів і перерахунок
+        // для будь-якого ключа. Невірний ключ — 422, періоду немає в проєкті документа — 404 «періоду немає», як в імпорті;
+        // обидва ДО постановки задачі. Після перевірки видимості: невидимий документ так само 404 документа.
+        var exportPeriod = Ecr.Domain.ValueObjects.PeriodKey.Parse(options.PeriodKey);
+        await DocumentPeriodGuard.RequireAsync(periods, documentId, options.PeriodKey, ct).ConfigureAwait(false);
+
         var anyPeriodScope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
-        var exportPeriod = new Ecr.Domain.ValueObjects.PeriodKey(options.PeriodKey);
         var readable = anyPeriodScope.InPeriod(exportPeriod);
 
         // ✎ AN-137 (S18, прохід C): період ПОЗА областю читача (жодна таблиця документа не читається в цьому періоді) -

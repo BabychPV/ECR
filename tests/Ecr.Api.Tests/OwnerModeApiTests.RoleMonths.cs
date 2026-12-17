@@ -1,5 +1,6 @@
 // tests/Ecr.Api.Tests/OwnerModeApiTests.RoleMonths.cs
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Documents;
@@ -114,6 +115,8 @@ public sealed partial class OwnerModeApiTests
             Assert.True(outside.StatusCode == HttpStatusCode.NotFound, $"{tail} лютого: {outside.StatusCode}: {body}");
         }
 
+        await ValidationMonthsAsync(s, client, owner, app, february).ConfigureAwait(true);
+
         // Перелік за рік: смуга й винятки — лише січень.
         var year = await JsonAsync(
             await client.GetAsync(new Uri($"/api/v1/documents?projectId={Num(s.ProjectId)}&year={Num(s.PeriodKey / 100)}", UriKind.Relative))
@@ -139,6 +142,51 @@ public sealed partial class OwnerModeApiTests
         var ownerRow = Assert.Single(ownerYear.GetProperty("items").EnumerateArray(), i => i.GetProperty("id").GetInt64() == s.DocumentId);
         Assert.Contains(february, Periods(ownerRow, "periodStates"));
         Assert.Contains(february, Periods(ownerRow, "reopenedPeriods"));
+    }
+
+    /// <summary>
+    /// ⛔ S-3 (аудит 17.12): перевірка, збережена перевірка й ціль подання — теж за місяцем області. Лютий: <c>validate</c>,
+    /// <c>validation</c>, <c>submission-target</c> — 404 і ЖОДНОГО запису <c>wf.ValidationResult</c>; <c>revalidate</c> січня з
+    /// лютим — лише січень; компактні цілі подання січня — без лютого. Власник — лютий перевіряє як і доти.
+    /// </summary>
+    /// <remarks>Мутація (червоніє): <c>RequireVisibleAsync</c> замість <c>RequireVisibleInPeriodAsync</c> у перевірці — 200 лютого.</remarks>
+    private async Task ValidationMonthsAsync(Scenario s, HttpClient client, HttpClient owner, EcrApiFactory app, int february)
+    {
+        Uri Doc(string tail) => new($"/api/v1/documents/{Num(s.DocumentId)}/{tail}", UriKind.Relative);
+
+        using (var validate = await client.PostAsJsonAsync(Doc("validate"), new { periodKey = february }).ConfigureAwait(true))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, validate.StatusCode);
+        }
+
+        foreach (var tail in new[] { $"validation?periodKey={Num(february)}", $"submission-target?sheetDefId={Num(s.SheetDefId)}&periodKey={Num(february)}" })
+        {
+            using var outside = await client.GetAsync(Doc(tail)).ConfigureAwait(true);
+            Assert.True(outside.StatusCode == HttpStatusCode.NotFound, $"{tail}: {outside.StatusCode}");
+        }
+
+        var revalidate = await JsonAsync(
+            await client.PostAsJsonAsync(Doc("revalidate"), new { periodKey = s.PeriodKey, months = new[] { s.PeriodKey, february } }).ConfigureAwait(true),
+            HttpStatusCode.OK, app).ConfigureAwait(true);
+        Assert.Equal([s.PeriodKey], revalidate.GetProperty("validations").EnumerateArray().Select(v => v.GetProperty("periodKey").GetInt32()));
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var stored = await db.Database
+                .SqlQuery<int>($"SELECT COUNT(*) AS Value FROM wf.ValidationResult WHERE DocumentId = {s.DocumentId} AND PeriodKey = {february}")
+                .SingleAsync().ConfigureAwait(true);
+            Assert.Equal(0, stored);
+        }
+
+        using (var compact = await client.GetAsync(Doc($"submission-targets/compact?periodKey={Num(s.PeriodKey)}&sheetDefId={Num(s.SheetDefId)}")).ConfigureAwait(true))
+        {
+            var body = await compact.Content.ReadAsStringAsync().ConfigureAwait(true);
+            Assert.True(compact.StatusCode == HttpStatusCode.OK, $"compact: {compact.StatusCode}: {body}");
+            Assert.DoesNotContain(Num(february), body, StringComparison.Ordinal);
+        }
+
+        // Власник — без змін.
+        await JsonAsync(await owner.PostAsJsonAsync(Doc("validate"), new { periodKey = february }).ConfigureAwait(true), HttpStatusCode.OK, app)
+            .ConfigureAwait(true);
     }
 
     private static List<int> Periods(JsonElement row, string property)

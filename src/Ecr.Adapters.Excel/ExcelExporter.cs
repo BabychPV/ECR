@@ -48,7 +48,11 @@ public sealed class ExcelExporter(
     IDocumentSheetCopyStore? sheetCopies = null,
 
     // ✎ P6b (§10.4): період із маркером знімка архіву — колонка `Calculated` зі ЗНІМКА, а не з живих прив'язок.
-    Ecr.Application.Ports.IArchivedCalculationSnapshot? archivedCalculations = null) : IExcelExporter
+    Ecr.Application.Ports.IArchivedCalculationSnapshot? archivedCalculations = null,
+
+    // ⛔ S-2 (аудит 17.12): період має бути в проєкті документа ДО створення екземплярів — задачу можна повторити з
+    // будь-яким ключем. Необов'язковий лише заради тестів, що конструюють експортер вручну.
+    IPeriodStore? periods = null) : IExcelExporter
 {
     /// <summary>Рядок, з якого починається перший блок аркуша.</summary>
     private const int FirstRow = 1;
@@ -82,6 +86,9 @@ public sealed class ExcelExporter(
         ArgumentNullException.ThrowIfNull(options);
 
         var periodKey = new PeriodKey(options.PeriodKey);
+
+        // ⛔ S-2 (аудит 17.12, CNT-4): періоду немає в проєкті документа — відмова ДО `EnsureTableInstancesAsync`.
+        await Ecr.Application.Documents.DocumentPeriodGuard.RequireAsync(periods, documentId, options.PeriodKey, ct).ConfigureAwait(false);
 
         // ⛔ Екземпляри таблиць створюються при ПЕРШОМУ відкритті документа
         // (`GetDocumentTablesHandler`, `A7-30`). Документ, створений і ще не
