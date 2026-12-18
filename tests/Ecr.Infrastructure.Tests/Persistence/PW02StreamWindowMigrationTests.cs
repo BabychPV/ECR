@@ -222,7 +222,7 @@ public sealed partial class PW02StreamWindowMigrationTests(SqlServerFixture sql)
             var s1 = await ScalarAsync<int>(cs, $"SELECT Id FROM calc.CalcSubject WHERE Code = N'S1{tag}'");
             var synced = await new CalcSubjectSyncStore(db, null!).ProjectsAsync(s1, default);
             Assert.Equal(
-                [(a, false, (DateTime?)new DateTime(2027, 2, 14, 19, 0, 0, DateTimeKind.Utc)), (b, true, null)],
+                [(a, false, (DateTime?)new DateTime(2026, 12, 31, 19, 0, 0, DateTimeKind.Utc).AddDays(Ecr.Application.Ports.ProjectWindowSettings.DefaultOffsetDays)), (b, true, null)],
                 synced.Select(l => (l.ProjectId, l.Archived, l.WindowEndsAtUtc)));
         }
 

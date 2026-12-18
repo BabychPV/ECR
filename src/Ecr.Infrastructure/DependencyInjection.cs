@@ -226,6 +226,7 @@ public static class DependencyInjection
         services.AddScoped<IEditAssignmentStore, EditAssignmentStore>();
         services.AddScoped<IEditorSetStore, EditorSetStore>();
         services.AddScoped<IEditAssignmentManagementStore, EditAssignmentManagementStore>();
+        services.AddScoped<IOrphanedEditAssignmentStore, OrphanedEditAssignmentStore>();
         services.AddScoped<ITableDiscussionStore, TableDiscussionStore>();
         services.AddScoped<ISheetChangeStore, SheetChangeStore>();
         services.AddScoped<IDocumentCalcStatusStore, DocumentCalcStatusStore>(); // D-577 (L3)
@@ -498,6 +499,9 @@ public static class DependencyInjection
             sp.GetService<Jobs.QuartzDelayedJobStore>()));
         services.AddScoped<Jobs.QuartzDelayedJobStore>();
 
+        // ✎ integ-recalc-coalesce (AC-3): позначки перерахунку, що лишились без прогону (процес зник), — знову в чергу.
+        services.AddHostedService<Jobs.DocumentRecalcMarkSweeper>();
+
         // MI-02 (F1c): черга в базі. Порти реєструються завжди (fencing читає оренду
         // й у режимі Quartz — там вона null); виконавець і адаптер — лише за
         // `Jobs:Queue:Mode = Database`. Дефолт — Quartz до зеленого F1d.
@@ -655,6 +659,10 @@ public static class DependencyInjection
         services.AddScoped<ISessionSettingsStore, Security.SessionSettingsStore>();
         services.AddSingleton<IIdleTimeoutPolicy, Security.IdleTimeoutPolicy>();
         services.AddSingleton<IProjectWindowDefaults, Caching.ProjectWindowDefaults>(); // project-window: Projects.WindowOffsetDays
+        // integ-job-windows-screen: час фонових задач з екрана — наживо (кеш 60 с), розклади переставляє звірник.
+        services.AddScoped<IJobWindowStore, JobWindowStore>();
+        services.AddSingleton<IJobWindowSettings, Caching.JobWindowSettings>();
+        services.AddSingleton<IJobWindowRescheduler, Jobs.JobWindowRescheduler>();
         services.AddSingleton<IMaintenanceWindow, Maintenance.MaintenanceWindowStore>(); // P3: пауза вікна обслуговування
 
         // BE-33. ⛔ Перелік хостів вебхука — лише з конфігурації процесу:

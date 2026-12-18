@@ -45,7 +45,28 @@ public static class RecalculationDocumentLock
     public static readonly TimeSpan BusyWait = TimeSpan.FromSeconds(1);
 
     /// <summary>Через скільки відкладена задача пробує знову.</summary>
+    /// <remarks>
+    /// ✎ integ-recalc-coalesce: для задачі, що не взяла лок документа, це вже не очікування, а запобіжник виконавця без
+    /// розбудження (черга в базі); Quartz паркує її до звільнення лока (<see cref="DocumentRecalcWaiters"/>) з
+    /// запобіжником <see cref="ParkBackstopAfter"/>.
+    /// </remarks>
     public static readonly TimeSpan DeferDelay = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// ✎ integ-recalc-coalesce: запобіжник запаркованої задачі — коли її не розбудило звільнення лока (власник лока — інший
+    /// процес: інший інстанс API, дочірній пул Worker; розбудження в процесі лише <see cref="DocumentRecalcWaiters"/>).
+    /// </summary>
+    /// <param name="waited">Скільки задача вже чекає (від першого відкладення серії).</param>
+    /// <returns>Пауза до наступної спроби: 1 → 2 → 4 с, не довше за <see cref="DeferDelay"/>.</returns>
+    /// <remarks>
+    /// ⛔ L-огляд #1307 (MED): фіксовані 15 с робили між процесами ГІРШЕ, ніж до злиття (5 с). Тепер між процесами — не гірше
+    /// за <see cref="DeferDelay"/> (короткий лок чужого процесу — за 1–2 с), у процесі — розбудження одразу.
+    /// </remarks>
+    public static TimeSpan ParkBackstopAfter(TimeSpan waited)
+    {
+        var floor = TimeSpan.FromSeconds(1);
+        return waited < floor ? floor : waited > DeferDelay ? DeferDelay : waited;
+    }
 
     /// <summary>
     /// Базова пауза перед повтором після вичерпаного очікування блокування даних (<c>ECR-DOC-4091</c>,
@@ -97,15 +118,21 @@ public static class RecalculationDocumentLock
     /// <param name="documentId">Документ.</param>
     /// <param name="timeout">Скільки чекати (задачі — <see cref="BusyWait"/>).</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="periods">
+    /// ✎ integ-recalc-coalesce: періоди, які рахує задача, — для довговічної позначки (<see cref="DocumentRecalcMarks"/>);
+    /// <c>null</c> чи порожньо — без позначки (річний прогін, перелік періодів невідомий до старту).
+    /// </param>
     /// <returns><c>null</c> — лок не потрібен (документа немає, не SQL Server).</returns>
     /// <exception cref="JobDeferredException">
     /// Не дочекалися: документ рахує інша задача. Виконавець (<c>JobWorker</c>,
-    /// <c>QuartzJobAdapter</c>) повертає задачу в чергу через <see cref="DeferDelay"/>
-    /// БЕЗ спроби ретраю і звільняє слот — перерахунок не пропускається мовчки й
-    /// не вичерпує ретраїв, скільки б не тривав чужий прогін.
+    /// <c>QuartzJobAdapter</c>) повертає задачу в чергу БЕЗ спроби ретраю і звільняє слот — перерахунок не пропускається
+    /// мовчки й не вичерпує ретраїв, скільки б не тривав чужий прогін. ✎ integ-recalc-coalesce: виняток несе документ і
+    /// номер звільнення (<see cref="JobDeferredException.DocumentId"/>) — Quartz паркує задачу до звільнення лока
+    /// (<see cref="DocumentRecalcWaiters"/>), а не на фіксовані <see cref="DeferDelay"/>; позначку «змінено під час
+    /// прогону» піднято в базі ДО винятку.
     /// </exception>
-    public static async Task<SqlDistributedLock?> AcquireAsync(
-        EcrDbContext db, long documentId, TimeSpan timeout, CancellationToken ct)
+    public static async Task<DocumentRecalcLease?> AcquireAsync(
+        EcrDbContext db, long documentId, TimeSpan timeout, CancellationToken ct, IReadOnlyCollection<int>? periods = null)
     {
         ArgumentNullException.ThrowIfNull(db);
 
@@ -133,15 +160,80 @@ public static class RecalculationDocumentLock
 
         AcquireObserver.Value?.Invoke(documentId);
 
-        return await SqlDistributedLock
-                   .AcquireAsync(connectionString, Resource(documentId), timeout, ct)
-                   .ConfigureAwait(false)
-               ?? throw new JobDeferredException(
-                   DeferDelay,
-                   string.Create(
-                       CultureInfo.InvariantCulture,
-                       $"Документ {documentId} перераховує інша задача; відкладено на {DeferDelay.TotalSeconds:0} с."),
-                   Resource(documentId));
+        // ⚠ Номер звільнення — ДО спроби: звільнення між невдалою спробою і паркуванням будить задачу одразу.
+        var generation = DocumentRecalcWaiters.Generation(documentId);
+        // ⛔ Позначка «змінено під час прогону» — у базі, в ТОМУ Ж зверненні, що й спроба лока (за будь-якого її результату):
+        // задача, що лока не взяла, піднімає ревізію ДО відкладення (процес, що зникне разом із запаркованою задачею, не
+        // забере правку з собою — DocumentRecalcMarkSweeper); прогін, що взяв, — ставить свою (зникне посеред прогону —
+        // прибиральник поставить перерахунок знову). Окремих звернень немає (стеля FormulaJobFixedCostTests).
+        var own = new Dictionary<int, long>();
+        var held = await SqlDistributedLock
+            .AcquireAsync(
+                connectionString, Resource(documentId), timeout,
+                periods is { Count: > 0 } ? DocumentRecalcMarks.MarkBatch(documentId, periods, own) : null,
+                ct)
+            .ConfigureAwait(false);
+
+        if (held is null)
+        {
+            throw new JobDeferredException(
+                DeferDelay,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Документ {documentId} перераховує інша задача; задача чекає звільнення лока."),
+                Resource(documentId))
+            {
+                DocumentId = documentId,
+                ReleaseGeneration = generation,
+            };
+        }
+
+        if (own.Count > 0)
+        {
+            // Зняття своїх позначок — у зверненні звільнення лока (піднята під час прогону лишається наступному).
+            held.BeforeRelease(DocumentRecalcMarks.ClearBatch(documentId, own));
+        }
+
+        return new DocumentRecalcLease(held, documentId);
+    }
+}
+
+/// <summary>
+/// ✎ integ-recalc-coalesce: взятий лок перерахунку документа. Звільнення одним зверненням знімає позначки, поставлені цим
+/// прогоном (піднята під час прогону — лишається наступному), і звільняє <c>sp_getapplock</c>; далі будить задачі
+/// документа, що чекали лок у цьому процесі (<see cref="DocumentRecalcWaiters"/>).
+/// </summary>
+public sealed class DocumentRecalcLease : IAsyncDisposable
+{
+    private readonly SqlDistributedLock held;
+    private bool released;
+
+    internal DocumentRecalcLease(SqlDistributedLock held, long documentId)
+    {
+        this.held = held;
+        DocumentId = documentId;
+    }
+
+    /// <summary>Документ.</summary>
+    public long DocumentId { get; }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        if (released)
+        {
+            return;
+        }
+
+        released = true;
+        try
+        {
+            await held.DisposeAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            DocumentRecalcWaiters.Release(DocumentId);
+        }
     }
 }
 
@@ -165,6 +257,15 @@ public sealed class JobDeferredException(TimeSpan delay, string message, string?
 
     /// <summary>Зайнятий ресурс; <c>null</c> — не названо.</summary>
     public string? Resource { get; } = resource;
+
+    /// <summary>
+    /// ✎ integ-recalc-coalesce: задача не взяла лок ЦЬОГО документа — виконавець може запаркувати її до звільнення лока
+    /// (<see cref="DocumentRecalcWaiters"/>); <c>null</c> — інший ресурс, лише <see cref="Delay"/>.
+    /// </summary>
+    public long? DocumentId { get; init; }
+
+    /// <summary>Номер звільнення лока, прочитаний ДО спроби (<see cref="DocumentRecalcWaiters.Generation"/>).</summary>
+    public long ReleaseGeneration { get; init; }
 }
 
 /// <summary>

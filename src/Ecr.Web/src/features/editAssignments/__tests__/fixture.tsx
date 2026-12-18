@@ -28,6 +28,7 @@ export function assignment(
     appliedSetName: null,
     delegatedByDisplayName: 'Owner Olena',
     delegatedByUserId: 1,
+    issuerActive: true,
     modifiedAt: '2026-10-01T00:00:00Z',
     note: null,
     validatedAt: null,

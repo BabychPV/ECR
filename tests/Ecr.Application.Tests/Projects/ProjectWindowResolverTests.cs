@@ -58,6 +58,22 @@ public sealed class ProjectWindowResolverTests
 
     [Fact]
     [Trait("Requirement", "project-window")]
+    public void Типове_зміщення_без_власного_числа_і_без_рядка_налаштування_дорівнює_90()
+    {
+        // ✎ 2026-12-17 (рішення людини): норма — 90 днів, було 45. Значення береться з єдиної константи, не з літерала.
+        Assert.Equal(90, ProjectWindowSettings.DefaultOffsetDays);
+        Assert.Equal(90, ProjectWindowSettings.Parse(null));
+
+        var inherits = Resolver.Resolve(new ProjectWindowFacts(new(2026, 1, 1), new(2026, 12, 31), null, Site),
+            ProjectWindowSettings.Parse(null));
+        var own45 = Resolver.Resolve(Year2026(45), ProjectWindowSettings.Parse(null));
+
+        Assert.Equal(new DateTime(2027, 3, 31, 19, 0, 0, DateTimeKind.Utc), inherits.EndsAtUtc);
+        Assert.Equal(new DateTime(2027, 2, 14, 19, 0, 0, DateTimeKind.Utc), own45.EndsAtUtc);
+    }
+
+    [Fact]
+    [Trait("Requirement", "project-window")]
     public void Межі_в_поясі_UTC_плюс_5_а_не_в_UTC()
     {
         var window = Resolver.Resolve(Year2026(45), systemDefaultOffsetDays: 45);
@@ -139,15 +155,15 @@ public sealed class ProjectWindowResolverTests
 
     [Theory]
     [Trait("Requirement", "project-window")]
-    [InlineData(null, 45)]
-    [InlineData("", 45)]
-    [InlineData("abc", 45)]
-    [InlineData("-1", 45)]
-    [InlineData("3661", 45)]
+    [InlineData(null, 90)]
+    [InlineData("", 90)]
+    [InlineData("abc", 90)]
+    [InlineData("-1", 90)]
+    [InlineData("3661", 90)]
     [InlineData("0", 0)]
     [InlineData("90", 90)]
     [InlineData("3660", 3660)]
-    public void Налаштування_поза_межами_дає_45(string? raw, int expected)
+    public void Налаштування_поза_межами_дає_типове_90(string? raw, int expected)
         => Assert.Equal(expected, ProjectWindowSettings.Parse(raw));
 
     private static ProjectWindowFacts Year2026(int? own) => new(new(2026, 1, 1), new(2026, 12, 31), own, Site);

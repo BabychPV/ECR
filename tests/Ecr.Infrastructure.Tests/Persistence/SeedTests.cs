@@ -17,7 +17,7 @@ public sealed class SeedTests(SqlServerFixture sql)
     /// сюди, тест впаде — і це правильно. Право, якого немає в цьому списку,
     /// ніхто не перевіряв.
     /// </remarks>
-    private const int ExpectedPermissions = 62; // ✎ 15.12: + Project.Unarchive (project-window етап 7, P8a: повернення з архіву; глобальне, безпечне; каталог — прелюдія, тексти — seed/features/PROJECTS-unarchive.sql). ✎ 13.12: + Calculation.ReopenSubjectPeriod (project-window етап 4, §7.6: повернення погодженого місяця потоку; глобальне, безпечне; каталог — прелюдія, тексти — seed/features/CALCSUBJ-period-reopen.sql). ✎ 04.12: + ReportDataset.View/.Edit/.Publish/.PreviewData (звітні набори, RDS; PreviewData небезпечне й нікому не видане). ✎ 02.12: + Template.Import (імпорт пакета шаблону, глобальне, безпечне; TPLPKG). ✎ 01.12: + Document.ActAsDeputy (P-1201-DEPUTY); ✎ 30.11: + Document.AdministerAll (небезпечне, глобальне, P-1130-ADMIN-ALL). ✎ 30.11: + Document.ViewAll, Document.ApproveAny (режим власника, проєктні, безпечні; P-1129-ACCESS). ✎ 29.11: + Registry.Delete (архів і видалення довідника, глобальне, P-1129-REGDEL). ✎ 25.11: + Project.DeleteWithData (видалення проєкту з даними, глобальне). Зведення b12: 51 − 4 + 2. D-NEW 25.11: + GasComposition.View/Edit (сторінка «Склад газу», глобальні); P-1124-3: − Report.BuildSnapshot/ViewSnapshot/Export/EditDefinition (зрізи й конструктор звітів прибрано); B80 N5: + Calculation.RecalculateApprovedDependents (безпечне, глобальне; лише SystemAdministrator); B80 N1: + Calculation.ManageSourceBinding (безпечне, глобальне); B75: + Document.RowLock (безпечне, проєктне); D-461: + Document.OverrideFormula (безпечне, проєктне); TC: + Document.Discuss/DiscussModerate (безпечні, чат таблиці); D-285: + Document.Submit; PM-04: + Permit.EditType/PublishType (безпечні; джерело — MERGE sec.Permission у 09-seed.sql)
+    private const int ExpectedPermissions = 63; // ✎ 17.12: + System.ManageJobSchedules (огляд #1307: час фонових задач і вікна викладки окремо від System.RunJob; глобальне, безпечне; каталог — прелюдія, тексти — seed/features/JOBS-schedule-rights.sql). ✎ 15.12: + Project.Unarchive (project-window етап 7, P8a: повернення з архіву; глобальне, безпечне; каталог — прелюдія, тексти — seed/features/PROJECTS-unarchive.sql). ✎ 13.12: + Calculation.ReopenSubjectPeriod (project-window етап 4, §7.6: повернення погодженого місяця потоку; глобальне, безпечне; каталог — прелюдія, тексти — seed/features/CALCSUBJ-period-reopen.sql). ✎ 04.12: + ReportDataset.View/.Edit/.Publish/.PreviewData (звітні набори, RDS; PreviewData небезпечне й нікому не видане). ✎ 02.12: + Template.Import (імпорт пакета шаблону, глобальне, безпечне; TPLPKG). ✎ 01.12: + Document.ActAsDeputy (P-1201-DEPUTY); ✎ 30.11: + Document.AdministerAll (небезпечне, глобальне, P-1130-ADMIN-ALL). ✎ 30.11: + Document.ViewAll, Document.ApproveAny (режим власника, проєктні, безпечні; P-1129-ACCESS). ✎ 29.11: + Registry.Delete (архів і видалення довідника, глобальне, P-1129-REGDEL). ✎ 25.11: + Project.DeleteWithData (видалення проєкту з даними, глобальне). Зведення b12: 51 − 4 + 2. D-NEW 25.11: + GasComposition.View/Edit (сторінка «Склад газу», глобальні); P-1124-3: − Report.BuildSnapshot/ViewSnapshot/Export/EditDefinition (зрізи й конструктор звітів прибрано); B80 N5: + Calculation.RecalculateApprovedDependents (безпечне, глобальне; лише SystemAdministrator); B80 N1: + Calculation.ManageSourceBinding (безпечне, глобальне); B75: + Document.RowLock (безпечне, проєктне); D-461: + Document.OverrideFormula (безпечне, проєктне); TC: + Document.Discuss/DiscussModerate (безпечні, чат таблиці); D-285: + Document.Submit; PM-04: + Permit.EditType/PublishType (безпечні; джерело — MERGE sec.Permission у 09-seed.sql)
 
     private const int ExpectedDangerous = 12; // ✎ 04.12: + ReportDataset.PreviewData (рішення людини 03.12). P-1124-3: − Report.EditDefinition
 
@@ -510,6 +510,27 @@ public sealed class SeedTests(SqlServerFixture sql)
                 FROM sec.RolePermission AS rp
                 JOIN sec.Role AS r ON r.Id = rp.RoleId AND r.IsBuiltIn = 1
                 WHERE rp.PermissionCode = N'System.RunJob'
+                """));
+    }
+
+    /// <summary>
+    /// ✎ огляд #1307: час фонових задач і вікна викладки — окреме право <c>System.ManageJobSchedules</c>; серед вбудованих
+    /// ролей його має лише <c>SystemAdministrator</c> (шаблон <c>%</c>), як і <c>System.RunJob</c> (S-2).
+    /// </summary>
+    /// <remarks>Мутація: додати <c>System.ManageJobSchedules</c> будь-якій іншій вбудованій ролі в сіді — червоніє.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "S-2")]
+    public async Task System_ManageJobSchedules_серед_вбудованих_ролей_має_лише_SystemAdministrator()
+    {
+        Assert.Equal(
+            "SystemAdministrator",
+            await StringAsync("""
+                SELECT STRING_AGG(r.Code, N',') WITHIN GROUP (ORDER BY r.Code)
+                FROM sec.RolePermission AS rp
+                JOIN sec.Role AS r ON r.Id = rp.RoleId AND r.IsBuiltIn = 1
+                WHERE rp.PermissionCode = N'System.ManageJobSchedules'
                 """));
     }
 

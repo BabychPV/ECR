@@ -1630,6 +1630,20 @@ public sealed class AccessDecisionService(
         return all[tableInstanceId];
     }
 
+    /// <summary>Рішення класу рядка за колонками (мемо зрізу): масив створюється при першому зверненні до класу.</summary>
+    private static EditDecision?[] ByColumn(
+        Dictionary<(bool ReadOnly, RowKind Kind, bool Computed, bool Overridable), EditDecision?[]> memo,
+        (bool ReadOnly, RowKind Kind, bool Computed, bool Overridable) rowClass,
+        int columnCount)
+    {
+        if (!memo.TryGetValue(rowClass, out var byColumn))
+        {
+            memo[rowClass] = byColumn = new EditDecision?[columnCount];
+        }
+
+        return byColumn;
+    }
+
     private async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<CellAddress, EditDecision>>> SliceDecisionsAsync(
         AccessProfile profile, IReadOnlyCollection<long> tableInstanceIds, bool ignoreColumnFlags,
         CancellationToken ct)
@@ -1659,8 +1673,22 @@ public sealed class AccessDecisionService(
             foreach (var (tableInstanceId, slice) in byPeriod)
             {
                 var own = rows[tableInstanceId];
+                result[tableInstanceId] = DecideSlice(profile, slice, [.. own.Select(r => (r.Id, r.RowKey))], ignoreColumnFlags);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Рішення зрізу на рядки <paramref name="own"/>: мемо «клас рядка × колонка», вікна й заблоковані рядки — поштучно.
+    /// ✎ perf-open (all1217): винесено, щоб запис і фарбування сторінки рахувались з ОДНОГО контексту зрізу.
+    /// </summary>
+    private Dictionary<CellAddress, EditDecision> DecideSlice(
+        AccessProfile profile, SliceContext slice, List<(long Id, RowKey RowKey)> own, bool ignoreColumnFlags)
+    {
                 var columns = slice.Columns;
-                var decisions = new Dictionary<CellAddress, EditDecision>(own.Count() * columns.Count);
+                var decisions = new Dictionary<CellAddress, EditDecision>(own.Count * columns.Count);
 
                 // ⚡ Перф зрізу (6 428 рядків × 31 колонка = ~200k комірок, ~2 с CPU на запит): `Decide` — чиста функція,
                 // і від РЯДКА вона залежить рівно через чотири входи — ознаки опису рядка (`IsReadOnly`, `RowKind`), вікна
@@ -1669,7 +1697,11 @@ public sealed class AccessDecisionService(
                 // воно рахується один раз на «клас рядка × колонку». Решта комірок (вікна, комірочна формула, ручне
                 // значення) рахуються поштучно, як і доти. Тотожність із поштучним шляхом (`CanEditCellsAsync` /
                 // `CanClearCellsAsync`, без мемо) стереже `AccessDecisionBatchEquivalenceTests.Мемо_зрізу_тотожне_…`.
-                var memo = new Dictionary<(bool ReadOnly, RowKind Kind), EditDecision?[]>();
+                // ✎ perf-open (all1217): комірочні факти (комірочна формула, ручне значення формули) — теж частина КЛАСУ, а не
+                // привід рахувати поштучно: від рядка `Decide` залежить лише через `CellIsComputed`/`FormulaOverridable`
+                // (решта — опис рядка вище; вікна й заблоковані рядки йдуть окремо). HSE401: 31 колонка формул із ручним
+                // значенням × 6 430 рядків = ~200k поштучних `Decide` (~0,9–1 с на зріз) → по одному на клас × колонку.
+                var memo = new Dictionary<(bool ReadOnly, RowKind Kind, bool Computed, bool Overridable), EditDecision?[]>();
                 var cellFacts = !ignoreColumnFlags && (slice.ComputedCells.Count > 0 || slice.Overrides.Policy.HasTargets);
 
                 foreach (var row in own)
@@ -1701,37 +1733,64 @@ public sealed class AccessDecisionService(
                     }
 
                     var def = RowDefOf(slice, row.RowKey);
-                    var rowClass = (def?.IsReadOnly ?? false, def?.RowKind ?? RowKind.Item);
-                    if (!memo.TryGetValue(rowClass, out var byColumn))
-                    {
-                        memo[rowClass] = byColumn = new EditDecision?[columns.Count];
-                    }
+                    var readOnly = def?.IsReadOnly ?? false;
+                    var kind = def?.RowKind ?? RowKind.Item;
+                    var plain = ByColumn(memo, (readOnly, kind, false, false), columns.Count);
 
                     for (var i = 0; i < columns.Count; i++)
                     {
                         var column = columns[i];
-                        EditDecision decision;
+                        var byColumn = plain;
 
-                        if (cellFacts
-                            && (slice.ComputedCells.Contains((row.RowKey, column.Id))
-                                || slice.Overrides.Overridable(row.RowKey, column)))
+                        if (cellFacts)
                         {
-                            decision = Decide(profile, slice, row.RowKey, column, EmptyWindows, ignoreColumnFlags);
-                        }
-                        else
-                        {
-                            decision = byColumn[i] ??= Decide(profile, slice, row.RowKey, column, EmptyWindows, ignoreColumnFlags);
+                            var computed = slice.ComputedCells.Contains((row.RowKey, column.Id));
+                            var overridable = slice.Overrides.Overridable(row.RowKey, column);
+                            if (computed || overridable)
+                            {
+                                byColumn = ByColumn(memo, (readOnly, kind, computed, overridable), columns.Count);
+                            }
                         }
 
-                        decisions[new CellAddress(slice.PeriodKey, row.Id, column.Id)] = decision;
+                        decisions[new CellAddress(slice.PeriodKey, row.Id, column.Id)] =
+                            byColumn[i] ??= Decide(profile, slice, row.RowKey, column, EmptyWindows, ignoreColumnFlags);
                     }
                 }
 
-                result[tableInstanceId] = decisions;
-            }
+
+                return decisions;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// ✎ perf-open (all1217): сторінка зрізу — рішення запису Й фарбування з одного контексту зрізу
+    /// (<see cref="SliceContextsAsync"/>) і одного читання рядків: доти кожна сторінка платила за контекст двічі.
+    /// Кожна мапа — та сама, що дали б <see cref="CanEditSliceAsync"/> / <see cref="CanStyleSliceAsync"/> на цих рядках.
+    /// </remarks>
+    public async Task<SliceRowsDecisions> SliceRowsDecisionsAsync(
+        AccessProfile profile, long tableInstanceId, IReadOnlySet<long> rowIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(rowIds);
+
+        var slices = await SliceContextsAsync(profile, [tableInstanceId], ct).ConfigureAwait(false);
+        if (!slices.TryGetValue(tableInstanceId, out var slice))
+        {
+            return new SliceRowsDecisions(new Dictionary<CellAddress, EditDecision>(), new Dictionary<CellAddress, EditDecision>());
         }
 
-        return result;
+        var own = rowIds.Count == 0
+            ? []
+            : (await SlicesRowsQuery(db, [tableInstanceId], slice.PeriodKey, [.. rowIds])
+                    .Select(r => new { r.Id, r.RowKey })
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false))
+                .Select(r => (r.Id, r.RowKey))
+                .ToList();
+
+        return new SliceRowsDecisions(
+            DecideSlice(profile, slice, own, ignoreColumnFlags: false),
+            DecideSlice(profile, slice, own, ignoreColumnFlags: true));
     }
 
     /// <inheritdoc />

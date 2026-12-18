@@ -33,6 +33,7 @@ public sealed class SqlDistributedLock : IAsyncDisposable
     private readonly SqlConnection connection;
     private readonly string resource;
     private bool released;
+    private SqlLockSideBatch? beforeRelease;
 
     private SqlDistributedLock(SqlConnection connection, string resource)
     {
@@ -57,8 +58,20 @@ public sealed class SqlDistributedLock : IAsyncDisposable
     /// а не <see cref="SqlException"/> «operation cancelled»: витіснена задача
     /// (<c>EnqueueExclusiveAsync</c>) мусить виглядати скасованою, а не зламаною.
     /// </remarks>
-    public static async Task<SqlDistributedLock?> AcquireAsync(
+    public static Task<SqlDistributedLock?> AcquireAsync(
         string connectionString, string resource, TimeSpan timeout, CancellationToken ct)
+        => AcquireAsync(connectionString, resource, timeout, side: null, ct);
+
+    /// <summary>
+    /// Як <see cref="AcquireAsync(string, string, TimeSpan, CancellationToken)"/>, і в ТОМУ Ж зверненні до СУБД — ще
+    /// <paramref name="side"/> (виконується за будь-якого результату спроби; <c>@result</c> — код <c>sp_getapplock</c>).
+    /// </summary>
+    /// <remarks>
+    /// ✎ integ-recalc-coalesce (стеля звернень задачі формул, <c>FormulaJobFixedCostTests</c>): позначка прогону документа
+    /// їде разом зі взяттям лока, а не окремим з'єднанням і командою.
+    /// </remarks>
+    public static async Task<SqlDistributedLock?> AcquireAsync(
+        string connectionString, string resource, TimeSpan timeout, SqlLockSideBatch? side, CancellationToken ct)
     {
         var connection = new SqlConnection(connectionString);
         try
@@ -70,9 +83,17 @@ public sealed class SqlDistributedLock : IAsyncDisposable
                 "DECLARE @result int; " +
                 "EXEC @result = sp_getapplock @Resource = @Resource, @LockMode = 'Exclusive', " +
                 "@LockOwner = 'Session', @LockTimeout = @Timeout; " +
-                "SELECT @result;";
+                "SELECT @result;" +
+                (side is null ? string.Empty : "\n" + side.Sql);
             acquire.Parameters.AddWithValue("@Resource", resource);
             acquire.Parameters.AddWithValue("@Timeout", (int)timeout.TotalMilliseconds);
+            if (side is not null)
+            {
+                foreach (var parameter in side.Parameters())
+                {
+                    acquire.Parameters.Add(parameter);
+                }
+            }
 
             // Команда не має впасти за власним таймаутом раніше, ніж лок за своїм.
             acquire.CommandTimeout = (int)Math.Ceiling(timeout.TotalSeconds) + 30;
@@ -80,7 +101,17 @@ public sealed class SqlDistributedLock : IAsyncDisposable
             int result;
             try
             {
-                result = (int)(await acquire.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
+                await using var reader = await acquire.ExecuteReaderAsync(ct).ConfigureAwait(false);
+                if (!await reader.ReadAsync(ct).ConfigureAwait(false))
+                {
+                    throw new InvalidOperationException("sp_getapplock не повернув результату.");
+                }
+
+                result = reader.GetInt32(0);
+                if (side?.Read is { } read && await reader.NextResultAsync(ct).ConfigureAwait(false))
+                {
+                    await read(reader, ct).ConfigureAwait(false);
+                }
             }
             catch (SqlException) when (ct.IsCancellationRequested)
             {
@@ -104,6 +135,13 @@ public sealed class SqlDistributedLock : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Команди, що підуть у ТОМУ Ж зверненні, що й звільнення лока, перед <c>sp_releaseapplock</c> (сесія ще тримає лок).
+    /// </summary>
+    /// <param name="batch">Команди; <c>null</c> — лише звільнення.</param>
+    /// <remarks>Помилка цих команд не тримає лок: сесію закрито, і СУБД забирає лок із собою.</remarks>
+    public void BeforeRelease(SqlLockSideBatch? batch) => beforeRelease = batch;
+
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
@@ -117,8 +155,16 @@ public sealed class SqlDistributedLock : IAsyncDisposable
         try
         {
             await using var release = connection.CreateCommand();
-            release.CommandText = "EXEC sp_releaseapplock @Resource = @Resource, @LockOwner = 'Session';";
+            release.CommandText = (beforeRelease is null ? string.Empty : beforeRelease.Sql + "\n")
+                + "EXEC sp_releaseapplock @Resource = @Resource, @LockOwner = 'Session';";
             release.Parameters.AddWithValue("@Resource", resource);
+            if (beforeRelease is not null)
+            {
+                foreach (var parameter in beforeRelease.Parameters())
+                {
+                    release.Parameters.Add(parameter);
+                }
+            }
             await release.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
         }
         catch (SqlException)
@@ -132,3 +178,14 @@ public sealed class SqlDistributedLock : IAsyncDisposable
         }
     }
 }
+
+/// <summary>
+/// Команди, що їдуть у тому ж зверненні до СУБД, що взяття чи звільнення <see cref="SqlDistributedLock"/>.
+/// </summary>
+/// <param name="Sql">Текст (параметри — з <paramref name="Parameters"/>; імена <c>@Resource</c>, <c>@Timeout</c>, <c>@result</c> зайняті).</param>
+/// <param name="Parameters">Нові екземпляри параметрів на кожне звернення.</param>
+/// <param name="Read">Читач наступного набору рядків після коду лока; <c>null</c> — не читати.</param>
+public sealed record SqlLockSideBatch(
+    string Sql,
+    Func<IEnumerable<SqlParameter>> Parameters,
+    Func<SqlDataReader, CancellationToken, Task>? Read = null);

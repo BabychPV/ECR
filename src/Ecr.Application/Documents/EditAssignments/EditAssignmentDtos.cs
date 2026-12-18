@@ -86,6 +86,10 @@ public sealed record EditAssignmentRecipientDto(
 /// <param name="ExpiresAt">Термін дії передачі (UTC); <c>null</c> — безстроково.</param>
 /// <param name="Level">Рівень учасника (D-443); наявні передачі місяця — <c>Write</c>.</param>
 /// <param name="Scope">Область надання (D-443): <c>Document</c> | <c>Sheet</c> | <c>Table</c> — з селекторів зрізу.</param>
+/// <param name="IssuerActive">
+/// ✎ access-gaps AC-19: видавець (<c>DelegatedByUserId</c>) активний; <c>false</c> — передача за R7 не діє, панель показує
+/// «неактивна: видавець вимкнений» і дію переприв'язки.
+/// </param>
 public sealed record EditAssignmentDto(
     long Id,
     EditAssignmentSliceDto Slice,
@@ -103,7 +107,8 @@ public sealed record EditAssignmentDto(
     string Version,
     DateTime? ExpiresAt = null,
     EditAssignmentLevel Level = EditAssignmentLevel.Write,
-    EditAssignmentScope Scope = EditAssignmentScope.Document);
+    EditAssignmentScope Scope = EditAssignmentScope.Document,
+    bool IssuerActive = true);
 
 /// <summary>Перелік передач документа для менеджера.</summary>
 /// <param name="OwnerDisplayName">Автор документа.</param>

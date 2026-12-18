@@ -31,7 +31,48 @@ export function expandCompactSlice(compact: CompactTableSliceDto): TableSliceDto
     };
   });
 
-  return { ...compact.slice, rows };
+  const { permissions, formats } = compact;
+  if (permissions == null && formats == null) return { ...compact.slice, rows };
+
+  return {
+    ...compact.slice,
+    rows,
+    cellPermissions: ungroup(compact, permissions, compact.slice.cellPermissions),
+    ...(formats == null ? {} : { cellFormats: ungroup(compact, formats, compact.slice.cellFormats ?? undefined) }),
+  };
+}
+
+/** Група комірок компактної мапи: колонка `c` × значення `v` → індекси рядків `r`. */
+interface CellGroups<T> {
+  values: readonly T[];
+  groups: readonly { c: number; v: number; r: readonly number[] }[];
+}
+
+/**
+ * ✎ D3 (all1217): права й формати комірок сервер шле групами (`CompactTableSliceDto.Permissions/Formats`) — тут вони
+ * стають тією самою мапою «рядок:колонка», що й у повному зрізі; ключі поза групами (`rest`) лишаються як були.
+ * Лише форма передачі: `decide`/`userCellStyle` читають мапу, як і доти.
+ */
+function ungroup<T>(
+  compact: CompactTableSliceDto,
+  map: CellGroups<T> | null | undefined,
+  rest: Readonly<Record<string, T>> | undefined,
+): Record<string, T> {
+  const out: Record<string, T> = { ...rest };
+  if (map == null) return out;
+  for (const group of map.groups) {
+    const code = compact.cellColumns[group.c];
+    const value = map.values[group.v];
+    // ⛔ Не мовчати: загублена група відмов зробила б комірку на вигляд редаговною. Зламана відповідь — помилка запиту.
+    if (code === undefined || value === undefined) throw new Error(`compact slice: group ${group.c}/${group.v} out of range`);
+    for (const at of group.r) {
+      const row = compact.rows[at];
+      if (row === undefined) throw new Error(`compact slice: row ${at} out of range`);
+      out[`${row.k}:${code}`] = value;
+    }
+  }
+
+  return out;
 }
 
 /**
@@ -102,10 +143,14 @@ export function headCoversSlice(
   return own.length === 1 && own[0].rowCount <= rows;
 }
 
-/** Перший екран зрізу: перші рядки в порядку сітки й скільки рядків у зрізі всього. */
+/**
+ * Перший екран (сторінка) зрізу: рядки в порядку сітки, скільки рядків у зрізі всього і ✎ perf-open (all1217) непрозорий
+ * курсор наступної сторінки (`null`/немає — сторінка остання).
+ */
 export interface TableSliceHead {
   readonly slice: TableSliceDto;
   readonly totalRows: number;
+  readonly nextCursor?: string | null;
 }
 
 /**
@@ -118,10 +163,70 @@ export async function fetchTableSliceHead(
   tableInstanceId: number,
   rows: number = HeadRows,
 ): Promise<TableSliceHead> {
-  const body = await apiFetch<CompactTableSliceDto>(
-    `/api/v1/documents/${String(documentId)}/tables/${String(tableInstanceId)}/compact?rows=${String(rows)}`,
+  return fetchTableSlicePage(documentId, tableInstanceId, rows);
+}
+
+/**
+ * ✎ perf-open (all1217): сторінка зрізу — без курсора перші `rows` рядків (`GET …/compact?rows=N`), з курсором — до `rows`
+ * рядків ПІСЛЯ останнього виданого (`GET …/compact?cursor=…&limit=N`; конвенція API — курсор, не зсув), з тими самими
+ * правами й мапами лише для них, скільки рядків у зрізі всього і курсор наступної сторінки. Курсор непрозорий: лише той,
+ * що віддав сервер.
+ */
+export async function fetchTableSlicePage(
+  documentId: number,
+  tableInstanceId: number,
+  rows: number,
+  cursor?: string,
+): Promise<TableSliceHead> {
+  const query =
+    cursor === undefined ? `rows=${String(rows)}` : `cursor=${encodeURIComponent(cursor)}&limit=${String(rows)}`;
+  const body = await apiFetch<CompactTableSliceDto | TableSliceDto>(
+    `/api/v1/documents/${String(documentId)}/tables/${String(tableInstanceId)}/compact?${query}`,
   );
+  // Повна форма (тестові заглушки старого маршруту) — це весь зріз, як і в `fetchTableSlice`.
+  if (!isCompact(body)) return { slice: body, totalRows: body.rows.length };
   const slice = expandCompactSlice(body);
 
-  return { slice, totalRows: body.totalRows ?? slice.rows.length };
+  return { slice, totalRows: body.totalRows ?? slice.rows.length, nextCursor: body.nextCursor ?? null };
+}
+
+/**
+ * ✎ perf-open (all1217): рядків на сторінку зрізу — межа сервера (`GetTableSliceHandler.MaxHeadRows`): кожна сторінка платить
+ * свою частку незалежної від рядків роботи, тож сторінок — якомога менше.
+ */
+export const PageRows = 2000;
+
+/**
+ * ✎ perf-open (all1217): з якої кількості рядків таблиця читається СТОРІНКАМИ. Менша — решта зрізу ОДНИМ запитом: кожна
+ * сторінка платить свою частку незалежної від рядків роботи (контекст зрізу, опис таблиці, мапи), і на копії live
+ * HSE401 (6 430 рядків) сторінки по 1 600 давали ~+30 % процесорного часу сервера на відкриття проти одного запиту —
+ * при 1000 користувачів це регрес. Сторінки лишаються для таблиць, де одна відповідь була б завеликою.
+ */
+export const PagedFromRows = 20_000;
+
+/**
+ * ✎ perf-open (all1217): зріз цілком — `first` (уже прочитаний перший екран чи перша сторінка) і решта. Таблиця менше
+ * `PagedFromRows` рядків — решта ОДНИМ запитом; більша — сторінками по `PageRows` ПОСЛІДОВНО за курсором сервера
+ * (`nextCursor`: непрозорий, наступну сторінку не вгадати), склеєними в той самий `TableSliceDto`, що й `fetchTableSlice`.
+ * Сторінки не зійшлися (рядок додали/видалили між запитами, інший склад колонок) чи курсора немає — зріз цілком одним
+ * запитом, як доти: результат завжди узгоджений.
+ */
+export async function fetchTableSliceRest(
+  documentId: number,
+  tableInstanceId: number,
+  first: TableSliceHead,
+): Promise<TableSliceDto> {
+  if (first.totalRows <= first.slice.rows.length) return first.slice;
+  if (first.totalRows < PagedFromRows || first.nextCursor == null) return fetchTableSlice(documentId, tableInstanceId);
+
+  // ✎ bundle (all1217): читання сторінками й склейка — лише для таблиць від `PagedFromRows` рядків, тож окремим чанком
+  // (`slicePaging.ts`) за `import()`: інакше вони важать у кожному статичному замиканні сітки (бюджет RowLockDialog).
+  const { readRestPages } = await import('./slicePaging');
+  return readRestPages(documentId, tableInstanceId, first);
+}
+
+/** Зріз цілком сторінками від початку (перечитування великої таблиці, коли першого екрана вже не треба). */
+export async function fetchTableSlicePaged(documentId: number, tableInstanceId: number): Promise<TableSliceDto> {
+  const first = await fetchTableSlicePage(documentId, tableInstanceId, PageRows);
+  return fetchTableSliceRest(documentId, tableInstanceId, first);
 }

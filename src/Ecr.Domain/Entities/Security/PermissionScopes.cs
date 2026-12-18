@@ -29,6 +29,7 @@ public static class PermissionScopes
         "Security.Simulate",
         "System.ViewHealth",
         "System.RunJob",
+        "System.ManageJobSchedules", // ✎ огляд #1307: час фонових задач і вікна викладки — системне налаштування
         "System.ManageLocalization",
         "System.ManageNotifications",
         "Template.View",

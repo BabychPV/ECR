@@ -49,7 +49,7 @@ public sealed class ProjectWindowSettingsTests
                 .Grant(ResourceKind.Project, 11, GrantLevel.Read)
                 .Build());
 
-        // Рядків налаштувань немає: чинне типове — вбудовані 45 днів, перемикач увімкнено.
+        // Рядків налаштувань немає: чинне типове — вбудовані 90 днів, перемикач увімкнено.
         _store.ReadSettingAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((string?)null);
         _store.ListInheritingProjectsAsync(Arg.Any<CancellationToken>()).Returns(_ => _projects);
         _store.ListInheritingTemplateOffsetsAsync(Arg.Any<CancellationToken>()).Returns(_ => _templates);
@@ -85,21 +85,22 @@ public sealed class ProjectWindowSettingsTests
         var active = Arrange(10);
         Arrange(11, activate: false);
         var statesBefore = active.Periods.Select(p => p.State).ToList();
+        var up = ProjectWindowSettings.DefaultOffsetDays + 15; // вікно ширшає на 15 днів від типового
 
-        var preview = await Handler().PreviewAsync(new ProjectWindowSettingsInput(60), CancellationToken.None);
-        var saved = await Handler().SaveAsync(new SaveProjectWindowSettingsRequest(60, null, "Наказ 7"), CancellationToken.None);
+        var preview = await Handler().PreviewAsync(new ProjectWindowSettingsInput(up), CancellationToken.None);
+        var saved = await Handler().SaveAsync(new SaveProjectWindowSettingsRequest(up, null, "Наказ 7"), CancellationToken.None);
 
         Assert.Equal([10, 11], saved.Moving.Select(m => m.ProjectId));
         Assert.Equal(preview.Moving, saved.Moving);
         Assert.All(saved.Moving, m => Assert.Equal(m.WindowEndsAtBeforeUtc.AddDays(15), m.WindowEndsAtAfterUtc));
         Assert.Empty(saved.Frozen);
-        Assert.Equal(60, saved.Current.OffsetDays);
+        Assert.Equal(up, saved.Current.OffsetDays);
 
         // Збережені стани відстають від годинника (лютий, а місяці — у початковому стані) — і лишаються як були.
         Assert.Equal(statesBefore, active.Periods.Select(p => p.State));
         await _audit.DidNotReceive().WriteStructureChangeAsync(Arg.Any<StructureChangeRecord>(), Arg.Any<CancellationToken>());
         await _store.Received(1).WriteSettingAsync(
-            ProjectWindowSettings.OffsetDaysKey, "60", Arg.Any<string>(), 9, Now, Arg.Any<CancellationToken>());
+            ProjectWindowSettings.OffsetDaysKey, up.ToString(System.Globalization.CultureInfo.InvariantCulture), Arg.Any<string>(), 9, Now, Arg.Any<CancellationToken>());
         await _audit.Received(1).WriteSecurityEventAsync(
             Arg.Is<SecurityEventRecord>(e => e.EventType == ProjectWindowSettingsHandlers.UpdatedEventType),
             Arg.Any<CancellationToken>());
@@ -148,9 +149,9 @@ public sealed class ProjectWindowSettingsTests
         Assert.Equal(10, Assert.Single(saved.Frozen).ProjectId);
         Assert.Empty(saved.Moving);
         Assert.Empty(saved.Blocking);
-        Assert.Equal(45, ended.WindowOffsetDays);
+        Assert.Equal(ProjectWindowSettings.DefaultOffsetDays, ended.WindowOffsetDays);
         _store.Received(1).AddChange(Arg.Is<ProjectWindowChange>(c =>
-            c.ProjectId == 10 && c.OldOffsetDays == null && c.NewOffsetDays == 45 && c.Reason == expectedReason));
+            c.ProjectId == 10 && c.OldOffsetDays == null && c.NewOffsetDays == ProjectWindowSettings.DefaultOffsetDays && c.Reason == expectedReason));
         await _audit.Received(1).WriteStructureChangeAsync(
             Arg.Is<StructureChangeRecord>(r =>
                 r.EntityType == "Project" && r.Operation == "ChangeWindow" && r.EntityId == 10
@@ -181,7 +182,7 @@ public sealed class ProjectWindowSettingsTests
         Arrange(10);
         _templates.Add(new ProjectTemplateWindowRow(10, 5, 7, "T_WIDE", 400));
 
-        var saved = await Handler().SaveAsync(new SaveProjectWindowSettingsRequest(45, false, "Наказ 8"), CancellationToken.None);
+        var saved = await Handler().SaveAsync(new SaveProjectWindowSettingsRequest(ProjectWindowSettings.DefaultOffsetDays, false, "Наказ 8"), CancellationToken.None);
 
         Assert.Empty(saved.Blocking);
         Assert.False(saved.Current.YearEndAutoReopen);

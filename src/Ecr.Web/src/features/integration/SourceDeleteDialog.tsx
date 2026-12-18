@@ -75,6 +75,7 @@ const StatusColor: Readonly<Record<string, string>> = {
 export function SourceDeleteDialog({
   kind,
   id,
+  name,
   opened,
   onClose,
   onDeleted,
@@ -82,6 +83,11 @@ export function SourceDeleteDialog({
 }: {
   readonly kind: SourceDeletionKind;
   readonly id: number;
+  /**
+   * Назва з рядка, з якого відкрито діалог: заголовок одразу «Delete connection “X”», а не порожні лапки, доки вантажаться
+   * наслідки (тестер b85, MED). Після відповіді — назва сервера (саме її треба набрати для підтвердження).
+   */
+  readonly name?: string;
   readonly opened: boolean;
   readonly onClose: () => void;
   /** Після 202: напр., повернутись до переліку з'єднань. */
@@ -145,7 +151,7 @@ export function SourceDeleteDialog({
       title={
         <Stack gap="xs">
           <Text fw={600} size="lg">
-            {t(`sources.delete.title.${kind}`, { name: data?.name ?? '' })}
+            {t(`sources.delete.title.${kind}`, { name: data?.name ?? name ?? '' })}
           </Text>
           <Text size="sm" c="dimmed">
             {t('sources.delete.subtitle')}

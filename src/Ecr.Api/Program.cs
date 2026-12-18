@@ -90,7 +90,8 @@ builder.Services.AddSingleton(Ecr.Application.Calculations.Subjects.CalcSubjectS
     builder.Configuration.GetValue<int?>(Ecr.Application.Calculations.Subjects.CalcSubjectSync.CalcSubjectSyncOptions.ChunkTimeoutSecondsKey),
     builder.Configuration.GetValue<int?>(Ecr.Application.Calculations.Subjects.CalcSubjectSync.CalcSubjectSyncOptions.ChunkPauseMillisecondsKey),
     builder.Configuration.GetValue<int?>(Ecr.Application.Calculations.Subjects.CalcSubjectSync.CalcSubjectSyncOptions.TimeoutCooldownSecondsKey),
-    builder.Configuration.GetValue<int?>(Ecr.Application.Calculations.Subjects.CalcSubjectSync.CalcSubjectSyncOptions.ReadBudgetMinutesKey)));
+    builder.Configuration.GetValue<int?>(Ecr.Application.Calculations.Subjects.CalcSubjectSync.CalcSubjectSyncOptions.ReadBudgetMinutesKey))
+    .WithProbe(builder.Configuration.GetValue<int?>(Ecr.Application.Calculations.Subjects.CalcSubjectSync.CalcSubjectSyncOptions.ProbeFullRefreshHoursKey)));
 // ⚠ Окремим викликом, а не всередині AddPiAfAdapters: SQL-джерело (FLERT,
 // ФВ-11.8) — не PI, і зібрати їх в одну реєстрацію означало б повторити в
 // композиції рівно ту помилку, через яку не-PI джерело так довго не мало
@@ -301,6 +302,8 @@ builder.Services.AddHealthChecks()
     // Нічне прибирання прогонів (D-560), що зупинилось на журналі чи з іншої причини, — жовтим (fx-purge-logfull-degraded).
     .AddCheck<Ecr.Api.Health.CalcPurgeHealthCheck>("calcpurge", tags: ["ready"])
     .AddCheck<Ecr.Api.Health.SnapshotPurgeHealthCheck>("snapshotpurge", tags: ["ready"])
+    // Стирання з кошика джерел зупинене блоком (напівстерте теж) — жовтим (fx-source-delete-followups AC-1).
+    .AddCheck<Ecr.Api.Health.SourceTrashHealthCheck>("sourcetrash", tags: ["ready"])
     // D14-08: Production по HTTP без Secure-cookie і строк сертифіката HTTPS — жовтим, не 503.
     .AddCheck<Ecr.Api.Health.TransportHealthCheck>("transport", tags: ["ready"]);
 

@@ -717,7 +717,11 @@ public sealed partial class DataSourcesControllerTests(SqlServerFixture sql)
     }
 
     /// <summary>Клієнт із сеансом локального користувача з названими правами.</summary>
-    private async Task<HttpClient> SignedInAsync(EcrApiFactory app, params string[] permissions)
+    private Task<HttpClient> SignedInAsync(EcrApiFactory app, params string[] permissions)
+        => SignedInAsync(app.CreateClient, () => app.ErrorsText, permissions);
+
+    /// <summary>Те саме для похідної фабрики (<c>WithWebHostBuilder</c>): клієнт і текст помилок — її.</summary>
+    private async Task<HttpClient> SignedInAsync(Func<HttpClient> createClient, Func<string> errors, params string[] permissions)
     {
         var name = $"src_{Guid.NewGuid():N}"[..20];
 
@@ -741,10 +745,10 @@ public sealed partial class DataSourcesControllerTests(SqlServerFixture sql)
             await db.SaveChangesAsync().ConfigureAwait(false);
         }
 
-        var client = app.CreateClient();
+        var client = createClient();
         var login = await client.PostAsJsonAsync(
             new Uri("/api/v1/login/local", UriKind.Relative), new { userName = name, password = Password }).ConfigureAwait(false);
-        Assert.True(login.IsSuccessStatusCode, $"{login.StatusCode}: {app.ErrorsText}");
+        Assert.True(login.IsSuccessStatusCode, $"{login.StatusCode}: {errors()}");
 
         return client;
     }

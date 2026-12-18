@@ -58,6 +58,14 @@ function sliceOf(rows: number): TableSliceDto {
 const json = (body: unknown): Response =>
   new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
+/** ✎ perf-open (all1217): решта зрізу таблиці з `total` рядків одним запитом (`/compact`, таблиця менше `PagedFromRows`). */
+function pageOf(_url: string, total: number): Response {
+  return json(compactSlice(sliceOf(total)));
+}
+
+/** Решта зрізу після першого екрана: таблиця менше `PagedFromRows` рядків — один `/compact`. */
+const isRest = (url: string): boolean => url.endsWith('/tables/1/compact');
+
 function renderGrid(allowsDynamicRows: boolean, client: QueryClient): void {
   render(
     <MantineProvider>
@@ -90,11 +98,11 @@ describe('DocumentGrid: перший екран великої таблиці', 
           return json({ ...compactSlice(sliceOf(3)), totalRows: 500 });
         }
 
-        if (url.endsWith('/tables/1/compact')) {
+        if (isRest(url)) {
           await new Promise<void>((resolve) => {
             releaseFull = resolve;
           });
-          return json(compactSlice(sliceOf(500)));
+          return pageOf(url, 500);
         }
 
         return json([]);
@@ -148,7 +156,7 @@ describe('DocumentGrid: перший екран великої таблиці', 
         const url = String(input);
         requested.push(url);
         if (url.includes('/tables/1/compact?rows=')) return json({ ...compactSlice(sliceOf(3)), totalRows: rowCount });
-        if (url.endsWith('/tables/1/compact')) return json(compactSlice(sliceOf(rowCount)));
+        if (isRest(url)) return pageOf(url, rowCount);
         return json([]);
       }),
     );
@@ -161,6 +169,73 @@ describe('DocumentGrid: перший екран великої таблиці', 
 
     await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe(String(rowCount)));
     expect(requested.some((u) => u.includes('/tables/1/compact?rows='))).toBe(headAsked);
+  });
+});
+
+/**
+ * ✎ perf-open (all1217): перше читання — спершу перший екран, зріз цілком лише коли таблиця більша. Стану таблиць ще немає,
+ * а таблиця вміщається в перший екран (Land: 3 рядки × 439 колонок) — ОДИН запит, і сітка звичайна (не показ). Більша
+ * таблиця — зріз цілком лише ПІСЛЯ першого екрана (не паралельно).
+ * Мутації: повернути паралельне читання (зріз цілком без очікування першого екрана) → червоне «порядок»; не брати перший
+ * екран за зріз, коли він вміщає таблицю → червоне «один запит».
+ */
+describe('DocumentGrid: перший екран перед зрізом цілком', () => {
+  it('таблиця вміщається в перший екран — один запит і звичайна сітка', async () => {
+    const requested: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        requested.push(url);
+        if (url.includes('/tables/1/compact?rows=')) return json({ ...compactSlice(sliceOf(3)), totalRows: 3 });
+        if (url.endsWith('/tables/1/compact')) return json(compactSlice(sliceOf(3)));
+        return json([]);
+      }),
+    );
+
+    renderGrid(true, new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+
+    await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe('3'));
+    expect(document.querySelector('[data-slice-head-preview]')).toBeNull();
+    expect(screen.getByTestId('revogrid-stub').dataset.readonly).toBe('false');
+    expect(requested.filter((u) => u.includes('/tables/1/compact'))).toEqual([
+      expect.stringContaining('/tables/1/compact?rows='),
+    ]);
+  });
+
+  it('таблиця більша — зріз цілком лише після першого екрана', async () => {
+    const order: string[] = [];
+    let releaseHead: (() => void) | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/tables/1/compact?rows=')) {
+          order.push('head:start');
+          await new Promise<void>((resolve) => {
+            releaseHead = resolve;
+          });
+          order.push('head:end');
+          return json({ ...compactSlice(sliceOf(3)), totalRows: 500 });
+        }
+
+        if (isRest(url)) {
+          order.push('rest:start');
+          return pageOf(url, 500);
+        }
+
+        return json([]);
+      }),
+    );
+
+    renderGrid(true, new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+
+    await waitFor(() => expect(order).toContain('head:start'));
+    expect(order).not.toContain('rest:start');
+    releaseHead?.();
+
+    await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe('500'));
+    expect(order).toEqual(['head:start', 'head:end', 'rest:start']);
   });
 });
 

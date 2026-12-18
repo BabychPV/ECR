@@ -47,7 +47,7 @@ public sealed class ProjectWindowApiTests(SqlServerFixture sql)
         var client = await SignInAsync(app, s.UserName);
 
         var preview = await JsonAsync(app, await client.PostAsJsonAsync(Url($"{s.ProjectId}/window/preview"), new { offsetDays = 30 }));
-        Assert.Equal(45, preview.GetProperty("current").GetProperty("effectiveWindowOffsetDays").GetInt32());
+        Assert.Equal(ProjectWindowSettings.DefaultOffsetDays, preview.GetProperty("current").GetProperty("effectiveWindowOffsetDays").GetInt32());
         Assert.Equal("System", preview.GetProperty("current").GetProperty("windowOffsetSource").GetString());
         Assert.Equal(30, preview.GetProperty("proposed").GetProperty("effectiveWindowOffsetDays").GetInt32());
         Assert.Equal("Project", preview.GetProperty("proposed").GetProperty("windowOffsetSource").GetString());
@@ -130,7 +130,7 @@ public sealed class ProjectWindowApiTests(SqlServerFixture sql)
         using var app = new EcrApiFactory(sql);
         var client = await SignInAsync(app, s.UserName);
 
-        // Правило шаблону: «усе вікно — річні дані», власне вікно 40 (≤ 45 проєкту).
+        // Правило шаблону: «усе вікно — річні дані», власне вікно 40 (≤ типового вікна проєкту).
         var rule = await JsonAsync(app, await client.PutAsJsonAsync(
             Url($"{s.ProjectId}/templates/{s.ProjectTemplateId}/rule"),
             new { ruleKind = "WholeWindowYearData", windowOffsetDays = 40 }));
@@ -142,7 +142,7 @@ public sealed class ProjectWindowApiTests(SqlServerFixture sql)
 
         // Ширше за проєкт — 422; помісячне без набору — 422.
         await AssertErrorAsync(
-            await client.PutAsJsonAsync(Url($"{s.ProjectId}/templates/{s.ProjectTemplateId}/rule"), new { ruleKind = "WholeWindowYearData", windowOffsetDays = 46 }),
+            await client.PutAsJsonAsync(Url($"{s.ProjectId}/templates/{s.ProjectTemplateId}/rule"), new { ruleKind = "WholeWindowYearData", windowOffsetDays = ProjectWindowSettings.DefaultOffsetDays + 1 }),
             HttpStatusCode.UnprocessableEntity, "ECR-REQ-0422", "err.ECR-REQ-0422.templateWindowWider");
         await AssertErrorAsync(
             await client.PutAsJsonAsync(Url($"{s.ProjectId}/templates/{s.ProjectTemplateId}/rule"), new { ruleKind = "Monthly" }),
@@ -176,7 +176,7 @@ public sealed class ProjectWindowApiTests(SqlServerFixture sql)
         var list = await JsonAsync(app, await client.GetAsync(new Uri("/api/v1/projects?limit=200", UriKind.Relative)));
         var item = Assert.Single(list.GetProperty("items").EnumerateArray(), i => i.GetProperty("id").GetInt32() == s.ProjectId);
         Assert.Equal(s.UserId, item.GetProperty("ownerUserId").GetInt32());
-        Assert.Equal(45, item.GetProperty("effectiveWindowOffsetDays").GetInt32());
+        Assert.Equal(ProjectWindowSettings.DefaultOffsetDays, item.GetProperty("effectiveWindowOffsetDays").GetInt32());
         Assert.Equal("System", item.GetProperty("windowOffsetSource").GetString());
 
         await AssertErrorAsync(

@@ -89,6 +89,10 @@ public sealed partial class QuartzJobAdapter(
         // ✎ M11 (W15z, JQ-FIFO у Quartz): раніше поставлений перерахунок того самого документа ще чекає чи виконується —
         // ця задача стає за ним (відкладення без відліку стелі, як очікування місця нижче), а не обганяє його, коли лок
         // документа звільнився в мить її триґера. Натискання людини не стоїть за системними (прохід «спершу ручні»).
+        // ✎ integ-recalc-coalesce: номер звільнення лока документа — ДО перевірки черги: задача, що стала за ранішою, будиться
+        // її звільненням лока (повтор черги — лише запобіжник).
+        var fifoDocument = QuartzDocumentFifo.DocumentOf(context.JobDetail);
+        var fifoGeneration = fifoDocument is { } fd ? DocumentRecalcWaiters.Generation(fd) : 0;
         if (QuartzDocumentFifo.AppliesTo(typeName)
             && !RecalculationJob.IsManualPress(job.GetType(), payload)
             && await QuartzDocumentFifo.EarlierPendingAsync(context.Scheduler, context.JobDetail, context.CancellationToken)
@@ -96,9 +100,14 @@ public sealed partial class QuartzJobAdapter(
         {
             var fifoDelay = provider.GetService<QuartzDocumentFifoSettings>()?.RetryDelay ?? QuartzDocumentFifo.DefaultRetryDelay;
             LogDocumentFifoWait(logger, jobId, ahead, fifoDelay);
-            await ScheduleDeferredAsync(context, CorrelationOf(context), clock, fifoDelay, DeferredSince(context))
+            var fifoTrigger = await ScheduleDeferredAsync(context, CorrelationOf(context), clock, fifoDelay, DeferredSince(context))
                 .ConfigureAwait(false);
             QuartzPayloadMerges.Reopen(jobId);
+            if (fifoDocument is { } waitingDocument)
+            {
+                Park(context.Scheduler, fifoTrigger, waitingDocument, fifoGeneration);
+            }
+
             return;
         }
 
@@ -318,8 +327,15 @@ public sealed partial class QuartzJobAdapter(
                 throw new JobExecutionException(deferred, refireImmediately: false);
             }
 
-            LogJobDeferred(logger, jobId, typeName ?? "—", deferred.Delay);
-            await ScheduleDeferredAsync(context, correlationId, clock, deferred.Delay, since ?? now).ConfigureAwait(false);
+            // ✎ integ-recalc-coalesce (рішення людини 17.12): лок документа зайнятий — не фіксовані 5 с, а паркування до його
+            // звільнення (DocumentRecalcWaiters); триґер — лише запобіжник 1 → 2 → 4 → 5 с (власник лока в іншому процесі).
+            var parkDocument = deferred.DocumentId;
+            var delay = parkDocument is null
+                ? deferred.Delay
+                : RecalculationDocumentLock.ParkBackstopAfter(since is { } first ? now - first : TimeSpan.Zero);
+            LogJobDeferred(logger, jobId, typeName ?? "—", delay);
+            var deferredTrigger = await ScheduleDeferredAsync(context, correlationId, clock, delay, since ?? now)
+                .ConfigureAwait(false);
 
             // Задача чекає в черзі, а не виконується: стан — Queued до наступного триґера.
             if (progress is not null)
@@ -332,6 +348,12 @@ public sealed partial class QuartzJobAdapter(
 
             // Задача знову чекає — злиття масиву йде в неї (O1).
             QuartzPayloadMerges.Reopen(jobId);
+
+            // ⚠ Паркування — ОСТАННІМ: розбуджена задача мусить застати свій стан Queued і відкрите злиття.
+            if (parkDocument is { } waitingDocument)
+            {
+                Park(context.Scheduler, deferredTrigger, waitingDocument, deferred.ReleaseGeneration);
+            }
         }
         catch (Exception ex)
         {
@@ -654,7 +676,8 @@ public sealed partial class QuartzJobAdapter(
     /// самого <c>JobKey</c> через <paramref name="delay"/> з ТИМ САМИМ
     /// <see cref="QuartzJobScheduler.RetryAttemptKey"/> — спроба не рахується.
     /// </summary>
-    private static async Task ScheduleDeferredAsync(
+    /// <returns>Поставлений триґер (розбудження — <see cref="Park"/>).</returns>
+    private static async Task<ITrigger> ScheduleDeferredAsync(
         IJobExecutionContext context, string correlationId, IClock clock, TimeSpan delay, DateTime? since,
         bool maintenancePause = false)
     {
@@ -684,7 +707,25 @@ public sealed partial class QuartzJobAdapter(
             .Build();
 
         await context.Scheduler.ScheduleJob(trigger, CancellationToken.None).ConfigureAwait(false);
+        return trigger;
     }
+
+    /// <summary>
+    /// ✎ integ-recalc-coalesce: паркує відкладену задачу до звільнення лока документа — розбудження переносить її триґер
+    /// на «зараз» (ті самі дані триґера: спроба, кореляція, момент першого відкладення).
+    /// </summary>
+    /// <param name="scheduler">Планувальник задачі.</param>
+    /// <param name="trigger">Триґер-запобіжник.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="generation">Номер звільнення, прочитаний до спроби лока.</param>
+    internal static void Park(IScheduler scheduler, ITrigger trigger, long documentId, long generation)
+        => DocumentRecalcWaiters.Park(
+            documentId,
+            generation,
+            async () => await scheduler
+                            .RescheduleJob(trigger.Key, trigger.GetTriggerBuilder().StartNow().Build(), CancellationToken.None)
+                            .ConfigureAwait(false)
+                        is not null);
 
     /// <summary>
     /// Стелю вичерпала задача злиття (Д-1 огляду O1): її комірки перепоставляються на

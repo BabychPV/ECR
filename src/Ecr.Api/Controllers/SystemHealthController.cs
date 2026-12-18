@@ -22,6 +22,8 @@ namespace Ecr.Api.Controllers;
 public sealed class SystemHealthController(
     GetSystemFactsHandler facts,
     GetPartitionScriptHandler partitionScript,
+    Ecr.Application.Documents.EditAssignments.ListOrphanedEditAssignmentsHandler orphans,
+    Ecr.Application.Documents.EditAssignments.ReassignOrphanedEditAssignmentsHandler reassignOrphans,
     IHostEnvironment environment,
     Ecr.Api.Observability.FileLogStatus fileLog,
     IAuthenticationSchemeProvider schemes) : ControllerBase
@@ -69,4 +71,26 @@ public sealed class SystemHealthController(
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> PartitionScript(CancellationToken ct)
         => Content(await partitionScript.HandleAsync(ct).ConfigureAwait(false), "text/plain");
+
+    /// <summary>
+    /// ✎ access-gaps AC-19: передачі з вимкненим видавцем (за R7 не діють) — лічильник і перелік до 200. Право
+    /// <c>System.ViewHealth</c>.
+    /// </summary>
+    /// <param name="ct">Токен скасування.</param>
+    [HttpGet("orphaned-edit-assignments")]
+    [ProducesResponseType<Ecr.Application.Documents.EditAssignments.OrphanedEditAssignmentsDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> OrphanedEditAssignments(CancellationToken ct)
+        => Ok(await orphans.HandleAsync(ct).ConfigureAwait(false));
+
+    /// <summary>
+    /// ✎ access-gaps AC-19: переприв'язати всі такі передачі (порцією до 200) до власників документів; вимкнений власник —
+    /// пропуск. Право <c>Document.AdministerAll</c>; кожна — подія аудиту <c>EditAssignmentIssuerReassigned</c>.
+    /// </summary>
+    /// <param name="ct">Токен скасування.</param>
+    [HttpPost("orphaned-edit-assignments/reassign")]
+    [ProducesResponseType<Ecr.Application.Documents.EditAssignments.OrphanedReassignResultDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> ReassignOrphanedEditAssignments(CancellationToken ct)
+        => Ok(await reassignOrphans.HandleAsync(ct).ConfigureAwait(false));
 }

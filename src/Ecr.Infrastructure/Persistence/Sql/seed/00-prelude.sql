@@ -96,6 +96,11 @@ USING (VALUES
   (N'Security.ViewAudit',       N'Security',    0), (N'Security.Simulate',    N'Security',    1),
   (N'System.ViewHealth',        N'System',      0), (N'System.RunJob',        N'System',      1),
   (N'System.ManageLocalization', N'System',     0),
+  -- JOBS:schedule-rights ── право «Змінювати час фонових задач і вікна викладки» (✎ огляд #1307, 17.12) ──
+  -- Глобальне (`PermissionScopes.Global`), окреме від `System.RunJob`: хто лише запускає задачі, нічних вікон не рухає.
+  -- Не небезпечне (0): зміна з причиною в журналі безпеки, даних не змінює. З вбудованих ролей його бере лише
+  -- `SystemAdministrator` — лише шаблоном `%` (явної пари немає; сторож SeedTests); решті — свідомо.
+  (N'System.ManageJobSchedules', N'System',    0),
   -- НЕБЕЗПЕЧНЕ (1), як `Integration.Manage`: носій вирішує, КУДИ сервер шле
   -- повідомлення про збої (адресати SMTP, URL вебхука), і замінює секрети
   -- каналів. Тому шаблон `%` системного адміністратора його не роздає —
@@ -3659,7 +3664,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'workflow.rejectHint', N'ru', N'Укажите, что нужно исправить: автор увидит только этот текст.'),
     (N'workflow.reopenTitle', N'ru', N'Переоткрыть лист для правок'),
     (N'workflow.reopenHint', N'ru', N'Поданные показатели будут изменены. Причина навсегда останется в журнале аудита.'),
-    (N'workflow.recall', N'ru', N'Отозвать'),
+    (N'workflow.recall', N'ru', N'Отозвать подачу'),
     (N'workflow.recalled', N'ru', N'Подача отозвана: лист снова стал черновиком.'),
     (N'workflow.recallTitle', N'ru', N'Отозвать подачу'),
     (N'workflow.recallHint', N'ru', N'Возможно только до подписи первого согласующего. Причина останется в истории согласования.'),
@@ -6465,7 +6470,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'workflow.rejectHint', N'kz', N'Нені түзету керектігін көрсетіңіз: автор тек осы мәтінді көреді.'),
     (N'workflow.reopenTitle', N'kz', N'Парақты түзету үшін қайта ашу'),
     (N'workflow.reopenHint', N'kz', N'Тапсырылған көрсеткіштер өзгереді. Себебі аудит журналында біржола сақталады.'),
-    (N'workflow.recall', N'kz', N'Кері алу'),
+    (N'workflow.recall', N'kz', N'Тапсыруды кері алу'),
     (N'workflow.recalled', N'kz', N'Тапсыру кері алынды: парақ қайтадан нобайға айналды.'),
     (N'workflow.recallTitle', N'kz', N'Тапсыруды кері алу'),
     (N'workflow.recallHint', N'kz', N'Бірінші келісуші қол қойғанға дейін ғана мүмкін. Себебі келісу тарихында сақталады.'),

@@ -31,24 +31,36 @@ namespace Ecr.Api.Tests.Security;
 /// </remarks>
 public sealed class RejectTrashedSourceTests
 {
-    private static readonly (Type Controller, string Prefix, SourceDeletionKind Kind)[] Guarded =
+    /// <summary>
+    /// ✎ fx-source-delete-followups AC-2: що в маршруті означає з'єднання, сутність чи потік — сегмент після префікса
+    /// (<c>data-sources/{будь-яке ім'я}</c>) або параметр із таким ім'ям будь-де в маршруті.
+    /// </summary>
+    private static readonly (string Prefix, SourceDeletionKind Kind)[] Prefixes =
     [
-        (typeof(DataSourcesController), "data-sources/{id", SourceDeletionKind.DataSource),
-        (typeof(SourceObjectsController), "data-sources/{id", SourceDeletionKind.DataSource),
-        (typeof(SourceEventsController), "data-sources/{id", SourceDeletionKind.DataSource),
-        (typeof(SourcesController), "sources/{id", SourceDeletionKind.SourceEntity),
-        (typeof(SourceEventsController), "sources/{id", SourceDeletionKind.SourceEntity),
-        (typeof(CalcSubjectsController), "calc-subjects/{id", SourceDeletionKind.CalcSubject),
+        ("data-sources/{", SourceDeletionKind.DataSource),
+        ("sources/{", SourceDeletionKind.SourceEntity),
+        ("calc-subjects/{", SourceDeletionKind.CalcSubject),
     ];
 
-    /// <summary>Усі дії змін за <c>{id}</c> з'єднання, сутності чи потоку: «контролер.дія → маршрут → вид».</summary>
-    public static TheoryData<string, string, SourceDeletionKind> Paths()
+    private static readonly Dictionary<string, SourceDeletionKind> ParameterNames = new(StringComparer.OrdinalIgnoreCase)
     {
-        var data = new TheoryData<string, string, SourceDeletionKind>();
-        foreach (var (controller, prefix, kind) in Guarded)
+        ["dataSourceId"] = SourceDeletionKind.DataSource,
+        ["sourceEntityId"] = SourceDeletionKind.SourceEntity,
+        ["calcSubjectId"] = SourceDeletionKind.CalcSubject,
+    };
+
+    /// <summary>
+    /// Шляхи змін (не GET/HEAD) у <paramref name="controllers"/>, де маршрут несе ідентифікатор з'єднання, сутності чи
+    /// потоку: «контролер.дія», маршрут, ім'я параметра, вид. Кошик (<see cref="SourceDeletionController"/>) — поза сторожем.
+    /// </summary>
+    /// <param name="controllers">Контролери.</param>
+    internal static IEnumerable<(string Action, string Route, string Parameter, SourceDeletionKind Kind)> SourceRoutes(IEnumerable<Type> controllers)
+    {
+        foreach (var controller in controllers.Where(t => t != typeof(SourceDeletionController)).OrderBy(t => t.Name, StringComparer.Ordinal))
         {
-            var classRoute = controller.GetCustomAttribute<RouteAttribute>()?.Template ?? string.Empty;
-            foreach (var method in controller.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly))
+            var classRoutes = controller.GetCustomAttributes<RouteAttribute>().Select(r => r.Template).DefaultIfEmpty(string.Empty).ToList();
+            foreach (var method in controller.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
+                         .OrderBy(m => m.Name, StringComparer.Ordinal))
             {
                 foreach (var http in method.GetCustomAttributes<HttpMethodAttribute>())
                 {
@@ -57,14 +69,84 @@ public sealed class RejectTrashedSourceTests
                         continue;
                     }
 
-                    var route = string.IsNullOrEmpty(http.Template) ? classRoute : $"{classRoute}/{http.Template}";
-                    var tail = route.StartsWith("api/v1/", StringComparison.Ordinal) ? route["api/v1/".Length..] : route;
-                    if (tail.StartsWith(prefix, StringComparison.Ordinal))
+                    foreach (var route in classRoutes.Select(c => Combine(c, http.Template)).Distinct(StringComparer.Ordinal))
                     {
-                        data.Add($"{controller.Name}.{method.Name}", route, kind);
+                        var tail = route.StartsWith("api/v1/", StringComparison.Ordinal) ? route["api/v1/".Length..] : route;
+                        var found = new Dictionary<string, SourceDeletionKind>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var (prefix, kind) in Prefixes)
+                        {
+                            if (tail.StartsWith(prefix, StringComparison.Ordinal))
+                            {
+                                found[ParameterAt(tail, prefix.Length)] = kind;
+                            }
+                        }
+
+                        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(route, @"\{\*{0,2}([A-Za-z_][A-Za-z0-9_]*)"))
+                        {
+                            if (ParameterNames.TryGetValue(m.Groups[1].Value, out var kind))
+                            {
+                                found[m.Groups[1].Value] = kind;
+                            }
+                        }
+
+                        foreach (var (parameter, kind) in found)
+                        {
+                            yield return ($"{controller.Name}.{method.Name}", route, parameter, kind);
+                        }
                     }
                 }
             }
+        }
+    }
+
+    /// <summary>Шляхи з <see cref="SourceRoutes"/>, на яких немає сторожа саме цього виду й саме цього параметра.</summary>
+    /// <param name="controllers">Контролери.</param>
+    internal static IReadOnlyList<string> Unguarded(IEnumerable<Type> controllers)
+        => [.. SourceRoutes(controllers)
+            .Where(r => !GuardOf(r.Action, controllers).Any(g => g.Body is null && g.Kind == r.Kind
+                                                                 && string.Equals(g.Route, r.Parameter, StringComparison.OrdinalIgnoreCase)))
+            .Select(r => $"{r.Action} ({r.Route}) → [RejectTrashedSource(SourceDeletionKind.{r.Kind}, Route = \"{r.Parameter}\")]")];
+
+    private static IEnumerable<RejectTrashedSourceAttribute> GuardOf(string action, IEnumerable<Type> controllers)
+    {
+        var (controllerName, methodName) = (action.Split('.')[0], action.Split('.')[1]);
+        var controller = controllers.First(t => t.Name == controllerName);
+        return controller.GetMethods().Where(m => m.Name == methodName)
+            .SelectMany(m => m.GetCustomAttributes<RejectTrashedSourceAttribute>())
+            .Concat(controller.GetCustomAttributes<RejectTrashedSourceAttribute>());
+    }
+
+    private static string Combine(string? classRoute, string? template)
+    {
+        if (string.IsNullOrEmpty(template))
+        {
+            return classRoute ?? string.Empty;
+        }
+
+        if (template.StartsWith("~/", StringComparison.Ordinal) || template.StartsWith('/'))
+        {
+            return template.TrimStart('~', '/');
+        }
+
+        return string.IsNullOrEmpty(classRoute) ? template : $"{classRoute}/{template}";
+    }
+
+    private static string ParameterAt(string route, int start)
+    {
+        var end = route.IndexOfAny([':', '}', '='], start);
+        return route[start..(end < 0 ? route.Length : end)].TrimStart('*');
+    }
+
+    private static IEnumerable<Type> ApiControllers()
+        => typeof(SourcesController).Assembly.GetTypes().Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract);
+
+    /// <summary>Усі дії змін за ідентифікатором з'єднання, сутності чи потоку в маршруті: «контролер.дія → маршрут → параметр → вид».</summary>
+    public static TheoryData<string, string, string, SourceDeletionKind> Paths()
+    {
+        var data = new TheoryData<string, string, string, SourceDeletionKind>();
+        foreach (var (action, route, parameter, kind) in SourceRoutes(ApiControllers()))
+        {
+            data.Add(action, route, parameter, kind);
         }
 
         return data;
@@ -73,16 +155,43 @@ public sealed class RejectTrashedSourceTests
     [Theory]
     [MemberData(nameof(Paths))]
     [Trait("Requirement", "SRC-DEL-AC-2")]
-    public void Кожен_шлях_змін_за_id_під_сторожем_кошика(string action, string route, SourceDeletionKind kind)
+    public void Кожен_шлях_змін_за_id_під_сторожем_кошика(string action, string route, string parameter, SourceDeletionKind kind)
     {
-        var (controllerName, methodName) = (action.Split('.')[0], action.Split('.')[1]);
-        var controller = Guarded.First(g => g.Controller.Name == controllerName).Controller;
-        var method = controller.GetMethods().First(m => m.Name == methodName);
-        var guard = method.GetCustomAttributes<RejectTrashedSourceAttribute>().FirstOrDefault(a => a.Body is null)
-                    ?? controller.GetCustomAttributes<RejectTrashedSourceAttribute>().FirstOrDefault(a => a.Body is null);
+        var guards = GuardOf(action, ApiControllers()).Where(a => a.Body is null).ToList();
 
-        Assert.True(guard is not null, $"{action} ({route}) без [RejectTrashedSource]");
-        Assert.Equal(kind, guard!.Kind);
+        Assert.True(
+            guards.Any(g => g.Kind == kind && string.Equals(g.Route, parameter, StringComparison.OrdinalIgnoreCase)),
+            $"{action} ({route}) без [RejectTrashedSource(SourceDeletionKind.{kind}, Route = \"{parameter}\")]");
+    }
+
+    /// <summary>
+    /// ✎ fx-source-delete-followups AC-2 (мутація назавжди): новий контролер будь-де, з будь-яким іменем параметра, без сторожа
+    /// — скан його бачить; зі сторожем на тому самому параметрі — ні.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "SRC-DEL-AC-2")]
+    public void Новий_контролер_без_сторожа_з_будь_яким_іменем_параметра_червоний()
+    {
+        var unguarded = Unguarded([typeof(UnguardedFixtureController), typeof(GuardedFixtureController)]);
+
+        Assert.Equal(3, unguarded.Count);
+        Assert.Contains(unguarded, u => u.Contains("UnguardedFixtureController.Touch", StringComparison.Ordinal) && u.Contains("\"entityRef\"", StringComparison.Ordinal));
+        Assert.Contains(unguarded, u => u.Contains("UnguardedFixtureController.Run", StringComparison.Ordinal) && u.Contains("\"calcSubjectId\"", StringComparison.Ordinal));
+        Assert.Contains(unguarded, u => u.Contains("UnguardedFixtureController.Probe", StringComparison.Ordinal) && u.Contains("DataSource", StringComparison.Ordinal));
+        Assert.DoesNotContain(unguarded, u => u.Contains("GuardedFixtureController", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Requirement", "SRC-DEL-AC-2")]
+    public async Task Сторож_читає_параметр_маршруту_за_іменем()
+    {
+        var store = Substitute.For<ISourceDeletionStore>();
+        store.IsTrashedAsync(SourceDeletionKind.CalcSubject, 41, Arg.Any<CancellationToken>()).Returns(true);
+        var context = Context(store, HttpMethods.Post, 0);
+        context.RouteData.Values["calcSubjectId"] = "41";
+
+        await Assert.ThrowsAsync<NotFoundException>(() => new RejectTrashedSourceAttribute(SourceDeletionKind.CalcSubject) { Route = "calcSubjectId" }
+            .OnActionExecutionAsync(context, () => Task.FromResult<ActionExecutedContext>(null!)));
     }
 
     /// <summary>
@@ -276,5 +385,37 @@ public sealed class RejectTrashedSourceTests
         route.Values["id"] = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return new ActionExecutingContext(
             new ActionContext(http, route, new ActionDescriptor()), [], new Dictionary<string, object?>(), controller: new object());
+    }
+
+    /// <summary>Чужий маршрут без сторожа: потік у параметрі з іменем, сутність під префіксом з іншим іменем, абсолютний шлях.</summary>
+    [NonController]
+    [Route("api/v1/reports")]
+    internal sealed class UnguardedFixtureController : ControllerBase
+    {
+        [HttpPut("by-feed/{calcSubjectId:int}")]
+        public IActionResult Run(int calcSubjectId) => Ok(calcSubjectId);
+
+        [HttpPost("~/api/v1/sources/{entityRef:int}/touch")]
+        public IActionResult Touch(int entityRef) => Ok(entityRef);
+
+        [HttpPost("/api/v1/data-sources/{connection}/probe")]
+        public IActionResult Probe(int connection) => Ok(connection);
+
+        [HttpGet("by-feed/{calcSubjectId:int}")]
+        public IActionResult Read(int calcSubjectId) => Ok(calcSubjectId);
+    }
+
+    /// <summary>Те саме зі сторожем на своєму параметрі.</summary>
+    [NonController]
+    [Route("api/v1/reports")]
+    internal sealed class GuardedFixtureController : ControllerBase
+    {
+        [HttpPut("by-feed-2/{calcSubjectId:int}")]
+        [RejectTrashedSource(SourceDeletionKind.CalcSubject, Route = "calcSubjectId")]
+        public IActionResult Run(int calcSubjectId) => Ok(calcSubjectId);
+
+        [HttpPost("~/api/v1/sources/{entityRef:int}/touch-2")]
+        [RejectTrashedSource(SourceDeletionKind.SourceEntity, Route = "entityRef")]
+        public IActionResult Touch(int entityRef) => Ok(entityRef);
     }
 }

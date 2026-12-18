@@ -117,7 +117,7 @@ export interface CalendarBasis {
   /**
    * ✎ project-window (етап 2): чинне зміщення вікна проєкту, днів (`effectiveWindowOffsetDays` календаря; старіший сервер —
    * `projectYearGraceOffsetDays`). Утримання місяців року в пізніх правках, правила «усе вікно» і хвіст осі малюються за
-   * ним. Зразок — `null`: тоді {@link SampleWindowOffsetDays}.
+   * ним. Зразок — `null`: тоді {@link IllustrativeSampleOffsetDays}.
    */
   readonly windowOffsetDays: number | null;
   /** Збереження перераховує стани (`PeriodStateCatchUp` — лише активний проєкт). */
@@ -267,12 +267,15 @@ export interface YearHold {
   readonly until: string;
 }
 
-/** Зміщення вікна на зразковому році (без проєкту): типове значення системи на мить поставки. */
-export const SampleWindowOffsetDays = 45;
+/**
+ * Лише ілюстративне зміщення зразкового календаря політики (без проєкту). ⚠ НЕ типове значення системи: те віддає сервер
+ * (`effectiveWindowOffsetDays`, `Projects.WindowOffsetDays`, типово 90) і ніде в UI не береться звідси.
+ */
+export const IllustrativeSampleOffsetDays = 45;
 
-/** Чинне зміщення вікна проєкту, за яким малюється календар; зразок — {@link SampleWindowOffsetDays}. */
+/** Чинне зміщення вікна проєкту, за яким малюється календар; зразок — {@link IllustrativeSampleOffsetDays}. */
 export function windowOffsetOf(basis: CalendarBasis): number {
-  return Math.max(0, basis.windowOffsetDays ?? SampleWindowOffsetDays);
+  return Math.max(0, basis.windowOffsetDays ?? IllustrativeSampleOffsetDays);
 }
 
 /** Останній день вікна включно: кінець року проєкту + зміщення. */

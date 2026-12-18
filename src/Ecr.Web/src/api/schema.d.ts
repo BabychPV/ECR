@@ -6685,6 +6685,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/edit-assignments/{assignmentId}/reassign-issuer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Валідація власником: усі виконавці мають бути «Заповнено». */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Документ. */
+                    documentId: number;
+                    /** @description Передача. */
+                    assignmentId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EditAssignmentDto"];
+                        "text/json": components["schemas"]["EditAssignmentDto"];
+                        "text/plain": components["schemas"]["EditAssignmentDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/edit-assignments/{assignmentId}/recall": {
         parameters: {
             query?: never;
@@ -6862,7 +6938,6 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Валідація власником: усі виконавці мають бути «Заповнено». */
         post: {
             parameters: {
                 query?: never;
@@ -8914,17 +8989,27 @@ export interface paths {
          * @description Ті самі права, видимість і дані, що Task&lt;ActionResult&lt;TableSliceDto&gt;&gt; CellsController.GetSlice(long documentId, long tableInstanceId, CancellationToken ct) (той самий обробник); лише рядки згорнуто: коди колонок —
          *     один раз, комірка — пара «індекс, значення», десяткові без хвостових нулів. HSE401 на live: 9,5 МБ → 4,4 МБ.
          *     ✎ perf-doc93: `rows` — лише перші рядки в порядку сітки (перший екран великої таблиці; межа
-         *     1..1000, поза нею — притискається) і `totalRows` — скільки рядків
+         *     1..2000, поза нею — притискається) і `totalRows` — скільки рядків
          *     у зрізі всього; без `rows` — увесь зріз, `totalRows` немає.
+         *     ✎ perf-open (all1217): сторінки — курсором, не зсувом: відповідь з `rows` несе `nextCursor`; наступна
+         *     сторінка — `cursor` + `limit` (рядки ПІСЛЯ останнього виданого в порядку сітки; `limit` 1..2000, 0 —
+         *     2000, поза межами — 422). Курсор непрозорий: клієнт віддає те, що отримав.
          */
         get: {
             parameters: {
                 query?: {
+                    /** @description Перший екран: перші рядки в порядку сітки (1..2000, притискається). */
                     rows?: number;
+                    /** @description Курсор наступної сторінки з попередньої відповіді (`nextCursor`). */
+                    cursor?: string;
+                    /** @description Розмір сторінки за курсором: 1..2000, 0 — 2000. */
+                    limit?: number;
                 };
                 header?: never;
                 path: {
+                    /** @description Документ. */
                     documentId: number;
+                    /** @description Екземпляр таблиці. */
                     tableInstanceId: number;
                 };
                 cookie?: never;
@@ -8944,6 +9029,17 @@ export interface paths {
                 };
                 /** @description Forbidden */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -13601,6 +13697,110 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/health/orphaned-edit-assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ✎ access-gaps AC-19: передачі з вимкненим видавцем (за R7 не діють) — лічильник і перелік до 200. Право
+         *     `System.ViewHealth`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OrphanedEditAssignmentsDto"];
+                        "text/json": components["schemas"]["OrphanedEditAssignmentsDto"];
+                        "text/plain": components["schemas"]["OrphanedEditAssignmentsDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/health/orphaned-edit-assignments/reassign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * ✎ access-gaps AC-19: переприв'язати всі такі передачі (порцією до 200) до власників документів; вимкнений власник —
+         *     пропуск. Право `Document.AdministerAll`; кожна — подія аудиту `EditAssignmentIssuerReassigned`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OrphanedReassignResultDto"];
+                        "text/json": components["schemas"]["OrphanedReassignResultDto"];
+                        "text/plain": components["schemas"]["OrphanedReassignResultDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -31304,6 +31504,276 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/job-windows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Задачі з чинним часом, джерелом, наступним запуском і останнім прогоном (`System.ViewHealth`). */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["JobWindowsView"];
+                        "text/json": components["schemas"]["JobWindowsView"];
+                        "text/plain": components["schemas"]["JobWindowsView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/job-windows/deployment-windows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Зберігає вікна викладки майданчика з причиною (`System.ManageJobSchedules`); 422 — недійсний перелік або немає
+         *     причини. Порожній перелік — вікон немає.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SaveDeploymentWindowsRequest"];
+                    "application/json": components["schemas"]["SaveDeploymentWindowsRequest"];
+                    "text/json": components["schemas"]["SaveDeploymentWindowsRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DeploymentWindowsView"];
+                        "text/json": components["schemas"]["DeploymentWindowsView"];
+                        "text/plain": components["schemas"]["DeploymentWindowsView"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/job-windows/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Зберігає час задачі з причиною (`System.ManageJobSchedules`); 422 — недійсний формат або немає причини. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Код задачі. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SaveJobWindowRequest"];
+                    "application/json": components["schemas"]["SaveJobWindowRequest"];
+                    "text/json": components["schemas"]["SaveJobWindowRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["JobWindowPreview"];
+                        "text/json": components["schemas"]["JobWindowPreview"];
+                        "text/plain": components["schemas"]["JobWindowPreview"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/job-windows/{code}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Наслідки нового значення: наступний запуск, тривалість, перетин із вікнами викладки (лише читання). */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Код задачі. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["JobWindowPreviewRequest"];
+                    "application/json": components["schemas"]["JobWindowPreviewRequest"];
+                    "text/json": components["schemas"]["JobWindowPreviewRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["JobWindowPreview"];
+                        "text/json": components["schemas"]["JobWindowPreview"];
+                        "text/plain": components["schemas"]["JobWindowPreview"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/project-archive": {
         parameters: {
             query?: never;
@@ -43659,6 +44129,38 @@ export interface components {
             /** @description Код виходу (кроку) методології, що пише колонку; `null` для `readBy`. */
             step: null | string;
         };
+        /** @description Група комірок однієї колонки з однаковим значенням. */
+        CompactCellGroupDto: {
+            /**
+             * Format: int32
+             * @description Індекс у IReadOnlyList&lt;string&gt; CompactTableSliceDto.CellColumns.
+             */
+            c: number;
+            /** @description Індекси рядків у IReadOnlyList&lt;CompactRowDto&gt; CompactTableSliceDto.Rows. */
+            r: number[];
+            /**
+             * Format: int32
+             * @description Індекс у `Values`.
+             */
+            v: number;
+        };
+        /** @description ✎ D3 (all1217): умовне форматування зрізу групами — як CompactPermissionMapDto. */
+        CompactFormatMapDto: {
+            /** @description Групи «колонка × формат → індекси рядків». */
+            groups: components["schemas"]["CompactCellGroupDto"][];
+            /** @description Різні формати, кожен один раз. */
+            values: components["schemas"]["CellFormatDto"][];
+        };
+        /**
+         * @description ✎ D3 (all1217): права комірок зрізу групами. Комірка — рядок `Rows[r]` × колонка `CellColumns[c]`,
+         *     значення — `Values[v]`. Клієнт розгортає назад у мапу «рядок:колонка».
+         */
+        CompactPermissionMapDto: {
+            /** @description Групи «колонка × значення → індекси рядків за зростанням». */
+            groups: components["schemas"]["CompactCellGroupDto"][];
+            /** @description Різні значення мапи (причина відмови / формат), кожне один раз. */
+            values: string[];
+        };
         /** @description ✎ perf-doc93: рядок компактного зрізу. Поле, якого немає, — типове значення RowDto. */
         CompactRowDto: {
             /**
@@ -43739,6 +44241,13 @@ export interface components {
         CompactTableSliceDto: {
             /** @description Коди колонок, на які посилаються індекси в IReadOnlyList&lt;object?&gt; CompactRowDto.Cells. */
             cellColumns: string[];
+            formats?: null | components["schemas"]["CompactFormatMapDto"];
+            /**
+             * @description ✎ perf-open (all1217): лише сторінкова відповідь (`rows` чи `cursor` + `limit`) — непрозорий курсор наступної
+             *     сторінки; немає — сторінка остання.
+             */
+            nextCursor?: null | string;
+            permissions?: null | components["schemas"]["CompactPermissionMapDto"];
             /** @description Рядки в тому самому порядку, що й у IReadOnlyList&lt;RowDto&gt; TableSliceDto.Rows. */
             rows: components["schemas"]["CompactRowDto"][];
             /** @description Зріз БЕЗ рядків (IReadOnlyList&lt;RowDto&gt; TableSliceDto.Rows порожній): колонки, мапи заборон, стилі тощо. */
@@ -45142,6 +45651,31 @@ export interface components {
             /** @description Код аркуша-читача. */
             sheetCode: string;
         };
+        /** @description ✎ огляд #1307: вікна викладки майданчика — дані, які адміністратор задає на тому ж екрані. */
+        DeploymentWindowsView: {
+            /** @description Ключ конфігурації початкового значення. */
+            configKey: string;
+            /** @description Значення ключа конфігурації Api; `null` — ключа немає. */
+            configuredValue: null | string;
+            /**
+             * Format: int32
+             * @description Найбільше вікон у переліку.
+             */
+            maxCount: number;
+            /**
+             * Format: date-time
+             * @description Коли змінено на екрані (UTC); `null` — не змінювалось.
+             */
+            modifiedAt: null | string;
+            /** @description Хто змінив. */
+            modifiedBy: null | string;
+            /** @description `System` (екран), `Configuration` (початкове з конфігурації) або `Default` (ніде не задано). */
+            source: string;
+            /** @description Той самий перелік одним текстом (форма поля редагування). */
+            value: string;
+            /** @description Чинні вікна `HH:mm-HH:mm`; порожньо — вікон немає. */
+            windows: string[];
+        };
         /** @description Запит на виведення версії з обігу. */
         DeprecateVersionRequest: {
             /**
@@ -46417,6 +46951,12 @@ export interface components {
             id: number;
             /** @description Інші за ролями не можуть писати в зріз. */
             isExclusive: boolean;
+            /**
+             * @description ✎ access-gaps AC-19: видавець (`DelegatedByUserId`) активний; `false` — передача за R7 не діє, панель показує
+             *     «неактивна: видавець вимкнений» і дію переприв'язки.
+             * @default true
+             */
+            issuerActive: boolean;
             /** @description Рівень учасника (D-443); наявні передачі місяця — `Write`. */
             level?: components["schemas"]["EditAssignmentLevel"];
             /**
@@ -48571,6 +49111,102 @@ export interface components {
              */
             updatedAt: string;
         };
+        /** @description Наслідки нового значення. */
+        JobWindowPreview: {
+            /** @description Задача. */
+            code: string;
+            /**
+             * Format: date-time
+             * @description Найближчий запуск за чинним значенням.
+             */
+            currentNextRunUtc: string;
+            /** @description Чинне значення. */
+            currentValue: string;
+            /** @description Вікна викладки, які перетинає нове значення (попередження, не відмова). */
+            deploymentOverlaps: string[];
+            /**
+             * Format: int32
+             * @description Тривалість вікна, хв (щоденний запуск — 0).
+             */
+            lengthMinutes: number;
+            /**
+             * Format: date-time
+             * @description Найближчий запуск за новим; `null` — недійсне.
+             */
+            nextRunUtc: null | string;
+            /** @description Чи значення розібрано. */
+            valid: boolean;
+            /** @description Нормалізоване значення; `null` — недійсне. */
+            value: null | string;
+        };
+        /** @description Попередній перегляд нового значення. */
+        JobWindowPreviewRequest: {
+            /** @description Нове значення. */
+            value: string;
+        };
+        /** @description Останній прогін задачі. */
+        JobWindowRunView: {
+            /**
+             * Format: int32
+             * @description Тривалість, с; `null` — ще йде.
+             */
+            durationSeconds: null | number;
+            /**
+             * Format: date-time
+             * @description Кінець (UTC); `null` — ще йде.
+             */
+            finishedAt: null | string;
+            /**
+             * Format: date-time
+             * @description Початок (UTC).
+             */
+            startedAt: string;
+            /** @description Стан (`Succeeded`, `Degraded`, `Failed`, `Running`). */
+            status: string;
+        };
+        /** @description Задача на екрані «Фонові задачі». */
+        JobWindowView: {
+            /** @description Код задачі. */
+            code: string;
+            /** @description Ключ конфігурації початкового значення. */
+            configKey: string;
+            /** @description Значення ключа конфігурації Api; `null` — ключа немає. */
+            configuredValue: null | string;
+            /** @description Вбудоване значення. */
+            defaultValue: string;
+            /** @description Вікна викладки, які перетинає чинне значення. */
+            deploymentOverlaps: string[];
+            /** @description `Window` (`HH:mm-HH:mm`) або `DailyAt` (`HH:mm`). */
+            kind: string;
+            /** @description Ключ назви в каталозі рядків. */
+            labelKey: string;
+            lastRun: null | components["schemas"]["JobWindowRunView"];
+            /**
+             * Format: date-time
+             * @description Коли змінено на екрані (UTC); `null` — не змінювалось.
+             */
+            modifiedAt: null | string;
+            /** @description Хто змінив. */
+            modifiedBy: null | string;
+            /**
+             * Format: date-time
+             * @description Найближчий запуск (UTC).
+             */
+            nextRunUtc: string;
+            /** @description `System` (екран), `Configuration` (початкове з конфігурації) або `Default`. */
+            source: string;
+            /** @description Чинне значення. */
+            value: string;
+        };
+        /** @description Екран «Фонові задачі». */
+        JobWindowsView: {
+            /** @description Вікна викладки (дані екрана, не код). */
+            deploymentWindows: components["schemas"]["DeploymentWindowsView"];
+            /** @description Задачі — перелік віддає сервер (JobWindowCatalog). */
+            items: components["schemas"]["JobWindowView"][];
+            /** @description Пояс сервера (час задач — місцевий час сервера). */
+            serverTimeZone: string;
+        };
         /** @description Лічильники черги фонових задач. */
         JobsSummary: {
             /**
@@ -50601,6 +51237,70 @@ export interface components {
             periodKey: number;
             /** @description Причина; обов'язкова, потрапляє в журнал. */
             reason: string;
+        };
+        /** @description Рядок переліку. */
+        OrphanedEditAssignmentDto: {
+            /**
+             * Format: int64
+             * @description Передача.
+             */
+            assignmentId: number;
+            /**
+             * Format: int64
+             * @description Документ.
+             */
+            documentId: number;
+            /**
+             * Format: int32
+             * @description Вимкнений видавець.
+             */
+            issuerUserId: number;
+            /** @description Власник активний. */
+            ownerActive: boolean;
+            /**
+             * Format: int32
+             * @description Власник документа.
+             */
+            ownerUserId: number;
+            /**
+             * Format: int32
+             * @description Проєкт.
+             */
+            projectId: number;
+        };
+        /** @description Передачі з вимкненим видавцем. */
+        OrphanedEditAssignmentsDto: {
+            /**
+             * Format: int32
+             * @description Усього.
+             */
+            count: number;
+            /** @description Перші int ListOrphanedEditAssignmentsHandler.MaxItems. */
+            items: components["schemas"]["OrphanedEditAssignmentDto"][];
+        };
+        /** @description Підсумок масової переприв'язки. */
+        OrphanedReassignResultDto: {
+            /**
+             * Format: int32
+             * @description Переприв'язано.
+             */
+            reassigned: number;
+            /**
+             * Format: int32
+             * @description Лишилось після дії.
+             */
+            remaining: number;
+            /**
+             * Format: int32
+             * @description Пропущено: стан змінився між переліком і блокуванням (видавця ввімкнули, передачу чи
+             *                 документ видалено) — перевіряється під блоком передачі.
+             */
+            skippedChanged: number;
+            /**
+             * Format: int32
+             * @description Пропущено: власник документа вимкнений.
+             */
+            skippedOwnerInactive: number;
         };
         /**
          * @description Поведінка поза вікном доступу до періоду (ФВ-2.16).
@@ -56621,6 +57321,13 @@ export interface components {
             /** @description Логін джерела, 1..256 символів; `null` — не змінювати. */
             userName?: null | string;
         };
+        /** @description ✎ огляд #1307: запит збереження вікон викладки. */
+        SaveDeploymentWindowsRequest: {
+            /** @description Причина; обов'язкова. */
+            reason: string;
+            /** @description Перелік `HH:mm-HH:mm` через кому; порожньо — вікон немає. */
+            value: string;
+        };
         /** @description Тіло створення/зміни набору. */
         SaveEditorSetRequest: {
             /** @description Обов'язкова для зміни (`PUT`). */
@@ -56668,6 +57375,13 @@ export interface components {
             rowVersion: null | string;
             /** @description The specification (validated; an invalid one is `422 regSpecInvalid`). */
             spec: components["schemas"]["RegistryImportSpec"];
+        };
+        /** @description Запит збереження. */
+        SaveJobWindowRequest: {
+            /** @description Причина; обов'язкова. */
+            reason: string;
+            /** @description Нове значення. */
+            value: string;
         };
         /** @description Запит на запис категорії переліку версії-чернетки (план CONST-CATEGORY). */
         SaveMethodologyCategoryRequest: {

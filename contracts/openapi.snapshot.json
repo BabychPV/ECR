@@ -7681,6 +7681,83 @@
         ],
         "type": "object"
       },
+      "CompactCellGroupDto": {
+        "description": "Група комірок однієї колонки з однаковим значенням.",
+        "properties": {
+          "c": {
+            "description": "Індекс у IReadOnlyList&lt;string&gt; CompactTableSliceDto.CellColumns.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "r": {
+            "description": "Індекси рядків у IReadOnlyList&lt;CompactRowDto&gt; CompactTableSliceDto.Rows.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "v": {
+            "description": "Індекс у `Values`.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "c",
+          "v",
+          "r"
+        ],
+        "type": "object"
+      },
+      "CompactFormatMapDto": {
+        "description": "✎ D3 (all1217): умовне форматування зрізу групами — як CompactPermissionMapDto.",
+        "properties": {
+          "groups": {
+            "description": "Групи «колонка × формат → індекси рядків».",
+            "items": {
+              "$ref": "#/components/schemas/CompactCellGroupDto"
+            },
+            "type": "array"
+          },
+          "values": {
+            "description": "Різні формати, кожен один раз.",
+            "items": {
+              "$ref": "#/components/schemas/CellFormatDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "values",
+          "groups"
+        ],
+        "type": "object"
+      },
+      "CompactPermissionMapDto": {
+        "description": "✎ D3 (all1217): права комірок зрізу групами. Комірка — рядок `Rows[r]` × колонка `CellColumns[c]`,\nзначення — `Values[v]`. Клієнт розгортає назад у мапу «рядок:колонка».",
+        "properties": {
+          "groups": {
+            "description": "Групи «колонка × значення → індекси рядків за зростанням».",
+            "items": {
+              "$ref": "#/components/schemas/CompactCellGroupDto"
+            },
+            "type": "array"
+          },
+          "values": {
+            "description": "Різні значення мапи (причина відмови / формат), кожне один раз.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "values",
+          "groups"
+        ],
+        "type": "object"
+      },
       "CompactRowDto": {
         "description": "✎ perf-doc93: рядок компактного зрізу. Поле, якого немає, — типове значення RowDto.",
         "properties": {
@@ -7883,6 +7960,35 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "formats": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CompactFormatMapDto",
+                "description": "✎ D3: частина IReadOnlyDictionary&lt;string, CellFormatDto&gt;? TableSliceDto.CellFormats групами; решта — у мапі зрізу."
+              }
+            ]
+          },
+          "nextCursor": {
+            "description": "✎ perf-open (all1217): лише сторінкова відповідь (`rows` чи `cursor` + `limit`) — непрозорий курсор наступної\nсторінки; немає — сторінка остання.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "permissions": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CompactPermissionMapDto",
+                "description": "✎ D3: частина IReadOnlyDictionary&lt;string, string&gt; TableSliceDto.CellPermissions групами; решта (ключ поза рядками/колонками) — у мапі зрізу."
+              }
+            ]
           },
           "rows": {
             "description": "Рядки в тому самому порядку, що й у IReadOnlyList&lt;RowDto&gt; TableSliceDto.Rows.",
@@ -11029,6 +11135,68 @@
         ],
         "type": "object"
       },
+      "DeploymentWindowsView": {
+        "description": "✎ огляд #1307: вікна викладки майданчика — дані, які адміністратор задає на тому ж екрані.",
+        "properties": {
+          "configKey": {
+            "description": "Ключ конфігурації початкового значення.",
+            "type": "string"
+          },
+          "configuredValue": {
+            "description": "Значення ключа конфігурації Api; `null` — ключа немає.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "maxCount": {
+            "description": "Найбільше вікон у переліку.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "modifiedAt": {
+            "description": "Коли змінено на екрані (UTC); `null` — не змінювалось.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modifiedBy": {
+            "description": "Хто змінив.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "source": {
+            "description": "`System` (екран), `Configuration` (початкове з конфігурації) або `Default` (ніде не задано).",
+            "type": "string"
+          },
+          "value": {
+            "description": "Той самий перелік одним текстом (форма поля редагування).",
+            "type": "string"
+          },
+          "windows": {
+            "description": "Чинні вікна `HH:mm-HH:mm`; порожньо — вікон немає.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "windows",
+          "value",
+          "source",
+          "configKey",
+          "configuredValue",
+          "modifiedAt",
+          "modifiedBy",
+          "maxCount"
+        ],
+        "type": "object"
+      },
       "DeprecateVersionRequest": {
         "description": "Запит на виведення версії з обігу.",
         "properties": {
@@ -13157,6 +13325,11 @@
           },
           "isExclusive": {
             "description": "Інші за ролями не можуть писати в зріз.",
+            "type": "boolean"
+          },
+          "issuerActive": {
+            "default": true,
+            "description": "✎ access-gaps AC-19: видавець (`DelegatedByUserId`) активний; `false` — передача за R7 не діє, панель показує\n«неактивна: видавець вимкнений» і дію переприв'язки.",
             "type": "boolean"
           },
           "level": {
@@ -17677,6 +17850,236 @@
         ],
         "type": "object"
       },
+      "JobWindowPreview": {
+        "description": "Наслідки нового значення.",
+        "properties": {
+          "code": {
+            "description": "Задача.",
+            "type": "string"
+          },
+          "currentNextRunUtc": {
+            "description": "Найближчий запуск за чинним значенням.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "currentValue": {
+            "description": "Чинне значення.",
+            "type": "string"
+          },
+          "deploymentOverlaps": {
+            "description": "Вікна викладки, які перетинає нове значення (попередження, не відмова).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "lengthMinutes": {
+            "description": "Тривалість вікна, хв (щоденний запуск — 0).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "nextRunUtc": {
+            "description": "Найближчий запуск за новим; `null` — недійсне.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "valid": {
+            "description": "Чи значення розібрано.",
+            "type": "boolean"
+          },
+          "value": {
+            "description": "Нормалізоване значення; `null` — недійсне.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "valid",
+          "value",
+          "currentValue",
+          "currentNextRunUtc",
+          "nextRunUtc",
+          "lengthMinutes",
+          "deploymentOverlaps"
+        ],
+        "type": "object"
+      },
+      "JobWindowPreviewRequest": {
+        "description": "Попередній перегляд нового значення.",
+        "properties": {
+          "value": {
+            "description": "Нове значення.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "type": "object"
+      },
+      "JobWindowRunView": {
+        "description": "Останній прогін задачі.",
+        "properties": {
+          "durationSeconds": {
+            "description": "Тривалість, с; `null` — ще йде.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "finishedAt": {
+            "description": "Кінець (UTC); `null` — ще йде.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startedAt": {
+            "description": "Початок (UTC).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "description": "Стан (`Succeeded`, `Degraded`, `Failed`, `Running`).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "startedAt",
+          "finishedAt",
+          "status",
+          "durationSeconds"
+        ],
+        "type": "object"
+      },
+      "JobWindowView": {
+        "description": "Задача на екрані «Фонові задачі».",
+        "properties": {
+          "code": {
+            "description": "Код задачі.",
+            "type": "string"
+          },
+          "configKey": {
+            "description": "Ключ конфігурації початкового значення.",
+            "type": "string"
+          },
+          "configuredValue": {
+            "description": "Значення ключа конфігурації Api; `null` — ключа немає.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "defaultValue": {
+            "description": "Вбудоване значення.",
+            "type": "string"
+          },
+          "deploymentOverlaps": {
+            "description": "Вікна викладки, які перетинає чинне значення.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "description": "`Window` (`HH:mm-HH:mm`) або `DailyAt` (`HH:mm`).",
+            "type": "string"
+          },
+          "labelKey": {
+            "description": "Ключ назви в каталозі рядків.",
+            "type": "string"
+          },
+          "lastRun": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JobWindowRunView",
+                "description": "Останній прогін; `null` — ще не було."
+              }
+            ]
+          },
+          "modifiedAt": {
+            "description": "Коли змінено на екрані (UTC); `null` — не змінювалось.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "modifiedBy": {
+            "description": "Хто змінив.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nextRunUtc": {
+            "description": "Найближчий запуск (UTC).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "source": {
+            "description": "`System` (екран), `Configuration` (початкове з конфігурації) або `Default`.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Чинне значення.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "labelKey",
+          "kind",
+          "value",
+          "source",
+          "configKey",
+          "configuredValue",
+          "defaultValue",
+          "nextRunUtc",
+          "lastRun",
+          "modifiedAt",
+          "modifiedBy",
+          "deploymentOverlaps"
+        ],
+        "type": "object"
+      },
+      "JobWindowsView": {
+        "description": "Екран «Фонові задачі».",
+        "properties": {
+          "deploymentWindows": {
+            "$ref": "#/components/schemas/DeploymentWindowsView",
+            "description": "Вікна викладки (дані екрана, не код)."
+          },
+          "items": {
+            "description": "Задачі — перелік віддає сервер (JobWindowCatalog).",
+            "items": {
+              "$ref": "#/components/schemas/JobWindowView"
+            },
+            "type": "array"
+          },
+          "serverTimeZone": {
+            "description": "Пояс сервера (час задач — місцевий час сервера).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "serverTimeZone",
+          "deploymentWindows",
+          "items"
+        ],
+        "type": "object"
+      },
       "JobsSummary": {
         "description": "Лічильники черги фонових задач.",
         "properties": {
@@ -22019,6 +22422,103 @@
           "periodKey",
           "reason",
           "openUntil"
+        ],
+        "type": "object"
+      },
+      "OrphanedEditAssignmentDto": {
+        "description": "Рядок переліку.",
+        "properties": {
+          "assignmentId": {
+            "description": "Передача.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "documentId": {
+            "description": "Документ.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "issuerUserId": {
+            "description": "Вимкнений видавець.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "ownerActive": {
+            "description": "Власник активний.",
+            "type": "boolean"
+          },
+          "ownerUserId": {
+            "description": "Власник документа.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "projectId": {
+            "description": "Проєкт.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assignmentId",
+          "documentId",
+          "projectId",
+          "issuerUserId",
+          "ownerUserId",
+          "ownerActive"
+        ],
+        "type": "object"
+      },
+      "OrphanedEditAssignmentsDto": {
+        "description": "Передачі з вимкненим видавцем.",
+        "properties": {
+          "count": {
+            "description": "Усього.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "description": "Перші int ListOrphanedEditAssignmentsHandler.MaxItems.",
+            "items": {
+              "$ref": "#/components/schemas/OrphanedEditAssignmentDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "items"
+        ],
+        "type": "object"
+      },
+      "OrphanedReassignResultDto": {
+        "description": "Підсумок масової переприв'язки.",
+        "properties": {
+          "reassigned": {
+            "description": "Переприв'язано.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "remaining": {
+            "description": "Лишилось після дії.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "skippedChanged": {
+            "description": "Пропущено: стан змінився між переліком і блокуванням (видавця ввімкнули, передачу чи\n            документ видалено) — перевіряється під блоком передачі.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "skippedOwnerInactive": {
+            "description": "Пропущено: власник документа вимкнений.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reassigned",
+          "skippedOwnerInactive",
+          "remaining",
+          "skippedChanged"
         ],
         "type": "object"
       },
@@ -34663,6 +35163,24 @@
         ],
         "type": "object"
       },
+      "SaveDeploymentWindowsRequest": {
+        "description": "✎ огляд #1307: запит збереження вікон викладки.",
+        "properties": {
+          "reason": {
+            "description": "Причина; обов'язкова.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Перелік `HH:mm-HH:mm` через кому; порожньо — вікон немає.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "reason"
+        ],
+        "type": "object"
+      },
       "SaveEditorSetRequest": {
         "description": "Тіло створення/зміни набору.",
         "properties": {
@@ -34780,6 +35298,24 @@
           "nameL10n",
           "spec",
           "rowVersion"
+        ],
+        "type": "object"
+      },
+      "SaveJobWindowRequest": {
+        "description": "Запит збереження.",
+        "properties": {
+          "reason": {
+            "description": "Причина; обов'язкова.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Нове значення.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "reason"
         ],
         "type": "object"
       },
@@ -57528,6 +58064,120 @@
         ]
       }
     },
+    "/api/v1/documents/{documentId}/edit-assignments/{assignmentId}/reassign-issuer": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Документ.",
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Передача.",
+            "in": "path",
+            "name": "assignmentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditAssignmentDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditAssignmentDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditAssignmentDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Валідація власником: усі виконавці мають бути «Заповнено».",
+        "tags": [
+          "DocumentEditAssignments"
+        ]
+      }
+    },
     "/api/v1/documents/{documentId}/edit-assignments/{assignmentId}/recall": {
       "post": {
         "description": "Повтор — 200 без змін; уже погоджено — `409 editAssignmentState`.",
@@ -57939,7 +58589,6 @@
             "description": "Unprocessable Entity"
           }
         },
-        "summary": "Валідація власником: усі виконавці мають бути «Заповнено».",
         "tags": [
           "DocumentEditAssignments"
         ]
@@ -61059,9 +61708,10 @@
     },
     "/api/v1/documents/{documentId}/tables/{tableInstanceId}/compact": {
       "get": {
-        "description": "Ті самі права, видимість і дані, що Task&lt;ActionResult&lt;TableSliceDto&gt;&gt; CellsController.GetSlice(long documentId, long tableInstanceId, CancellationToken ct) (той самий обробник); лише рядки згорнуто: коди колонок —\nодин раз, комірка — пара «індекс, значення», десяткові без хвостових нулів. HSE401 на live: 9,5 МБ → 4,4 МБ.\n✎ perf-doc93: `rows` — лише перші рядки в порядку сітки (перший екран великої таблиці; межа\n1..1000, поза нею — притискається) і `totalRows` — скільки рядків\nу зрізі всього; без `rows` — увесь зріз, `totalRows` немає.",
+        "description": "Ті самі права, видимість і дані, що Task&lt;ActionResult&lt;TableSliceDto&gt;&gt; CellsController.GetSlice(long documentId, long tableInstanceId, CancellationToken ct) (той самий обробник); лише рядки згорнуто: коди колонок —\nодин раз, комірка — пара «індекс, значення», десяткові без хвостових нулів. HSE401 на live: 9,5 МБ → 4,4 МБ.\n✎ perf-doc93: `rows` — лише перші рядки в порядку сітки (перший екран великої таблиці; межа\n1..2000, поза нею — притискається) і `totalRows` — скільки рядків\nу зрізі всього; без `rows` — увесь зріз, `totalRows` немає.\n✎ perf-open (all1217): сторінки — курсором, не зсувом: відповідь з `rows` несе `nextCursor`; наступна\nсторінка — `cursor` + `limit` (рядки ПІСЛЯ останнього виданого в порядку сітки; `limit` 1..2000, 0 —\n2000, поза межами — 422). Курсор непрозорий: клієнт віддає те, що отримав.",
         "parameters": [
           {
+            "description": "Документ.",
             "in": "path",
             "name": "documentId",
             "required": true,
@@ -61072,6 +61722,7 @@
             }
           },
           {
+            "description": "Екземпляр таблиці.",
             "in": "path",
             "name": "tableInstanceId",
             "required": true,
@@ -61082,8 +61733,26 @@
             }
           },
           {
+            "description": "Перший екран: перші рядки в порядку сітки (1..2000, притискається).",
             "in": "query",
             "name": "rows",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Курсор наступної сторінки з попередньої відповіді (`nextCursor`).",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Розмір сторінки за курсором: 1..2000, 0 — 2000.",
+            "in": "query",
+            "name": "limit",
             "schema": {
               "format": "int32",
               "type": "integer"
@@ -61130,6 +61799,26 @@
               }
             },
             "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
           }
         },
         "summary": "✎ perf-doc93: той самий зріз у компактній формі (CompactTableSliceDto) — для сітки документа.",
@@ -67714,6 +68403,106 @@
           }
         },
         "summary": "Версія, час старту, середовище, транспорт сповіщень, тека журналу. Право `System.ViewHealth`.",
+        "tags": [
+          "SystemHealth"
+        ]
+      }
+    },
+    "/api/v1/health/orphaned-edit-assignments": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrphanedEditAssignmentsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrphanedEditAssignmentsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrphanedEditAssignmentsDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "✎ access-gaps AC-19: передачі з вимкненим видавцем (за R7 не діють) — лічильник і перелік до 200. Право\n`System.ViewHealth`.",
+        "tags": [
+          "SystemHealth"
+        ]
+      }
+    },
+    "/api/v1/health/orphaned-edit-assignments/reassign": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrphanedReassignResultDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrphanedReassignResultDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrphanedReassignResultDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "✎ access-gaps AC-19: переприв'язати всі такі передачі (порцією до 200) до власників документів; вимкнений власник —\nпропуск. Право `Document.AdministerAll`; кожна — подія аудиту `EditAssignmentIssuerReassigned`.",
         "tags": [
           "SystemHealth"
         ]
@@ -92163,6 +92952,371 @@
         ]
       }
     },
+    "/api/v1/settings/job-windows": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobWindowsView"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobWindowsView"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobWindowsView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "Задачі з чинним часом, джерелом, наступним запуском і останнім прогоном (`System.ViewHealth`).",
+        "tags": [
+          "JobWindows"
+        ]
+      }
+    },
+    "/api/v1/settings/job-windows/deployment-windows": {
+      "put": {
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveDeploymentWindowsRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveDeploymentWindowsRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveDeploymentWindowsRequest"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentWindowsView"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentWindowsView"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentWindowsView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Зберігає вікна викладки майданчика з причиною (`System.ManageJobSchedules`); 422 — недійсний перелік або немає\nпричини. Порожній перелік — вікон немає.",
+        "tags": [
+          "JobWindows"
+        ]
+      }
+    },
+    "/api/v1/settings/job-windows/{code}": {
+      "put": {
+        "parameters": [
+          {
+            "description": "Код задачі.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveJobWindowRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveJobWindowRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveJobWindowRequest"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobWindowPreview"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobWindowPreview"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobWindowPreview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Зберігає час задачі з причиною (`System.ManageJobSchedules`); 422 — недійсний формат або немає причини.",
+        "tags": [
+          "JobWindows"
+        ]
+      }
+    },
+    "/api/v1/settings/job-windows/{code}/preview": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Код задачі.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobWindowPreviewRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobWindowPreviewRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobWindowPreviewRequest"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobWindowPreview"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobWindowPreview"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobWindowPreview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Наслідки нового значення: наступний запуск, тривалість, перетин із вікнами викладки (лише читання).",
+        "tags": [
+          "JobWindows"
+        ]
+      }
+    },
     "/api/v1/settings/project-archive": {
       "get": {
         "responses": {
@@ -104726,6 +105880,9 @@
     },
     {
       "name": "JobsSummary"
+    },
+    {
+      "name": "JobWindows"
     },
     {
       "name": "Languages"

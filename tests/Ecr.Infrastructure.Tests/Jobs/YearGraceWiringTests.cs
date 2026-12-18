@@ -72,7 +72,8 @@ public sealed class YearGraceWiringTests(SqlServerFixture sql) : IDisposable
     private static readonly DateTime InWindow = SiteTime(2027, 2, 1, 10);
 
     /// <summary>Після вікна: 15.02 — перша доба поза «+45 до 31.12».</summary>
-    private static readonly DateTime AfterWindow = SiteTime(2027, 2, 15, 10);
+    private static readonly DateTime AfterWindow = SiteTime(
+        new DateOnly(2026, 12, 31).AddDays(Ecr.Application.Ports.ProjectWindowSettings.DefaultOffsetDays).AddDays(1).Year, new DateOnly(2026, 12, 31).AddDays(Ecr.Application.Ports.ProjectWindowSettings.DefaultOffsetDays).AddDays(1).Month, new DateOnly(2026, 12, 31).AddDays(Ecr.Application.Ports.ProjectWindowSettings.DefaultOffsetDays).AddDays(1).Day, 10);
 
     private readonly MemoryCache _memory = new(new MemoryCacheOptions());
 

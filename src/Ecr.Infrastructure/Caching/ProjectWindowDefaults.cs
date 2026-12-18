@@ -20,7 +20,7 @@ namespace Ecr.Infrastructure.Caching;
 /// збереження на цьому вузлі скидає кеш одразу (<see cref="Invalidate"/>).
 /// </para>
 /// <para>
-/// ⛔ Збій читання бази не ламає рішення: діє останнє відоме значення, а без нього — 45 днів (те саме число, що доти
+/// ⛔ Збій читання бази не ламає рішення: діє останнє відоме значення, а без нього — типове (90 днів; було 45, те саме число, що доти
 /// стояло DEFAULT-ом колонки проєкту).
 /// </para>
 /// </remarks>
@@ -116,7 +116,7 @@ public sealed class ProjectWindowDefaults(IServiceScopeFactory scopes, Domain.Ab
         ArgumentNullException.ThrowIfNull(db);
 
         // ⚠ Take — правило 6 (ToList лише з межею); OrderBy перед ним обов'язковий: Take без OrderBy — попередження EF, яке
-        // тестовий хост робить збоєм (EfWarningGuard), а збій читання тихо давав вбудовані 45 днів.
+        // тестовий хост робить збоєм (EfWarningGuard), а збій читання тихо давав вбудоване типове зміщення.
         var rows = await db.Database
             .SqlQuery<SettingRow>(
                 $"SELECT [Key] AS [Key], Value AS [Value] FROM sys_ecr.SystemSetting WHERE [Key] IN ({ProjectWindowSettings.OffsetDaysKey}, {ProjectWindowSettings.YearEndAutoReopenKey})")

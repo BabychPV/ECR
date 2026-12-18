@@ -149,6 +149,36 @@ public sealed record CalcSubjectSyncOptions(TimeSpan ChunkTimeout, TimeSpan Chun
     /// </summary>
     public TimeSpan ReadBudget { get; init; } = TimeSpan.FromMinutes(DefaultReadBudgetMinutes);
 
+    /// <summary>
+    /// ✎ integ-pi-read-architecture: найдовший вік повного читання місяця, після якого місяць з тим самим відбитком проби змін
+    /// усе одно перечитується повністю (значення, що рахуються з тегів без зміни часу зміни події). <see cref="TimeSpan.Zero"/> —
+    /// проба вимкнена, кожен місяць читається повністю (як до правки). Типово — <see cref="DefaultProbeFullRefreshHours"/>.
+    /// </summary>
+    public TimeSpan ProbeFullRefresh { get; init; } = TimeSpan.FromHours(DefaultProbeFullRefreshHours);
+
+    /// <summary>
+    /// ✎ integ-pi-read-architecture: місяць пробується лише коли він закінчився щонайменше стільки тому; поточний і щойно закритий
+    /// місяці читаються повністю завжди. Типово — доба.
+    /// </summary>
+    public TimeSpan ProbeSettle { get; init; } = TimeSpan.FromDays(1);
+
+    /// <summary>
+    /// ✎ integ-pi-read-architecture: скільки відбиток проби вʼюхи за місяць спільний для інших потоків того ж джерела (без
+    /// повторного запиту). Типово — 5 хв.
+    /// </summary>
+    public TimeSpan ProbeShareTtl { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>Типовий вік повного читання місяця під пробою — 24 год.</summary>
+    public const int DefaultProbeFullRefreshHours = 24;
+
+    /// <summary>Ключ віку повного читання під пробою, годин (0 — проба вимкнена).</summary>
+    public const string ProbeFullRefreshHoursKey = "PiSqlClient:SyncProbeFullRefreshHours";
+
+    /// <summary>Налаштування з віком повного читання під пробою з конфігурації: відсутній чи відʼємний — типовий, 0 — вимкнено.</summary>
+    /// <param name="hours">Години.</param>
+    public CalcSubjectSyncOptions WithProbe(int? hours)
+        => this with { ProbeFullRefresh = TimeSpan.FromHours(hours is >= 0 and var h ? Math.Min(h, 24 * 31) : DefaultProbeFullRefreshHours) };
+
     /// <summary>Типова загальна межа читання одного синку — 60 хв.</summary>
     public const int DefaultReadBudgetMinutes = 60;
 
@@ -213,7 +243,7 @@ public sealed record CalcSubjectSyncOptions(TimeSpan ChunkTimeout, TimeSpan Chun
 /// </summary>
 public sealed class CalcSubjectSyncGate
 {
-    private readonly ConcurrentDictionary<int, SemaphoreSlim> gates = new();
+    private readonly ConcurrentDictionary<int, SourceQueue> gates = new();
 
     private readonly ConcurrentDictionary<int, Task> abandoned = new();
 
@@ -223,10 +253,19 @@ public sealed class CalcSubjectSyncGate
     /// <summary>Чекає черги джерела; звільнення — <see cref="IDisposable.Dispose"/>.</summary>
     /// <param name="dataSourceId">Джерело.</param>
     /// <param name="ct">Скасування.</param>
-    public async Task<IDisposable> EnterAsync(int dataSourceId, CancellationToken ct)
+    public Task<IDisposable> EnterAsync(int dataSourceId, CancellationToken ct) => EnterAsync(dataSourceId, false, ct);
+
+    /// <summary>
+    /// ✎ integ-pi-read-architecture: черга джерела з пріоритетом — синк, запущений людиною (<paramref name="priority"/>), стає
+    /// перед синками розкладу, що ще чекають (той, що вже читає, не переривається).
+    /// </summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="priority">Запущено людиною.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<IDisposable> EnterAsync(int dataSourceId, bool priority, CancellationToken ct)
     {
-        var gate = gates.GetOrAdd(dataSourceId, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct).ConfigureAwait(false);
+        var gate = gates.GetOrAdd(dataSourceId, _ => new SourceQueue());
+        await gate.EnterAsync(priority, ct).ConfigureAwait(false);
         return new Release(gate);
     }
 
@@ -289,7 +328,7 @@ public sealed class CalcSubjectSyncGate
         return done;
     }
 
-    private sealed class Release(SemaphoreSlim gate) : IDisposable
+    private sealed class Release(SourceQueue gate) : IDisposable
     {
         private int released;
 
@@ -297,8 +336,76 @@ public sealed class CalcSubjectSyncGate
         {
             if (Interlocked.Exchange(ref released, 1) == 0)
             {
-                gate.Release();
+                gate.Exit();
             }
+        }
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-read-architecture: черга одного джерела — один власник; очікувачі з пріоритетом (синк людини) обслуговуються
+    /// раніше за очікувачів розкладу, всередині кожної групи — за порядком приходу. Скасований очікувач покидає чергу.
+    /// </summary>
+    private sealed class SourceQueue
+    {
+        private readonly Lock sync = new();
+        private readonly LinkedList<TaskCompletionSource> high = new();
+        private readonly LinkedList<TaskCompletionSource> low = new();
+        private bool busy;
+
+        public async Task EnterAsync(bool priority, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            TaskCompletionSource waiter;
+            LinkedListNode<TaskCompletionSource> node;
+            lock (sync)
+            {
+                if (!busy)
+                {
+                    busy = true;
+                    return;
+                }
+
+                waiter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                node = (priority ? high : low).AddLast(waiter);
+            }
+
+            using (ct.Register(() => Cancel(node, ct)))
+            {
+                await waiter.Task.ConfigureAwait(false);
+            }
+        }
+
+        public void Exit()
+        {
+            lock (sync)
+            {
+                var next = high.First ?? low.First;
+                if (next is null)
+                {
+                    busy = false;
+                    return;
+                }
+
+                next.List!.Remove(next);
+
+                // Черга лишається зайнятою — її отримує наступний (передача без звільнення).
+                next.Value.TrySetResult();
+            }
+        }
+
+        private void Cancel(LinkedListNode<TaskCompletionSource> node, CancellationToken ct)
+        {
+            lock (sync)
+            {
+                if (node.List is null)
+                {
+                    return; // уже отримав чергу — звільнить сам через Dispose
+                }
+
+                node.List.Remove(node);
+            }
+
+            node.Value.TrySetCanceled(ct);
         }
     }
 }

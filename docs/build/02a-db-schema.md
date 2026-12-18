@@ -3257,6 +3257,21 @@ CREATE TABLE itg.PendingDelayedJob
     CONSTRAINT PK_PendingDelayedJob PRIMARY KEY (JobId)
 );
 GO
+
+-- ✎ integ-recalc-coalesce (рішення людини 17.12): довговічна позначка «документ × період треба перерахувати».
+-- Пише прогін, що взяв лок документа (свої періоди), і задача, що лок не взяла («змінено під час прогону»): кожен запис
+-- піднімає Revision. Прогін на завершенні знімає лише рядки зі СВОЄЮ ревізією; піднята під час прогону лишається
+-- наступному. Рядок, старший за 2 хв за вільного лока (процес зник), ставить знову DocumentRecalcMarkSweeper.
+-- Міграція RC01DocumentRecalcMark.
+CREATE TABLE itg.DocumentRecalcMark
+(
+    DocumentId bigint       NOT NULL,
+    PeriodKey  int          NOT NULL,
+    Revision   bigint       NOT NULL,
+    MarkedAt   datetime2(3) NOT NULL,
+    CONSTRAINT PK_DocumentRecalcMark PRIMARY KEY (DocumentId, PeriodKey)
+);
+GO
 ```
 
 ---

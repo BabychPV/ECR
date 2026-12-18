@@ -1087,12 +1087,19 @@ public sealed partial class OwnerModeApiTests(SqlServerFixture sql) : IAsyncLife
             Manager: await NewUserAsync("omm", GrantLevel.Manage, "Document.View", "Project.Manage").ConfigureAwait(false),
             Admin: await NewUserAsync(
                 "omx", GrantLevel.Manage, "Document.View", "Project.Manage", "Security.ManageRoles", "Document.ViewAll",
-                "Document.ApproveAny").ConfigureAwait(false));
+                "Document.ApproveAny").ConfigureAwait(false))
+        {
+            Built = document,
+        };
     }
 
     private sealed record Person(int Id, string UserName);
 
     private sealed record Scenario(
         int ProjectId, long DocumentId, int SheetDefId, string SheetCode, int PeriodKey, int TemplateVersionId, int PolicyId,
-        Person Owner, Person OtherAuthor, Person Executor, Person Supervisor, Person Manager, Person Admin);
+        Person Owner, Person OtherAuthor, Person Executor, Person Supervisor, Person Manager, Person Admin)
+    {
+        /// <summary>AC-0: ланцюг будівника (друга таблиця й другий місяць).</summary>
+        public TestDocument? Built { get; init; }
+    }
 }

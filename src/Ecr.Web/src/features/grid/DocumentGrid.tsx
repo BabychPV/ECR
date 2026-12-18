@@ -7,7 +7,14 @@ import type { ColumnRegular } from '@revolist/revogrid';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { apiFetch, EcrApiError, isSessionClosed, type RequiredInputCell } from '@/api/client';
-import { fetchTableSlice, fetchTableSliceHead, headCoversSlice } from './sliceFetch';
+import {
+  PagedFromRows,
+  fetchTableSlice,
+  fetchTableSliceHead,
+  fetchTableSlicePaged,
+  fetchTableSliceRest,
+  headCoversSlice,
+} from './sliceFetch';
 import { tableStatusKey } from '@/features/documents/tableStatusKey';
 import { SliceHeadPreview } from './SliceHeadPreview';
 import { queryKeys } from '@/api/queryKeys';
@@ -525,6 +532,13 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   } = props;
   const rowsReadOnly = pageReadOnly || rowsLockedBySheet(sheetState);
 
+  // ✎ debts-1216-perf: таблиця, що вміщається в перший екран (стан таблиць уже прочитано деревом), — перший екран і є зрізом
+  // цілком: два однакові запити паралельно лише ділили сервер (Land: 2 × 387 КБ на відкритті). Тоді — лише зріз.
+  const statusClient = useQueryClient();
+  const headIsWhole =
+    sheetCopyId === null && headCoversSlice(statusClient.getQueryData(tableStatusKey(documentId, periodKey)), tableDefId);
+  const headKey = ['table-slice-head', tableInstanceId, periodKey] as const;
+
   const slice = useQuery({
     // ⚠ Період лишається в КЛЮЧІ КЕШУ, але не в адресі. Екземпляр таблиці
     // існує на кожен період окремо (R-A6), тобто `tableInstanceId` уже
@@ -540,22 +554,42 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     // збігався з періодом екземпляра. Але виглядав як обіцянка: читач
     // припускав, що період можна задати, а інший період мовчки дав би ті
     // самі дані (`A7-48`). Ловить це сторож параметрів запиту.
-    queryFn: () =>
-      fetchTableSlice(documentId, tableInstanceId),
+    // ✎ perf-open (all1217): ПЕРШЕ читання таблиці з додаваними рядками — спершу перший екран (`?rows=N`), потім, лише якщо
+    // таблиця більша, зріз цілком. Доти обидва запити йшли ПАРАЛЕЛЬНО: на копії live перший екран HSE401 сам — ~0,2–0,3 с,
+    // а поруч зі зрізом цілком — ~1–3,5 с (ділили сервер і з'єднання браузера), а таблиця, що вміщалась у перший екран, коли
+    // стан таблиць ще не прийшов (Land 3 рядки × 439 колонок), читалась двічі. Перший екран, що вміщає всю таблицю
+    // (`totalRows` ≤ рядків), — і є зрізом цілком: той самий обробник, ті самі права (`TableSliceHeadTests`). Перечитування
+    // (дані вже в кеші) — одним запитом, як і доти.
+    // ✎ perf-open (all1217): більша за перший екран таблиця — далі СТОРІНКАМИ паралельно (`fetchTableSliceRest`), а не
+    // одним запитом на весь зріз: сервер на запит робить роботу лише своєї сторінки. Перечитування таблиці, що вже
+    // більша за сторінку, — теж сторінками (`fetchTableSlicePaged`). Сторінки не зійшлися — зріз цілком, як доти.
+    // ✎ perf-open (all1217): сторінки — лише від `PagedFromRows` рядків; менша таблиця — рештою ОДНИМ запитом (процесорний
+    // час сервера на відкриття не росте).
+    queryFn: async () => {
+      const cached = statusClient.getQueryData<TableSliceDto>(['table-slice', tableInstanceId, periodKey]);
+      if (allowsDynamicRows && !hidden && !headIsWhole && cached === undefined) {
+        // Перший екран не прочитався — зріз цілком, як і без нього (його відмову, якщо вона та сама, покаже зріз).
+        const first = await fetchTableSliceHead(documentId, tableInstanceId).catch(() => undefined);
+        if (first !== undefined && first.totalRows <= first.slice.rows.length) return first.slice;
+        if (first !== undefined) {
+          statusClient.setQueryData(headKey, first);
+          return fetchTableSliceRest(documentId, tableInstanceId, first);
+        }
+      }
+
+      if (cached !== undefined && cached.rows.length >= PagedFromRows) return fetchTableSlicePaged(documentId, tableInstanceId);
+      return fetchTableSlice(documentId, tableInstanceId);
+    },
   });
 
-  // ✎ perf-doc93: перший екран таблиці з додаваними рядками (HSE401 — 6 430 рядків, ~2,7 с на зріз цілком) — паралельно
-  // зі зрізом, лише поки його ще немає в кеші. Фіксовані таблиці обмежені шаблоном — їм вистачає одного запиту.
+  // ✎ perf-doc93: перший екран таблиці з додаваними рядками (HSE401 — 6 430 рядків, ~2,7 с на зріз цілком), поки зрізу
+  // цілком ще немає. Фіксовані таблиці обмежені шаблоном — їм вистачає одного запиту.
   // ⛔ Лише показ (`SliceHeadPreview`): усе, що рахує, правиться чи шукає, чекає зрізу цілком.
-  // ✎ debts-1216-perf: таблиця, що вміщається в перший екран (стан таблиць уже прочитано деревом), — перший екран і є зрізом
-  // цілком: два однакові запити паралельно лише ділили сервер (Land: 2 × 387 КБ на відкритті). Тоді — лише зріз.
-  const statusClient = useQueryClient();
-  const headIsWhole =
-    sheetCopyId === null && headCoversSlice(statusClient.getQueryData(tableStatusKey(documentId, periodKey)), tableDefId);
+  // ✎ perf-open (all1217): перший екран читає сам `queryFn` зрізу (вище); тут — лише його кеш для показу.
   const head = useQuery({
-    queryKey: ['table-slice-head', tableInstanceId, periodKey],
+    queryKey: headKey,
     queryFn: () => fetchTableSliceHead(documentId, tableInstanceId),
-    enabled: allowsDynamicRows && !hidden && slice.data === undefined && !headIsWhole,
+    enabled: false,
     structuralSharing: false,
     staleTime: Infinity,
     gcTime: 0,

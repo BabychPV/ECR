@@ -344,6 +344,12 @@ public static class JobQueueLimits
     /// <summary>Типовий інтервал подовження оренди.</summary>
     public static readonly TimeSpan RenewInterval = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// Найдовша затримка постановки (fx-delayed-job-overflow): 10 років — з запасом над будь-яким строком утримання (кошик джерел
+    /// 30 діб, місяці, рік), і далеко від позначки «запарковано» (<c>9999-12-31</c>). Довша — явна помилка аргументу.
+    /// </summary>
+    public static readonly TimeSpan MaxDelay = TimeSpan.FromDays(3650);
+
     /// <summary>Межа payload у символах (≈ 1 МБ у UTF-16).</summary>
     public const int MaxPayloadLength = 512 * 1024;
 }

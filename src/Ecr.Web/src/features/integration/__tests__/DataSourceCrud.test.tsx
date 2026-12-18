@@ -815,6 +815,31 @@ describe("З'єднання: видалення (integ-source-delete-cascade —
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe(''));
   });
 
+  it('заголовок діалогу — з назвою одразу, поки наслідки ще вантажаться (тестер b85, MED)', async () => {
+    respond({ impact: () => Impact });
+    const answer = globalThis.fetch;
+    // Перегляд наслідків «висить»: решта відповідей — як завжди.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+        String(input).includes('/delete-impact') ? new Promise<Response>(() => undefined) : answer(input, init),
+      ),
+    );
+    show('/admin/sources?panel=PI-MAIN');
+
+    const drawer = await findConnectionPage();
+    fireEvent.click(await within(drawer).findByRole('button', { name: /sources\.deleteConnection/ }));
+
+    const dialog = await waitFor(() => {
+      const node = document.querySelector<HTMLElement>('[data-source-delete-dialog="DataSource"]');
+      expect(node).toBeTruthy();
+      return node as HTMLElement;
+    });
+    const title = document.querySelector('.mantine-Modal-title')?.textContent ?? dialog.textContent ?? '';
+    expect(title).toContain('PI-MAIN');
+    expect(dialog.querySelector('[data-source-delete-submit]')).toBeNull();
+  });
+
   it('409 deleteImpactChanged — причина в діалозі, наслідки перечитано, повтору немає', async () => {
     respond({
       impact: () => Impact,

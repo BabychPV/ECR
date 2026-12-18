@@ -209,4 +209,22 @@ public sealed class PiSqlClientTableTests
         Assert.False(PiSqlClientDataSource.IsQueryTimeoutOf([("08S01", "Communication link failure")]));
         Assert.False(PiSqlClientDataSource.IsQueryTimeoutOf(Array.Empty<(string, string)>()));
     }
+
+    /// <summary>
+    /// ✎ integ-pi-read-architecture: проба змін і одне читання вʼюхи для гілок — імена в дужках, лише межі діапазону з параметрів
+    /// синку (жодних інших умов, щоб AF не будував план з фільтром атрибутів).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "PI-READ-ARCH-3")]
+    public void Проба_і_читання_вʼюхи_лише_з_межами_діапазону()
+    {
+        Assert.Equal(
+            "SELECT [ID], [Modified] FROM [Master].[Category].[V] WHERE [StartTime] >= @PeriodStart AND [StartTime] < @PeriodEnd",
+            PiSqlClientDataSource.ViewProbeQuery("[Master].[Category].[V]", "StartTime", "ID", "Modified"));
+        Assert.Equal(
+            "SELECT [A], [Odd]]Name] FROM [Master].[Category].[V] WHERE [Time] >= @PeriodStart AND [Time] < @PeriodEnd",
+            PiSqlClientDataSource.ViewTableQuery("[Master].[Category].[V]", "Time", ["A", "Odd]Name"]));
+        Assert.Throws<ArgumentException>(() => PiSqlClientDataSource.ViewTableQuery("[V]", "Time", []));
+    }
 }

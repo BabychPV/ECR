@@ -33,8 +33,14 @@ public sealed class RejectTrashedSourceAttribute(SourceDeletionKind kind) : Attr
     /// <summary>Що означає <c>id</c> маршруту.</summary>
     public SourceDeletionKind Kind { get; } = kind;
 
-    /// <summary>Ім'я властивості тіла з ідентифікатором; <c>null</c> — <c>id</c> маршруту.</summary>
+    /// <summary>Ім'я властивості тіла з ідентифікатором; <c>null</c> — значення маршруту <see cref="Route"/>.</summary>
     public string? Body { get; init; }
+
+    /// <summary>
+    /// ✎ fx-source-delete-followups AC-2: ім'я параметра маршруту з ідентифікатором (типово <c>id</c>) — шлях на кшталт
+    /// <c>…/{calcSubjectId}/…</c> під тим самим сторожем.
+    /// </summary>
+    public string Route { get; init; } = "id";
 
     /// <inheritdoc />
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
@@ -64,7 +70,7 @@ public sealed class RejectTrashedSourceAttribute(SourceDeletionKind kind) : Attr
 
         var request = context.HttpContext.Request;
         if (!HttpMethods.IsGet(request.Method) && !HttpMethods.IsHead(request.Method)
-            && context.RouteData.Values.TryGetValue("id", out var raw)
+            && context.RouteData.Values.TryGetValue(Route, out var raw)
             && int.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out var id))
         {
             await RejectAsync(store, id, context.HttpContext.RequestAborted).ConfigureAwait(false);

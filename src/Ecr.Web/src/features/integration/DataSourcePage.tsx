@@ -269,6 +269,7 @@ export function DataSourcePage({
             <SourceDeleteDialog
               kind="DataSource"
               id={source.id}
+              name={source.code}
               opened
               onClose={() => setDeleting(false)}
               onDeleted={onBack}

@@ -5347,6 +5347,10 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/settings/project-archive` | глобальне `Project.Manage` (✎ project-window, етап 7, порція 2: перемикачі автопозначки й нічного перенесення) | 8 |
 | `PUT` | `/api/v1/settings/project-archive` | глобальне `Project.Manage` (`null` — не змінювати; пишеться лише змінений ключ) | 8 |
 | `GET` | `/api/v1/settings/project-archive/transfer-preview` | глобальне `Project.Manage` (✎ archive-tails: які роки й проєкти нічне перенесення забрало б найближчої ночі; лише читання) | 8 |
+| `GET` | `/api/v1/settings/job-windows` | `System.ViewHealth` (✎ integ-job-windows-screen, 17.12: час нічних фонових задач — перелік від сервера, чинне значення, джерело System/Configuration/Default, наступний запуск, останній прогін, перетин із вікнами викладки) | 8 |
+| `POST` | `/api/v1/settings/job-windows/{code}/preview` | `System.ViewHealth` (нічого не змінює; недійсне значення — `valid: false`, не 422) | 8 |
+| `PUT` | `/api/v1/settings/job-windows/deployment-windows` | `System.ManageJobSchedules` (✎ огляд #1307: вікна викладки майданчика — дані, не код; тіло `{ value, reason }`, `value` — `HH:mm-HH:mm` через кому, порожньо — вікон немає, ≤ 10; інакше `422 ECR-REQ-0422` `deploymentWindowsInvalid`; причина обов'язкова; рядок `sys_ecr.SystemSetting` `Jobs.DeploymentWindows`, початкове — конфігурація `Jobs:DeploymentWindows`; подія безпеки `JobDeploymentWindowsUpdated`; відповідь — `DeploymentWindowsView`) | 8 |
+| `PUT` | `/api/v1/settings/job-windows/{code}` | `System.ManageJobSchedules` (✎ огляд #1307: було `System.RunJob`; причина обов'язкова, ≤ 300; `HH:mm-HH:mm` для вікна (через північ — можна), `HH:mm` для щоденного запуску, інакше `422 ECR-REQ-0422`; невідомий код — `404 ECR-JOB-0404`; перетин із вікнами викладки — попередження у відповіді; подія безпеки `JobWindowUpdated`; діє без перезапуску) | 8 |
 | `GET` | `/api/v1/maintenance/window` | — (будь-хто, хто увійшов; ✎ project-window, етап 7, порція 2, P7b: стан вікна обслуговування нічного перенесення для банера) | 8 |
 | `POST` | `/api/v1/maintenance/archive-transfer/run-now` | `System.RunJob` (✎ integ-archive-test-trigger, 16.12: ЛИШЕ ТЕСТОВІ СТЕНДИ — ручний запуск нічного диригента перенесення зі стиснутим розкладом; вимкнено типово — `404` без тіла, вмикає лише ключ `Testing:ArchiveTransferManualRun = true`; `202` `{ jobId }`, `409 ECR-JOB-0409` (`archiveTransferRunning`) — вікно обслуговування оголошено/пауза чи диригент у черзі; подія `ArchiveTransferManualRunRequested`) | 8 |
 | `GET` | `/api/v1/me` | — | 1 |
@@ -5546,6 +5550,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/documents/{id}/edit-assignments/apply-set` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `POST` | `/api/v1/documents/{id}/edit-assignments/copy` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `GET` | `/api/v1/me/edit-assignments` | — (лише рядки самого викликача) | 8 |
+| `POST` | `/api/v1/documents/{id}/edit-assignments/{assignmentId}/reassign-issuer` | — (той, хто видає передачі документа: власник у режимі власника / `SysAdmin`; Legacy — автор ∨ `Manage`; обробник) | 8 |
 | `POST` | `/api/v1/documents/{id}/owner` | — (власник документа ∨ `Manage` проєкту; обробник; D-443: передача власника, подія `DocumentOwnerTransferred`; ✎ аудит BL-3: поки хоч один аркуш×період документа `Submitted` — 409 `ECR-DOC-0409` `err.ECR-DOC-0409.documentOwnerTransferSubmitted` з `count`, перевірка під `UPDLOCK, HOLDLOCK` у транзакції передачі) | 8 |
 | `GET` | `/api/v1/documents/{id}/discussions/summary` | `Document.View` (чат таблиці, TC: лічильники всіх таблиць документа одним запитом; лише таблиці, які викликач бачить, і лише з повідомленнями; невидимий документ — 404; рядок несе `revision` чату; `ETag` з усіх полів → `If-None-Match` дає 304; ✎ WEB-5: `Cache-Control: no-store`; ✎ TC02: чат копії аркуша — окремий рядок із `sheetCopyId` і ключем `key` = `КОД` (оригінал) / `КОД#<sheetCopyId>` (копія), як `sheetStates`) | 8 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableCode}/messages` | `Document.View` (TC: те саме рішення про доступ, що й зріз таблиці — схована таблиця = 404 `ECR-DOC-0404`; `before`/`after`/`limit`/`periodKey`; `ETag` → 304; ✎ WEB-5: `Cache-Control: no-store`; ✎ TC02: необов'язковий query `sheetCopyId` (`doc.DocumentSheet.Id` копії; немає — оригінал) на КОЖНОМУ маршруті чату таблиці нижче; `sheetCopyId`, що не є копією аркуша цієї таблиці у цьому документі, — та сама 404, що й схована таблиця; копія видима, коли видима таблиця; права `Document.Discuss`/`DiscussModerate` ті самі) | 8 |
@@ -5700,6 +5705,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/consistency/run` | `System.RunJob` | 5 |
 | `GET` | `/api/v1/health/facts` | `System.ViewHealth` | 5 |
 | `GET` | `/api/v1/health/partitions/script` | `System.ViewHealth` | 5 |
+| `GET` | `/api/v1/health/orphaned-edit-assignments` | `System.ViewHealth` | 8 |
+| `POST` | `/api/v1/health/orphaned-edit-assignments/reassign` | `Document.AdministerAll` (обробник) | 8 |
 | `GET` | `/api/v1/document-sources` | `Calculation.ManageSourceBinding` (✎ P4: замінює `/document-source-bindings`) | 5 |
 | `PUT` | `/api/v1/document-sources/{templateId}/source-state` | `Calculation.ManageSourceBinding` | 5 |
 | `PUT` | `/api/v1/document-sources/{templateId}/flags` | `Calculation.ManageSourceBinding` (тіло: лише `recalculateDependents`; біта `readFromDocument` немає; порт `IDocumentSourceStore` замінює `IDocumentSourceBindingStore`) | 5 |
@@ -7011,6 +7018,10 @@ public sealed record RowDto(
 
 P-1129-ACCESS (порція 4): перемикання режиму доступу до документів проєкту (`PUT /projects/{id}/document-access-mode`). `FindForUpdateAsync` — проєкт під блоком рядка (`UPDLOCK, HOLDLOCK`, той самий, що бере створення документа); `ListBusyAsync` — причини `409 accessModeBusy` (подані аркуші, надіслані й не погоджені передачі, діючі передачі не від власника). Усе — в транзакції викликача.
 
+#### `IOrphanedEditAssignmentStore`
+
+integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прострочені), чий видавець (`DelegatedByUserId`) вимкнений — за R7 вони не діють. `CountAsync` і `ListAsync(limit)` — один запит (передача ⋈ видавець ⋈ документ ⋈ власник), без N+1; рядок несе `OwnerActive`, щоб масова переприв'язка пропускала документ із вимкненим власником. Дії: `POST …/edit-assignments/{assignmentId}/reassign-issuer` — переприв'язати видавця (режим власника — до власника документа, Legacy — до викликача; `409 ECR-DOC-0409 editAssignmentState` зі `state` = `IssuerActive` | `OwnerInactive`; подія `EditAssignmentIssuerReassigned` {documentId, assignmentId, fromIssuerUserId, toIssuerUserId, via}); `GET /health/orphaned-edit-assignments` (`System.ViewHealth`, count + до 200 рядків) і `POST …/reassign` (`Document.AdministerAll`; новий видавець — за тим самим правилом, що й у дії над документом: режим власника — власник документа, Legacy — сам адміністратор; перелік — лише кандидати, стан кожної передачі (видавець досі вимкнений, новий видавець активний, передача й документ є) перевіряється знову в транзакції під її блоком; відповідь `{reassigned, skippedOwnerInactive, skippedChanged, remaining}`; огляд L PR #1307, LOW-1/LOW-2). `EditAssignmentDto.issuerActive` = `false` — панель документа показує «не діє: видавець вимкнений». R7 не змінюється: вимкнення людини гасить її повноваження, відновлює їх лише явна дія з аудитом.
+
 #### `IEditAssignmentStore`, `IEditorSetStore`, `IEditAssignmentManagementStore`
 
 Сховища передач зрізу документа виконавцям (`doc.EditAssignment*`, міграція `EA1EditAssignment`) і наборів виконавців власника (`doc.EditorSet*`). Вибірка конкретної передачі — завжди за парою `(DocumentId, Id)`, набору — `(OwnerUserId, Id)`: чужа чи відсутня дає `null` (одна відповідь «не знайдено»). `FindForUpdateAsync` — рядок передачі під `UPDLOCK` для переходів станів (Fill/Validate/Return). `ReadFactsForGateAsync` — факти передач документа для користувача, що пише, під `REPEATABLEREAD, ROWLOCK` на передачах І на його рядку виконавця: повторна перевірка в транзакції запису під блокуванням аркуша (`PatchCellsHandler`, `CreateRowHandler`); спільні блокування тримаються до коміту, тож перехід станів чекає запис, а зафіксований перехід видно (блокуюче читання не користується RCSI-знімком). Рішення «підйом Read → Write / `LockedByOwner` / `AssignmentFilled` / `AssignmentValidated` / `AssignmentExpired`» — чиста функція `EditAssignmentGuard` у `EditRules.CanEdit`; `AccessDecisionService` читає передачі лише для документа, у якого вони є (ознака — `EXISTS` у запиті умов доступу).
@@ -7965,7 +7976,7 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
   наявні проєкти зберегли своє число як власне. Додано `doc.Project.OwnerUserId`, колонки правила шаблону в
   `doc.ProjectTemplate` (`RuleKind`, `PeriodPolicyId`, `WindowOffsetDays`, `YearEndAutoReopen` — поки без поведінки) і
   журнал `doc.ProjectWindowChange`.
-- Системне налаштування `Projects.WindowOffsetDays` (`sys_ecr.SystemSetting`, типово 45, межі 0…3660).
+- Системне налаштування `Projects.WindowOffsetDays` (`sys_ecr.SystemSetting`, типово 90 (було 45), межі 0…3660).
 - Порти: `IProjectWindowResolver` (єдине місце арифметики вікна; прямий `YearGraceWindow.For` поза ним забороняє
   `ProjectWindowResolverOnlyTests`) і `IProjectWindowDefaults` (системне типове з кешем вузла).
 - Контракт API не змінено: `projectYearGraceOffsetDays` календаря періодів — чинне зміщення проєкту (своє або системне).
@@ -8453,3 +8464,17 @@ P-1129-ACCESS (порція 4): перемикання режиму доступ
 - Порт `IMyProjectTasksStore.ListLastYearSourcesAsync` — один запит (останній рік, проєкт-джерело, наступник, рядок
   переходу), ≤ 1000 рядків. Тексти — `seed/features/PROJECTS-my-tasks-source.sql` (`myTasks.projectTasks.noSuccessor`,
   `…noSuccessorStreams`, `…noSuccessorStream`).
+
+## ✎ 2026-12-17 Час фонових задач на екрані (integ-job-windows-screen)
+
+- Ендпоінти `/api/v1/settings/job-windows` (вище); перелік задач — `JobWindowCatalog` (Application), клієнт кодів не знає.
+- Порт `IJobWindowStore` — рядки `Jobs.Window.<код>` у `sys_ecr.SystemSetting` (читання, upsert) і останній прогін задачі з
+  `itg.MaintenanceRun`; `IJobWindowSettings` — чинне значення з кешем вузла (60 с, `Invalidate`); `IJobWindowRescheduler` —
+  переставляє тригери Quartz змінених задач (одразу після збереження і щохвилинною звіркою `RecurringScheduleService`).
+- Нових об'єктів БД немає (GRANT без змін).
+- ✎ Огляд #1307: `GET` віддає `deploymentWindows` як `DeploymentWindowsView` `{ windows, value, source, configKey, configuredValue,
+  modifiedAt, modifiedBy, maxCount }` (було — масив рядків); вікна викладки рахуються з `sys_ecr.SystemSetting`
+  `Jobs.DeploymentWindows` → конфігурація `Jobs:DeploymentWindows` → немає (`DeploymentWindowList`), у коді їх немає (сторож
+  `DeploymentWindowsNotInCodeTests`). Зміна часу задач і вікон викладки — нове глобальне право `System.ManageJobSchedules`
+  (безпечне; з вбудованих ролей — лише `SystemAdministrator` шаблоном `%`); `System.RunJob` вікон більше не змінює. Порт
+  `IJobWindowStore` + `GetDeploymentWindowsAsync`/`WriteDeploymentWindowsAsync`, `IJobWindowSettings` + `ConfiguredDeploymentWindows`.

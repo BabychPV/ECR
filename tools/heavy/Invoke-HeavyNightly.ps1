@@ -310,6 +310,17 @@ try {
         }
     }
     if (-not $SkipOpen) {
+        # ✎ perf-open (all1217): what the user waits for first — document + tables + first screen of the largest table
+        # (the grid asks `compact?rows=100` before the whole slice); open_doc below stays the whole slice.
+        $t0 = Get-Date; $bad = ''
+        foreach ($path in "/api/v1/documents/${bigDoc}?periodKey=$bigPeriod", "/api/v1/documents/$bigDoc/tables?periodKey=$bigPeriod", "/api/v1/documents/$bigDoc/tables/$bigTable/compact?rows=100") {
+            $r = Call 'GET' $path
+            if ($r.Status -ne 200) { $bad = "HTTP $($r.Status) on $path"; break }
+        }
+        $sec = ((Get-Date) - $t0).TotalSeconds
+        if ($bad) { Add-Row 'open_head' $sec $bad "doc $bigDoc period $bigPeriod"; $runFailed = $true }
+        else { Add-Row 'open_head' $sec 'OK' "doc $bigDoc period $bigPeriod table $bigTable (document + tables + first screen, cold)" }
+
         $t0 = Get-Date; $bad = ''
         foreach ($path in "/api/v1/documents/${bigDoc}?periodKey=$bigPeriod", "/api/v1/documents/$bigDoc/tables?periodKey=$bigPeriod", "/api/v1/documents/$bigDoc/tables/$bigTable") {
             $r = Call 'GET' $path

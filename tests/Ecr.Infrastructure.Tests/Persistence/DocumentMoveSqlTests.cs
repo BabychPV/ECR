@@ -821,9 +821,11 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
         ["ext.SourceEventLink"] = "Counted", ["ext.RowWindowValue"] = "Counted",
 
         // їде за документом, ні Move, ні Reverse не пишуть: шапка, індекс пошуку, позначка читання, результат перевірки, журнали
+        // integ-recalc-coalesce: позначка «змінено під час перерахунку» — ключ DocumentId; Move відмовляє при живих задачах, тож
+        // позначка лишається лише від упалого процесу, і прибиральник доробляє перерахунок документа вже в цільовому проєкті.
         ["doc.DocumentHeaderValue"] = "Follows", ["doc.DocumentIndexValue"] = "Follows", ["doc.TableDiscussionRead"] = "Follows",
         ["wf.ValidationResult"] = "Follows", ["ext.SourceEventMap"] = "Follows", ["ext.SourceEventFieldMap"] = "Follows", ["ext.SourceEventValueMap"] = "Follows",
-        ["doc.SheetPeriodWaiver"] = "Follows", ["itg.JobProgress"] = "Follows", ["itg.JobRunHistory"] = "Follows", ["aud.CellChange"] = "Follows", ["aud.RowChange"] = "Follows",
+        ["doc.SheetPeriodWaiver"] = "Follows", ["itg.JobProgress"] = "Follows", ["itg.JobRunHistory"] = "Follows", ["itg.DocumentRecalcMark"] = "Follows", ["aud.CellChange"] = "Follows", ["aud.RowChange"] = "Follows",
 
         // архів незмінний (B69): будь-який рядок документа — відмова перенесення
         ["arc.AuditCellChange"] = "Archive", ["arc.CalculationResult"] = "Archive", ["arc.CalculationStep"] = "Archive",

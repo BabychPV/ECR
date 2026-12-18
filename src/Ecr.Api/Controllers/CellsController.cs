@@ -1,4 +1,4 @@
-﻿using Ecr.Application.Documents;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Errors;
@@ -57,26 +57,57 @@ public sealed class CellsController(
     /// Ті самі права, видимість і дані, що <see cref="GetSlice"/> (той самий обробник); лише рядки згорнуто: коди колонок —
     /// один раз, комірка — пара «індекс, значення», десяткові без хвостових нулів. HSE401 на live: 9,5 МБ → 4,4 МБ.
     /// ✎ perf-doc93: <c>rows</c> — лише перші рядки в порядку сітки (перший екран великої таблиці; межа
-    /// 1..1000, поза нею — притискається) і <c>totalRows</c> — скільки рядків
+    /// 1..2000, поза нею — притискається) і <c>totalRows</c> — скільки рядків
     /// у зрізі всього; без <c>rows</c> — увесь зріз, <c>totalRows</c> немає.
+    /// ✎ perf-open (all1217): сторінки — курсором, не зсувом: відповідь з <c>rows</c> несе <c>nextCursor</c>; наступна
+    /// сторінка — <c>cursor</c> + <c>limit</c> (рядки ПІСЛЯ останнього виданого в порядку сітки; <c>limit</c> 1..2000, 0 —
+    /// 2000, поза межами — 422). Курсор непрозорий: клієнт віддає те, що отримав.
     /// </remarks>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="tableInstanceId">Екземпляр таблиці.</param>
+    /// <param name="rows">Перший екран: перші рядки в порядку сітки (1..2000, притискається).</param>
+    /// <param name="cursor">Курсор наступної сторінки з попередньої відповіді (<c>nextCursor</c>).</param>
+    /// <param name="limit">Розмір сторінки за курсором: 1..2000, 0 — 2000.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpGet("tables/{tableInstanceId:long}/compact")]
     [ProducesResponseType<CompactTableSliceDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<CompactTableSliceDto>> GetCompactSlice(
-        long documentId, long tableInstanceId, [FromQuery] int? rows, CancellationToken ct)
+        long documentId, long tableInstanceId, [FromQuery] int? rows, [FromQuery] string? cursor, [FromQuery] int limit,
+        CancellationToken ct)
     {
         var profile = await ProfileAsync(ct).ConfigureAwait(false);
+        var max = Ecr.Application.Documents.GetTableSliceHandler.MaxHeadRows;
 
-        if (rows is { } take)
+        int? take = null;
+        if (!string.IsNullOrEmpty(cursor))
         {
-            var (head, totalRows) = await sliceHandler
-                .HandleHeadAsync(
-                    documentId, tableInstanceId, profile, currentUser.Language,
-                    Math.Clamp(take, 1, Ecr.Application.Documents.GetTableSliceHandler.MaxHeadRows), ct)
+            take = limit == 0 ? max : limit;
+            if (take is < 1 || take > max)
+            {
+                throw new Ecr.Application.Errors.BusinessRuleException(
+                    Ecr.Domain.Errors.ErrorCodes.RequestInvalid,
+                    $"Розмір сторінки поза межами 1..{max.ToString(System.Globalization.CultureInfo.InvariantCulture)}.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-REQ-0422.pageSizeOutOfRange",
+                        ["max"] = max.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    });
+            }
+        }
+        else if (rows is { } first)
+        {
+            take = Math.Clamp(first, 1, max);
+        }
+
+        if (take is { } size)
+        {
+            var (page, totalRows, nextCursor) = await sliceHandler
+                .HandlePageAsync(documentId, tableInstanceId, profile, currentUser.Language, cursor, size, ct)
                 .ConfigureAwait(false);
-            Observability.EcrMetrics.ReportCount(HttpContext, head.Rows.Sum(r => r.Cells.Count));
-            return CompactTableSliceDto.From(head) with { TotalRows = totalRows };
+            Observability.EcrMetrics.ReportCount(HttpContext, page.Rows.Sum(r => r.Cells.Count));
+            return CompactTableSliceDto.From(page) with { TotalRows = totalRows, NextCursor = nextCursor };
         }
 
         var slice = await sliceHandler

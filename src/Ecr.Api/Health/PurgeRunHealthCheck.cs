@@ -366,7 +366,7 @@ public sealed class CalcPurgeHealthCheck(
             + "(superseded-results-sweep) and the operations runbook, section 8.")
     {
         NotDeleting = "The cleanup of superseded calculation runs has deleted nothing since {since}, although {candidates} runs "
-            + "are waiting. Check that the service runs during the night window (Calculations:SupersededPurge:NightWindow) "
+            + "are waiting. Check that the service runs during the night window (Jobs, Schedules tab) "
             + "and the job log (superseded-results-sweep).",
         DryRunOnly = "Deletion by the cleanup of superseded calculation runs is switched off "
             + "(Calculations:SupersededPurge:Enabled or DeleteEnabled = false): passes only count candidates.",

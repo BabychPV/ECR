@@ -426,7 +426,7 @@ describe('відкликання по місяцях (рецензія №4)', (
     await openMore();
     const items = await screen.findAllByTestId('document-recall');
     expect(items.map((item) => item.getAttribute('data-period-key'))).toEqual([String(May)]);
-    expect(items[0]?.textContent).toBe('⟦workflow.recall⟧');
+    expect(items[0]?.textContent).toBe('⟦workflow.recall⟧⟦workflow.recallMenuHint⟧');
     expect(screen.queryByRole('button', { name: /workflow\.approve/ })).toBeNull();
 
     fireEvent.click(items[0] as HTMLElement);

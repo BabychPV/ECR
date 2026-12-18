@@ -50,6 +50,75 @@ public sealed class CompactTableSliceDtoTests
         Assert.Contains("\"x\":true", json2, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// ✎ D3 (all1217): права й формати комірок у компактній формі — групами за індексами рядків і колонок; розгорнуті
+    /// назад, це ТІ САМІ мапи (кожна відмова на своїй комірці, жодної зайвої чи загубленої). Ключ, що не розкладається на
+    /// рядок і колонку зрізу, лишається в мапі зрізу. Мутації: загубити групу / зсунути індекс рядка / не лишити
+    /// нерозкладний ключ → червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    public void Права_й_формати_групами_розгортаються_в_ті_самі_мапи()
+    {
+        var rows = new[]
+        {
+            new RowDto("r:1", 0, "Data", null, "v1", new Dictionary<string, object?> { ["A"] = 1m }),
+            new RowDto("r2", 0, "Data", null, "v2", new Dictionary<string, object?> { ["B"] = 2m }),
+            new RowDto("r3", 0, "Data", null, "v3", new Dictionary<string, object?>()),
+        };
+        var green = new Ecr.Application.Templates.CellFormatDto("#00FF00", null, false);
+        var bold = new Ecr.Application.Templates.CellFormatDto(null, null, true);
+        var permissions = new Dictionary<string, string>
+        {
+            ["r:1:C"] = "CalculatedCell",
+            ["r3:C"] = "CalculatedCell",
+            ["r2:A"] = "ColumnReadOnly",
+            ["r3:A"] = "PeriodClosed",
+            ["ghost:A"] = "CalculatedCell",
+        };
+        var formats = new Dictionary<string, Ecr.Application.Templates.CellFormatDto>
+        {
+            ["r:1:A"] = green, ["r2:A"] = green, ["r3:A"] = green, ["r2:B"] = bold,
+        };
+        var slice = new TableSliceDto(55, 202_601, [], rows, permissions, new Dictionary<string, string>(), formats);
+
+        var compact = CompactTableSliceDto.From(slice);
+
+        Assert.Equal(permissions, Expand(compact, compact.Permissions?.Values, compact.Permissions?.Groups, compact.Slice.CellPermissions));
+        Assert.Equal(formats, Expand(compact, compact.Formats?.Values, compact.Formats?.Groups, compact.Slice.CellFormats));
+        Assert.Equal(["ghost:A"], compact.Slice.CellPermissions.Keys);   // рядка немає в зрізі — лишається ключем
+        Assert.Empty(compact.Slice.CellFormats!);
+        Assert.Equal(["CalculatedCell", "ColumnReadOnly", "PeriodClosed"], compact.Permissions!.Values.Order());
+        Assert.Equal([green, bold], compact.Formats!.Values);
+        Assert.Contains("C", compact.CellColumns);   // колонку лише з правами дописано до кодів
+
+        var json = JsonSerializer.Serialize(compact, Web);
+        Assert.DoesNotContain("r3:C", json, StringComparison.Ordinal);
+
+        // Порожні мапи — без груп, мапи зрізу порожні (клієнт: немає запису = немає відмови).
+        var empty = CompactTableSliceDto.From(slice with { CellPermissions = new Dictionary<string, string>(), CellFormats = null });
+        Assert.Null(empty.Permissions);
+        Assert.Null(empty.Formats);
+        Assert.Empty(empty.Slice.CellPermissions);
+    }
+
+    private static Dictionary<string, T> Expand<T>(
+        CompactTableSliceDto compact,
+        IReadOnlyList<T>? values,
+        IReadOnlyList<CompactCellGroupDto>? groups,
+        IReadOnlyDictionary<string, T>? rest)
+    {
+        var result = new Dictionary<string, T>(rest ?? new Dictionary<string, T>(), StringComparer.Ordinal);
+        foreach (var group in groups ?? [])
+        {
+            foreach (var row in group.Rows)
+            {
+                result.Add($"{compact.Rows[row].RowKey}:{compact.CellColumns[group.Column]}", values![group.Value]);
+            }
+        }
+
+        return result;
+    }
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [InlineData("6.0000000000000000", "6")]

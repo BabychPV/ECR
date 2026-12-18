@@ -162,6 +162,17 @@ export function fillEditAssignment(documentId: number, id: number): Promise<Edit
   });
 }
 
+/**
+ * ✎ access-gaps AC-19 `POST …/{id}/reassign-issuer`: видавець вимкнений — передача не діє; переприв'язати до власника
+ * документа (режим власника) чи до себе (Legacy). Подія аудиту на сервері.
+ */
+export function reassignEditAssignmentIssuer(documentId: number, id: number): Promise<EditAssignment> {
+  return apiFetch<EditAssignment>(
+    `/api/v1/documents/${String(documentId)}/edit-assignments/${String(id)}/reassign-issuer`,
+    { method: 'POST' },
+  );
+}
+
 /** ✎ P-1129-ACCESS (AC-9) `POST …/{id}/recall`: відкликати надіслане власникові — лише сам виконавець, до погодження. */
 export function recallEditAssignment(documentId: number, id: number): Promise<EditAssignment> {
   return apiFetch<EditAssignment>(`/api/v1/documents/${String(documentId)}/edit-assignments/${String(id)}/recall`, {

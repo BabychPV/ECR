@@ -145,8 +145,8 @@ public sealed class GetTableSliceHandler(
                                            AccessProfile profile, string language, CancellationToken ct)
         => HandleCoreAsync(documentId, tableInstanceId, profile, language, rowLimit: null, head: null, ct);
 
-    /// <summary>Найбільше рядків «першого екрана» (<see cref="HandleHeadAsync"/>).</summary>
-    public const int MaxHeadRows = 1000;
+    /// <summary>Найбільше рядків «першого екрана» (<see cref="HandleHeadAsync"/>) і сторінки (<see cref="HandlePageAsync"/>).</summary>
+    public const int MaxHeadRows = 2000;
 
     /// <summary>
     /// ✎ perf-doc93: перші <paramref name="rows"/> рядків зрізу в порядку сітки — ті самі права, накладки й мапи, що й у
@@ -159,14 +159,38 @@ public sealed class GetTableSliceHandler(
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(rows, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MaxHeadRows);
-        var head = new HeadInfo();
+        var (slice, totalRows, _) = await HandlePageAsync(documentId, tableInstanceId, profile, language, cursor: null, rows, ct)
+            .ConfigureAwait(false);
+        return (slice, totalRows);
+    }
+
+    /// <summary>
+    /// ✎ perf-open (all1217): сторінка зрізу — до <paramref name="rows"/> рядків ПІСЛЯ курсора в порядку сітки (той самий,
+    /// що в <see cref="HandleAsync"/>: Ordinal опису рядка, далі Id), з тими самими правами, накладками й мапами лише для
+    /// них, кількість рядків усього і курсор наступної сторінки (<c>null</c> — сторінка остання). Курсор — непрозорий ключ
+    /// порядку останнього виданого рядка (<see cref="TableSliceCursor"/>), а не зсув: рядок, доданий чи видалений між
+    /// запитами, не зсуває межу наступної сторінки (конвенція API — курсор, не offset). Без курсора — з початку;
+    /// зіпсований курсор — теж з початку (як <c>CampaignCursor</c>): клієнт звіряє склеєне з <c>totalRows</c>.
+    /// </summary>
+    /// <returns>Зріз рядків сторінки, кількість рядків усього зрізу і курсор наступної сторінки.</returns>
+    public async Task<(TableSliceDto Slice, int TotalRows, string? NextCursor)> HandlePageAsync(
+        long documentId, long tableInstanceId, AccessProfile profile, string language, string? cursor, int rows,
+        CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(rows, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MaxHeadRows);
+        var head = new HeadInfo { After = TableSliceCursor.Decode(cursor) };
         var slice = await HandleCoreAsync(documentId, tableInstanceId, profile, language, rows, head, ct).ConfigureAwait(false);
-        return (slice, head.TotalRows);
+        return (slice, head.TotalRows, head.NextCursor);
     }
 
     private sealed class HeadInfo
     {
+        public TableSliceCursor.Key? After { get; init; }
+
         public int TotalRows { get; set; }
+
+        public string? NextCursor { get; set; }
     }
 
     private async Task<TableSliceDto> HandleCoreAsync(long documentId, long tableInstanceId,
@@ -242,8 +266,16 @@ public sealed class GetTableSliceHandler(
         //    НОВУ версію зі СТАРИМ значенням — і наступна правка проходила
         //    перевірку версії, мовчки затираючи чужу. Стара версія з новим
         //    значенням безпечна: гірше, що буває, — зайвий 409.
-        var rowIds = await rowStore.GetRowIdsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
-                                   .ConfigureAwait(false);
+        // ✎ perf-open (all1217): сторінка — ключ, Id, версія й ознака осиротілості рядків ОДНИМ запитом (`GetRowsAsync`,
+        // той самий предикат і архівний фолбек), а не трьома (Id, версії, осиротілі) на кожну сторінку.
+        IReadOnlyList<RowState>? pageRows = rowLimit is null
+            ? null
+            : await rowStore.GetRowsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
+                .ConfigureAwait(false);
+        var rowIds = pageRows is not null
+            ? pageRows.ToDictionary(r => r.RowKey, r => r.Id, StringComparer.Ordinal)
+            : await rowStore.GetRowIdsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
+                .ConfigureAwait(false);
 
         // ✎ HU-16 (Q-17): склад рядків таблиці «місяці в колонках» — за якорем року. Екземпляр не-якірного періоду
         // (Scheduled/Open…), створений до прапора чи до появи якоря, не має дзеркал — добираємо їх (лише рядки).
@@ -275,7 +307,13 @@ public sealed class GetTableSliceHandler(
                     reread = true;
                 }
 
-                if (reread)
+                if (reread && pageRows is not null)
+                {
+                    pageRows = await rowStore.GetRowsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
+                        .ConfigureAwait(false);
+                    rowIds = pageRows.ToDictionary(r => r.RowKey, r => r.Id, StringComparer.Ordinal);
+                }
+                else if (reread)
                 {
                     rowIds = await rowStore.GetRowIdsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
                                            .ConfigureAwait(false);
@@ -292,17 +330,26 @@ public sealed class GetTableSliceHandler(
             var ordinals = table.Rows.Where(r => !r.IsDeleted)
                 .GroupBy(r => r.RowKeyValue, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => g.First().Ordinal, StringComparer.Ordinal);
-            var kept = rowIds
-                .OrderBy(kv => ordinals.TryGetValue(kv.Key, out var o) ? o : int.MaxValue)
-                .ThenBy(kv => kv.Value)
-                .Take(limit)
-                .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+            // ✎ perf-open (all1217): сторінка — рядки з ключем порядку (Ordinal, Id) ПІСЛЯ курсора (keyset), а не зсув.
+            var after = head.After;
+            var ordered = rowIds
+                .Select(kv => (kv.Key, Id: kv.Value, Order: new TableSliceCursor.Key(
+                    ordinals.TryGetValue(kv.Key, out var o) ? o : int.MaxValue, kv.Value)))
+                .Where(r => after is null || r.Order.CompareTo(after.Value) > 0)
+                .OrderBy(r => r.Order)
+                .Take(limit + 1)
+                .ToList();
+            var page = ordered.Take(limit).ToList();
+            head.NextCursor = ordered.Count > limit ? TableSliceCursor.Encode(page[^1].Order) : null;
+            var kept = page.ToDictionary(r => r.Key, r => r.Id, StringComparer.Ordinal);
             rowIds = kept;
             headRowIds = [.. kept.Values];
         }
 
-        var versions = await rowStore.GetRowVersionsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
-                                     .ConfigureAwait(false);
+        var versions = pageRows is not null
+            ? pageRows.ToDictionary(r => r.RowKey, r => r.RowVersion, StringComparer.Ordinal)
+            : await rowStore.GetRowVersionsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
+                .ConfigureAwait(false);
 
         // 2. Значення — ОДИН запит на весь зріз. N+1 тут коштує бюджету
         //    1.5 с на 500×60 (tz/08 §8.2).
@@ -317,20 +364,15 @@ public sealed class GetTableSliceHandler(
                 .ConfigureAwait(false);
 
         // 3. Права — ОДИН виклик на весь зріз, не по комірці.
-        // ✎ perf-doc93: перший екран — той самий `Decide` лише на свої рядки (`CanEditCellsAsync`), не на весь зріз.
-        var decisions = headRowIds is null
-            ? await access.CanEditSliceAsync(profile, tableInstanceId, ct).ConfigureAwait(false)
-            : await access.CanEditCellsAsync(
-                    profile,
-                    tableInstanceId,
-                    new Domain.ValueObjects.PeriodKey(instance.PeriodKey),
-                    [
-                        .. headRowIds.SelectMany(rowId => table.Columns
-                            .Where(c => !c.IsDeleted)
-                            .Select(c => new Domain.ValueObjects.CellAddress(new Domain.ValueObjects.PeriodKey(instance.PeriodKey), rowId, c.Id))),
-                    ],
-                    ct)
-                .ConfigureAwait(false);
+        // ✎ perf-doc93: перший екран — той самий `Decide` лише на свої рядки, не на весь зріз.
+        // ✎ perf-open (all1217): сторінка — той самий прохід зрізу з мемо класу рядка (`SliceRowsDecisionsAsync`: запис і
+        // фарбування з ОДНОГО контексту зрізу), а не
+        // поштучний `Decide` на кожну адресу (`CanEditCellsAsync`: 2 000 рядків × 45 колонок = 90 тис. викликів на сторінку).
+        var pageDecisions = headRowIds is null
+            ? null
+            : await access.SliceRowsDecisionsAsync(profile, tableInstanceId, headRowIds, ct).ConfigureAwait(false);
+        var decisions = pageDecisions?.Edit
+            ?? await access.CanEditSliceAsync(profile, tableInstanceId, ct).ConfigureAwait(false);
 
         var keyById = rowIds.ToDictionary(kv => kv.Value, kv => kv.Key);
 
@@ -375,8 +417,10 @@ public sealed class GetTableSliceHandler(
             decisions = Calculations.MonthRowResultOverlay.MarkCalculated(decisions, table, rowIds, monthColumns);
         }
 
-        var orphans = await rowStore.GetOrphanFlagsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
-                                    .ConfigureAwait(false);
+        var orphans = pageRows is not null
+            ? pageRows.ToDictionary(r => r.Id, r => r.IsOrphaned)
+            : await rowStore.GetOrphanFlagsAsync(tableInstanceId, new Domain.ValueObjects.PeriodKey(instance.PeriodKey), ct)
+                .ConfigureAwait(false);
 
         // ⛔ Позначення одиниці РОЗВ'ЯЗУЄТЬСЯ, а не лишається порожнім.
         // Тут стояло `UnitSymbol: null` — і поле, оголошене в контракті,
@@ -583,7 +627,10 @@ public sealed class GetTableSliceHandler(
         // ⛔ CELL-STYLE P1A: «можна фарбувати» — рішення запису `PATCH …/cell-styles` (`CanStyleSliceAsync` = те саме
         // `Decide(ignoreColumnFlags: true)`, що й `CanClearCellsAsync`), НЕ `CellPermissions`: ті враховують ознаки
         // колонки «обчислювана»/«лише читання», а для кольору вони не заважають. Лише видимі колонки (S6).
-        var styleDecisions = await access.CanStyleSliceAsync(profile, tableInstanceId, ct).ConfigureAwait(false);
+        // ✎ perf-open (all1217): перший екран / сторінка — те саме рішення фарбування лише на свої рядки, як і права вище.
+        // Доти перший екран HSE401 рахував колір для всіх 6 430 рядків (~75–180 мс із ~200–380 мс запиту), а віддавав сотню.
+        var styleDecisions = pageDecisions?.Style
+            ?? await access.CanStyleSliceAsync(profile, tableInstanceId, ct).ConfigureAwait(false);
         var styleAccess = CellStyleAccessPolicy.Build(
             styleDecisions, keyById, columns.ToDictionary(c => c.Id, c => c.Code));
 

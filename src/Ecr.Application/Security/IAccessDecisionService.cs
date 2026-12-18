@@ -180,6 +180,14 @@ public interface IAccessDecisionService
         AccessProfile profile, long tableInstanceId, CancellationToken ct);
 
     /// <summary>
+    /// ✎ perf-open (all1217): сторінка зрізу — <see cref="CanEditSliceAsync"/> і <see cref="CanStyleSliceAsync"/> лише для
+    /// рядків <paramref name="rowIds"/>, з ОДНОГО контексту зрізу (той самий прохід із мемо класу рядка); рядки поза зрізом
+    /// мовчки пропускаються, порожня множина — жодного рішення.
+    /// </summary>
+    public Task<SliceRowsDecisions> SliceRowsDecisionsAsync(
+        AccessProfile profile, long tableInstanceId, IReadOnlySet<long> rowIds, CancellationToken ct);
+
+    /// <summary>
     /// Те саме, що <see cref="CanEditSliceAsync"/>, але для КІЛЬКОХ зрізів
     /// одним викликом — за сталу кількість звернень до бази, а не за
     /// кількість таблиць (P8, перегляд імпорту книги).
@@ -640,3 +648,10 @@ public static class SheetCopyAccess
 /// <param name="Reopen">Періоди, які профіль може повернути в роботу.</param>
 public sealed record SheetPeriodRights(
     IReadOnlySet<int> Approve, IReadOnlySet<int> SubmitGrant, IReadOnlySet<int> Reopen);
+
+/// <summary>✎ perf-open (all1217): рішення сторінки зрізу — запис (<c>CanEditSliceAsync</c>) і фарбування (<c>CanStyleSliceAsync</c>).</summary>
+/// <param name="Edit">Рішення запису на кожну комірку рядків сторінки.</param>
+/// <param name="Style">Рішення фарбування на кожну комірку рядків сторінки.</param>
+public sealed record SliceRowsDecisions(
+    IReadOnlyDictionary<CellAddress, EditDecision> Edit,
+    IReadOnlyDictionary<CellAddress, EditDecision> Style);

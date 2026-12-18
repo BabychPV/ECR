@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { ActionIcon, Group, Menu, Stack, Table, Text, VisuallyHidden } from '@mantine/core';
+import { ActionIcon, Button, Group, Menu, Stack, Table, Text, VisuallyHidden } from '@mantine/core';
 import { formatMonthName } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { AssignmentBadge } from './AssignmentBadge';
@@ -15,6 +15,8 @@ export interface MatrixActions {
   readonly onEdit?: (assignment: EditAssignment) => void;
   readonly onRepeat?: (assignment: EditAssignment) => void;
   readonly onRemove?: (assignment: EditAssignment) => void;
+  /** ✎ access-gaps AC-19: переприв'язати передачу вимкненого видавця (лише той, хто видає передачі). */
+  readonly onReassignIssuer?: (assignment: EditAssignment) => void;
 }
 
 const Months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
@@ -89,6 +91,7 @@ function MonthsTable({
                 <Text size="xs" c="dimmed" mt="xs" data-testid="assignment-level" data-level={levelOf(a)}>
                   {t('editAssign.levelLabel', { level: levelLabel(levelOf(a)) })}
                 </Text>
+                <IssuerInactive assignment={a} onReassign={actions?.onReassignIssuer} />
               </Table.Td>
               <Table.Td>{actions === undefined ? null : <RowMenu assignment={a} actions={actions} me={me} />}</Table.Td>
             </Table.Tr>
@@ -96,6 +99,32 @@ function MonthsTable({
         </Table.Tbody>
       </Table>
     </Table.ScrollContainer>
+  );
+}
+
+/**
+ * ✎ access-gaps AC-19: видавець вимкнений — за R7 передача не діє (виконавець не бачить і не пише). Не ховаємо: позначка
+ * словом і кнопка переприв'язки для того, хто видає передачі.
+ */
+function IssuerInactive({
+  assignment,
+  onReassign,
+}: {
+  readonly assignment: EditAssignment;
+  readonly onReassign: ((assignment: EditAssignment) => void) | undefined;
+}): JSX.Element | null {
+  if (assignment.issuerActive !== false) return null;
+  return (
+    <Stack gap="xs" mt="xs" data-testid="assignment-issuer-inactive">
+      <Text size="xs" c="statusError" title={t('editAssign.issuerInactiveHint', { issuer: assignment.delegatedByDisplayName })}>
+        {t('editAssign.issuerInactive', { issuer: assignment.delegatedByDisplayName })}
+      </Text>
+      {onReassign === undefined ? null : (
+        <Button size="xs" variant="light" onClick={() => onReassign(assignment)}>
+          {t('editAssign.reassignIssuer')}
+        </Button>
+      )}
+    </Stack>
   );
 }
 
