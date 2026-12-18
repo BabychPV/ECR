@@ -12,7 +12,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// ОДНЕ відкрите з'єднання на всі свої команди, а не відкриває й повертає його в пул на кожну (sp_reset_connection на кожне
 /// повернення); кінець області (Dispose контексту) з'єднання закриває.
 /// </summary>
-/// <remarks>МУТАЦІЯ: прибрати OpenConnection з <c>Apply</c> — червоний (5 відкриттів замість 1).</remarks>
+/// <remarks>МУТАЦІЯ: прибрати OpenConnection з <c>HoldConnection</c> — червоний (5 відкриттів замість 1).</remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -31,7 +31,10 @@ public sealed class RecalcScopeConnectionTests(SqlServerFixture sql)
     {
         var db = sql.CreateContext();
         var connection = db.Database.GetDbConnection();
-        new RecalcCommandTimeout(db, RecalcCommandTimeoutPolicy.From(180)).Apply();
+        var timeout = new RecalcCommandTimeout(db, RecalcCommandTimeoutPolicy.From(180));
+        timeout.Apply();
+        Assert.Equal(ConnectionState.Closed, connection.State);
+        timeout.HoldConnection();
         Assert.Equal(ConnectionState.Open, connection.State);
         Assert.Equal(180, db.Database.GetCommandTimeout());
 
@@ -53,7 +56,9 @@ public sealed class RecalcScopeConnectionTests(SqlServerFixture sql)
 
         if (apply)
         {
-            new RecalcCommandTimeout(db, RecalcCommandTimeoutPolicy.From(180)).Apply();
+            var timeout = new RecalcCommandTimeout(db, RecalcCommandTimeoutPolicy.From(180));
+            timeout.Apply();
+            timeout.HoldConnection();
         }
 
         for (var i = 0; i < 5; i++)
