@@ -11,7 +11,8 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// <summary>
 /// ✎ D-603: прив'язки комірок до PI (<c>ext.CellSourceBinding</c>) ідуть за версією шаблону — клон копіює чинні на
 /// таблиці й колонки клону за кодами, ціль, якої в клоні немає, не копіюється, видалення цілі в чернетці знімає
-/// прив'язку, а відкидання чернетки видаляє її прив'язки разом із нею.
+/// прив'язку, а відкидання чернетки видаляє її прив'язки разом із нею; публікація доводить до чернетки прив'язки, заведені
+/// й зняті на джерелі після клону.
 /// </summary>
 /// <remarks>
 /// ⛔ МУТАЦІЙНИЙ ДОКАЗ: прибрати виклик <c>CopyCellBindingsAsync</c> з <c>SaveCloneAsync</c> — червоніє перший тест;
@@ -178,6 +179,73 @@ public sealed class TemplateVersionCellBindingCarryOverTests(SqlServerFixture sq
         await using var check = builder.CreateContext();
         Assert.False(await check.CellSourceBindings.AsNoTracking().AnyAsync(b => b.TableDefId == draftTableId, ct));
         Assert.Equal(3, await check.CellSourceBindings.AsNoTracking().CountAsync(b => b.TableDefId == doc.TableDefId, ct));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-603")]
+    public async Task Публікація_доводить_до_чернетки_прив_язки_заведені_й_зняті_на_джерелі_після_клону()
+    {
+        var ct = CancellationToken.None;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(columnCount: 1, rowCount: 2, monthColumns: 3, ct: ct);
+        var later = Now.AddHours(1);
+
+        CellSourceBinding kept, removed;
+        string row2;
+        await using (var db = builder.CreateContext())
+        {
+            var row1 = await CellSourceBindingTestKit.RowKeyAsync(db, doc, 0);
+            row2 = await CellSourceBindingTestKit.RowKeyAsync(db, doc, 1);
+            kept = await CellSourceBindingTestKit.BindAsync(db, doc, doc.MonthColumnDefIds[0], row1);
+            removed = await CellSourceBindingTestKit.BindAsync(db, doc, doc.MonthColumnDefIds[1], row1);
+        }
+
+        var draftId = await CloneAsync(builder, doc, ct);
+
+        // Після клону на джерелі: M2 знято, M3 рядка 2 прив'язано наново.
+        CellSourceBinding added;
+        await using (var db = builder.CreateContext())
+        {
+            var source = await db.CellSourceBindings.SingleAsync(b => b.Id == removed.Id, ct);
+            source.Deactivate(later);
+            var mapId = await CellSourceBindingTestKit.RawFieldMapAsync(db, doc.MonthColumnDefIds[2]);
+            added = CellSourceBinding.Create(
+                mapId, doc.TableDefId, doc.MonthColumnDefIds[2], row2, AggregationKind.Sum, isStep: false,
+                CellWindowSpec.CalendarMonth, allowManualOverride: false, await CellSourceBindingTestKit.AnyUserIdAsync(db), later);
+            db.CellSourceBindings.Add(added);
+            await db.SaveChangesAsync(ct);
+        }
+
+        await using (var db = builder.CreateContext())
+        {
+            var userId = await CellSourceBindingTestKit.AnyUserIdAsync(db);
+            var store = new TemplateVersionStore(db);
+            await store.ReconcileCellBindingsAsync(draftId, userId, later.AddHours(1), ct);
+
+            // Повтор нічого не міняє: додана копія вже є, знята вже знята.
+            await store.ReconcileCellBindingsAsync(draftId, userId, later.AddHours(2), ct);
+        }
+
+        await using var check = builder.CreateContext();
+        var draftTable = await TableOfAsync(check, draftId, ct);
+        var codes = await check.ColumnDefs.AsNoTracking()
+            .Where(c => c.TableDefId == draftTable || c.TableDefId == doc.TableDefId)
+            .ToDictionaryAsync(c => c.Id, c => c.Code, ct);
+        var draft = await check.CellSourceBindings.AsNoTracking().Where(b => b.TableDefId == draftTable).ToListAsync(ct);
+
+        Assert.Equal(3, draft.Count);
+        Assert.True(Assert.Single(draft, b => codes[b.ColumnDefId] == codes[kept.ColumnDefId]).IsActive);
+        var gone = Assert.Single(draft, b => codes[b.ColumnDefId] == codes[removed.ColumnDefId]);
+        Assert.False(gone.IsActive);
+        Assert.Equal(later.AddHours(1), gone.ModifiedAt);
+        var copy = Assert.Single(draft, b => codes[b.ColumnDefId] == codes[added.ColumnDefId]);
+        Assert.True(copy.IsActive);
+        Assert.Equal(row2, copy.RowKey);
+        Assert.Equal(added.EntityFieldMapId, copy.EntityFieldMapId);
+        Assert.Equal(AggregationKind.Sum, copy.Aggregation);
+        Assert.False(copy.AllowManualOverride);
+        Assert.Equal(later.AddHours(1), copy.CreatedAt);
     }
 
     private static async Task<int> CloneAsync(TestDocumentBuilder builder, TestDocument doc, CancellationToken ct)
