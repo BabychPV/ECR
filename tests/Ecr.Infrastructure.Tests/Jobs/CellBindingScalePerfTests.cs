@@ -37,8 +37,8 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// стелю файлів спільної бази колекції; база видаляється наприкінці.
 /// </para>
 /// <para>
-/// ⛔ Що доводить: (1) синк без записів (повтор) — СТАЛИЙ набір звернень, крім пачок <c>MERGE ext.CellSourceValue</c>
-/// (⌈60·N / 5000⌉); (2) повтор не кличе патчер і не переписує жодного рядка значень PI; (3) зміна однієї точки
+/// ⛔ Що доводить: (1) синк без записів (повтор) — СТАЛИЙ набір звернень на будь-якому N (значення PI в усі екземпляри й
+/// відбір комірок до запису — одна команда <c>MaterializeCollectedDataJob.SyncCellsSql</c>); (2) повтор не кличе патчер і не переписує жодного рядка значень PI; (3) зміна однієї точки
 /// переписує лише зачеплені комірки (3 прив'язки × N) і кличе патчер лише для них; (4) ціна запису на документ стала —
 /// звернення ростуть лінійно з кількістю записаних документів, не надлінійно. Час — у вивід (без порогів: спільна машина).
 /// </para>
@@ -111,18 +111,17 @@ public sealed class CellBindingScalePerfTests(ITestOutputHelper output)
             foreach (var r in results)
             {
                 var n = r.Documents;
-                var chunks = (int)Math.Ceiling(Bindings * n / (double)MaterializeCollectedDataJob.CellSourceValueChunk);
 
                 // Перший прогін: кожна комірка кожного документа, значення PI — пачками.
                 Assert.Equal(n, r.First.PatcherCalls);
                 Assert.Equal(Bindings * n, r.First.CellsWritten);
                 Assert.Equal(Bindings * n, r.First.SourceRowsWritten);
-                Assert.Equal(chunks, r.First.Seen["MERGE ext.CellSourceValue"]);
+                Assert.Equal(1, r.First.Seen["MERGE ext.CellSourceValue"]);
 
                 // Повтор без нових точок: нічого не пише.
                 Assert.Equal(0, r.Repeat.PatcherCalls);
                 Assert.Equal(0, r.Repeat.SourceRowsWritten);
-                Assert.Equal(chunks, r.Repeat.Seen["MERGE ext.CellSourceValue"]);
+                Assert.Equal(1, r.Repeat.Seen["MERGE ext.CellSourceValue"]);
 
                 // Одна точка: лише M3 рядків тега A (Sum) — у кожному документі.
                 Assert.Equal(n, r.OnePoint.PatcherCalls);
@@ -130,9 +129,9 @@ public sealed class CellBindingScalePerfTests(ITestOutputHelper output)
                 Assert.Equal(RowsOnTagA * n, r.OnePoint.SourceRowsWritten);
             }
 
-            // ⛔ Сталість: повтор без записів — те саме число звернень на будь-якому N (окрім пачок MERGE).
-            var fixedCost = results.Select(r => r.Repeat.Seen.Total - r.Repeat.Seen["MERGE ext.CellSourceValue"]).Distinct().ToList();
-            Assert.True(fixedCost.Count == 1, $"Повтор без змін (без пачок MERGE): {string.Join(", ", fixedCost)} на N = {string.Join(", ", sizes)}");
+            // ⛔ Сталість: повтор без записів — те саме число звернень на будь-якому N.
+            var fixedCost = results.Select(r => r.Repeat.Seen.Total).Distinct().ToList();
+            Assert.True(fixedCost.Count == 1, $"Повтор без змін: {string.Join(", ", fixedCost)} на N = {string.Join(", ", sizes)}");
 
             // ⛔ Лінійність запису: звернень на записаний документ — сталe (±1 на округлення) на будь-якому N.
             var perDocument = results
