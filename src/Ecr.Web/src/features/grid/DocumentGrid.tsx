@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type JSX } from 'react';
-import { ActionIcon, Alert, Badge, Button, Group, List, Modal, Popover, Stack, Text } from '@mantine/core';
+import { ActionIcon, Badge, Button, Group, Popover, Stack, Text } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { RevoGrid } from '@revolist/react-datagrid';
 import { RevoGridDefaults } from './revoGridDefaults';
@@ -28,7 +28,6 @@ import type {
 import { useColumnWidths } from '@/features/preferences/columnWidthsSync';
 import { useFrozenColumns } from '@/features/preferences/frozenColumnsSync';
 import { applyFrozenColumns, defaultFrozenCount, frozenProbesOf, resolveFrozenCount } from './frozenColumns';
-import { FrozenColumnsSelect } from './FrozenColumnsSelect';
 import { cellAppearanceClassOf, cellAppearanceOf, withExplicitTextColour } from './cellAppearance';
 import { cellFormatOf, withCellFormat } from './conditionalAppearance';
 import type { ColourTarget } from './CellColorMenu';
@@ -141,6 +140,15 @@ function withOverrideHistory<S extends { edits: CellEdit[] }>(
 // замінює формулу.
 const ConflictPanel = lazy(async () => ({ default: (await import('./ConflictPanel')).ConflictPanel }));
 const FormulaOverrideReasonDialog = lazy(() => import('./FormulaOverrideReasonDialog'));
+// ⛔ Бюджет чанка сітки: рідкісні діалоги й вміст меню «View ▾» — окремими чанками.
+const GridDialogs = lazy(() => import('./GridDialogs'));
+const GridViewMenu = lazy(() => import('./GridViewMenu'));
+const SaveErrorAlert = lazy(async () => ({ default: (await import('./GridNoticeBlocks')).SaveErrorAlert }));
+const RoundedNotice = lazy(async () => ({ default: (await import('./GridNoticeBlocks')).RoundedNotice }));
+const PatchNoticesAlert = lazy(async () => ({ default: (await import('./GridNoticeBlocks')).PatchNoticesAlert }));
+const NoReasons: readonly RejectedCellReason[] = [];
+// ✎ D-603: «Прив'язати до PI…» — хост діалогу вантажиться з першим натисканням.
+const GridBindingHost = lazy(() => import('@/features/piBinding/GridBindingHost'));
 // ✎ doc-header-1366-4 (бюджет PSS-20, чанк RowLockDialog тягне сітку): палітра кольорів - лінивим модулем; на час завантаження -
 // заглушка тієї ж розмітки й розміру (кнопки неактивні), тож панель не стрибає. Завантаження стартує при монтуванні сітки.
 const RequiredInputsBlockedAlert = lazy(async () => ({ default: (await import('./requiredInputsAlert')).RequiredInputsBlockedAlert }));
@@ -192,7 +200,7 @@ import { saveInParts, type PartResult } from './patchParts';
 import { createGridRowsCache, RowLabelProp, rowLabelOf, type GridRow } from './gridRowModels';
 import { GridAriaPlugin } from './gridAria';
 import { attachStickyGroupLabels, withHeaderGroups } from './headerGroups';
-import { mergePatchNotices, PatchNoticesAlert, type PatchNotice } from './patchNotices';
+import { mergePatchNotices, type PatchNotice } from './patchNotices';
 import { dedupeRequiredInputs } from './requiredInputsDedupe';
 import {
   needsInputByColumn,
@@ -225,7 +233,6 @@ import {
   usePendingSlice,
 } from './pendingStore';
 import { rowDisplayName } from '@/features/permits/history/rowName';
-import { isOpaqueRowKey } from './rowKeyText';
 import { installF2Edit } from './f2Edit';
 import { installEnterKeyCompat } from './keyboardCompat';
 import {
@@ -273,7 +280,6 @@ import {
   deniedCountOf,
   refusalText,
   rejectedCellReasons,
-  SaveErrorReasonsLimit,
   type RejectedCellReason,
 } from './saveErrors';
 import { useAddRow } from './useAddRow';
@@ -327,6 +333,9 @@ import { withRowLockMarks } from '@/features/rowLocks/gridRowLockMarks';
 import { RowLockControl } from '@/features/rowLocks/RowLockControl';
 import { activeLocksByRow, belongsTo } from '@/features/rowLocks/rowLockModel';
 import { useRowLocks } from '@/features/rowLocks/useRowLocks';
+import { gridBindingTargetOf, PiBindPermission } from '@/features/piBinding/gridBindingTarget';
+import type { GridBindingRequest } from '@/features/piBinding/GridBindingHost';
+import { can, MeQueryKey, type MeDto } from '@/shared/session/useSession';
 import { GridHeight } from '@/features/grid/gridFitHeight';
 
 /** Властивості grid. */
@@ -1123,6 +1132,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const [showRounded, setShowRounded] = useState(false);
   // ✎ DOCUX L1 (BUG-8): «Rounded N value(s)» закривається хрестиком; позначки комірок лишаються до наступної вставки.
   const [roundedNoticeOpen, setRoundedNoticeOpen] = useState(false);
+  // ⛔ Бюджет чанка сітки: `GridDialogs` (лінивий) монтується з першим відкриттям будь-якого діалогу і лишається
+  // змонтованим — закриття йде анімацією Mantine, як і до винесення.
+  const [dialogsMounted, setDialogsMounted] = useState(false);
+  if (!dialogsMounted && (showRounded || rejected.length > 0 || confirmRequest !== null || batchConfirm !== null)) {
+    setDialogsMounted(true);
+  }
 
   // ⛔ Директива «обов'язкові вхідні колонки методології»: два різних
   // повідомлення сервера про той самий факт («у рядка вже визначена
@@ -2337,6 +2352,30 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     }
   }, [restorableCells, applyEditedValue]);
 
+  /*
+   * ✎ D-603: «Прив'язати до PI…» для ОДНІЄЇ виділеної місячної комірки без прив'язки — право `Integration.Manage`
+   * (як у вкладці «PI» конструктора). Діалог — лінивим чанком (`GridBindingHost` → `useBindingModal`); після запису
+   * зріз перечитується, і на комірці з'являється позначка «PI».
+   */
+  // ⚠ Профіль — лише з кешу (`enabled: false`): його вже читає оболонка застосунку; сітка не шле зайвого `GET /me`.
+  const me = useQuery<MeDto>({ queryKey: MeQueryKey, enabled: false }).data;
+  const canBindPi = Array.isArray(me?.permissions) && can(me, PiBindPermission);
+  const [piBindRequest, setPiBindRequest] = useState<GridBindingRequest | null>(null);
+  const piBindTarget = useMemo(
+    () =>
+      !canBindPi || view === undefined
+        ? null
+        : gridBindingTargetOf({
+            slice: view,
+            tableDefId,
+            columnMonths,
+            range: styleSelection,
+            labelOffset: styleOffset,
+            rowLabel: (rowKey) => rowDisplayName(view, rowKey),
+          }),
+    [canBindPi, view, tableDefId, columnMonths, styleSelection, styleOffset],
+  );
+
   /**
    * Протягування маркером заповнення — тим самим шляхом, що й вставка.
    *
@@ -3317,54 +3356,15 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const openStatus = useOpenStatus();
   const tableKey = `${String(tableInstanceId)}:${String(periodKey)}`;
   const saveErrorBlock = saveErrorText !== null ? (
-        // ⛔ Q-30x (High): ЄДИНЕ місце, де сказано, ЧОМУ не збереглося.
-        // Текст — рівно той, що назвав сервер (ФВ-14.24): код розрізняє
-        // причини, текст — людині.
-        //
-        // ✎ `U-17`: заголовок більше не відсилає «див. помилку вище» — та
-        // помилка і є цей самий блок, а над ним лишилася тільки коротка
-        // позначка в рядку кнопок. Одна відмова — одне повідомлення.
-        <Alert color="statusError" title={t('grid.saveError')} role="alert">
-          <Text size="sm">{saveErrorText}</Text>
-          {saveError !== null && splitRefusal !== null && tableDefId !== undefined && (
-            // ✎ (j) j3: the refusal names the month cells; each opens its split.
-            <Group gap="xs" mt="xs" data-testid="save-error-split">
-              {splitRefusal.cells.map((cell) => (
-                <Button
-                  key={`${cell.rowKey}:${cell.columnCode}`}
-                  size="xs"
-                  variant="subtle"
-                  onClick={() =>
-                    requestCellSplit({ documentId, periodKey, tableInstanceId, tableDefId, sheetCopyId, rowKey: cell.rowKey, columnCode: cell.columnCode })
-                  }
-                >
-                  {t('permits.split.action', {
-                    column: data?.columns.find((column) => column.code === cell.columnCode)?.header ?? cell.columnCode,
-                  })}
-                </Button>
-              ))}
-            </Group>
-          )}
-          {saveError !== null && saveErrorReasons.length > 0 && (
-            // ✎ D2: правило, що відхилило запис, — з посиланням на комірку (колонка · рядок).
-            <Stack gap="xs" mt="xs" data-testid="save-error-reasons">
-              {saveErrorReasons.slice(0, SaveErrorReasonsLimit).map((reason) => {
-                const header =
-                  data?.columns.find((column) => column.code === reason.columnCode)?.header ?? reason.columnCode;
-                // ✎ Живий прохід 10.11: рядок без підпису (динамічний) — «row N», а не шістнадцятковий ключ.
-                const known = reason.rowKey.length > 0 && data?.rows.some((candidate) => candidate.rowKey === reason.rowKey);
-                const place = known ? `${header} · ${rowDisplayName(data, reason.rowKey)}` : header;
-
-                return (
-                  <Text size="sm" key={`${reason.rowKey}:${reason.columnCode}:${reason.message}`}>
-                    {`${place}: ${reason.message}`}
-                  </Text>
-                );
-              })}
-              {saveErrorReasons.length > SaveErrorReasonsLimit && <Text size="sm">…</Text>}
-            </Stack>
-          )}
-        </Alert>
+    <Suspense fallback={null}>
+      <SaveErrorAlert
+        text={saveErrorText}
+        data={data}
+        splitRefusal={saveError !== null ? splitRefusal : null}
+        splitTarget={tableDefId === undefined ? null : { documentId, periodKey, tableInstanceId, tableDefId, sheetCopyId }}
+        reasons={saveError !== null ? saveErrorReasons : NoReasons}
+      />
+    </Suspense>
   ) : null;
   const saveErrorHosted = useNoticeHost(
     `save-error:${tableKey}`,
@@ -3389,25 +3389,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         },
   );
   const roundedBlock = rounded.length > 0 && roundedNoticeOpen ? (
-        // ⛔ Повідомлення, а не діалог підтвердження (ФВ-9.16c). Діалог на
-        // кожну вставку з Excel закривали б не читаючи — і правило «мовчки
-        // округлювати не можна ніде» перестало б працювати саме там, де воно
-        // потрібне найбільше.
-        <Alert
-          color="violet"
-          title={t('grid.roundedTitle', { count: rounded.length })}
-          withCloseButton
-          closeButtonLabel={t('common.close')}
-          onClose={() => setRoundedNoticeOpen(false)}
-          data-testid="grid-rounded-notice"
-        >
-          <Group gap="sm">
-            <Text size="sm">{t('grid.roundedHint')}</Text>
-            <Button variant="subtle" onClick={() => setShowRounded(true)}>
-              {t('grid.roundedShow')}
-            </Button>
-          </Group>
-        </Alert>
+    <Suspense fallback={null}>
+      <RoundedNotice count={rounded.length} onClose={() => setRoundedNoticeOpen(false)} onShow={() => setShowRounded(true)} />
+    </Suspense>
   ) : null;
   const roundedHosted = useNoticeHost(
     `rounded:${tableKey}`,
@@ -3467,7 +3451,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           renderFull: () => conflictBlock,
         },
   );
-  const patchBlock = <PatchNoticesAlert notices={patchNotices} onDismiss={() => setPatchNotices([])} />;
+  const patchBlock = (
+    <Suspense fallback={null}>
+      {patchNotices.length > 0 && <PatchNoticesAlert notices={patchNotices} onDismiss={() => setPatchNotices([])} />}
+    </Suspense>
+  );
   const patchHosted = useNoticeHost(
     `patch-notices:${tableKey}`,
     patchNotices.length === 0
@@ -3568,48 +3556,21 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             </Button>
           </Popover.Target>
           <Popover.Dropdown data-grid-view-dropdown="">
-            <Stack gap="xs" align="flex-start">
-              <FrozenColumnsSelect
+            <Suspense fallback={null}>
+              <GridViewMenu
                 columnNames={columns.map((column) => String(column.name ?? ''))}
-                override={frozenOverride}
-                onChange={setFrozenOverride}
+                frozenOverride={frozenOverride}
+                onFrozenChange={setFrozenOverride}
+                manualFilter={fullSlice?.formulaOverride !== null && fullSlice?.formulaOverride !== undefined}
+                filteringManual={filteringManual}
+                manualOnly={manualOnly}
+                manualCount={manualIndex.cells.length}
+                onToggleManual={() => setManualOnly((on) => !on)}
+                onStepManual={goToManual}
+                canResetWidths={Object.keys(widths).length > 0}
+                onResetWidths={resetColumnWidths}
               />
-              {/* ✎ D-461: фільтр «Лише рядки з ручними значеннями» з лічильником і перехід між ручними комірками —
-                  лише для таблиць, де є формули колонки/комірки (`formulaOverride`). */}
-              {fullSlice?.formulaOverride !== null && fullSlice?.formulaOverride !== undefined && (
-                <Group gap="xs" wrap="nowrap" data-manual-filter="">
-                  <Button
-                    variant={filteringManual ? 'filled' : 'default'}
-                    aria-pressed={filteringManual}
-                    disabled={manualIndex.cells.length === 0 && !manualOnly}
-                    onClick={() => setManualOnly((on) => !on)}
-                    rightSection={
-                      <Badge size="sm" variant={filteringManual ? 'white' : 'light'} data-manual-count={manualIndex.cells.length}>
-                        {t('grid.formulaOverride.manualCount', { count: manualIndex.cells.length })}
-                      </Badge>
-                    }
-                    data-manual-only-toggle=""
-                  >
-                    {t('grid.formulaOverride.filterManual')}
-                  </Button>
-                  {manualIndex.cells.length > 0 && (
-                    <>
-                      <ActionIcon variant="default" aria-label={t('grid.formulaOverride.previousManual')} title={t('grid.formulaOverride.previousManual')} onClick={() => goToManual(-1)} data-manual-prev="">
-                        ‹
-                      </ActionIcon>
-                      <ActionIcon variant="default" aria-label={t('grid.formulaOverride.nextManual')} title={t('grid.formulaOverride.nextManual')} onClick={() => goToManual(1)} data-manual-next="">
-                        ›
-                      </ActionIcon>
-                    </>
-                  )}
-                </Group>
-              )}
-              {Object.keys(widths).length > 0 && (
-                <Button variant="default" onClick={resetColumnWidths}>
-                  {t('grid.columnWidths.reset')}
-                </Button>
-              )}
-            </Stack>
+            </Suspense>
           </Popover.Dropdown>
         </Popover>
         {/* ✎ D-461: повернути формулу у виділених ручних комірках (те саме робить Delete).
@@ -3618,6 +3579,20 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           <Button variant="default" onClick={restoreFormula} data-restore-formula>
             {restoreLabelOf(overrideKindOf(view, restorableCells), restorableCells.length)}
           </Button>
+        )}
+        {piBindTarget !== null && (
+          <Button
+            variant="default"
+            onClick={() => setPiBindRequest((previous) => ({ target: piBindTarget, seq: (previous?.seq ?? 0) + 1 }))}
+            data-pi-bind-cell=""
+          >
+            {t('piBinding.bindRow')}
+          </Button>
+        )}
+        {piBindRequest !== null && (
+          <Suspense fallback={null}>
+            <GridBindingHost request={piBindRequest} onSaved={() => void refetchSlice()} />
+          </Suspense>
         )}
         {/*
          * ⛔ `U-16`. Тут стояла ГОЛОВНА кнопка панелі — «Save (N)», завжди
@@ -3992,94 +3967,25 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         />
       )}
 
-      <Modal
-        opened={showRounded}
-        onClose={() => setShowRounded(false)}
-        title={t('grid.roundedTitle', { count: rounded.length })}
-      >
-        <List size="sm">
-          {rounded.map((cell) => (
-            <List.Item key={cellKey(cell.rowKey, cell.columnCode)}>
-              {isOpaqueRowKey(cell.rowKey) ? rowDisplayName(data, cell.rowKey) : cell.rowKey} · {cell.columnCode} — {cell.original} →{' '}
-              {cell.applied}
-            </List.Item>
-          ))}
-        </List>
-      </Modal>
-
-      <Modal opened={rejected.length > 0} onClose={() => setRejected([])} title={t('grid.rejectedTitle')}>
-        {/* T5-04: вступ відповідає причині; права й неоднозначне число не змішуються. */}
-        {rejected.some((rejection) => rejection.kind === 'guard') && (
-          <Text size="sm" mb="sm">
-            {t('grid.rejectedHint')}
-          </Text>
-        )}
-        {rejected.some((rejection) => rejection.kind === 'ambiguous') && (
-          <Text size="sm" mb="sm">
-            {t('grid.rejectedAmbiguousHint')}
-          </Text>
-        )}
-        <List size="sm">
-          {rejected.map((rejection) => (
-            <List.Item key={cellKey(rejection.rowKey, rejection.columnCode)}>
-              {/* ✎ F13-p229: рядок без підпису (динамічний) — «row N», а не шістнадцятковий ключ (як банер відмови). */}
-              {rowDisplayName(data, rejection.rowKey)} ·{' '}
-              {data?.columns.find((column) => column.code === rejection.columnCode)?.header ?? rejection.columnCode} —{' '}
-              {rejection.reason}
-            </List.Item>
-          ))}
-        </List>
-      </Modal>
-
-      {/*
-       * ⛔ `AllowWithConfirmation` (`ФВ-2.16`, `#43`). До цієї модалки правка
-       * поза вікном доступу проходила МОВЧКИ — так само, як звичайна: третя
-       * поведінка з трьох, названих вимогою, не відрізнялася від першої.
-       * Закриття без кнопки (хрестик, `Esc`, клік поза) трактується як
-       * СКАСУВАННЯ: `applyEditedValue` тут не викликаний узагалі, тож
-       * скасовувати нічого не треба — значення й так ніколи не потрапляло
-       * в комірку (`onBeforeEdit` заблокував його синхронно).
-       */}
-      <Modal
-        opened={confirmRequest !== null}
-        onClose={() => setConfirmRequest(null)}
-        title={t('grid.confirmTitle')}
-      >
-        <Text size="sm" mb="md">
-          {confirmRequest?.hint}
-        </Text>
-        <Group justify="flex-end" gap="xs">
-          <Button variant="default" onClick={() => setConfirmRequest(null)}>
-            {t('grid.confirmCancel')}
-          </Button>
-          <Button onClick={onConfirmEdit}>
-            {t('grid.confirmProceed')}
-          </Button>
-        </Group>
-      </Modal>
-
-      {/*
-       * ⛔ `ФВ-2.16` для ПАКЕТНИХ правок (вставка, протягування): один діалог на
-       * пакет із кількістю комірок, що вимагають підтвердження. Закриття без
-       * кнопки — скасування: пакет не застосовано взагалі (`batchConfirm`).
-       */}
-      <Modal
-        opened={batchConfirm !== null}
-        onClose={() => setBatchConfirm(null)}
-        title={t('grid.confirmTitle')}
-      >
-        <Text size="sm" mb="md">
-          {t('grid.batchConfirmBody', { count: batchConfirm?.count ?? 0 })}
-        </Text>
-        <Group justify="flex-end" gap="xs">
-          <Button variant="default" onClick={() => setBatchConfirm(null)}>
-            {t('grid.confirmCancel')}
-          </Button>
-          <Button onClick={onConfirmBatch}>
-            {t('grid.confirmProceed')}
-          </Button>
-        </Group>
-      </Modal>
+      {/* Рідкісні діалоги сітки — лінивим модулем (`GridDialogs.tsx`): змонтовані з першого відкриття і далі. */}
+      {dialogsMounted && (
+        <Suspense fallback={null}>
+          <GridDialogs
+            data={data}
+            rounded={rounded}
+            showRounded={showRounded}
+            onCloseRounded={() => setShowRounded(false)}
+            rejected={rejected}
+            onCloseRejected={() => setRejected([])}
+            confirmHint={confirmRequest?.hint ?? null}
+            onCancelConfirm={() => setConfirmRequest(null)}
+            onConfirmEdit={onConfirmEdit}
+            batchCount={batchConfirm?.count ?? null}
+            onCancelBatch={() => setBatchConfirm(null)}
+            onConfirmBatch={onConfirmBatch}
+          />
+        </Suspense>
+      )}
 
       {/* ✎ D-461: причина ручного значення замість формули; закриття без «Зберегти» — значення не застосовано. */}
       {overrideRequest !== null && (

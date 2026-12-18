@@ -12,6 +12,7 @@ const webRoot = process.cwd();
 const historyDir = path.resolve(webRoot, 'src', 'features', 'permits', 'history');
 const others = [
   path.resolve(webRoot, 'src', 'features', 'grid', 'DocumentGrid.tsx'),
+  path.resolve(webRoot, 'src', 'features', 'grid', 'GridNoticeBlocks.tsx'),
   path.resolve(webRoot, 'src', 'features', 'documents', 'inspector', 'DocumentInspector.tsx'),
 ];
 const seed = readSeedSql();

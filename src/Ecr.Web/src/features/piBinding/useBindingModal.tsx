@@ -12,11 +12,17 @@ export interface BindingModalHandle {
   readonly modal: ReactNode;
 }
 
+export interface BindingModalOptions {
+  /** Прив'язку створено, змінено чи знято (сітка документа перечитує зріз, щоб з'явилася позначка «PI»). */
+  readonly onSaved?: () => void;
+}
+
 /**
- * ✎ D-603 крок 8: точка входу «Прив'язати до PI…» — для конструктора таблиці зараз і для сітки документа згодом
- * (контекстне меню місячної комірки: `open({ tableDefId, rowKey, columnDefId, monthColumns })`).
+ * ✎ D-603 крок 8: точка входу «Прив'язати до PI…» — конструктор таблиці і сітка документа (кнопка панелі сітки для
+ * виділеної місячної комірки: `open({ tableDefId, rowKey, columnDefId, monthColumns })`).
  */
-export function useBindingModal(): BindingModalHandle {
+export function useBindingModal(options: BindingModalOptions = {}): BindingModalHandle {
+  const { onSaved } = options;
   const [state, setState] = useState<{ readonly target: BindingTarget; readonly seq: number } | null>(null);
   // Кожне відкриття — свіжий стан діалогу (інша комірка не успадковує форму попередньої).
   const open = useCallback((target: BindingTarget) => setState((prev) => ({ target, seq: (prev?.seq ?? 0) + 1 })), []);
@@ -24,7 +30,7 @@ export function useBindingModal(): BindingModalHandle {
   const modal =
     state === null ? null : (
       <Suspense fallback={null}>
-        <BindingModal key={state.seq} target={state.target} opened onClose={() => setState(null)} />
+        <BindingModal key={state.seq} target={state.target} opened onClose={() => setState(null)} onSaved={onSaved} />
       </Suspense>
     );
 
