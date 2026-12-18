@@ -5,7 +5,10 @@ using Ecr.Infrastructure.Integration;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using System.Data.Common;
+using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using NSubstitute;
 using Xunit;
@@ -69,7 +72,7 @@ public sealed class OutboxPeriodicRetryTests(SqlServerFixture sql)
     [Trait("Finding", "fx-notify-outbox-retry")]
     public async Task Due_retry_is_sent_by_periodic_job_without_new_event(string kind)
     {
-        var clock = new TestClock(new DateTime(2034, 6, 1, 7, 0, 0, DateTimeKind.Utc));
+        var clock = new TestClock(new DateTime(2001, 6, 1, 7, 0, 0, DateTimeKind.Utc));
         var code = await SeedAsync(kind, clock.UtcNow);
         await using (var db = CreateContext())
         {
@@ -92,7 +95,7 @@ public sealed class OutboxPeriodicRetryTests(SqlServerFixture sql)
     [Trait("Finding", "fx-notify-outbox-retry")]
     public async Task Retry_before_next_attempt_time_is_not_sent(string kind)
     {
-        var clock = new TestClock(new DateTime(2034, 6, 2, 7, 0, 0, DateTimeKind.Utc));
+        var clock = new TestClock(new DateTime(2001, 6, 2, 7, 0, 0, DateTimeKind.Utc));
         var code = await SeedAsync(kind, clock.UtcNow);
         await using (var db = CreateContext())
         {
@@ -114,7 +117,7 @@ public sealed class OutboxPeriodicRetryTests(SqlServerFixture sql)
     public async Task Undeliverable_row_goes_terminal_with_reason_code_instead_of_pending_forever(string kind)
     {
         var expiry = TimeSpan.FromDays(3);
-        var clock = new TestClock(new DateTime(2034, 6, 3, 7, 0, 0, DateTimeKind.Utc));
+        var clock = new TestClock(new DateTime(2001, 6, 3, 7, 0, 0, DateTimeKind.Utc));
         var code = await SeedAsync(kind, clock.UtcNow);
 
         // Транспорт не налаштований: рядок чекає, але не вічно.
@@ -144,5 +147,60 @@ public sealed class OutboxPeriodicRetryTests(SqlServerFixture sql)
             .Build();
 
         Assert.Equal(expectedCron, OutboxRetryJob.CronFrom(config));
+    }
+
+    private sealed class ReaderCounter : DbCommandInterceptor
+    {
+        public int Selects { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken ct = default)
+        {
+            Selects++;
+            return base.ReaderExecutingAsync(command, eventData, result, ct);
+        }
+    }
+
+    /// <summary>AC-P: 1000 листів у черзі — пакет береться кількома запитами, а не по запиту на лист, і не вся черга.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "fx-notify-outbox-retry")]
+    public async Task Periodic_flush_claims_one_bounded_batch_with_constant_number_of_selects()
+    {
+        var created = new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var clock = new TestClock(created.AddHours(1));
+        var prefix = $"perf.{Guid.NewGuid():N}";
+        await using (var setup = CreateContext())
+        {
+            setup.NotificationOutbox.AddRange(Enumerable.Range(0, 1000).Select(i =>
+                new NotificationOutboxItem($"{prefix}.{i}", "Тема", "Текст", "ops@example.local", created.AddSeconds(i))));
+            await setup.SaveChangesAsync();
+        }
+
+        try
+        {
+            var counter = new ReaderCounter();
+            await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
+                .UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
+            var watch = Stopwatch.StartNew();
+            var (sent, _) = await new OutboxDispatcher(db, clock, Sender(true, fails: false)).FlushAsync(CancellationToken.None);
+            watch.Stop();
+
+            Assert.Equal(OutboxDispatcher.MaxPerRun, sent);
+
+            // Читання: кандидати, пакет, адресати, лічильник Pending — число НЕ залежить від довжини черги.
+            Assert.True(counter.Selects <= 5, $"SELECT-ів за прогін: {counter.Selects}");
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), $"прогін 200 з 1000 листів: {watch.Elapsed}");
+
+            await using var verify = CreateContext();
+            Assert.Equal(1000 - OutboxDispatcher.MaxPerRun, await verify.NotificationOutbox
+                .CountAsync(n => n.EventCode.StartsWith(prefix) && n.State == "Pending"));
+            Console.WriteLine($"AC-P: SELECTs={counter.Selects}, sent={sent}, elapsed={watch.Elapsed.TotalMilliseconds:F0} ms");
+        }
+        finally
+        {
+            await using var cleanup = CreateContext();
+            await cleanup.NotificationOutbox.Where(n => n.EventCode.StartsWith(prefix)).ExecuteDeleteAsync();
+        }
     }
 }
