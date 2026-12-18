@@ -65,12 +65,22 @@ public sealed class GetRequiredInputsHandler(
         }
 
         var all = await ScanAsync(tableInstanceId, period, plan, table, snapshot, ct).ConfigureAwait(false);
+        return ToDto(tableInstanceId, all, plan, table, readable);
+    }
 
+    /// <summary>
+    /// Відповідь з переліку сканера: лише колонки цієї таблиці, які читач бачить, до <see cref="MaxCells"/> комірок. Спільне для
+    /// таблиці й документа (<see cref="GetDocumentRequiredInputsHandler"/>).
+    /// </summary>
+    internal static RequiredInputsDto ToDto(
+        long tableInstanceId, List<Validation.ValidationMessage> all, RequiredInputPlan plan,
+        Domain.Entities.Configuration.TableDef table, DocumentReadScope readable)
+    {
         var columnIds = table.Columns.Where(c => !c.IsDeleted)
             .GroupBy(c => c.Code, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.Ordinal);
         var visible = all
-            .Where(m => m.ColumnCode is not null && columnIds.ContainsKey(m.ColumnCode) && readable.CanReadAt(instance.TableDefId, m.ColumnCode))
+            .Where(m => m.ColumnCode is not null && columnIds.ContainsKey(m.ColumnCode) && readable.CanReadAt(table.Id, m.ColumnCode))
             .ToList();
 
         return new RequiredInputsDto(

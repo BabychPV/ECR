@@ -12,6 +12,7 @@ using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Api.Tests;
 
@@ -31,7 +32,7 @@ namespace Ecr.Api.Tests;
 [Collection("SqlServer")]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "perf-missing-inputs-panel")]
-public sealed class DocumentRequiredInputsQueryCountTests(SqlServerFixture sql)
+public sealed class DocumentRequiredInputsQueryCountTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private const string Password = "Api-Doc-ReqIn-QC-2026!";
 
@@ -45,16 +46,17 @@ public sealed class DocumentRequiredInputsQueryCountTests(SqlServerFixture sql)
         var few = await ArrangeAsync(tables: 2);
         var many = await ArrangeAsync(tables: 7);
 
-        var fewCount = await MeasureAsync(few);
-        var manyCount = await MeasureAsync(many);
+        var (fewCount, fewShape) = await MeasureAsync(few);
+        var (manyCount, manyShape) = await MeasureAsync(many);
+        output.WriteLine($"2 таблиці: {fewCount} звернень; 7 таблиць: {manyCount}.");
 
         Assert.True(
             manyCount == fewCount,
-            $"Панель входів документа: 2 таблиці — {fewCount} звернень до бази, 7 таблиць іншого шаблону — {manyCount} (мають збігатися).");
+            $"Панель входів документа: 2 таблиці — {fewCount} звернень до бази, 7 таблиць іншого шаблону — {manyCount} (мають збігатися).\n2 таблиці:\n{fewShape}\n7 таблиць:\n{manyShape}");
     }
 
     /// <summary>Найгірший теплий замір звернень до бази на один запит панелі; заодно — зміст відповіді.</summary>
-    private async Task<int> MeasureAsync(Scenario s)
+    private async Task<(int Total, string Shape)> MeasureAsync(Scenario s)
     {
         using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(5))
         {
@@ -70,6 +72,7 @@ public sealed class DocumentRequiredInputsQueryCountTests(SqlServerFixture sql)
         AssertBody(s, await GetJsonAsync(client, uri, app));
 
         var worst = 0;
+        var shape = string.Empty;
         using var counter = new SqlClientCommandCounter(new CommandTally(), _ => Measuring.Value is { Value: true });
         for (var round = 1; round <= MeasuredRounds; round++)
         {
@@ -87,10 +90,15 @@ public sealed class DocumentRequiredInputsQueryCountTests(SqlServerFixture sql)
             }
 
             counter.AssertObserved();
-            worst = Math.Max(worst, counter.Tally.Snapshot().Total);
+            var snapshot = counter.Tally.Snapshot();
+            if (snapshot.Total >= worst)
+            {
+                worst = snapshot.Total;
+                shape = snapshot.Format();
+            }
         }
 
-        return worst;
+        return (worst, shape);
     }
 
     private static void AssertBody(Scenario s, JsonElement body)

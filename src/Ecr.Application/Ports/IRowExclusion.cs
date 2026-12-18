@@ -35,6 +35,16 @@ public interface IRowExclusion
     /// <param name="ct">Токен скасування.</param>
     public Task<TableRowExclusionRule?> TableRuleAsync(int templateVersionId, int tableDefId, CancellationToken ct)
         => Task.FromResult<TableRowExclusionRule?>(null);
+
+    /// <summary>
+    /// ✎ perf-missing-inputs-panel: прапорці D-425 legacy-методологій для КІЛЬКОХ таблиць одним зверненням (документ, аркуш) —
+    /// подальші <see cref="ForVersionsAsync"/> цих таблиць беруть їх з пам'яті області, а не читають по таблиці.
+    /// </summary>
+    /// <param name="methodologyIds">Методології (legacy-версії яких перевірятимуться).</param>
+    /// <param name="tableDefIds">Таблиці.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task PrefetchLegacyAsync(IReadOnlyCollection<int> methodologyIds, IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
+        => Task.CompletedTask;
 }
 
 /// <summary>

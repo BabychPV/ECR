@@ -167,6 +167,39 @@ public sealed class RowExclusionProvider(
         return _tableRules.GetOrAdd((templateVersionId, tableDefId), rule);
     }
 
+    // ✎ perf-missing-inputs-panel: прапорці D-425 (методологія, таблиця), прочитані наперед для кількох таблиць.
+    private readonly ConcurrentDictionary<(int MethodologyId, int TableDefId), RowActivityFilterResolution?> _legacyFlags = new();
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Розв'язок прапорця несе колонки статусу ВСІХ запитаних таблиць; правило таблиці бере лише свої
+    /// (<see cref="RowActivityFilterResolution.ColumnsOf"/>), тож він той самий, що й поштучний виклик з однією таблицею.
+    /// </remarks>
+    public async Task PrefetchLegacyAsync(
+        IReadOnlyCollection<int> methodologyIds, IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(methodologyIds);
+        ArgumentNullException.ThrowIfNull(tableDefIds);
+        var missing = methodologyIds
+            .Distinct()
+            .Where(m => tableDefIds.Any(t => !_legacyFlags.ContainsKey((m, t))))
+            .ToList();
+        if (legacy is null || missing.Count == 0 || tableDefIds.Count == 0)
+        {
+            return;
+        }
+
+        var resolved = await legacy.ResolveForMethodologiesAsync(missing, tableDefIds, ct).ConfigureAwait(false);
+        foreach (var methodologyId in missing)
+        {
+            var resolution = resolved.GetValueOrDefault(methodologyId);
+            foreach (var tableDefId in tableDefIds)
+            {
+                _legacyFlags.TryAdd((methodologyId, tableDefId), resolution);
+            }
+        }
+    }
+
     private async Task ContainerFilterRulesAsync(
         int templateVersionId, int tableDefId, List<RowExclusionVersion> versions, Dictionary<int, RowExclusionRule> result,
         Recalculation.ColumnDefaultSet defaults, TableRowExclusionRule? tableRule, CancellationToken ct)
@@ -192,7 +225,20 @@ public sealed class RowExclusionProvider(
         }
 
         // Методологію знаємо — прапорці одним читанням (як доти в обов'язкових входах); ні — за версією (як доти в прогоні).
-        var byMethodology = versions.Where(v => v.MethodologyId > 0).ToList();
+        // ✎ perf-missing-inputs-panel: наперед прочитані для кількох таблиць (PrefetchLegacyAsync) — з пам'яті області.
+        var byMethodology = new List<RowExclusionVersion>();
+        foreach (var version in versions.Where(v => v.MethodologyId > 0))
+        {
+            if (_legacyFlags.TryGetValue((version.MethodologyId, tableDefId), out var prefetched))
+            {
+                Put(version, prefetched);
+            }
+            else
+            {
+                byMethodology.Add(version);
+            }
+        }
+
         if (byMethodology.Count > 0)
         {
             var resolved = await legacy
