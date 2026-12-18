@@ -131,18 +131,26 @@ public sealed partial class QuartzJobAdapter(
 
         // ✎ PERF-05 (D-564c, огляд M3): глобальна стеля перерахунків, останнє місце — натисканню людини.
         var manualPress = limiter is not null && RecalculationJob.IsManualPress(job.GetType(), payload);
+
+        // ✎ CALC-ENGINE-PERF (крок 1): номер звільнення місця — ДО спроби: звільнення між відмовою і паркуванням не губиться.
+        var limiterGeneration = limiter?.ReleaseGeneration ?? 0;
         using var typeSlot = limiter?.TryEnter(job.GetType(), jobId, fanOutChild, manualPress);
         if (limiter is not null && typeSlot is null)
         {
             LogJobTypeLimitReached(
                 logger, jobId, typeName ?? "—",
                 fanOutChild ? limiter.RecalcFanOutMaxConcurrency : limiter.ExcelMaxConcurrency, limiter.RetryDelay);
-            await ScheduleDeferredAsync(
+            var limitTrigger = await ScheduleDeferredAsync(
                     context, CorrelationOf(context), clock, limiter.RetryDelay, DeferredSince(context))
                 .ConfigureAwait(false);
 
             // Тіло злиття (O1), якщо було, лишається задачі до наступного триґера.
             QuartzPayloadMerges.Reopen(jobId);
+
+            // ✎ CALC-ENGINE-PERF (крок 1): звільнення місця будить голову черги — триґер лише запобіжник. Паркування —
+            // ОСТАННІМ: розбуджена задача мусить застати відкрите злиття й свій триґер.
+            var scheduler = context.Scheduler;
+            limiter.Park(jobId, limiterGeneration, () => WakeAsync(scheduler, limitTrigger));
             return;
         }
 
@@ -719,13 +727,14 @@ public sealed partial class QuartzJobAdapter(
     /// <param name="documentId">Документ.</param>
     /// <param name="generation">Номер звільнення, прочитаний до спроби лока.</param>
     internal static void Park(IScheduler scheduler, ITrigger trigger, long documentId, long generation)
-        => DocumentRecalcWaiters.Park(
-            documentId,
-            generation,
-            async () => await scheduler
-                            .RescheduleJob(trigger.Key, trigger.GetTriggerBuilder().StartNow().Build(), CancellationToken.None)
-                            .ConfigureAwait(false)
-                        is not null);
+        => DocumentRecalcWaiters.Park(documentId, generation, () => WakeAsync(scheduler, trigger));
+
+    /// <summary>Переносить триґер-запобіжник на «зараз»; <c>false</c> — триґера вже немає (спрацював чи скасований).</summary>
+    private static async Task<bool> WakeAsync(IScheduler scheduler, ITrigger trigger)
+        => await scheduler
+               .RescheduleJob(trigger.Key, trigger.GetTriggerBuilder().StartNow().Build(), CancellationToken.None)
+               .ConfigureAwait(false)
+           is not null;
 
     /// <summary>
     /// Стелю вичерпала задача злиття (Д-1 огляду O1): її комірки перепоставляються на
