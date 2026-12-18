@@ -122,6 +122,7 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/ConsistencyIssueReader.cs"] = "рядок → екземпляр за Id",
         ["src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs"] = "анти-з'єднання рядок → екземпляр за Id",
         ["src/Ecr.Infrastructure/Persistence/CollectionStore.cs"] = "проєкти мапінгу (без ключа таблиці)",
+        ["src/Ecr.Infrastructure/Persistence/CellSourceBindingStore.cs"] = "пояс таблиці прив'язки (D-603) — лише оригінал (OriginalOnly)",
         ["src/Ecr.Infrastructure/Persistence/DocumentAccessModeStore.cs"] = "причина «подано» для перемикання режиму: рахуються всі стани, копії так само, як оригінал",
         ["src/Ecr.Infrastructure/Persistence/TableDiscussionStore.cs"] = "перелік періодів документа (Distinct); чат — окремий на копію: ключ SheetCopyKey в усіх запитах чату (TC02)",
         ["src/Ecr.Infrastructure/Persistence/RuleCoverageReader.cs"] = "лічильники рядків і документів (копії — теж рядки)",

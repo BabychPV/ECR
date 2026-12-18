@@ -115,7 +115,7 @@ public sealed class CellSourceBindingStore(EcrDbContext db) : ICellSourceBinding
     public Task<string?> ProjectTimeZoneOfTableAsync(int tableDefId, CancellationToken ct)
         // Пояс — властивість проєкту, не версії шаблону: беремо проєкти, у документах яких таблиця вже є
         // (той самий шлях «таблиця → екземпляр → документ», яким пише синк). Жодного — null: обробник бере пояс майданчика.
-        => (from t in db.TableInstances.AsNoTracking()
+        => (from t in db.TableInstances.AsNoTracking().OriginalOnly()
             where t.TableDefId == tableDefId
             join d in db.Documents.AsNoTracking() on t.DocumentId equals d.Id
             join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
