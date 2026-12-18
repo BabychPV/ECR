@@ -37,9 +37,15 @@ public sealed class CalcSubjectJobCacheScopeTests
         Assert.Null(CalculationJobCache.Current);
     }
 
-    [Fact]
+    /// <summary>
+    /// Область відкриває <see cref="CalcSubjectRunJob"/>; потокова задача (<see cref="CalcSubjectStreamRunJob"/>) делегує їй —
+    /// обидві перевіряються окремо (огляд L #1312: тест мав покривати саме змінений клас).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    public async Task Прогін_суб_єкта_іде_в_області_кешу_задачі_і_закриває_її()
+    public async Task Прогін_суб_єкта_іде_в_області_кешу_задачі_і_закриває_її(bool stream)
     {
         CalculationJobCache? seen = null;
         var store = Substitute.For<ICalcSubjectStore>();
@@ -55,9 +61,10 @@ public sealed class CalcSubjectJobCacheScopeTests
             Substitute.For<IClock>(),
             Substitute.For<ICalcSubjectRowSource>(),
             Substitute.For<ICalcSubjectSyncStore>());
+        IBackgroundJob job = stream ? new CalcSubjectStreamRunJob(handler) : new CalcSubjectRunJob(handler);
 
         // Суб'єкта немає — прогін відмовляє; важливо лише, що звернення до сховища вже було в області кешу задачі.
-        await Assert.ThrowsAnyAsync<Exception>(() => new CalcSubjectStreamRunJob(handler)
+        await Assert.ThrowsAnyAsync<Exception>(() => job
             .ExecuteAsync(new CalcSubjectRunRequest(1, 202611), Substitute.For<IJobProgress>(), CancellationToken.None));
 
         Assert.NotNull(seen);
