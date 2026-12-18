@@ -889,7 +889,6 @@ public sealed partial class EndpointCoverageTests
         "permission.Period.Reopen",
         "permission.Calculation.View",
         "permission.Calculation.EditFormula",
-        "permission.Calculation.EditConstant",
         "permission.Calculation.EditRule",
         "permission.Calculation.Publish",
         "permission.Calculation.Recalculate",

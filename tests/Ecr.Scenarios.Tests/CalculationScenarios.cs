@@ -1273,7 +1273,7 @@ public sealed class CalculationScenarios(SqlServerFixture sql)
                 prefix,
                 [
                     "Project.Manage", "Document.View", "Document.Create", "Template.View", "Template.Edit",
-                    "Calculation.View", "Calculation.EditFormula", "Calculation.EditConstant",
+                    "Calculation.View", "Calculation.EditFormula",
                     "Calculation.EditRule", "Calculation.Recalculate", "System.ViewHealth",
                 ]);
 

@@ -62,7 +62,7 @@ public sealed class CalculationOrchestratorConcurrencyScenarios(SqlServerFixture
             "Q249",
             [
                 "Project.Manage", "Document.View", "Document.Create", "Template.View", "Template.Edit",
-                "Template.Publish", "Calculation.View", "Calculation.EditFormula", "Calculation.EditConstant",
+                "Template.Publish", "Calculation.View", "Calculation.EditFormula",
                 "Calculation.EditRule", "Calculation.Recalculate", "System.ViewHealth",
             ]);
 

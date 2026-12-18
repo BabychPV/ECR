@@ -536,7 +536,7 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
             foreach (var permission in new[]
                      {
                          "Document.View", "Calculation.View", "Calculation.EditFormula",
-                         "Calculation.EditConstant", "Calculation.EditRule", "Calculation.Publish", "Calculation.Recalculate",
+                         "Calculation.EditRule", "Calculation.Publish", "Calculation.Recalculate",
                      })
             {
                 db.RolePermissions.Add(new RolePermission(role.Id, permission));

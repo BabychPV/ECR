@@ -48,7 +48,6 @@ public static class PermissionScopes
         "Integration.Manage",
         "Integration.EditSchedule",
         "Calculation.EditFormula",
-        "Calculation.EditConstant",
         "Calculation.EditRule",
         "Calculation.Publish",
         "Calculation.ManageRequiredInputs",

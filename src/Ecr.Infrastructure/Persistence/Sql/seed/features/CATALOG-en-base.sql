@@ -3518,7 +3518,6 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
 
     (N'permission.Calculation.View',         N'en', N'View methodologies', 1),
     (N'permission.Calculation.EditFormula',  N'en', N'Edit methodology formulas', 1),
-    (N'permission.Calculation.EditConstant', N'en', N'Edit methodology constants', 1),
     (N'permission.Calculation.EditRule',     N'en', N'Edit methodology rules', 1),
     (N'permission.Calculation.Publish',      N'en', N'Publish methodology versions', 1),
     (N'permission.Calculation.Recalculate',  N'en', N'Run a recalculation', 1),

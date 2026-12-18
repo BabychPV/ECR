@@ -353,7 +353,7 @@ public sealed class MethodologyScriptApiTests(SqlServerFixture sql)
     {
         using var app = new EcrApiFactory(sql);
         var (editor, _) = await SignInAsync(
-            app, [.. Editor, "Calculation.EditConstant", "Calculation.EditRule"]).ConfigureAwait(true);
+            app, [.. Editor, "Calculation.EditRule"]).ConfigureAwait(true);
         var created = await CreateScriptVersionAsync(editor).ConfigureAwait(true);
         var root = $"/api/v1/methodologies/{created.MethodologyId}/versions/{created.VersionId}";
 

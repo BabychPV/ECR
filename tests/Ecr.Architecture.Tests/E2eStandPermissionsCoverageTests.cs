@@ -42,7 +42,6 @@ public sealed partial class E2eStandPermissionsCoverageTests
         ["Document.Submit"] = "e2e подає аркуш рівнем Write через наявні гранти; окремий e2e на право не існує",
         // ✎ P44: `Calculation.EditFormula` перенесено в E2EAdmin — `resizableModal.spec.ts` заводить методологію
         // й відкриває вікно формули (розмір вікна, Monaco). Виняток прибрано, як і вимагає ratchet.
-        ["Calculation.EditConstant"] = "константи розрахунків e2e не змінює",
         ["Calculation.EditRule"] = "правила розрахунків e2e не змінює",
         ["Calculation.ReopenSubjectPeriod"] = "project-window §7.6: повернення погодженого місяця потоку e2e не виконує (потоків PI на стенді немає)",
         ["Project.Unarchive"] = "project-window етап 7 (P8a): повернення з архіву — без HTTP-маршруту до P8b; нікому автоматично (П7)",

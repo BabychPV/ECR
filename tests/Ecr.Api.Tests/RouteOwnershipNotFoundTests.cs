@@ -33,7 +33,7 @@ public sealed class RouteOwnershipNotFoundTests(SqlServerFixture sql)
 
     private static readonly string[] Calculation =
     [
-        "Calculation.View", "Calculation.EditFormula", "Calculation.EditConstant",
+        "Calculation.View", "Calculation.EditFormula",
         "Calculation.EditRule", "Calculation.ManageRequiredInputs", "Calculation.Publish",
     ];
 

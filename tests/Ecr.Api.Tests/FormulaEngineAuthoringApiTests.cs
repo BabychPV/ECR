@@ -137,7 +137,7 @@ public sealed class FormulaEngineAuthoringApiTests(SqlServerFixture sql)
         using var off = LegacyKeyOn(app);
         using var client = await SystemHealthControllerTests.SignedInAsync(
             sql, off,
-            "Calculation.View", "Calculation.EditFormula", "Calculation.EditConstant", "Calculation.EditRule", "Calculation.Publish");
+            "Calculation.View", "Calculation.EditFormula", "Calculation.EditRule", "Calculation.Publish");
 
         var v = $"/api/v1/methodologies/{stand.MethodologyId}/versions/{stand.FormulasDraftId}";
         var package = new { format = "ecr-methodology-package", version = 1, library = "Common", methodologies = Array.Empty<object>(), blockers = (string[]?)null };
