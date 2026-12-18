@@ -8991,18 +8991,25 @@ export interface paths {
          *     ✎ perf-doc93: `rows` — лише перші рядки в порядку сітки (перший екран великої таблиці; межа
          *     1..2000, поза нею — притискається) і `totalRows` — скільки рядків
          *     у зрізі всього; без `rows` — увесь зріз, `totalRows` немає.
-         *     ✎ perf-open (all1217): `offset` (з `rows`) — сторінка зрізу: рядки з `offset` у тому самому порядку;
-         *     від'ємний притискається до 0, без `rows` не діє. Велика таблиця читається сторінками паралельно.
+         *     ✎ perf-open (all1217): сторінки — курсором, не зсувом: відповідь з `rows` несе `nextCursor`; наступна
+         *     сторінка — `cursor` + `limit` (рядки ПІСЛЯ останнього виданого в порядку сітки; `limit` 1..2000, 0 —
+         *     2000, поза межами — 422). Курсор непрозорий: клієнт віддає те, що отримав.
          */
         get: {
             parameters: {
                 query?: {
+                    /** @description Перший екран: перші рядки в порядку сітки (1..2000, притискається). */
                     rows?: number;
-                    offset?: number;
+                    /** @description Курсор наступної сторінки з попередньої відповіді (`nextCursor`). */
+                    cursor?: string;
+                    /** @description Розмір сторінки за курсором: 1..2000, 0 — 2000. */
+                    limit?: number;
                 };
                 header?: never;
                 path: {
+                    /** @description Документ. */
                     documentId: number;
+                    /** @description Екземпляр таблиці. */
                     tableInstanceId: number;
                 };
                 cookie?: never;
@@ -9022,6 +9029,17 @@ export interface paths {
                 };
                 /** @description Forbidden */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -43323,6 +43341,11 @@ export interface components {
             /** @description Коди колонок, на які посилаються індекси в IReadOnlyList&lt;object?&gt; CompactRowDto.Cells. */
             cellColumns: string[];
             formats?: null | components["schemas"]["CompactFormatMapDto"];
+            /**
+             * @description ✎ perf-open (all1217): лише сторінкова відповідь (`rows` чи `cursor` + `limit`) — непрозорий курсор наступної
+             *     сторінки; немає — сторінка остання.
+             */
+            nextCursor?: null | string;
             permissions?: null | components["schemas"]["CompactPermissionMapDto"];
             /** @description Рядки в тому самому порядку, що й у IReadOnlyList&lt;RowDto&gt; TableSliceDto.Rows. */
             rows: components["schemas"]["CompactRowDto"][];

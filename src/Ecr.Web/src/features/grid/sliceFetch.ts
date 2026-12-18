@@ -143,10 +143,14 @@ export function headCoversSlice(
   return own.length === 1 && own[0].rowCount <= rows;
 }
 
-/** Перший екран зрізу: перші рядки в порядку сітки й скільки рядків у зрізі всього. */
+/**
+ * Перший екран (сторінка) зрізу: рядки в порядку сітки, скільки рядків у зрізі всього і ✎ perf-open (all1217) непрозорий
+ * курсор наступної сторінки (`null`/немає — сторінка остання).
+ */
 export interface TableSliceHead {
   readonly slice: TableSliceDto;
   readonly totalRows: number;
+  readonly nextCursor?: string | null;
 }
 
 /**
@@ -159,39 +163,38 @@ export async function fetchTableSliceHead(
   tableInstanceId: number,
   rows: number = HeadRows,
 ): Promise<TableSliceHead> {
-  return fetchTableSlicePage(documentId, tableInstanceId, 0, rows);
+  return fetchTableSlicePage(documentId, tableInstanceId, rows);
 }
 
 /**
- * ✎ perf-open (all1217): сторінка зрізу — рядки `[offset, offset + rows)` у порядку сітки (`GET …/compact?offset=&rows=`),
- * з тими самими правами й мапами лише для них, і скільки рядків у зрізі всього.
+ * ✎ perf-open (all1217): сторінка зрізу — без курсора перші `rows` рядків (`GET …/compact?rows=N`), з курсором — до `rows`
+ * рядків ПІСЛЯ останнього виданого (`GET …/compact?cursor=…&limit=N`; конвенція API — курсор, не зсув), з тими самими
+ * правами й мапами лише для них, скільки рядків у зрізі всього і курсор наступної сторінки. Курсор непрозорий: лише той,
+ * що віддав сервер.
  */
 export async function fetchTableSlicePage(
   documentId: number,
   tableInstanceId: number,
-  offset: number,
   rows: number,
+  cursor?: string,
 ): Promise<TableSliceHead> {
-  const page = offset === 0 ? '' : `offset=${String(offset)}&`;
+  const query =
+    cursor === undefined ? `rows=${String(rows)}` : `cursor=${encodeURIComponent(cursor)}&limit=${String(rows)}`;
   const body = await apiFetch<CompactTableSliceDto | TableSliceDto>(
-    `/api/v1/documents/${String(documentId)}/tables/${String(tableInstanceId)}/compact?${page}rows=${String(rows)}`,
+    `/api/v1/documents/${String(documentId)}/tables/${String(tableInstanceId)}/compact?${query}`,
   );
   // Повна форма (тестові заглушки старого маршруту) — це весь зріз, як і в `fetchTableSlice`.
   if (!isCompact(body)) return { slice: body, totalRows: body.rows.length };
   const slice = expandCompactSlice(body);
 
-  return { slice, totalRows: body.totalRows ?? slice.rows.length };
+  return { slice, totalRows: body.totalRows ?? slice.rows.length, nextCursor: body.nextCursor ?? null };
 }
 
 /**
- * ✎ perf-open (all1217): рядків на сторінку зрізу. Сервер робить на запит роботу лише своєї сторінки (комірки, права,
- * мапи), тож велика таблиця читається кількома запитами паралельно, а не одним довгим: HSE401 (6 430 рядків) —
- * 4 сторінки. Межа сервера — 2 000 (`GetTableSliceHandler.MaxHeadRows`).
+ * ✎ perf-open (all1217): рядків на сторінку зрізу — межа сервера (`GetTableSliceHandler.MaxHeadRows`): кожна сторінка платить
+ * свою частку незалежної від рядків роботи, тож сторінок — якомога менше.
  */
-export const PageRows = 1600;
-
-/** Скільки сторінок зрізу читати одночасно (браузер тримає ≤ 6 з'єднань на хост; решту лишаємо іншим запитам). */
-export const PageConcurrency = 4;
+export const PageRows = 2000;
 
 /**
  * ✎ perf-open (all1217): з якої кількості рядків таблиця читається СТОРІНКАМИ. Менша — решта зрізу ОДНИМ запитом: кожна
@@ -202,9 +205,10 @@ export const PageConcurrency = 4;
 export const PagedFromRows = 20_000;
 
 /**
- * ✎ perf-open (all1217): зріз цілком сторінками — `first` (уже прочитаний перший екран чи перша сторінка) і решта сторінок
- * по `PageRows` паралельно (не більше `PageConcurrency` одночасно; лише від `PagedFromRows` рядків, менша таблиця — одним\n * запитом), склеєні в той самий `TableSliceDto`, що й
- * `fetchTableSlice`. Сторінки не зійшлися (рядок додали/видалили між запитами, інший склад колонок) — зріз цілком одним
+ * ✎ perf-open (all1217): зріз цілком — `first` (уже прочитаний перший екран чи перша сторінка) і решта. Таблиця менше
+ * `PagedFromRows` рядків — решта ОДНИМ запитом; більша — сторінками по `PageRows` ПОСЛІДОВНО за курсором сервера
+ * (`nextCursor`: непрозорий, наступну сторінку не вгадати), склеєними в той самий `TableSliceDto`, що й `fetchTableSlice`.
+ * Сторінки не зійшлися (рядок додали/видалили між запитами, інший склад колонок) чи курсора немає — зріз цілком одним
  * запитом, як доти: результат завжди узгоджений.
  */
 export async function fetchTableSliceRest(
@@ -213,34 +217,28 @@ export async function fetchTableSliceRest(
   first: TableSliceHead,
 ): Promise<TableSliceDto> {
   if (first.totalRows <= first.slice.rows.length) return first.slice;
-  if (first.totalRows < PagedFromRows) return fetchTableSlice(documentId, tableInstanceId);
+  if (first.totalRows < PagedFromRows || first.nextCursor == null) return fetchTableSlice(documentId, tableInstanceId);
 
-  const offsets: number[] = [];
-  for (let at = first.slice.rows.length; at < first.totalRows; at += PageRows) offsets.push(at);
+  const pages: TableSliceHead[] = [first];
+  let read = first.slice.rows.length;
+  let cursor: string | null | undefined = first.nextCursor;
+  // Межа кроків — від кількості рядків: курсор, що не закінчується, не крутить запити без кінця.
+  const maxPages = Math.ceil(first.totalRows / PageRows) + 2;
+  while (cursor != null && pages.length <= maxPages) {
+    const page = await fetchTableSlicePage(documentId, tableInstanceId, PageRows, cursor);
+    if (page.slice.rows.length === 0) break;
+    pages.push(page);
+    read += page.slice.rows.length;
+    cursor = read < page.totalRows ? page.nextCursor : null;
+  }
 
-  const pages = await mapLimited(offsets, PageConcurrency, (offset) =>
-    fetchTableSlicePage(documentId, tableInstanceId, offset, PageRows),
-  );
-  return mergeSlicePages([first, ...pages]) ?? fetchTableSlice(documentId, tableInstanceId);
+  return mergeSlicePages(pages) ?? fetchTableSlice(documentId, tableInstanceId);
 }
 
 /** Зріз цілком сторінками від початку (перечитування великої таблиці, коли першого екрана вже не треба). */
 export async function fetchTableSlicePaged(documentId: number, tableInstanceId: number): Promise<TableSliceDto> {
-  const first = await fetchTableSlicePage(documentId, tableInstanceId, 0, PageRows);
+  const first = await fetchTableSlicePage(documentId, tableInstanceId, PageRows);
   return fetchTableSliceRest(documentId, tableInstanceId, first);
-}
-
-async function mapLimited<T, R>(items: readonly T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let next = 0;
-  const worker = async (): Promise<void> => {
-    while (next < items.length) {
-      const at = next++;
-      results[at] = await run(items[at] as T);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return results;
 }
 
 type StyleAccess = NonNullable<TableSliceDto['styleAccess']>;

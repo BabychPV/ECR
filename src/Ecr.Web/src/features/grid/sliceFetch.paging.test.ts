@@ -4,7 +4,6 @@ import {
   compactSlice,
   fetchTableSliceRest,
   mergeSlicePages,
-  PageConcurrency,
   PagedFromRows,
   PageRows,
   type TableSliceHead,
@@ -15,7 +14,7 @@ import {
  * покоміркові мапи — об'єднання, право фарбування — те саме значення «комірка заборонена» на кожній комірці (зведення
  * сторінки знає «заборонено цілком» лише у своїх межах). Неузгоджені сторінки — `null` → зріз цілком одним запитом.
  * Мутації: колонка, заборонена на одній сторінці, стає забороненою в усій таблиці (або губиться); не перевіряти
- * дубль/кількість рядків; не обмежувати паралельність → червоне.
+ * дубль/кількість рядків; не йти за курсором сервера → червоне.
  */
 
 const columns = [
@@ -114,10 +113,15 @@ describe('fetchTableSliceRest', () => {
     vi.unstubAllGlobals();
   });
 
-  function serve(total: number, shift = 0): { readonly urls: string[]; peak: () => number } {
+  /**
+   * Заглушка сервера: `?rows=N` — перші N рядків; `?cursor=…&limit=N` — N рядків після курсора. Курсор непрозорий
+   * (`opaque-<позиція>`, клієнт його лише повертає); `shift` — рядок «зсунувся» між запитами (сторінки не зійдуться).
+   */
+  function serve(total: number, shift = 0): { readonly urls: string[]; inFlightPeak: () => number } {
     const urls: string[] = [];
     let inFlight = 0;
     let peak = 0;
+    const all = Array.from({ length: total }, (_, i) => `r${String(i)}`);
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -125,33 +129,47 @@ describe('fetchTableSliceRest', () => {
         urls.push(url);
         inFlight += 1;
         peak = Math.max(peak, inFlight);
-        await new Promise((resolve) => setTimeout(resolve, 5));
+        await new Promise((resolve) => setTimeout(resolve, 1));
         inFlight -= 1;
         const q = new URL(url, 'http://x').searchParams;
-        const all = Array.from({ length: total }, (_, i) => `r${String(i)}`);
-        if (!q.has('rows')) return Response.json(compactSlice(page(all, total).slice));
-        const offset = Number(q.get('offset') ?? '0') + shift;
-        const keys = all.slice(offset, offset + Number(q.get('rows')));
-        return Response.json({ ...compactSlice(page(keys, total).slice), totalRows: total });
+        const cursor = q.get('cursor');
+        if (!q.has('rows') && cursor === null) return Response.json(compactSlice(page(all, total).slice));
+        const from = cursor === null ? 0 : Number(cursor.replace('opaque-', '')) + shift;
+        const size = Number(q.get(cursor === null ? 'rows' : 'limit'));
+        const keys = all.slice(from, from + size);
+        const end = from + keys.length;
+        return Response.json({
+          ...compactSlice(page(keys, total).slice),
+          totalRows: total,
+          nextCursor: end < total ? `opaque-${String(end)}` : null,
+        });
       }),
     );
-    return { urls, peak: () => peak };
+    return { urls, inFlightPeak: () => peak };
   }
 
-  it('reads the rest in pages of PageRows, at most PageConcurrency at once, and glues the whole slice', async () => {
+  const head = (total: number): TableSliceHead => ({
+    ...page(Array.from({ length: 100 }, (_, i) => `r${String(i)}`), total),
+    nextCursor: 'opaque-100',
+  });
+
+  /**
+   * ✎ perf-open (all1217): сторінки — за курсором сервера (`cursor` + `limit`, конвенція API), не за зсувом; послідовно,
+   * бо наступний курсор дає лише попередня відповідь. Мутація: не передавати курсор далі (повторювати перший) → червоне.
+   */
+  it('reads the rest in pages of PageRows following the server cursor, and glues the whole slice', async () => {
     const total = 100 + PagedFromRows;
     const server = serve(total);
-    const first = page(Array.from({ length: 100 }, (_, i) => `r${String(i)}`), total);
 
-    const slice = await fetchTableSliceRest(1, 7, first);
+    const slice = await fetchTableSliceRest(1, 7, head(total));
 
     expect(slice.rows).toHaveLength(total);
     expect(slice.rows.map((r) => r.rowKey)).toEqual(Array.from({ length: total }, (_, i) => `r${String(i)}`));
     expect(server.urls).toHaveLength(Math.ceil(PagedFromRows / PageRows));
-    expect(server.urls.length).toBeGreaterThan(PageConcurrency);
-    expect(server.urls.every((u) => u.includes(`rows=${String(PageRows)}`))).toBe(true);
-    expect(server.urls[0]).toContain('offset=100&');
-    expect(server.peak()).toBe(PageConcurrency);
+    expect(server.urls.every((u) => u.includes(`limit=${String(PageRows)}`) && !u.includes('offset'))).toBe(true);
+    expect(server.urls[0]).toContain('cursor=opaque-100&');
+    expect(server.urls[1]).toContain(`cursor=opaque-${String(100 + PageRows)}&`);
+    expect(server.inFlightPeak()).toBe(1);
   });
 
   /**
@@ -161,9 +179,19 @@ describe('fetchTableSliceRest', () => {
   it('a table below PagedFromRows — the rest in ONE request, not pages', async () => {
     const total = PagedFromRows - 1;
     const server = serve(total);
-    const first = page(Array.from({ length: 100 }, (_, i) => `r${String(i)}`), total);
 
-    const slice = await fetchTableSliceRest(1, 7, first);
+    const slice = await fetchTableSliceRest(1, 7, head(total));
+
+    expect(slice.rows).toHaveLength(total);
+    expect(server.urls).toHaveLength(1);
+    expect(server.urls[0]).toMatch(/\/compact$/);
+  });
+
+  it('no cursor from the server — the whole slice in one request', async () => {
+    const total = 100 + PagedFromRows;
+    const server = serve(total);
+
+    const slice = await fetchTableSliceRest(1, 7, { ...head(total), nextCursor: null });
 
     expect(slice.rows).toHaveLength(total);
     expect(server.urls).toHaveLength(1);
@@ -173,9 +201,8 @@ describe('fetchTableSliceRest', () => {
   it('pages that do not agree (a row moved between requests) — the whole slice in one request', async () => {
     const total = 100 + PagedFromRows;
     const server = serve(total, 1);
-    const first = page(Array.from({ length: 100 }, (_, i) => `r${String(i)}`), total);
 
-    const slice = await fetchTableSliceRest(1, 7, first);
+    const slice = await fetchTableSliceRest(1, 7, head(total));
 
     expect(slice.rows).toHaveLength(total);
     expect(server.urls.at(-1)).toMatch(/\/compact$/);

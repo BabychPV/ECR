@@ -58,17 +58,13 @@ function sliceOf(rows: number): TableSliceDto {
 const json = (body: unknown): Response =>
   new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
-/** ✎ perf-open (all1217): сторінка зрізу (`compact?offset=&rows=`) чи решта одним запитом (`/compact`) таблиці з `total` рядків — як сервер. */
-function pageOf(url: string, total: number): Response {
-  const q = new URL(url, 'http://x').searchParams;
-  const offset = Number(q.get('offset') ?? '0');
-  const all = sliceOf(total);
-  const rows = q.has('rows') ? all.rows.slice(offset, offset + Number(q.get('rows'))) : all.rows;
-  return json({ ...compactSlice({ ...all, rows }), totalRows: total });
+/** ✎ perf-open (all1217): решта зрізу таблиці з `total` рядків одним запитом (`/compact`, таблиця менше `PagedFromRows`). */
+function pageOf(_url: string, total: number): Response {
+  return json(compactSlice(sliceOf(total)));
 }
 
-/** Решта зрізу після першого екрана: сторінка (`?offset=`) чи, для таблиці менше `PagedFromRows` рядків, один `/compact`. */
-const isRest = (url: string): boolean => url.includes('/tables/1/compact?offset=') || url.endsWith('/tables/1/compact');
+/** Решта зрізу після першого екрана: таблиця менше `PagedFromRows` рядків — один `/compact`. */
+const isRest = (url: string): boolean => url.endsWith('/tables/1/compact');
 
 function renderGrid(allowsDynamicRows: boolean, client: QueryClient): void {
   render(

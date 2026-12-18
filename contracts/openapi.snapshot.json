@@ -7972,6 +7972,13 @@
               }
             ]
           },
+          "nextCursor": {
+            "description": "✎ perf-open (all1217): лише сторінкова відповідь (`rows` чи `cursor` + `limit`) — непрозорий курсор наступної\nсторінки; немає — сторінка остання.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "permissions": {
             "oneOf": [
               {
@@ -60750,9 +60757,10 @@
     },
     "/api/v1/documents/{documentId}/tables/{tableInstanceId}/compact": {
       "get": {
-        "description": "Ті самі права, видимість і дані, що Task&lt;ActionResult&lt;TableSliceDto&gt;&gt; CellsController.GetSlice(long documentId, long tableInstanceId, CancellationToken ct) (той самий обробник); лише рядки згорнуто: коди колонок —\nодин раз, комірка — пара «індекс, значення», десяткові без хвостових нулів. HSE401 на live: 9,5 МБ → 4,4 МБ.\n✎ perf-doc93: `rows` — лише перші рядки в порядку сітки (перший екран великої таблиці; межа\n1..2000, поза нею — притискається) і `totalRows` — скільки рядків\nу зрізі всього; без `rows` — увесь зріз, `totalRows` немає.\n✎ perf-open (all1217): `offset` (з `rows`) — сторінка зрізу: рядки з `offset` у тому самому порядку;\nвід'ємний притискається до 0, без `rows` не діє. Велика таблиця читається сторінками паралельно.",
+        "description": "Ті самі права, видимість і дані, що Task&lt;ActionResult&lt;TableSliceDto&gt;&gt; CellsController.GetSlice(long documentId, long tableInstanceId, CancellationToken ct) (той самий обробник); лише рядки згорнуто: коди колонок —\nодин раз, комірка — пара «індекс, значення», десяткові без хвостових нулів. HSE401 на live: 9,5 МБ → 4,4 МБ.\n✎ perf-doc93: `rows` — лише перші рядки в порядку сітки (перший екран великої таблиці; межа\n1..2000, поза нею — притискається) і `totalRows` — скільки рядків\nу зрізі всього; без `rows` — увесь зріз, `totalRows` немає.\n✎ perf-open (all1217): сторінки — курсором, не зсувом: відповідь з `rows` несе `nextCursor`; наступна\nсторінка — `cursor` + `limit` (рядки ПІСЛЯ останнього виданого в порядку сітки; `limit` 1..2000, 0 —\n2000, поза межами — 422). Курсор непрозорий: клієнт віддає те, що отримав.",
         "parameters": [
           {
+            "description": "Документ.",
             "in": "path",
             "name": "documentId",
             "required": true,
@@ -60763,6 +60771,7 @@
             }
           },
           {
+            "description": "Екземпляр таблиці.",
             "in": "path",
             "name": "tableInstanceId",
             "required": true,
@@ -60773,6 +60782,7 @@
             }
           },
           {
+            "description": "Перший екран: перші рядки в порядку сітки (1..2000, притискається).",
             "in": "query",
             "name": "rows",
             "schema": {
@@ -60781,8 +60791,17 @@
             }
           },
           {
+            "description": "Курсор наступної сторінки з попередньої відповіді (`nextCursor`).",
             "in": "query",
-            "name": "offset",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Розмір сторінки за курсором: 1..2000, 0 — 2000.",
+            "in": "query",
+            "name": "limit",
             "schema": {
               "format": "int32",
               "type": "integer"
@@ -60829,6 +60848,26 @@
               }
             },
             "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
           }
         },
         "summary": "✎ perf-doc93: той самий зріз у компактній формі (CompactTableSliceDto) — для сітки документа.",
