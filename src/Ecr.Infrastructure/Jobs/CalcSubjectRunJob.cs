@@ -17,6 +17,10 @@ public sealed class CalcSubjectRunJob(RunCalcSubjectHandler handler) : ICalcSubj
         ArgumentNullException.ThrowIfNull(progress);
 
         var request = Parse(payload);
+
+        // ✎ integ-recalc-coalesce (D1, п. 5): метадані розрахунку й опис шаблону-джерела — раз на ЦЕ виконання (як RecalculationJob),
+        // а не на кожну прив'язку × період. Дані (комірки, результати) читаються щоразу.
+        using var jobCache = CalculationJobCache.Begin();
         await progress.ReportAsync(0, null, ct).ConfigureAwait(false);
         CalcSubjectRunResult result;
         try

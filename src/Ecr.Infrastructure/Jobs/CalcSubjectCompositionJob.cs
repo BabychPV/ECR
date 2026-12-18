@@ -22,6 +22,9 @@ public sealed class CalcSubjectCompositionJob(CalcSubjectCompositionSweep sweep)
     {
         ArgumentNullException.ThrowIfNull(progress);
 
+        // ✎ integ-recalc-coalesce (D1, п. 5): опис шаблону-джерела (Hse400CompositionReader.PerJobAsync) — раз на ЦЕ виконання
+        // проходу, а не на кожен суб'єкт × місяць (профіль: 15 читань / ~340k reads на одну правку HSE400). Дані — щоразу.
+        using var jobCache = CalculationJobCache.Begin();
         await progress.ReportAsync(0, null, ct).ConfigureAwait(false);
         var result = await sweep.RunAsync(Parse(payload), ct).ConfigureAwait(false);
         var message = string.Create(
