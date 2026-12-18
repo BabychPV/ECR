@@ -196,12 +196,12 @@ public sealed partial class MaterializeCollectedDataJob
                                  EXCEPT
                                  SELECT s.Value, s.PercentGood, s.PointCount, s.WindowStartUtc, s.WindowEndUtc)
             THEN UPDATE SET Value = s.Value, PercentGood = s.PercentGood, PointCount = s.PointCount,
-                            WindowStartUtc = s.WindowStartUtc, WindowEndUtc = s.WindowEndUtc, FoldedAt = @now
+                            WindowStartUtc = s.WindowStartUtc, WindowEndUtc = s.WindowEndUtc, FoldedAt = COALESCE(@now, SYSUTCDATETIME())
         WHEN NOT MATCHED BY TARGET
             THEN INSERT (TableInstanceId, PeriodKey, BindingId, Value, PercentGood, PointCount,
                          WindowStartUtc, WindowEndUtc, FoldedAt)
                  VALUES (s.TableInstanceId, s.PeriodKey, s.BindingId, s.Value, s.PercentGood, s.PointCount,
-                         s.WindowStartUtc, s.WindowEndUtc, @now)
+                         s.WindowStartUtc, s.WindowEndUtc, COALESCE(@now, SYSUTCDATETIME()))
         OUTPUT inserted.TableInstanceId, inserted.PeriodKey, inserted.BindingId;
         """;
 
@@ -625,7 +625,8 @@ public sealed partial class MaterializeCollectedDataJob
             }))
             .ToList();
 
-        var at = clock?.UtcNow ?? DateTime.UtcNow;
+        // Без годинника (пряме конструювання в старих тестах) — час бази (`SYSUTCDATETIME()` у MERGE), не DateTime.UtcNow.
+        object at = clock is null ? DBNull.Value : clock.UtcNow;
 
         foreach (var chunk in rows.Chunk(CellSourceValueChunk))
         {
