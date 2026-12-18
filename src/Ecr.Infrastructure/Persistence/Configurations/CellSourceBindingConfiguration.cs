@@ -14,6 +14,7 @@ namespace Ecr.Infrastructure.Persistence.Configurations;
 /// <remarks>
 /// ⚠ Межі частин вікна тримає ще й база (<c>CK_CSB_Window</c>) — ті самі, що в <see cref="CellWindowSpec.Custom"/>;
 /// довжину вікна (&gt;0, ≤366 діб для кожного місяця) база не перевіряє — це правило домену.
+/// ✎ D-603 (N днів до кінця місяця): день межі — <c>smallint</c> −27…31 (−k — останній день мінус k), не <c>tinyint</c>.
 /// </remarks>
 public sealed class CellSourceBindingConfiguration : IEntityTypeConfiguration<CellSourceBinding>
 {
@@ -30,7 +31,7 @@ public sealed class CellSourceBindingConfiguration : IEntityTypeConfiguration<Ce
         builder.ToTable("CellSourceBinding", "ext", t => t.HasCheckConstraint(
             "CK_CSB_Window",
             "StartMonthOffset BETWEEN -12 AND 12 AND EndMonthOffset BETWEEN -12 AND 12 "
-            + "AND StartDay BETWEEN 0 AND 31 AND EndDay BETWEEN 0 AND 31 "
+            + "AND StartDay BETWEEN -27 AND 31 AND EndDay BETWEEN -27 AND 31 "
             + "AND StartHour BETWEEN 0 AND 23 AND EndHour BETWEEN 0 AND 23"));
         builder.ToTable("CellSourceBinding", "ext", t => t.HasCheckConstraint(
             "CK_CSB_RowKey", "LEN(RowKey) > 0"));

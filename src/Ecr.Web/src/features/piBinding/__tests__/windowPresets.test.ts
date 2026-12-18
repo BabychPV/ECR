@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { CellWindow } from '../bindingApi';
 import {
   CalendarWindow,
+  dayOfDaysBeforeEnd,
+  MaxDaysBeforeEnd,
+  monthEndWindow,
   MonthEndWindow,
   presetOf,
   shiftWindow,
@@ -34,7 +37,7 @@ describe('features/piBinding/windowPresets', () => {
     expect(windowOfPreset('shift', CalendarWindow, 21)).toMatchObject({ startDay: 21, endDay: 21 });
   });
 
-  it('закриття за день до кінця місяця: день 0 (останній) обох меж', () => {
+  it('за замовчуванням N = 1 — закриття за день до кінця місяця: день 0 (останній) обох меж', () => {
     expect(windowOfPreset('monthEnd', CalendarWindow)).toEqual({
       kind: 'Custom',
       startMonthOffset: -1,
@@ -44,6 +47,33 @@ describe('features/piBinding/windowPresets', () => {
       endDay: 0,
       endHour: 0,
     });
+  });
+
+  it('N днів до кінця місяця: межа — день 1 − N, окремо для початку й кінця', () => {
+    expect(dayOfDaysBeforeEnd(1)).toBe(0);
+    expect(Object.is(dayOfDaysBeforeEnd(1), 0)).toBe(true); // не −0: сервер і sameWindow бачать той самий 0
+    expect(dayOfDaysBeforeEnd(3)).toBe(-2);
+    expect(dayOfDaysBeforeEnd(MaxDaysBeforeEnd)).toBe(-27);
+
+    expect(monthEndWindow()).toEqual(MonthEndWindow);
+    expect(windowOfPreset('monthEnd', CalendarWindow, 26, { start: 5, end: 28 })).toEqual({
+      kind: 'Custom',
+      startMonthOffset: -1,
+      startDay: -4,
+      startHour: 0,
+      endMonthOffset: 0,
+      endDay: -27,
+      endHour: 0,
+    });
+  });
+
+  it('N днів до кінця місяця впізнається з будь-якими N 1..28, інакше — власне вікно', () => {
+    expect(presetOf(monthEndWindow({ start: 3, end: 1 }))).toMatchObject({ preset: 'monthEnd', monthEnd: { start: 3, end: 1 } });
+    expect(presetOf(monthEndWindow({ start: 28, end: 28 })).monthEnd).toEqual({ start: 28, end: 28 });
+    // День −28 (N = 29) сервер не прийме; кінець у наступному місяці — не цей пресет.
+    expect(presetOf({ ...monthEndWindow(), endDay: -28 }).preset).toBe('custom');
+    expect(presetOf({ ...monthEndWindow(), endMonthOffset: 1 }).preset).toBe('custom');
+    expect(presetOf({ ...monthEndWindow({ start: 2, end: 2 }), startHour: 6 }).preset).toBe('custom');
   });
 
   it('власне вікно бере поточні межі, лише вид — Custom', () => {
@@ -56,7 +86,7 @@ describe('features/piBinding/windowPresets', () => {
     for (const preset of WindowPresets.filter((p) => p !== 'custom')) {
       expect(presetOf(windowOfPreset(preset, CalendarWindow)).preset).toBe(preset);
     }
-    expect(presetOf(shiftWindow(15))).toEqual({ preset: 'shift', shiftDay: 15 });
+    expect(presetOf(shiftWindow(15))).toMatchObject({ preset: 'shift', shiftDay: 15 });
     expect(presetOf({ ...shiftWindow(26), endHour: 8 }).preset).toBe('custom');
   });
 });

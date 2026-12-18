@@ -22,6 +22,8 @@ public enum CellWindowKind : byte
 /// Межа = (зсув місяця від місяця колонки, день, година) у поясі проєкту; початок включно, кінець
 /// ВИКЛЮЧНО. Приклад «з 26-го попереднього місяця по 25-те включно»: початок (−1, 26, 0), кінець (0, 26, 0).
 /// День <c>0</c> — останній день місяця; день, якого в місяці немає (31 квітня), — теж останній день.
+/// ✎ D-603 (N днів до кінця місяця): від'ємний день −k — за k днів до останнього (останній день мінус k), k ≤
+/// <see cref="MaxDaysBeforeLast"/>; межа «за N днів до кінця місяця» (опівночі) = день <c>−(N − 1)</c>, N = 1…28.
 /// ⛔ Перевірка — для КОЖНОГО місяця року (звичайного й високосного): вікно, порожнє лише в лютому,
 /// відмовляється одразу, а не на синку в лютому.
 /// </remarks>
@@ -32,6 +34,18 @@ public sealed record CellWindowSpec
 
     /// <summary>Найбільший зсув місяця межі від місяця колонки, за модулем.</summary>
     public const int MaxMonthOffset = 12;
+
+    /// <summary>
+    /// Найбільше k у дні −k («останній день мінус k»): 27 — у лютому звичайного року це ще 1-ше число, тож межа є в
+    /// кожному місяці.
+    /// </summary>
+    public const int MaxDaysBeforeLast = 27;
+
+    /// <summary>Найменший день межі (<c>−MaxDaysBeforeLast</c>).</summary>
+    public const int MinDay = -MaxDaysBeforeLast;
+
+    /// <summary>Найбільший день межі.</summary>
+    public const int MaxDay = 31;
 
     /// <summary>Календарний місяць колонки — поведінка до <c>D-603</c>.</summary>
     public static CellWindowSpec CalendarMonth { get; } = new(CellWindowKind.CalendarMonth, 0, 1, 0, 1, 1, 0);
@@ -56,7 +70,7 @@ public sealed record CellWindowSpec
     /// <summary>Зсув місяця початку від місяця колонки (−12…12).</summary>
     public int StartMonthOffset { get; }
 
-    /// <summary>День початку (1…31; 0 — останній день місяця).</summary>
+    /// <summary>День початку (1…31; 0 — останній день місяця; −k — за k днів до останнього, k ≤ 27).</summary>
     public int StartDay { get; }
 
     /// <summary>Година початку (0…23) у поясі проєкту.</summary>
@@ -65,7 +79,7 @@ public sealed record CellWindowSpec
     /// <summary>Зсув місяця кінця від місяця колонки (−12…12).</summary>
     public int EndMonthOffset { get; }
 
-    /// <summary>День кінця, виключно (1…31; 0 — останній день місяця).</summary>
+    /// <summary>День кінця, виключно (1…31; 0 — останній день місяця; −k — за k днів до останнього, k ≤ 27).</summary>
     public int EndDay { get; }
 
     /// <summary>Година кінця, виключно (0…23) у поясі проєкту.</summary>
@@ -73,10 +87,10 @@ public sealed record CellWindowSpec
 
     /// <summary>Створює власне вікно або кидає доменний виняток.</summary>
     /// <param name="startMonthOffset">Зсув місяця початку.</param>
-    /// <param name="startDay">День початку (0 — останній день місяця).</param>
+    /// <param name="startDay">День початку (0 — останній день місяця, −k — за k днів до останнього).</param>
     /// <param name="startHour">Година початку.</param>
     /// <param name="endMonthOffset">Зсув місяця кінця.</param>
-    /// <param name="endDay">День кінця, виключно (0 — останній день місяця).</param>
+    /// <param name="endDay">День кінця, виключно (0 — останній день місяця, −k — за k днів до останнього).</param>
     /// <param name="endHour">Година кінця, виключно.</param>
     /// <returns>Перевірене вікно.</returns>
     /// <exception cref="DomainException">
@@ -88,10 +102,10 @@ public sealed record CellWindowSpec
         int endMonthOffset, int endDay, int endHour)
     {
         RequireRange(startMonthOffset, -MaxMonthOffset, MaxMonthOffset, "startMonthOffset");
-        RequireRange(startDay, 0, 31, "startDay");
+        RequireRange(startDay, MinDay, MaxDay, "startDay");
         RequireRange(startHour, 0, 23, "startHour");
         RequireRange(endMonthOffset, -MaxMonthOffset, MaxMonthOffset, "endMonthOffset");
-        RequireRange(endDay, 0, 31, "endDay");
+        RequireRange(endDay, MinDay, MaxDay, "endDay");
         RequireRange(endHour, 0, 23, "endHour");
 
         var spec = new CellWindowSpec(
@@ -140,7 +154,7 @@ public sealed record CellWindowSpec
     {
         var first = anchor.AddMonths(monthOffset);
         var daysInMonth = DateTime.DaysInMonth(first.Year, first.Month);
-        var actualDay = day == 0 || day > daysInMonth ? daysInMonth : day;
+        var actualDay = day <= 0 ? daysInMonth + day : Math.Min(day, daysInMonth);
         return new DateTime(first.Year, first.Month, actualDay, hour, 0, 0, DateTimeKind.Unspecified);
     }
 

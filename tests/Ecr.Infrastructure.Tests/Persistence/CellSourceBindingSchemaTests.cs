@@ -47,7 +47,7 @@ public sealed class CellSourceBindingSchemaTests(SqlServerFixture sql)
         Assert.Equal(window, stored.Window);
         Assert.Equal(CellWindowKind.Custom, stored.WindowKind);
         Assert.Equal((short)-1, stored.StartMonthOffset);
-        Assert.Equal((byte)26, stored.EndDay);
+        Assert.Equal((short)26, stored.EndDay);
         Assert.Equal(AggregationKind.TimeWeightedAvg, stored.Aggregation);
         Assert.True(stored.AllowManualOverride);
         Assert.True(stored.IsActive);
@@ -58,6 +58,39 @@ public sealed class CellSourceBindingSchemaTests(SqlServerFixture sql)
         var (from, to) = stored.Window.LocalBounds(2027, 1);
         Assert.Equal(new DateTime(2026, 12, 26), from);
         Assert.Equal(new DateTime(2027, 1, 26), to);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-603")]
+    public async Task Вікно_N_днів_до_кінця_місяця_зберігається_від_ємним_днем()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(columnCount: 2, rowCount: 1);
+
+        // Початок — за 28 днів до кінця попереднього місяця (день −27), кінець — за 3 дні до кінця поточного (день −2).
+        var window = CellWindowSpec.Custom(-1, -27, 0, 0, -2, 0);
+        int id;
+        await using (var db = builder.CreateContext())
+        {
+            var rowKey = await CellSourceBindingTestKit.RowKeyAsync(db, doc, 0);
+            id = (await CellSourceBindingTestKit.BindAsync(db, doc, doc.ColumnDefIds[1], rowKey, window)).Id;
+        }
+
+        var row = await ScalarAsync<string>(
+            $"SELECT CONCAT(StartDay, '|', EndDay, '|', TYPE_NAME(c.system_type_id)) FROM ext.CellSourceBinding "
+            + $"CROSS JOIN sys.columns c WHERE Id = {id} AND c.object_id = OBJECT_ID(N'ext.CellSourceBinding') AND c.name = N'StartDay'");
+        Assert.Equal("-27|-2|smallint", row);
+
+        await using var check = builder.CreateContext();
+        var stored = await check.CellSourceBindings.AsNoTracking().SingleAsync(b => b.Id == id);
+        Assert.Equal(window, stored.Window);
+
+        // Березень 2028: з 02.02 (29 − 27) до 29.03 (31 − 2, виключно).
+        var (from, to) = stored.Window.LocalBounds(2028, 3);
+        Assert.Equal(new DateTime(2028, 2, 2), from);
+        Assert.Equal(new DateTime(2028, 3, 29), to);
     }
 
     [Fact]
@@ -120,6 +153,8 @@ public sealed class CellSourceBindingSchemaTests(SqlServerFixture sql)
     [Trait("Decision", "D-603")]
     [InlineData("StartHour = 24", "CK_CSB_Window")]
     [InlineData("EndDay = 32", "CK_CSB_Window")]
+    [InlineData("StartDay = -28", "CK_CSB_Window")]
+    [InlineData("EndDay = -28", "CK_CSB_Window")]
     [InlineData("StartMonthOffset = -13", "CK_CSB_Window")]
     [InlineData("EndMonthOffset = 13", "CK_CSB_Window")]
     [InlineData("Aggregation = 8", "CK_CSB_Kinds")]
