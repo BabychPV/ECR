@@ -77,22 +77,28 @@ public sealed class TableSliceHeadTests
     }
 
     /// <summary>
-    /// ✎ perf-open (all1217): сторінки (<see cref="GetTableSliceHandler.HandlePageAsync"/>), склеєні за зсувом, — рівно зріз
-    /// цілком: ті самі рядки в тому самому порядку, ті самі комірки, без дублів і пропусків; кожна читає комірки й права
-    /// лише своїх рядків. Мутація: не зсувати (`Skip`) → сторінки повторюють першу → червоне.
+    /// ✎ perf-open (all1217): сторінки (<see cref="GetTableSliceHandler.HandlePageAsync"/>), склеєні за курсором, — рівно
+    /// зріз цілком: ті самі рядки в тому самому порядку, ті самі комірки, без дублів і пропусків; кожна читає комірки й права
+    /// лише своїх рядків; остання сторінка — без курсора. Мутація: не відкидати рядки до курсора → сторінки повторюють
+    /// першу → червоне.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
-    public async Task Сторінки_зрізу_склеєні_за_зсувом_це_зріз_цілком()
+    public async Task Сторінки_зрізу_склеєні_за_курсором_це_зріз_цілком()
     {
         var f = Build(10);
 
         var full = await f.Handler.HandleAsync(700, TableInstance, Profile(), "en", CancellationToken.None);
         var pages = new List<(TableSliceDto Slice, int Total)>();
-        foreach (var offset in new[] { 0, 4, 8 })
+        string? cursor = null;
+        do
         {
-            pages.Add(await f.Handler.HandlePageAsync(700, TableInstance, Profile(), "en", offset, 4, CancellationToken.None));
+            var (slice, total, next) = await f.Handler.HandlePageAsync(700, TableInstance, Profile(), "en", cursor, 4, CancellationToken.None);
+            pages.Add((slice, total));
+            cursor = next;
+            Assert.True(pages.Count <= 3, "курсор не закінчився на останній сторінці");
         }
+        while (cursor is not null);
 
         Assert.All(pages, p => Assert.Equal(10, p.Total));
         Assert.Equal([4, 4, 2], pages.Select(p => p.Slice.Rows.Count));
@@ -113,12 +119,39 @@ public sealed class TableSliceHeadTests
                 Arg.Any<CancellationToken>());
         }
 
-        // Зсув за межею — порожня сторінка з тією самою кількістю всіх рядків; від'ємний — помилка.
-        var (beyond, total) = await f.Handler.HandlePageAsync(700, TableInstance, Profile(), "en", 10, 4, CancellationToken.None);
-        Assert.Empty(beyond.Rows);
-        Assert.Equal(10, total);
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
-            () => f.Handler.HandlePageAsync(700, TableInstance, Profile(), "en", -1, 4, CancellationToken.None));
+        // Зіпсований курсор — з початку (як інші курсори API), а не помилка.
+        var (restart, restartTotal, _) = await f.Handler.HandlePageAsync(
+            700, TableInstance, Profile(), "en", "не-курсор", 4, CancellationToken.None);
+        Assert.Equal(full.Rows.Take(4).Select(r => r.RowKey), restart.Rows.Select(r => r.RowKey));
+        Assert.Equal(10, restartTotal);
+    }
+
+    /// <summary>
+    /// ✎ perf-open (all1217): курсор — ключ порядку останнього виданого рядка, а не зсув: рядок, видалений між запитами,
+    /// не зсуває межу — наступна сторінка починається рівно після виданого, без пропуску. Мутація: курсор як зсув
+    /// (кількість виданих) → після видалення сторінка 2 пропускає рядок → червоне.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    public async Task Видалений_між_сторінками_рядок_не_зсуває_межу_наступної()
+    {
+        var f = Build(10);
+        var full = await f.Handler.HandleAsync(700, TableInstance, Profile(), "en", CancellationToken.None);
+        var order = full.Rows.Select(r => r.RowKey).ToList();
+
+        var (first, _, cursor) = await f.Handler.HandlePageAsync(700, TableInstance, Profile(), "en", null, 4, CancellationToken.None);
+        Assert.Equal(order.Take(4), first.Rows.Select(r => r.RowKey));
+        Assert.NotNull(cursor);
+
+        // Між запитами видалено останній виданий рядок сторінки 1.
+        var deleted = order[3];
+        f.Rows.GetRowsAsync(TableInstance, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(f.RowIds.Where(kv => kv.Key != deleted)
+                .Select(kv => new RowState(kv.Key, kv.Value, $"v{kv.Value}", false)).ToList());
+
+        var (second, total, _) = await f.Handler.HandlePageAsync(700, TableInstance, Profile(), "en", cursor, 4, CancellationToken.None);
+        Assert.Equal(9, total);
+        Assert.Equal(order.Skip(4).Take(4), second.Rows.Select(r => r.RowKey));
     }
 
     [Fact]

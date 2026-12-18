@@ -25,13 +25,18 @@ namespace Ecr.Application.Documents.Dto;
 /// </param>
 /// <param name="Permissions">✎ D3: частина <see cref="TableSliceDto.CellPermissions"/> групами; решта (ключ поза рядками/колонками) — у мапі зрізу.</param>
 /// <param name="Formats">✎ D3: частина <see cref="TableSliceDto.CellFormats"/> групами; решта — у мапі зрізу.</param>
+/// <param name="NextCursor">
+/// ✎ perf-open (all1217): лише сторінкова відповідь (<c>rows</c> чи <c>cursor</c> + <c>limit</c>) — непрозорий курсор наступної
+/// сторінки; немає — сторінка остання.
+/// </param>
 public sealed record CompactTableSliceDto(
     TableSliceDto Slice,
     IReadOnlyList<string> CellColumns,
     IReadOnlyList<CompactRowDto> Rows,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TotalRows = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CompactPermissionMapDto? Permissions = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CompactFormatMapDto? Formats = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CompactFormatMapDto? Formats = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NextCursor = null)
 {
     /// <summary>Згортає повний зріз у компактний (ті самі дані, рядки — у тому самому порядку).</summary>
     /// <param name="slice">Повний зріз.</param>

@@ -159,33 +159,38 @@ public sealed class GetTableSliceHandler(
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(rows, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MaxHeadRows);
-        return await HandlePageAsync(documentId, tableInstanceId, profile, language, offset: 0, rows, ct).ConfigureAwait(false);
+        var (slice, totalRows, _) = await HandlePageAsync(documentId, tableInstanceId, profile, language, cursor: null, rows, ct)
+            .ConfigureAwait(false);
+        return (slice, totalRows);
     }
 
     /// <summary>
-    /// ✎ perf-open (all1217): сторінка зрізу — рядки <c>[offset, offset + rows)</c> у порядку сітки (той самий, що в
-    /// <see cref="HandleAsync"/>), з тими самими правами, накладками й мапами лише для них, і кількість рядків усього.
-    /// Сторінки, склеєні за порядком, дають той самий зріз, що й <see cref="HandleAsync"/> (`TableSlicePageTests`):
-    /// клієнт читає велику таблицю кількома такими запитами паралельно — робота сервера на запит обмежена сторінкою.
+    /// ✎ perf-open (all1217): сторінка зрізу — до <paramref name="rows"/> рядків ПІСЛЯ курсора в порядку сітки (той самий,
+    /// що в <see cref="HandleAsync"/>: Ordinal опису рядка, далі Id), з тими самими правами, накладками й мапами лише для
+    /// них, кількість рядків усього і курсор наступної сторінки (<c>null</c> — сторінка остання). Курсор — непрозорий ключ
+    /// порядку останнього виданого рядка (<see cref="TableSliceCursor"/>), а не зсув: рядок, доданий чи видалений між
+    /// запитами, не зсуває межу наступної сторінки (конвенція API — курсор, не offset). Без курсора — з початку;
+    /// зіпсований курсор — теж з початку (як <c>CampaignCursor</c>): клієнт звіряє склеєне з <c>totalRows</c>.
     /// </summary>
-    /// <returns>Зріз рядків сторінки і кількість рядків усього зрізу.</returns>
-    public async Task<(TableSliceDto Slice, int TotalRows)> HandlePageAsync(
-        long documentId, long tableInstanceId, AccessProfile profile, string language, int offset, int rows,
+    /// <returns>Зріз рядків сторінки, кількість рядків усього зрізу і курсор наступної сторінки.</returns>
+    public async Task<(TableSliceDto Slice, int TotalRows, string? NextCursor)> HandlePageAsync(
+        long documentId, long tableInstanceId, AccessProfile profile, string language, string? cursor, int rows,
         CancellationToken ct)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(rows, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MaxHeadRows);
-        ArgumentOutOfRangeException.ThrowIfNegative(offset);
-        var head = new HeadInfo { Offset = offset };
+        var head = new HeadInfo { After = TableSliceCursor.Decode(cursor) };
         var slice = await HandleCoreAsync(documentId, tableInstanceId, profile, language, rows, head, ct).ConfigureAwait(false);
-        return (slice, head.TotalRows);
+        return (slice, head.TotalRows, head.NextCursor);
     }
 
     private sealed class HeadInfo
     {
-        public int Offset { get; init; }
+        public TableSliceCursor.Key? After { get; init; }
 
         public int TotalRows { get; set; }
+
+        public string? NextCursor { get; set; }
     }
 
     private async Task<TableSliceDto> HandleCoreAsync(long documentId, long tableInstanceId,
@@ -325,12 +330,18 @@ public sealed class GetTableSliceHandler(
             var ordinals = table.Rows.Where(r => !r.IsDeleted)
                 .GroupBy(r => r.RowKeyValue, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => g.First().Ordinal, StringComparer.Ordinal);
-            var kept = rowIds
-                .OrderBy(kv => ordinals.TryGetValue(kv.Key, out var o) ? o : int.MaxValue)
-                .ThenBy(kv => kv.Value)
-                .Skip(head.Offset)
-                .Take(limit)
-                .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+            // ✎ perf-open (all1217): сторінка — рядки з ключем порядку (Ordinal, Id) ПІСЛЯ курсора (keyset), а не зсув.
+            var after = head.After;
+            var ordered = rowIds
+                .Select(kv => (kv.Key, Id: kv.Value, Order: new TableSliceCursor.Key(
+                    ordinals.TryGetValue(kv.Key, out var o) ? o : int.MaxValue, kv.Value)))
+                .Where(r => after is null || r.Order.CompareTo(after.Value) > 0)
+                .OrderBy(r => r.Order)
+                .Take(limit + 1)
+                .ToList();
+            var page = ordered.Take(limit).ToList();
+            head.NextCursor = ordered.Count > limit ? TableSliceCursor.Encode(page[^1].Order) : null;
+            var kept = page.ToDictionary(r => r.Key, r => r.Id, StringComparer.Ordinal);
             rowIds = kept;
             headRowIds = [.. kept.Values];
         }
