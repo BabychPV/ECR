@@ -1,0 +1,379 @@
+import { useState, type JSX } from 'react';
+import { Link } from 'react-router-dom';
+import { Alert, Anchor, Badge, Button, Checkbox, Group, Select, Stack, Table, Text } from '@mantine/core';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiFetch } from '@/api/client';
+import type { AggregationKind, SourceEntityStatus } from '@/api/types';
+import { SourceEntitiesQueryKey } from '@/features/integration/sourceEntityApi';
+import { fetchRawTags } from '@/features/piData/api';
+import { t } from '@/shared/i18n';
+import { ConfirmModal } from '@/shared/ui/ConfirmModal';
+import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { FormModal } from '@/shared/ui/FormModal';
+import { showApiError, showDone } from '@/shared/ui/notify';
+import {
+  createCellBindings,
+  deactivateCellBinding,
+  updateCellBinding,
+  type CellWindow,
+  type CreateCellBindingsRequest,
+} from './bindingApi';
+import { checkRow, createRequestOf, localConflicts, targetColumns, type BindingTarget, type RowCheck } from './bindingModel';
+import { cellBindingKeys } from './bindingQueries';
+import { CalendarWindow } from './windowPresets';
+import { WindowEditor } from './WindowEditor';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
+
+/** Вісім видів згортки — рівно `AggregationKind` контракту. */
+export const AggregationKinds: readonly AggregationKind[] = [
+  'Sum',
+  'Avg',
+  'Min',
+  'Max',
+  'Last',
+  'First',
+  'TimeWeightedAvg',
+  'TimeIntegral',
+];
+
+/** Сторінка джерел — там майстер «Add PI data» заводить новий тег (майстер тут не вбудовується). */
+export const NewTagHref = '/admin/sources';
+
+export interface BindingModalProps {
+  readonly target: BindingTarget;
+  readonly opened: boolean;
+  readonly onClose: () => void;
+}
+
+/**
+ * ✎ D-603 крок 8: діалог «Прив'язати до PI…» — джерело (наявна сутність і тег), згортка й форма ряду, вікно комірки
+ * з межами на рік, «застосувати до M1..M12 рядка». Нова прив'язка: спершу пробний запуск (`dryRun`) з відмовами по
+ * місяцях, потім підтвердження — один `POST` на рядок. Наявна: `PUT` з `rowVersion` і «Зняти прив'язку» (`DELETE`).
+ *
+ * ⚠ Лінивий чанк (`useBindingModal`): ні конструктор, ні сітка не несуть цього коду, доки діалог не відкрили.
+ */
+export function BindingModal({ target, opened, onClose }: BindingModalProps): JSX.Element {
+  const editing = target.binding ?? null;
+  const queryClient = useQueryClient();
+
+  const [entityId, setEntityId] = useState<number | null>(editing?.sourceEntityId ?? target.initialSource?.sourceEntityId ?? null);
+  const [field, setField] = useState<string | null>(editing?.sourceField ?? target.initialSource?.sourceField ?? null);
+  const [aggregation, setAggregation] = useState<AggregationKind>(editing?.aggregation ?? 'Sum');
+  const [isStep, setIsStep] = useState<boolean>(editing?.isStep ?? false);
+  const [allowManual, setAllowManual] = useState<boolean>(editing?.allowManualOverride ?? true);
+  const [window, setWindow] = useState<CellWindow>(editing?.window ?? CalendarWindow);
+  const [applyToRow, setApplyToRow] = useState<boolean>(true);
+  const [check, setCheck] = useState<RowCheck | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+
+  /** Будь-яка зміна форми робить попередню перевірку застарілою. */
+  const edit = <T,>(set: (value: T) => void) => (value: T): void => {
+    set(value);
+    setCheck(null);
+  };
+
+  const columns = targetColumns(target, applyToRow);
+  const rowName = target.rowLabel ?? target.rowKey;
+  const column = editing === null ? null : (target.monthColumns.find((c) => c.id === editing.columnDefId)?.code ?? editing.columnCode);
+
+  const entities = useQuery({
+    queryKey: SourceEntitiesQueryKey,
+    queryFn: () => apiFetch<SourceEntityStatus[]>('/api/v1/sources'),
+    enabled: opened && editing === null,
+  });
+  const tags = useQuery({
+    queryKey: ['cell-bindings', 'tags', entityId] as const,
+    queryFn: () => fetchRawTags(entityId as number),
+    enabled: opened && editing === null && entityId !== null,
+  });
+
+  const base: Omit<CreateCellBindingsRequest, 'columnDefIds' | 'dryRun'> | null =
+    entityId === null || field === null || field.length === 0
+      ? null
+      : {
+          rowKey: target.rowKey,
+          sourceEntityId: entityId,
+          sourceField: field,
+          aggregation,
+          isStep,
+          allowManualOverride: allowManual,
+          window,
+        };
+
+  const invalidate = (): void => {
+    void queryClient.invalidateQueries({ queryKey: cellBindingKeys.table(target.tableDefId) });
+  };
+
+  const checkMutation = useMutation({
+    mutationFn: (request: Omit<CreateCellBindingsRequest, 'columnDefIds' | 'dryRun'>) =>
+      checkRow(request, columns, localConflicts(target, columns)),
+    onSuccess: setCheck,
+    onError: showApiError,
+  });
+
+  const createMutation = useMutation({
+    mutationFn: (request: CreateCellBindingsRequest) => createCellBindings(request),
+    onSuccess: (result) => {
+      showDone(t('piBinding.created', { count: result.bindings.length }));
+      invalidate();
+      onClose();
+    },
+    onError: (error) => {
+      // Між перевіркою й записом хтось зайняв місяць — перевірку треба повторити.
+      setCheck(null);
+      showApiError(error);
+    },
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: () =>
+      updateCellBinding(editing!.id, {
+        aggregation,
+        isStep,
+        allowManualOverride: allowManual,
+        rowVersion: editing!.rowVersion.length > 0 ? editing!.rowVersion : null,
+        window,
+      }),
+    onSuccess: () => {
+      showDone(t('piBinding.saved'));
+      invalidate();
+      onClose();
+    },
+    onError: showApiError,
+  });
+
+  const removeMutation = useMutation({
+    mutationFn: () => deactivateCellBinding(editing!.id),
+    onSuccess: () => {
+      showDone(t('piBinding.removed'));
+      setConfirmRemove(false);
+      invalidate();
+      onClose();
+    },
+    onError: showApiError,
+  });
+
+  const checkLoading = usePendingLoading(checkMutation.isPending);
+  const createLoading = usePendingLoading(createMutation.isPending);
+  const updateLoading = usePendingLoading(updateMutation.isPending);
+  const busy = checkMutation.isPending || createMutation.isPending || updateMutation.isPending || removeMutation.isPending;
+
+  const entityOptions = (entities.data ?? [])
+    .filter((e) => e.isActive)
+    .map((e) => ({ value: String(e.id), label: `${e.displayName ?? e.code} · ${e.dataSourceCode}` }));
+  const tagOptions = (tags.data?.tags ?? []).map((tag) => ({
+    value: tag.sourcePath,
+    label: tag.sourceUnitCode === null ? tag.sourcePath : `${tag.sourcePath} (${tag.sourceUnitCode})`,
+  }));
+  // Тег, переданий ззовні (сітка, повторне відкриття), лишається видимим, навіть якщо його ще немає в переліку.
+  if (field !== null && field.length > 0 && !tagOptions.some((o) => o.value === field)) {
+    tagOptions.unshift({ value: field, label: field });
+  }
+
+  const title =
+    editing === null
+      ? t('piBinding.modal.titleCreate', { row: rowName })
+      : t('piBinding.modal.titleEdit', { row: rowName, column: column ?? '' });
+
+  return (
+    <>
+      <FormModal opened={opened} onClose={onClose} title={title} size="lg" guard={false}>
+        <Stack gap="sm" data-testid="binding-modal">
+          {editing === null ? (
+            <>
+              <Select
+                label={t('piBinding.source.entity')}
+                data={entityOptions}
+                value={entityId === null ? null : String(entityId)}
+                onChange={edit((value: string | null) => {
+                  setEntityId(value === null ? null : Number(value));
+                  setField(null);
+                })}
+                searchable
+                nothingFoundMessage={t('piBinding.source.entityEmpty')}
+                disabled={busy}
+              />
+              <Select
+                label={t('piBinding.source.field')}
+                data={tagOptions}
+                value={field}
+                onChange={edit(setField)}
+                searchable
+                nothingFoundMessage={t('piBinding.source.fieldEmpty')}
+                disabled={busy || entityId === null}
+              />
+              <Text size="xs" c="dimmed">
+                {t('piBinding.source.newTagHint')}{' '}
+                <Anchor component={Link} to={NewTagHref} size="xs" data-testid="binding-new-tag">
+                  {t('piBinding.source.newTag')}
+                </Anchor>
+              </Text>
+            </>
+          ) : (
+            <Text size="sm" data-testid="binding-source">
+              {t('piBinding.source.bound', { field: editing.sourceField, entity: editing.sourceEntityId })}
+            </Text>
+          )}
+
+          <Select
+            label={t('piBinding.aggregation')}
+            data={AggregationKinds.map((value) => ({ value, label: value }))}
+            value={aggregation}
+            onChange={edit((value: string | null) => {
+              if (value !== null) setAggregation(value as AggregationKind);
+            })}
+            allowDeselect={false}
+            disabled={busy}
+          />
+          <Group gap="lg">
+            <Checkbox
+              label={t('piBinding.isStep')}
+              checked={isStep}
+              onChange={(event) => edit(setIsStep)(event.currentTarget.checked)}
+              disabled={busy}
+            />
+            <Checkbox
+              label={t('piBinding.allowManual')}
+              checked={allowManual}
+              onChange={(event) => edit(setAllowManual)(event.currentTarget.checked)}
+              disabled={busy}
+            />
+          </Group>
+
+          <WindowEditor value={window} onChange={edit(setWindow)} tableDefId={target.tableDefId} disabled={busy} />
+
+          {editing === null && (
+            <>
+              {target.columnDefId != null && (
+                <Checkbox
+                  label={t('piBinding.applyToRow')}
+                  checked={applyToRow}
+                  onChange={(event) => edit(setApplyToRow)(event.currentTarget.checked)}
+                  disabled={busy}
+                  data-testid="binding-apply-row"
+                />
+              )}
+              <Text size="xs" c="dimmed">
+                {t('piBinding.checkHint')}
+              </Text>
+              {check !== null && <CheckResult check={check} target={target} />}
+            </>
+          )}
+
+          <Group justify="space-between" mt="sm">
+            <div>
+              {editing !== null && (
+                <Button variant="subtle" color="statusError" onClick={() => setConfirmRemove(true)} disabled={busy}>
+                  {t('piBinding.remove')}
+                </Button>
+              )}
+            </div>
+            <Group gap="xs">
+              <Button variant="default" onClick={onClose} disabled={busy}>
+                {t('common.cancel')}
+              </Button>
+              {editing === null ? (
+                <>
+                  <Button
+                    variant="default"
+                    onClick={() => base !== null && checkMutation.mutate(base)}
+                    loading={checkLoading}
+                    disabled={base === null || busy}
+                    data-testid="binding-check"
+                  >
+                    {t('piBinding.check')}
+                  </Button>
+                  <Button
+                    onClick={() => base !== null && check !== null && createMutation.mutate(createRequestOf(base, check.ok))}
+                    loading={createLoading}
+                    disabled={base === null || check === null || check.ok.length === 0 || busy}
+                    data-testid="binding-confirm"
+                  >
+                    {t('piBinding.confirmCreate', { count: check?.ok.length ?? 0 })}
+                  </Button>
+                </>
+              ) : (
+                <Button onClick={() => updateMutation.mutate()} loading={updateLoading} disabled={busy}>
+                  {t('piBinding.save')}
+                </Button>
+              )}
+            </Group>
+          </Group>
+        </Stack>
+      </FormModal>
+
+      {editing !== null && (
+        <ConfirmModal
+          opened={confirmRemove}
+          title={t('piBinding.removeTitle', { row: rowName, column: column ?? '' })}
+          consequences={[t('piBinding.removeConsequence')]}
+          verb={t('piBinding.remove')}
+          isPending={removeMutation.isPending}
+          onConfirm={() => removeMutation.mutate()}
+          onClose={() => setConfirmRemove(false)}
+        />
+      )}
+    </>
+  );
+}
+
+/** Підсумок пробного запуску: рядок на місяць — «буде прив'язано» або відмова з текстом сервера. */
+function CheckResult({ check, target }: { readonly check: RowCheck; readonly target: BindingTarget }): JSX.Element {
+  const months = target.monthColumns.filter((c) => check.ok.some((o) => o.id === c.id) || check.conflicts.has(c.id));
+  const fieldMap = check.result?.fieldMap ?? null;
+
+  return (
+    <Stack gap="xs" data-testid="binding-check-result">
+      {check.error !== null && <ErrorAlert error={check.error} />}
+      {months.length > 0 && (
+        <Table withTableBorder>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>{t('piBinding.col.month')}</Table.Th>
+              <Table.Th>{t('piBinding.col.column')}</Table.Th>
+              <Table.Th>{t('piBinding.col.status')}</Table.Th>
+            </Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {months.map((c) => {
+              const conflict = check.conflicts.get(c.id);
+
+              return (
+                <Table.Tr key={c.id} data-month={c.monthNumber} data-conflict={conflict?.messageKey ?? ''}>
+                  <Table.Td>M{c.monthNumber}</Table.Td>
+                  <Table.Td ff="monospace">{c.code}</Table.Td>
+                  <Table.Td>
+                    {conflict === undefined ? (
+                      <Badge color="statusSuccess" variant="light">
+                        {t('piBinding.month.ok')}
+                      </Badge>
+                    ) : (
+                      <Text size="sm" c="statusError">
+                        {conflict.text}
+                      </Text>
+                    )}
+                  </Table.Td>
+                </Table.Tr>
+              );
+            })}
+          </Table.Tbody>
+        </Table>
+      )}
+      {check.error === null && check.ok.length === 0 && (
+        <Alert color="statusWarning" role="status">
+          {t('piBinding.nothingToBind')}
+        </Alert>
+      )}
+      {fieldMap?.created === true && (
+        <Text size="xs" c="dimmed">
+          {t('piBinding.fieldMapCreated')}
+        </Text>
+      )}
+      {fieldMap !== null && !fieldMap.isActive && (
+        <Alert color="statusWarning" role="status">
+          {t('piBinding.fieldMapPaused')}
+        </Alert>
+      )}
+    </Stack>
+  );
+}
