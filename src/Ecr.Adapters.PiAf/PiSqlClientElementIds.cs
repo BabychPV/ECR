@@ -78,12 +78,25 @@ public sealed partial class PiSqlClientDataSource : IElementIdPrimingSource
     /// <c>null</c> — адреса без ID.
     /// </summary>
     /// <param name="element">Частина шляху до <c>|</c>.</param>
-    internal static string? ElementIdOf(string element) => null;
+    internal static string? ElementIdOf(string element)
+    {
+        var open = element.LastIndexOf('{');
+        return open > 0 && element.EndsWith('}') && element.Length - open > 2 ? element[(open + 1)..^1] : null;
+    }
 
     /// <summary>ID елемента запиту: явний (<see cref="WindowRequest.ElementId"/>), інакше — з адреси <c>ім'я{ID}|атрибут</c>.</summary>
     /// <param name="elementId">Явний ID.</param>
     /// <param name="sourcePath">Шлях.</param>
-    internal static string? RequestElementId(string? elementId, string sourcePath) => null;
+    internal static string? RequestElementId(string? elementId, string sourcePath)
+    {
+        if (!string.IsNullOrWhiteSpace(elementId))
+        {
+            return elementId;
+        }
+
+        var separator = sourcePath.LastIndexOf('|');
+        return separator > 0 ? ElementIdOf(sourcePath[..separator]) : null;
+    }
 
     /// <summary>
     /// Текст і параметр елемента для запиту з одним <c>e.Name = ?</c>: з ID і фільтром за іменем у тексті — <c>e.ID = ?</c> і
@@ -93,7 +106,9 @@ public sealed partial class PiSqlClientDataSource : IElementIdPrimingSource
     /// <param name="element">Ім'я елемента.</param>
     /// <param name="elementId">ID; <c>null</c> — за іменем.</param>
     internal static (string Text, OdbcParameter Element) ElementFilterCommand(string text, string element, string? elementId)
-        => (text, new OdbcParameter("element", OdbcType.NVarChar) { Value = element });
+        => ByIdValueText(text, elementId) is { } byId
+            ? (byId, ElementIdParameter(elementId!))
+            : (text, new OdbcParameter("element", OdbcType.NVarChar) { Value = element });
 
     /// <summary>Параметр ID елемента: GUID — <c>UniqueIdentifier</c>, інше — текст.</summary>
     internal static OdbcParameter ElementIdParameter(string elementId)
@@ -113,6 +128,11 @@ public sealed partial class PiSqlClientDataSource : IElementIdPrimingSource
     /// <summary>Шаблон за ID з кешу прогону; не підготовлено — один запит на цей ID. Немає елемента — відмова шляху.</summary>
     private async Task<string> TemplateByIdAsync(
         OdbcConnection connection, Domain.Entities.External.DataSource source, string elementId, string sourcePath, CancellationToken ct)
+        => RequireTemplate(await TemplateLookupByIdAsync(connection, source, elementId, ct).ConfigureAwait(false), source.Code, sourcePath);
+
+    /// <summary>Шаблон за ID без відмови: знайдено / немає (ID унікальний — неоднозначності не буває).</summary>
+    private async Task<TemplateLookup> TemplateLookupByIdAsync(
+        OdbcConnection connection, Domain.Entities.External.DataSource source, string elementId, CancellationToken ct)
     {
         if (!templatesById.TryGetValue((source.Id, elementId), out var template))
         {
@@ -120,7 +140,20 @@ public sealed partial class PiSqlClientDataSource : IElementIdPrimingSource
             templatesById.TryGetValue((source.Id, elementId), out template);
         }
 
-        return RequireTemplate(template is null ? TemplateLookup.Missing : TemplateLookup.Found(template), source.Code, sourcePath);
+        return template is null ? TemplateLookup.Missing : TemplateLookup.Found(template);
+    }
+
+    /// <summary>Шаблони всіх ID з адрес <c>ім'я{ID}|атрибут</c> — одним запитом (частини ≤ 500) до читання шляхів.</summary>
+    private Task<bool> PrimePathsAsync(
+        OdbcConnection connection, Domain.Entities.External.DataSource source, IEnumerable<string> paths, CancellationToken ct)
+    {
+        var ids = paths
+            .Select(p => RequestElementId(null, p))
+            .OfType<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(id => !templatesById.ContainsKey((source.Id, id)))
+            .ToList();
+        return ids.Count == 0 ? Task.FromResult(true) : PrimeAsync(connection, source.Id, source.Code, ids, ct);
     }
 
     private async Task<bool> PrimeAsync(

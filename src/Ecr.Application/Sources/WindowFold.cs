@@ -71,7 +71,10 @@ public static class WindowFold
             var batch = await source.ReadAsync(
                 new CollectionRequest(
                     request.DataSourceId, request.SourceEntityId, request.SourcePath,
-                    cursor, readTo, MaxPointsPerRead),
+                    cursor, readTo, MaxPointsPerRead)
+                {
+                    ElementId = request.ElementId,
+                },
                 ct).ConfigureAwait(false);
 
             points.AddRange(batch.Points);
