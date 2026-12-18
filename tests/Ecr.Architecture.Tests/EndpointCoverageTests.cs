@@ -1522,16 +1522,30 @@ public sealed partial class EndpointCoverageTests
         // із `script-migration/switch`); кнопки в редакторі немає й не планується — редактор працює з версіями на рушії Script.
         "POST /api/v1/methodologies/{p}/versions/{p}/script/parity",
 
-        // ✎ 17.12 (integ-ms-formulas-api-retire, P-1124-1 → виведення): формульний авторинг прибрано з сервера —
-        // formulas PUT/DELETE, constants, categories, category-rule, outputs і POST /methodologies/import (збирачі Land/HSE400
-        // на скрипті з #1180/#1181/#1210, на live 0 версій Engine=Formulas). Лишилися дві дії над НАЯВНИМИ версіями без екрана:
-        //   GET formulas — читання формульних рядків наявної версії (у т. ч. рядків, що їх ще несе версія-скрипт після
-        //     перенесення P-1124-2); споживач — tools/hse400-direct-ref (Convert-Hse400Refs.ps1, dead-formula-rows.csv);
-        //   GET/PUT rules — правила рядків версії-скрипта: читання й ЛИШЕ вимкнення правила, умову якого прибрано з тексту
-        //     (c11-10, tools/Ecr.MethodologyScriptMigration/window/Invoke-MsRowNarrowing.ps1); формульну версію PUT відхиляє.
+        // ✎ 24.11 (P-1124-1), рішення людини «має бути тільки наш новий редактор»: формульний авторинг виведено з
+        // інтерфейсу (сторінка методології — лише версії-скрипти; формульних версій в UI немає). Споживачі, що лишилися:
+        //   formulas/constants/categories/rules/category-rule/outputs/import — інструменти tools/land/Build-LandTemplate.ps1,
+        //   tools/hse400/Build-Hse400Template.ps1, tools/Ecr.MethodologyImport і tools/Ecr.MethodologyScriptMigration
+        //   (збирання з AF і перенесення на скрипт; на стенді збирання — Calculations:FormulaEngineAuthoring:Enabled=true).
+        //   Дії без жодного споживача (constants/{p}/usage, rule-coverage) прибрано з сервера в тій самій lane.
+        // Решта прибирається разом із формульним рушієм у lane виведення після вікна P-1124-2 (картка
+        // .sync-local/ready/integ-ms-formulas-api-retire.md) — одним зміненням контракту, а не по одній.
         "GET /api/v1/methodologies/{p}/versions/{p}/formulas",
+        "PUT /api/v1/methodologies/{p}/versions/{p}/formulas/{p}",
+        "DELETE /api/v1/methodologies/{p}/versions/{p}/formulas/{p}",
+        "GET /api/v1/methodologies/{p}/versions/{p}/constants",
+        "PUT /api/v1/methodologies/{p}/versions/{p}/constants/{p}",
+        "GET /api/v1/methodologies/{p}/versions/{p}/categories",
+        "PUT /api/v1/methodologies/{p}/versions/{p}/categories/{p}",
+        "DELETE /api/v1/methodologies/{p}/versions/{p}/categories/{p}",
         "GET /api/v1/methodologies/{p}/versions/{p}/rules",
         "PUT /api/v1/methodologies/{p}/versions/{p}/rules/{p}",
+        "GET /api/v1/methodologies/{p}/versions/{p}/category-rule",
+        "PUT /api/v1/methodologies/{p}/versions/{p}/category-rule",
+        "DELETE /api/v1/methodologies/{p}/versions/{p}/category-rule",
+        "GET /api/v1/methodologies/{p}/versions/{p}/outputs",
+        "PUT /api/v1/methodologies/{p}/versions/{p}/outputs/{p}",
+        "POST /api/v1/methodologies/import",
 
         // D-425 (Land «лише Running»): прапорець фільтра активності рядків ставить скрипт розгортання шаблону
         // (`tools/land/Build-LandTemplate.ps1`, етап RowFilter) за переліком `tools/land/land-row-filter.json`;
