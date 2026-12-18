@@ -69,6 +69,8 @@ function serve(mapsByEntity: Readonly<Record<number, number>> = { 21: 1 }): void
         const maps = Array.from({ length: mapsByEntity[id] ?? 0 }, (_, index) => ({ mapId: 900 + index, code: `MAP_${String(index)}` }));
         return json({ sourceEntityId: id, code: 'X', displayName: null, maps, periods: [] });
       }
+      // Панель «Події» (коли вона показана) читає ще й події та видалення — порожні відповіді.
+      if (path.includes('/raw-data/events')) return json({ items: [], isTruncated: false, nextCursor: null, hasMore: false });
       return json(null);
     }),
   );
