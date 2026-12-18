@@ -5,7 +5,6 @@ import { Link } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { RegistryDefDto, SourceEntityStatus } from '@/api/types';
-import { routes } from '@/app/routes';
 import { presetWindow } from '@/features/piData/rangePresets';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -307,7 +306,7 @@ export function SourceEntityPage({
             <Text size="sm">
               <Anchor
                 component={Link}
-                to={`${routes.adminPiData.path}?entity=${String(entity.id)}`}
+                to={`/admin/pi-data?entity=${String(entity.id)}`}
                 size="sm"
                 data-source-entity-pi-data=""
               >
