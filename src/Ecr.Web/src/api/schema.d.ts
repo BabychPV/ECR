@@ -42362,6 +42362,12 @@ export interface components {
             sheetCopyId: null | number;
             /** @description Код таблиці шаблону. */
             tableCode: string;
+            /**
+             * @description ✎ integ-ms-script-rules: текст умови `where` версії-скрипта, з якої правил не виведено (не рівності) — тоді
+             *     Columns і Options порожні, а клієнт чесно каже «умову не розпізнано»;
+             *     `null` — підказка з правил.
+             */
+            unrecognizedCondition?: null | string;
         };
         /** @description Поточні проблеми розрахунку документа за період (AN-69). */
         CalculationIssuesDto: {

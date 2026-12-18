@@ -3767,6 +3767,13 @@
           "tableCode": {
             "description": "Код таблиці шаблону.",
             "type": "string"
+          },
+          "unrecognizedCondition": {
+            "description": "✎ integ-ms-script-rules: текст умови `where` версії-скрипта, з якої правил не виведено (не рівності) — тоді\nColumns і Options порожні, а клієнт чесно каже «умову не розпізнано»;\n`null` — підказка з правил.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
