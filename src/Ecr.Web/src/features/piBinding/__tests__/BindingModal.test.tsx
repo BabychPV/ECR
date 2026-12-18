@@ -44,13 +44,13 @@ const target: BindingTarget = {
   initialSource: { sourceEntityId: 7, sourceField: 'Flare_01.Volume' },
 };
 
-function legacyMap(column: string) {
+function routedTable() {
   return new EcrApiError({
     title: 'Conflict',
     status: 409,
     errorCode: 'ECR-INT-0409',
     correlationId: 'c-1',
-    extensions2: { messageKey: 'err.ECR-INT-0409.bindingTargetHasLegacyMap', column, rowKey: 'FLARE_01' },
+    extensions2: { messageKey: 'err.ECR-INT-0409.bindingRoutedTable', table: 'EMISSIONS' },
   });
 }
 
@@ -59,7 +59,29 @@ const dryRunOk = {
   bindings: [],
   fieldMap: { created: true, id: null, isActive: true, sourceEntityId: 7, sourceField: 'Flare_01.Volume' },
   windowPreview: { year: 2026, timeZoneId: 'UTC', months: [] },
+  columns: [],
 };
+
+/** Відповідь `dryRun` з підсумком кожної колонки: `legacy` — колонки, що їх уже наповнює мапінг поля. */
+function dryRunWith(ids: readonly number[], legacy: readonly number[]) {
+  return {
+    ...dryRunOk,
+    columns: ids.map((id) => {
+      const code = `M${String(id - 100)}`;
+      const refused = legacy.includes(id);
+
+      return {
+        columnDefId: id,
+        columnCode: code,
+        monthNumber: id - 100,
+        ok: !refused,
+        errorCode: refused ? 'ECR-INT-0409' : null,
+        messageKey: refused ? 'err.ECR-INT-0409.bindingTargetHasLegacyMap' : null,
+        params: refused ? { column: code, rowKey: 'FLARE_01' } : null,
+      };
+    }),
+  };
+}
 
 function mount(over: Partial<BindingTarget> = {}) {
   const onClose = vi.fn();
@@ -76,7 +98,7 @@ function mount(over: Partial<BindingTarget> = {}) {
  * ✎ D-603 крок 8: «Прив'язати до PI…» — пробний запуск рядка з відмовами ПО МІСЯЦЯХ (ключі каталогу сервера), потім
  * один `POST` на рядок M1..M12 з тими місяцями, що пройшли.
  *
- * Мутаційний доказ: прибрати повтор без відмовленої колонки в `checkRow` — M3 не з'являється серед відмов, а
+ * Мутаційний доказ: у `checkRow` не розкладати `columns` відповіді — M3 не з'являється серед відмов, а
  * `POST` іде з 10 колонками; `targetColumns` без `applyToRow` — у запиті лише M7.
  */
 describe('features/piBinding/BindingModal', () => {
@@ -86,28 +108,39 @@ describe('features/piBinding/BindingModal', () => {
     deactivateCellBinding.mockReset();
   });
 
-  it('dryRun: відмови по місяцях — формула й зайнята комірка відомі наперед, legacy-мапінг — від сервера', async () => {
-    createCellBindings.mockRejectedValueOnce(legacyMap('M3')).mockResolvedValueOnce(dryRunOk);
+  it('dryRun: ОДИН запит — формула й зайнята комірка відомі наперед, legacy-мапінг — з підсумку колонок сервера', async () => {
+    createCellBindings.mockImplementationOnce(async (request) => dryRunWith(request.columnDefIds, [103, 109]));
     mount();
 
     fireEvent.click(await screen.findByTestId('binding-check'));
     const result = await screen.findByTestId('binding-check-result');
 
-    // Перший пробний запит — без M2 (формула) і M5 (зайнято): 10 колонок; другий — ще без M3.
-    expect(createCellBindings).toHaveBeenCalledTimes(2);
+    // Пробний запит — один, без M2 (формула) і M5 (зайнято): 10 колонок; усі відмови сервера — з однієї відповіді.
+    expect(createCellBindings).toHaveBeenCalledTimes(1);
     expect(createCellBindings.mock.calls[0]![0].columnDefIds).toHaveLength(10);
     expect(createCellBindings.mock.calls[0]![0].dryRun).toBe(true);
-    expect(createCellBindings.mock.calls[1]![0].columnDefIds).not.toContain(103);
-    expect(createCellBindings.mock.calls[1]![0].columnDefIds).toHaveLength(9);
 
     const conflictOf = (month: number) =>
       within(result).getAllByRole('row').find((r) => r.getAttribute('data-month') === String(month))!.getAttribute('data-conflict');
     expect(conflictOf(2)).toBe('err.ECR-INT-0409.bindingTargetIsFormula');
     expect(conflictOf(3)).toBe('err.ECR-INT-0409.bindingTargetHasLegacyMap');
+    expect(conflictOf(9)).toBe('err.ECR-INT-0409.bindingTargetHasLegacyMap');
     expect(conflictOf(5)).toBe('err.ECR-INT-0409.bindingCellTaken');
     expect(conflictOf(1)).toBe('');
     // Текст відмови — каталогом сервера з параметрами (код колонки).
-    expect(within(result).getByText(/bindingTargetHasLegacyMap/).textContent).toContain('M3');
+    expect(within(result).getAllByText(/bindingTargetHasLegacyMap/)[0]!.textContent).toContain('M3');
+    expect(screen.getByTestId('binding-confirm').textContent).toContain('8');
+  });
+
+  it('dryRun: відмова не про колонку (Q-17) — помилкою, без повторів і без підтвердження', async () => {
+    createCellBindings.mockRejectedValueOnce(routedTable());
+    mount();
+
+    fireEvent.click(await screen.findByTestId('binding-check'));
+    await screen.findByTestId('binding-check-result');
+
+    expect(createCellBindings).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('binding-confirm').hasAttribute('disabled')).toBe(true);
   });
 
   it('підтвердження: один POST рядка M1..M12 без відмовлених місяців, dryRun=false', async () => {

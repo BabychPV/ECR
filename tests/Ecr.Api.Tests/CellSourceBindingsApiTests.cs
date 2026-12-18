@@ -103,6 +103,22 @@ public sealed class CellSourceBindingsApiTests(SqlServerFixture sql)
         await ExpectAsync(manager, Body(stand, [stand.Months[0]], entityId: 999_999_999), 404, "err.ECR-INT-0404.sourceEntity");
         Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM ext.CellSourceBinding WHERE TableDefId = {stand.TableDefId}"));
 
+        // ✎ Хвіст A: пробний запуск не зупиняється на першій відмові про колонку — 200 і підсумок КОЖНОЇ колонки.
+        var dryAll = await manager.PostAsJsonAsync(Bindings, Body(stand, [stand.Months[0], stand.Formula, stand.Plain], dryRun: true));
+        Assert.True(dryAll.StatusCode == HttpStatusCode.OK, $"{dryAll.StatusCode}: {app.ErrorsText}");
+        var dryAllBody = await JsonAsync(dryAll);
+        var checks = dryAllBody.GetProperty("columns").EnumerateArray().ToList();
+        Assert.Equal(
+            new (int, bool, string)[] { (stand.Months[0], true, ""), (stand.Formula, false, "err.ECR-INT-0409.bindingTargetIsFormula"), (stand.Plain, false, "err.ECR-INT-0422.bindingNotMonthColumn") },
+            checks.Select(c => (
+                c.GetProperty("columnDefId").GetInt32(),
+                c.GetProperty("ok").GetBoolean(),
+                c.GetProperty("messageKey").ValueKind == JsonValueKind.String ? c.GetProperty("messageKey").GetString()! : "")));
+        Assert.Equal("ECR-INT-0409", checks[1].GetProperty("errorCode").GetString());
+        Assert.False(string.IsNullOrEmpty(checks[1].GetProperty("params").GetProperty("column").GetString()));
+        Assert.Equal(1, dryAllBody.GetProperty("bindings").GetArrayLength());
+        Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM ext.CellSourceBinding WHERE TableDefId = {stand.TableDefId}"));
+
         // Пробний запуск: 200, 12 прив'язок без Id, межі року, у базі нічого.
         var dry = await manager.PostAsJsonAsync(Bindings, Body(stand, stand.Months, dryRun: true));
         Assert.True(dry.StatusCode == HttpStatusCode.OK, $"{dry.StatusCode}: {app.ErrorsText}");

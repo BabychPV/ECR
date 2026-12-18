@@ -97,7 +97,10 @@ public sealed record CellWindowPreviewDto(int Year, string TimeZoneId, IReadOnly
 /// <param name="IsStep">Ряд ступінчастий.</param>
 /// <param name="Window">Вікно; <c>null</c> — календарний місяць.</param>
 /// <param name="AllowManualOverride">Чи можна замінити значення PI ручним; <c>null</c> — так (<c>D-603</c>, відповідь 3).</param>
-/// <param name="DryRun"><c>true</c> — лише перевірити й показати, що вийшло б, нічого не записуючи.</param>
+/// <param name="DryRun">
+/// <c>true</c> — лише перевірити й показати, що вийшло б, нічого не записуючи; відмови про колонки — усі, по колонці
+/// (<c>columns</c> відповіді), а не перша.
+/// </param>
 public sealed record CreateCellBindingsCommand(
     string RowKey,
     IReadOnlyList<int> ColumnDefIds,
@@ -109,16 +112,38 @@ public sealed record CreateCellBindingsCommand(
     bool? AllowManualOverride,
     bool DryRun);
 
+/// <summary>Підсумок перевірки однієї колонки запиту (<c>D-603</c>).</summary>
+/// <param name="ColumnDefId">Колонка.</param>
+/// <param name="ColumnCode">Код колонки.</param>
+/// <param name="MonthNumber">Місяць колонки (1…12); не місячна — <c>null</c>.</param>
+/// <param name="Ok"><c>true</c> — колонку буде прив'язано.</param>
+/// <param name="ErrorCode">Код відмови (<c>ECR-INT-0409</c>/<c>ECR-INT-0422</c>); пройшла — <c>null</c>.</param>
+/// <param name="MessageKey">Ключ каталогу відмови; пройшла — <c>null</c>.</param>
+/// <param name="Params">Параметри тексту відмови (<c>column</c>, <c>rowKey</c>); пройшла — <c>null</c>.</param>
+public sealed record CellBindingColumnCheckDto(
+    int ColumnDefId,
+    string ColumnCode,
+    int? MonthNumber,
+    bool Ok,
+    string? ErrorCode,
+    string? MessageKey,
+    IReadOnlyDictionary<string, string>? Params);
+
 /// <summary>Результат прив'язки рядка.</summary>
 /// <param name="DryRun">Пробний запуск: нічого не записано.</param>
 /// <param name="FieldMap">Мапінг-якір збору.</param>
-/// <param name="Bindings">Прив'язки за колонками в порядку запиту.</param>
+/// <param name="Bindings">Прив'язки за колонками в порядку запиту; у пробному запуску — лише колонки, що пройшли.</param>
 /// <param name="WindowPreview">Межі вікна на рік першого проєкту таблиці (поточний рік у поясі проєкту).</param>
+/// <param name="Columns">
+/// Підсумок КОЖНОЇ колонки запиту в його порядку: пробний запуск не зупиняється на першій відмові про колонку (формула,
+/// не місячна, не числова, мапінг поля, зайнята комірка), а збирає всі. Запис — усе або нічого, тож тут усі «ok».
+/// </param>
 public sealed record CreateCellBindingsResult(
     bool DryRun,
     CellBindingFieldMapDto FieldMap,
     IReadOnlyList<CellBindingDto> Bindings,
-    CellWindowPreviewDto WindowPreview);
+    CellWindowPreviewDto WindowPreview,
+    IReadOnlyList<CellBindingColumnCheckDto> Columns);
 
 /// <summary>Зміна прив'язки; комірка (колонка, рядок) і тег — її ключ і не змінюються.</summary>
 /// <param name="Aggregation">Згортка.</param>

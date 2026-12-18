@@ -5404,6 +5404,66 @@
         ],
         "type": "object"
       },
+      "CellBindingColumnCheckDto": {
+        "description": "Підсумок перевірки однієї колонки запиту (`D-603`).",
+        "properties": {
+          "columnCode": {
+            "description": "Код колонки.",
+            "type": "string"
+          },
+          "columnDefId": {
+            "description": "Колонка.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "errorCode": {
+            "description": "Код відмови (`ECR-INT-0409`/`ECR-INT-0422`); пройшла — `null`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "messageKey": {
+            "description": "Ключ каталогу відмови; пройшла — `null`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "monthNumber": {
+            "description": "Місяць колонки (1…12); не місячна — `null`.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "ok": {
+            "description": "`true` — колонку буде прив'язано.",
+            "type": "boolean"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Параметри тексту відмови (`column`, `rowKey`); пройшла — `null`.",
+            "type": [
+              "null",
+              "object"
+            ]
+          }
+        },
+        "required": [
+          "columnDefId",
+          "columnCode",
+          "monthNumber",
+          "ok",
+          "errorCode",
+          "messageKey",
+          "params"
+        ],
+        "type": "object"
+      },
       "CellBindingDto": {
         "description": "Прив'язка комірки до PI у відповіді (`D-603`).",
         "properties": {
@@ -9260,7 +9320,7 @@
             "type": "array"
           },
           "dryRun": {
-            "description": "`true` — лише перевірити й показати, що вийшло б, нічого не записуючи.",
+            "description": "`true` — лише перевірити й показати, що вийшло б, нічого не записуючи; відмови про колонки — усі, по колонці\n        (`columns` відповіді), а не перша.",
             "type": "boolean"
           },
           "isStep": {
@@ -9309,9 +9369,16 @@
         "description": "Результат прив'язки рядка.",
         "properties": {
           "bindings": {
-            "description": "Прив'язки за колонками в порядку запиту.",
+            "description": "Прив'язки за колонками в порядку запиту; у пробному запуску — лише колонки, що пройшли.",
             "items": {
               "$ref": "#/components/schemas/CellBindingDto"
+            },
+            "type": "array"
+          },
+          "columns": {
+            "description": "Підсумок КОЖНОЇ колонки запиту в його порядку: пробний запуск не зупиняється на першій відмові про колонку (формула,\nне місячна, не числова, мапінг поля, зайнята комірка), а збирає всі. Запис — усе або нічого, тож тут усі «ok».",
+            "items": {
+              "$ref": "#/components/schemas/CellBindingColumnCheckDto"
             },
             "type": "array"
           },
@@ -9332,7 +9399,8 @@
           "dryRun",
           "fieldMap",
           "bindings",
-          "windowPreview"
+          "windowPreview",
+          "columns"
         ],
         "type": "object"
       },
