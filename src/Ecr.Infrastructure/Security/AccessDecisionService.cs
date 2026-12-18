@@ -3142,18 +3142,7 @@ public sealed class AccessDecisionService(
         var documentIds = groups.Select(g => g.Key.DocumentId).Distinct().ToList();
 
         // Знімки: проєкт і версія документів — одним запитом (той самий вираз, що й SnapshotAsync), знімок — раз на версію.
-        var scopes = await db.Documents
-            .AsNoTracking()
-            .Where(d => documentIds.Contains(d.Id))
-            .Join(db.Projects, d => d.ProjectId, p => p.Id, (d, p) => new
-            {
-                DocumentId = d.Id,
-                d.ProjectId,
-                TemplateVersionId = db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId,
-                Multi = db.ProjectTemplateVersions.Any(t => t.ProjectId == p.Id
-                    && (d.TemplateId == null || t.TemplateId == d.TemplateId)
-                    && t.TemplateVersionId != (db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId)),
-            })
+        var scopes = await SnapshotScopes(db.Documents.AsNoTracking().Where(d => documentIds.Contains(d.Id)))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -5209,24 +5198,30 @@ public sealed class AccessDecisionService(
     /// <summary>Знімок структури шаблону документа.</summary>
     private async Task<TemplateVersionSnapshot> SnapshotAsync(long documentId, CancellationToken ct)
     {
-        var scope = await db.Documents
-            .AsNoTracking()
-            .Where(d => d.Id == documentId)
-            // ✎ B74 P3 (D-576): версія ПАРИ проєкт × шаблон документа і шкала лише цього шаблону; без пари — як доти.
-            .Join(db.Projects, d => d.ProjectId, p => p.Id, (d, p) => new
-            {
-                d.ProjectId,
-                TemplateVersionId = db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId,
-                Multi = db.ProjectTemplateVersions.Any(t => t.ProjectId == p.Id
-                    && (d.TemplateId == null || t.TemplateId == d.TemplateId)
-                    && t.TemplateVersionId != (db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId)),
-            })
+        var scope = await SnapshotScopes(db.Documents.AsNoTracking().Where(d => d.Id == documentId))
             .FirstAsync(ct)
             .ConfigureAwait(false);
 
         // ✎ RPT-STABLE Part B: проєкт з кількома версіями за періодами - знімок-обʼєднання (колонки старих періодів теж відомі).
         return await ProjectReadSnapshotAsync(scope.ProjectId, scope.TemplateVersionId, scope.Multi, ct).ConfigureAwait(false);
     }
+
+    /// <summary>Проєкт, версія й «кілька версій» документів для знімка (<see cref="SnapshotAsync"/>, пакет D-603).</summary>
+    private sealed record SnapshotScope(long DocumentId, int ProjectId, int TemplateVersionId, bool Multi);
+
+    /// <summary>
+    /// Вираз знімка документів — один на поштучний і пакетний шлях (D-603/D-118: пакет не додає читань версії проєкту).
+    /// </summary>
+    private IQueryable<SnapshotScope> SnapshotScopes(IQueryable<Document> documents)
+        => documents
+            // ✎ B74 P3 (D-576): версія ПАРИ проєкт × шаблон документа і шкала лише цього шаблону; без пари — як доти.
+            .Join(db.Projects, d => d.ProjectId, p => p.Id, (d, p) => new SnapshotScope(
+                d.Id,
+                d.ProjectId,
+                db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId,
+                db.ProjectTemplateVersions.Any(t => t.ProjectId == p.Id
+                    && (d.TemplateId == null || t.TemplateId == d.TemplateId)
+                    && t.TemplateVersionId != (db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId))));
 }
 
 /// <summary>Посилання однієї комірки на запис довідника разом із вікном чинності.</summary>
