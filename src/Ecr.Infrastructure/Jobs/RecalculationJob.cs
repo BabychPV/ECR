@@ -1982,75 +1982,13 @@ public sealed partial class RecalculationJob(
     private async Task<IReadOnlyList<int>> ReaderPeriodsOfOwnersAsync(
         MonthRoutingDocument routing, int[] scope, CancellationToken ct)
     {
-        var tables = (await db.TableDefs
-                .AsNoTracking()
-                .Include(t => t.Columns)
-                .Where(t => !t.IsDeleted
-                            && db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId == routing.TemplateVersionId))
-                .OrderBy(t => t.Id)
-                .Take(MaxBindings)
-                .ToListAsync(ct)
-                .ConfigureAwait(false))
-            .Where(t => monthRouter!.AppliesToTable(t) && t.Columns.Any(c => !c.IsDeleted && OwnerReadColumn(c.DataType)))
-            .ToList();
-        if (tables.Count == 0)
+        var meta = await OwnerReaderMetadataAsync(routing.TemplateVersionId, ct).ConfigureAwait(false);
+        if (meta is null)
         {
             return [];
         }
 
-        var runtime = new ScriptRuntimeStore(db);
-        var readers = await runtime
-            .GetReadersOfTablesAsync([.. tables.Select(t => t.Code).Distinct(StringComparer.OrdinalIgnoreCase)], ct)
-            .ConfigureAwait(false);
-
-        // ✎ MS: читач ВЛАСНОЇ таблиці (`rows from TA; … row.X[m]`) таблицею читання не позначений (вона лише для
-        // псевдонімів `table Src = …`), зате публікація пише ребро «читач → джерело» (calc.MethodologyDependency) на
-        // методологію, чий вихід лежить у колонці X. Тож читачі колонки — ті, хто має ребро на її методології-джерела.
-        var edges = await runtime.GetDependencyEdgesAsync(ct).ConfigureAwait(false);
-
-        var tableIds = tables.Select(t => t.Id).ToList();
-        var bound = await db.CalculationBindings
-            .AsNoTracking()
-            .Where(b => b.IsActive && tableIds.Contains(b.TableDefId))
-            .Select(b => new { b.TableDefId, b.ColumnDefId, b.MethodologyId })
-            .Distinct()
-            .OrderBy(b => b.TableDefId)
-            .ThenBy(b => b.ColumnDefId)
-            .ThenBy(b => b.MethodologyId)
-            .Take(MaxBindings)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-
-        // ✎ D-568: поля власної таблиці, які читають прив'язані скрипти (calc.MethodologyReadField, записані при публікації).
-        var fieldReads = bound.Count == 0
-            ? new Dictionary<int, ScriptFieldReads>()
-            : await ScriptFieldReadsAsync([.. bound.Select(b => b.MethodologyId).Distinct()], ct).ConfigureAwait(false);
-        if (bound.Count == 0 || (readers.Count == 0 && edges.Count == 0 && fieldReads.Count == 0))
-        {
-            return [];
-        }
-
-        var aliasesByColumn = new Dictionary<int, List<string>>();
-        if (fieldReads.Count > 0)
-        {
-            foreach (var alias in await db.MonthInputAliases
-                         .AsNoTracking()
-                         .Where(a => tableIds.Contains(a.TableDefId))
-                         .Select(a => new { a.ColumnDefId, a.Alias })
-                         .OrderBy(a => a.ColumnDefId)
-                         .ThenBy(a => a.Alias)
-                         .Take(MaxBindings)
-                         .ToListAsync(ct)
-                         .ConfigureAwait(false))
-            {
-                if (!aliasesByColumn.TryGetValue(alias.ColumnDefId, out var names))
-                {
-                    aliasesByColumn[alias.ColumnDefId] = names = [];
-                }
-
-                names.Add(alias.Alias);
-            }
-        }
+        var (tables, readers, edges, bound, fieldReads, aliasesByColumn) = meta;
 
         var candidates = new List<int>();
         foreach (var year in scope.Select(p => new PeriodKey(p).Year).Distinct())
@@ -2065,20 +2003,7 @@ public sealed partial class RecalculationJob(
             return [];
         }
 
-        var boundTableDefIds = bound.Select(b => b.TableDefId).Distinct().ToList();
-        var instances = await db.TableInstances
-            .AsNoTracking()
-            .OriginalOnly()
-            .Where(i => i.DocumentId == routing.DocumentId
-                        && candidates.Contains(i.PeriodKeyValue)
-                        && boundTableDefIds.Contains(i.TableDefId))
-            .Select(i => new { i.PeriodKeyValue, i.TableDefId })
-            .Distinct()
-            .OrderBy(i => i.PeriodKeyValue)
-            .ThenBy(i => i.TableDefId)
-            .Take(MaxBindings)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+        var instances = await OwnerReaderInstancesAsync(routing, meta, candidates, ct).ConfigureAwait(false);
 
         var result = new List<int>();
         foreach (var inPeriod in instances.GroupBy(i => i.PeriodKeyValue))
@@ -2128,6 +2053,163 @@ public sealed partial class RecalculationJob(
         }
 
         return result;
+    }
+
+    /// <summary>Прив'язка (таблиця, колонка, методологія) для проходу читачів.</summary>
+    private sealed record OwnerReaderBinding(int TableDefId, int ColumnDefId, int MethodologyId);
+
+    /// <summary>
+    /// Метадані проходу читачів версії шаблону: маршрутизовані таблиці з колонками-власниками, читачі таблиць, ребра
+    /// методологій, прив'язки, поля, які читають скрипти, і псевдоніми місячних входів.
+    /// </summary>
+    private sealed record OwnerReaderMetadata(
+        IReadOnlyList<Domain.Entities.Configuration.TableDef> Tables,
+        IReadOnlyList<ReadTableReader> Readers,
+        IReadOnlyList<MethodologyEdge> Edges,
+        IReadOnlyList<OwnerReaderBinding> Bound,
+        IReadOnlyDictionary<int, ScriptFieldReads> FieldReads,
+        IReadOnlyDictionary<int, List<string>> AliasesByColumn);
+
+    /// <summary>
+    /// ✎ recalc-perf (AC-4 fx-live-b64-meds): метадані проходу читачів — раз на версію шаблону за виконання задачі, а не на
+    /// кожного власника. Гілка (5) плану ланцюжка (<see cref="ChangedMonthsCoreAsync"/>) питає читачів КОЖНОГО місяця-власника
+    /// окремо: на копії live b88 (doc 96, 11 відкритих місяців) це було 11 повних завантажень структури версії (таблиці з усіма
+    /// колонками, прив'язки, ребра, поля скриптів) — ~0,6 с кожне. Конфігурація в межах одного виконання не змінюється.
+    /// <c>null</c> — читачів у версії немає (прохід нічого не дає).
+    /// </summary>
+    private readonly Dictionary<int, OwnerReaderMetadata?> _ownerReaderMetadata = [];
+
+    /// <summary>
+    /// ✎ recalc-perf: екземпляри (період, таблиця) документа з прив'язаними таблицями — раз на (документ, рік) за виконання;
+    /// кожен власник фільтрує свої періоди-кандидати в пам'яті.
+    /// </summary>
+    private readonly Dictionary<(long DocumentId, int Year), List<(int PeriodKeyValue, int TableDefId)>> _ownerReaderInstances = [];
+
+    /// <summary>Лічильник завантажень метаданих проходу читачів (лише тести: стеля запитів не росте з числом власників).</summary>
+    internal int OwnerReaderMetadataLoads { get; private set; }
+
+    private async Task<OwnerReaderMetadata?> OwnerReaderMetadataAsync(int templateVersionId, CancellationToken ct)
+    {
+        if (_ownerReaderMetadata.TryGetValue(templateVersionId, out var cached))
+        {
+            return cached;
+        }
+
+        var loaded = await LoadOwnerReaderMetadataAsync(templateVersionId, ct).ConfigureAwait(false);
+        OwnerReaderMetadataLoads++;
+        _ownerReaderMetadata[templateVersionId] = loaded;
+        return loaded;
+    }
+
+    private async Task<List<(int PeriodKeyValue, int TableDefId)>> OwnerReaderInstancesAsync(
+        MonthRoutingDocument routing, OwnerReaderMetadata meta, IReadOnlyCollection<int> candidates, CancellationToken ct)
+    {
+        var result = new List<(int PeriodKeyValue, int TableDefId)>();
+        foreach (var year in candidates.Select(p => new PeriodKey(p).Year).Distinct())
+        {
+            var key = (routing.DocumentId, year);
+            if (!_ownerReaderInstances.TryGetValue(key, out var ofYear))
+            {
+                var yearKeys = (await monthRouter!.YearPeriodKeysAsync(routing.ProjectId, year, ct).ConfigureAwait(false)).ToList();
+                var boundTableDefIds = meta.Bound.Select(b => b.TableDefId).Distinct().ToList();
+                ofYear = [.. (await db.TableInstances
+                        .AsNoTracking()
+                        .OriginalOnly()
+                        .Where(i => i.DocumentId == routing.DocumentId
+                                    && yearKeys.Contains(i.PeriodKeyValue)
+                                    && boundTableDefIds.Contains(i.TableDefId))
+                        .Select(i => new { i.PeriodKeyValue, i.TableDefId })
+                        .Distinct()
+                        .OrderBy(i => i.PeriodKeyValue)
+                        .ThenBy(i => i.TableDefId)
+                        .Take(MaxBindings)
+                        .ToListAsync(ct)
+                        .ConfigureAwait(false))
+                    .Select(i => (i.PeriodKeyValue, i.TableDefId))];
+                _ownerReaderInstances[key] = ofYear;
+            }
+
+            result.AddRange(ofYear.Where(i => candidates.Contains(i.PeriodKeyValue)));
+        }
+
+        return result;
+    }
+
+    private async Task<OwnerReaderMetadata?> LoadOwnerReaderMetadataAsync(int templateVersionId, CancellationToken ct)
+    {
+        var tables = (await db.TableDefs
+                .AsNoTracking()
+                .Include(t => t.Columns)
+                .Where(t => !t.IsDeleted
+                            && db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId == templateVersionId))
+                .OrderBy(t => t.Id)
+                .Take(MaxBindings)
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .Where(t => monthRouter!.AppliesToTable(t) && t.Columns.Any(c => !c.IsDeleted && OwnerReadColumn(c.DataType)))
+            .ToList();
+        if (tables.Count == 0)
+        {
+            return null;
+        }
+
+        var runtime = new ScriptRuntimeStore(db);
+        var readers = await runtime
+            .GetReadersOfTablesAsync([.. tables.Select(t => t.Code).Distinct(StringComparer.OrdinalIgnoreCase)], ct)
+            .ConfigureAwait(false);
+
+        // ✎ MS: читач ВЛАСНОЇ таблиці (`rows from TA; … row.X[m]`) таблицею читання не позначений (вона лише для
+        // псевдонімів `table Src = …`), зате публікація пише ребро «читач → джерело» (calc.MethodologyDependency) на
+        // методологію, чий вихід лежить у колонці X. Тож читачі колонки — ті, хто має ребро на її методології-джерела.
+        var edges = await runtime.GetDependencyEdgesAsync(ct).ConfigureAwait(false);
+
+        var tableIds = tables.Select(t => t.Id).ToList();
+        var bound = await db.CalculationBindings
+            .AsNoTracking()
+            .Where(b => b.IsActive && tableIds.Contains(b.TableDefId))
+            .Select(b => new { b.TableDefId, b.ColumnDefId, b.MethodologyId })
+            .Distinct()
+            .OrderBy(b => b.TableDefId)
+            .ThenBy(b => b.ColumnDefId)
+            .ThenBy(b => b.MethodologyId)
+            .Take(MaxBindings)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        // ✎ D-568: поля власної таблиці, які читають прив'язані скрипти (calc.MethodologyReadField, записані при публікації).
+        var fieldReads = bound.Count == 0
+            ? new Dictionary<int, ScriptFieldReads>()
+            : await ScriptFieldReadsAsync([.. bound.Select(b => b.MethodologyId).Distinct()], ct).ConfigureAwait(false);
+        if (bound.Count == 0 || (readers.Count == 0 && edges.Count == 0 && fieldReads.Count == 0))
+        {
+            return null;
+        }
+
+        var aliasesByColumn = new Dictionary<int, List<string>>();
+        if (fieldReads.Count > 0)
+        {
+            foreach (var alias in await db.MonthInputAliases
+                         .AsNoTracking()
+                         .Where(a => tableIds.Contains(a.TableDefId))
+                         .Select(a => new { a.ColumnDefId, a.Alias })
+                         .OrderBy(a => a.ColumnDefId)
+                         .ThenBy(a => a.Alias)
+                         .Take(MaxBindings)
+                         .ToListAsync(ct)
+                         .ConfigureAwait(false))
+            {
+                if (!aliasesByColumn.TryGetValue(alias.ColumnDefId, out var names))
+                {
+                    aliasesByColumn[alias.ColumnDefId] = names = [];
+                }
+
+                names.Add(alias.Alias);
+            }
+        }
+
+        return new OwnerReaderMetadata(
+            tables, readers, edges, [.. bound.Select(b => new OwnerReaderBinding(b.TableDefId, b.ColumnDefId, b.MethodologyId))],
+            fieldReads, aliasesByColumn);
     }
 
     /// <summary>
