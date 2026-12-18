@@ -63,6 +63,10 @@ export function fetchPiEventMaps(entityId: number, window: RawWindow): Promise<P
   return apiFetch<PiEventMapsView>(`/api/v1/sources/${String(entityId)}/raw-data/events/maps?${query.toString()}`);
 }
 
+/** Ключ зіставлень подій сутності за вікном: одним кешем читають і панель «Події», і сторінка сутності (вкладка лише за наявності). */
+export const piEventMapsKey = (entityId: number, window: RawWindow) =>
+  ['piData', 'eventMaps', entityId, window.fromUtc, window.toUtc] as const;
+
 /** Сторінка подій, новіші першими. */
 export function fetchPiEvents(ref: PiEventsRef, cursor: string | null): Promise<PiEventPage> {
   const query = eventsQuery(ref, { cursor, limit: String(EventsPageSize) });

@@ -25,6 +25,7 @@ const Strings: Record<string, string> = {
   'methodologies.derivedField': 'Field',
   'methodologies.derivedRequirement': 'Requirement',
   'methodologies.derivedRequired': 'Required to submit',
+  'piflow2.whereFrom': 'Where the data comes from',
   'methodologies.derivedOtherMonths': 'Reads another month — not required yet',
   'state.errorTitle': 'The request failed',
   'state.errorUnknown': 'An unexpected error occurred.',
@@ -32,7 +33,7 @@ const Strings: Record<string, string> = {
   'common.retry': 'Retry',
 };
 
-function mockApi(derived: unknown, required: unknown = []): void {
+function mockApi(derived: unknown, required: unknown = [], inputSources: unknown = null): void {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
@@ -43,6 +44,7 @@ function mockApi(derived: unknown, required: unknown = []): void {
       if (url.includes('/ui-strings/')) return json({ languageCode: 'en', revision: 1, strings: Strings });
       if (url.endsWith('/api/v1/methodologies/1/versions/10/required-inputs')) return json(required);
       if (url.endsWith('/api/v1/methodologies/1/versions/10/derived-inputs')) return json(derived);
+      if (url.endsWith('/api/v1/methodologies/1/versions/10/input-sources')) return json(inputSources);
       throw new Error(`Немає мока для ${url}`);
     }),
   );
@@ -132,5 +134,43 @@ describe('MethodologyRequiredInputsPanel: виведені входи (D-578)', 
 
     expect(await screen.findByTestId('methodology-derived-unavailable')).toBeDefined();
     expect(screen.getByText('The automatic list is not available for this version.')).toBeDefined();
+  });
+
+  // ✎ fx-live-b87-meds AC-5 (тестер b87): стовпець «Where the data comes from» був вужчий за свій текст і переносився на 5 рядків.
+  // Розкладки в jsdom немає, тож перевіряється мінімальна ширина заголовка стовпця (авторозкладка таблиці бере її як нижню межу).
+  it.each([
+    { name: 'поля без збирача', fields: ['Fuel'], collected: false },
+    { name: 'поля зі збирачем PI і довгим підписом', fields: ['Land_Measure_Fuel', 'Land_Measure_Gas', 'Water'], collected: true },
+  ])('стовпець «звідки дані»: мінімальна ширина ≥ 15rem ($name)', async ({ fields, collected }) => {
+    mockApi(
+      {
+        methodologyVersionId: 10,
+        status: 'available',
+        fields: fields.map((fieldCode) => ({ fieldCode, otherMonths: false, inScope: true, exceptionSeverity: null })),
+      },
+      [],
+      {
+        methodologyVersionId: 10,
+        fields: fields.map((fieldCode) => ({
+          fieldCode,
+          collectedBy: collected
+            ? [{ sourceId: 2, sourceCode: 'Flert_real', entityId: 7, entityKind: 'ElementTemplate', ownerCode: null, entityCode: 'FlareValve_EDV', sourceField: 'CalculatedFlow' }]
+            : [],
+        })),
+        streams: [],
+      },
+    );
+    await show();
+
+    const header = await waitFor(() => {
+      const th = screen.getByText('Where the data comes from').closest('th');
+      expect(th).not.toBeNull();
+
+      return th as HTMLElement;
+    });
+    const minWidth = header.style.minWidth;
+    const rem = /([\d.]+)rem/.exec(minWidth);
+    expect(rem, `min-width заголовка: «${minWidth}»`).not.toBeNull();
+    expect(Number(rem?.[1])).toBeGreaterThanOrEqual(15);
   });
 });

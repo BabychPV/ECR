@@ -1,4 +1,4 @@
-import type { CreateRowLocksRequest } from '@/features/documents/rowLocks/api';
+import type { CreateRowLocksRequest, RowLockDto } from '@/features/documents/rowLocks/api';
 import { parseDateOnly } from '@/shared/format/dateOnly';
 import { t } from '@/shared/i18n';
 import type { LockTable } from './rowLockModel';
@@ -70,4 +70,15 @@ export function lockRequest(form: LockForm, table: LockTable, periodKey: number)
     toDate: form.toDate,
     note: note.length === 0 ? null : note,
   };
+}
+
+/**
+ * ✎ fx-live-b87-meds AC-3: рядок про чинне блокування в діалозі. ⛔ Свій, а не `lockHint` з `rowLockModel`: той модуль (формат дати,
+ * дані сітки) спільний із сіткою, і його імпорт у діалог повертав у чанк діалогу модулі сітки (бюджет PSS-20). Дата — `yyyy-MM-dd`,
+ * як і в полях діалогу.
+ */
+export function existingLockText(lock: RowLockDto): string {
+  const owner = lock.ownerDisplayName !== null && lock.ownerDisplayName.trim().length > 0 ? lock.ownerDisplayName : t('rowLock.ownerUnknown');
+
+  return t('rowLock.badgeHint', { owner, until: lock.lockUntil });
 }

@@ -9,7 +9,7 @@ import { useSelectedRange } from '@/features/grid/selectionStore';
 import { rowDisplayName } from '@/features/permits/history/rowName';
 import { t } from '@/shared/i18n';
 import { can, useSession, type MeDto } from '@/shared/session/useSession';
-import { pickedRowKeys, type LockTable } from './rowLockModel';
+import { activeLocksByRow, pickedRowKeys, type LockTable } from './rowLockModel';
 import { useRowLocksRefresh } from './useRowLocks';
 
 // ⛔ D-132: діалог і перелік — окремі чанки, з першим відкриттям (сітка документа їх не тягне).
@@ -103,6 +103,11 @@ export function RowLockControl({ documentId, periodKey, tableInstanceId, table, 
             periodKey={periodKey}
             table={table}
             rows={picked.map((rowKey) => ({ rowKey, label: rowName(rowKey) }))}
+            existingLocks={picked.flatMap((rowKey) => {
+              const existing = activeLocksByRow(locks, table).get(rowKey);
+
+              return existing === undefined ? [] : [existing];
+            })}
             onClose={() => setOpen(null)}
             refresh={refreshLocks}
           />

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useState, type JSX } from 'react';
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { renderWithMantine } from '@/test/render';
 import { DateOnlyInput } from '@/shared/dates/DateOnlyInput';
 
@@ -73,5 +73,26 @@ describe('DateOnlyInput (A1-02)', () => {
     fireEvent.blur(input);
 
     expect(onValue).toHaveBeenLastCalledWith('');
+  });
+
+  // ✎ fx-live-b87-meds AC-3 (тестер b87): повторний клік по вже вибраному дню календаря стирав дату (`allowDeselect` Mantine
+  // дорівнює `clearable`), а кнопка Lock лишалась вимкненою. Очищення — лише кнопкою очищення чи стиранням тексту.
+  it.each(['2026-11-20', '2027-02-03', '2026-12-31'])('клік по вже вибраному дню %s не очищає поле', async (initial) => {
+    const onValue = vi.fn();
+    renderWithMantine(<Harness initial={initial} onValue={onValue} />);
+
+    const input = (await screen.findByLabelText('Valid from')) as HTMLInputElement;
+    input.focus();
+    fireEvent.focus(input);
+    fireEvent.click(input);
+    await waitFor(() => expect(document.querySelector('[data-dates-dropdown]')).not.toBeNull());
+
+    const day = document.querySelector<HTMLElement>('[data-dates-dropdown] button[data-selected]');
+    if (day === null) throw new Error('вибраного дня в календарі немає');
+    fireEvent.mouseDown(day);
+    fireEvent.click(day);
+
+    expect(onValue).not.toHaveBeenCalledWith('');
+    expect(input.value).toBe(initial);
   });
 });

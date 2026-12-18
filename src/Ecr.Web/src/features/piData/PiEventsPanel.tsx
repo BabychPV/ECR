@@ -34,6 +34,7 @@ import {
   fetchPiEvents,
   formatProjectTime,
   formatUtcMoment,
+  piEventMapsKey,
   type PiEventFilters,
   type PiEventMapView,
   type PiEventMapsView,
@@ -70,7 +71,7 @@ export default function PiEventsPanel({
   const [debouncedName] = useDebouncedValue(name, 300);
 
   const maps = useQuery({
-    queryKey: ['piData', 'eventMaps', entityId, window.fromUtc, window.toUtc],
+    queryKey: piEventMapsKey(entityId, window),
     queryFn: () => fetchPiEventMaps(entityId, window),
   });
 
