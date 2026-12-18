@@ -38,4 +38,13 @@ public interface ICellSourceCatalog
     /// <returns>Прив'язка → значення; прив'язки без збереженого значення відсутні.</returns>
     public Task<IReadOnlyDictionary<int, decimal?>> LockValuesAsync(
         long tableInstanceId, int periodKey, IReadOnlyCollection<int> bindingIds, CancellationToken ct);
+
+    /// <summary>
+    /// Скидає кеш прив'язок версії, якій належить таблиця (разом зі знімком версії — <see cref="IMetadataCache.InvalidateAsync"/>):
+    /// нова, змінена чи знята прив'язка діє на доступ і зріз одразу, а не через вікно ревізії. Викликають обробники
+    /// прив'язок ПІСЛЯ коміту.
+    /// </summary>
+    /// <param name="tableDefId">Таблиця прив'язки.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task InvalidateTableAsync(int tableDefId, CancellationToken ct);
 }

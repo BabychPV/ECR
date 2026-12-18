@@ -101,7 +101,8 @@ public sealed class CreateCellBindingsHandler(
     IUnitOfWork uow,
     IAuditWriter audit,
     IClock clock,
-    IMonthColumnRouter monthRouter)
+    IMonthColumnRouter monthRouter,
+    ICellSourceCatalog? cellSources = null)
 {
     /// <summary>Операція в журналі структурних змін.</summary>
     public const string AuditOperation = "CreateCellSourceBinding";
@@ -272,6 +273,9 @@ public sealed class CreateCellBindingsHandler(
             }
         }, ct).ConfigureAwait(false);
 
+        // ✎ D-603 (крок 5): нова прив'язка діє на доступ і зріз одразу — кеш прив'язок версії скинуто після коміту.
+        await (cellSources?.InvalidateTableAsync(tableDefId, ct) ?? Task.CompletedTask).ConfigureAwait(false);
+
         return Result(
             dryRun: false,
             new CellBindingFieldMapDto(map!.Id, command.SourceEntityId, sourceField, newMap is not null, map.IsActive),
@@ -357,7 +361,8 @@ public sealed class UpdateCellBindingHandler(
     ICurrentUser currentUser,
     IUnitOfWork uow,
     IAuditWriter audit,
-    IClock clock)
+    IClock clock,
+    ICellSourceCatalog? cellSources = null)
 {
     /// <summary>Операція в журналі структурних змін.</summary>
     public const string AuditOperation = "UpdateCellSourceBinding";
@@ -412,6 +417,9 @@ public sealed class UpdateCellBindingHandler(
                 innerCt).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
+        // ✎ D-603 (крок 5): дозвіл ручного значення діє на доступ одразу.
+        await (cellSources?.InvalidateTableAsync(binding.TableDefId, ct) ?? Task.CompletedTask).ConfigureAwait(false);
+
         return CellBindingSupport.ToDto(binding, row.ColumnCode, row.MonthNumber, row.SourceEntityId, row.SourceField);
     }
 }
@@ -427,7 +435,8 @@ public sealed class DeactivateCellBindingHandler(
     ICurrentUser currentUser,
     IUnitOfWork uow,
     IAuditWriter audit,
-    IClock clock)
+    IClock clock,
+    ICellSourceCatalog? cellSources = null)
 {
     /// <summary>Операція в журналі структурних змін.</summary>
     public const string AuditOperation = "DeactivateCellSourceBinding";
@@ -459,5 +468,8 @@ public sealed class DeactivateCellBindingHandler(
                 IntegrationConfigAudit.Reason("integrationAudit.cellBindingRemoved", ("column", row.ColumnCode), ("row", binding.RowKey)),
                 innerCt).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
+
+        // ✎ D-603 (крок 5): знята прив'язка перестає діяти на доступ і зріз одразу.
+        await (cellSources?.InvalidateTableAsync(binding.TableDefId, ct) ?? Task.CompletedTask).ConfigureAwait(false);
     }
 }

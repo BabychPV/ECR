@@ -6,8 +6,9 @@ namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>✎ D-603 (крок 5): реалізація <see cref="ICellSourceCatalog"/> над <see cref="EcrDbContext"/>.</summary>
 /// <remarks>
-/// ⚠ Прив'язки змінює API кроку 3 БЕЗ підйому ревізії версії, тож набір живе не довше за вікно ревізії
-/// (<c>shortLived</c>): нова чи знята прив'язка видна доступу й зрізу за кілька секунд, а не після публікації.
+/// ⚠ Прив'язки змінює API кроку 3 БЕЗ підйому ревізії версії: його обробники скидають кеш версії
+/// (<see cref="InvalidateTableAsync"/>) після коміту, а набір усе одно живе не довше за вікно ревізії (<c>shortLived</c>) —
+/// страховка для інших інстансів, до яких скидання не дійшло.
 /// </remarks>
 public sealed class CellSourceCatalog(EcrDbContext db, IMetadataCache metadata) : ICellSourceCatalog
 {
@@ -22,6 +23,24 @@ public sealed class CellSourceCatalog(EcrDbContext db, IMetadataCache metadata) 
             token => LoadAsync(templateVersionId, token),
             ct,
             shortLived: _ => true);
+
+    /// <inheritdoc />
+    public async Task InvalidateTableAsync(int tableDefId, CancellationToken ct)
+    {
+        // Один запит: таблиця → аркуш → версія (PK обох).
+        var versionId = await (
+                from t in db.TableDefs.AsNoTracking()
+                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                where t.Id == tableDefId
+                select (int?)s.TemplateVersionId)
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+
+        if (versionId is { } id)
+        {
+            await metadata.InvalidateAsync(id, ct).ConfigureAwait(false);
+        }
+    }
 
     private async Task<CellSourceBindingSet> LoadAsync(int templateVersionId, CancellationToken ct)
     {

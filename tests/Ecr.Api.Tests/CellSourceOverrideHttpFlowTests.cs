@@ -219,6 +219,61 @@ public sealed class CellSourceOverrideHttpFlowTests(SqlServerFixture sql, ITestO
         }
     }
 
+    /// <remarks>
+    /// Обробники прив'язок (крок 3) скидають кеш прив'язок версії після коміту: зміна «Дозволити ручне значення» і зняття
+    /// прив'язки діють на зріз (і доступ) ОДРАЗУ — вікно ревізії тут 5 хв, тож без скидання зріз лишався б старим.
+    /// Мутаційний доказ: прибрати <c>InvalidateTableAsync</c> з <c>UpdateCellBindingHandler</c> — червоніє «після зміни».
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-603")]
+    public async Task Зміна_й_зняття_прив_язки_діють_на_зріз_одразу()
+    {
+        var s = await ArrangeAsync(rows: 1, bound: [0], stored: [0], forbidden: []).ConfigureAwait(true);
+        var manager = await NewUserAsync(s, GrantLevel.Manage, EditRules.OverrideFormulaPermission, "Integration.Manage")
+            .ConfigureAwait(true);
+
+        using var app = new EcrApiFactory(sql, revisionWindow: TimeSpan.FromMinutes(5));
+        using var client = await SignInAsync(app, manager).ConfigureAwait(true);
+        var cell = $"{s.RowKeys[0]}:{s.ColumnCode}";
+
+        // Прогрів: прив'язка з дозволом — комірка в overridableCells і в sourceCells.
+        var warm = Json(await SliceAsync(app, client, s).ConfigureAwait(true));
+        Assert.Contains(cell, Overridable(warm));
+        Assert.True(warm.GetProperty("sourceCells").GetProperty(cell).GetProperty("allowManualOverride").GetBoolean());
+
+        // Зміна: дозвіл знято — наступний зріз уже без ручного значення.
+        var one = new Uri($"/api/v1/cell-bindings/{s.Bindings[0]}", UriKind.Relative);
+        using (var changed = await client.PutAsJsonAsync(
+                   one, new { aggregation = "TimeWeightedAvg", isStep = false, window = (object?)null, allowManualOverride = false })
+                   .ConfigureAwait(true))
+        {
+            Assert.True(changed.StatusCode == HttpStatusCode.OK, $"{changed.StatusCode}: {app.ErrorsText}");
+        }
+
+        var afterChange = Json(await SliceAsync(app, client, s).ConfigureAwait(true));
+        Assert.DoesNotContain(cell, Overridable(afterChange));
+        Assert.False(afterChange.GetProperty("sourceCells").GetProperty(cell).GetProperty("allowManualOverride").GetBoolean());
+
+        // Зняття: прив'язки немає — sourceCells порожній одразу.
+        using (var removed = await client.DeleteAsync(one).ConfigureAwait(true))
+        {
+            Assert.True(removed.StatusCode == HttpStatusCode.NoContent, $"{removed.StatusCode}: {app.ErrorsText}");
+        }
+
+        var afterRemove = Json(await SliceAsync(app, client, s).ConfigureAwait(true));
+        Assert.False(
+            afterRemove.TryGetProperty("sourceCells", out var left) && left.ValueKind == JsonValueKind.Object
+                && left.TryGetProperty(cell, out _),
+            "знята прив'язка лишилась у зрізі");
+    }
+
+    private static List<string?> Overridable(JsonElement slice)
+        => slice.TryGetProperty("formulaOverride", out var fo) && fo.ValueKind == JsonValueKind.Object
+            ? [.. fo.GetProperty("overridableCells").EnumerateArray().Select(e => e.GetString())]
+            : [];
+
     private sealed record Scenario(
         TestDocumentBuilder Builder, TestDocument Document, int PeriodKey, int ColumnId, string ColumnCode,
         IReadOnlyList<string> RowKeys, IReadOnlyList<int> Bindings);

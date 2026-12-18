@@ -4138,7 +4138,8 @@ public interface IFormulaOverrideStore
 (`PATCH …/cells`: ручне значення замість PI — журнал `SourceOverride`; видалення — повернення до PI: позначка знімається, у
 комірку лягає `ext.CellSourceValue.Value` у тій самій транзакції, журнал `SourceRestored`, без значення — порожньо) і зрізу
 (`formulaOverride.manualCells[*].source/piValue/piFoldedAt`, `sourceCells`). Прив'язки версії — кешем похідних версії
-(`IMetadataCache.GetDerivedAsync`, «живе» не довше вікна ревізії); значення — одним запитом на екземпляр × період за
+(`IMetadataCache.GetDerivedAsync`, «живе» не довше вікна ревізії; обробники прив'язок — створення, зміна, зняття — після
+коміту скидають кеш версії таблиці `InvalidateTableAsync`, тож зміна діє одразу); значення — одним запитом на екземпляр × період за
 префіксом `PK_CellSourceValue`; повернення перечитує значення під `UPDLOCK, HOLDLOCK` у транзакції запису.
 
 ```csharp
@@ -4147,6 +4148,7 @@ public interface ICellSourceCatalog
     public Task<CellSourceBindingSet> ForVersionAsync(int templateVersionId, CancellationToken ct);
     public Task<IReadOnlyDictionary<int, CellSourceValueFact>> ReadValuesAsync(long tableInstanceId, int periodKey, CancellationToken ct);
     public Task<IReadOnlyDictionary<int, decimal?>> LockValuesAsync(long tableInstanceId, int periodKey, IReadOnlyCollection<int> bindingIds, CancellationToken ct);
+    public Task InvalidateTableAsync(int tableDefId, CancellationToken ct);
 }
 ```
 
