@@ -30,7 +30,9 @@ namespace Ecr.Api.Tests;
 /// Опційний (<c>Category=Bench</c>): без <c>ECR_PERF_CALC1000</c> тест нічого не робить, CI його не ганяє. Значення —
 /// <c>1</c> (A3: 250 документів × 4 методології) або <c>N×M</c> (наприклад <c>1000x1</c> — сценарій E). Додаткові ключі
 /// конфігурації хоста — <c>ECR_PERF_CALC1000_SETTINGS</c> (<c>ключ=значення;…</c>, наприклад
-/// <c>Jobs:Recalculation:MaxConcurrent=16</c>) — ідуть у хост змінними оточення <c>ECR_…</c>.
+/// <c>Jobs:Recalculation:MaxConcurrent=16</c>) — ідуть у хост змінними оточення <c>ECR_…</c>. ✎ Режим черги в БД —
+/// <c>Jobs:Queue:Mode=Database</c> (справжній <c>JobWorker</c> процесу Api, місця — <c>Jobs:Api:MaxConcurrency</c>, стеля —
+/// <c>Jobs:Recalculation:MaxConcurrent</c>); рядок <c>job queue</c> виводу каже, який режим справді діяв.
 /// </para>
 /// <para>
 /// Документ: одна таблиця, два рядки (<c>gas</c>, 10 і 5). Методологія: <c>rows … where</c> і три обчислення. Латентність —
@@ -139,7 +141,8 @@ public sealed class CalcThousandBenchTests(ITestOutputHelper output)
         var cpu = process.TotalProcessorTime - cpuBefore;
         var allocated = GC.GetTotalAllocatedBytes(precise: false) - allocatedBefore;
         var gcPause = GC.GetTotalPauseDuration() - gcPauseBefore;
-        var commands = counter.Tally.Snapshot().Total;
+        var tally = counter.Tally.Snapshot();
+        var commands = tally.Total;
         counter.AssertObserved();
         var after = await ServerCountersAsync(s).ConfigureAwait(true);
         var runs = await RunsAsync(s, runFrom).ConfigureAwait(true);
@@ -168,6 +171,11 @@ public sealed class CalcThousandBenchTests(ITestOutputHelper output)
         output.WriteLine(string.Create(CultureInfo.InvariantCulture,
             $"deadlocks: {after.Deadlocks - before.Deadlocks}; LCK_M_S: {(after.LckMsMs - before.LckMsMs) / 1000.0:0.0} s ({after.LckMsCount - before.LckMsCount} waits)"));
         output.WriteLine($"app errors: {app.ErrorsText}");
+        output.WriteLine("top SQL commands/doc: " + string.Join("; ", tally.Categories.Take(12).Select(c =>
+            string.Create(CultureInfo.InvariantCulture, $"{c.Category} {(double)c.Count / documents:0.0}"))));
+        var queue = await QueueRowsAsync(s).ConfigureAwait(true);
+        output.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"job queue: {(queue.Rows == 0 ? "Quartz" : "Database")}; DB-queue recalc rows {queue.Rows} (Succeeded {queue.Completed}); claims {queue.Claims}"));
 
         Assert.Equal(documents, latencies.Count);
     }
@@ -243,6 +251,28 @@ public sealed class CalcThousandBenchTests(ITestOutputHelper output)
     {
         await using var db = s.Builder.CreateContext();
         return await db.CalculationRuns.AsNoTracking().MaxAsync(r => (long?)r.Id).ConfigureAwait(false) ?? 0;
+    }
+
+    /// <summary>✎ Черга в БД: рядки лейна перерахунку <c>itg.JobProgress</c> (у режимі Quartz — 0) і сумарні claim.</summary>
+    private static async Task<(int Rows, int Completed, int Claims)> QueueRowsAsync(Scenario s)
+    {
+        Polling.Value = true;
+        try
+        {
+            await using var connection = new SqlConnection(s.ConnectionString);
+            await connection.OpenAsync().ConfigureAwait(false);
+            await using var command = connection.CreateCommand();
+            command.CommandText =
+                "SELECT COUNT(*), COUNT(CASE WHEN [State] = 'Succeeded' THEN 1 END), ISNULL(SUM(ISNULL(Attempt, 0) + ISNULL(ReclaimCount, 0)), 0) "
+                + "FROM itg.JobProgress WHERE Lane = 'recalc'";
+            await using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
+            await reader.ReadAsync().ConfigureAwait(false);
+            return (reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2));
+        }
+        finally
+        {
+            Polling.Value = false;
+        }
     }
 
     private sealed record ServerCounters(long Batches, long Deadlocks, long LckMsMs, long LckMsCount);
