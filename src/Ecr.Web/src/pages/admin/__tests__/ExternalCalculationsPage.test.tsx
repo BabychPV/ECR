@@ -38,6 +38,9 @@ function show(path = '/admin/external-calculations'): void {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  // Трекер задач синку живе в sessionStorage (переживає перезавантаження) — між тестами не переносимо: інакше під
+  // перемішуванням «Синхронізувати» бачить задачу попереднього тесту й не шле POST (shuffle, сід 29825).
+  sessionStorage.clear();
 });
 
 describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
