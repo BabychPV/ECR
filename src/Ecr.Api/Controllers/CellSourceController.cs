@@ -24,15 +24,26 @@ public sealed class CellSourceController(CellSourceHandler cellSource) : Control
     /// <param name="tableInstanceId">Екземпляр таблиці документа.</param>
     /// <param name="rowKey">Ключ рядка.</param>
     /// <param name="columnDefId">Колонка (<c>ColumnDto.id</c> зрізу).</param>
+    /// <param name="from">
+    /// ✎ D-603: початок довільного діапазону точок (UTC) — лише з <c>Integration.View</c>/<c>Integration.Manage</c>;
+    /// без права — <c>404</c>, як невидима комірка. Разом із <paramref name="to"/>, не довше 366 діб.
+    /// </param>
+    /// <param name="to">✎ D-603: кінець діапазону (UTC, виключно).</param>
     /// <param name="ct">Скасування.</param>
     [HttpGet]
     [ProducesResponseType<CellSourceView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> Summary(
-        long documentId, long tableInstanceId, [FromQuery] string? rowKey, [FromQuery] int columnDefId,
+        long documentId,
+        long tableInstanceId,
+        [FromQuery] string? rowKey,
+        [FromQuery] int columnDefId,
+        [FromQuery] DateTime? from,
+        [FromQuery] DateTime? to,
         CancellationToken ct)
-        => Ok(await cellSource.SummaryAsync(documentId, tableInstanceId, rowKey, columnDefId, ct).ConfigureAwait(false));
+        => Ok(await cellSource.SummaryAsync(documentId, tableInstanceId, rowKey, columnDefId, from, to, ct).ConfigureAwait(false));
 
     /// <summary>Сторінка сирих точок тега мапінгу за період комірки, новіші першими.</summary>
     /// <param name="documentId">Документ.</param>
@@ -42,6 +53,8 @@ public sealed class CellSourceController(CellSourceHandler cellSource) : Control
     /// <param name="mapId">Мапінг із <c>sources[].mapId</c>; чужий — <c>404</c>.</param>
     /// <param name="cursor">Курсор наступної сторінки.</param>
     /// <param name="limit">Розмір сторінки 1..500; <c>0</c> — 100.</param>
+    /// <param name="from">✎ D-603: початок довільного діапазону (UTC) — лише з правом інтеграції.</param>
+    /// <param name="to">✎ D-603: кінець діапазону (UTC, виключно).</param>
     /// <param name="ct">Скасування.</param>
     [HttpGet("points")]
     [ProducesResponseType<PagedResult<RawPointView>>(StatusCodes.Status200OK)]
@@ -56,9 +69,11 @@ public sealed class CellSourceController(CellSourceHandler cellSource) : Control
         [FromQuery] int mapId,
         [FromQuery] string? cursor,
         [FromQuery] int limit,
+        [FromQuery] DateTime? from,
+        [FromQuery] DateTime? to,
         CancellationToken ct)
         => Ok(await cellSource
-            .PointsAsync(documentId, tableInstanceId, rowKey, columnDefId, mapId, cursor, limit, ct)
+            .PointsAsync(documentId, tableInstanceId, rowKey, columnDefId, mapId, cursor, limit, from, to, ct)
             .ConfigureAwait(false));
 
     /// <summary>Згорнутий ряд тега мапінгу за період комірки (≤ <paramref name="buckets"/> кошиків).</summary>
@@ -68,6 +83,8 @@ public sealed class CellSourceController(CellSourceHandler cellSource) : Control
     /// <param name="columnDefId">Колонка.</param>
     /// <param name="mapId">Мапінг із <c>sources[].mapId</c>.</param>
     /// <param name="buckets">Кількість кошиків 1..2000; <c>0</c> — 500.</param>
+    /// <param name="from">✎ D-603: початок довільного діапазону (UTC) — лише з правом інтеграції.</param>
+    /// <param name="to">✎ D-603: кінець діапазону (UTC, виключно).</param>
     /// <param name="ct">Скасування.</param>
     [HttpGet("series")]
     [ProducesResponseType<RawSeriesView>(StatusCodes.Status200OK)]
@@ -81,8 +98,10 @@ public sealed class CellSourceController(CellSourceHandler cellSource) : Control
         [FromQuery] int columnDefId,
         [FromQuery] int mapId,
         [FromQuery] int buckets,
+        [FromQuery] DateTime? from,
+        [FromQuery] DateTime? to,
         CancellationToken ct)
         => Ok(await cellSource
-            .SeriesAsync(documentId, tableInstanceId, rowKey, columnDefId, mapId, buckets, ct)
+            .SeriesAsync(documentId, tableInstanceId, rowKey, columnDefId, mapId, buckets, from, to, ct)
             .ConfigureAwait(false));
 }

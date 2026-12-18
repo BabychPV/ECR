@@ -24,6 +24,7 @@ export type CellSourceView = components['schemas']['CellSourceView'];
 export type CellSourceItem = components['schemas']['CellSourceItem'];
 export type CellSourceEvent = components['schemas']['CellSourceEvent'];
 export type CellFoldView = components['schemas']['CellFoldView'];
+export type CellBindingView = components['schemas']['CellBindingView'];
 type CoverageEventPage = components['schemas']['PagedResultOfCoverageEventView'];
 
 /** Розмір сторінки таблиці точок. */
@@ -139,20 +140,33 @@ export function fetchCellSource(cell: CellRef): Promise<CellSourceView> {
   );
 }
 
-/** Сирі точки тега мапінгу за період комірки. */
-export function fetchCellPoints(cell: CellRef, mapId: number, cursor: string | null): Promise<RawPointPage> {
+/**
+ * ✎ D-603: діапазон точок, відмінний від вікна комірки (`from`/`to`, UTC). Сервер приймає його лише з
+ * `Integration.View`/`Integration.Manage`; без права — `404`, тож клієнт без права його не надсилає.
+ */
+function rangeParams(range: RawWindow | null): Record<string, string | null> {
+  return range === null ? {} : { from: range.fromUtc, to: range.toUtc };
+}
+
+/** Сирі точки тега мапінгу за період комірки (або за діапазоном — з правом інтеграції). */
+export function fetchCellPoints(
+  cell: CellRef,
+  mapId: number,
+  cursor: string | null,
+  range: RawWindow | null = null,
+): Promise<RawPointPage> {
   const { documentId, tableInstanceId } = cell;
-  const query = cellQuery(cell, { mapId: String(mapId), cursor, limit: String(PointsPageSize) });
+  const query = cellQuery(cell, { mapId: String(mapId), cursor, limit: String(PointsPageSize), ...rangeParams(range) });
 
   return apiFetch<RawPointPage>(
     `/api/v1/documents/${String(documentId)}/tables/${String(tableInstanceId)}/cell-source/points?${query}`,
   );
 }
 
-/** Згорнутий ряд тега мапінгу за період комірки. */
-export function fetchCellSeries(cell: CellRef, mapId: number): Promise<RawSeriesView> {
+/** Згорнутий ряд тега мапінгу за період комірки (або за діапазоном — з правом інтеграції). */
+export function fetchCellSeries(cell: CellRef, mapId: number, range: RawWindow | null = null): Promise<RawSeriesView> {
   const { documentId, tableInstanceId } = cell;
-  const query = cellQuery(cell, { mapId: String(mapId), buckets: String(ChartBuckets) });
+  const query = cellQuery(cell, { mapId: String(mapId), buckets: String(ChartBuckets), ...rangeParams(range) });
 
   return apiFetch<RawSeriesView>(
     `/api/v1/documents/${String(documentId)}/tables/${String(tableInstanceId)}/cell-source/series?${query}`,

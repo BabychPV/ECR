@@ -202,6 +202,107 @@ public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnit
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// ⚠ ОДИН запит (<c>D-603</c>, вимога продуктивності): прив'язка — seek за фільтрованим унікальним індексом
+    /// (колонка, рядок) серед активних; мапінг-якір і одиниці — за PK; значення PI — за PK
+    /// <c>(TableInstanceId, PeriodKey, BindingId)</c>; рядок — <c>(PeriodKey, TableInstanceId, RowKey)</c>; значення
+    /// комірки й позначка — за PK <c>(PeriodKey, TableRowId, ColumnDefId)</c>. Без прив'язки — порожній результат.
+    /// </remarks>
+    public async Task<CellBindingState?> BindingAsync(
+        long tableInstanceId, int periodKey, int tableDefId, int columnDefId, string rowKey, CancellationToken ct)
+    {
+        var row = await (
+                from b in db.CellSourceBindings.AsNoTracking()
+                where b.IsActive && b.ColumnDefId == columnDefId && b.RowKey == rowKey && b.TableDefId == tableDefId
+                join m in db.EntityFieldMaps.AsNoTracking() on b.EntityFieldMapId equals m.Id
+                join e in db.SourceEntities.AsNoTracking() on m.SourceEntityId equals e.Id
+                join su in db.Units.AsNoTracking() on m.SourceUnitId equals (int?)su.Id into sourceUnits
+                from su in sourceUnits.DefaultIfEmpty()
+                join tu in db.Units.AsNoTracking() on m.TargetUnitId equals (int?)tu.Id into targetUnits
+                from tu in targetUnits.DefaultIfEmpty()
+                from v in db.CellSourceValues.AsNoTracking()
+                    .Where(v => v.TableInstanceId == tableInstanceId && v.PeriodKey == periodKey && v.BindingId == b.Id)
+                    .DefaultIfEmpty()
+                from r in db.TableRows.AsNoTracking()
+                    .Where(r => r.PeriodKeyValue == periodKey && r.TableInstanceId == tableInstanceId && r.RowKeyValue == rowKey)
+                    .DefaultIfEmpty()
+                from c in db.CellValues.AsNoTracking()
+                    .Where(c => r != null && c.PeriodKeyValue == periodKey && c.TableRowId == r.Id && c.ColumnDefId == columnDefId)
+                    .DefaultIfEmpty()
+                from o in db.CellFormulaOverrides.AsNoTracking()
+                    .Where(o => r != null && o.PeriodKeyValue == periodKey && o.TableRowId == r.Id && o.ColumnDefId == columnDefId
+                                && o.SourceKind == Domain.Entities.Documents.CellOverrideSourceKind.Pi)
+                    .DefaultIfEmpty()
+                from u in db.Users.AsNoTracking().Where(u => o != null && u.Id == o.SetByUserId).DefaultIfEmpty()
+                orderby b.Id
+                select new
+                {
+                    b.Id,
+                    b.Aggregation,
+                    b.IsStep,
+                    b.WindowKind,
+                    b.StartMonthOffset,
+                    b.StartDay,
+                    b.StartHour,
+                    b.EndMonthOffset,
+                    b.EndDay,
+                    b.EndHour,
+                    b.AllowManualOverride,
+                    MapId = m.Id,
+                    m.SourceEntityId,
+                    e.Code,
+                    e.DisplayName,
+                    m.SourceField,
+                    SourceUnit = su == null ? null : su.Code,
+                    TargetUnit = tu == null ? null : tu.Code,
+                    MapIsActive = m.IsActive,
+                    m.SourceUnitId,
+                    m.TargetUnitId,
+                    HasValue = v != null,
+                    PiValue = v == null ? null : v.Value,
+                    PiPercentGood = v == null ? null : v.PercentGood,
+                    PiPointCount = v == null ? (int?)null : v.PointCount,
+                    PiWindowStart = v == null ? (DateTime?)null : v.WindowStartUtc,
+                    PiWindowEnd = v == null ? (DateTime?)null : v.WindowEndUtc,
+                    PiFoldedAt = v == null ? (DateTime?)null : v.FoldedAt,
+                    CellValue = c == null || c.IsEmpty ? null : c.ValueNumeric,
+                    HasOverride = o != null,
+                    OverrideReason = o == null ? null : o.Reason,
+                    OverrideBy = u == null ? null : u.DisplayName,
+                    OverrideAt = o == null ? (DateTime?)null : o.SetAt,
+                })
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+
+        if (row is null)
+        {
+            return null;
+        }
+
+        var map = new CellSourceMap(
+            row.MapId, row.SourceEntityId, row.Code, row.DisplayName, row.SourceField,
+            row.Aggregation.ToString(), row.SourceUnit, row.TargetUnit, row.MapIsActive,
+            row.Aggregation, row.IsStep, row.SourceUnitId, row.TargetUnitId);
+
+        var value = row.HasValue
+            ? new CellSourceValueState(
+                row.PiValue, row.PiPercentGood, row.PiPointCount ?? 0,
+                Utc(row.PiWindowStart!.Value), Utc(row.PiWindowEnd!.Value), Utc(row.PiFoldedAt!.Value))
+            : null;
+
+        var manual = row.HasOverride
+            ? new CellPiOverrideView(row.CellValue, row.OverrideReason!, row.OverrideBy, Utc(row.OverrideAt!.Value))
+            : null;
+
+        return new CellBindingState(
+            row.Id, row.Aggregation, row.IsStep, row.WindowKind,
+            row.StartMonthOffset, row.StartDay, row.StartHour, row.EndMonthOffset, row.EndDay, row.EndHour,
+            row.AllowManualOverride, map, value, row.CellValue, manual);
+    }
+
+    private static DateTime Utc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);
+
+    /// <inheritdoc />
     public async Task<CellPeriodWindow?> PeriodAsync(long documentId, int periodKey, CancellationToken ct)
         => await (
                 from d in db.Documents.AsNoTracking()

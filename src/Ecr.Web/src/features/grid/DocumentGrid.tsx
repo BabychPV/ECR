@@ -83,6 +83,16 @@ import {
   restorableCellsIn,
   splitOverrideEdits,
 } from './formulaOverride';
+import {
+  isPiManual,
+  loadedPiText,
+  overrideKindOf,
+  piSourceOf,
+  restoreLabelOf,
+  usePiText,
+  type OverrideKind,
+  type PiText,
+} from './piCells';
 import { calcErrorHint, calcErrorOf } from './calcError';
 import { markOverrideReason, overrideReasonOf, previousOverrideReasonOf } from './overrideReasons';
 import {
@@ -796,6 +806,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const [overrideRequest, setOverrideRequest] = useState<{
     count: number;
     initialReason: string;
+    /** ✎ D-603: формула, PI чи обидва — формулювання діалогу. */
+    kind: OverrideKind;
     apply: (reason: string) => void;
   } | null>(null);
 
@@ -1800,6 +1812,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [needsByColumn, needsCells, tableDefId, tableInstanceId],
   );
 
+  // ✎ D-603: тексти підказок PI — лінивим модулем, лише для зрізу з прив'язками (бюджет чанка сітки).
+  const piText = usePiText(data?.sourceCells);
+
   const columns = useMemo(
     () =>
       data === undefined
@@ -1824,6 +1839,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             tableDefId,
             monthDecision,
             needsHeader,
+            piText,
           ),
     [
       data,
@@ -1845,6 +1861,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       rowWarnings,
       tableDefId,
       monthDecision,
+      piText,
     ],
   );
 
@@ -2195,6 +2212,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         setOverrideRequest({
           count: overrideSplit.reasonCells.length,
           initialReason: '',
+          kind: overrideKindOf(data, overrideSplit.reasonCells),
           apply: (reason) => {
             markOverrideReason(tableInstanceId, periodKey, overrideSplit.reasonCells, reason);
             proceed();
@@ -2538,6 +2556,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         setOverrideRequest({
           count: 1,
           initialReason: manualCellOf(data, rowKey, columnCode)?.reason ?? '',
+          kind: overrideKindOf(data, [{ rowKey, columnCode }]),
           apply: (reason) => {
             markOverrideReason(tableInstanceId, periodKey, [{ rowKey, columnCode }], reason);
 
@@ -2654,6 +2673,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         setOverrideRequest({
           count: split.reasonCells.length,
           initialReason: '',
+          kind: overrideKindOf(data, split.reasonCells),
           apply: (reason) => {
             markOverrideReason(tableInstanceId, periodKey, split.reasonCells, reason);
             proceed();
@@ -3592,12 +3612,11 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             </Stack>
           </Popover.Dropdown>
         </Popover>
-        {/* ✎ D-461: повернути формулу у виділених ручних комірках (те саме робить Delete). */}
-        {restorableCells.length > 0 && (
+        {/* ✎ D-461: повернути формулу у виділених ручних комірках (те саме робить Delete).
+            ✎ D-603: ручні замість PI — «Повернути значення з PI» (той самий PATCH `null`). */}
+        {restorableCells.length > 0 && view !== undefined && (
           <Button variant="default" onClick={restoreFormula} data-restore-formula>
-            {restorableCells.length > 1
-              ? t('grid.formulaOverride.restoreMany', { count: restorableCells.length })
-              : t('grid.formulaOverride.restore')}
+            {restoreLabelOf(overrideKindOf(view, restorableCells), restorableCells.length)}
           </Button>
         )}
         {/*
@@ -4068,6 +4087,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           <FormulaOverrideReasonDialog
             count={overrideRequest.count}
             initialReason={overrideRequest.initialReason}
+            kind={overrideRequest.kind}
             onCancel={() => setOverrideRequest(null)}
             onSave={(reason) => {
               const request = overrideRequest;
@@ -4160,6 +4180,9 @@ export function gridColumns(
 
   // ✎ DOCUX L2: скільки порожніх обов'язкових комірок у колонці (лічильник поруч із зірочкою) і перехід до першої.
   needsHeader?: { readonly counts: ReadonlyMap<string, number>; readonly goTo: (columnCode: string) => void },
+
+  // ✎ D-603: лінивий модуль текстів PI (`usePiText`); `null` — ще не завантажено (позначка є, підказка загальна).
+  piText: PiText | null = loadedPiText(),
 ): ColumnRegular[] {
   // ⚠ Тип оголошений ЯВНО, а не виведений із `map`. Без нього лямбди
   // всередині (`readonly`, `cellProperties`, `cellTemplate`) втрачають
@@ -4513,7 +4536,16 @@ export function gridColumns(
         // причина, автор і час — текстом у `title`, не лише формою.
         const manual = manualCellOf(slice, rowKey, column.code);
         const manualClass = manual === null ? null : 'ecr-cell-formula-manual';
-        const manualHint = manual === null ? null : manualCellHint(manual);
+
+        // ✎ D-603: комірка з PI — позначка «PI» поверх стану (`cell-states.css`, `ecr-cell-pi`); значення PI, згортка,
+        // проміжок і час — текстом у `title`. Ручне значення замість PI — та сама позначка ручного, але словами «замість PI».
+        // ⚡ O(1): словник зрізу за ключем; таблиця без прив'язок (`sourceCells = null`) — одне порівняння.
+        const piSource = piSourceOf(slice, rowKey, column.code);
+        const isPi = piSource !== null || isPiManual(manual);
+        const piClass = isPi ? 'ecr-cell-pi' : null;
+        const piHint = piSource === null || piText === null ? null : piText.piSourceHint(piSource);
+        const manualHint =
+          manual === null ? null : isPi && piText !== null ? piText.piManualHint(manual) : manualCellHint(manual);
 
         // ✎ C-1 (D-475): помилка формули / «не оновлено через помилку» — маркер ПОВЕРХ стану (ліва лінія,
         // `cell-states.css`); причина й час — текстом у `title`, не лише формою.
@@ -4574,6 +4606,7 @@ export function gridColumns(
           navigationClass === null &&
           outOfWindowClass === null &&
           manualClass === null &&
+          piClass === null &&
           calcErrorClass === null &&
           appearance === undefined
         ) {
@@ -4599,7 +4632,11 @@ export function gridColumns(
 
         // ✎ D-461: комірку рахує формула, але її можна замінити ручним значенням — сказати про це словами.
         const overridableHint =
-          state === 'calculated' && decision.editable && !readOnly ? t('grid.formulaOverride.overridableHint') : null;
+          state === 'calculated' && decision.editable && !readOnly
+            ? isPi
+              ? t('grid.pi.overridableHint')
+              : t('grid.formulaOverride.overridableHint')
+            : null;
 
         // Стан доступний і ТЕКСТОМ, не лише кольором/формою: причина заборони
         // чи незаповненого входу вже є на сервері — читалка має її почути.
@@ -4610,6 +4647,7 @@ export function gridColumns(
           calcErrorHintText,
           orphanedHint,
           manualHint,
+          piHint,
           decision.hint,
           overridableHint,
           submittedHint,
@@ -4631,6 +4669,7 @@ export function gridColumns(
             navigationClass,
             outOfWindowClass,
             manualClass,
+            piClass,
             calcErrorClass,
             numericClass,
             appearanceClass,

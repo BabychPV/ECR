@@ -65,6 +65,10 @@ export function applyPatchToSlice(
     computedByRow.set(cell.rowKey, list);
   }
 
+  // ✎ D-603: повернення до PI сервер записує в ТІЙ САМІЙ транзакції останнім значенням PI (`SourceRestored`), тож
+  // комірка одразу показує його (воно вже є в зрізі, `sourceCells`), а не порожнечу до перечитування.
+  const piRestored = piRestoresOf(slice, request);
+
   let changed = false;
 
   const rows = slice.rows.map((row) => {
@@ -75,7 +79,10 @@ export function applyPatchToSlice(
 
     return {
       ...row,
-      cells: applyComputed(applyCells(row.cells, patched.cells), computedByRow.get(row.rowKey)),
+      cells: applyComputed(
+        applyComputed(applyCells(row.cells, patched.cells), computedByRow.get(row.rowKey)),
+        piRestored.get(row.rowKey),
+      ),
 
       // ⚠ Версія — З ВІДПОВІДІ, і лише якщо сервер її назвав. Лишити стару
       // означало б, що наступний патч того самого рядка піде зі старим
@@ -91,6 +98,36 @@ export function applyPatchToSlice(
   if (info === null || info === undefined) return { ...slice, rows };
 
   return { ...slice, rows, formulaOverride: withManualCells(info, request, author, now) };
+}
+
+/**
+ * ✎ D-603: комірки батчу, що повертаються до PI (видалення в ручній комірці з прив'язкою), → значення PI з зрізу.
+ * Значення PI ще немає — комірки тут немає (лишається порожньою, як і на сервері).
+ */
+function piRestoresOf(
+  slice: TableSliceDto,
+  request: PatchCellsRequest,
+): Map<string, { columnCode: string; value: unknown }[]> {
+  const result = new Map<string, { columnCode: string; value: unknown }[]>();
+  const sources = slice.sourceCells;
+  const manual = slice.formulaOverride?.manualCells;
+  if (sources === null || sources === undefined || manual === undefined) return result;
+
+  for (const row of request.rows) {
+    for (const cell of row.cells) {
+      if (!(cell.isEmpty || cell.value === null || cell.value === undefined)) continue;
+
+      const key = `${row.rowKey}:${cell.columnCode}`;
+      const value = sources[key]?.piValue;
+      if (manual[key] === undefined || value === null || value === undefined) continue;
+
+      const list = result.get(row.rowKey) ?? [];
+      list.push({ columnCode: cell.columnCode, value });
+      result.set(row.rowKey, list);
+    }
+  }
+
+  return result;
 }
 
 /**
@@ -112,6 +149,7 @@ function withManualCells(
 
       if (typeof reason === 'string' && !cell.isEmpty && cell.value !== null && cell.value !== undefined) {
         manual ??= { ...info.manualCells };
+        // ✎ D-603: ручне замість PI сітка впізнає за прив'язкою (`sourceCells`); `source`/`piValue` принесе перечитаний зріз.
         manual[key] = { reason, setBy: author, setAt: now.toISOString() };
         continue;
       }

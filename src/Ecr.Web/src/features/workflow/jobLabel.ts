@@ -65,6 +65,7 @@ const KindKeys: Record<string, string> = {
   DatasetRangeCheckJob: 'jobs.kind.datasetRangeCheck',
   OrphanScanJob: 'jobs.kind.orphanScan',
   NotificationJob: 'jobs.kind.notification',
+  OutboxRetryJob: 'jobs.kind.outboxRetry',
   PartitionCheckJob: 'jobs.kind.partitionCheck',
   PeriodStateJob: 'jobs.kind.periodState',
   // ✎ project-window (етап 5b): щогодинне завдання переходу року.

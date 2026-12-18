@@ -2,6 +2,7 @@ import { useState, type JSX } from 'react';
 import { Button, Group, Modal, Stack, Text, Textarea } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import { normalizeOverrideReason, OverrideReasonMaxLength } from './formulaOverride';
+import type { OverrideKind } from './piCells';
 
 /**
  * ✎ D-461: причина «ручного значення замість формули» — обов'язкова (рішення людини 30.10).
@@ -19,6 +20,8 @@ export interface FormulaOverrideReasonDialogProps {
   readonly count: number;
   /** Причина, з якою відкрити поле (наявна причина ручної комірки), або `''`. */
   readonly initialReason: string;
+  /** ✎ D-603: що замінює ручне значення — формулу, значення PI чи і те, і те (формулювання заголовка й тексту). */
+  readonly kind?: OverrideKind;
   readonly onSave: (reason: string) => void;
   readonly onCancel: () => void;
 }
@@ -26,6 +29,7 @@ export interface FormulaOverrideReasonDialogProps {
 export default function FormulaOverrideReasonDialog({
   count,
   initialReason,
+  kind = 'Formula',
   onSave,
   onCancel,
 }: FormulaOverrideReasonDialogProps): JSX.Element {
@@ -38,13 +42,9 @@ export default function FormulaOverrideReasonDialog({
   };
 
   return (
-    <Modal opened onClose={onCancel} title={t('grid.formulaOverride.dialogTitle')} data-formula-override-dialog>
+    <Modal opened onClose={onCancel} title={titleOf(kind)} data-formula-override-dialog data-override-kind={kind}>
       <Stack gap="sm">
-        <Text size="sm">
-          {count > 1
-            ? t('grid.formulaOverride.dialogBodyMany', { count })
-            : t('grid.formulaOverride.dialogBody')}
-        </Text>
+        <Text size="sm">{bodyOf(kind, count)}</Text>
         <Textarea
           label={t('grid.formulaOverride.reasonLabel')}
           description={t('grid.formulaOverride.reasonHint', { max: OverrideReasonMaxLength })}
@@ -77,4 +77,19 @@ export default function FormulaOverrideReasonDialog({
       </Stack>
     </Modal>
   );
+}
+
+/** ✎ D-603: заголовок за тим, що замінено (кожен ключ — літералом для сторожа каталогу). */
+function titleOf(kind: OverrideKind): string {
+  if (kind === 'Pi') return t('grid.pi.dialogTitle');
+  if (kind === 'Mixed') return t('grid.pi.dialogTitleMixed');
+
+  return t('grid.formulaOverride.dialogTitle');
+}
+
+function bodyOf(kind: OverrideKind, count: number): string {
+  if (kind === 'Pi') return count > 1 ? t('grid.pi.dialogBodyMany', { count }) : t('grid.pi.dialogBody');
+  if (kind === 'Mixed') return t('grid.pi.dialogBodyMixed', { count });
+
+  return count > 1 ? t('grid.formulaOverride.dialogBodyMany', { count }) : t('grid.formulaOverride.dialogBody');
 }
