@@ -261,33 +261,42 @@ public sealed class IntegrationCellPatcher(
         var pending = targets.Where(t => t.Pending).ToList();
         for (var attempt = 1; pending.Count > 0; attempt++)
         {
-            await PlanAsync(pending, ct).ConfigureAwait(false);
-
             var writing = new List<Target>();
-            foreach (var target in pending.Where(t => t.Pending))
+            IReadOnlyList<PatchCellsOutcome> outcomes;
+
+            // ✎ D-603/D-118: умови доступу зрізів — одні на спробу: відсів «потрібне підтвердження» в плані й рішення
+            // обробника питають про ті самі екземпляри (обидва — поза транзакцією запису; під блокуванням обробник читає
+            // своє заново). Нова спроба (гонка за рядок) — нові умови.
+            // Пряме конструювання в старих тестах передає access = null — тоді без повторного використання умов.
+            using (access?.ReuseSliceContexts())
             {
-                var plan = target.Plan!;
-                if (plan.Rows.Count == 0)
+                await PlanAsync(pending, ct).ConfigureAwait(false);
+
+                foreach (var target in pending.Where(t => t.Pending))
                 {
-                    target.Written = new IntegrationWriteResult(
-                        0, plan.Kept, plan.AwaitingConfirmation, Rejected: RejectedOf(plan), SkippedClosedPeriod: ClosedOf(plan));
-                    continue;
+                    var plan = target.Plan!;
+                    if (plan.Rows.Count == 0)
+                    {
+                        target.Written = new IntegrationWriteResult(
+                            0, plan.Kept, plan.AwaitingConfirmation, Rejected: RejectedOf(plan), SkippedClosedPeriod: ClosedOf(plan));
+                        continue;
+                    }
+
+                    writing.Add(target);
                 }
 
-                writing.Add(target);
-            }
+                if (writing.Count == 0)
+                {
+                    return;
+                }
 
-            if (writing.Count == 0)
-            {
-                return;
+                outcomes = await patch
+                    .HandleManyAsync(
+                        [.. writing.Select(t => new PatchCellsRequest(
+                            t.TableInstanceId, t.PeriodKey.Value, Ecr.Application.Documents.CellChangeOrigins.Integration, t.Plan!.Rows))],
+                        ct)
+                    .ConfigureAwait(false);
             }
-
-            var outcomes = await patch
-                .HandleManyAsync(
-                    [.. writing.Select(t => new PatchCellsRequest(
-                        t.TableInstanceId, t.PeriodKey.Value, Ecr.Application.Documents.CellChangeOrigins.Integration, t.Plan!.Rows))],
-                    ct)
-                .ConfigureAwait(false);
 
             var raced = new List<Target>();
             var anyRace = false;

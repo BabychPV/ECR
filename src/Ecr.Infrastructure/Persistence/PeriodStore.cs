@@ -245,13 +245,14 @@ public sealed class PeriodStore(
                 from document in db.Documents.AsNoTracking()
                 where document.Id == documentId
                 join project in db.Projects.AsNoTracking() on document.ProjectId equals project.Id
-                select new
+                select new EvaluationRow
                 {
-                    project.Status,
-                    project.PeriodStart,
-                    project.PeriodEnd,
-                    project.WindowOffsetDays,
-                    project.TimeZoneId,
+                    DocumentId = document.Id,
+                    Status = project.Status,
+                    PeriodStart = project.PeriodStart,
+                    PeriodEnd = project.PeriodEnd,
+                    WindowOffsetDays = project.WindowOffsetDays,
+                    TimeZoneId = project.TimeZoneId,
                     DocumentReopened = withException && db.DocumentPeriodReopens.Any(x => x.DocumentId == documentId
                                                                             && x.PeriodKeyValue == periodKey
                                                                             && x.ClosedAt == null
@@ -283,6 +284,139 @@ public sealed class PeriodStore(
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
 
+        return await EvaluationOfAsync(row, documentId, now, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Рядок стану періоду документа (<see cref="FindEvaluationStateAsync"/>, пакет — <see cref="FindPeriodStatesOfDocumentsAsync"/>).</summary>
+    private sealed record EvaluationRow
+    {
+        public long DocumentId { get; init; }
+
+        public Ecr.Domain.Enums.ProjectStatus Status { get; init; }
+
+        public DateOnly PeriodStart { get; init; }
+
+        public DateOnly PeriodEnd { get; init; }
+
+        public int? WindowOffsetDays { get; init; }
+
+        public string TimeZoneId { get; init; } = null!;
+
+        public bool DocumentReopened { get; init; }
+
+        public Period? Period { get; init; }
+
+        public Security.TemplateRuleRow? Rule { get; init; }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// ✎ D-603/D-118: той самий запит, що й <see cref="FindEvaluationStateAsync"/> (документ — множиною), і те саме правило
+    /// стану й пам'ять вікна на кожен документ.
+    /// </remarks>
+    public async Task<IReadOnlyDictionary<long, Ecr.Domain.Enums.PeriodState?>> FindPeriodStatesOfDocumentsAsync(
+        IReadOnlyCollection<long> documentIds, int periodKey, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+        var ids = documentIds.Distinct().ToList();
+        var states = ids.ToDictionary(id => id, _ => (Ecr.Domain.Enums.PeriodState?)null);
+        if (ids.Count == 0)
+        {
+            return states;
+        }
+
+        var withException = clock is not null;
+        var now = clock?.UtcNow ?? default;
+        var rows = await (
+                from document in db.Documents.AsNoTracking()
+                where ids.Contains(document.Id)
+                join project in db.Projects.AsNoTracking() on document.ProjectId equals project.Id
+                select new EvaluationRow
+                {
+                    DocumentId = document.Id,
+                    Status = project.Status,
+                    PeriodStart = project.PeriodStart,
+                    PeriodEnd = project.PeriodEnd,
+                    WindowOffsetDays = project.WindowOffsetDays,
+                    TimeZoneId = project.TimeZoneId,
+                    DocumentReopened = withException && db.DocumentPeriodReopens.Any(x => x.DocumentId == document.Id
+                                                                            && x.PeriodKeyValue == periodKey
+                                                                            && x.ClosedAt == null
+                                                                            && x.OpenUntil > now),
+                    Period = db.Periods
+                        .AsNoTracking()
+                        .Where(p => p.ProjectId == document.ProjectId && p.PeriodKeyValue == periodKey)
+                        .FirstOrDefault(),
+                    Rule = (from pt in db.ProjectTemplates
+                            where pt.ProjectId == document.ProjectId
+                                  && ((document.TemplateId != null && pt.TemplateId == document.TemplateId)
+                                      || db.TemplateVersions.Any(v => v.TemplateId == pt.TemplateId
+                                          && v.Id == (document.TemplateId == null
+                                              ? EcrDbContext.VersionOf(document.ProjectId, periodKey)
+                                              : EcrDbContext.TemplateVersionOf(document.ProjectId, document.TemplateId.Value, periodKey))))
+                            from pp in db.PeriodPolicies.Where(pol => (int?)pol.Id == pt.PeriodPolicyId).DefaultIfEmpty()
+                            select new Security.TemplateRuleRow
+                            {
+                                Kind = pt.RuleKind,
+                                WindowOffsetDays = pt.WindowOffsetDays,
+                                YearEndAutoReopen = pt.YearEndAutoReopen,
+                                OpenOffsetDays = (int?)pp!.OpenOffsetDays,
+                                GraceOffsetDays = (int?)pp!.GraceOffsetDays,
+                                HardCloseOffsetDays = (int?)pp!.HardCloseOffsetDays,
+                            })
+                        .FirstOrDefault(),
+                })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        foreach (var row in rows)
+        {
+            states[row.DocumentId] = (await EvaluationOfAsync(row, row.DocumentId, now, ct).ConfigureAwait(false))?.State;
+        }
+
+        return states;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>✎ D-603/D-118: той самий предикат, що й <see cref="HasReopenedSheetAsync"/>, — одним запитом на документи.</remarks>
+    public async Task<IReadOnlySet<long>> DocumentsWithReopenedSheetAsync(
+        IReadOnlyDictionary<long, IReadOnlyCollection<int>> sheetsOfDocuments, int periodKey, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(sheetsOfDocuments);
+        var reopened = new HashSet<long>();
+        if (sheetsOfDocuments.Count == 0)
+        {
+            return reopened;
+        }
+
+        var ids = sheetsOfDocuments.Keys.ToList();
+        var sheetIds = sheetsOfDocuments.Values.SelectMany(s => s).Distinct().ToList();
+        var found = await db.ApprovalStates.AsNoTracking().OriginalOnly()
+            .Where(a => ids.Contains(a.DocumentId)
+                        && a.PeriodKey == periodKey
+                        && sheetIds.Contains(a.SheetDefId)
+                        && a.ReopenedAt != null
+                        && !(a.Status == Ecr.Domain.Enums.DocumentStatus.Approved && a.ApprovedAt >= a.ReopenedAt))
+            .Select(a => new { a.DocumentId, a.SheetDefId })
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        foreach (var hit in found)
+        {
+            if (sheetsOfDocuments[hit.DocumentId].Contains(hit.SheetDefId))
+            {
+                reopened.Add(hit.DocumentId);
+            }
+        }
+
+        return reopened;
+    }
+
+    /// <summary>Стан періоду з рядка <see cref="EvaluationRow"/> — спільне для поштучного й пакетного читання.</summary>
+    private async Task<PeriodEvaluationState?> EvaluationOfAsync(
+        EvaluationRow? row, long documentId, DateTime now, CancellationToken ct)
+    {
         if (row is not null)
         {
             // ✎ recalc-window: стан вікна проєкту — з цього ж рядка, у пам'ять екземпляра (нового запиту не буде).
