@@ -2,9 +2,7 @@ import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tan
 import {
   deleteRowLock,
   getRowLocks,
-  postRowLocks,
   rowLocksKey,
-  type CreateRowLocksRequest,
   type RowLockDto,
 } from '@/features/documents/rowLocks/api';
 import { invalidateSlices } from '@/features/grid/sliceCache';
@@ -44,18 +42,14 @@ async function refreshAfterChange(
   ]);
 }
 
-/** `POST …/row-locks`; відмова — `showApiError` (текст каталогу за кодом, без сирої подробиці сервера). */
-export function useCreateRowLocks(documentId: number, periodKey: number, onCreated: () => void) {
+/**
+ * ✎ rowlock-split: оновлення після створення блокувань — для лінивого діалогу (пропом від `RowLockControl`): ключ
+ * переліку (`rowLocksKey`) і зрізи лишаються тут, у модулі сітки, а діалог не імпортує її модулів (бюджет PSS-20).
+ */
+export function useRowLocksRefresh(documentId: number, periodKey: number): () => Promise<void> {
   const client = useQueryClient();
 
-  return useMutation({
-    mutationFn: (body: CreateRowLocksRequest) => postRowLocks(documentId, body),
-    onSuccess: async () => {
-      onCreated();
-      await refreshAfterChange(client, documentId, periodKey);
-    },
-    onError: (error: unknown) => showApiError(error),
-  });
+  return () => refreshAfterChange(client, documentId, periodKey);
 }
 
 /** `DELETE …/row-locks/{lockId}`; відмова — `showApiError`. */

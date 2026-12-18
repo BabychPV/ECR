@@ -2,16 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { ColumnRegular } from '@revolist/revogrid';
 import type { RowLockDto } from '@/features/documents/rowLocks/api';
 import { withRowLockMarks } from '../gridRowLockMarks';
-import {
-  activeLocksByRow,
-  belongsTo,
-  lockFormError,
-  lockRequest,
-  MaxNoteLength,
-  pickedRowKeys,
-  type LockForm,
-  type LockTable,
-} from '../rowLockModel';
+import { lockFormError, lockRequest, MaxNoteLength, type LockForm } from '../rowLockForm';
+import { activeLocksByRow, belongsTo, pickedRowKeys, type LockTable } from '../rowLockModel';
 
 /**
  * ✎ B139 (B75): чиста логіка блокувань рядків і значок у першій колонці сітки.

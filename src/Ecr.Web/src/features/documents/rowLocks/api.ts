@@ -34,14 +34,6 @@ export function getRowLocks(documentId: number, periodKey: number): Promise<RowL
   );
 }
 
-/** `POST /api/v1/documents/{id}/row-locks` — блокує рядки таблиці (усе або нічого). */
-export function postRowLocks(documentId: number, body: CreateRowLocksRequest): Promise<RowLockDto[]> {
-  return apiFetch<RowLockDto[]>(`/api/v1/documents/${String(documentId)}/row-locks`, {
-    method: 'POST',
-    body: JSON.stringify(body),
-  });
-}
-
 /** `DELETE /api/v1/documents/{id}/row-locks/{lockId}` — знімає блокування. */
 export function deleteRowLock(documentId: number, lockId: number): Promise<void> {
   return apiFetch<void>(`/api/v1/documents/${String(documentId)}/row-locks/${String(lockId)}`, {
