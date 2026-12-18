@@ -36,6 +36,14 @@ export function jittered(ms: number, key: number, fraction: number = JitterFract
   return Math.round(ms * (1 - fraction + 2 * fraction * unit(key, seed)));
 }
 
+/**
+ * `ms` stretched UPWARD only, by 0..`fraction` (same determinism as `jittered`): for idle beats that must never be
+ * faster than `ms` (1000 tabs, <= 2 requests a minute each) but must still not stay in step.
+ */
+export function jitteredUp(ms: number, key: number, fraction: number = JitterFraction, seed: number = salt): number {
+  return Math.round(ms * (1 + fraction * unit(key, seed)));
+}
+
 /** The step of a schedule for the n-th consecutive unchanged answer (1-based); the last step repeats. */
 export function stepOf(steps: readonly number[], streak: number): number {
   const last = steps.length - 1;

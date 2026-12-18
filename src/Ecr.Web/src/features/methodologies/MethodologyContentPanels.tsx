@@ -116,6 +116,8 @@ function DerivedInputsTable({ methodologyId, versionId }: { methodologyId: numbe
       ) : (
         <>
           <Text size="xs" c="dimmed">{t('methodologies.derivedInputsHint')}</Text>
+          {/* ✎ fx-live-b88-meds AC-1: широка таблиця прокручується У СЕБЕ, а не розтягує сторінку (1533 px при 1366). */}
+          <Table.ScrollContainer minWidth={560} type="native">
           <Table withTableBorder>
             <Table.Thead>
               <Table.Tr>
@@ -145,6 +147,7 @@ function DerivedInputsTable({ methodologyId, versionId }: { methodologyId: numbe
               ))}
             </Table.Tbody>
           </Table>
+          </Table.ScrollContainer>
         </>
       )}
     </Stack>
@@ -229,6 +232,7 @@ export function MethodologyRequiredInputsPanel({
         onRetry={() => void requiredInputs.refetch()}
       >
         {(list) => (
+          <Table.ScrollContainer minWidth={560} type="native">
           <Table striped withTableBorder>
             <Table.Thead>
               <Table.Tr>
@@ -242,7 +246,8 @@ export function MethodologyRequiredInputsPanel({
               {list.map((requiredInput) => (
                 <Table.Tr key={requiredInput.id}>
                   <Table.Td>
-                    <Group gap="xs" wrap="nowrap">
+                    {/* ✎ fx-live-b88-meds AC-1: чип UNATTACHED переноситься під назву, а не обрізається. */}
+                    <Group gap="xs" wrap="wrap">
                       <InputColumnLabel
                         code={requiredInput.columnCode ?? String(requiredInput.columnDefId)}
                         name={
@@ -308,6 +313,7 @@ export function MethodologyRequiredInputsPanel({
               ))}
             </Table.Tbody>
           </Table>
+          </Table.ScrollContainer>
         )}
       </AsyncBoundary>
 

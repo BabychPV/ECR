@@ -104,16 +104,7 @@ export default function RowLockDialog({ documentId, periodKey, table, rows, exis
           )}
         </div>
 
-        <Group grow align="flex-start">
-          <DateOnlyInput label={t('rowLock.fromLabel')} value={fromDate} onChange={setFromDate} clearable={false} />
-          <DateOnlyInput label={t('rowLock.toLabel')} value={toDate} onChange={setToDate} />
-        </Group>
-
-        {/* Пояснення під рядом, а не `description` одного поля: інакше «По» нижче за «З». Порожня «По» — спокійна підказка, не помилка. */}
-        <Text size="xs" c="dimmed" data-row-lock-hint={toDate === '' ? 'required' : 'inclusive'}>
-          {toDate === '' ? t('rowLock.toRequired') : t('rowLock.toHint')}
-        </Text>
-
+        {/* ✎ fx-live-b88-meds AC-3: «Note» стоїть ВИЩЕ за дати — календар, що відкривається знизу, закривав це поле. */}
         <Textarea
           label={t('rowLock.noteLabel')}
           autosize
@@ -124,6 +115,16 @@ export default function RowLockDialog({ documentId, periodKey, table, rows, exis
           onChange={(event) => setNote(event.currentTarget.value)}
           data-row-lock-note
         />
+
+        <Group grow align="flex-start">
+          <DateOnlyInput label={t('rowLock.fromLabel')} value={fromDate} onChange={setFromDate} clearable={false} />
+          <DateOnlyInput label={t('rowLock.toLabel')} value={toDate} onChange={setToDate} />
+        </Group>
+
+        {/* Пояснення під рядом, а не `description` одного поля: інакше «По» нижче за «З». Порожня «По» — спокійна підказка, не помилка. */}
+        <Text size="xs" c="dimmed" data-row-lock-hint={toDate === '' ? 'required' : 'inclusive'}>
+          {toDate === '' ? t('rowLock.toRequired') : t('rowLock.toHint')}
+        </Text>
 
         {error !== null && toDate !== '' && (
           <Text size="sm" c="statusError" role="alert" data-row-lock-error>

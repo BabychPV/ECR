@@ -2,7 +2,7 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { JobSummary } from '@/api/types';
 import { myTasksUrl } from './api';
-import { jittered, stepOf, streakOf } from '@/shared/polling/pollBackoff';
+import { jittered, jitteredUp, stepOf, streakOf } from '@/shared/polling/pollBackoff';
 import { pollingJobCount } from './myTasks';
 
 /*
@@ -43,7 +43,18 @@ export function myTasksPollMs(jobs: readonly JobSummary[] | undefined): number {
  * довгий) — шапка рідшає: 3 → 5 → 8 → 12 → 15 с. Щойно щось змінилось (новий рядок, стан, відсоток,
  * повідомлення) — знову 3 с, тож прогрес лишається живим.
  */
-export const MyTasksBackoffSteps: readonly number[] = [MyTasksActivePollMs, 5_000, 8_000, 12_000, 15_000];
+export const MyTasksBackoffSteps: readonly number[] = [
+  MyTasksActivePollMs,
+  5_000,
+  8_000,
+  12_000,
+  15_000,
+  15_000,
+  15_000,
+  15_000,
+  // ✎ fx-live-b88-meds: «активна» задача, що довго стоїть без змін, фактично простій — далі темп простою (≥ 30 с).
+  MyTasksIdlePollMs,
+];
 
 /** Підпис активних рядків: рівність двох підписів — «нічого не змінилось між двома відповідями». */
 function activeSignature(jobs: readonly JobSummary[] | undefined): string | null {
@@ -53,7 +64,7 @@ function activeSignature(jobs: readonly JobSummary[] | undefined): string | null
 }
 
 /**
- * `refetchInterval` шухляди: темп `myTasksPollMs` + відкладання на незмінній відповіді + розкид ±20 %.
+ * `refetchInterval` шухляди: темп `myTasksPollMs` + відкладання на незмінній відповіді + розкид ±20 % (у простої — лише вгору: 30–36 с, ≤ 2 запити на хвилину).
  *
  * ⚠ Розкид потрібен і в простої (30 с): інакше тисяча вкладок, відкритих о 09:00, б'є на сервер в один момент.
  */
@@ -63,9 +74,11 @@ export function myTasksRefetchInterval(query: {
   const { data, dataUpdatedAt } = query.state;
   const signature = activeSignature(data);
   const streak = streakOf(query, dataUpdatedAt, signature);
-  if (signature === null) return jittered(myTasksPollMs(data), dataUpdatedAt);
+  if (signature === null) return jitteredUp(myTasksPollMs(data), dataUpdatedAt);
 
-  return jittered(stepOf(MyTasksBackoffSteps, streak), dataUpdatedAt);
+  const step = stepOf(MyTasksBackoffSteps, streak);
+
+  return step >= MyTasksIdlePollMs ? jitteredUp(step, dataUpdatedAt) : jittered(step, dataUpdatedAt);
 }
 
 /**
