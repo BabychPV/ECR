@@ -120,13 +120,17 @@ public sealed class FormulaOverrideStore(EcrDbContext db) : IFormulaOverrideStor
                       && db.TableRows.Any(r => r.PeriodKeyValue == key && r.Id == o.TableRowId && !r.IsDeleted)
                 join u in db.Users.AsNoTracking() on o.SetByUserId equals u.Id into users
                 from u in users.DefaultIfEmpty()
-                select new { o.TableRowId, o.ColumnDefId, o.Reason, o.SetByUserId, Name = u == null ? null : u.DisplayName, o.SetAt })
+                select new
+                {
+                    o.TableRowId, o.ColumnDefId, o.Reason, o.SetByUserId, Name = u == null ? null : u.DisplayName, o.SetAt,
+                    o.SourceKind, o.BindingId,
+                })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
         return [.. rows.Select(r => new FormulaOverrideMark(
             r.TableRowId, r.ColumnDefId, r.Reason, r.SetByUserId, r.Name,
-            DateTime.SpecifyKind(r.SetAt, DateTimeKind.Utc)))];
+            DateTime.SpecifyKind(r.SetAt, DateTimeKind.Utc), r.SourceKind, r.BindingId))];
     }
 
     /// <inheritdoc />
@@ -216,6 +220,7 @@ public sealed class FormulaOverrideStore(EcrDbContext db) : IFormulaOverrideStor
                     o.PeriodKeyValue, o.TableRowId, o.ColumnDefId, i.DocumentId, r.RowKeyValue,
                     Numeric = c == null ? null : c.ValueNumeric,
                     Text = c == null ? null : c.ValueString,
+                    o.SourceKind,
                 })
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -224,7 +229,8 @@ public sealed class FormulaOverrideStore(EcrDbContext db) : IFormulaOverrideStor
             new CellAddress(new PeriodKey(r.PeriodKeyValue), r.TableRowId, r.ColumnDefId),
             r.DocumentId,
             r.RowKeyValue,
-            r.Numeric?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? r.Text))];
+            r.Numeric?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? r.Text,
+            r.SourceKind))];
     }
 
     /// <inheritdoc />
@@ -270,6 +276,11 @@ public sealed class FormulaOverrideStore(EcrDbContext db) : IFormulaOverrideStor
     /// ФОРМУЛИ, а не версії: спільний замок версії до читання формули складався б у цикл із перемикачем
     /// (U версії → X формули → X версії).
     /// </para>
+    /// <para>
+    /// ✎ D-603: позначки з <c>SourceKind = Pi</c> — те саме правило на рядку ПРИВ'ЯЗКИ (<c>ext.CellSourceBinding</c>,
+    /// <c>HOLDLOCK, ROWLOCK</c>): знята (<c>IsActive = 0</c>) чи без «Дозволити ручне значення» — відмова, нуль нових
+    /// звернень (та сама команда). Перевіряється завжди, незалежно від <paramref name="allowingFormulaIds"/>.
+    /// </para>
     /// </remarks>
     public async Task<bool> ApplyAsync(
         IReadOnlyList<CellFormulaOverride> upserts, IReadOnlyList<CellAddress> removals, CancellationToken ct,
@@ -306,11 +317,17 @@ public sealed class FormulaOverrideStore(EcrDbContext db) : IFormulaOverrideStor
                         reason = m.Reason,
                         u = m.SetByUserId,
                         at = m.SetAt.ToString("yyyy-MM-ddTHH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture),
+                        k = (byte)m.SourceKind,
+                        b = m.BindingId,
                     }));
 
             var formulas = System.Text.Json.JsonSerializer.Serialize(
                 allowingFormulaIds is null ? [] : allowingFormulaIds.Distinct().ToArray());
             var check = allowingFormulaIds is null ? 0 : 1;
+
+            // ✎ D-603: прив'язки позначок PI — завжди під замком їхнього рядка.
+            var bindings = System.Text.Json.JsonSerializer.Serialize(
+                upserts.Where(m => m.BindingId is not null).Select(m => m.BindingId!.Value).Distinct().ToArray());
 
             try
             {
@@ -322,14 +339,23 @@ public sealed class FormulaOverrideStore(EcrDbContext db) : IFormulaOverrideStor
                            LEFT JOIN cfg.FormulaDef AS d WITH (HOLDLOCK, ROWLOCK) ON d.Id = j.f
                           WHERE d.Id IS NULL OR d.IsDeleted = 1 OR d.AllowManualOverride = 0)
                          THROW {RefusedError}, N'D-461: the formula no longer allows manual values.', 1;
+                     IF EXISTS (
+                         SELECT 1
+                           FROM OPENJSON({bindings}) WITH (b int '$') AS j
+                           LEFT JOIN ext.CellSourceBinding AS d WITH (HOLDLOCK, ROWLOCK) ON d.Id = j.b
+                          WHERE d.Id IS NULL OR d.IsActive = 0 OR d.AllowManualOverride = 0)
+                         THROW {RefusedError}, N'D-603: the PI binding no longer allows manual values.', 1;
                      MERGE doc.CellFormulaOverride WITH (HOLDLOCK) AS t
-                     USING (SELECT p, r, c, i, reason, u, at
+                     USING (SELECT p, r, c, i, reason, u, at, k, b
                               FROM OPENJSON({json})
-                                   WITH (p int, r bigint, c int, i bigint, reason nvarchar(1000), u int, at datetime2(3))) AS s
+                                   WITH (p int, r bigint, c int, i bigint, reason nvarchar(1000), u int, at datetime2(3),
+                                         k tinyint, b int)) AS s
                         ON t.PeriodKey = s.p AND t.TableRowId = s.r AND t.ColumnDefId = s.c
-                     WHEN MATCHED THEN UPDATE SET Reason = s.reason, SetByUserId = s.u, SetAt = s.at, TableInstanceId = s.i
-                     WHEN NOT MATCHED THEN INSERT (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetByUserId, SetAt)
-                          VALUES (s.p, s.r, s.c, s.i, s.reason, s.u, s.at);
+                     WHEN MATCHED THEN UPDATE SET Reason = s.reason, SetByUserId = s.u, SetAt = s.at, TableInstanceId = s.i,
+                          SourceKind = s.k, BindingId = s.b
+                     WHEN NOT MATCHED THEN INSERT (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetByUserId, SetAt,
+                                                   SourceKind, BindingId)
+                          VALUES (s.p, s.r, s.c, s.i, s.reason, s.u, s.at, s.k, s.b);
                      """,
                     ct)
                     .ConfigureAwait(false);
