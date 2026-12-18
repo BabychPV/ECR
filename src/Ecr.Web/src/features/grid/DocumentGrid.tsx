@@ -147,6 +147,8 @@ const SaveErrorAlert = lazy(async () => ({ default: (await import('./GridNoticeB
 const RoundedNotice = lazy(async () => ({ default: (await import('./GridNoticeBlocks')).RoundedNotice }));
 const PatchNoticesAlert = lazy(async () => ({ default: (await import('./GridNoticeBlocks')).PatchNoticesAlert }));
 const NoReasons: readonly RejectedCellReason[] = [];
+// ✎ D-603: «Прив'язати до PI…» — хост діалогу вантажиться з першим натисканням.
+const GridBindingHost = lazy(() => import('@/features/piBinding/GridBindingHost'));
 // ✎ doc-header-1366-4 (бюджет PSS-20, чанк RowLockDialog тягне сітку): палітра кольорів - лінивим модулем; на час завантаження -
 // заглушка тієї ж розмітки й розміру (кнопки неактивні), тож панель не стрибає. Завантаження стартує при монтуванні сітки.
 const RequiredInputsBlockedAlert = lazy(async () => ({ default: (await import('./requiredInputsAlert')).RequiredInputsBlockedAlert }));
@@ -331,6 +333,9 @@ import { withRowLockMarks } from '@/features/rowLocks/gridRowLockMarks';
 import { RowLockControl } from '@/features/rowLocks/RowLockControl';
 import { activeLocksByRow, belongsTo } from '@/features/rowLocks/rowLockModel';
 import { useRowLocks } from '@/features/rowLocks/useRowLocks';
+import { gridBindingTargetOf, PiBindPermission } from '@/features/piBinding/gridBindingTarget';
+import type { GridBindingRequest } from '@/features/piBinding/GridBindingHost';
+import { can, MeQueryKey, type MeDto } from '@/shared/session/useSession';
 import { GridHeight } from '@/features/grid/gridFitHeight';
 
 /** Властивості grid. */
@@ -2347,6 +2352,30 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     }
   }, [restorableCells, applyEditedValue]);
 
+  /*
+   * ✎ D-603: «Прив'язати до PI…» для ОДНІЄЇ виділеної місячної комірки без прив'язки — право `Integration.Manage`
+   * (як у вкладці «PI» конструктора). Діалог — лінивим чанком (`GridBindingHost` → `useBindingModal`); після запису
+   * зріз перечитується, і на комірці з'являється позначка «PI».
+   */
+  // ⚠ Профіль — лише з кешу (`enabled: false`): його вже читає оболонка застосунку; сітка не шле зайвого `GET /me`.
+  const me = useQuery<MeDto>({ queryKey: MeQueryKey, enabled: false }).data;
+  const canBindPi = Array.isArray(me?.permissions) && can(me, PiBindPermission);
+  const [piBindRequest, setPiBindRequest] = useState<GridBindingRequest | null>(null);
+  const piBindTarget = useMemo(
+    () =>
+      !canBindPi || view === undefined
+        ? null
+        : gridBindingTargetOf({
+            slice: view,
+            tableDefId,
+            columnMonths,
+            range: styleSelection,
+            labelOffset: styleOffset,
+            rowLabel: (rowKey) => rowDisplayName(view, rowKey),
+          }),
+    [canBindPi, view, tableDefId, columnMonths, styleSelection, styleOffset],
+  );
+
   /**
    * Протягування маркером заповнення — тим самим шляхом, що й вставка.
    *
@@ -3550,6 +3579,20 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           <Button variant="default" onClick={restoreFormula} data-restore-formula>
             {restoreLabelOf(overrideKindOf(view, restorableCells), restorableCells.length)}
           </Button>
+        )}
+        {piBindTarget !== null && (
+          <Button
+            variant="default"
+            onClick={() => setPiBindRequest((previous) => ({ target: piBindTarget, seq: (previous?.seq ?? 0) + 1 }))}
+            data-pi-bind-cell=""
+          >
+            {t('piBinding.bindRow')}
+          </Button>
+        )}
+        {piBindRequest !== null && (
+          <Suspense fallback={null}>
+            <GridBindingHost request={piBindRequest} onSaved={() => void refetchSlice()} />
+          </Suspense>
         )}
         {/*
          * ⛔ `U-16`. Тут стояла ГОЛОВНА кнопка панелі — «Save (N)», завжди

@@ -43,6 +43,8 @@ export interface BindingModalProps {
   readonly target: BindingTarget;
   readonly opened: boolean;
   readonly onClose: () => void;
+  /** ✎ D-603: прив'язку створено, змінено чи знято — напр. сітка документа перечитує зріз (позначка «PI»). */
+  readonly onSaved?: (() => void) | undefined;
 }
 
 /**
@@ -52,7 +54,7 @@ export interface BindingModalProps {
  *
  * ⚠ Лінивий чанк (`useBindingModal`): ні конструктор, ні сітка не несуть цього коду, доки діалог не відкрили.
  */
-export function BindingModal({ target, opened, onClose }: BindingModalProps): JSX.Element {
+export function BindingModal({ target, opened, onClose, onSaved }: BindingModalProps): JSX.Element {
   const editing = target.binding ?? null;
   const queryClient = useQueryClient();
 
@@ -102,6 +104,7 @@ export function BindingModal({ target, opened, onClose }: BindingModalProps): JS
 
   const invalidate = (): void => {
     void queryClient.invalidateQueries({ queryKey: cellBindingKeys.table(target.tableDefId) });
+    onSaved?.();
   };
 
   const checkMutation = useMutation({

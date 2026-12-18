@@ -85,13 +85,14 @@ function dryRunWith(ids: readonly number[], legacy: readonly number[]) {
 
 function mount(over: Partial<BindingTarget> = {}) {
   const onClose = vi.fn();
+  const onSaved = vi.fn();
   renderWithQuery(
     <MemoryRouter>
-      <BindingModal target={{ ...target, ...over }} opened onClose={onClose} />
+      <BindingModal target={{ ...target, ...over }} opened onClose={onClose} onSaved={onSaved} />
     </MemoryRouter>,
   );
 
-  return { onClose };
+  return { onClose, onSaved };
 }
 
 /**
@@ -147,10 +148,12 @@ describe('features/piBinding/BindingModal', () => {
     createCellBindings
       .mockResolvedValueOnce(dryRunOk)
       .mockResolvedValueOnce({ ...dryRunOk, dryRun: false, bindings: Array.from({ length: 10 }, () => ({})) });
-    const { onClose } = mount();
+    const { onClose, onSaved } = mount();
 
     fireEvent.click(await screen.findByTestId('binding-check'));
     await screen.findByTestId('binding-check-result');
+    // ✎ D-603: пробний запуск — ще не запис (сітка документа не перечитує зріз).
+    expect(onSaved).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('binding-confirm'));
 
     await waitFor(() => expect(createCellBindings).toHaveBeenCalledTimes(2));
@@ -167,6 +170,7 @@ describe('features/piBinding/BindingModal', () => {
       dryRun: false,
     });
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(onSaved).toHaveBeenCalledTimes(1);
   });
 
   it('«застосувати до M1..M12» знято — лише клікнута комірка', async () => {
