@@ -19,7 +19,7 @@ function serve(count: () => number, calls: string[]): void {
       const url = String(input);
       calls.push(`${init?.method ?? 'GET'} ${url}`);
       const body = url.endsWith('/reassign')
-        ? { reassigned: 2, skippedOwnerInactive: 1, remaining: 1 }
+        ? { reassigned: 2, skippedOwnerInactive: 1, remaining: 1, skippedChanged: 1 }
         : { count: count(), items: [] };
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
     }),

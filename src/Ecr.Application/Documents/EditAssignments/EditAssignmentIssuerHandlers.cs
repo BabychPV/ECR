@@ -42,7 +42,7 @@ public sealed class ReassignEditAssignmentIssuerHandler(
             .RequireVisibleDocumentAsync(store, access, profile, documentId, ct).ConfigureAwait(false);
         EditAssignmentAccess.RequireManager(profile, document);
         var scope = await EditAssignmentAccess.ReadScopeAsync(access, profile, documentId, ct).ConfigureAwait(false);
-        var issuer = profile.IsOwnerScoped(document.ProjectId) ? document.CreatedByUserId : userId;
+        var issuer = TargetIssuer(profile, document, userId);
 
         EditAssignment? result = null;
         var now = clock.UtcNow;
@@ -71,17 +71,30 @@ public sealed class ReassignEditAssignmentIssuerHandler(
         return EditAssignmentMapper.ToDto(result, names);
     }
 
-    /// <summary>409, коли переприв'язка не потрібна (видавець активний) чи неможлива (новий видавець вимкнений).</summary>
-    internal static void EnsureReassignable(int currentIssuer, int newIssuer, IReadOnlyDictionary<int, EditAssignmentUserRef> users)
+    /// <summary>Новий видавець: режим власника — власник документа (R5), Legacy — викликач (менеджер передач).</summary>
+    internal static int TargetIssuer(AccessProfile profile, EditAssignmentDocumentRef document, int callerUserId)
+        => profile.IsOwnerScoped(document.ProjectId) ? document.CreatedByUserId : callerUserId;
+
+    /// <summary>
+    /// <c>null</c> — переприв'язати можна; <c>IssuerActive</c> — не потрібно (видавець активний); <c>OwnerInactive</c> —
+    /// неможливо (новий видавець вимкнений). Одне правило для дії над документом і масової дії.
+    /// </summary>
+    internal static string? Reassignability(int currentIssuer, int newIssuer, IReadOnlyDictionary<int, EditAssignmentUserRef> users)
     {
         if (users.TryGetValue(currentIssuer, out var current) && current.IsActive)
         {
-            throw EditAssignmentAccess.WrongState("IssuerActive");
+            return "IssuerActive";
         }
 
-        if (!users.TryGetValue(newIssuer, out var next) || !next.IsActive)
+        return !users.TryGetValue(newIssuer, out var next) || !next.IsActive ? "OwnerInactive" : null;
+    }
+
+    /// <summary>409, коли переприв'язка не потрібна (видавець активний) чи неможлива (новий видавець вимкнений).</summary>
+    internal static void EnsureReassignable(int currentIssuer, int newIssuer, IReadOnlyDictionary<int, EditAssignmentUserRef> users)
+    {
+        if (Reassignability(currentIssuer, newIssuer, users) is { } state)
         {
-            throw EditAssignmentAccess.WrongState("OwnerInactive");
+            throw EditAssignmentAccess.WrongState(state);
         }
     }
 
@@ -124,7 +137,8 @@ public sealed class ListOrphanedEditAssignmentsHandler(
 
 /// <summary>
 /// ✎ access-gaps AC-19: адміністратор (<c>Document.AdministerAll</c>) однією дією переприв'язує ВСІ передачі з вимкненим
-/// видавцем до власників їхніх документів; вимкнений власник — пропуск із причиною (спершу передача власності).
+/// видавцем: режим власника — до власника документа (вимкнений власник — пропуск із причиною, спершу передача власності),
+/// Legacy — до самого адміністратора (як і дія над документом). Стан кожної передачі перевіряється під її блоком.
 /// Кожна переприв'язка — подія <see cref="ReassignEditAssignmentIssuerHandler.ReassignedEvent"/> (<c>via = "admin"</c>).
 /// </summary>
 public sealed class ReassignOrphanedEditAssignmentsHandler(
@@ -155,31 +169,46 @@ public sealed class ReassignOrphanedEditAssignmentsHandler(
         }
 
         var now = clock.UtcNow;
+
+        // Перелік — лише кандидати: стан кожного перевіряється знову в транзакції під блоком передачі (огляд L, LOW-1).
         var items = await orphans.ListAsync(now, ListOrphanedEditAssignmentsHandler.MaxItems, ct).ConfigureAwait(false);
         var reassigned = 0;
         var skippedOwnerInactive = 0;
+        var skippedChanged = 0;
         await EditAssignmentAccess.InTransactionAsync(uow, async innerCt =>
         {
             await store.LimitLockWaitAsync(innerCt).ConfigureAwait(false);
             var events = new List<SecurityEventRecord>();
             foreach (var item in items)
             {
-                if (!item.OwnerActive)
-                {
-                    skippedOwnerInactive++;
-                    continue;
-                }
-
                 var assignment = await assignments.FindForUpdateAsync(item.DocumentId, item.AssignmentId, innerCt).ConfigureAwait(false);
-                if (assignment is null || assignment.DelegatedByUserId != item.IssuerUserId)
+                var document = assignment is null
+                    ? null
+                    : await store.FindDocumentAsync(item.DocumentId, innerCt).ConfigureAwait(false);
+                if (assignment is null || document is null)
                 {
+                    skippedChanged++;
                     continue;
                 }
 
-                assignment.ReanchorIssuer(item.OwnerUserId, userId, now);
+                // Той самий новий видавець, що й у дії над документом (LOW-2): режим власника — власник документа (R5),
+                // Legacy — сам викликач (носій Document.AdministerAll — менеджер передач будь-якого документа).
+                var issuer = ReassignEditAssignmentIssuerHandler.TargetIssuer(profile, document, userId);
+                var users = await store.GetUsersAsync([assignment.DelegatedByUserId, issuer], innerCt).ConfigureAwait(false);
+                switch (ReassignEditAssignmentIssuerHandler.Reassignability(assignment.DelegatedByUserId, issuer, users))
+                {
+                    case "IssuerActive":
+                        skippedChanged++;
+                        continue;
+                    case "OwnerInactive":
+                        skippedOwnerInactive++;
+                        continue;
+                }
+
+                var from = assignment.DelegatedByUserId;
+                assignment.ReanchorIssuer(issuer, userId, now);
                 events.Add(ReassignEditAssignmentIssuerHandler.Event(
-                    now, item.DocumentId, item.AssignmentId, item.IssuerUserId, item.OwnerUserId, "admin", userId,
-                    currentUser.CorrelationId));
+                    now, item.DocumentId, item.AssignmentId, from, issuer, "admin", userId, currentUser.CorrelationId));
                 reassigned++;
             }
 
@@ -191,7 +220,7 @@ public sealed class ReassignOrphanedEditAssignmentsHandler(
         }, ct).ConfigureAwait(false);
 
         var remaining = await orphans.CountAsync(clock.UtcNow, ct).ConfigureAwait(false);
-        return new OrphanedReassignResultDto(reassigned, skippedOwnerInactive, remaining);
+        return new OrphanedReassignResultDto(reassigned, skippedOwnerInactive, remaining, skippedChanged);
     }
 }
 
@@ -214,4 +243,6 @@ public sealed record OrphanedEditAssignmentDto(
 /// <param name="Reassigned">Переприв'язано.</param>
 /// <param name="SkippedOwnerInactive">Пропущено: власник документа вимкнений.</param>
 /// <param name="Remaining">Лишилось після дії.</param>
-public sealed record OrphanedReassignResultDto(int Reassigned, int SkippedOwnerInactive, int Remaining);
+/// <param name="SkippedChanged">Пропущено: стан змінився між переліком і блокуванням (видавця ввімкнули, передачу чи
+/// документ видалено) — перевіряється під блоком передачі.</param>
+public sealed record OrphanedReassignResultDto(int Reassigned, int SkippedOwnerInactive, int Remaining, int SkippedChanged);
