@@ -104,8 +104,8 @@ public static partial class EcrConfigurationValidation
         (Infrastructure.Jobs.QuartzJobTypeLimiter.RecalcMaxConcurrentKey, 1),
 
         // ✎ CALC-ENGINE-PERF (крок 3): стеля від ядер SQL — дільник (0 — вимкнено, як було) і верхня межа (від 2).
-        (Infrastructure.Jobs.QuartzJobTypeLimiter.RecalcMaxConcurrentPerSqlCoresKey, 0),
-        (Infrastructure.Jobs.QuartzJobTypeLimiter.RecalcMaxConcurrentFromCoresCapKey, 2),
+        ("Jobs:Recalculation:MaxConcurrentPerSqlCores", 0),
+        ("Jobs:Recalculation:MaxConcurrentFromCoresCap", 2),
 
         // ✎ CALC-ENGINE-PERF (крок 4): резерв місць стелі для натискань і автоперерахунку після правки (0 — як було, D-564c).
         (Infrastructure.Jobs.QuartzJobTypeLimiter.InteractiveReservedKey, 0),
