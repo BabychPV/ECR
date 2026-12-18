@@ -97,6 +97,9 @@ export function ProjectRolloverDialog({
       dirty={changed}
     >
       <Stack gap="sm" data-project-rollover-dialog="">
+        <Text size="sm" c="dimmed" data-dialog-intro="">
+          {t('projects.rollover.settings.changeDesc')}
+        </Text>
         <Radio.Group
           label={t('projects.rollover.settings.enabled')}
           description={t('projects.rollover.settings.enabledHint')}
@@ -239,6 +242,9 @@ export function ProjectRolloverDefaultsDialog({
   return (
     <FormModal opened={opened} onClose={onClose} title={t('projects.rollover.defaults.title')} dirty={changed || recipientsDirty} size="lg">
       <Stack gap="sm" data-project-rollover-defaults-dialog="">
+        <Text size="sm" c="dimmed" data-dialog-intro="">
+          {t('projects.rollover.defaults.actionDesc')}
+        </Text>
         <Text size="sm" c="dimmed">
           {t('projects.rollover.defaults.hint')}
         </Text>

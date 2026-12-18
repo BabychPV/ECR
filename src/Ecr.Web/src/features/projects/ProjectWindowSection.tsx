@@ -1,10 +1,8 @@
 import { Suspense, lazy, useState, type JSX } from 'react';
-import { Button, Stack, Text } from '@mantine/core';
 import type { PeriodCalendarDto } from '@/api/types';
 import { t } from '@/shared/i18n';
-import { KeyValue } from '@/shared/ui/KeyValue';
 import type { ProjectSummary } from './projectYear';
-import { SettingsAction } from './SettingsAction';
+import { SettingRow } from './SettingRow';
 import { dayText, projectYearRange, windowLastDay } from './windowModel';
 
 /* Діалоги — за `import()` (бюджет маршруту `D-132`): потрібні лише після кліку. */
@@ -62,91 +60,78 @@ export function ProjectWindowSection({
   const lastDay = windowLastDay(project.windowEndsAtUtc, project.timeZoneId);
   const archived = project.status === 'Archived';
 
+  // ✎ чип статусу — КОРОТКИЙ («System: 90 days» / «Own: 90 days»): повне «As in the system: …» не вміщалось і обрізалось.
   let offset: string | null = null;
   if (days !== undefined) {
     offset =
       project.windowOffsetSource === 'System'
-        ? t('projects.window.offsetSystem', { days })
+        ? t('projects.general.windowSystem', { days })
         : t('projects.window.offsetOwn', { days });
   }
 
+  const lastDayText = lastDay === null ? null : `${t('projects.window.end')}: ${dayText(lastDay)}`;
+  const canEdit = !archived && canManage;
+
   return (
-    <Stack gap="xs" data-project-window="">
-      <Text size="sm" c="dimmed">
-        {t('projects.window.hint')}
-      </Text>
-
-      <KeyValue
-        wide
-        items={[
-          {
-            label: t('projects.window.year'),
-            value: year === null ? null : t('projects.window.yearRange', { from: dayText(year.from), to: dayText(year.to) }),
-          },
-          { label: t('projects.window.offset'), value: offset },
-          {
-            label: t('projects.window.end'),
-            value: lastDay === null ? null : dayText(lastDay),
-            hint: t('projects.window.endHint'),
-          },
-          { label: t('projects.owner.label'), value: project.ownerDisplayName ?? t('projects.owner.none') },
-        ]}
-      />
-
-      {archived && (
-        <Text size="sm" data-project-window-archived="">
-          {t('projects.window.archivedReadOnly')}
-        </Text>
-      )}
-
-      {!archived && canManage && (
-        <>
-          <SettingsAction id="window" description={t('projects.window.changeDesc')}>
-            {(describedBy) => (
-              <Button
-                variant="default"
-                aria-describedby={describedBy}
-                onClick={() => {
+    <>
+      <SettingRow
+        id="window"
+        label={t('projects.window.title')}
+        help={`${t('projects.window.hint')} ${t('projects.window.endHint')}`}
+        value={year === null ? '—' : t('projects.window.yearRange', { from: dayText(year.from), to: dayText(year.to) })}
+        sub={
+          archived ? (
+            <span data-project-window-archived="">{t('projects.window.archivedReadOnly')}</span>
+          ) : (
+            lastDayText
+          )
+        }
+        status={offset}
+        rowAttr={{ 'data-project-window': '' }}
+        action={
+          canEdit
+            ? {
+                name: t('projects.window.change'),
+                onClick: () => {
                   setWindowAsked(true);
                   setWindowOpened(true);
-                }}
-              >
-                {t('projects.window.change')}
-              </Button>
-            )}
-          </SettingsAction>
-          <SettingsAction id="owner" description={t('projects.owner.changeDesc')}>
-            {(describedBy) => (
-              <Button
-                variant="default"
-                aria-describedby={describedBy}
-                onClick={() => {
+                },
+              }
+            : null
+        }
+      />
+      <SettingRow
+        id="owner"
+        label={t('projects.owner.label')}
+        help={t('projects.owner.changeDesc')}
+        value={project.ownerDisplayName ?? t('projects.owner.none')}
+        action={
+          canEdit
+            ? {
+                name: t('projects.owner.change'),
+                onClick: () => {
                   setOwnerAsked(true);
                   setOwnerOpened(true);
-                }}
-              >
-                {t('projects.owner.change')}
-              </Button>
-            )}
-          </SettingsAction>
-        </>
-      )}
-
+                },
+              }
+            : null
+        }
+      />
       {canManageDefault && (
-        <SettingsAction id="window-default" description={t('projects.windowDefault.actionDesc')}>
-          {(describedBy) => (
-            <Button
-              variant="default"
-              aria-describedby={describedBy}
-              onClick={() => {
-                setDefaultAsked(true);
-                setDefaultOpened(true);
-              }}
-            >
-              {t('projects.windowDefault.action')}
-            </Button>
-          )}
-        </SettingsAction>
+        <SettingRow
+          id="window-default"
+          label={t('projects.general.windowDefault')}
+          help={t('projects.windowDefault.actionDesc')}
+          value={t('projects.general.windowDefaultValue')}
+          status={t('projects.general.allProjects')}
+          action={{
+            name: t('projects.windowDefault.action'),
+            onClick: () => {
+              setDefaultAsked(true);
+              setDefaultOpened(true);
+            },
+          }}
+        />
       )}
 
       {defaultAsked && (
@@ -170,6 +155,6 @@ export function ProjectWindowSection({
           />
         </Suspense>
       )}
-    </Stack>
+    </>
   );
 }

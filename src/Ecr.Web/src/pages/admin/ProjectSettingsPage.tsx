@@ -5,10 +5,11 @@ import { apiFetch } from '@/api/client';
 import type { ChangeProjectTimeZoneRequest, PeriodCalendarDto } from '@/api/types';
 import { hasProjectGrant } from '@/features/documents/projectGrant';
 import { projectsQuery } from '@/features/projects/allProjects';
+import { ArchiveSettingsRow } from '@/features/projects/ArchiveSettingsRow';
 import { CurrentPeriodSetting } from '@/features/projects/CurrentPeriodSetting';
 import { ProjectRolloverSection } from '@/features/projects/ProjectRolloverSection';
 import { ProjectWindowSection } from '@/features/projects/ProjectWindowSection';
-import { SettingsAction } from '@/features/projects/SettingsAction';
+import { SettingRow, SettingsGroup } from '@/features/projects/SettingRow';
 import { StreamEnforcementSection } from '@/features/projects/StreamEnforcementSection';
 import { timeZones } from '@/features/projects/timeZones';
 import { t } from '@/shared/i18n';
@@ -143,17 +144,21 @@ export function ProjectSettingsPage({
     );
   }
 
+  const archived = selected.status === 'Archived';
+  const canChangeTimeZone = selected.status === 'Draft' && managesProject;
+  const hasYearEnd = managesProject || manages;
+
+  /* ✎ project-general-ui (макет `docs/design/hybrid/project-settings`, людина 18.12): п'ять груп компактних рядків —
+     «підпис · значення · статус · Change…»; пояснення — у «?» і в діалозі дії, а не на сторінці. Усі колишні дії на
+     місці, права ті самі (`F-19`: право каже ЩО, грант — НАД ЧИМ). */
   return (
     <>
       {archivedNote}
 
-      {/* ✎ Period clarity (п. c): режим поточного періоду — Automatic by date / Pinned to <місяць> (`D-77`). */}
-      <Section id="current-period" title={t('projectSettings.currentPeriod')}>
+      <SettingsGroup id="periods" title={t('projects.general.group.periods')}>
+        {/* ✎ Period clarity (п. c): режим поточного періоду — Automatic by date / Pinned to <місяць> (`D-77`). */}
         <CurrentPeriodSetting projectId={selected.id} calendar={periods.data} canConfigure={configures} />
-      </Section>
-
-      {/* ✎ project-window (етап 2): вікно проєкту — рік, зміщення, кінець вікна, власник; зміна — з причиною й переглядом. */}
-      <Section id="window" title={t('projects.window.title')}>
+        {/* ✎ project-window (етап 2): вікно проєкту — рік, зміщення, кінець вікна, власник; системне типове (13.12). */}
         <ProjectWindowSection
           project={selected}
           calendar={periods.data}
@@ -162,65 +167,63 @@ export function ProjectSettingsPage({
           me={session.data ?? undefined}
           canListUsers={can(session.data, 'Security.ManageUsers')}
         />
-      </Section>
-
-      {/* ✎ project-window (етап 4, рішення 13.12): суворі правила потоків PI — стан і перемикання з переглядом порушень.
-          Старіший сервер без поля `streamEnforcement` — розділу немає. */}
-      {selected.streamEnforcement !== undefined && (
-        <Section id="stream-rules" title={t('projects.streamRules.title')}>
-          <StreamEnforcementSection project={selected} canManage={managesProject} />
-        </Section>
-      )}
-
-      {/* ✎ project-window (етап 5, §8.5): перехід року — автоматичне створення чернетки наступного року на проєкті і
-          системні типові (глобальне `Project.Manage`). Без жодного права розділу немає. */}
-      {(managesProject || manages) && (
-        <Section id="rollover" title={t('projects.rollover.title')}>
-          <ProjectRolloverSection project={selected} canManage={managesProject} canManageDefault={manages} />
-        </Section>
-      )}
+      </SettingsGroup>
 
       {/* Політика закриття місяців (T6/#37): зміна одразу оновлює стани місяців на вкладці Periods (рядок e1). */}
       {manages && (
-        <Section id="policy" title={t('projects.settings.policy')}>
-          <SettingsAction id="policies" description={t('projectSettings.policiesActionDesc')}>
-            {(describedBy) => (
+        <SettingsGroup id="close-policy" title={t('projects.general.group.closePolicy')}>
+          <SettingRow
+            id="policies"
+            label={t('projects.settings.policy')}
+            help={t('projectSettings.policiesActionDesc')}
+            value={t('projects.general.policiesValue')}
+            actionNode={
               <Suspense fallback={null}>
                 <PeriodPolicyManager
-                  openerLabel={t('projectSettings.policiesAction')}
-                  describedBy={describedBy}
+                  openerLabel={t('projects.general.manage')}
+                  openerAriaLabel={t('projectSettings.policiesAction')}
                   // ✎ f5: прев'ю дат — для цього проєкту (його календар уже прочитано вище).
                   calendar={periods.data}
                   projectCode={selected.code}
                   // ✎ policy-calendar: стани місяців при збереженні перераховуються лише в активному проєкті.
                   projectActive={selected.status === 'Active'}
                   // ✎ project-window: доріжка шаблону — місце, де редагується його правило (ті самі права, що на Templates).
-                  canEditRules={managesProject && selected.status !== 'Archived'}
+                  canEditRules={managesProject && !archived}
                 />
               </Suspense>
-            )}
-          </SettingsAction>
-        </Section>
+            }
+          />
+        </SettingsGroup>
       )}
 
-      <Section id="time-zone" title={t('periods.timeZone')}>
-        <Text size="sm" data-project-time-zone="">
-          {selected.timeZoneId}
-        </Text>
-        {selected.status === 'Draft' && managesProject ? (
-          <SettingsAction id="timezone" description={t('projects.settings.timeZoneDesc')}>
-            {(describedBy) => (
-              <Button variant="default" onClick={() => setChangingTimeZone(true)} aria-describedby={describedBy}>
-                {t('periods.timezoneChange')}
-              </Button>
-            )}
-          </SettingsAction>
-        ) : (
-          <Text size="xs" c="dimmed">
-            {t('projects.settings.timeZoneFixed')}
-          </Text>
-        )}
-      </Section>
+      {/* ✎ project-window (етап 5, §8.5): перехід року — чернетка наступного року, отримувачі, системні типові. */}
+      {hasYearEnd && (
+        <SettingsGroup id="year-end" title={t('projects.general.group.yearEnd')}>
+          <ProjectRolloverSection project={selected} canManage={managesProject} canManageDefault={manages} />
+        </SettingsGroup>
+      )}
+
+      <SettingsGroup id="time-zone-archive" title={t('projects.general.group.zoneArchive')}>
+        <SettingRow
+          id="time-zone"
+          label={t('periods.timeZone')}
+          help={canChangeTimeZone ? t('projects.settings.timeZoneDesc') : t('projects.settings.timeZoneFixed')}
+          value={<span data-project-time-zone="">{selected.timeZoneId}</span>}
+          sub={canChangeTimeZone ? null : t('projects.settings.timeZoneFixed')}
+          action={
+            canChangeTimeZone ? { name: t('periods.timezoneChange'), onClick: () => setChangingTimeZone(true) } : null
+          }
+        />
+        {manages && <ArchiveSettingsRow />}
+      </SettingsGroup>
+
+      {/* ✎ project-window (етап 4, рішення 13.12): суворі правила потоків PI. Старіший сервер без поля
+          `streamEnforcement` — групи немає. */}
+      {selected.streamEnforcement !== undefined && (
+        <SettingsGroup id="pi-data" title={t('projects.general.group.piData')}>
+          <StreamEnforcementSection project={selected} canManage={managesProject} />
+        </SettingsGroup>
+      )}
 
       <Modal opened={changingTimeZone} onClose={() => setChangingTimeZone(false)} title={t('periods.timezoneChange')}>
         <Text size="sm" mb="sm">

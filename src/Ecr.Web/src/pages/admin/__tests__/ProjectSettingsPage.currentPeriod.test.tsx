@@ -129,7 +129,7 @@ const Slow = 300_000;
 async function section(): Promise<HTMLElement> {
   await screen.findByText((_, el) => el?.getAttribute('data-current-period-badge') !== null && el?.tagName !== 'SCRIPT');
 
-  return document.querySelector<HTMLElement>('[data-project-section="current-period"]') as HTMLElement;
+  return document.querySelector<HTMLElement>('[data-setting-row="current-period"]') as HTMLElement;
 }
 
 describe('ProjectSettingsPage: поточний період — режим, «Pin…» і «Back to automatic» (Period clarity п. c)', () => {
@@ -142,16 +142,15 @@ describe('ProjectSettingsPage: поточний період — режим, «P
 
       const box = await section();
       expect(within(box).getByText('⟦projectSettings.modeAuto⟧')).toBeTruthy();
-      expect(within(box).getByText('⟦projectSettings.currentIs (period=March 2026)⟧', { exact: false })).toBeTruthy();
+      // ✎ project-general-ui: значення рядка — сам місяць (речення «Current period is …» зникло зі сторінки).
+      expect(box.textContent).toContain('March 2026');
       expect(within(box).queryByRole('button', { name: '⟦projectSettings.backToAuto⟧' })).toBeNull();
 
       const pinButton = within(box).getByRole('button', { name: '⟦projectSettings.pinAction⟧' });
-      // ✎ UAT project-settings: опис дії пов'язаний із кнопкою.
-      expect(document.getElementById(pinButton.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
-        '⟦projectSettings.pinActionDesc⟧',
-      );
       await user.click(pinButton);
       const dialog = await screen.findByRole('dialog', { name: '⟦periods.pin⟧' });
+      // ✎ project-general-ui: пояснення дії — у діалозі, а не на сторінці.
+      expect(within(dialog).getByText('⟦projectSettings.pinActionDesc⟧')).toBeTruthy();
       const confirm = within(dialog).getByRole('button', { name: '⟦periods.pin⟧' });
       // ⛔ Без періоду й причини — не шлемо.
       expect((confirm as HTMLButtonElement).disabled).toBe(true);
@@ -188,13 +187,15 @@ describe('ProjectSettingsPage: поточний період — режим, «P
       const box = await section();
       expect(within(box).getByText('⟦projectSettings.modePinned (period=January 2026)⟧')).toBeTruthy();
       expect(within(box).getByText('⟦projectSettings.pinnedReason (reason=Year-end catch-up)⟧')).toBeTruthy();
-      // ✎ UAT project-settings: пояснення автоматичного режиму (форма тексту залежить від сьогоднішнього місяця —
-      // перевіряється окремо в `automaticExplanation.test.ts`).
-      const explain = box.querySelector('[data-current-period-explain]')?.textContent ?? '';
+      // «Back to automatic» і пояснення автоматичного режиму — у діалозі (форма тексту залежить від сьогоднішнього місяця
+      // — перевіряється окремо в `automaticExplanation.test.ts`).
+      await user.click(within(box).getByRole('button', { name: '⟦projectSettings.pinAction⟧' }));
+      const dialog = await screen.findByRole('dialog', { name: '⟦periods.pin⟧' });
+      const explain = dialog.querySelector('[data-current-period-explain]')?.textContent ?? '';
       expect(explain).toContain('projectSettings.autoIs');
       expect(explain).toContain('period=March 2026');
 
-      await user.click(within(box).getByRole('button', { name: '⟦projectSettings.backToAuto⟧' }));
+      await user.click(within(dialog).getByRole('button', { name: '⟦projectSettings.backToAuto⟧' }));
 
       await waitFor(() =>
         expect(state.calls).toEqual([

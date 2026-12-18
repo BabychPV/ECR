@@ -4,7 +4,6 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'projects.window.title', N'en', N'Project window', 1),
     (N'projects.window.hint', N'en', N'The project window runs from the start of the project year to its end plus a number of days. Inside the window, late edits and recalculation are allowed.', 1),
-    (N'projects.window.year', N'en', N'Project year', 1),
     (N'projects.window.yearRange', N'en', N'{from} – {to}', 1),
     (N'projects.window.offset', N'en', N'Days after the year ends', 1),
     (N'projects.window.offsetHint', N'en', N'How many days after the project year ends the window stays open.', 1),
@@ -106,8 +105,6 @@ SELECT v.[Key], v.Lang, v.Val
     (N'projects.window.title', N'kz', N'Жоба терезесі'),
     (N'projects.window.hint', N'ru', N'Окно проекта длится с начала года проекта до его конца плюс заданное число дней. В окне разрешены поздние правки и пересчёт.'),
     (N'projects.window.hint', N'kz', N'Жоба терезесі жоба жылының басынан оның соңына дейін және оған қосылған күндер санына созылады. Терезе ішінде кешіккен түзетулер мен қайта есептеуге рұқсат етіледі.'),
-    (N'projects.window.year', N'ru', N'Год проекта'),
-    (N'projects.window.year', N'kz', N'Жоба жылы'),
     (N'projects.window.yearRange', N'ru', N'{from} – {to}'),
     (N'projects.window.yearRange', N'kz', N'{from} – {to}'),
     (N'projects.window.offset', N'ru', N'Дней после конца года'),

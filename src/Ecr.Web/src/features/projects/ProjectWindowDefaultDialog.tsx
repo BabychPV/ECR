@@ -198,6 +198,9 @@ export function ProjectWindowDefaultDialog({
       dirty={changed || reasonGiven}
     >
       <Stack gap="sm" data-project-window-default-dialog="">
+        <Text size="sm" c="dimmed" data-dialog-intro="">
+          {t('projects.windowDefault.actionDesc')}
+        </Text>
         <Text size="sm" c="dimmed">
           {t('projects.windowDefault.hint')}
         </Text>

@@ -128,18 +128,20 @@ test.describe('myTasksCollapse: My tasks sections collapse and approval months g
     // політика — вкладка General, маршрут погодження — рядок над таблицею шаблонів на вкладці Templates.
     await page.goto(`/projects/${String(card.projectId)}/general`);
 
-    // ✎ UAT project-settings (людина 08.11): повна назва дії + опис поруч, пов'язаний через aria-describedby.
+    // ✎ UAT project-settings (людина 08.11): повна назва дії. ✎ project-general-ui (18.12): пояснення — не на сторінці,
+    // а в «?» рядка і в діалозі дії; видимий підпис короткий («Change…»), доступна назва — повна.
     for (const name of [/^Pin current period…$/, /^Manage period policies…$/]) {
-      const button = page.getByRole('button', { name });
-      await expect(button).toBeVisible();
-      const describedBy = (await button.getAttribute('aria-describedby')) ?? '';
-      expect(describedBy, String(name)).not.toBe('');
-      await expect(page.locator(`[id="${describedBy}"]`)).toBeVisible();
-      expect(((await page.locator(`[id="${describedBy}"]`).textContent()) ?? '').length).toBeGreaterThan(20);
+      await expect(page.getByRole('button', { name })).toBeVisible();
+    }
+    for (const row of ['current-period', 'policies']) {
+      const hint = page.locator(`[data-setting-row="${row}"] [data-hint-text]`);
+      expect(((await hint.textContent()) ?? '').length, row).toBeGreaterThan(20);
     }
 
-    // Автоматичний період — «найраніший відкритий місяць», а не «за датою».
+    // Автоматичний період — «найраніший відкритий місяць», а не «за датою»: пояснення у діалозі дії.
+    await page.getByRole('button', { name: /^Pin current period…$/ }).click();
     await expect(page.locator('[data-current-period-explain]')).toHaveText(/earliest open month|no month is open/);
+    await page.keyboard.press('Escape');
 
     // Маршрут — одним рядком на Templates; опис дії — для читалки (visually hidden), пов'язаний через aria-describedby.
     await page.goto(`/projects/${String(card.projectId)}/templates`);
