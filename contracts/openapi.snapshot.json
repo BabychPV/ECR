@@ -5527,6 +5527,136 @@
         ],
         "type": "object"
       },
+      "CellBindingView": {
+        "description": "✎ D-603: прив'язка комірки до PI у «Звідки це значення».",
+        "properties": {
+          "aggregation": {
+            "$ref": "#/components/schemas/AggregationKind",
+            "description": "Згортка вікна."
+          },
+          "allowManualOverride": {
+            "description": "Чи можна замінити значення PI ручним.",
+            "type": "boolean"
+          },
+          "bindingId": {
+            "description": "Прив'язка (`ext.CellSourceBinding`).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "cellValue": {
+            "description": "Число в комірці.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "foldedAt": {
+            "description": "Коли згорнуто (UTC).",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fromUtc": {
+            "description": "Початок вікна, UTC; `null` — місяць колонки поза періодом.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isStep": {
+            "description": "Ряд ступінчастий.",
+            "type": "boolean"
+          },
+          "localFrom": {
+            "description": "Початок вікна цієї комірки в поясі проєкту (`yyyy-MM-ddTHH:mm`), включно.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "localTo": {
+            "description": "Кінець вікна в поясі проєкту, виключно.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "override": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CellPiOverrideView",
+                "description": "Ручне значення замість PI; `null` — комірку тримає PI."
+              }
+            ]
+          },
+          "percentGood": {
+            "description": "Покриття вікна, %.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "piValue": {
+            "description": "Останнє значення PI (`ext.CellSourceValue`); `null` — немає придатних точок або ще не згорнуто.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pointCount": {
+            "description": "Точок у згортці; `null` — синк ще не згортав.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "timeZoneId": {
+            "description": "Пояс проєкту.",
+            "type": "string"
+          },
+          "toUtc": {
+            "description": "Кінець вікна, UTC (виключно).",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "window": {
+            "$ref": "#/components/schemas/CellWindowDto",
+            "description": "Вікно прив'язки (вид і межі)."
+          }
+        },
+        "required": [
+          "bindingId",
+          "aggregation",
+          "isStep",
+          "window",
+          "localFrom",
+          "localTo",
+          "fromUtc",
+          "toUtc",
+          "timeZoneId",
+          "allowManualOverride",
+          "piValue",
+          "percentGood",
+          "pointCount",
+          "foldedAt",
+          "cellValue",
+          "override"
+        ],
+        "type": "object"
+      },
       "CellCalcErrorDto": {
         "description": "✎ C-1 (D-475): стан помилки формули комірки зрізу.",
         "properties": {
@@ -6157,6 +6287,42 @@
         ],
         "type": "object"
       },
+      "CellPiOverrideView": {
+        "description": "✎ D-603: позначка ручного значення замість PI (`doc.CellFormulaOverride`, вид PI).",
+        "properties": {
+          "reason": {
+            "description": "Чинна причина.",
+            "type": "string"
+          },
+          "setAt": {
+            "description": "Коли (UTC).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "setBy": {
+            "description": "Хто поставив (ім'я); `null` — користувача немає.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "description": "Ручне значення (число в комірці).",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "value",
+          "reason",
+          "setBy",
+          "setAt"
+        ],
+        "type": "object"
+      },
       "CellSourceEvent": {
         "description": "Подія журналу покриття.",
         "properties": {
@@ -6370,6 +6536,17 @@
       "CellSourceView": {
         "description": "Звідки комірка отримує значення з PI.",
         "properties": {
+          "binding": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CellBindingView",
+                "description": "✎ D-603: прив'язка комірки до PI; `null` — комірка не прив'язана."
+              }
+            ]
+          },
           "eventSources": {
             "description": "D-465: події PI, що ведуть рядок комірки (рядок `EF-…`); порожньо — не рядок події.",
             "items": {
@@ -6392,6 +6569,26 @@
           },
           "periodToUtc": {
             "description": "Кінець вікна згортки (UTC, виключно).",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rangeFromUtc": {
+            "description": "✎ D-603: початок діапазону, за яким пораховано точки (`pointCount`), UTC; без параметрів — вікно комірки.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rangeIsCustom": {
+            "description": "✎ D-603: діапазон названо запитом (`from`/`to`, лише з правом інтеграції).",
+            "type": "boolean"
+          },
+          "rangeToUtc": {
+            "description": "✎ D-603: кінець діапазону точок (UTC, виключно).",
             "format": "date-time",
             "type": [
               "null",
@@ -62709,6 +62906,24 @@
               "format": "int32",
               "type": "integer"
             }
+          },
+          {
+            "description": "✎ D-603: початок довільного діапазону точок (UTC) — лише з `Integration.View`/`Integration.Manage`;\nбез права — `404`, як невидима комірка. Разом із to, не довше 366 діб.",
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "✎ D-603: кінець діапазону (UTC, виключно).",
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -62771,6 +62986,26 @@
               }
             },
             "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
           }
         },
         "summary": "Мапінги, що живлять комірку: тег, згортка, одиниці, вікно періоду, останній збір, події покриття.",
@@ -62845,6 +63080,24 @@
             "schema": {
               "format": "int32",
               "type": "integer"
+            }
+          },
+          {
+            "description": "✎ D-603: початок довільного діапазону (UTC) — лише з правом інтеграції.",
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "✎ D-603: кінець діапазону (UTC, виключно).",
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
             }
           }
         ],
@@ -62994,6 +63247,24 @@
             "schema": {
               "format": "int32",
               "type": "integer"
+            }
+          },
+          {
+            "description": "✎ D-603: початок довільного діапазону (UTC) — лише з правом інтеграції.",
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "✎ D-603: кінець діапазону (UTC, виключно).",
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
             }
           }
         ],
