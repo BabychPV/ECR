@@ -9154,6 +9154,97 @@
         ],
         "type": "object"
       },
+      "ConvertLegacyMapsCommand": {
+        "description": "✎ D-603 крок 10: «Перевести на прив'язку» — мапінги поля на одну комірку в межах сутності, таблиці або версії шаблону\n(рівно одне з трьох).",
+        "properties": {
+          "dryRun": {
+            "description": "`true` — лише показати, що вийшло б, нічого не записуючи.",
+            "type": "boolean"
+          },
+          "fieldMapIds": {
+            "description": "Лише ці мапінги з меж (людина зняла позначку з частини рядків пробного запуску); `null` чи порожньо — усі.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "sourceEntityId": {
+            "description": "Усі мапінги сутності джерела.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "tableDefId": {
+            "description": "Усі мапінги на колонки таблиці шаблону.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "templateVersionId": {
+            "description": "Усі мапінги на колонки таблиць версії шаблону.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "sourceEntityId",
+          "tableDefId",
+          "templateVersionId",
+          "fieldMapIds",
+          "dryRun"
+        ],
+        "type": "object"
+      },
+      "ConvertLegacyMapsResult": {
+        "description": "Підсумок переводу.",
+        "properties": {
+          "converted": {
+            "description": "Скільки переведено (у пробному запуску — `0`).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "convertible": {
+            "description": "Скільки мапінгів проходять (у пробному запуску — переведуться).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "dryRun": {
+            "description": "Пробний запуск: нічого не записано.",
+            "type": "boolean"
+          },
+          "manualCellsKept": {
+            "description": "Скільки комірок лишилися (лишаться) ручними значеннями замість PI.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rows": {
+            "description": "Кожен мапінг меж, і ті, що пройшли, і відмовлені; повтор після переводу — порожньо.",
+            "items": {
+              "$ref": "#/components/schemas/FieldMapConversionRowDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "dryRun",
+          "convertible",
+          "converted",
+          "manualCellsKept",
+          "rows"
+        ],
+        "type": "object"
+      },
       "ConvertUnitRequest": {
         "description": "Запит на конверсію.",
         "properties": {
@@ -15076,6 +15167,136 @@
           "running",
           "succeeded",
           "failed"
+        ],
+        "type": "object"
+      },
+      "FieldMapConversionRowDto": {
+        "description": "Підсумок одного мапінгу: його прив'язка або відмова з ключем каталогу.",
+        "properties": {
+          "aggregation": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AggregationKind",
+                "description": "Згортка мапінгу; невідома — `null` (рядок відмовлено)."
+              }
+            ]
+          },
+          "bindingId": {
+            "description": "Заведена прив'язка (після застосування); у пробному запуску — `null`.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "columnCode": {
+            "description": "Код колонки.",
+            "type": "string"
+          },
+          "columnDefId": {
+            "description": "Колонка-ціль.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "errorCode": {
+            "description": "Код відмови; пройшов — `null`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fieldMapId": {
+            "description": "Мапінг.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "fieldMapIsActive": {
+            "description": "Чи мапінг збирає (на паузі — прив'язка теж чекатиме відновлення).",
+            "type": "boolean"
+          },
+          "isStep": {
+            "description": "Ряд ступінчастий.",
+            "type": "boolean"
+          },
+          "manualCells": {
+            "description": "Скільки комірок документів зараз несуть значення людини: вони лишаться як «ручне значення замість PI».",
+            "format": "int32",
+            "type": "integer"
+          },
+          "messageKey": {
+            "description": "Ключ каталогу відмови; пройшов — `null`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "monthNumber": {
+            "description": "Місяць колонки (1…12); не місячна — `null`.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "ok": {
+            "description": "`true` — мапінг переводиться (у пробному запуску — переведеться).",
+            "type": "boolean"
+          },
+          "params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Параметри тексту відмови; пройшов — `null`.",
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "rowKey": {
+            "description": "Ключ рядка-адресата.",
+            "type": "string"
+          },
+          "sourceEntityId": {
+            "description": "Сутність джерела.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sourceField": {
+            "description": "Поле (тег/атрибут).",
+            "type": "string"
+          },
+          "tableCode": {
+            "description": "Код таблиці.",
+            "type": "string"
+          },
+          "tableDefId": {
+            "description": "Таблиця шаблону.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fieldMapId",
+          "sourceEntityId",
+          "sourceField",
+          "fieldMapIsActive",
+          "tableDefId",
+          "tableCode",
+          "columnDefId",
+          "columnCode",
+          "monthNumber",
+          "rowKey",
+          "aggregation",
+          "isStep",
+          "ok",
+          "errorCode",
+          "messageKey",
+          "params",
+          "manualCells",
+          "bindingId"
         ],
         "type": "object"
       },
@@ -53805,6 +54026,138 @@
           }
         },
         "summary": "Прив'язує кілька місячних колонок одного рядка до одного тега (N прив'язок однією транзакцією); `dryRun` —\nлише показує, що вийшло б, і межі вікна. Право `Integration.Manage` і грант `Manage` на проєкти таблиці.",
+        "tags": [
+          "CellSourceBindings"
+        ]
+      }
+    },
+    "/api/v1/cell-bindings/convert-legacy": {
+      "post": {
+        "description": "`200` і в пробному запуску, і після застосування (повтор — порожній перелік); `404` — меж немає;\n`409 legacyMapChanged` — мапінг змінили між пробним запуском і записом; `422 ECR-REQ-0422`\n(`legacyConversionScope`, `legacyConversionTooMany`).",
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConvertLegacyMapsCommand"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConvertLegacyMapsCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConvertLegacyMapsCommand"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConvertLegacyMapsResult"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConvertLegacyMapsResult"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConvertLegacyMapsResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "✎ D-603 крок 10: «Перевести на прив'язку» — мапінги поля на одну комірку в межах сутності джерела, таблиці або\nверсії шаблону (рівно одне) стають прив'язками з тим самим тегом, згорткою й календарним місяцем; значення комірок\nне змінюються, значення людини лишаються ручними. `dryRun` — підсумок кожного мапінгу без запису. Право\n`Integration.Manage` і грант `Manage` на проєкти кожної таблиці (без гранта — відмова рядка).",
         "tags": [
           "CellSourceBindings"
         ]

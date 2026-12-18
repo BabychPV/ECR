@@ -712,6 +712,7 @@ public static class DependencyInjection
         services.AddScoped<Sources.CellBindings.CreateCellBindingsHandler>();
         services.AddScoped<Sources.CellBindings.UpdateCellBindingHandler>();
         services.AddScoped<Sources.CellBindings.DeactivateCellBindingHandler>();
+        services.AddScoped<Sources.CellBindings.ConvertLegacyMapsHandler>(); // D-603 крок 10
 
         // BE-07: публічні дані екрана входу. Єдиний обробник, який НЕ перевіряє
         // жодного права — бо викликається до автентифікації; склад полів і

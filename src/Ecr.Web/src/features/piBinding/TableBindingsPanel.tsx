@@ -10,12 +10,15 @@ import { deactivateCellBinding, fetchCellBindings, type CellBinding } from './bi
 import { monthColumnsOf, type BindingMonthColumn } from './bindingModel';
 import { cellBindingKeys } from './bindingQueries';
 import { useBindingModal } from './useBindingModal';
+import { useLegacyConvertModal } from './useLegacyConvertModal';
 import { windowSummary } from './windowPresets';
 
 export interface TableBindingsPanelProps {
   readonly table: TemplateTable;
   /** Право `Integration.Manage` — прив'язати, змінити, зняти. Без нього перелік лише для перегляду. */
   readonly canManage: boolean;
+  /** ✎ D-603 крок 10: версія шаблону таблиці — «Перевести на прив'язку» пропонує й межі всієї версії. */
+  readonly templateVersionId?: number | undefined;
 }
 
 /**
@@ -25,8 +28,9 @@ export interface TableBindingsPanelProps {
  * ⚠ Прив'язки — рівня версії шаблону (TableDef/ColumnDef/RowKey) і переходять у нові версії; тому вкладка діє й на
  * опублікованій версії — право тут `Integration.Manage`, а не `Template.Edit`.
  */
-export function TableBindingsPanel({ table, canManage }: TableBindingsPanelProps): JSX.Element {
+export function TableBindingsPanel({ table, canManage, templateVersionId }: TableBindingsPanelProps): JSX.Element {
   const binding = useBindingModal();
+  const legacy = useLegacyConvertModal();
   const monthColumns = useMemo(() => monthColumnsOf(table.columns), [table.columns]);
 
   const bindings = useQuery({
@@ -73,6 +77,24 @@ export function TableBindingsPanel({ table, canManage }: TableBindingsPanelProps
   return (
     <Stack gap="md" data-testid="pi-bindings-panel">
       <p className="ecr-ctor-hint">{t('piBinding.hint')}</p>
+
+      {canManage && (
+        <Group justify="flex-end">
+          <Button
+            size="xs"
+            variant="default"
+            onClick={() =>
+              legacy.open({
+                scope: { tableDefId: table.id },
+                wider: templateVersionId === undefined ? null : { templateVersionId },
+              })
+            }
+            data-testid="pi-bindings-convert-legacy"
+          >
+            {t('piBinding.legacy.open')}
+          </Button>
+        </Group>
+      )}
 
       {table.rowMode !== 'Dynamic' && table.rows.length > 0 && (
         <Stack gap="xs">
@@ -165,6 +187,7 @@ export function TableBindingsPanel({ table, canManage }: TableBindingsPanelProps
       </Stack>
 
       {binding.modal}
+      {legacy.modal}
 
       <ConfirmModal
         opened={removing !== null}

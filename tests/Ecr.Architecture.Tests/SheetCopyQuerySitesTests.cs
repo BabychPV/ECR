@@ -32,6 +32,8 @@ public sealed partial class SheetCopyQuerySitesTests
         // ✎ perf-phase2: прогрів гарячого документа читає лише ОРИГІНАЛИ (SheetCopyId IS NULL) — зріз копії гріє той самий код.
         ["src/Ecr.Infrastructure/Persistence/Deletion/SourceDeleteImpactProviders.cs"] =
             "перегляд видалення джерела: стан погодження ВСІХ екземплярів аркуша (оригінал і копії) — погоджена копія теж блокує",
+        ["src/Ecr.Infrastructure/Persistence/FieldMapConversionStore.cs"] =
+            "D-603 крок 10: лише оригінали (SheetCopyId IS NULL) — комірки людини для позначок при переводі на прив'язку",
         ["src/Ecr.Infrastructure/Jobs/DocumentOpenWarmer.cs"] = "прогрів: лише оригінальні екземпляри таблиць (SheetCopyId == null), відповіді відкидаються",
         // ── копієвідомі (RS 1–4) ──
         ["src/Ecr.Infrastructure/Persistence/RowStore.cs"] =

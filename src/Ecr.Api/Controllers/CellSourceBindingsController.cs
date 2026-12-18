@@ -19,7 +19,8 @@ public sealed class CellSourceBindingsController(
     ListCellBindingsHandler list,
     CreateCellBindingsHandler create,
     UpdateCellBindingHandler update,
-    DeactivateCellBindingHandler deactivate) : ControllerBase
+    DeactivateCellBindingHandler deactivate,
+    ConvertLegacyMapsHandler convert) : ControllerBase
 {
     /// <summary>Чинні прив'язки таблиці шаблону. Право <c>Integration.View</c> або <c>Integration.Manage</c>.</summary>
     /// <param name="tableDefId">Таблиця шаблону.</param>
@@ -94,6 +95,29 @@ public sealed class CellSourceBindingsController(
 
         return NoContent();
     }
+
+    /// <summary>
+    /// ✎ D-603 крок 10: «Перевести на прив'язку» — мапінги поля на одну комірку в межах сутності джерела, таблиці або
+    /// версії шаблону (рівно одне) стають прив'язками з тим самим тегом, згорткою й календарним місяцем; значення комірок
+    /// не змінюються, значення людини лишаються ручними. <c>dryRun</c> — підсумок кожного мапінгу без запису. Право
+    /// <c>Integration.Manage</c> і грант <c>Manage</c> на проєкти кожної таблиці (без гранта — відмова рядка).
+    /// </summary>
+    /// <param name="request">Межі, вибрані мапінги, пробний запуск.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <remarks>
+    /// <c>200</c> і в пробному запуску, і після застосування (повтор — порожній перелік); <c>404</c> — меж немає;
+    /// <c>409 legacyMapChanged</c> — мапінг змінили між пробним запуском і записом; <c>422 ECR-REQ-0422</c>
+    /// (<c>legacyConversionScope</c>, <c>legacyConversionTooMany</c>).
+    /// </remarks>
+    [RejectTrashedSource(SourceDeletionKind.SourceEntity, Body = "SourceEntityId")]
+    [HttpPost("cell-bindings/convert-legacy")]
+    [ProducesResponseType<ConvertLegacyMapsResult>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> ConvertLegacy([FromBody] ConvertLegacyMapsCommand request, CancellationToken ct)
+        => Ok(await convert.HandleAsync(request, ct).ConfigureAwait(false));
 
     /// <summary>
     /// Межі вікна для 12 місяців року в поясі проєкту таблиці (місцевий час і UTC) — те саме правило, що в синку, щоб
