@@ -19,6 +19,7 @@ import {
   type CalcSubjectSyncState,
 } from './api';
 import { Titles } from './MiniChain';
+import { SyncProgress } from './SyncProgress';
 import { CHAIN, chainOf, isEmptyChain, isNotStream, stepOf, type ChainKey, type ChainStep } from './streamModel';
 
 /** Куди веде клік по кроку: вкладка екрана потоку. */
@@ -80,6 +81,8 @@ function syncStatusText(status: string | undefined): string {
       return t('extcalc.syncStatus.Succeeded');
     case 'Failed':
       return t('extcalc.syncStatus.Failed');
+    case 'Cancelled':
+      return t('extcalc.syncStatus.Cancelled');
     default:
       return t('extcalc.syncStatus.Never');
   }
@@ -210,9 +213,11 @@ export function StreamPipeline({ subjectId, canSync, onOpen }: StreamPipelinePro
     onSuccess: (job) =>
       tracker.track(`sync:${String(subjectId)}`, job.jobId, {
         subjectId,
-        queuedText: t('extcalc.syncQueued'),
+        // ✎ all1217-pi-data-flow: короткий тост «запущено»; хід — у панелі (`SyncProgress`), не спінером у тості.
+        queuedText: t('extcalc.syncStarted'),
         doneText: t('extcalc.syncDone'),
         failedText: t('extcalc.syncFailed'),
+        cancelledText: t('extcalc.syncCancelled'),
       }),
     onError: showApiError,
   });
@@ -235,7 +240,9 @@ export function StreamPipeline({ subjectId, canSync, onOpen }: StreamPipelinePro
   }
   if (pipeline.error !== null) return <ErrorAlert error={pipeline.error} onRetry={() => void pipeline.refetch()} />;
 
-  const chain = chainOf(pipeline.data, syncState.data, active !== undefined);
+  // ✎ all1217-pi-data-flow: синк іде і тоді, коли його поставив не цей екран (розклад, інша вкладка) — стан із сервера.
+  const syncing = active !== undefined || syncState.data?.lastStatus === 'Running' || syncState.data?.lastStatus === 'Queued';
+  const chain = chainOf(pipeline.data, syncState.data, syncing);
   const openTab: Readonly<Record<ChainKey, StreamTab>> = {
     source: 'settings',
     receive: 'settings',
@@ -261,6 +268,7 @@ export function StreamPipeline({ subjectId, canSync, onOpen }: StreamPipelinePro
           </Button>
         </Tooltip>
       </Group>
+      <SyncProgress subjectId={subjectId} />
       {CHAIN.map((key, i) => {
         const step = chain.find((c) => c.key === key);
         if (step === undefined) return null;

@@ -310,6 +310,9 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     public DbSet<EntityFieldMap> EntityFieldMaps => Set<EntityFieldMap>();
     public DbSet<CollectionSchedule> CollectionSchedules => Set<CollectionSchedule>();
     public DbSet<RawDataPoint> RawDataPoints => Set<RawDataPoint>();
+
+    /// <summary>✎ огляд L #1312 MED-2: власники адрес збору (адреса → ID елемента AF).</summary>
+    public DbSet<SourceElementKey> SourceElementKeys => Set<SourceElementKey>();
     public DbSet<LegacySheetMapping> LegacySheetMappings => Set<LegacySheetMapping>();
     public DbSet<LegacyTableMapping> LegacyTableMappings => Set<LegacyTableMapping>();
     public DbSet<LegacyRowMapping> LegacyRowMappings => Set<LegacyRowMapping>();
@@ -319,6 +322,10 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     public DbSet<RowWindowMap> RowWindowMaps => Set<RowWindowMap>();
     public DbSet<RowWindowSource> RowWindowSources => Set<RowWindowSource>();
     public DbSet<RowWindowValue> RowWindowValues => Set<RowWindowValue>();
+
+    /// <summary>✎ D-603: прив'язки комірок місячних колонок до PI і останні значення PI комірок документів.</summary>
+    public DbSet<CellSourceBinding> CellSourceBindings => Set<CellSourceBinding>();
+    public DbSet<CellSourceValue> CellSourceValues => Set<CellSourceValue>();
 
     /// <summary>Мапінг подій джерела в динамічну таблицю і зв'язки «подія ↔ рядок» (HSE301 §4.7.3).</summary>
     public DbSet<SourceEventMap> SourceEventMaps => Set<SourceEventMap>();

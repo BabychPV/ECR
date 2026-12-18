@@ -75,6 +75,30 @@ public sealed class RowWindowFetchJobTests(SqlServerFixture sql)
             (value.Status, value.IsCurrent, value.ValueTarget, value.ValueSource));
     }
 
+    /// <summary>
+    /// ✎ all1217-pi-data-flow: сутність з визначеним ID елемента — вікно питає джерело з цим ID (імена AF не унікальні); шлях
+    /// іншого елемента — без ID, за іменем. Мутація: не передати <c>ElementId</c> у <c>WindowRequest</c> — червоніє тут.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Directive", "HSE301-A1")]
+    public async Task Вікно_сутності_з_ID_елемента_питає_джерело_за_ID()
+    {
+        const string id = "6f1c0e9a-0000-4000-8000-00000000000a";
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Total, u => (u.PerHourId, u.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await ExecuteAsync(
+            $"UPDATE ext.SourceEntity SET ExternalElementId = N'{id}', ElementIdState = 1 WHERE Id = {stand.SourceEntityId}; "
+            + "UPDATE s SET SourceField = se.Code + N'|total' FROM ext.RowWindowSource s "
+            + $"JOIN ext.SourceEntity se ON se.Id = s.SourceEntityId WHERE s.SourceEntityId = {stand.SourceEntityId}");
+        var source = new FakeWindowSource(Result(3348m));
+
+        await RunAsync(stand, source);
+
+        Assert.Equal(id, Assert.Single(source.Requests).ElementId);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

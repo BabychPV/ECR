@@ -3,8 +3,8 @@
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'permission.Document.OverrideFormula', N'ru', N'Заменять результат формулы ручным значением'),
-    (N'permission.Document.OverrideFormula', N'kz', N'Формула нәтижесін қолмен енгізілген мәнмен ауыстыру'),
+    (N'permission.Document.OverrideFormula', N'ru', N'Заменять вычисленное значение (формула/PI)'),
+    (N'permission.Document.OverrideFormula', N'kz', N'Есептелген мәнді ауыстыру (формула/PI)'),
     (N'audit.originLabel.FormulaOverride', N'ru', N'Ручное значение вместо формулы'),
     (N'audit.originLabel.FormulaOverride', N'kz', N'Формуланың орнына қолмен енгізілген мән'),
     (N'audit.originLabel.FormulaRestored', N'ru', N'Формула восстановлена'),
@@ -21,7 +21,7 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'permission.Document.OverrideFormula', N'en', N'Replace a formula result with a manual value', 1),
+    (N'permission.Document.OverrideFormula', N'en', N'Replace a calculated value (formula/PI)', 1),
     (N'audit.originLabel.FormulaOverride', N'en', N'Manual value instead of the formula', 1),
     (N'audit.originLabel.FormulaRestored', N'en', N'Formula restored', 1),
     (N'err.ECR-TMPL-0404.formulaById', N'en', N'There is no formula {formulaId} in template version {versionId}.', 1),

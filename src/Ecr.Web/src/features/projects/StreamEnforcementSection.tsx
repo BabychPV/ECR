@@ -1,9 +1,7 @@
 import { Suspense, lazy, useState, type JSX } from 'react';
-import { Button, Stack, Text } from '@mantine/core';
 import { t } from '@/shared/i18n';
-import { KeyValue } from '@/shared/ui/KeyValue';
 import type { ProjectSummary } from './projectYear';
-import { SettingsAction } from './SettingsAction';
+import { SettingRow } from './SettingRow';
 
 /* Діалог — за `import()` (бюджет маршруту `D-132`): потрібен лише після кліку. */
 const StreamEnforcementDialog = lazy(async () => ({
@@ -35,53 +33,36 @@ export function StreamEnforcementSection({
   const enforced = level === 'Enforced';
   const archived = project.status === 'Archived';
 
+  const canEdit = !archived && canManage;
+
   return (
-    <Stack gap="xs" data-stream-rules={enforced ? 'on' : 'off'}>
-      <Text size="sm" c="dimmed">
-        {t('projects.streamRules.hint')}
-      </Text>
-
-      <KeyValue
-        wide
-        items={[
-          {
-            label: t('projects.streamRules.state'),
-            value: enforced ? t('projects.streamRules.on') : t('projects.streamRules.off'),
-          },
-        ]}
+    <>
+      <SettingRow
+        id="stream-rules"
+        label={t('projects.streamRules.title')}
+        help={t('projects.streamRules.hint')}
+        value={enforced ? t('projects.streamRules.on') : t('projects.streamRules.off')}
+        sub={archived ? <span data-stream-rules-archived="">{t('projects.streamRules.archivedReadOnly')}</span> : null}
+        status={enforced ? t('projects.streamRules.on') : t('projects.streamRules.off')}
+        rowAttr={{ 'data-stream-rules': enforced ? 'on' : 'off' }}
+        action={
+          canEdit
+            ? {
+                name: enforced ? t('projects.streamRules.disable') : t('projects.streamRules.enable'),
+                onClick: () => {
+                  setAsked(true);
+                  setOpened(true);
+                },
+              }
+            : null
+        }
       />
-
-      {archived && (
-        <Text size="sm" data-stream-rules-archived="">
-          {t('projects.streamRules.archivedReadOnly')}
-        </Text>
-      )}
-
-      {!archived && canManage && (
-        <SettingsAction
-          id="stream-rules"
-          description={enforced ? t('projects.streamRules.disableDesc') : t('projects.streamRules.enableDesc')}
-        >
-          {(describedBy) => (
-            <Button
-              variant="default"
-              aria-describedby={describedBy}
-              onClick={() => {
-                setAsked(true);
-                setOpened(true);
-              }}
-            >
-              {enforced ? t('projects.streamRules.disable') : t('projects.streamRules.enable')}
-            </Button>
-          )}
-        </SettingsAction>
-      )}
 
       {asked && (
         <Suspense fallback={null}>
           <StreamEnforcementDialog opened={opened} onClose={() => setOpened(false)} project={project} />
         </Suspense>
       )}
-    </Stack>
+    </>
   );
 }

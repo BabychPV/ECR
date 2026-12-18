@@ -40,6 +40,8 @@ What to know about schedules:
 - Schedule changes take effect at once on the node that accepted them. If the application runs on several nodes, restart the others.
 - For the address of an SQL source, only ASCII characters are allowed: give an IP address or a name in punycode format.
 
+The “Add PI data” wizard, way “AF templates” (PI-FLOW v2). The tree opens level by level and only when you expand it, so large AF databases stay fast: an element template → the attributes of the template (the same for every element) and its elements (50 at a time, “Show more”) → the attributes of an element. Element names in AF may repeat (for example, two “1300-EDV-001” in different branches); such rows are marked “name repeats”, and the full path tells them apart. What you choose is pinned above the tree — kind, “template › element › attribute” and the full AF path of the element (other places of the same element are listed below it); “Clear” removes the choice. An attribute does not go alone: ECR takes its template and reads the chosen attribute for every element of it; on step 2 the attribute is already ticked. On the right, “Real values from PI” shows the current values of the first elements (a chosen element — only its row) with the same template query the collection will use; nothing is saved. On the methodology, “Read by the script” has the column “Where the data comes from”: the source, the entity and the PI attribute that fill the field, or “Entered in the document or calculated”; the calculation streams of the methodology are listed above the table.
+
 ## A4.2. Mapping preview
 
 ![Mapping preview: an empty state, sources are not set up](img/admin/admin_mapping.webp)

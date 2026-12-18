@@ -91,15 +91,21 @@ public sealed record FormulaOverrideTarget(
 /// <param name="SetByUserId">Хто поставив.</param>
 /// <param name="SetByDisplayName">Ім'я автора; <c>null</c> — користувача вже немає.</param>
 /// <param name="SetAt">Коли (UTC).</param>
+/// <param name="SourceKind">✎ D-603: що замінено — формулу чи значення PI.</param>
+/// <param name="BindingId">✎ D-603: прив'язка до PI (лише для <see cref="CellOverrideSourceKind.Pi"/>).</param>
 public sealed record FormulaOverrideMark(
-    long TableRowId, int ColumnDefId, string Reason, int SetByUserId, string? SetByDisplayName, DateTime SetAt);
+    long TableRowId, int ColumnDefId, string Reason, int SetByUserId, string? SetByDisplayName, DateTime SetAt,
+    CellOverrideSourceKind SourceKind = CellOverrideSourceKind.Formula, int? BindingId = null);
 
 /// <summary>Позначка ручного значення в документі проєкту (перенос версії).</summary>
 /// <param name="Address">Комірка.</param>
 /// <param name="DocumentId">Документ.</param>
 /// <param name="RowKey">Ключ рядка.</param>
 /// <param name="Value">Поточне значення текстом (для журналу); <c>null</c> — комірки немає.</param>
-public sealed record ProjectFormulaOverride(CellAddress Address, long DocumentId, string RowKey, string? Value);
+/// <param name="SourceKind">✎ D-603: що замінено — формулу чи значення PI (перенос версії лишає позначку PI як є).</param>
+public sealed record ProjectFormulaOverride(
+    CellAddress Address, long DocumentId, string RowKey, string? Value,
+    CellOverrideSourceKind SourceKind = CellOverrideSourceKind.Formula);
 
 /// <summary>Скільки ручних значень замість формули.</summary>
 /// <param name="Documents">Документів, де є хоч одне.</param>

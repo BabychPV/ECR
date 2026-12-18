@@ -531,7 +531,10 @@ public sealed class DeleteColumnDefHandler(
     IClock clock,
     IAccessDecisionService access,
     Common.ICurrentUser currentUser,
-    IPermitBindingStore permitBindings)
+    IPermitBindingStore permitBindings,
+    // ✎ D-603: прив'язки комірок до PI, чию комірку прибрало видалення, знімаються в тій самій транзакції
+    // (ICellSourceBindingStore.DeactivateDetachedAsync); `null` — збирання без прив'язок (модульні тести).
+    ICellSourceBindingStore? cellBindings = null)
 {
     /// <summary>Право на редагування структури версії (`02-contracts.md` §9).</summary>
     public const string Permission = "Template.Edit";
@@ -600,6 +603,13 @@ public sealed class DeleteColumnDefHandler(
             column.SoftDelete(userId, clock.UtcNow);
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+
+            // ✎ D-603: прив'язки комірок до PI на прибрану ціль знімаються, а не відмовляють (конвенція —
+            // ICellSourceBindingStore.DeactivateDetachedAsync).
+            if (cellBindings is not null)
+            {
+                await cellBindings.DeactivateDetachedAsync(templateVersionId, clock.UtcNow, innerCt).ConfigureAwait(false);
+            }
         }, ct).ConfigureAwait(false);
 
         await metadataCache.InvalidateAsync(templateVersionId, ct).ConfigureAwait(false);

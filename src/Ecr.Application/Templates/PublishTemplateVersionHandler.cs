@@ -365,6 +365,10 @@ public sealed partial class PublishTemplateVersionHandler(
         // ✎ B179 L3 (дизайн §4): версія, що замкнула б цикл «шаблон → довідник → … → той самий шаблон», не публікується.
         await DependencyCyclePublishCheck.RefuseAsync(dependencyGraph, version, dependencies, ct).ConfigureAwait(false);
 
+        // ✎ D-603: прив'язки комірок до PI, заведені чи зняті на версії-джерелі після клону, доводяться до чернетки
+        // в тій самій транзакції — інакше документи, перенесені на нову версію, губили б нові прив'язки (чи писали б зняті).
+        await versionStore.ReconcileCellBindingsAsync(templateVersionId, userId, clock.UtcNow, ct).ConfigureAwait(false);
+
         // Перехід стану. Кидає ECR-TMPL-0409, якщо версія вже опублікована;
         // виняток виходить назовні до SaveChanges, тому часткових змін немає.
         version.Publish(userId, clock.UtcNow);

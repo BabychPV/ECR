@@ -3,6 +3,7 @@ using Ecr.Application.Common;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
+using Ecr.Application.Sources.CellBindings;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.ValueObjects;
 
@@ -22,8 +23,13 @@ namespace Ecr.Application.Integration.RawData;
 /// <c>404 err.ECR-DOC-0404.document</c>, що й у зрізу (<see cref="DocumentVisibility.DocumentNotFound"/>):
 /// окрема відповідь була б оракулом схованих колонок і чужих тегів.
 /// <para>
-/// ⛔ Сирі точки — лише ВІКНА ПЕРІОДУ цієї комірки і лише тега її мапінгу: діапазон не параметр запиту,
-/// тож комірковий вхід не відкриває історії тега поза тим, що лягло в цю комірку.
+/// ⛔ Сирі точки — лише ВІКНА ПЕРІОДУ цієї комірки і лише тега її мапінгу: комірковий вхід не відкриває історії тега
+/// поза тим, що лягло в цю комірку. ✎ D-603: довільний діапазон (<c>from</c>/<c>to</c>) — лише з правом інтеграції
+/// (<c>Integration.View</c>/<c>Manage</c>, яке й так відкриває весь ряд тега в «Дані з PI»); без нього — та сама 404.
+/// </para>
+/// <para>
+/// ✎ D-603: прив'язана комірка (<c>ext.CellSourceBinding</c>) показує вікно ПРИВ'ЯЗКИ замість календарного місяця й
+/// блок <see cref="CellSourceView.Binding"/> — значення PI, позначку ручного значення.
 /// </para>
 /// <para>
 /// ⚠ Події покриття — лише ВЛАСТИВОСТІ ДАНИХ цього тега за період (<see cref="DataEventStatuses"/>):
@@ -85,12 +91,29 @@ public sealed class CellSourceHandler(
         CollectionCoverage.SkippedPointCeiling,
     ];
 
+    /// <summary>
+    /// ✎ D-603: найдовший довільний діапазон перегляду з комірки, діб — як найдовше вікно прив'язки
+    /// (<see cref="Domain.ValueObjects.CellWindowSpec.MaxLengthDays"/>).
+    /// </summary>
+    public const int MaxRangeDays = Domain.ValueObjects.CellWindowSpec.MaxLengthDays;
+
     /// <summary>Мапінги комірки, межі періоду, останній збір, кількість точок і події.</summary>
-    /// <exception cref="Errors.NotFoundException">Комірку не видно (уніфіковано з документом).</exception>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="tableInstanceId">Екземпляр таблиці.</param>
+    /// <param name="rowKey">Ключ рядка.</param>
+    /// <param name="columnDefId">Колонка.</param>
+    /// <param name="fromUtc">✎ D-603: початок довільного діапазону точок — лише з <c>Integration.View</c>/<c>Manage</c>.</param>
+    /// <param name="toUtc">✎ D-603: кінець довільного діапазону (виключно).</param>
+    /// <param name="ct">Скасування.</param>
+    /// <exception cref="Errors.NotFoundException">
+    /// Комірку не видно (уніфіковано з документом) — і так само, коли діапазон названо без права інтеграції.
+    /// </exception>
+    /// <exception cref="Errors.BusinessRuleException">Діапазон неповний, порожній або довший за <see cref="MaxRangeDays"/>.</exception>
     public async Task<CellSourceView> SummaryAsync(
-        long documentId, long tableInstanceId, string? rowKey, int columnDefId, CancellationToken ct)
+        long documentId, long tableInstanceId, string? rowKey, int columnDefId, DateTime? fromUtc, DateTime? toUtc,
+        CancellationToken ct)
     {
-        var cell = await ResolveAsync(documentId, tableInstanceId, rowKey, columnDefId, ct).ConfigureAwait(false);
+        var cell = await ResolveAsync(documentId, tableInstanceId, rowKey, columnDefId, fromUtc, toUtc, ct).ConfigureAwait(false);
 
         var items = new List<CellSourceItem>(cell.Maps.Count);
         foreach (var map in cell.Maps)
@@ -102,10 +125,18 @@ public sealed class CellSourceHandler(
 
             long count = 0;
             CellFoldView? fold = null;
+            if (cell.Range is { } range)
+            {
+                count = await reader
+                    .CountAsync(new RawSeriesKey(map.SourceEntityId, map.SourcePath, range.StartUtc, range.EndUtc), ct)
+                    .ConfigureAwait(false);
+            }
+
+            // ⚠ Значення за правилом — завжди за ВІКНОМ комірки, а не за довільним діапазоном: інакше «що записав би синк»
+            // залежало б від того, який проміжок людина переглядає.
             if (cell.Window is { } window)
             {
                 var key = new RawSeriesKey(map.SourceEntityId, map.SourcePath, window.StartUtc, window.EndUtc);
-                count = await reader.CountAsync(key, ct).ConfigureAwait(false);
                 var folded = await store.FoldAsync(map, key, FoldMaxPoints, ct).ConfigureAwait(false);
                 fold = Compare(folded, cell.Last, cell.Scale);
             }
@@ -130,7 +161,13 @@ public sealed class CellSourceHandler(
             items,
             cell.WindowPeriodKey,
             cell.Month,
-            eventSources);
+            eventSources)
+        {
+            RangeFromUtc = cell.Range?.StartUtc,
+            RangeToUtc = cell.Range?.EndUtc,
+            RangeIsCustom = cell.RangeIsCustom,
+            Binding = cell.Binding,
+        };
     }
 
     /// <summary>
@@ -226,10 +263,10 @@ public sealed class CellSourceHandler(
     /// <exception cref="Errors.BusinessRuleException">Розмір сторінки поза межами.</exception>
     public async Task<PagedResult<RawPointView>> PointsAsync(
         long documentId, long tableInstanceId, string? rowKey, int columnDefId, int mapId, string? cursor, int limit,
-        CancellationToken ct)
+        DateTime? fromUtc, DateTime? toUtc, CancellationToken ct)
     {
         var size = RawDataQuery.PageSize(limit);
-        var key = await KeyAsync(documentId, tableInstanceId, rowKey, columnDefId, mapId, ct).ConfigureAwait(false);
+        var key = await KeyAsync(documentId, tableInstanceId, rowKey, columnDefId, mapId, fromUtc, toUtc, ct).ConfigureAwait(false);
 
         // ⚠ Колонка місяця поза періодом без власника — не комірка цього періоду: точок немає.
         return key is null
@@ -242,10 +279,10 @@ public sealed class CellSourceHandler(
     /// <exception cref="Errors.BusinessRuleException">Кількість кошиків поза межами.</exception>
     public async Task<RawSeriesView> SeriesAsync(
         long documentId, long tableInstanceId, string? rowKey, int columnDefId, int mapId, int buckets,
-        CancellationToken ct)
+        DateTime? fromUtc, DateTime? toUtc, CancellationToken ct)
     {
         var count = RawDataQuery.BucketCount(buckets);
-        var key = await KeyAsync(documentId, tableInstanceId, rowKey, columnDefId, mapId, ct).ConfigureAwait(false);
+        var key = await KeyAsync(documentId, tableInstanceId, rowKey, columnDefId, mapId, fromUtc, toUtc, ct).ConfigureAwait(false);
 
         return key is null
             ? new RawSeriesView(DateTime.UnixEpoch, DateTime.UnixEpoch, 1, 0, 0, [])
@@ -273,23 +310,123 @@ public sealed class CellSourceHandler(
     }
 
     private async Task<RawSeriesKey?> KeyAsync(
-        long documentId, long tableInstanceId, string? rowKey, int columnDefId, int mapId, CancellationToken ct)
+        long documentId, long tableInstanceId, string? rowKey, int columnDefId, int mapId, DateTime? fromUtc, DateTime? toUtc,
+        CancellationToken ct)
     {
-        var cell = await ResolveAsync(documentId, tableInstanceId, rowKey, columnDefId, ct).ConfigureAwait(false);
+        var cell = await ResolveAsync(documentId, tableInstanceId, rowKey, columnDefId, fromUtc, toUtc, ct).ConfigureAwait(false);
 
         // ⛔ Мапінг, що не живить цю комірку, — та сама 404: інакше `mapId` став би ключем до точок
         // будь-якого тега системи через будь-яку видиму комірку.
         var map = cell.Maps.FirstOrDefault(m => m.MapId == mapId)
                   ?? throw DocumentVisibility.DocumentNotFound(documentId);
 
-        return cell.Window is { } window
-            ? new RawSeriesKey(map.SourceEntityId, map.SourcePath, window.StartUtc, window.EndUtc)
+        return cell.Range is { } range
+            ? new RawSeriesKey(map.SourceEntityId, map.SourcePath, range.StartUtc, range.EndUtc)
             : null;
+    }
+
+    /// <summary>
+    /// ✎ D-603: довільний діапазон перегляду з комірки — лише з правом інтеграції (<c>Integration.View</c> або
+    /// <c>Integration.Manage</c>, як «Дані з PI»); без нього — та сама 404, що й невидима комірка.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Право перевіряється ДО меж: інакше відмова «діапазон задовгий» (422) людині без права сказала б, що комірка
+    /// видима й параметр прийнято. Без параметрів — вікно комірки, як і до <c>D-603</c> (<c>D-463</c>).
+    /// </remarks>
+    private static Domain.Entities.Documents.Period.UtcRange? Range(
+        AccessProfile profile, long documentId, DateTime? fromUtc, DateTime? toUtc)
+    {
+        if (!PermissionCheck.IsGranted(profile, RawDataHandler.ViewPermission)
+            && !PermissionCheck.IsGranted(profile, RawDataHandler.ManagePermission))
+        {
+            throw DocumentVisibility.DocumentNotFound(documentId);
+        }
+
+        if (RawDataQuery.Utc(fromUtc) is not { } from || RawDataQuery.Utc(toUtc) is not { } to)
+        {
+            throw RawDataQuery.Invalid(
+                "err.ECR-REQ-0422.cellSourceRangeBounds", "Діапазон перегляду з комірки — обидві межі: from і to.");
+        }
+
+        if (from >= to)
+        {
+            throw RawDataQuery.Invalid(
+                "err.ECR-REQ-0422.rawDataRange",
+                $"Вікно порожнє: початок {from:O} не раніший за кінець {to:O}.",
+                ("fromUtc", from.ToString("O", System.Globalization.CultureInfo.InvariantCulture)),
+                ("toUtc", to.ToString("O", System.Globalization.CultureInfo.InvariantCulture)));
+        }
+
+        if (to - from > TimeSpan.FromDays(MaxRangeDays))
+        {
+            throw RawDataQuery.Invalid(
+                "err.ECR-REQ-0422.rawDataRangeTooLong",
+                $"Вікно довше за {MaxRangeDays} діб.",
+                ("maxDays", MaxRangeDays.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        }
+
+        return new Domain.Entities.Documents.Period.UtcRange(from, to);
+    }
+
+    /// <summary>
+    /// ✎ D-603: вікно прив'язки; рядок, змінений в обхід домену (<c>ECR-INT-0422</c>), — календарний місяць, а не
+    /// відмова перегляду: «Звідки це значення» мусить відкриватися саме тоді, коли щось не так.
+    /// </summary>
+    private static Domain.ValueObjects.CellWindowSpec SpecOf(CellBindingState binding)
+    {
+        if (binding.WindowKind == Domain.ValueObjects.CellWindowKind.CalendarMonth)
+        {
+            return Domain.ValueObjects.CellWindowSpec.CalendarMonth;
+        }
+
+        try
+        {
+            return Domain.ValueObjects.CellWindowSpec.Custom(
+                binding.StartMonthOffset, binding.StartDay, binding.StartHour,
+                binding.EndMonthOffset, binding.EndDay, binding.EndHour);
+        }
+        catch (Domain.Abstractions.DomainException)
+        {
+            return Domain.ValueObjects.CellWindowSpec.CalendarMonth;
+        }
+    }
+
+    /// <summary>✎ D-603: блок прив'язки у відповіді — вікно в поясі проєкту й UTC, значення PI, позначка ручного значення.</summary>
+    private static CellBindingView BindingView(
+        CellBindingState binding,
+        Domain.ValueObjects.CellWindowSpec spec,
+        Domain.Entities.Documents.Period.UtcRange? window,
+        SiteTimeZone zone)
+    {
+        var tz = zone.ToTimeZoneInfo();
+        string? Local(DateTime utc) => TimeZoneInfo
+            .ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), tz)
+            .ToString("yyyy-MM-dd'T'HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+
+        var value = binding.Value;
+        return new CellBindingView(
+            binding.BindingId,
+            binding.Aggregation,
+            binding.IsStep,
+            CellWindowDto.From(spec),
+            window is { } w ? Local(w.StartUtc) : null,
+            window is { } e ? Local(e.EndUtc) : null,
+            window?.StartUtc,
+            window?.EndUtc,
+            zone.Id,
+            binding.AllowManualOverride,
+            value?.Value,
+            value?.PercentGood,
+            value?.PointCount,
+            value?.FoldedAt,
+            binding.CellValue,
+            binding.Override);
     }
 
     /// <summary>Доводить, що користувач читає комірку, і повертає її мапінги з межами періоду.</summary>
     private async Task<ResolvedCell> ResolveAsync(
-        long documentId, long tableInstanceId, string? rowKey, int columnDefId, CancellationToken ct)
+        long documentId, long tableInstanceId, string? rowKey, int columnDefId, DateTime? fromUtc, DateTime? toUtc,
+        CancellationToken ct)
     {
         // 1. Право хоч у якомусь проєкті — і (у тому ж методі) у проєкті документа разом із видимістю.
         var profile = await PermissionCheck
@@ -361,6 +498,27 @@ public sealed class CellSourceHandler(
                 other.PeriodStart, other.PeriodEnd, month, SiteTimeZone.Create(other.TimeZoneId).ToTimeZoneInfo());
         }
 
+        // 7a. ✎ D-603: прив'язка комірки до PI — вікно ПРИВ'ЯЗКИ (те саме `CellWindowRule.Resolve`, що в синку), а мапінг-якір —
+        //     джерело комірки зі згорткою прив'язки. Як у синку: лише оригінал (копія аркуша прив'язок не має), лише місячна
+        //     колонка, таблиці Q-17 не прив'язуються. Один запит на прив'язку, значення PI й позначку (без N+1).
+        CellBindingView? bindingView = null;
+        if (instance.SheetCopyId is null && owner is null && month is not null
+            && await store
+                .BindingAsync(tableInstanceId, instance.PeriodKey, instance.TableDefId, columnDefId, rowKey, ct)
+                .ConfigureAwait(false) is { } binding)
+        {
+            var zone = SiteTimeZone.Create(own.TimeZoneId);
+            var spec = SpecOf(binding);
+            windowPeriod = instance.PeriodKey;
+            window = Domain.Services.CellWindowRule.Resolve(own.PeriodStart, own.PeriodEnd, month, spec, zone.ToTimeZoneInfo());
+            if (maps.All(map => map.MapId != binding.Map.MapId))
+            {
+                maps = [.. maps, binding.Map];
+            }
+
+            bindingView = BindingView(binding, spec, window, zone);
+        }
+
         // 8. Що записано в комірці: останній запис журналу змін — в екземплярі й (Q-17) у періоді-власнику.
         var last = maps.Count == 0
             ? null
@@ -375,7 +533,16 @@ public sealed class CellSourceHandler(
                 DateTime.SpecifyKind(w.StartUtc, DateTimeKind.Utc), DateTime.SpecifyKind(w.EndUtc, DateTimeKind.Utc))
             : null;
 
-        return new ResolvedCell(instance.PeriodKey, windowPeriod, month, utc, maps, last, column.Scale);
+        // 9. ✎ D-603: діапазон точок — вікно комірки або (з правом інтеграції) довільний.
+        var custom = fromUtc is not null || toUtc is not null;
+        var range = custom ? Range(profile, documentId, fromUtc, toUtc) : utc;
+
+        return new ResolvedCell(instance.PeriodKey, windowPeriod, month, utc, maps, last, column.Scale)
+        {
+            Range = range,
+            RangeIsCustom = custom,
+            Binding = bindingView,
+        };
     }
 
     /// <summary>Q-17: період-власник колонки, якщо таблиця маршрутизована й колонка чужа; інакше <c>null</c>.</summary>
@@ -406,7 +573,17 @@ public sealed class CellSourceHandler(
         Domain.Entities.Documents.Period.UtcRange? Window,
         IReadOnlyList<CellSourceMap> Maps,
         CellLastWrite? Last,
-        byte? Scale);
+        byte? Scale)
+    {
+        /// <summary>Діапазон точок: вікно комірки або довільний (з правом інтеграції).</summary>
+        public Domain.Entities.Documents.Period.UtcRange? Range { get; init; }
+
+        /// <summary>Діапазон названо запитом.</summary>
+        public bool RangeIsCustom { get; init; }
+
+        /// <summary>✎ D-603: прив'язка комірки; <c>null</c> — немає.</summary>
+        public CellBindingView? Binding { get; init; }
+    }
 }
 
 /// <summary>Звідки комірка отримує значення з PI.</summary>
@@ -424,7 +601,62 @@ public sealed record CellSourceView(
     IReadOnlyList<CellSourceItem> Sources,
     int WindowPeriodKey,
     int? WindowMonth,
-    IReadOnlyList<CellEventSourceItem> EventSources);
+    IReadOnlyList<CellEventSourceItem> EventSources)
+{
+    /// <summary>✎ D-603: початок діапазону, за яким пораховано точки (<c>pointCount</c>), UTC; без параметрів — вікно комірки.</summary>
+    public DateTime? RangeFromUtc { get; init; }
+
+    /// <summary>✎ D-603: кінець діапазону точок (UTC, виключно).</summary>
+    public DateTime? RangeToUtc { get; init; }
+
+    /// <summary>✎ D-603: діапазон названо запитом (<c>from</c>/<c>to</c>, лише з правом інтеграції).</summary>
+    public bool RangeIsCustom { get; init; }
+
+    /// <summary>✎ D-603: прив'язка комірки до PI; <c>null</c> — комірка не прив'язана.</summary>
+    public CellBindingView? Binding { get; init; }
+}
+
+/// <summary>✎ D-603: прив'язка комірки до PI у «Звідки це значення».</summary>
+/// <param name="BindingId">Прив'язка (<c>ext.CellSourceBinding</c>).</param>
+/// <param name="Aggregation">Згортка вікна.</param>
+/// <param name="IsStep">Ряд ступінчастий.</param>
+/// <param name="Window">Вікно прив'язки (вид і межі).</param>
+/// <param name="LocalFrom">Початок вікна цієї комірки в поясі проєкту (<c>yyyy-MM-ddTHH:mm</c>), включно.</param>
+/// <param name="LocalTo">Кінець вікна в поясі проєкту, виключно.</param>
+/// <param name="FromUtc">Початок вікна, UTC; <c>null</c> — місяць колонки поза періодом.</param>
+/// <param name="ToUtc">Кінець вікна, UTC (виключно).</param>
+/// <param name="TimeZoneId">Пояс проєкту.</param>
+/// <param name="AllowManualOverride">Чи можна замінити значення PI ручним.</param>
+/// <param name="PiValue">Останнє значення PI (<c>ext.CellSourceValue</c>); <c>null</c> — немає придатних точок або ще не згорнуто.</param>
+/// <param name="PercentGood">Покриття вікна, %.</param>
+/// <param name="PointCount">Точок у згортці; <c>null</c> — синк ще не згортав.</param>
+/// <param name="FoldedAt">Коли згорнуто (UTC).</param>
+/// <param name="CellValue">Число в комірці.</param>
+/// <param name="Override">Ручне значення замість PI; <c>null</c> — комірку тримає PI.</param>
+public sealed record CellBindingView(
+    int BindingId,
+    Ecr.Domain.Entities.External.AggregationKind Aggregation,
+    bool IsStep,
+    CellWindowDto Window,
+    string? LocalFrom,
+    string? LocalTo,
+    DateTime? FromUtc,
+    DateTime? ToUtc,
+    string TimeZoneId,
+    bool AllowManualOverride,
+    decimal? PiValue,
+    decimal? PercentGood,
+    int? PointCount,
+    DateTime? FoldedAt,
+    decimal? CellValue,
+    CellPiOverrideView? Override);
+
+/// <summary>✎ D-603: позначка ручного значення замість PI (<c>doc.CellFormulaOverride</c>, вид PI).</summary>
+/// <param name="Value">Ручне значення (число в комірці).</param>
+/// <param name="Reason">Чинна причина.</param>
+/// <param name="SetBy">Хто поставив (ім'я); <c>null</c> — користувача немає.</param>
+/// <param name="SetAt">Коли (UTC).</param>
+public sealed record CellPiOverrideView(decimal? Value, string Reason, string? SetBy, DateTime SetAt);
 
 /// <summary>Подія PI, що веде рядок комірки (<c>D-465</c>).</summary>
 /// <param name="MapId">Мапінг подій.</param>

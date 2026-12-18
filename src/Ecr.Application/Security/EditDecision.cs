@@ -78,6 +78,13 @@ public readonly record struct EditDecision(
     public bool ViaFormulaOverride { get; init; }
 
     /// <summary>
+    /// ✎ D-603: те саме <see cref="ViaFormulaOverride"/>, але обчислене значення комірки — з PI (прив'язка
+    /// <c>ext.CellSourceBinding</c>), а не з формули: позначка пишеться з <c>SourceKind = Pi</c>, повернення записує
+    /// останнє значення PI (<c>ext.CellSourceValue</c>). Без <see cref="ViaFormulaOverride"/> не буває.
+    /// </summary>
+    public bool ViaSourceOverride { get; init; }
+
+    /// <summary>
     /// ✎ B79: рішення про загальний стовпець вводу річної таблиці, від якого залежать розрахунки місяців
     /// (<see cref="DependentMonthsRule"/>). Таким стовпцем керує НЕ річний агрегат стану аркуша: подані місяці його не
     /// замикають, затверджені — відхиляють. Запис повторює саме це правило під блокуваннями аркушів року.

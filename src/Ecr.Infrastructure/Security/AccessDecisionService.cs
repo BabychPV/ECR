@@ -31,8 +31,11 @@ public sealed class AccessDecisionService(
     Application.Ports.IMonthColumnRouter? monthRouter = null,
     AdminBypassJournal? bypassJournal = null,
     Application.Ports.IProjectWindowDefaults? windowDefaults = null,
-    Application.Ports.IProjectWindowResolver? windowResolver = null) : IAccessDecisionService
+    Application.Ports.IProjectWindowResolver? windowResolver = null,
+    Application.Ports.ICellSourceCatalog? cellSources = null) : IAccessDecisionService
 {
+    // ✎ D-603: прив'язки комірок до PI (`CellIsSourced`) — з кешу похідних версії; `null` (тести будують службу напряму)
+    // — прив'язок немає, поведінка до D-603.
     // ✎ project-window (етап 2): вікно проєкту — лише через резолвер; системне типове читається лише для проєкту, що
     // його успадковує, і з кешу вузла (0 нових звернень на шляху правки — храповик PatchCellsQueryCountTests).
     // `null` (тести будують службу напряму) — вбудований резолвер і типове 45.
@@ -1632,8 +1635,8 @@ public sealed class AccessDecisionService(
 
     /// <summary>Рішення класу рядка за колонками (мемо зрізу): масив створюється при першому зверненні до класу.</summary>
     private static EditDecision?[] ByColumn(
-        Dictionary<(bool ReadOnly, RowKind Kind, bool Computed, bool Overridable), EditDecision?[]> memo,
-        (bool ReadOnly, RowKind Kind, bool Computed, bool Overridable) rowClass,
+        Dictionary<(bool ReadOnly, RowKind Kind, bool Computed, bool Overridable, bool Sourced), EditDecision?[]> memo,
+        (bool ReadOnly, RowKind Kind, bool Computed, bool Overridable, bool Sourced) rowClass,
         int columnCount)
     {
         if (!memo.TryGetValue(rowClass, out var byColumn))
@@ -1701,8 +1704,9 @@ public sealed class AccessDecisionService(
                 // привід рахувати поштучно: від рядка `Decide` залежить лише через `CellIsComputed`/`FormulaOverridable`
                 // (решта — опис рядка вище; вікна й заблоковані рядки йдуть окремо). HSE401: 31 колонка формул із ручним
                 // значенням × 6 430 рядків = ~200k поштучних `Decide` (~0,9–1 с на зріз) → по одному на клас × колонку.
-                var memo = new Dictionary<(bool ReadOnly, RowKind Kind, bool Computed, bool Overridable), EditDecision?[]>();
-                var cellFacts = !ignoreColumnFlags && (slice.ComputedCells.Count > 0 || slice.Overrides.Policy.HasTargets);
+                // ✎ D-603: прив'язка комірки до PI — ще один комірочний факт класу (`CellIsSourced`), не привід рахувати поштучно.
+                var memo = new Dictionary<(bool ReadOnly, RowKind Kind, bool Computed, bool Overridable, bool Sourced), EditDecision?[]>();
+                var cellFacts = !ignoreColumnFlags && (slice.ComputedCells.Count > 0 || slice.Overrides.HasCellFacts);
 
                 foreach (var row in own)
                 {
@@ -1735,7 +1739,7 @@ public sealed class AccessDecisionService(
                     var def = RowDefOf(slice, row.RowKey);
                     var readOnly = def?.IsReadOnly ?? false;
                     var kind = def?.RowKind ?? RowKind.Item;
-                    var plain = ByColumn(memo, (readOnly, kind, false, false), columns.Count);
+                    var plain = ByColumn(memo, (readOnly, kind, false, false, false), columns.Count);
 
                     for (var i = 0; i < columns.Count; i++)
                     {
@@ -1746,9 +1750,10 @@ public sealed class AccessDecisionService(
                         {
                             var computed = slice.ComputedCells.Contains((row.RowKey, column.Id));
                             var overridable = slice.Overrides.Overridable(row.RowKey, column);
-                            if (computed || overridable)
+                            var sourced = slice.Overrides.IsSourced(row.RowKey, column.Id);
+                            if (computed || overridable || sourced)
                             {
-                                byColumn = ByColumn(memo, (readOnly, kind, computed, overridable), columns.Count);
+                                byColumn = ByColumn(memo, (readOnly, kind, computed, overridable, sourced), columns.Count);
                             }
                         }
 
@@ -2256,6 +2261,9 @@ public sealed class AccessDecisionService(
             // після вимкнення прапорця). Право `Document.OverrideFormula` перевіряє `EditRules.CanEdit`.
             FormulaOverridable = !ignoreColumnFlags && slice.Overrides.Overridable(rowKey, column),
 
+            // ✎ D-603: комірку живить діюча прив'язка до PI — для людини та сама гілка, що й формула (`EditRules`).
+            CellIsSourced = !ignoreColumnFlags && slice.Overrides.IsSourced(rowKey, column.Id),
+
             // ✎ B75: рядок заблокувала інша людина — і для «стерти значення», і для кольору: рядок замкнено цілком (Q3).
             RowLockedByOther = slice.LockedRows.Contains(rowKey),
 
@@ -2731,8 +2739,12 @@ public sealed class AccessDecisionService(
 
             // ✎ D-461: що з комірок групи можна замінити ручним значенням — ОДИН запит позначок на групу, і лише для
             // таблиць, де взагалі є формули колонки/комірки (більшість таблиць не платить нічого).
+            // ✎ D-603: і для таблиць з діючими прив'язками до PI — прив'язки версії з кешу похідних (0 звернень зазвичай).
+            var cellBindings = cellSources is null
+                ? null
+                : await cellSources.ForVersionAsync(snapshot.TemplateVersionId, ct).ConfigureAwait(false);
             var overrideFacts = await FormulaOverrideFacts
-                .LoadAsync(db, snapshot, [.. group.Select(i => (i.Id, i.TableDefId))], periodKey, ct)
+                .LoadAsync(db, snapshot, [.. group.Select(i => (i.Id, i.TableDefId))], periodKey, ct, cellBindings)
                 .ConfigureAwait(false);
 
             foreach (var instance in group)

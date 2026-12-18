@@ -198,7 +198,7 @@ INSERT @MvKnownDoc VALUES
  (N'doc.EditAssignment'),(N'doc.PermitSegment'),(N'doc.RowLock'),(N'doc.TableDiscussion'),(N'doc.TableDiscussionMention'),
  (N'doc.TableDiscussionMessage'),(N'doc.TableDiscussionRead'),(N'doc.TableInstance'),(N'doc.TableRow'),(N'doc.CellValue'),
  (N'doc.CellStyle'),(N'doc.CellFormulaOverride'),(N'doc.SheetPeriodWaiver'),
- (N'ext.SourceEventMap'),(N'ext.RowWindowValue'),(N'ext.SourceEventLink'),
+ (N'ext.SourceEventMap'),(N'ext.RowWindowValue'),(N'ext.SourceEventLink'),(N'ext.CellSourceValue'),
  (N'itg.JobProgress'),(N'itg.JobRunHistory'),(N'itg.DocumentRecalcMark'),
  (N'wf.ApprovalEvent'),(N'wf.ApprovalState'),(N'wf.ValidationResult');
 -- project-bound: not moved (calendar, bindings, route, grants of the source stay with it and go with the purge)

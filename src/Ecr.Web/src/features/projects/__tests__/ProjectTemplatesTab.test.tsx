@@ -89,8 +89,21 @@ function serve(): string[] {
           denies: [], grants: { 'Project:7': 'Manage' }, mustChangePassword: false, simulatedForUserId: null,
         });
       }
+      if (url.endsWith('/api/v1/projects/7/rollover')) {
+        return json({
+          projectId: 7, predecessor: null, successor: null, status: null, targetYear: 2027, createdAutomatically: false,
+          createdAt: null, activatedAt: null, message: null, rolloverEnabled: null, rolloverLeadDays: null, eligible: true,
+          suggestedCode: 'PRJ_2027', canCreate: true, effectiveRolloverEnabled: true, effectiveRolloverLeadDays: 60, activationWarnings: [],
+        });
+      }
+      if (url.endsWith('/rollover/recipients')) {
+        return json({ projectId: 7, recipients: [], effectiveSource: 'Owner', effective: [], mailConfigured: true });
+      }
+      if (url.endsWith('/settings/current-period')) {
+        return json({ mode: 'Auto', currentPeriodKey: null, automaticPeriodKey: null, pinnedPeriodId: null, pinnedReason: null });
+      }
       if (url.endsWith('/api/v1/projects/7/periods')) {
-        return json({ projectId: 7, periodKind: 'Monthly', currentPeriodMode: 'Auto', timeZoneId: 'Asia/Aqtau', policy: null, periods: [] });
+        return json({ projectId: 7, periodKind: 'Monthly', currentPeriodMode: 'Auto', timeZoneId: 'Asia/Aqtau', policy: { id: 1, code: 'STD', openOffsetDays: 0, graceOffsetDays: 15, hardCloseOffsetDays: 45, yearGraceOffsetDays: 45 }, periods: [] });
       }
       if (url.endsWith('/api/v1/projects')) {
         return json({
@@ -186,8 +199,8 @@ describe('✎ 24.11: ProjectSettingsPage — вкладки Templates і General
 
     await screen.findByTestId('project-templates');
     expect(document.querySelector('[data-project-section="templates"]')).not.toBeNull();
-    expect(document.querySelector('[data-project-section="current-period"]')).toBeNull();
-    expect(document.querySelector('[data-project-section="time-zone"]')).toBeNull();
+    expect(document.querySelector('[data-setting-row="current-period"]')).toBeNull();
+    expect(document.querySelector('[data-setting-row="time-zone"]')).toBeNull();
     expect(document.querySelector('[data-project-section="template-routes"]')).toBeNull();
   });
 
@@ -195,9 +208,9 @@ describe('✎ 24.11: ProjectSettingsPage — вкладки Templates і General
     serve();
     render(wrap(<ProjectSettingsPage projectId={7} view="general" />));
 
-    await waitFor(() => expect(document.querySelector('[data-project-section="current-period"]')).not.toBeNull());
-    expect(document.querySelector('[data-project-section="policy"]')).not.toBeNull();
-    expect(document.querySelector('[data-project-section="time-zone"]')?.textContent).toContain('Asia/Aqtau');
+    await waitFor(() => expect(document.querySelector('[data-setting-row="current-period"]')).not.toBeNull());
+    await waitFor(() => expect(document.querySelector('[data-setting-row="policies"]')).not.toBeNull());
+    expect(document.querySelector('[data-setting-row="time-zone"]')?.textContent).toContain('Asia/Aqtau');
     expect(document.querySelector('[data-project-section="templates"]')).toBeNull();
     expect(document.querySelector('[data-project-section="route"]')).toBeNull();
   });

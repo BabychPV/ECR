@@ -1,3 +1,4 @@
+using Ecr.Application.Documents.CellSources;
 using Ecr.Application.Documents.Dto;
 using Ecr.Application.Documents.FormulaOverride;
 using Ecr.Application.Errors;
@@ -29,6 +30,14 @@ namespace Ecr.Application.Documents;
 /// (<c>Origin = FormulaOverride</c> + <c>Reason</c> / <c>FormulaRestored</c>).</item>
 /// </list>
 /// ⛔ Причина — лише в журналі й позначці; у тексти відмов вона не потрапляє (нерозкриття, <c>DenyLeakGuardTests</c>).
+/// <para>
+/// ✎ D-603 (крок 5): комірка, прив'язана до PI (<c>ext.CellSourceBinding</c>), — ТОЙ САМИЙ механізм: ручне значення
+/// (причина обов'язкова, право те саме) ставить позначку з <c>SourceKind = Pi</c> і <c>BindingId</c>, журнал —
+/// <c>SourceOverride</c>; дозвіл — прапорець ПРИВ'ЯЗКИ, перечитаний під спільним замком її рядка в команді позначок.
+/// Видалення = повернення до PI: позначка знімається, і в тій самій транзакції в комірку лягає останнє значення PI
+/// (<c>ext.CellSourceValue</c>, рядок значення — під <c>UPDLOCK</c> до коміту); значення ще немає — комірка порожня.
+/// Журнал — <c>SourceRestored</c> (НЕ людина: наступна згортка має право оновити число).
+/// </para>
 /// </remarks>
 public sealed partial class PatchCellsHandler
 {
@@ -43,6 +52,15 @@ public sealed partial class PatchCellsHandler
 
         /// <summary>Комірки, що повертаються до формули (позначка є, значення знімається).</summary>
         public HashSet<(string RowKey, int ColumnDefId)> Restores { get; } = [];
+
+        /// <summary>✎ D-603: нові/змінені ручні значення замість PI → прив'язка (позначка з <c>SourceKind = Pi</c>).</summary>
+        public Dictionary<(string RowKey, int ColumnDefId), int> SourceBindings { get; } = [];
+
+        /// <summary>
+        /// ✎ D-603: комірки з <see cref="Restores"/>, що повертаються до PI → прив'язка. Значення PI лягає в комірку
+        /// (upsert) або, коли його ще немає, комірка видаляється.
+        /// </summary>
+        public Dictionary<(string RowKey, int ColumnDefId), int> SourceRestores { get; } = [];
 
         public bool IsEmpty => Reasons.Count == 0 && Restores.Count == 0;
     }
@@ -75,6 +93,9 @@ public sealed partial class PatchCellsHandler
         var plan = new FormulaOverridePlan();
         var reasons = RequestedReasons(request, context);
 
+        // ✎ D-603: прив'язки таблиці до PI — з кешу похідних версії (зазвичай нуль звернень).
+        var sources = await SourceBindingsAsync(context, ct).ConfigureAwait(false);
+
         var routedTable = monthRouter is { Enabled: true } && monthRouter.AppliesToTable(context.Table);
 
         var upserts = new List<CellRecord>(planned.Upserts.Count);
@@ -101,9 +122,16 @@ public sealed partial class PatchCellsHandler
             }
 
             // ⛔ Вимкнений прапорець: наявне ручне значення лишається (його можна повернути), нового — не можна.
-            if (!policy.Allows(cell.RowKey, column))
+            // ✎ D-603: для комірки, прив'язаної до PI, — прапорець прив'язки.
+            var binding = sources.GetValueOrDefault(cell);
+            if (!(binding is null ? policy.Allows(cell.RowKey, column) : binding.AllowManualOverride))
             {
                 throw CalculatedCellRefusal();
+            }
+
+            if (binding is not null)
+            {
+                plan.SourceBindings[cell] = binding.Id;
             }
 
             try
@@ -146,20 +174,130 @@ public sealed partial class PatchCellsHandler
                     .ReadAsync([.. restoreCandidates.Select(c => c.Address).Where(a => !IsPlaceholder(a.TableRowId))], ct)
                     .ConfigureAwait(false);
 
+            List<(CellAddress Address, int BindingId)>? piRestores = null;
             foreach (var (address, cell) in restoreCandidates)
             {
-                if (existing.ContainsKey(address))
+                if (existing.TryGetValue(address, out var mark))
                 {
                     plan.Restores.Add(cell);
+                    if (mark.SourceKind == CellOverrideSourceKind.Pi && mark.BindingId is { } bindingId)
+                    {
+                        // ✎ D-603: повернення до PI — значення PI, а не перерахунок (нижче).
+                        plan.SourceRestores[cell] = bindingId;
+                        (piRestores ??= []).Add((address, bindingId));
+                        continue;
+                    }
+
                     deletes.Add(address);
                 }
 
                 // Інакше — no-op: обчислене значення не стирається.
             }
+
+            if (piRestores is not null)
+            {
+                await PlanSourceRestoresAsync(context, piRestores, upserts, deletes, ct).ConfigureAwait(false);
+            }
         }
 
         context.OverridePlan = plan.IsEmpty ? null : plan;
         return planned with { Upserts = upserts, Deletes = deletes };
+    }
+
+    /// <summary>✎ D-603: діючі прив'язки таблиці батчу до PI; порожньо — немає (чи сховища немає в тестах).</summary>
+    private async Task<IReadOnlyDictionary<(string RowKey, int ColumnDefId), CellSourceBindingFact>> SourceBindingsAsync(
+        RequestContext context, CancellationToken ct)
+    {
+        if (cellSources is null)
+        {
+            return new Dictionary<(string, int), CellSourceBindingFact>();
+        }
+
+        var set = await cellSources.ForVersionAsync(context.Snapshot.TemplateVersionId, ct).ConfigureAwait(false);
+        return set.ForTable(context.Table.Id);
+    }
+
+    /// <summary>
+    /// ✎ D-603: повернення до PI в плані — останнє значення PI (один запит на батч) стає записом комірки, а якщо значення
+    /// ще немає — видаленням. Під замком транзакції значення перечитується (<see cref="ReconcileSourceRestoresAsync"/>).
+    /// </summary>
+    private async Task PlanSourceRestoresAsync(
+        RequestContext context,
+        List<(CellAddress Address, int BindingId)> restores,
+        List<CellRecord> upserts,
+        List<CellAddress> deletes,
+        CancellationToken ct)
+    {
+        var values = cellSources is null
+            ? new Dictionary<int, CellSourceValueFact>()
+            : await cellSources
+                .ReadValuesAsync(context.Instance.TableInstanceId, context.PeriodKey.Value, ct)
+                .ConfigureAwait(false);
+
+        foreach (var (address, bindingId) in restores)
+        {
+            if (values.TryGetValue(bindingId, out var stored) && stored.Value is { } value)
+            {
+                upserts.Add(new CellRecord(address, context.Table.Id, SourceValue(value)));
+            }
+            else
+            {
+                deletes.Add(address);
+            }
+        }
+    }
+
+    /// <summary>Значення PI як введене значення комірки (не обчислене формулою).</summary>
+    private static CellValueData SourceValue(decimal value) => new() { ValueNumeric = value, IsCalculated = false };
+
+    /// <summary>
+    /// ✎ D-603: у ПОТОЧНІЙ транзакції — значення PI повернених комірок перечитуються під <c>UPDLOCK, HOLDLOCK</c> і
+    /// звіряються з планом НА МІСЦІ (ті самі списки йдуть у запис комірок і журнал): згортка, що встигла оновити
+    /// значення між планом і замком, не лишає в комірці старого числа, а пізніша — чекає на коміт і пише сама.
+    /// </summary>
+    private async Task ReconcileSourceRestoresAsync(RequestContext context, CellChangeLists applied, CancellationToken ct)
+    {
+        if (context.OverridePlan is not { SourceRestores.Count: > 0 } plan || cellSources is null)
+        {
+            return;
+        }
+
+        var locked = await cellSources
+            .LockValuesAsync(
+                context.Instance.TableInstanceId, context.PeriodKey.Value, [.. plan.SourceRestores.Values.Distinct()], ct)
+            .ConfigureAwait(false);
+
+        for (var i = applied.Upserts.Count - 1; i >= 0; i--)
+        {
+            var upsert = applied.Upserts[i];
+            if (KeyOf(applied, upsert.Address) is not { } key || !plan.SourceRestores.TryGetValue(key, out var bindingId))
+            {
+                continue;
+            }
+
+            if (locked.GetValueOrDefault(bindingId) is { } value)
+            {
+                applied.Upserts[i] = upsert with { Value = SourceValue(value) };
+            }
+            else
+            {
+                applied.Upserts.RemoveAt(i);
+                applied.Deletes.Add(upsert.Address);
+            }
+        }
+
+        for (var i = applied.Deletes.Count - 1; i >= 0; i--)
+        {
+            var delete = applied.Deletes[i];
+            if (KeyOf(applied, delete) is { } key
+                && plan.SourceRestores.TryGetValue(key, out var bindingId)
+                && locked.GetValueOrDefault(bindingId) is { } value
+                && !applied.Upserts.Any(u => u.Address == delete))
+            {
+                applied.Deletes.RemoveAt(i);
+                applied.Upserts.Add(new CellRecord(delete, context.Table.Id, SourceValue(value)));
+            }
+        }
     }
 
     /// <summary>Причини з тіла запиту: <c>(RowKey, ColumnDefId)</c> → сира причина.</summary>
@@ -316,13 +454,21 @@ public sealed partial class PatchCellsHandler
         {
             if (KeyOf(applied, upsert.Address) is { } key && plan.Reasons.TryGetValue(key, out var reason))
             {
-                marks.Add(new CellFormulaOverride(
-                    upsert.Address, context.Instance.TableInstanceId, reason, context.UserId, now));
+                // ✎ D-603: ручне значення замість PI — позначка з видом джерела й прив'язкою; дозвіл прив'язки сховище
+                // перечитує під спільним замком її рядка в команді постановки.
+                marks.Add(plan.SourceBindings.TryGetValue(key, out var bindingId)
+                    ? CellFormulaOverride.ReplacingPi(
+                        upsert.Address, context.Instance.TableInstanceId, bindingId, reason, context.UserId, now)
+                    : new CellFormulaOverride(
+                        upsert.Address, context.Instance.TableInstanceId, reason, context.UserId, now));
             }
         }
 
+        // ✎ D-603: повернення до PI в плані — запис значення PI (upsert), а не видалення.
         var removals = applied.Deletes
-            .Where(d => KeyOf(applied, d) is { } key && plan.Restores.Contains(key))
+            .Concat(applied.Upserts.Select(u => u.Address))
+            .Where(a => KeyOf(applied, a) is { } key && plan.Restores.Contains(key))
+            .Distinct()
             .ToList();
 
         // ✎ Аудит 31.10 (F3): прапорець формули — з БАЗИ під спільним замком рядка формули в ТІЙ САМІЙ команді, що
@@ -333,7 +479,7 @@ public sealed partial class PatchCellsHandler
         {
             var policy = FormulaOverridePolicy.For(context.Table);
             var ids = new HashSet<int>();
-            foreach (var mark in marks)
+            foreach (var mark in marks.Where(m => m.SourceKind == CellOverrideSourceKind.Formula))
             {
                 if (KeyOf(applied, mark.Address) is { } key
                     && policy.FormulaOf(key.RowKey, context.Snapshot.ColumnsById[key.ColumnDefId]) is { } formula)
@@ -349,15 +495,21 @@ public sealed partial class PatchCellsHandler
         {
             throw CalculatedCellRefusal();
         }
+
+        await ReconcileSourceRestoresAsync(context, applied, ct).ConfigureAwait(false);
     }
 
     /// <summary>Причини ручних значень за адресами застосованих змін — для журналу.</summary>
-    private static (Dictionary<CellAddress, string>? Reasons, HashSet<CellAddress>? Restored) AuditOverrides(
-        RequestContext context, CellChangeLists applied)
+    /// <remarks>
+    /// ✎ D-603: <c>Sourced</c> — адреси, де обчислене значення — з PI (ручне значення замість PI чи повернення до PI):
+    /// журнал пише <c>SourceOverride</c>/<c>SourceRestored</c> замість <c>FormulaOverride</c>/<c>FormulaRestored</c>.
+    /// </remarks>
+    private static (Dictionary<CellAddress, string>? Reasons, HashSet<CellAddress>? Restored, HashSet<CellAddress>? Sourced)
+        AuditOverrides(RequestContext context, CellChangeLists applied)
     {
         if (context.OverridePlan is not { } plan)
         {
-            return (null, null);
+            return (null, null, null);
         }
 
         var reasons = new Dictionary<CellAddress, string>();
@@ -370,9 +522,20 @@ public sealed partial class PatchCellsHandler
         }
 
         var restored = applied.Deletes
-            .Where(d => KeyOf(applied, d) is { } key && plan.Restores.Contains(key))
+            .Concat(applied.Upserts.Select(u => u.Address))
+            .Where(a => KeyOf(applied, a) is { } key && plan.Restores.Contains(key))
             .ToHashSet();
 
-        return (reasons, restored);
+        HashSet<CellAddress>? sourced = null;
+        if (plan.SourceBindings.Count > 0 || plan.SourceRestores.Count > 0)
+        {
+            sourced = applied.Deletes
+                .Concat(applied.Upserts.Select(u => u.Address))
+                .Where(a => KeyOf(applied, a) is { } key
+                            && (plan.SourceBindings.ContainsKey(key) || plan.SourceRestores.ContainsKey(key)))
+                .ToHashSet();
+        }
+
+        return (reasons, restored, sourced);
     }
 }

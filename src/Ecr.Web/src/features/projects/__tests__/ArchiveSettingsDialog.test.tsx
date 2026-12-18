@@ -3,6 +3,7 @@ import { configure, fireEvent, render, screen, waitFor, within } from '@testing-
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ProjectSummary } from '@/features/projects/projectYear';
+import { ArchiveSettingsRow } from '@/features/projects/ArchiveSettingsRow';
 import { ProjectRolloverSection } from '@/features/projects/ProjectRolloverSection';
 import type { ArchiveTransferPreviewView, ProjectArchiveSettingsView } from '@/features/projects/archive/archiveSettingsApi';
 import { loadCatalog } from '@/shared/i18n';
@@ -98,6 +99,8 @@ async function show(props: Partial<Parameters<typeof ProjectRolloverSection>[0]>
     <MantineProvider theme={testTheme}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <ProjectRolloverSection project={Project} canManage={false} canManageDefault {...props} />
+          {/* ✎ project-general-ui: «Archive settings…» — рядок групи «Time zone and archive»; сторінка показує його за глобальним `Project.Manage`. */}
+          {(props.canManageDefault ?? true) && <ArchiveSettingsRow />}
       </QueryClientProvider>
     </MantineProvider>,
   );

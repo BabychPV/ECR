@@ -372,6 +372,48 @@ public sealed class ArchiveTamperDetectionTests(SqlServerFixture sql)
         }
     }
 
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-603")]
+    public async Task Еталон_до_D603_не_дає_хибної_знахідки_доповнюється_і_далі_ловить_правку_виду_джерела()
+    {
+        // ⛔ Шлях оновлення: еталони на живих базах — без виду 11 (вид джерела ручного значення й прив'язка). Звірка
+        //    «відсутнє = 0» дала б хибну знахідку на кожен рік із ручними значеннями; збіглий еталон доповнюється.
+        var doc = await ArrangeArchivedAsync(withExtras: true);
+        try
+        {
+            var (_, written) = await ReferenceAsync(withReferenceOnly: false);
+            Assert.Contains("\"osh\":", written!, StringComparison.Ordinal);
+            var legacy = WithoutFields(written!, "os", "osh");
+            await ExecuteAsync($"""
+                UPDATE itg.ArchiveRun SET ChecksumSourceJson = N'{legacy}', ChecksumTargetJson = N'{legacy}'
+                 WHERE Direction = N'ToArchive' AND FromPeriodKey <= {Period} AND ToPeriodKey >= {Period}
+                   AND ChecksumTargetJson = N'{written}';
+                """);
+
+            await RunJobAsync();
+
+            Assert.Null(await TamperFindingAsync());
+            var (source, extended) = await ReferenceAsync(withReferenceOnly: false);
+            Assert.Equal(source, extended);
+            Assert.Contains("\"osh\":", extended!, StringComparison.Ordinal);
+
+            // Правка лише виду джерела й прив'язки: вид 6 (причина, автор, час) її не бачить — ловить вид 11.
+            await ExecuteAsync($"UPDATE arc.CellFormulaOverride SET SourceKind = 1, BindingId = 2147483647 WHERE PeriodKey = {Period} AND TableRowId = {doc.RowIds[1]};");
+
+            await RunJobAsync();
+
+            Assert.NotNull(await TamperFindingAsync());
+        }
+        finally
+        {
+            // ⚠ Прив'язки 2147483647 немає: розархівація впала б на FK_CellFormulaOverride_Binding — повертаємо як було.
+            await ExecuteAsync($"UPDATE arc.CellFormulaOverride SET SourceKind = 0, BindingId = NULL WHERE PeriodKey = {Period} AND TableRowId = {doc.RowIds[1]};");
+            await RestoreAsync(doc.ProjectId);
+        }
+    }
+
     /// <summary>Еталон без названих полів кожного періоду (формат до P4).</summary>
     private static string WithoutFields(string json, params string[] names)
     {

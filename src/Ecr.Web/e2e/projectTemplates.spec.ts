@@ -175,7 +175,7 @@ test.describe('B74 project templates', () => {
     // General: поточний період і часовий пояс; таблиці шаблонів там немає.
     await page.locator('[data-project-tab="general"]').click();
     await expect(page).toHaveURL(new RegExp(`/projects/${String(projectId)}/general$`));
-    await expect(page.locator('[data-project-section="current-period"]')).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('[data-setting-row="current-period"]')).toBeVisible({ timeout: 60_000 });
     await expect(page.locator('[data-project-time-zone]')).toHaveText('UTC');
     await expect(page.getByTestId('project-templates')).toHaveCount(0);
   });

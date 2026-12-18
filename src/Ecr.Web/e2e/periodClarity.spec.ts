@@ -106,8 +106,8 @@ test.describe('Period clarity', () => {
     const { card } = await partlySubmittedDocument(page);
 
     await page.goto(`/projects/${String(card.projectId)}/general`);
-    const section = page.locator('[data-project-section="current-period"]');
-    await expect(section.locator('[data-current-period-mode="Auto"]')).toBeVisible({ timeout: 60_000 });
+    const section = page.locator('[data-setting-row="current-period"]');
+    await expect(page.locator('[data-setting-row="current-period"][data-current-period-mode="Auto"]')).toBeVisible({ timeout: 60_000 });
     await expect(section.locator('[data-current-period-badge]')).toHaveText(/Automatic by date/);
 
     await section.getByRole('button', { name: /^Pin/ }).click();
@@ -117,11 +117,13 @@ test.describe('Period clarity', () => {
     await dialog.getByRole('textbox', { name: /Reason/ }).fill('e2e: period clarity pin');
     await dialog.getByRole('button', { name: /^Make current$/ }).click();
 
-    await expect(section.locator('[data-current-period-mode="Pinned"]')).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('[data-setting-row="current-period"][data-current-period-mode="Pinned"]')).toBeVisible({ timeout: 60_000 });
     await expect(section.locator('[data-current-period-badge]')).toHaveText(/Pinned to/);
 
-    await section.getByRole('button', { name: /^Back to automatic$/ }).click();
-    await expect(section.locator('[data-current-period-mode="Auto"]')).toBeVisible({ timeout: 60_000 });
+    // ✎ project-general-ui: «Back to automatic» — у діалозі зміни періоду.
+    await section.getByRole('button', { name: /^Pin/ }).click();
+    await page.getByRole('dialog').getByRole('button', { name: /^Back to automatic$/ }).click();
+    await expect(page.locator('[data-setting-row="current-period"][data-current-period-mode="Auto"]')).toBeVisible({ timeout: 60_000 });
     await expect(section.locator('[data-current-period-badge]')).toHaveText(/Automatic by date/);
   });
 

@@ -40,6 +40,8 @@ public sealed class ArchiveMirrorTests(SqlServerFixture sql)
     [InlineData("calc.CalculationStep", "arc.CalculationStep")]
     [InlineData("aud.CellChange", "arc.CellChange")]
     [InlineData("aud.CellChange", "arc.AuditCellChange")]
+    // ✎ D-603: позначки ручних значень переїжджають в архів цілком (rowversion у них немає) — і SourceKind/BindingId теж.
+    [InlineData("doc.CellFormulaOverride", "arc.CellFormulaOverride")]
     public async Task Кожна_колонка_джерела_має_дзеркало_в_архіві(string source, string archive)
     {
         var sourceColumns = await ColumnsAsync(source);

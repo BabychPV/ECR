@@ -18,6 +18,7 @@ import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { AddSourceEntityModal, InfoMark } from './AddSourceEntityModal';
 import { KeyAttributeModal } from './KeyAttributeModal';
 import { ReclassifyEntitiesModal } from './ReclassifyEntitiesModal';
+import { ElementIdsModal } from './ElementIdsModal';
 import { sourceEntityLabel } from './sourceEntityKind';
 import { entityRowView, externalCalcHref, ownEntities, showUnboundNote } from './connectionPageModel';
 import type { DataSource } from './dataSourceApi';
@@ -77,6 +78,7 @@ export function SourceEntitiesTab({
   const [adding, setAdding] = useState(false);
   const [wizard, setWizard] = useState(false);
   const [reclassifying, setReclassifying] = useState(false);
+  const [resolvingIds, setResolvingIds] = useState(false);
   const session = useSession();
   const [policyFor, setPolicyFor] = useState<number | null>(null);
   const [keyFor, setKeyFor] = useState<number | null>(null);
@@ -155,6 +157,13 @@ export function SourceEntitiesTab({
               <Hint label={t('piflow.reclassifyHint')}>
                 <Button variant="default" onClick={() => setReclassifying(true)} data-reclassify-open="">
                   {t('piflow.reclassifyButton')}
+                </Button>
+              </Hint>
+            )}
+            {own.length > 0 && (
+              <Hint label={t('piflow.elementIdsHint')}>
+                <Button variant="default" onClick={() => setResolvingIds(true)} data-element-ids-open="">
+                  {t('piflow.elementIdsButton')}
                 </Button>
               </Hint>
             )}
@@ -404,6 +413,8 @@ export function SourceEntitiesTab({
       {reclassifying && (
         <ReclassifyEntitiesModal dataSourceId={source.id} onClose={() => setReclassifying(false)} />
       )}
+
+      {resolvingIds && <ElementIdsModal dataSourceId={source.id} onClose={() => setResolvingIds(false)} />}
 
       {keying !== undefined && (
         <KeyAttributeModal

@@ -30,6 +30,8 @@ function stateLabel(state: PipelineStepState): string {
       return t('pipeline.state.off');
     case 'error':
       return t('pipeline.state.error');
+    case 'syncing':
+      return t('pipeline.state.syncing');
   }
 }
 
@@ -40,6 +42,7 @@ const Colors: Readonly<Record<PipelineStepState, string>> = {
   warn: 'statusWarning',
   off: 'gray',
   error: 'statusError',
+  syncing: 'gray',
 };
 
 export function PipelineStepBadge({ state }: { readonly state: PipelineStepState }): JSX.Element {

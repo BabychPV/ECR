@@ -491,7 +491,14 @@ public sealed record WindowRequest(
     DateTime ToUtc,
     SourceSummaryKind Summary,
     bool IsStep,
-    TimeSpan? MaxGap = null);
+    TimeSpan? MaxGap = null)
+{
+    /// <summary>
+    /// ✎ all1217-pi-data-flow: ID елемента AF, який адресує <see cref="SourcePath"/> (сутність з визначеним ID); <c>null</c> —
+    /// адаптер шукає елемент за іменем, як раніше. Імена AF не унікальні — з ID читається саме цей елемент.
+    /// </summary>
+    public string? ElementId { get; init; }
+}
 
 /// <summary>Згорнуте вікно.</summary>
 /// <param name="Value">Число в одиниці джерела; <c>null</c> — згортати не було чого.</param>
@@ -637,7 +644,52 @@ public sealed record CollectionRequest(
     DateTime ToUtc,
     int MaxPoints,
     SourceQueryKind Kind = SourceQueryKind.Raw,
-    TimeSpan? Step = null);
+    TimeSpan? Step = null)
+{
+    /// <summary>
+    /// ✎ all1217-pi-data-flow: ID елемента AF адреси; <c>null</c> — не відомий (читання за іменем, як раніше). Імена
+    /// елементів AF не унікальні: коли ID задано, адаптер шукає елемент (і його шаблон) за ID, а ім'я в
+    /// <see cref="SourcePath"/> — лише показ і природний ключ точки (там може стояти <c>ім'я{ID}</c> для однойменних).
+    /// </summary>
+    public string? ElementId { get; init; }
+}
+
+/// <summary>
+/// ✎ all1217-pi-data-flow: адаптер, що розгортає атрибут шаблону з ID кожного елемента (імена AF не унікальні). Окремий
+/// порт (як <c>IBatchCollectionSource</c>): адаптер без нього розгортається <see cref="IExternalDataSource.ExpandTemplateAttributeAsync"/>
+/// без ID, підміни <see cref="IExternalDataSource"/> у тестах чинні.
+/// </summary>
+public interface ITemplateElementExpansionSource
+{
+    /// <summary>Адреси <c>елемент|атрибут</c> кожного елемента шаблону з ID (однойменні — <c>ім'я{ID}|атрибут</c>).</summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="templateAttribute">Код атрибута шаблону <c>шаблон|атрибут</c>.</param>
+    /// <param name="keyOwners">
+    /// ✎ огляд L #1312 MED-2: уже видані адреси сутності (адреса → ID елемента, <see cref="ISourceElementKeyStore"/>):
+    /// елемент із виданою адресою лишає її, нові однойменні отримують <c>ім'я{ID}</c> — ключ точки не переїжджає.
+    /// </param>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<SourceElementAddress>> ExpandTemplateAttributeElementsAsync(
+        int dataSourceId, string templateAttribute, IReadOnlyDictionary<string, string> keyOwners, CancellationToken ct);
+}
+
+/// <summary>
+/// ✎ all1217-pi-data-flow: адаптер, що визначає елементи за ID одним запитом на прогін (до читання значень), а не
+/// окремим запитом на кожну адресу. Окремий порт: адаптер без нього читає за ID як уміє (або за іменем).
+/// </summary>
+public interface IElementIdPrimingSource
+{
+    /// <summary>Готує (кешує на прогін) елементи з <paramref name="elementIds"/>.</summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="elementIds">ID елементів адрес прогону.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task PrimeElementIdsAsync(int dataSourceId, IReadOnlyCollection<string> elementIds, CancellationToken ct);
+}
+
+/// <summary>✎ all1217-pi-data-flow: адреса збору з ID елемента AF (<c>null</c> — транспорт ID не дає).</summary>
+/// <param name="Path">Адреса <c>елемент|атрибут</c> (для однойменних елементів — <c>ім'я{ID}|атрибут</c>).</param>
+/// <param name="ElementId">ID елемента AF.</param>
+public sealed record SourceElementAddress(string Path, string? ElementId);
 
 /// <summary>Прочитане з джерела плюс те, що прочитати не вдалося.</summary>
 /// <remarks>

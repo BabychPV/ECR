@@ -53,7 +53,64 @@ public interface ICellSourceStore
     public Task<CellLastWrite?> LastWriteAsync(
         long documentId, int tableDefId, string rowKey, int columnDefId, IReadOnlyList<int> periodKeys, CancellationToken ct,
         long? sheetCopyId = null);
+
+    /// <summary>
+    /// ✎ D-603: активна прив'язка комірки до PI (<c>ext.CellSourceBinding</c>) з мапінгом-якорем, останнє значення PI
+    /// екземпляра (<c>ext.CellSourceValue</c>), значення комірки й позначка ручного значення замість PI
+    /// (<c>doc.CellFormulaOverride</c>, вид PI) — ОДНИМ запитом; <c>null</c> — прив'язки немає.
+    /// </summary>
+    /// <param name="tableInstanceId">Екземпляр таблиці (оригінал, не копія аркуша).</param>
+    /// <param name="periodKey">Період екземпляра.</param>
+    /// <param name="tableDefId">Таблиця шаблону екземпляра.</param>
+    /// <param name="columnDefId">Колонка.</param>
+    /// <param name="rowKey">Ключ рядка.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<CellBindingState?> BindingAsync(
+        long tableInstanceId, int periodKey, int tableDefId, int columnDefId, string rowKey, CancellationToken ct);
 }
+
+/// <summary>✎ D-603: прив'язка комірки до PI з її станом у документі.</summary>
+/// <param name="BindingId">Прив'язка.</param>
+/// <param name="Aggregation">Згортка вікна.</param>
+/// <param name="IsStep">Ряд ступінчастий.</param>
+/// <param name="WindowKind">Вид вікна.</param>
+/// <param name="StartMonthOffset">Зсув місяця початку.</param>
+/// <param name="StartDay">День початку.</param>
+/// <param name="StartHour">Година початку.</param>
+/// <param name="EndMonthOffset">Зсув місяця кінця.</param>
+/// <param name="EndDay">День кінця (виключно).</param>
+/// <param name="EndHour">Година кінця (виключно).</param>
+/// <param name="AllowManualOverride">Чи можна замінити значення PI ручним.</param>
+/// <param name="Map">Мапінг-якір збору як джерело комірки — зі згорткою ПРИВ'ЯЗКИ.</param>
+/// <param name="Value">Останнє значення PI екземпляра; <c>null</c> — синк ще не згортав.</param>
+/// <param name="CellValue">Число в комірці; <c>null</c> — порожньо.</param>
+/// <param name="Override">Позначка ручного значення замість PI; <c>null</c> — немає.</param>
+public sealed record CellBindingState(
+    int BindingId,
+    Ecr.Domain.Entities.External.AggregationKind Aggregation,
+    bool IsStep,
+    Ecr.Domain.ValueObjects.CellWindowKind WindowKind,
+    int StartMonthOffset,
+    int StartDay,
+    int StartHour,
+    int EndMonthOffset,
+    int EndDay,
+    int EndHour,
+    bool AllowManualOverride,
+    CellSourceMap Map,
+    CellSourceValueState? Value,
+    decimal? CellValue,
+    CellPiOverrideView? Override);
+
+/// <summary>✎ D-603: останнє значення PI комірки (<c>ext.CellSourceValue</c>).</summary>
+/// <param name="Value">Згорнуте значення; <c>null</c> — придатних точок немає.</param>
+/// <param name="PercentGood">Покриття, %.</param>
+/// <param name="PointCount">Скільки точок увійшло.</param>
+/// <param name="WindowStartUtc">Початок вікна, яким згорнуто (UTC).</param>
+/// <param name="WindowEndUtc">Кінець вікна (UTC, виключно).</param>
+/// <param name="FoldedAt">Коли згорнуто (UTC).</param>
+public sealed record CellSourceValueState(
+    decimal? Value, decimal? PercentGood, int PointCount, DateTime WindowStartUtc, DateTime WindowEndUtc, DateTime FoldedAt);
 
 /// <summary>Стан згортки для комірки.</summary>
 public enum CellFoldState

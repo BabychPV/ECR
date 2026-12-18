@@ -338,6 +338,7 @@
         "type": "object"
       },
       "AggregationKind": {
+        "description": "Як згорнути точки періоду в одне число (`D-118`).",
         "enum": [
           "Sum",
           "Avg",
@@ -346,8 +347,7 @@
           "Last",
           "First",
           "TimeWeightedAvg",
-          "TimeIntegral",
-          null
+          "TimeIntegral"
         ]
       },
       "AirAddedColumnDto": {
@@ -5397,6 +5397,266 @@
         ],
         "type": "object"
       },
+      "CellBindingDto": {
+        "description": "Прив'язка комірки до PI у відповіді (`D-603`).",
+        "properties": {
+          "aggregation": {
+            "$ref": "#/components/schemas/AggregationKind",
+            "description": "Згортка точок вікна."
+          },
+          "allowManualOverride": {
+            "description": "Чи можна замінити значення PI ручним.",
+            "type": "boolean"
+          },
+          "columnCode": {
+            "description": "Код колонки.",
+            "type": "string"
+          },
+          "columnDefId": {
+            "description": "Місячна колонка.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "entityFieldMapId": {
+            "description": "Мапінг, що збирає тег; у пробному запуску з новим мапінгом — `0`.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Ідентифікатор `ext.CellSourceBinding`; у пробному запуску (`dryRun`) — `0`.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "isActive": {
+            "description": "Чи діє прив'язка.",
+            "type": "boolean"
+          },
+          "isStep": {
+            "description": "Ряд ступінчастий.",
+            "type": "boolean"
+          },
+          "monthNumber": {
+            "description": "Місяць колонки (1…12).",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "rowKey": {
+            "description": "Ключ рядка шаблону.",
+            "type": "string"
+          },
+          "rowVersion": {
+            "description": "Версія для оптимістичного блокування (hex); у пробному запуску — порожньо.",
+            "type": "string"
+          },
+          "sourceEntityId": {
+            "description": "Сутність джерела.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sourceField": {
+            "description": "Поле (тег/атрибут) у джерелі.",
+            "type": "string"
+          },
+          "tableDefId": {
+            "description": "Таблиця шаблону.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "window": {
+            "$ref": "#/components/schemas/CellWindowDto",
+            "description": "Вікно комірки."
+          }
+        },
+        "required": [
+          "id",
+          "tableDefId",
+          "columnDefId",
+          "columnCode",
+          "monthNumber",
+          "rowKey",
+          "entityFieldMapId",
+          "sourceEntityId",
+          "sourceField",
+          "aggregation",
+          "isStep",
+          "window",
+          "allowManualOverride",
+          "isActive",
+          "rowVersion"
+        ],
+        "type": "object"
+      },
+      "CellBindingFieldMapDto": {
+        "description": "Мапінг, що збирає тег прив'язок (якір збору).",
+        "properties": {
+          "created": {
+            "description": "`true` — мапінгу пари не було, заведено «сирий» (без адресата, `D-118`); `false` — використано наявний.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Ідентифікатор `ext.EntityFieldMap`; у пробному запуску з новим мапінгом — `null`.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "isActive": {
+            "description": "Чи мапінг збирає; на паузі — прив'язки значень не отримають, доки його не відновлять.",
+            "type": "boolean"
+          },
+          "sourceEntityId": {
+            "description": "Сутність джерела.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sourceField": {
+            "description": "Поле в джерелі.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sourceEntityId",
+          "sourceField",
+          "created",
+          "isActive"
+        ],
+        "type": "object"
+      },
+      "CellBindingView": {
+        "description": "✎ D-603: прив'язка комірки до PI у «Звідки це значення».",
+        "properties": {
+          "aggregation": {
+            "$ref": "#/components/schemas/AggregationKind",
+            "description": "Згортка вікна."
+          },
+          "allowManualOverride": {
+            "description": "Чи можна замінити значення PI ручним.",
+            "type": "boolean"
+          },
+          "bindingId": {
+            "description": "Прив'язка (`ext.CellSourceBinding`).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "cellValue": {
+            "description": "Число в комірці.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "foldedAt": {
+            "description": "Коли згорнуто (UTC).",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fromUtc": {
+            "description": "Початок вікна, UTC; `null` — місяць колонки поза періодом.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isStep": {
+            "description": "Ряд ступінчастий.",
+            "type": "boolean"
+          },
+          "localFrom": {
+            "description": "Початок вікна цієї комірки в поясі проєкту (`yyyy-MM-ddTHH:mm`), включно.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "localTo": {
+            "description": "Кінець вікна в поясі проєкту, виключно.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "override": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CellPiOverrideView",
+                "description": "Ручне значення замість PI; `null` — комірку тримає PI."
+              }
+            ]
+          },
+          "percentGood": {
+            "description": "Покриття вікна, %.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "piValue": {
+            "description": "Останнє значення PI (`ext.CellSourceValue`); `null` — немає придатних точок або ще не згорнуто.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pointCount": {
+            "description": "Точок у згортці; `null` — синк ще не згортав.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "timeZoneId": {
+            "description": "Пояс проєкту.",
+            "type": "string"
+          },
+          "toUtc": {
+            "description": "Кінець вікна, UTC (виключно).",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "window": {
+            "$ref": "#/components/schemas/CellWindowDto",
+            "description": "Вікно прив'язки (вид і межі)."
+          }
+        },
+        "required": [
+          "bindingId",
+          "aggregation",
+          "isStep",
+          "window",
+          "localFrom",
+          "localTo",
+          "fromUtc",
+          "toUtc",
+          "timeZoneId",
+          "allowManualOverride",
+          "piValue",
+          "percentGood",
+          "pointCount",
+          "foldedAt",
+          "cellValue",
+          "override"
+        ],
+        "type": "object"
+      },
       "CellCalcErrorDto": {
         "description": "✎ C-1 (D-475): стан помилки формули комірки зрізу.",
         "properties": {
@@ -6027,6 +6287,42 @@
         ],
         "type": "object"
       },
+      "CellPiOverrideView": {
+        "description": "✎ D-603: позначка ручного значення замість PI (`doc.CellFormulaOverride`, вид PI).",
+        "properties": {
+          "reason": {
+            "description": "Чинна причина.",
+            "type": "string"
+          },
+          "setAt": {
+            "description": "Коли (UTC).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "setBy": {
+            "description": "Хто поставив (ім'я); `null` — користувача немає.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "description": "Ручне значення (число в комірці).",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "value",
+          "reason",
+          "setBy",
+          "setAt"
+        ],
+        "type": "object"
+      },
       "CellSourceEvent": {
         "description": "Подія журналу покриття.",
         "properties": {
@@ -6158,9 +6454,99 @@
         ],
         "type": "object"
       },
+      "CellSourceSliceDto": {
+        "description": "✎ D-603: комірка, прив'язана до PI, у зрізі — для значка «PI», підказки й повернення.",
+        "properties": {
+          "aggregation": {
+            "description": "Згортка (назва `AggregationKind`).",
+            "type": "string"
+          },
+          "allowManualOverride": {
+            "description": "Чи прив'язка ЗАРАЗ дозволяє ручне значення.",
+            "type": "boolean"
+          },
+          "bindingId": {
+            "description": "Прив'язка (`ext.CellSourceBinding.Id`).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "foldedAt": {
+            "description": "Коли згорнуто (UTC); `null` — значення ще немає.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isStep": {
+            "description": "Ступінчаста інтерполяція.",
+            "type": "boolean"
+          },
+          "percentGood": {
+            "description": "Покриття, %; `null` — невідоме.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "piValue": {
+            "description": "Останнє значення PI; `null` — ще не згорнуто або точок не було.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "window": {
+            "$ref": "#/components/schemas/CellSourceWindowDto",
+            "description": "Вікно комірки (межі відносно місяця колонки, у поясі проєкту)."
+          },
+          "windowEnd": {
+            "description": "Кінець вікна останньої згортки (UTC, виключно).",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "windowStart": {
+            "description": "Початок вікна останньої згортки (UTC, включно).",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "bindingId",
+          "aggregation",
+          "isStep",
+          "window",
+          "allowManualOverride",
+          "piValue",
+          "foldedAt",
+          "percentGood",
+          "windowStart",
+          "windowEnd"
+        ],
+        "type": "object"
+      },
       "CellSourceView": {
         "description": "Звідки комірка отримує значення з PI.",
         "properties": {
+          "binding": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CellBindingView",
+                "description": "✎ D-603: прив'язка комірки до PI; `null` — комірка не прив'язана."
+              }
+            ]
+          },
           "eventSources": {
             "description": "D-465: події PI, що ведуть рядок комірки (рядок `EF-…`); порожньо — не рядок події.",
             "items": {
@@ -6183,6 +6569,26 @@
           },
           "periodToUtc": {
             "description": "Кінець вікна згортки (UTC, виключно).",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rangeFromUtc": {
+            "description": "✎ D-603: початок діапазону, за яким пораховано точки (`pointCount`), UTC; без параметрів — вікно комірки.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rangeIsCustom": {
+            "description": "✎ D-603: діапазон названо запитом (`from`/`to`, лише з правом інтеграції).",
+            "type": "boolean"
+          },
+          "rangeToUtc": {
+            "description": "✎ D-603: кінець діапазону точок (UTC, виключно).",
             "format": "date-time",
             "type": [
               "null",
@@ -6218,6 +6624,55 @@
           "windowPeriodKey",
           "windowMonth",
           "eventSources"
+        ],
+        "type": "object"
+      },
+      "CellSourceWindowDto": {
+        "description": "✎ D-603: вікно комірки (`CellWindowSpec`): початок включно, кінець виключно; день `0` — останній день місяця.",
+        "properties": {
+          "endDay": {
+            "description": "День кінця.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "endHour": {
+            "description": "Година кінця.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "endMonthOffset": {
+            "description": "Зсув місяця кінця.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "kind": {
+            "description": "`CalendarMonth` чи `Custom`.",
+            "type": "string"
+          },
+          "startDay": {
+            "description": "День початку.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "startHour": {
+            "description": "Година початку.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "startMonthOffset": {
+            "description": "Зсув місяця початку від місяця колонки.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "startMonthOffset",
+          "startDay",
+          "startHour",
+          "endMonthOffset",
+          "endDay",
+          "endHour"
         ],
         "type": "object"
       },
@@ -6495,6 +6950,160 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "CellWindowDto": {
+        "description": "Вікно комірки в запиті й відповіді (`D-603`): межа = (зсув місяця, день, година), кінець виключно.",
+        "properties": {
+          "endDay": {
+            "description": "День кінця, виключно (1…31; 0 — останній день місяця).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "endHour": {
+            "description": "Година кінця, виключно (0…23).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "endMonthOffset": {
+            "description": "Зсув місяця кінця (−12…12).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CellWindowKind",
+            "description": "Вид вікна; `CalendarMonth` — решта полів ігнорується."
+          },
+          "startDay": {
+            "description": "День початку (1…31; 0 — останній день місяця).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "startHour": {
+            "description": "Година початку (0…23) у поясі проєкту.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "startMonthOffset": {
+            "description": "Зсув місяця початку від місяця колонки (−12…12).",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "startMonthOffset",
+          "startDay",
+          "startHour",
+          "endMonthOffset",
+          "endDay",
+          "endHour"
+        ],
+        "type": "object"
+      },
+      "CellWindowKind": {
+        "description": "Вид вікна комірки місячної колонки (`D-603`).",
+        "enum": [
+          "CalendarMonth",
+          "Custom"
+        ]
+      },
+      "CellWindowMonthDto": {
+        "description": "Межі вікна одного місяця року.",
+        "properties": {
+          "fromUtc": {
+            "description": "Початок, UTC.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "localFrom": {
+            "description": "Початок у поясі проєкту, включно (`yyyy-MM-ddTHH:mm`, без зони).",
+            "type": "string"
+          },
+          "localTo": {
+            "description": "Кінець у поясі проєкту, виключно (`yyyy-MM-ddTHH:mm`, без зони).",
+            "type": "string"
+          },
+          "month": {
+            "description": "Місяць колонки (1…12).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "toUtc": {
+            "description": "Кінець, UTC (виключно).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "localFrom",
+          "localTo",
+          "fromUtc",
+          "toUtc"
+        ],
+        "type": "object"
+      },
+      "CellWindowPreviewDto": {
+        "description": "Межі вікна для 12 місяців року — те саме правило, що в синку (`CellWindowRule`).",
+        "properties": {
+          "months": {
+            "description": "12 місяців по порядку.",
+            "items": {
+              "$ref": "#/components/schemas/CellWindowMonthDto"
+            },
+            "type": "array"
+          },
+          "timeZoneId": {
+            "description": "Пояс (IANA), у якому пораховано межі.",
+            "type": "string"
+          },
+          "year": {
+            "description": "Рік.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "timeZoneId",
+          "months"
+        ],
+        "type": "object"
+      },
+      "CellWindowPreviewRequest": {
+        "description": "Запит меж вікна на рік.",
+        "properties": {
+          "tableDefId": {
+            "description": "Таблиця, за проєктом якої брати пояс; `null` — пояс майданчика за замовчуванням.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "window": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CellWindowDto",
+                "description": "Вікно; `null` — календарний місяць."
+              }
+            ]
+          },
+          "year": {
+            "description": "Рік (2000…2100).",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "window",
+          "tableDefId"
+        ],
         "type": "object"
       },
       "ChangeClass": {
@@ -8626,6 +9235,105 @@
           "status",
           "details",
           "at"
+        ],
+        "type": "object"
+      },
+      "CreateCellBindingsCommand": {
+        "description": "Прив'язка кількох місячних колонок одного рядка до одного тега.",
+        "properties": {
+          "aggregation": {
+            "$ref": "#/components/schemas/AggregationKind",
+            "description": "Згортка точок вікна (8 видів)."
+          },
+          "allowManualOverride": {
+            "description": "Чи можна замінити значення PI ручним; `null` — так (`D-603`, відповідь 3).",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "columnDefIds": {
+            "description": "Місячні колонки однієї таблиці (головний сценарій — M1..M12 рядка).",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "dryRun": {
+            "description": "`true` — лише перевірити й показати, що вийшло б, нічого не записуючи.",
+            "type": "boolean"
+          },
+          "isStep": {
+            "description": "Ряд ступінчастий.",
+            "type": "boolean"
+          },
+          "rowKey": {
+            "description": "Ключ рядка шаблону.",
+            "type": "string"
+          },
+          "sourceEntityId": {
+            "description": "Сутність джерела.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sourceField": {
+            "description": "Поле (тег/атрибут) у джерелі.",
+            "type": "string"
+          },
+          "window": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CellWindowDto",
+                "description": "Вікно; `null` — календарний місяць."
+              }
+            ]
+          }
+        },
+        "required": [
+          "rowKey",
+          "columnDefIds",
+          "sourceEntityId",
+          "sourceField",
+          "aggregation",
+          "isStep",
+          "window",
+          "allowManualOverride",
+          "dryRun"
+        ],
+        "type": "object"
+      },
+      "CreateCellBindingsResult": {
+        "description": "Результат прив'язки рядка.",
+        "properties": {
+          "bindings": {
+            "description": "Прив'язки за колонками в порядку запиту.",
+            "items": {
+              "$ref": "#/components/schemas/CellBindingDto"
+            },
+            "type": "array"
+          },
+          "dryRun": {
+            "description": "Пробний запуск: нічого не записано.",
+            "type": "boolean"
+          },
+          "fieldMap": {
+            "$ref": "#/components/schemas/CellBindingFieldMapDto",
+            "description": "Мапінг-якір збору."
+          },
+          "windowPreview": {
+            "$ref": "#/components/schemas/CellWindowPreviewDto",
+            "description": "Межі вікна на рік першого проєкту таблиці (поточний рік у поясі проєкту)."
+          }
+        },
+        "required": [
+          "dryRun",
+          "fieldMap",
+          "bindings",
+          "windowPreview"
         ],
         "type": "object"
       },
@@ -14819,6 +15527,22 @@
       "FormulaManualCellDto": {
         "description": "✎ D-461: ручне значення в комірці формули — для підказки «хто, коли, чому».",
         "properties": {
+          "piFoldedAt": {
+            "description": "✎ D-603: коли згорнуто decimal? FormulaManualCellDto.PiValue (UTC); `null` — значення PI ще немає.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "piValue": {
+            "description": "✎ D-603: останнє значення PI, яке ручне значення замінює (повернення запише саме його); `null` — ще немає.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "reason": {
             "description": "Причина.",
             "type": "string"
@@ -14834,6 +15558,10 @@
               "null",
               "string"
             ]
+          },
+          "source": {
+            "description": "✎ D-603: що замінено — `\"Formula\"` чи `\"Pi\"`.",
+            "type": "string"
           }
         },
         "required": [
@@ -19463,6 +20191,93 @@
           "constants",
           "constantsFromLibrary",
           "imports"
+        ],
+        "type": "object"
+      },
+      "MethodologyInputSourceDto": {
+        "description": "Поле, яке читає скрипт версії, і хто його збирає (порожньо — вводиться в документі чи рахується).",
+        "properties": {
+          "collectedBy": {
+            "description": "Сутності джерел, що пишуть у колонку поля.",
+            "items": {
+              "$ref": "#/components/schemas/ColumnChainCollectorDto"
+            },
+            "type": "array"
+          },
+          "fieldCode": {
+            "description": "Код поля.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fieldCode",
+          "collectedBy"
+        ],
+        "type": "object"
+      },
+      "MethodologyInputSourcesDto": {
+        "description": "Звідки методологія бере дані.",
+        "properties": {
+          "fields": {
+            "description": "Поля скрипту версії.",
+            "items": {
+              "$ref": "#/components/schemas/MethodologyInputSourceDto"
+            },
+            "type": "array"
+          },
+          "methodologyVersionId": {
+            "description": "Версія.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "streams": {
+            "description": "Потоки розрахунку методології.",
+            "items": {
+              "$ref": "#/components/schemas/MethodologyInputStreamDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "methodologyVersionId",
+          "fields",
+          "streams"
+        ],
+        "type": "object"
+      },
+      "MethodologyInputStreamDto": {
+        "description": "Потік розрахунку методології і сутність джерела, яку він читає.",
+        "properties": {
+          "calcSubjectId": {
+            "description": "Потік.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "code": {
+            "description": "Код потоку.",
+            "type": "string"
+          },
+          "source": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ColumnChainCollectorDto",
+                "description": "Сутність джерела; `null` — потік читає власним запитом."
+              }
+            ]
+          },
+          "sourceCode": {
+            "description": "Код джерела потоку.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "calcSubjectId",
+          "code",
+          "sourceCode",
+          "source"
         ],
         "type": "object"
       },
@@ -37810,6 +38625,22 @@
         ],
         "type": "object"
       },
+      "SetSourceEntityElementIdRequest": {
+        "description": "✎ all1217-pi-data-flow: тіло `PUT /sources/{id}/element-id`.",
+        "properties": {
+          "elementId": {
+            "description": "ID елемента AF з кандидатів імені.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "elementId"
+        ],
+        "type": "object"
+      },
       "SetSourceEntityKeyAttributeRequest": {
         "description": "Атрибут бізнес-ключа сутності збору (PI-FLOW-C2, AC-8).",
         "properties": {
@@ -39516,6 +40347,139 @@
         ],
         "type": "object"
       },
+      "SourceElementCandidate": {
+        "description": "✎ all1217-pi-data-flow: елемент AF — кандидат за іменем.",
+        "properties": {
+          "elementId": {
+            "description": "Незмінний `ID` елемента.",
+            "type": "string"
+          },
+          "paths": {
+            "description": "Повні шляхи ієрархії (`\\батьки\\…\\ім'я`), для вибору людиною.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "elementId",
+          "paths"
+        ],
+        "type": "object"
+      },
+      "SourceElementIdItem": {
+        "description": "Рядок звіту звірки.",
+        "properties": {
+          "candidates": {
+            "description": "Кандидати неоднозначного імені — для вибору адміністратором.",
+            "items": {
+              "$ref": "#/components/schemas/SourceElementCandidate"
+            },
+            "type": "array"
+          },
+          "code": {
+            "description": "Код (показ).",
+            "type": "string"
+          },
+          "elementId": {
+            "description": "Визначений ID; `null` — немає.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "elementName": {
+            "description": "Ім'я елемента, за яким шукали.",
+            "type": "string"
+          },
+          "from": {
+            "$ref": "#/components/schemas/SourceElementIdState",
+            "description": "Стан до."
+          },
+          "reason": {
+            "description": "Причина (ResolveSourceElementIdsHandler.`Reason*`).",
+            "type": "string"
+          },
+          "sourceEntityId": {
+            "description": "Сутність збору.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "to": {
+            "$ref": "#/components/schemas/SourceElementIdState",
+            "description": "Стан після (у пробному прогоні — запланований)."
+          }
+        },
+        "required": [
+          "sourceEntityId",
+          "code",
+          "elementName",
+          "from",
+          "to",
+          "elementId",
+          "reason",
+          "candidates"
+        ],
+        "type": "object"
+      },
+      "SourceElementIdReport": {
+        "description": "✎ all1217-pi-data-flow: звіт звірки ID елементів з'єднання.",
+        "properties": {
+          "applied": {
+            "description": "Зміни записано.",
+            "type": "boolean"
+          },
+          "dataSourceId": {
+            "description": "З'єднання.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "items": {
+            "description": "Рядок на кожну сутність, що адресує елемент.",
+            "items": {
+              "$ref": "#/components/schemas/SourceElementIdItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "dataSourceId",
+          "applied",
+          "items"
+        ],
+        "type": "object"
+      },
+      "SourceElementIdState": {
+        "description": "✎ all1217-pi-data-flow: стан ідентифікатора елемента AF сутності збору (`ext.SourceEntity.ElementIdState`).",
+        "enum": [
+          "Unresolved",
+          "Resolved",
+          "Ambiguous",
+          "NotFound"
+        ]
+      },
+      "SourceElementPathsDto": {
+        "description": "✎ all1217-pi-data-flow: повні шляхи ієрархії AF одного елемента.",
+        "properties": {
+          "elementId": {
+            "description": "Елемент.",
+            "type": "string"
+          },
+          "paths": {
+            "description": "Шляхи `\\…\\ім'я`, спершу найглибший; порожньо — PI шляху не дав.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "elementId",
+          "paths"
+        ],
+        "type": "object"
+      },
       "SourceEntityColumnDto": {
         "description": "Обрана колонка сутності збору з роллю (integ-pi-source-wizard lane 2).",
         "properties": {
@@ -39575,8 +40539,19 @@
               "string"
             ]
           },
+          "elementIdState": {
+            "$ref": "#/components/schemas/SourceElementIdState",
+            "description": "Стан ID елемента (звірка; `Ambiguous` — обирає адміністратор)."
+          },
           "entityPath": {
             "description": "Шлях в ієрархії.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "externalElementId": {
+            "description": "✎ all1217-pi-data-flow: ID елемента AF, за яким читає збір; `null` — не визначено.",
             "type": [
               "null",
               "string"
@@ -41166,6 +42141,23 @@
       "SourceObjectPreviewRequest": {
         "description": "Запит попереднього перегляду майстра.",
         "properties": {
+          "attributes": {
+            "description": "Атрибути шаблону (1–`MaxTemplateAttributes`).",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "elementId": {
+            "description": "Лише цей елемент шаблону (`ID` з каталогу).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "fromUtc": {
             "description": "Початок вікна для власного запиту; `null` — 31 день до кінця.",
             "format": "date-time",
@@ -41184,6 +42176,13 @@
           },
           "sql": {
             "description": "Власний запит RTQP (один `SELECT`; `@PeriodStart`/`@PeriodEnd` — межі вікна).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "template": {
+            "description": "✎ all1217-pi-data-flow: шаблон елементів AF — поточні значення Attributes його елементів; задано —\nView і Sql не задаються.",
             "type": [
               "null",
               "string"
@@ -42895,6 +43894,16 @@
               "$ref": "#/components/schemas/RowDto"
             },
             "type": "array"
+          },
+          "sourceCells": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CellSourceSliceDto"
+            },
+            "description": "✎ D-603: комірки, прив'язані до PI: ключ `\"{rowKey}:{columnCode}\"` → прив'язка, вікно й останнє значення PI.\n`null` — у таблиці немає діючих прив'язок (більшість таблиць, нуль звернень і нуль байтів). Лише видимі\nколонки й рядки відповіді. Ручне значення замість PI — у FormulaOverrideSliceDto? TableSliceDto.FormulaOverride (`source = \"Pi\"`).",
+            "type": [
+              "null",
+              "object"
+            ]
           },
           "styleAccess": {
             "oneOf": [
@@ -46948,6 +47957,49 @@
         "required": [
           "restoredIds",
           "affectedRows"
+        ],
+        "type": "object"
+      },
+      "UpdateCellBindingCommand": {
+        "description": "Зміна прив'язки; комірка (колонка, рядок) і тег — її ключ і не змінюються.",
+        "properties": {
+          "aggregation": {
+            "$ref": "#/components/schemas/AggregationKind",
+            "description": "Згортка."
+          },
+          "allowManualOverride": {
+            "description": "Чи можна замінити значення PI ручним.",
+            "type": "boolean"
+          },
+          "isStep": {
+            "description": "Ряд ступінчастий.",
+            "type": "boolean"
+          },
+          "rowVersion": {
+            "description": "Версія, яку бачив клієнт; інша — `409`; `null` — без перевірки.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "window": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CellWindowDto",
+                "description": "Вікно; `null` — календарний місяць."
+              }
+            ]
+          }
+        },
+        "required": [
+          "aggregation",
+          "isStep",
+          "window",
+          "allowManualOverride",
+          "rowVersion"
         ],
         "type": "object"
       },
@@ -53460,6 +54512,478 @@
         ]
       }
     },
+    "/api/v1/cell-bindings": {
+      "post": {
+        "description": "`201` (пробний запуск — `200`); `409 ECR-INT-0409` (`bindingTargetIsFormula`,\n`bindingTargetHasLegacyMap`, `bindingRoutedTable`, `bindingCellTaken`); `422 ECR-INT-0422`\n(`bindingNotMonthColumn`, `bindingTargetNotNumeric`, `bindingColumnsNotOneTable`, `cellWindow.*`).",
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCellBindingsCommand"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCellBindingsCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCellBindingsCommand"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateCellBindingsResult"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateCellBindingsResult"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateCellBindingsResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateCellBindingsResult"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateCellBindingsResult"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateCellBindingsResult"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Прив'язує кілька місячних колонок одного рядка до одного тега (N прив'язок однією транзакцією); `dryRun` —\nлише показує, що вийшло б, і межі вікна. Право `Integration.Manage` і грант `Manage` на проєкти таблиці.",
+        "tags": [
+          "CellSourceBindings"
+        ]
+      }
+    },
+    "/api/v1/cell-bindings/window-preview": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/CellWindowPreviewRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CellWindowPreviewRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CellWindowPreviewRequest"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CellWindowPreviewDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CellWindowPreviewDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CellWindowPreviewDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Межі вікна для 12 місяців року в поясі проєкту таблиці (місцевий час і UTC) — те саме правило, що в синку, щоб\nклієнт не дублював логіку. Право `Integration.View` або `Integration.Manage`.",
+        "tags": [
+          "CellSourceBindings"
+        ]
+      }
+    },
+    "/api/v1/cell-bindings/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "description": "Прив'язка.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Знімає прив'язку (`IsActive = 0`): значення PI й позначки ручного значення лишаються. Право\n`Integration.Manage` і грант `Manage`.",
+        "tags": [
+          "CellSourceBindings"
+        ]
+      },
+      "put": {
+        "description": "Знята чи відсутня — `404`; `rowVersion` не збігається — `409 cellBindingConcurrency`.",
+        "parameters": [
+          {
+            "description": "Прив'язка.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCellBindingCommand"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCellBindingCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCellBindingCommand"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CellBindingDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CellBindingDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CellBindingDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Змінює згортку, форму ряду, вікно й дозвіл ручного значення. Право `Integration.Manage` і грант `Manage`.",
+        "tags": [
+          "CellSourceBindings"
+        ]
+      }
+    },
     "/api/v1/collection-runs": {
       "get": {
         "parameters": [
@@ -55405,6 +56929,97 @@
         ]
       }
     },
+    "/api/v1/data-sources/{id}/entities/element-ids": {
+      "post": {
+        "parameters": [
+          {
+            "description": "З'єднання.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "`false` (типово) — лише звіт; `true` — запис з журналом.",
+            "in": "query",
+            "name": "apply",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceElementIdReport"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceElementIdReport"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceElementIdReport"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "✎ all1217-pi-data-flow: звірка ID елементів AF сутностей збору з'єднання (імена AF не унікальні — збір читає за ID).\nПраво `Integration.Manage`. Неоднозначні імена — стан `Ambiguous` з кандидатами (ID + шляхи) для вибору.",
+        "tags": [
+          "DataSources"
+        ]
+      }
+    },
     "/api/v1/data-sources/{id}/entities/reclassify": {
       "post": {
         "description": "⚠ Чіпає лише рядки виду `Element`; уже класифіковані не змінює, нових рядків не створює. Каталог PI не\nпрочитався — рядки `x|y` лишаються з причиною `catalogUnavailable`; зайнята цільова пара —\n`conflict`.",
@@ -55744,6 +57359,120 @@
           }
         },
         "summary": "Колонки вʼюхи (`TemplateView`) чи табличної функції (`TableFunction`) з підказками ролей.",
+        "tags": [
+          "SourceObjects"
+        ]
+      }
+    },
+    "/api/v1/data-sources/{id}/objects/element-paths": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Джерело.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Елемент (`ID` з каталогу, вузол `?element=`).",
+            "in": "query",
+            "name": "elementId",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceElementPathsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceElementPathsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceElementPathsDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "✎ all1217-pi-data-flow: повні шляхи ієрархії AF елемента (імена елементів повторюються — шлях їх розрізняє).",
         "tags": [
           "SourceObjects"
         ]
@@ -61177,6 +62906,24 @@
               "format": "int32",
               "type": "integer"
             }
+          },
+          {
+            "description": "✎ D-603: початок довільного діапазону точок (UTC) — лише з `Integration.View`/`Integration.Manage`;\nбез права — `404`, як невидима комірка. Разом із to, не довше 366 діб.",
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "✎ D-603: кінець діапазону (UTC, виключно).",
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -61239,6 +62986,26 @@
               }
             },
             "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
           }
         },
         "summary": "Мапінги, що живлять комірку: тег, згортка, одиниці, вікно періоду, останній збір, події покриття.",
@@ -61313,6 +63080,24 @@
             "schema": {
               "format": "int32",
               "type": "integer"
+            }
+          },
+          {
+            "description": "✎ D-603: початок довільного діапазону (UTC) — лише з правом інтеграції.",
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "✎ D-603: кінець діапазону (UTC, виключно).",
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
             }
           }
         ],
@@ -61462,6 +63247,24 @@
             "schema": {
               "format": "int32",
               "type": "integer"
+            }
+          },
+          {
+            "description": "✎ D-603: початок довільного діапазону (UTC) — лише з правом інтеграції.",
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "✎ D-603: кінець діапазону (UTC, виключно).",
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
             }
           }
         ],
@@ -73362,6 +75165,100 @@
         "summary": "Записує формулу версії-чернетки. Право `Calculation.EditFormula`.",
         "tags": [
           "Methodologies"
+        ]
+      }
+    },
+    "/api/v1/methodologies/{id}/versions/{vid}/input-sources": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Методологія.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Версія.",
+            "in": "path",
+            "name": "vid",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyInputSourcesDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyInputSourcesDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyInputSourcesDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Для кожного поля, яке читає скрипт версії, — сутності джерел (PI тощо), що його заповнюють; і потоки розрахунку\nметодології з сутністю джерела. Лише читання; право `Calculation.View`.",
+        "tags": [
+          "MethodologyInputSources"
         ]
       }
     },
@@ -95381,6 +97278,130 @@
         ]
       }
     },
+    "/api/v1/sources/{id}/element-id": {
+      "put": {
+        "parameters": [
+          {
+            "description": "Сутність збору.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSourceEntityElementIdRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSourceEntityElementIdRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetSourceEntityElementIdRequest"
+              }
+            }
+          },
+          "description": "Скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceElementIdItem"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceElementIdItem"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceElementIdItem"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "✎ all1217-pi-data-flow: вибір адміністратора — ID елемента AF для сутності з неоднозначним іменем (лише з\nкандидатів цього імені). Право `Integration.Manage`; запис у журнал структурних змін.",
+        "tags": [
+          "Sources"
+        ]
+      }
+    },
     "/api/v1/sources/{id}/key-attribute": {
       "put": {
         "description": "⚠ Порожній чи довший за 128 символів атрибут — `422 ECR-REQ-0422` (`keyAttributeInvalid`).\nЗміна пишеться в журнал структурних змін; повтор того самого значення — без запису.",
@@ -97555,6 +99576,99 @@
         "summary": "✎ integ-calc-pi-1: перші рядки вʼюхи джерела (`Integration.Manage`).",
         "tags": [
           "SourceViews"
+        ]
+      }
+    },
+    "/api/v1/tables/{tableDefId}/cell-bindings": {
+      "get": {
+        "description": "Таблиці немає чи її видалено — `404 ECR-INT-0405` (`table`).",
+        "parameters": [
+          {
+            "description": "Таблиця шаблону.",
+            "in": "path",
+            "name": "tableDefId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CellBindingDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CellBindingDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CellBindingDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Чинні прив'язки таблиці шаблону. Право `Integration.View` або `Integration.Manage`.",
+        "tags": [
+          "CellSourceBindings"
         ]
       }
     },
@@ -105789,6 +107903,9 @@
       "name": "Cells"
     },
     {
+      "name": "CellSourceBindings"
+    },
+    {
       "name": "CellSource"
     },
     {
@@ -105913,6 +108030,9 @@
     },
     {
       "name": "MethodologyImport"
+    },
+    {
+      "name": "MethodologyInputSources"
     },
     {
       "name": "MethodologyPackage"

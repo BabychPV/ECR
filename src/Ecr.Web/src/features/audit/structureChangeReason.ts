@@ -75,6 +75,13 @@ function render(key: string, params: Record<string, string>): string | null {
       return t('integrationAudit.rowWindowChanged', params);
     case 'integrationAudit.rowWindowDeleted':
       return t('integrationAudit.rowWindowDeleted', params);
+    // D-603: прив'язка комірки місячної колонки до PI
+    case 'integrationAudit.cellBindingCreated':
+      return t('integrationAudit.cellBindingCreated', params);
+    case 'integrationAudit.cellBindingChanged':
+      return t('integrationAudit.cellBindingChanged', params);
+    case 'integrationAudit.cellBindingRemoved':
+      return t('integrationAudit.cellBindingRemoved', params);
     case 'integrationAudit.sourceEntityCreated':
       return t('integrationAudit.sourceEntityCreated', params);
     case 'integrationAudit.sourceEntityBound':

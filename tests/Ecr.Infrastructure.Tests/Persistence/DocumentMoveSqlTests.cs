@@ -819,6 +819,8 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
         ["doc.PermitSegment"] = "Compared", ["doc.TableDiscussion"] = "Compared", ["doc.TableDiscussionMessage"] = "Compared",
         ["doc.TableDiscussionMention"] = "Compared", ["doc.DocumentSheet"] = "Compared", ["calc.SubmissionSnapshot"] = "Compared",
         ["ext.SourceEventLink"] = "Counted", ["ext.RowWindowValue"] = "Counted",
+        // ✎ D-603: значення PI комірок — за екземпляром, як ext.RowWindowValue (документ їх несе, синк перезгортає).
+        ["ext.CellSourceValue"] = "Counted",
 
         // їде за документом, ні Move, ні Reverse не пишуть: шапка, індекс пошуку, позначка читання, результат перевірки, журнали
         // integ-recalc-coalesce: позначка «змінено під час перерахунку» — ключ DocumentId; Move відмовляє при живих задачах, тож

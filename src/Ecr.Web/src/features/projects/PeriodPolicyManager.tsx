@@ -137,6 +137,7 @@ function templateLanes(templates: readonly ProjectTemplateDto[], basis: Calendar
 export function PeriodPolicyManager({
   openerLabel,
   describedBy,
+  openerAriaLabel,
   calendar,
   projectCode,
   projectActive = true,
@@ -146,6 +147,8 @@ export function PeriodPolicyManager({
   readonly openerLabel?: string;
   /** Id опису дії поруч із кнопкою (`aria-describedby`). */
   readonly describedBy?: string;
+  /** ✎ project-general-ui: повна доступна назва кнопки, коли видимий підпис короткий («Manage…»). */
+  readonly openerAriaLabel?: string;
   /**
    * ✎ f5: календар проєкту, з вкладки Settings якого відкрито діалог. Політики спільні між проєктами; календар доріжок —
    * для ЦЬОГО проєкту. Без нього — зразковий рік.
@@ -361,7 +364,7 @@ export function PeriodPolicyManager({
 
   return (
     <>
-      <Button variant="default" onClick={() => setOpened(true)} aria-describedby={describedBy}>
+      <Button variant="default" onClick={() => setOpened(true)} aria-describedby={describedBy} aria-label={openerAriaLabel}>
         {openerLabel ?? t('periods.managePolicies')}
       </Button>
 

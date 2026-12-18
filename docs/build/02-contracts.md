@@ -2264,6 +2264,8 @@ public interface ICollectionStore
 }
 ```
 
+> ✎ огляд L #1312 MED-2: `ISourceElementKeyStore` (`src/Ecr.Application/Ports/ISourceElementKeyStore.cs`) — пам'ять власників адрес збору `ext.SourceElementKey` (адреса → ID елемента AF): `GetElementKeysAsync(sourceEntityId)`, `AddElementKeysAsync(sourceEntityId, keys)` (запис ідемпотентний, наявний не перезаписується). Реалізує `CollectionStore`; збирач бере його через `store is ISourceElementKeyStore` і передає власників у `ITemplateElementExpansionSource.ExpandTemplateAttributeElementsAsync(…, keyOwners, …)` — природний ключ сирої точки не переїжджає, коли в AF зʼявляється однойменний елемент.
+
 ---
 
 
@@ -4126,6 +4128,30 @@ public interface IFormulaOverrideStore
 }
 ```
 
+✎ D-603 (крок 5): позначка несе `SourceKind` (0 Formula / 1 Pi) і `BindingId`; позначку PI `ApplyAsync` ставить лише під
+спільним замком рядка прив'язки `ext.CellSourceBinding` (`HOLDLOCK, ROWLOCK`: знята чи без «Дозволити ручне значення» —
+відмова, та сама команда). `FormulaOverrideMark`/`ProjectFormulaOverride` віддають вид (і прив'язку).
+
+#### `ICellSourceCatalog`
+
+✎ D-603 (крок 5): прив'язки комірок до PI й останні значення PI для доступу (`CellAccessContext.CellIsSourced`), запису
+(`PATCH …/cells`: ручне значення замість PI — журнал `SourceOverride`; видалення — повернення до PI: позначка знімається, у
+комірку лягає `ext.CellSourceValue.Value` у тій самій транзакції, журнал `SourceRestored`, без значення — порожньо) і зрізу
+(`formulaOverride.manualCells[*].source/piValue/piFoldedAt`, `sourceCells`). Прив'язки версії — кешем похідних версії
+(`IMetadataCache.GetDerivedAsync`, «живе» не довше вікна ревізії; обробники прив'язок — створення, зміна, зняття — після
+коміту скидають кеш версії таблиці `InvalidateTableAsync`, тож зміна діє одразу); значення — одним запитом на екземпляр × період за
+префіксом `PK_CellSourceValue`; повернення перечитує значення під `UPDLOCK, HOLDLOCK` у транзакції запису.
+
+```csharp
+public interface ICellSourceCatalog
+{
+    public Task<CellSourceBindingSet> ForVersionAsync(int templateVersionId, CancellationToken ct);
+    public Task<IReadOnlyDictionary<int, CellSourceValueFact>> ReadValuesAsync(long tableInstanceId, int periodKey, CancellationToken ct);
+    public Task<IReadOnlyDictionary<int, decimal?>> LockValuesAsync(long tableInstanceId, int periodKey, IReadOnlyCollection<int> bindingIds, CancellationToken ct);
+    public Task InvalidateTableAsync(int tableDefId, CancellationToken ct);
+}
+```
+
 **Правила `PATCH …/cell-styles` (CELL-STYLE L3b).**
 
 - Поле `null`/відсутнє — не чіпати; `""` — зняти; `#rrggbb` — задати. `isBold: false` означає «не задано» (жирність колонки так не зняти), а не «зняти жирність».
@@ -4413,6 +4439,8 @@ public interface IDataSourceStore
 вʼюхи чи власного запиту (один `SELECT`, `RequireSelectOnly`) — лише читання (D-44); реалізація — `PiSqlClientDataSource`.
 Споживач — `GET /api/v1/data-sources/{id}/objects/columns`, `POST /api/v1/data-sources/{id}/objects/preview`.
 
+✎ all1217-pi-data-flow (PI-FLOW v2): `POST …/objects/preview` приймає також `template` + `attributes` (1–20) + необов'язковий `elementId` — поточні значення атрибутів елементів шаблону тим самим запитом за шаблоном, яким читає збір (`PiSqlClient:[код:]TemplateElementValuesQuery`); колонки відповіді — `Element` і імена атрибутів; разом із `view`/`sql` — `422`. Вузол шаблону каталогу (`?template=`) без перевизначеного `CatalogTemplateQuery` читається двома запитами — атрибути шаблону (`[AttributeTemplate]`, ключ `CatalogTemplateAttributesQuery`) і елементи з `ID` (`CatalogTemplateElementListQuery`), без добутку «елементи × атрибути»; однойменні елементи — окремими позиціями за `ID`.
+
 ```csharp
 public interface ISourceObjectCatalog
 {
@@ -4514,6 +4542,23 @@ public interface ISourceEventMapStore
 | `POST row-window-maps` | `Integration.Manage` + грант `Manage` на кожен проєкт, що використовує колонку-ціль | `201`; `404 ECR-INT-0405` (колонки), `ECR-UOM-0404` (одиниці), `ECR-INT-0404` (сутності джерела); `422 ECR-INT-0422` (`windowColumnsNotDate`, `targetNotDecimal`, `selectorNotInTable`, `rowWindowTargetNotInTable`, `rowWindowPolicyOutOfRange`, `rowWindowSelectorWithoutColumn`), `ECR-REQ-0422` (`rowWindowSourceInvalid`, `rowWindowSummaryUnknown`); `409 ECR-INT-0409` (`rowWindowTargetTaken`, `rowWindowSelectorTaken`) |
 | `PUT row-window-maps/{id}` | те саме | повна заміна вікна, селектора, згортки, порогів, `isActive` (пауза) і джерел; таблиця й колонка-ціль — ключ і не змінюються; `rowVersion` не збігається — `409 err.ECR-INT-0409.rowWindowConcurrency` |
 | `DELETE row-window-maps/{id}` | те саме | `204`; із записами провенансу (`ext.RowWindowValue`) — `409 err.ECR-INT-0409.rowWindowMapHasValues`, вихід — пауза |
+
+#### `ICellSourceBindingStore` — прив'язки комірки місячної колонки до PI (D-603, крок 3)
+
+Налаштування «тег PI → комірка (колонка місяця, рядок) шаблону з власним вікном» (`ext.CellSourceBinding`). Один
+тег живить M1..M12 рядка — кожен місяць своєю прив'язкою. Тег збирає наявний `ext.EntityFieldMap` пари
+(сутність, поле); немає — заводиться «сирий» (адресат — перша колонка запиту, `TargetRowKey NULL`, одиниці колонки;
+`D-118`). Синк значень (`ext.CellSourceValue`) — окремий крок; порт обслуговує лише налаштування. Читання — без
+відстеження й одним запитом (`IX_CellSourceBinding_Table`); журнал — `aud.StructureChange` (`ext.CellSourceBinding`,
+для «сирого» мапінгу — ще й `ext.EntityFieldMap`) в одній транзакції із записом.
+
+| Маршрут | Право | Що робить |
+|---|---|---|
+| `GET tables/{tableDefId}/cell-bindings` | `Integration.View`/`Manage` | чинні прив'язки таблиці (колонка, місяць, рядок, мапінг, сутність і поле, згортка, `isStep`, `window`, `allowManualOverride`, `rowVersion`); таблиці немає — `404 err.ECR-INT-0405.table` |
+| `POST cell-bindings` | `Integration.Manage` + грант `Manage` на кожен проєкт таблиці | `{rowKey, columnDefIds[1..12], sourceEntityId, sourceField, aggregation (8 видів), isStep, window (CalendarMonth \| Custom: зсув місяця, день, година початку й кінця), allowManualOverride = true, dryRun}` → `201 {dryRun, fieldMap {id, created, isActive}, bindings[], windowPreview}` (пробний — `200`, нічого не пише, `id = 0`); `404 ECR-INT-0405` (`column`, `table`), `ECR-INT-0404` (`sourceEntity`); `409 ECR-INT-0409` (`bindingTargetIsFormula`, `bindingTargetHasLegacyMap`, `bindingRoutedTable` — таблиця Q-17, `bindingCellTaken`); `422 ECR-INT-0422` (`bindingNotMonthColumn`, `bindingTargetNotNumeric`, `bindingColumnsNotOneTable`, `bindingRowNotFound` — фіксована таблиця без такого `cfg.RowDef`, `cellWindow.partOutOfRange`, `cellWindow.lengthOutOfRange`), `ECR-REQ-0422` (`cellBindingRequestInvalid`) |
+| `PUT cell-bindings/{id}` | те саме | `{aggregation, isStep, window, allowManualOverride, rowVersion}`; комірка й тег — ключ і не змінюються; знята чи відсутня — `404 err.ECR-INT-0404.cellBinding`; `rowVersion` не збігається — `409 err.ECR-INT-0409.cellBindingConcurrency` |
+| `DELETE cell-bindings/{id}` | те саме | `204`; знімає (`IsActive = 0`), значення PI й позначки ручного значення лишаються |
+| `POST cell-bindings/window-preview` | `Integration.View`/`Manage` | `{year (2000..2100), window, tableDefId?}` → межі 12 місяців (`localFrom`/`localTo` без зони, `fromUtc`/`toUtc`) у поясі проєкту таблиці (найменший Id; без таблиці чи її проєкту — пояс майданчика за `RoleValidityCalendar.SiteZoneOf`; немає й його — `SourceDryRunHandler.DefaultTimeZoneId`) тим самим `CellWindowRule.Resolve`, що й синк; `422 err.ECR-REQ-0422.cellWindowPreviewYear` |
 
 Слід кожної зміни — у `aud.StructureChange` (`ext.RowWindowMap`, `ФВ-12.10`).
 
@@ -5160,6 +5205,19 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-TMPL-0422.columnTypeFamilyChanged` | 422 | ✎ R-3 (D-478): публікація версії, у якій код колонки (той самий аркуш і таблиця за кодом) має іншу родину типу зберігання, ніж в опублікованих/застарілих версіях шаблону (родини: String; Bool; Date; Lookup; Unit; число = Int/Decimal/Formula/Calculated); `columnPath`, `publishedTypes`, `newType`; іде в `diagnostics` загальної відмови `publishRejected` |
 | `err.ECR-INT-0404.eventMap` | 404 | мапінг подій PI (`source-event-maps`) не знайдено |
 | `err.ECR-INT-0404.rowWindowMap` | 404 | прив'язку вікна рядка (`row-window-maps`) не знайдено |
+| `err.ECR-INT-0404.cellBinding` | 404 | прив'язку комірки до PI (`cell-bindings`) не знайдено або знято (D-603) |
+| `err.ECR-INT-0405.table` | 404 | таблиці шаблону немає або її видалено (`cell-bindings`) |
+| `err.ECR-INT-0409.bindingTargetIsFormula` | 409 | колонка-формула не прив'язується до PI (D-603) |
+| `err.ECR-INT-0409.bindingTargetHasLegacyMap` | 409 | комірку вже наповнює мапінг поля (`TargetColumnDefId` + `TargetRowKey`) |
+| `err.ECR-INT-0409.bindingRoutedTable` | 409 | таблиця Q-17 (маршрутизація місяців) у першій версії не прив'язується |
+| `err.ECR-INT-0409.bindingCellTaken` | 409 | комірку вже займає чинна прив'язка (`UQ_CellSourceBinding_Cell`) |
+| `err.ECR-INT-0409.cellBindingConcurrency` | 409 | прив'язку змінили після читання (`rowVersion`) |
+| `err.ECR-INT-0422.bindingNotMonthColumn` | 422 | колонка не місячна (M1..M12) |
+| `err.ECR-INT-0422.bindingTargetNotNumeric` | 422 | колонка не числова |
+| `err.ECR-INT-0422.bindingColumnsNotOneTable` | 422 | колонки запиту з різних таблиць |
+| `err.ECR-INT-0422.bindingRowNotFound` | 422 | фіксована таблиця: рядка `{rowKey}` немає в шаблоні |
+| `err.ECR-REQ-0422.cellBindingRequestInvalid` | 422 | форма запиту прив'язки: ключ рядка, поле, згортка, 1..12 різних колонок |
+| `err.ECR-REQ-0422.cellWindowPreviewYear` | 422 | рік прев'ю вікна поза 2000..2100 |
 | `err.ECR-INT-0405.registryEntry` | 404 | запис довідника, на який вказує ціль мапінгу, не існує |
 | `err.ECR-INT-0409.eventMapColumnTaken` | 409 | колонка таблиці вже зайнята іншим мапінгом подій |
 | `err.ECR-INT-0409.eventMapExists` | 409 | мапінг подій для цієї пари документ–таблиця вже існує |
@@ -5631,6 +5689,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `DELETE` | `/api/v1/methodologies/{id}/versions/{vid}/categories/{code}` | `Calculation.EditConstant` | 7 |
 | `GET` | `/api/v1/methodologies/{id}/versions/{vid}/required-inputs` | `Calculation.View` | 7 |
 | `GET` | `/api/v1/methodologies/{id}/versions/{vid}/derived-inputs` | `Calculation.View` (✎ D-578: поля, які читає скрипт версії, — виведені обов'язкові входи; `status` available/notRecorded/notCompiled/notScript; виняток методолога з `required-inputs`) | 8 |
+| `GET` | `/api/v1/methodologies/{id}/versions/{vid}/input-sources` | `Calculation.View` (✎ all1217-pi-data-flow, PI-FLOW v2: для кожного поля, яке читає скрипт версії, — сутності джерел (мапінги полів, мапи подій), що заповнюють його колонку в таблицях методології; потоки розрахунку методології з сутністю джерела; лише читання метаданих) | 7 |
 | `PUT` | `/api/v1/methodologies/{id}/versions/{vid}/required-inputs/{columnDefId}` | `Calculation.ManageRequiredInputs` | 7 |
 | `DELETE` | `/api/v1/methodologies/{id}/versions/{vid}/required-inputs/{columnDefId}` | `Calculation.ManageRequiredInputs` | 7 |
 | `GET` | `/api/v1/methodologies/{id}/versions/{vid}/outputs` | `Calculation.View` | 7 |
@@ -5723,6 +5782,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/sources/{id}/registry` | `Integration.Manage` | 7 |
 | `PUT` | `/api/v1/sources/{id}/registry/policy` | `Integration.Manage` | 7 |
 | `PUT` | `/api/v1/sources/{id}/key-attribute` | `Integration.Manage` | 7 |
+| `PUT` | `/api/v1/sources/{id}/element-id` | `Integration.Manage` (✎ all1217-pi-data-flow: `{ elementId }` — вибір адміністратора для неоднозначного імені елемента AF; лише ID з кандидатів того самого імені, інакше `422 ECR-REQ-0422` `elementIdInvalid`; журнал `ResolveSourceElementId`) | 7 |
 | `PUT` | `/api/v1/sources/{id}/columns` | `Integration.Manage` | 7 |
 | `PUT` | `/api/v1/sources/{id}/active` | `Integration.Manage` (fx-source-entity-active-toggle: `{ isActive }`, вмикає/вимикає окрему сутність збору; ідемпотентно; журнал `aud.StructureChange`; вимкнена не збирається — розклад знімається з планувальника; 404 `err.ECR-INT-0404.sourceEntity`) | 7 |
 | `POST` | `/api/v1/sources/{id}/dry-run` | `Integration.Manage` (integ-pi-source-wizard lane 4: пробне читання по місяцях `yyyy-MM`, ≤ 12, місяць за Start у поясі майданчика; по одному місяцю, стеля 5000 подій на місяць; подій, суми Value, незіставлені Dimension; нічого не зберігає) | 7 |
@@ -5793,8 +5853,10 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/data-sources/{id}/catalog` | `Integration.Manage` | 7 |
 | `GET` | `/api/v1/data-sources/{id}/objects/columns` | `Integration.Manage` (integ-pi-source-wizard: колонки вʼюхи `[Master].[Category]` чи табличної функції RTQP — `?kind=` (`TemplateView` або `TableFunction`) і `&name=`; тип, порожність, підказана роль `SourceColumnRole`; вʼюхи немає — `422 sourceViewMissing`; межа `Integration:CatalogTimeoutSeconds`, PI мовчить — `503`) | 7 |
 | `POST` | `/api/v1/data-sources/{id}/objects/preview` | `Integration.Manage` (integ-pi-source-wizard: перші 1–100 рядків (типово 5) вʼюхи від найновішого за колонкою ролі Start або власного запиту RTQP — один `SELECT`, `@PeriodStart`/`@PeriodEnd` параметрами, типово останній 31 день; нічого не зберігає; межа ≥ 30 с; ✎ SRC-6: понад 2 одночасні читання одного користувача — `503 catalogUnavailable`) | 7 |
+| `GET` | `/api/v1/data-sources/{id}/objects/element-paths` | `Integration.Manage` (✎ all1217-pi-data-flow: `?elementId=` — усі повні шляхи ієрархії AF елемента (`[Master].[Element].[ElementHierarchy]`, перевизначення `PiSqlClient:[код:]ElementPathsQuery`), спершу найглибший, до 20; імена елементів в AF повторюються — шлях їх розрізняє; лише читання) | 7 |
 | `POST` | `/api/v1/data-sources/{id}/probe` | `Integration.Manage` | 7 |
 | `POST` | `/api/v1/data-sources/{id}/entities/reclassify` | `Integration.Manage` (D-597, AC-R: перекласифікація наявних сутностей збору за видами; `?apply=false` — лише звіт, `true` — запис однією транзакцією з журналом; нових рядків не створює; `?revert=true` — зворотна дія: усі класифіковані рядки знову `Element` без власника, зайнята пара — `conflict`; неоднозначне ім'я — і шаблон, і елемент `x` — лишає код «x, атрибут y» елементом з `conflict`) | 7 |
+| `POST` | `/api/v1/data-sources/{id}/entities/element-ids` | `Integration.Manage` (✎ all1217-pi-data-flow: звірка ID елементів AF сутностей `Element`/`Attribute` — імена AF не унікальні, збір читає за `ext.SourceEntity.ExternalElementId`; `?apply=false` — лише звіт; правила: `?element=<ID>` → `token`, одне ім'я → `unique`, кілька → `Ambiguous` з кандидатами (ID + шляхи) БЕЗ вгадування, нуль → `NotFound`, каталог не відповів → без змін; запит `PiSqlClient:[код:]ElementsByNameQuery` над `[Master].[Element].[ElementHierarchy]`; збір сутності `Ambiguous` відмовляє `ECR-INT-0422` `elementAmbiguous`) | 7 |
 | `POST` | `/api/v1/entity-field-maps` | `Integration.Manage` | 5 |
 | `POST` | `/api/v1/entity-field-maps/{id}/pause` | `Integration.Manage` | 5 |
 | `POST` | `/api/v1/entity-field-maps/{id}/resume` | `Integration.Manage` | 5 |
@@ -5814,6 +5876,11 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/row-window-maps` | `Integration.Manage` | 7 |
 | `PUT` | `/api/v1/row-window-maps/{id}` | `Integration.Manage` | 7 |
 | `DELETE` | `/api/v1/row-window-maps/{id}` | `Integration.Manage` | 7 |
+| `GET` | `/api/v1/tables/{tableDefId}/cell-bindings` | `Integration.View` | 7 |
+| `POST` | `/api/v1/cell-bindings` | `Integration.Manage` | 7 |
+| `PUT` | `/api/v1/cell-bindings/{id}` | `Integration.Manage` | 7 |
+| `DELETE` | `/api/v1/cell-bindings/{id}` | `Integration.Manage` | 7 |
+| `POST` | `/api/v1/cell-bindings/window-preview` | `Integration.View` | 7 |
 | `GET` | `/api/v1/campaign/documents` | `Report.ViewCampaign` | 5 |
 | — | ~~`/api/v1/reports*`~~ (описи звітів, зрізи: перелік, побудова, перевірка, рядки, XLSX) | ✎ 2026-11-24, `D-NEW` (P-1124-3): прибрано разом із конструктором звітів; звітність — SSRS над сирим шаром `rpt.*` | — |
 | `GET` | `/api/v1/languages` | — (будь-який автентифікований) | 3 |
