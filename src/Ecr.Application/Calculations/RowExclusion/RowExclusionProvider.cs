@@ -365,10 +365,10 @@ public sealed class RowExclusionProvider(
             var codes = registry.Select(e => e.EntryCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var found = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             if (registries is not null
-                && await registries.FindDefinitionAsync(registry.Key, ct).ConfigureAwait(false) is { } definition)
+                && await DefinitionIdAsync(registries, registry.Key, ct).ConfigureAwait(false) is { } definitionId)
             {
                 // Коди без урахування регістру (ScriptRuntime.EntryKey): точний збіг першим, інакше — без регістру.
-                var exact = await registries.FindEntriesByCodesAsync(definition.Id, codes, ct).ConfigureAwait(false) ?? [];
+                var exact = await registries.FindEntriesByCodesAsync(definitionId, codes, ct).ConfigureAwait(false) ?? [];
                 foreach (var entry in exact)
                 {
                     found.TryAdd(entry.Code.ToString(), entry.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -376,7 +376,7 @@ public sealed class RowExclusionProvider(
 
                 foreach (var code in codes.Where(c => !found.ContainsKey(c)))
                 {
-                    if (await registries.FindEntryByCodeAsync(definition.Id, code, ct).ConfigureAwait(false) is { } one)
+                    if (await registries.FindEntryByCodeAsync(definitionId, code, ct).ConfigureAwait(false) is { } one)
                     {
                         found[code] = one.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     }
@@ -393,6 +393,19 @@ public sealed class RowExclusionProvider(
     /// <summary>Ключ запису без регістру — той самий, що <c>ScriptRuntime.EntryKey</c> (статуси «Running»/«RUNNING» — одне).</summary>
     internal static string EntryKey(string registryCode, string entryCode)
         => registryCode.ToUpperInvariant() + "\u0001" + entryCode.ToUpperInvariant();
+
+    /// <summary>
+    /// ✎ CALC-ENGINE-PERF 18.12 (крок 6): Id опису довідника за кодом — у задачі перерахунку раз на код (кеш задачі), поза нею —
+    /// як було, запитом.
+    /// </summary>
+    private static async Task<int?> DefinitionIdAsync(IRegistryStore registries, string code, CancellationToken ct)
+    {
+        async Task<int?> Load() => (await registries.FindDefinitionAsync(code, ct).ConfigureAwait(false))?.Id;
+
+        return CalculationJobCache.Current is { } job
+            ? await job.GetOrAddAsync("rowExclusion|registryDef|" + code.ToUpperInvariant(), Load, ct).ConfigureAwait(false)
+            : await Load().ConfigureAwait(false);
+    }
 
     private static IReadOnlyList<RowsClause> Parse(int versionId, MethodologyScript script)
     {

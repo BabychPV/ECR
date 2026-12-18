@@ -146,7 +146,7 @@ public sealed class RowStore(
             .Select(r => new { r.RowKeyValue, r.RowVersion })
             .ToListAsync(ct).ConfigureAwait(false);
 
-        if (rows.Count > 0 || archive is null)
+        if (rows.Count > 0 || archive is null || !await archive.MayHaveArchivedAsync(periodKey, ct).ConfigureAwait(false))
         {
             return rows.ToDictionary(
                 r => r.RowKeyValue, r => Convert.ToBase64String(r.RowVersion), StringComparer.Ordinal);
@@ -169,7 +169,7 @@ public sealed class RowStore(
             .Select(r => new { r.RowKeyValue, r.Id })
             .ToListAsync(ct).ConfigureAwait(false);
 
-        if (rows.Count > 0 || archive is null)
+        if (rows.Count > 0 || archive is null || !await archive.MayHaveArchivedAsync(periodKey, ct).ConfigureAwait(false))
         {
             return rows.ToDictionary(r => r.RowKeyValue, r => r.Id, StringComparer.Ordinal);
         }
@@ -217,7 +217,7 @@ public sealed class RowStore(
             .Select(r => new { r.TableInstanceId, r.RowKeyValue, r.Id, r.RowVersion, r.IsOrphaned })
             .ToListAsync(ct).ConfigureAwait(false);
 
-        if (rows.Count > 0 || archive is null)
+        if (rows.Count > 0 || archive is null || !await archive.MayHaveArchivedAsync(periodKey, ct).ConfigureAwait(false))
         {
             return rows
                 .GroupBy(r => r.TableInstanceId)
@@ -320,7 +320,7 @@ public sealed class RowStore(
             .Select(r => new { r.TableInstanceId, r.RowKeyValue, r.Id })
             .ToListAsync(ct).ConfigureAwait(false);
 
-        if (rows.Count > 0 || archive is null)
+        if (rows.Count > 0 || archive is null || !await archive.MayHaveArchivedAsync(periodKey, ct).ConfigureAwait(false))
         {
             return rows
                 .GroupBy(r => r.TableInstanceId)
@@ -363,7 +363,7 @@ public sealed class RowStore(
             .Select(r => new { r.TableInstanceId, r.RowKeyValue, r.RowVersion })
             .ToListAsync(ct).ConfigureAwait(false);
 
-        if (rows.Count > 0 || archive is null)
+        if (rows.Count > 0 || archive is null || !await archive.MayHaveArchivedAsync(periodKey, ct).ConfigureAwait(false))
         {
             return rows
                 .GroupBy(r => r.TableInstanceId)
@@ -786,7 +786,7 @@ public sealed class RowStore(
             .Select(r => new { r.Id, r.IsOrphaned })
             .ToListAsync(ct).ConfigureAwait(false);
 
-        if (rows.Count > 0 || archive is null)
+        if (rows.Count > 0 || archive is null || !await archive.MayHaveArchivedAsync(periodKey, ct).ConfigureAwait(false))
         {
             return rows.ToDictionary(r => r.Id, r => r.IsOrphaned);
         }

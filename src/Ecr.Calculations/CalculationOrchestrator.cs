@@ -220,7 +220,7 @@ public sealed class CalculationOrchestrator(
         if (boundInstances.Count > 1)
         {
             using var prefetchScope = scopeFactory.CreateScope();
-            prefetchScope.ServiceProvider.GetService<IRecalcCommandTimeout>()?.Apply();
+            HoldRecalcScope(prefetchScope.ServiceProvider);
             await prefetchScope.ServiceProvider.GetRequiredService<MethodologyResolver>()
                 .PrefetchSlicesAsync(boundInstances, periodKey, phaseReads, ct)
                 .ConfigureAwait(false);
@@ -264,7 +264,7 @@ public sealed class CalculationOrchestrator(
 
                     // Запис результатів гілки — у ЇЇ контексті: стеля таймауту перерахунку (180 с
                     // замість 60), інакше зупинка I/O на хвилину валила б усі гілки -2 одночасно.
-                    scope.ServiceProvider.GetService<IRecalcCommandTimeout>()?.Apply();
+                    HoldRecalcScope(scope.ServiceProvider);
 
                     var scopedResolver = scope.ServiceProvider.GetRequiredService<MethodologyResolver>();
 
@@ -716,7 +716,10 @@ public sealed class CalculationOrchestrator(
                 //    не пише і не читає з бази між рядками.
                 try
                 {
-                    var output = await module.ExecuteAsync(prepared, input, ct).ConfigureAwait(false);
+                    // ✎ CALC-ENGINE-PERF (крок 8): без TraceSteps кроки сліду писач однаково відкидає — JSON кроку не будуємо.
+                    var output = await module
+                        .ExecuteAsync(prepared, binding.Descriptor.TraceSteps ? input : input with { OmitTraceDetail = true }, ct)
+                        .ConfigureAwait(false);
                     outputs.Add(output);
 
                     // AN-164: рядок закрито правилом, але жодного значення — бо формулам бракує аргументів. Без цього
@@ -800,6 +803,17 @@ public sealed class CalculationOrchestrator(
 
         _prepared[(documentId, periodKey.Value)] =
             await PrepareAsync(documentId, periodKey, bindings, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Область оркестратора (гілка, попереднє читання зрізів): стеля таймауту перерахунку і (✎ CALC-ENGINE-PERF, крок 7) одне
+    /// з'єднання на всю область.
+    /// </summary>
+    private static void HoldRecalcScope(IServiceProvider services)
+    {
+        var timeout = services.GetService<IRecalcCommandTimeout>();
+        timeout?.Apply();
+        timeout?.HoldConnection();
     }
 
     /// <summary>Розклад, складений <see cref="EnsureSchedulableAsync"/>, якщо прив'язки ті самі; забирається один раз.</summary>

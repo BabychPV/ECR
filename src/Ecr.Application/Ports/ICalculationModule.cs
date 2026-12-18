@@ -507,6 +507,14 @@ public sealed record CalculationInput(
     /// Рядок, чиї місячні дані порожні всі, не є проблемою <c>MissingInputs</c>: нема активності - нема що рахувати.
     /// </summary>
     public IReadOnlySet<string>? ActivityAliases { get; init; }
+
+    /// <summary>
+    /// ✎ CALC-ENGINE-PERF 18.12 (крок 8): кроки сліду цього рядка не будуть записані (прогін оркестратора без
+    /// <c>MethodologyDescriptor.TraceSteps</c>, D-565), тож модуль не серіалізує JSON кроку (<see cref="CalculationTraceStep.Detail"/>).
+    /// Самі кроки (код, значення, помилка, маска) лишаються — їх читають проблеми рядка. Типово <c>false</c>: перегляд,
+    /// симуляція, паритет та інші викликачі отримують слід, як і раніше.
+    /// </summary>
+    public bool OmitTraceDetail { get; init; }
 }
 
 /// <summary>Один аргумент розрахунку — рядок <c>calc.CalculationInput</c>.</summary>

@@ -692,7 +692,8 @@ public sealed class GenericCalculationModule(
             values,
             trace.Steps
                 .Select(s => new CalculationTraceStep(
-                    s.Order, s.Code, s.Expression, s.Value, s.Error, s.Masked, s.ToJson(), s.SubstanceEntryId))
+                    s.Order, s.Code, s.Expression, s.Value, s.Error, s.Masked, input.OmitTraceDetail ? null : s.ToJson(),
+                    s.SubstanceEntryId))
                 .ToList(),
             ReadArguments(input, trace),
 

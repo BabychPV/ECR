@@ -386,6 +386,40 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
         return found.Count > 0;
     }
 
+    /// <summary>
+    /// ✎ CALC-ENGINE-PERF 18.12 (крок 6): чи може в архіві бути щось за цей період. У задачі перерахунку
+    /// (<see cref="Application.Ports.CalculationJobCache.Current"/>) — ОДИН <c>EXISTS</c> по <c>arc.TableRow</c> на період за
+    /// задачу, а не проба архіву на кожен порожній екземпляр таблиці; поза задачею — <c>true</c> без запиту (як було: кожна
+    /// проба питає архів сама).
+    /// </summary>
+    /// <remarks>
+    /// ⚠ Архівують закритий рік цілком (F-13), і перерахунок архівованого періоду не йде одночасно з архівацією, тож відповідь
+    /// у межах однієї задачі стала.
+    /// </remarks>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public async Task<bool> MayHaveArchivedAsync(PeriodKey periodKey, CancellationToken ct)
+    {
+        if (Application.Ports.CalculationJobCache.Current is not { } job)
+        {
+            return true;
+        }
+
+        return await job.GetOrAddAsync(
+                "archive|period|" + periodKey.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                async () => (await db.Database
+                        .SqlQuery<int>($"""
+                            SELECT TOP (1) 1 AS Value
+                            FROM arc.TableRow
+                            WHERE PeriodKey = {periodKey.Value}
+                            """)
+                        .ToListAsync(ct)
+                        .ConfigureAwait(false))
+                    .Count > 0,
+                ct)
+            .ConfigureAwait(false);
+    }
+
     /// <summary>Ключі й ідентифікатори рядків з архіву одного екземпляра таблиці.</summary>
     /// <remarks>
     /// ⚠ Спільна точка для <see cref="ReadArchivedRowVersionsAsync"/> нижче:
