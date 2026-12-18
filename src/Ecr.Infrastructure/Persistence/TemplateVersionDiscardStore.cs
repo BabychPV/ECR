@@ -32,6 +32,12 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
 
         // Land-year L0 (таблиця з PT01): псевдоніми аргументів методологій на місячні колонки — конфігурація версії.
         "cfg.MonthInputAlias",
+
+        // ✎ D-603: прив'язки комірок до PI чернетки — копія, яку зробив клон (TemplateVersionStore.CopyCellBindingsAsync),
+        // або заведені на самій чернетці. Конфігурація версії: відкидаються разом із нею. Значення й позначки ручних
+        // значень на них (ext.CellSourceValue, doc.CellFormulaOverride.BindingId) бувають лише в документах — це відмова
+        // (UsageTables), а не каскад.
+        "ext.CellSourceBinding",
     };
 
     /// <summary>Таблиці поза конфігурацією версії: рядок, що посилається на версію, — відмова.</summary>
@@ -46,9 +52,8 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
         "ext.EntityFieldMap", "ext.LegacyColumnMapping", "ext.RowWindowValue", "ext.SourceEventFieldMap",
         "cfg.FormulaDependency", "cfg.TableRelationDef", "cfg.ColumnDef",
 
-        // ✎ D-603: прив'язка комірки до PI — налаштована інтеграція (як ext.RowWindowMap), і на неї посилаються значення
-        // й позначки ручних значень; не видаляється разом із чернеткою — відмова.
-        "ext.CellSourceBinding",
+        // ✎ D-603: значення PI й позначки ручних значень на прив'язках версії — дані документів; прив'язки самі — каскад.
+        "ext.CellSourceValue", "doc.CellFormulaOverride",
     };
 
     /// <summary>
@@ -116,8 +121,12 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
         INSERT @out SELECT N'ext.LegacyColumnMapping', COUNT(*) FROM ext.LegacyColumnMapping WHERE ColumnDefId IN (SELECT Id FROM @C);
         INSERT @out SELECT N'ext.RowWindowValue', COUNT(*) FROM ext.RowWindowValue WHERE ColumnDefId IN (SELECT Id FROM @C);
         INSERT @out SELECT N'ext.SourceEventFieldMap', COUNT(*) FROM ext.SourceEventFieldMap WHERE TargetColumnDefId IN (SELECT Id FROM @C);
-        INSERT @out SELECT N'ext.CellSourceBinding', COUNT(*) FROM ext.CellSourceBinding
-            WHERE TableDefId IN (SELECT Id FROM @T) OR ColumnDefId IN (SELECT Id FROM @C);
+        -- ✎ D-603: прив'язки версії видаляє каскад; відмова — лише дані документів на них (IX_CellSourceValue_Binding,
+        -- IX_CellFormulaOverride_Binding). У чернетки, що ніколи не була чинною, їх немає.
+        INSERT @out SELECT N'ext.CellSourceValue', COUNT(*) FROM ext.CellSourceValue
+            WHERE BindingId IN (SELECT Id FROM ext.CellSourceBinding WHERE TableDefId IN (SELECT Id FROM @T));
+        INSERT @out SELECT N'doc.CellFormulaOverride', COUNT(*) FROM doc.CellFormulaOverride
+            WHERE BindingId IN (SELECT Id FROM ext.CellSourceBinding WHERE TableDefId IN (SELECT Id FROM @T));
         -- Структура ІНШИХ версій, що дивиться на цю: залежність чужої формули, зв'язок з однією стороною тут,
         -- каскад чужої колонки від нашої. Каскад їх не чіпає — це відмова.
         INSERT @out SELECT N'cfg.FormulaDependency', COUNT(*) FROM cfg.FormulaDependency
@@ -156,6 +165,9 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
         INSERT @out VALUES (N'cfg.MonthInputAlias', @@ROWCOUNT);
         DELETE FROM cfg.CalculationBinding WHERE TableDefId IN (SELECT Id FROM @T) OR ColumnDefId IN (SELECT Id FROM @C);
         INSERT @out VALUES (N'cfg.CalculationBinding', @@ROWCOUNT);
+        -- ✎ D-603: прив'язки комірок до PI (FK_CSB_Column складений — таблиця й колонка однієї версії, тож досить таблиці).
+        DELETE FROM ext.CellSourceBinding WHERE TableDefId IN (SELECT Id FROM @T);
+        INSERT @out VALUES (N'ext.CellSourceBinding', @@ROWCOUNT);
         DELETE FROM cfg.PermitSheetBindingColumn WHERE BindingId IN (SELECT Id FROM @B) OR SheetColumnDefId IN (SELECT Id FROM @C);
         INSERT @out VALUES (N'cfg.PermitSheetBindingColumn', @@ROWCOUNT);
         DELETE FROM cfg.PermitSheetBinding WHERE Id IN (SELECT Id FROM @B);

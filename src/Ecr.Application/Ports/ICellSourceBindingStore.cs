@@ -96,6 +96,25 @@ public interface ICellSourceBindingStore
     /// </summary>
     /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<(string Zone, ProjectStatus Status)>> ProjectZonesAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Знімає (<c>IsActive = 0</c>) чинні прив'язки версії, чия комірка зникла зі структури: аркуш, таблиця чи колонка
+    /// м'яко видалені, або рядка з цим <c>RowKey</c> (не видаленого) у таблиці немає. ОДИН <c>UPDATE</c> на версію.
+    /// </summary>
+    /// <remarks>
+    /// ✎ D-603: кличуть обробники видалення структури чернетки (аркуш, таблиця, колонка, рядок) у своїй транзакції після
+    /// збереження. ⛔ Конвенція — ЗНЯТТЯ, а не відмова (на відміну від прив'язок до дозволів, <c>PermitSheetBindingGuard</c>):
+    /// прив'язка — налаштування комірки, яку щойно свідомо прибрали; документів на чернетці немає, значень на її
+    /// прив'язках теж, тож зняття нічого не втрачає, а відмова змушувала б спершу знімати прив'язки вручну. Узгоджено з
+    /// клоном, що не переносить прив'язку на видалену ціль (<c>TemplateVersionStore.CopyCellBindingsAsync</c>), і з
+    /// <c>cfg.CalculationBinding</c>/<c>cfg.MonthInputAlias</c>, які клон теж пропускає. Колонку в обчислювану не
+    /// перетворити (тип колонки незмінний — <c>columnDataTypeImmutable</c>), тож цей випадок окремо не потрібен.
+    /// </remarks>
+    /// <param name="templateVersionId">Версія.</param>
+    /// <param name="at">Коли (UTC).</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Скільки прив'язок знято.</returns>
+    public Task<int> DeactivateDetachedAsync(int templateVersionId, DateTime at, CancellationToken ct);
 }
 
 /// <summary>Прив'язка з тим, що потрібно відповіді: код і місяць колонки, сутність, поле й стан мапінгу.</summary>

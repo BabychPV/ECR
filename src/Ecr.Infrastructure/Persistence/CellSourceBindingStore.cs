@@ -124,6 +124,26 @@ public sealed class CellSourceBindingStore(EcrDbContext db) : ICellSourceBinding
            .FirstOrDefaultAsync(ct);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// ⚠ Прив'язка не видаляється, а знімається (як <c>DELETE /cell-bindings/{id}</c>): на неї можуть посилатися значення
+    /// й позначки. Знята прив'язка не копіюється в наступний клон і не читається синком.
+    /// </remarks>
+    public Task<int> DeactivateDetachedAsync(int templateVersionId, DateTime at, CancellationToken ct)
+        => db.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE b SET IsActive = 0, ModifiedAt = {at}
+              FROM ext.CellSourceBinding AS b
+              JOIN cfg.TableDef AS t ON t.Id = b.TableDefId
+              JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId AND s.TemplateVersionId = {templateVersionId}
+              JOIN cfg.ColumnDef AS c ON c.Id = b.ColumnDefId
+             WHERE b.IsActive = 1
+               AND (s.IsDeleted = 1 OR t.IsDeleted = 1 OR c.IsDeleted = 1
+                    OR NOT EXISTS (SELECT 1 FROM cfg.RowDef AS r
+                                    WHERE r.TableDefId = b.TableDefId AND r.RowKey = b.RowKey AND r.IsDeleted = 0));
+            """,
+            ct);
+
+    /// <inheritdoc />
     public Task<bool> TemplateRowExistsAsync(int tableDefId, string rowKey, CancellationToken ct)
         => db.RowDefs.AsNoTracking()
             .AnyAsync(r => r.TableDefId == tableDefId && r.RowKeyValue == rowKey && !r.IsDeleted, ct);

@@ -283,7 +283,7 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
         // загубив обчислення.
         if (db.Database.CurrentTransaction is not null)
         {
-            await SaveCloneAsync(clone, links, clonedFrom, relationTemplates, bindingTemplates, grantSources, ct).ConfigureAwait(false);
+            await SaveCloneAsync(clone, links, clonedFrom, relationTemplates, bindingTemplates, grantSources, userId, utcNow, ct).ConfigureAwait(false);
             return clone.Id;
         }
 
@@ -291,7 +291,7 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
         await strategy.ExecuteAsync(async () =>
         {
             await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-            await SaveCloneAsync(clone, links, clonedFrom, relationTemplates, bindingTemplates, grantSources, ct).ConfigureAwait(false);
+            await SaveCloneAsync(clone, links, clonedFrom, relationTemplates, bindingTemplates, grantSources, userId, utcNow, ct).ConfigureAwait(false);
             await tx.CommitAsync(ct).ConfigureAwait(false);
         }).ConfigureAwait(false);
 
@@ -837,7 +837,7 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
     private async Task SaveCloneAsync(
         TemplateVersion clone, TemplateVersionCloner.CloneLinks links, int clonedFrom,
         IReadOnlyList<RelationTemplate> relationTemplates, IReadOnlyList<BindingTemplate> bindingTemplates,
-        IReadOnlyList<GrantSource> grantSources, CancellationToken ct)
+        IReadOnlyList<GrantSource> grantSources, int userId, DateTime utcNow, CancellationToken ct)
     {
         db.TemplateVersions.Add(clone);
         await SaveMappingDuplicatesAsync(ct).ConfigureAwait(false);
@@ -861,6 +861,9 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
         // W15z: перев'язки графа (групи, стилі, каскади, батьки) — set-based, а не UPDATE на кожен рядок з тригером.
         await TemplateCloneBulkRelink.ApplyAsync(db, ct).ConfigureAwait(false);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        // ✎ D-603: прив'язки комірок до PI — set-based після збереження (потрібні Id структури клону), та сама транзакція.
+        await CopyCellBindingsAsync(clone.Id, clonedFrom, userId, utcNow, ct).ConfigureAwait(false);
     }
 
     /// <summary>
