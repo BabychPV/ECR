@@ -137,6 +137,14 @@ public static partial class StartupSequence
 
         Lap(logger, lap, "4d поля читання скриптів");
 
+        // 4d') ✎ integ-ms-script-rules: правила рядків, виведені з умов `where` версій-скриптів, опублікованих до виведення
+        //      (підказки, код правила проблеми, застосовність обов'язкових входів). Ідемпотентно — лише версії без жодного
+        //      правила; сам не кидає (збій версії — у журнал): версія без правил лишається на попередженнях, як і досі.
+        await scope.ServiceProvider.GetRequiredService<Ecr.Application.Calculations.Scripting.ScriptDerivedRulesBackfill>()
+            .RunAsync(CancellationToken.None).ConfigureAwait(false);
+
+        Lap(logger, lap, "4d' виведені правила скриптів");
+
         // 4e) ✎ fx-calc-subject-recalc-triggers (AC-1): ребра cfg.RegistryUse версій-скриптів, опублікованих поза обробником
         //     публікації (провізія). Ідемпотентно — лише версії без жодного ребра; сам не кидає (збій — у журнал).
         await new MethodologyRegistryUseBackfill(db, logger).RunAsync(CancellationToken.None).ConfigureAwait(false);

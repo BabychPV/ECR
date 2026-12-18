@@ -234,12 +234,18 @@ public sealed record FormulaErrorInputDto(string TableCode, string RowKey, strin
 /// Допустимі комбінації: кожен елемент — значення в порядку <paramref name="Columns"/>; порожній рядок у позиції —
 /// правило цю колонку не обмежує. Без повторів, за зростанням.
 /// </param>
+/// <param name="UnrecognizedCondition">
+/// ✎ integ-ms-script-rules: текст умови <c>where</c> версії-скрипта, з якої правил не виведено (не рівності) — тоді
+/// <paramref name="Columns"/> і <paramref name="Options"/> порожні, а клієнт чесно каже «умову не розпізнано»;
+/// <c>null</c> — підказка з правил.
+/// </param>
 public sealed record CalculationIssueTableHintDto(
     string TableCode,
     long? SheetCopyId,
     IReadOnlyList<CalculationIssueMethodologyDto> Methodologies,
     IReadOnlyList<CalculationIssueColumnDto> Columns,
-    IReadOnlyList<IReadOnlyList<string>> Options);
+    IReadOnlyList<IReadOnlyList<string>> Options,
+    string? UnrecognizedCondition = null);
 
 /// <summary>Методологія підказки таблиці.</summary>
 /// <param name="Code">Код методології.</param>

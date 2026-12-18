@@ -488,9 +488,16 @@ public sealed class MethodologyRequiredInputs(
         // ✎ D-578 (рішення людини 26.11): вимоги, ВИВЕДЕНІ з полів, які читає скрипт версії (лише коли викликач передав
         // таблицю: перелік при відкритті, «Перевірити», подання; ворота PATCH їх не мають — збереження комірки не блокується).
         var monthResolved = new HashSet<(int Version, int Column)>();
+        var unconditional = new HashSet<(int Version, int Column)>();
         var derived = derivedFor is null
             ? new Dictionary<int, IReadOnlyList<int>>()
-            : await DerivedColumnsAsync(withRules, derivedFor, ct, derivedMonth, snapshot, monthResolved).ConfigureAwait(false);
+            : await DerivedColumnsAsync(withRules, derivedFor, ct, derivedMonth, snapshot, monthResolved, unconditional).ConfigureAwait(false);
+
+        // ✎ integ-ms-script-rules: «лише в гілці — попередження» діє для версій із правилами, ВИВЕДЕНИМИ з умови скрипта;
+        // мігровані версії з правилами людини лишаються як були (Block на кожне прочитане поле) — їх не послаблюємо мовчки.
+        var derivedRuleVersions = withRules
+            .Where(id => rulesByVersion[id].Any() && rulesByVersion[id].All(r => r.IsDerived))
+            .ToHashSet();
 
         var gated = withRules.Where(id => inputsByVersion[id].Any() || derived.ContainsKey(id)).ToHashSet();
         if (gated.Count == 0)
@@ -556,7 +563,10 @@ public sealed class MethodologyRequiredInputs(
                     // версій виведена вимога лише ПОПЕРЕДЖАЄ; Block — коли застосовність рядка задають правила.
                     .Select(c => new LocalizedRequiredInput(
                         c, c, true,
-                        DerivedSeverity(scriptWithoutRules.Contains(version.Id), monthResolved.Contains((version.Id, c))),
+                        DerivedSeverity(
+                            scriptWithoutRules.Contains(version.Id),
+                            monthResolved.Contains((version.Id, c)),
+                            derivedRuleVersions.Contains(version.Id) && !unconditional.Contains((version.Id, c))),
                         null, Derived: true, ByMonth: monthResolved.Contains((version.Id, c)))),
             ];
 
@@ -576,10 +586,11 @@ public sealed class MethodologyRequiredInputs(
     /// <summary>
     /// Рівень ВИВЕДЕНОЇ вимоги (D-578) — одне місце: скрипт без правил відбору — Warn (огляд H3); ✎ P-1129-MONTHWARN (рішення
     /// людини 29.11): поле, знайдене через місячний розв'язувач річної розкладки (<c>&lt;основа&gt;_Mnn</c> / <c>cfg.MonthInputAlias</c>),
-    /// — теж лише Warn (амбра «Fill in» + Issues, подання НЕ блокує); решта — Block.
+    /// — теж лише Warn (амбра «Fill in» + Issues, подання НЕ блокує); ✎ integ-ms-script-rules: поле, яке скрипт читає не на
+    /// кожному шляху до виходу (гілка, <c>row.X?</c>; <c>ScriptRequiredReads</c>) або ще не визначене, — Warn; решта — Block.
     /// </summary>
-    internal static RequiredInputSeverity DerivedSeverity(bool scriptWithoutRules, bool monthResolved)
-        => scriptWithoutRules || monthResolved ? RequiredInputSeverity.Warn : RequiredInputSeverity.Block;
+    internal static RequiredInputSeverity DerivedSeverity(bool scriptWithoutRules, bool monthResolved, bool conditional = false)
+        => scriptWithoutRules || monthResolved || conditional ? RequiredInputSeverity.Warn : RequiredInputSeverity.Block;
 
     /// <summary>
     /// ✎ D-578: колонки таблиці <paramref name="table"/>, які читає скрипт кожної версії (за кодом поля), — одним зверненням на
@@ -599,9 +610,11 @@ public sealed class MethodologyRequiredInputs(
     /// <param name="snapshot">Знімок версії шаблону (псевдоніми місячних входів); <c>null</c> — лише правило суфікса.</param>
     /// <param name="monthResolved">✎ P-1129-MONTHWARN: сюди додаються (версія, колонка), знайдені ЛИШЕ через місячний розв'язувач (точне
     /// читання тієї самої колонки тією самою версією — не місячне).</param>
+    /// <param name="unconditional">✎ integ-ms-script-rules: сюди додаються (версія, колонка), які скрипт читає на кожному шляху до виходу.</param>
     internal async Task<Dictionary<int, IReadOnlyList<int>>> DerivedColumnsAsync(
         IReadOnlyCollection<int> versionIds, TableDef table, CancellationToken ct,
-        int? month = null, TemplateVersionSnapshot? snapshot = null, ISet<(int Version, int Column)>? monthResolved = null)
+        int? month = null, TemplateVersionSnapshot? snapshot = null, ISet<(int Version, int Column)>? monthResolved = null,
+        ISet<(int Version, int Column)>? unconditional = null)
     {
         var result = new Dictionary<int, IReadOnlyList<int>>();
         if (versionIds.Count == 0)
@@ -633,14 +646,21 @@ public sealed class MethodologyRequiredInputs(
 
             var found = version
                 .Where(f => f.FieldCode.Length > 0 && !f.OtherMonths)
-                .Select(f => ColumnOf(f.FieldCode))
-                .Where(f => f.Id is not null)
+                .Select(f => (Column: ColumnOf(f.FieldCode), Required: f.IsConditional == false))
+                .Where(f => f.Column.Id is not null)
                 .ToList();
-            var columns = found.Select(f => f.Id!.Value).Distinct().Order().ToList();
-            var exactIds = found.Where(f => !f.ByMonth).Select(f => f.Id!.Value).ToHashSet();
-            foreach (var byMonth in found.Where(f => f.ByMonth && !exactIds.Contains(f.Id!.Value)))
+
+            // ✎ integ-ms-script-rules: поле, обов'язкове на КОЖНОМУ шляху до виходу (ScriptRequiredReads, IsConditional = false), —
+            // кандидат на Block; null (до дозапису) і «лише в гілці» — попередження.
+            foreach (var required in found.Where(f => f.Required))
             {
-                monthResolved?.Add((version.Key, byMonth.Id!.Value));
+                unconditional?.Add((version.Key, required.Column.Id!.Value));
+            }
+            var columns = found.Select(f => f.Column.Id!.Value).Distinct().Order().ToList();
+            var exactIds = found.Where(f => !f.Column.ByMonth).Select(f => f.Column.Id!.Value).ToHashSet();
+            foreach (var byMonth in found.Where(f => f.Column.ByMonth && !exactIds.Contains(f.Column.Id!.Value)))
+            {
+                monthResolved?.Add((version.Key, byMonth.Column.Id!.Value));
             }
             if (columns.Count > 0)
             {
