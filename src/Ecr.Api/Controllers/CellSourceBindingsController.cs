@@ -109,6 +109,7 @@ public sealed class CellSourceBindingsController(
     /// <c>409 legacyMapChanged</c> — мапінг змінили між пробним запуском і записом; <c>422 ECR-REQ-0422</c>
     /// (<c>legacyConversionScope</c>, <c>legacyConversionTooMany</c>).
     /// </remarks>
+    [RejectTrashedSource(SourceDeletionKind.SourceEntity, Body = "SourceEntityId")]
     [HttpPost("cell-bindings/convert-legacy")]
     [ProducesResponseType<ConvertLegacyMapsResult>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
