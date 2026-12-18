@@ -31,8 +31,9 @@ namespace Ecr.Infrastructure.Jobs;
 /// <item>на кожне ПОЛЕ (тег) — ОДНЕ читання <c>ext.RawDataPoint</c> за об'єднаним проміжком усіх вікон (стеля
 /// <see cref="PointCeilingPerField"/>; понад неї — поштучно за вікном), плюс дві межові точки для згорток за часом і
 /// позначки видалення лише для порожніх вікон;</item>
-/// <item>стан комірок усіх документів (рядок, позначка, чинне значення) — ОДИН запит (<c>OPENJSON</c>);</item>
-/// <item>значення PI — ОДИН <c>MERGE ext.CellSourceValue</c> на пачку <see cref="CellSourceValueChunk"/> рядків;</item>
+/// <item>значення PI в усі екземпляри І відбір комірок, які треба писати, — ОДНА команда (<see cref="SyncCellsSql"/>):
+/// клієнт шле лише згортки (прив'язка × період), розмноження на екземпляри, <c>MERGE ext.CellSourceValue</c> і
+/// порівняння з чинним значенням комірки — на сервері; назад іде лише те, що змінилося;</item>
 /// <item>журнал покриття — один <c>SaveChanges</c>.</item>
 /// </list>
 /// Запис у комірки — тим самим <c>ICellPatcher</c> (D-118, другого шляху запису немає) і ЛИШЕ для екземплярів, де
@@ -58,10 +59,6 @@ public sealed partial class MaterializeCollectedDataJob
 {
     /// <summary>Досяжність вікна прив'язки від місяця колонки: вікно ≤ 366 діб, зсув ≤ 12 місяців — плюс запас.</summary>
     private const int BindingReachMonths = 13;
-
-    /// <summary>Рядків <c>ext.CellSourceValue</c> на один <c>MERGE</c>.</summary>
-    /// <remarks>⚠ Один параметр JSON на пачку: план запиту один для будь-якого розміру (WR-02), пам'ять обмежена.</remarks>
-    internal const int CellSourceValueChunk = 5000;
 
     /// <summary>Наслідок гілки прив'язок для решти задачі.</summary>
     /// <param name="Applied">Скільки комірок записано.</param>
@@ -111,86 +108,69 @@ public sealed partial class MaterializeCollectedDataJob
     /// <summary>Екземпляр таблиці документа.</summary>
     private sealed record BoundInstance(long Id, long DocumentId, int PeriodKey);
 
-    /// <summary>Стан комірки документа перед записом (<see cref="CellStateSql"/>).</summary>
-    internal sealed class BoundCellState
-    {
-        public long TableInstanceId { get; init; }
-
-        public int BindingId { get; init; }
-
-        public bool RowExists { get; init; }
-
-        public bool Overridden { get; init; }
-
-        public bool HasValue { get; init; }
-
-        public decimal? ValueNumeric { get; init; }
-
-        public bool IsEmpty { get; init; }
-
-        public bool IsCalculated { get; init; }
-    }
-
-    /// <summary>Рядок <c>ext.CellSourceValue</c>, який <c>MERGE</c> вставив або змінив.</summary>
-    internal sealed class ChangedSourceValue
+    /// <summary>Комірка, яку треба писати чи позначити подією (<see cref="SyncCellsSql"/>).</summary>
+    internal sealed class BindingCellToWrite
     {
         public long TableInstanceId { get; init; }
 
         public int PeriodKey { get; init; }
 
         public int BindingId { get; init; }
+
+        /// <summary>Позначка ручного значення: не писати; рядок повернуто лише тому, що значення PI змінилося.</summary>
+        public bool Overridden { get; init; }
     }
 
     /// <summary>
-    /// Стан комірок прив'язок у ВСІХ документах одним запитом: чи є рядок, позначка ручного значення, чинне значення.
+    /// Значення PI в УСІ екземпляри таблиці проєкту І відбір комірок до запису — одна команда: згортки
+    /// (<c>@folds</c>: прив'язка × період) розмножує на екземпляри сервер, <c>MERGE ext.CellSourceValue</c> кладе змінене в
+    /// <c>@changed</c>, далі — комірки до запису (<c>@cells</c>: згортки з <c>Write</c> у відкритих періодах, значення вже
+    /// в масштабі колонки).
     /// </summary>
     /// <remarks>
-    /// ⚠ Кожне з'єднання несе <c>PeriodKey</c> (WR-05: таблиці на <c>ps_ByPeriodKey</c>); позначку й значення шукає PK
-    /// <c>(PeriodKey, TableRowId, ColumnDefId)</c>.
-    /// </remarks>
-    internal const string CellStateSql = """
-        SELECT s.TableInstanceId, s.BindingId,
-               CAST(CASE WHEN r.Id IS NULL THEN 0 ELSE 1 END AS bit) AS RowExists,
-               CAST(CASE WHEN o.TableRowId IS NULL THEN 0 ELSE 1 END AS bit) AS Overridden,
-               CAST(CASE WHEN v.TableRowId IS NULL THEN 0 ELSE 1 END AS bit) AS HasValue,
-               v.ValueNumeric,
-               CAST(ISNULL(v.IsEmpty, 0) AS bit) AS IsEmpty,
-               CAST(ISNULL(v.IsCalculated, 0) AS bit) AS IsCalculated
-          FROM OPENJSON(@cells)
-               WITH (TableInstanceId bigint '$.i',
-                     PeriodKey int '$.k',
-                     BindingId int '$.b',
-                     RowKey nvarchar(100) '$.r',
-                     ColumnDefId int '$.c') AS s
-          LEFT JOIN doc.TableRow AS r
-            ON r.PeriodKey = s.PeriodKey AND r.TableInstanceId = s.TableInstanceId
-           AND r.RowKey = s.RowKey AND r.IsDeleted = 0
-          LEFT JOIN doc.CellFormulaOverride AS o
-            ON o.PeriodKey = s.PeriodKey AND o.TableRowId = r.Id AND o.ColumnDefId = s.ColumnDefId
-          LEFT JOIN doc.CellValue AS v
-            ON v.PeriodKey = s.PeriodKey AND v.TableRowId = r.Id AND v.ColumnDefId = s.ColumnDefId
-        """;
-
-    /// <summary>
-    /// Значення PI пачкою: вставити нове, переписати змінене, незмінене не чіпати; повертає вставлене й змінене.
-    /// </summary>
-    /// <remarks>
+    /// <para>
+    /// ⛔ Продуктивність (заміри D-603, <c>docs/build/perf/D603-cell-binding-perf.md</c>): доти клієнт слав 60·N рядків
+    /// значень пачками по 5 000 і 60·N адрес комірок, а назад отримував стан КОЖНОЇ комірки (N = 5 000: 60 команд <c>MERGE</c>,
+    /// 300 000 рядків стану, ≈ 27 с на прогін без змін). Тепер параметри — розміром у кількість згорток, а назад іде лише
+    /// те, що треба писати (прогін без змін — нуль рядків).
+    /// </para>
+    /// <para>
+    /// ⚠ Екземпляри — ті самі, що читає крок (3) (<c>OriginalOnly</c>: <c>SheetCopyId IS NULL</c>, таблиця, документи
+    /// проєкту, періоди згорток); екземпляр, що з'явився між ними, отримує значення PI, а комірку — наступним прогоном.
+    /// </para>
+    /// <para>
     /// ⚠ <c>HOLDLOCK</c>: дві задачі сусідніх періодів можуть згортати той самий період одночасно — без нього
     /// <c>MERGE</c> ловить порушення PK. Незмінений рядок не оновлюється (<c>EXCEPT</c> порівнює й <c>NULL</c>):
     /// повторний прогін без нових точок не пише в таблицю нічого, а <c>FoldedAt</c> — мить, коли значення стало таким.
+    /// </para>
+    /// <para>
+    /// ⚠ «Незмінне» — оптимізація, а не суддя (те саме правило, що доти робив клієнт): збіг лише для числа, введеного (не
+    /// обчисленого) й непорожнього, рівного значенню в масштабі колонки; очищення — незмінне, якщо рядка чи значення
+    /// немає або комірка вже явно порожня. Інакше вирішує патчер тим самим критерієм, що й доти (<c>Unchanged</c>,
+    /// U-22). <c>CASE</c>, а не <c>NOT (…)</c>: невідоме (<c>NULL</c>) порівняння — «змінене», а не «незмінне».
+    /// Кожне з'єднання несе <c>PeriodKey</c> (WR-05: таблиці на <c>ps_ByPeriodKey</c>).
+    /// </para>
     /// </remarks>
-    internal const string MergeSourceValuesSql = """
+    internal const string SyncCellsSql = """
+        SET NOCOUNT ON;
+        DECLARE @changed TABLE (TableInstanceId bigint NOT NULL, PeriodKey int NOT NULL, BindingId int NOT NULL,
+                                PRIMARY KEY (TableInstanceId, PeriodKey, BindingId));
+
         MERGE ext.CellSourceValue WITH (HOLDLOCK) AS t
-        USING (SELECT *
-                 FROM OPENJSON(@rows)
-                      WITH (TableInstanceId bigint '$.i',
-                            PeriodKey int '$.k',
+        USING (SELECT i.Id AS TableInstanceId, f.PeriodKey, f.BindingId, f.Value, f.PercentGood, f.PointCount,
+                      f.WindowStartUtc, f.WindowEndUtc
+                 FROM OPENJSON(@folds)
+                      WITH (PeriodKey int '$.k',
                             BindingId int '$.b',
                             Value decimal(34, 16) '$.v',
                             PercentGood decimal(5, 2) '$.g',
                             PointCount int '$.n',
                             WindowStartUtc datetime2(3) '$.s',
-                            WindowEndUtc datetime2(3) '$.e')) AS s
+                            WindowEndUtc datetime2(3) '$.e') AS f
+                 JOIN doc.TableInstance AS i
+                   ON i.PeriodKey = f.PeriodKey AND i.TableDefId = @tableDef AND i.SheetCopyId IS NULL
+                 JOIN doc.Document AS d
+                   ON d.Id = i.DocumentId AND d.ProjectId = @project) AS s
            ON t.TableInstanceId = s.TableInstanceId AND t.PeriodKey = s.PeriodKey AND t.BindingId = s.BindingId
         WHEN MATCHED AND EXISTS (SELECT t.Value, t.PercentGood, t.PointCount, t.WindowStartUtc, t.WindowEndUtc
                                  EXCEPT
@@ -202,7 +182,37 @@ public sealed partial class MaterializeCollectedDataJob
                          WindowStartUtc, WindowEndUtc, FoldedAt)
                  VALUES (s.TableInstanceId, s.PeriodKey, s.BindingId, s.Value, s.PercentGood, s.PointCount,
                          s.WindowStartUtc, s.WindowEndUtc, COALESCE(@now, SYSUTCDATETIME()))
-        OUTPUT inserted.TableInstanceId, inserted.PeriodKey, inserted.BindingId;
+        OUTPUT inserted.TableInstanceId, inserted.PeriodKey, inserted.BindingId INTO @changed;
+
+        SELECT i.Id AS TableInstanceId, i.PeriodKey, s.BindingId,
+               CAST(CASE WHEN o.TableRowId IS NULL THEN 0 ELSE 1 END AS bit) AS Overridden
+          FROM OPENJSON(@cells)
+               WITH (PeriodKey int '$.k',
+                     BindingId int '$.b',
+                     RowKey nvarchar(100) '$.r',
+                     ColumnDefId int '$.c',
+                     Value decimal(34, 16) '$.v') AS s
+          JOIN doc.TableInstance AS i
+            ON i.PeriodKey = s.PeriodKey AND i.TableDefId = @tableDef AND i.SheetCopyId IS NULL
+          JOIN doc.Document AS d
+            ON d.Id = i.DocumentId AND d.ProjectId = @project
+          LEFT JOIN doc.TableRow AS r
+            ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = s.RowKey AND r.IsDeleted = 0
+          LEFT JOIN doc.CellFormulaOverride AS o
+            ON o.PeriodKey = i.PeriodKey AND o.TableRowId = r.Id AND o.ColumnDefId = s.ColumnDefId
+          LEFT JOIN doc.CellValue AS v
+            ON v.PeriodKey = i.PeriodKey AND v.TableRowId = r.Id AND v.ColumnDefId = s.ColumnDefId
+         WHERE (o.TableRowId IS NOT NULL
+                AND EXISTS (SELECT 1 FROM @changed AS c
+                             WHERE c.TableInstanceId = i.Id AND c.PeriodKey = i.PeriodKey AND c.BindingId = s.BindingId))
+            OR (o.TableRowId IS NULL
+                AND CASE
+                        WHEN s.Value IS NULL
+                            THEN CASE WHEN r.Id IS NULL OR v.TableRowId IS NULL OR v.IsEmpty = 1 THEN 1 ELSE 0 END
+                        WHEN v.TableRowId IS NOT NULL AND v.IsEmpty = 0 AND v.IsCalculated = 0 AND v.ValueNumeric = s.Value
+                            THEN 1
+                        ELSE 0
+                    END = 0);
         """;
 
     /// <summary>Гілка прив'язок комірок (див. опис partial).</summary>
@@ -350,10 +360,7 @@ public sealed partial class MaterializeCollectedDataJob
         var events = new List<CoverageEvent>();
         var folds = await FoldBindingWindowsAsync(task, windows, unitFailures, events, ct).ConfigureAwait(false);
 
-        // (5) Значення PI — ЗАВЖДИ, у всі екземпляри періоду, пачками MERGE.
-        var changed = await UpsertSourceValuesAsync(folds, instancesByPeriod, ct).ConfigureAwait(false);
-
-        // (6) Комірки: лише відкриті періоди; закриті — подія один раз на період.
+        // (5)+(6) Значення PI — ЗАВЖДИ, у всі екземпляри; комірки — лише відкриті періоди; закриті — подія раз на період.
         var closedRecorded = false;
         foreach (var closed in folds.Select(f => f.Window.Period).Where(p => p.Closed).DistinctBy(p => p.Key))
         {
@@ -363,7 +370,7 @@ public sealed partial class MaterializeCollectedDataJob
             closedRecorded |= closed.Key == task.PeriodKey;
         }
 
-        var applied = await WriteBindingCellsAsync(task, folds, instancesByPeriod, changed, events, ct).ConfigureAwait(false);
+        var applied = await SyncBindingCellsAsync(task, tableDefId, folds, instances, events, ct).ConfigureAwait(false);
 
         if (events.Count > 0)
         {
@@ -601,20 +608,26 @@ public sealed partial class MaterializeCollectedDataJob
     }
 
     /// <summary>
-    /// Значення PI згортки — у кожен екземпляр періоду вікна, пачками <see cref="MergeSourceValuesSql"/>.
+    /// Значення PI згорток — у всі екземпляри їхніх періодів, і запис комірок відкритих періодів: одна команда
+    /// <see cref="SyncCellsSql"/> на прогін, патчер — лише для екземплярів, де значення комірки справді інше.
     /// </summary>
-    /// <returns>Вставлені й змінені рядки: (екземпляр, період, прив'язка).</returns>
-    private async Task<HashSet<(long Instance, int Period, int Binding)>> UpsertSourceValuesAsync(
+    /// <returns>Скільки комірок записано.</returns>
+    /// <remarks>
+    /// ⛔ Запис у комірки — тим самим <c>ICellPatcher</c> (D-118: власного шляху в комірки немає): ця команда лише
+    /// пише значення PI у свою таблицю й ВИБИРАЄ, кого кликати.
+    /// </remarks>
+    private async Task<int> SyncBindingCellsAsync(
+        MaterializeTask task,
+        int tableDefId,
         List<BindingFold> folds,
-        Dictionary<int, List<BoundInstance>> instancesByPeriod,
+        List<BoundInstance> instances,
+        List<CoverageEvent> events,
         CancellationToken ct)
     {
-        var changed = new HashSet<(long, int, int)>();
-
-        var rows = folds
-            .SelectMany(f => instancesByPeriod[f.Window.Period.Key].Select(i => new
+        var foldsJson = new SqlParameter("@folds", SqlDbType.NVarChar, -1)
+        {
+            Value = JsonSerializer.Serialize(folds.Select(f => new
             {
-                i = i.Id,
                 k = f.Window.Period.Key,
                 b = f.Window.Cell.Binding.Id,
                 v = f.Value,
@@ -622,99 +635,56 @@ public sealed partial class MaterializeCollectedDataJob
                 n = f.PointCount,
                 s = Iso(f.Window.Range.StartUtc),
                 e = Iso(f.Window.Range.EndUtc),
-            }))
-            .ToList();
-
-        // Без годинника (пряме конструювання в старих тестах) — час бази (`SYSUTCDATETIME()` у MERGE), не DateTime.UtcNow.
-        object at = clock is null ? DBNull.Value : clock.UtcNow;
-
-        foreach (var chunk in rows.Chunk(CellSourceValueChunk))
-        {
-            var json = new SqlParameter("@rows", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(chunk) };
-            var foldedAt = new SqlParameter("@now", SqlDbType.DateTime2) { Value = at };
-
-            var output = await db.Database
-                .SqlQueryRaw<ChangedSourceValue>(MergeSourceValuesSql, json, foldedAt)
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
-
-            foreach (var row in output)
-            {
-                changed.Add((row.TableInstanceId, row.PeriodKey, row.BindingId));
-            }
-        }
-
-        return changed;
-    }
-
-    /// <summary>
-    /// Пише згорнуті значення в комірки відкритих періодів: стан усіх комірок — одним запитом, патчер — лише для
-    /// екземплярів зі зміною.
-    /// </summary>
-    /// <returns>Скільки комірок записано.</returns>
-    /// <remarks>
-    /// ⚠ «Незмінне» тут — оптимізація, а не суддя: збіг лише для числа, введеного (не обчисленого) й непорожнього, рівного
-    /// значенню після масштабу колонки (<see cref="IntegrationValueScale"/>) — інакше вирішує патчер тим самим критерієм,
-    /// що й доти (<c>Unchanged</c>, U-22). Хибного «незмінне» бути не може, хибне «змінене» лише кличе патчер.
-    /// </remarks>
-    private async Task<int> WriteBindingCellsAsync(
-        MaterializeTask task,
-        List<BindingFold> folds,
-        Dictionary<int, List<BoundInstance>> instancesByPeriod,
-        HashSet<(long Instance, int Period, int Binding)> changed,
-        List<CoverageEvent> events,
-        CancellationToken ct)
-    {
-        var planned = folds
-            .Where(f => f.Write && f.Window.Period.Writable)
-            .SelectMany(f => instancesByPeriod[f.Window.Period.Key].Select(i => (Instance: i, Fold: f)))
-            .ToList();
-
-        if (planned.Count == 0)
-        {
-            return 0;
-        }
-
-        var cellsJson = new SqlParameter("@cells", SqlDbType.NVarChar, -1)
-        {
-            Value = JsonSerializer.Serialize(planned.Select(p => new
-            {
-                i = p.Instance.Id,
-                k = p.Instance.PeriodKey,
-                b = p.Fold.Window.Cell.Binding.Id,
-                r = p.Fold.Window.Cell.Binding.RowKey,
-                c = p.Fold.Window.Cell.Binding.ColumnDefId,
             })),
         };
 
-        var states = (await db.Database
-                .SqlQueryRaw<BoundCellState>(CellStateSql, cellsJson)
-                .ToListAsync(ct)
-                .ConfigureAwait(false))
-            .ToDictionary(s => (s.TableInstanceId, s.BindingId));
-
-        var toWrite = new List<(BoundInstance Instance, IntegrationCellValue Cell)>();
-        foreach (var (instance, fold) in planned)
+        // Комірки до запису: згортки з числом чи очищенням у відкритих періодах; число — вже в масштабі колонки.
+        var planned = folds.Where(f => f.Write && f.Window.Period.Writable).ToList();
+        var byKey = planned.ToDictionary(f => (Period: f.Window.Period.Key, Binding: f.Window.Cell.Binding.Id));
+        var cellsJson = new SqlParameter("@cells", SqlDbType.NVarChar, -1)
         {
-            var cell = fold.Window.Cell;
-            states.TryGetValue((instance.Id, cell.Binding.Id), out var state);
-
-            if (state is { Overridden: true })
+            Value = JsonSerializer.Serialize(planned.Select(f => new
             {
-                // ⛔ Ручне значення замість PI (D-461/D-603): комірку не пишемо. Подія — лише коли PI справді змінився:
-                // щопрогонний рядок на кожну позначену комірку тисяч документів був би шумом, а не інформацією.
-                if (changed.Contains((instance.Id, instance.PeriodKey, cell.Binding.Id)))
-                {
-                    events.Add(new CoverageEvent(
-                        task.SourceEntityId, new PeriodKey(instance.PeriodKey), CollectionCoverage.ConflictKeptManual,
-                        CoverageDetails.KeptManual(cell.Address)));
-                }
+                k = f.Window.Period.Key,
+                b = f.Window.Cell.Binding.Id,
+                r = f.Window.Cell.Binding.RowKey,
+                c = f.Window.Cell.Binding.ColumnDefId,
+                v = f.Value is { } number
+                    ? IntegrationValueScale.Round(number, f.Window.Cell.DataType, f.Window.Cell.Scale)
+                    : (decimal?)null,
+            })),
+        };
 
+        // Без годинника (пряме конструювання в старих тестах) — час бази (`SYSUTCDATETIME()` у MERGE), не DateTime.UtcNow.
+        var foldedAt = new SqlParameter("@now", SqlDbType.DateTime2) { Value = clock is null ? DBNull.Value : clock.UtcNow };
+        var table = new SqlParameter("@tableDef", SqlDbType.Int) { Value = tableDefId };
+        var project = new SqlParameter("@project", SqlDbType.Int) { Value = task.ProjectId };
+
+        var rows = await db.Database
+            .SqlQueryRaw<BindingCellToWrite>(SyncCellsSql, foldsJson, cellsJson, foldedAt, table, project)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var instanceById = instances.ToDictionary(i => i.Id);
+        var toWrite = new List<(BoundInstance Instance, IntegrationCellValue Cell)>();
+        foreach (var row in rows)
+        {
+            // Екземпляр, що з'явився після кроку (3), — наступним прогоном (значення PI йому вже записано).
+            if (!instanceById.TryGetValue(row.TableInstanceId, out var instance)
+                || !byKey.TryGetValue((row.PeriodKey, row.BindingId), out var fold))
+            {
                 continue;
             }
 
-            if (Unchanged(fold.Value, cell, state))
+            var cell = fold.Window.Cell;
+            if (row.Overridden)
             {
+                // ⛔ Ручне значення замість PI (D-461/D-603): комірку не пишемо. Подія — лише коли PI справді змінився
+                // (рядок і повертається лише тоді): щопрогонний рядок на кожну позначену комірку тисяч документів був
+                // би шумом, а не інформацією.
+                events.Add(new CoverageEvent(
+                    task.SourceEntityId, new PeriodKey(instance.PeriodKey), CollectionCoverage.ConflictKeptManual,
+                    CoverageDetails.KeptManual(cell.Address)));
                 continue;
             }
 
@@ -754,19 +724,6 @@ public sealed partial class MaterializeCollectedDataJob
         }
 
         return applied;
-    }
-
-    /// <summary>Чи збігається згорнуте з чинним значенням комірки (консервативно, див. <see cref="WriteBindingCellsAsync"/>).</summary>
-    private static bool Unchanged(decimal? value, BoundCell cell, BoundCellState? state)
-    {
-        if (value is not { } number)
-        {
-            // Очищення: рядка чи значення немає, або комірка вже явно порожня.
-            return state is null || !state.RowExists || !state.HasValue || state.IsEmpty;
-        }
-
-        return state is { RowExists: true, HasValue: true, IsEmpty: false, IsCalculated: false, ValueNumeric: { } stored }
-               && stored == IntegrationValueScale.Round(number, cell.DataType, cell.Scale);
     }
 
     /// <summary>Мітка часу для <c>OPENJSON … datetime2</c>: ISO без суфікса зони (межі й так UTC).</summary>
