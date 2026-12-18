@@ -65,6 +65,8 @@ public sealed partial class DenyLeakGuardTests
             "виробник: обов'язкові входи методологій (D-577, винесено з PatchCellsHandler); назовні — через PATCH (фільтр там), перелік/подання/«Перевірити» нижче",
         ["src/Ecr.Application/Documents/RequiredInputs/RequiredInputsScanner.cs"] =
             "виробник: вимоги по всіх рядках зрізу; GetRequiredInputsHandler відсіює сховані колонки (CanReadAt), подання — HiddenValidationIssues.ForViewer, «Перевірити» — фільтр читання результату",
+        ["src/Ecr.Application/Documents/RequiredInputs/GetDocumentRequiredInputsHandler.cs"] =
+            "✎ perf-missing-inputs-panel: перелік документа лише тримає в пам'яті нефільтровані переліки сканера (спільний кеш з таблицею); назовні — через GetRequiredInputsHandler.ToDto (CanReadAt), таблиці — за CanReadTable; доказ — DocumentRequiredInputsEquivalenceTests (схована таблиця і колонка)",
         ["src/Ecr.Application/Validation/RequiredHeaderCheck.cs"] = "виробник: порожні обов'язкові поля шапки (D-PS); лише коди, без значень",
         ["src/Ecr.Application/Validation/RelationCheckRunner.cs"] = "виробник: зв'язки Check (джерело — правило 1)",
         ["src/Ecr.Application/Validation/PermitCoverageIssues.cs"] =

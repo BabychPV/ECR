@@ -3,6 +3,7 @@ using Ecr.Application.Common;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Entities.Configuration;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Ecr.Application.Documents.RequiredInputs;
 
@@ -13,7 +14,8 @@ namespace Ecr.Application.Documents.RequiredInputs;
 /// <remarks>
 /// ⛔ Ціна не росте з кількістю таблиць і рядків (1000 одночасних користувачів): екземпляри — одним запитом, план — пакетом
 /// на версію шаблону (<see cref="RequiredInputsScanner.PlanManyAsync"/>: прив'язки одним зверненням, методології спільні),
-/// рядки й зрізи таблиць з планом — двома пакетними запитами; оцінка — у пам'яті тим самим сканером, що й таблиця
+/// рядки — одним пакетним запитом, зрізи — лише таблиць, яких немає в спільній з таблицею пам'яті (<see cref="GetRequiredInputsHandler.CacheKey"/>),
+/// порціями по <see cref="SliceChunkTables"/>; відповідь — до <see cref="MaxDocumentCells"/> комірок; оцінка — у пам'яті тим самим сканером, що й таблиця
 /// (<see cref="RequiredInputsScanner.Scan(RequiredInputPlan, TableDef, IReadOnlyDictionary{int, ColumnDef}, IReadOnlyList{CellRecord}, IReadOnlyDictionary{string, long}, string?)"/>).
 /// До цього клієнт ходив по таблиці (<c>GET …/tables/{id}/required-inputs</c>): doc 96 — ~83 запити на період, 996 на рік.
 /// <para>
@@ -27,8 +29,16 @@ public sealed class GetDocumentRequiredInputsHandler(
     IRowStore rowStore,
     ICellStore cellStore,
     IMetadataCache metadata,
-    RequiredInputsScanner scanner)
+    RequiredInputsScanner scanner,
+    // ✎ perf-missing-inputs-panel (огляд L, M2): та сама пам'ять переліків, що й у таблиці; без неї (тести) — щоразу зріз.
+    IMemoryCache? memory = null)
 {
+    /// <summary>Скільки таблиць читається одним запитом зрізу (і тримається в пам'яті разом).</summary>
+    public const int SliceChunkTables = 32;
+
+    /// <summary>Стеля комірок у відповіді документа разом (кожна таблиця — ще й до <see cref="GetRequiredInputsHandler.MaxCells"/>).</summary>
+    public const int MaxDocumentCells = 20_000;
+
     /// <summary>Перелік за всіма видимими таблицями документа в періоді.</summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="periodKey">Період (той самий, що в <c>GET …/tables</c>).</param>
@@ -54,7 +64,6 @@ public sealed class GetDocumentRequiredInputsHandler(
 
         // План — пакетом на версію шаблону (у документі за період версія, як правило, одна).
         var planned = new List<(TableInstanceRef Instance, TableDef Table, TemplateVersionSnapshot Snapshot, RequiredInputPlan Plan)>();
-        var empty = new List<long>();
         foreach (var byVersion in instances.GroupBy(i => i.TemplateVersionId))
         {
             var snapshot = await metadata.GetAsync(byVersion.Key, ct).ConfigureAwait(false);
@@ -69,44 +78,86 @@ public sealed class GetDocumentRequiredInputsHandler(
                 {
                     planned.Add((instance, tablesById[instance.TableDefId], snapshot, plan));
                 }
-                else
+            }
+        }
+
+        // Рядки (ключі, Id, версії) таблиць з планом — ОДНИМ запитом: з версій — ключ спільної з таблицею пам'яті переліку.
+        var ids = planned.Select(p => p.Instance.TableInstanceId).ToList();
+        IReadOnlyDictionary<long, IReadOnlyList<RowState>> rowsByInstance = ids.Count == 0
+            ? new Dictionary<long, IReadOnlyList<RowState>>()
+            : await rowStore.GetRowsBatchAsync(ids, period, ct).ConfigureAwait(false);
+
+        var scannedById = new Dictionary<long, List<Validation.ValidationMessage>>();
+        var misses = new List<(TableInstanceRef Instance, TableDef Table, TemplateVersionSnapshot Snapshot, RequiredInputPlan Plan, IReadOnlyList<RowState> Rows, string? Key)>();
+        foreach (var (instance, table, snapshot, plan) in planned)
+        {
+            var id = instance.TableInstanceId;
+            var rows = rowsByInstance.GetValueOrDefault(id) ?? [];
+            var key = memory is null ? null : GetRequiredInputsHandler.CacheKey(id, rows.Select(r => r.RowVersion), currentUser.Language);
+            if (key is not null && memory!.TryGetValue(key, out List<Validation.ValidationMessage>? cached) && cached is not null)
+            {
+                scannedById[id] = cached;
+            }
+            else
+            {
+                misses.Add((instance, table, snapshot, plan, rows, key));
+            }
+        }
+
+        // Зрізи — лише таблиць, яких немає в пам'яті (змінились рядки або минув час), порціями по SliceChunkTables: у пам'яті
+        // одночасно комірки лише однієї порції, а не всього документа.
+        foreach (var chunk in misses.Chunk(SliceChunkTables))
+        {
+            var cells = await cellStore
+                .ReadSlicesAsync([.. chunk.Select(m => m.Instance.TableInstanceId)], period, ct)
+                .ConfigureAwait(false);
+            foreach (var (instance, table, snapshot, plan, rows, key) in chunk)
+            {
+                var id = instance.TableInstanceId;
+                var rowIds = rows.ToDictionary(r => r.RowKey, r => r.Id, StringComparer.Ordinal);
+                var scanned = RequiredInputsScanner.Scan(
+                    plan, table, snapshot.ColumnsById, cells.GetValueOrDefault(id) ?? [], rowIds, currentUser.Language);
+                scannedById[id] = scanned;
+                if (key is not null)
                 {
-                    empty.Add(instance.TableInstanceId);
+                    GetRequiredInputsHandler.Remember(memory!, key, scanned);
                 }
             }
         }
 
-        // Рядки й зрізи — лише таблиць з планом, двома пакетними запитами (логічний зріз, як у сітці, Q-17).
-        var ids = planned.Select(p => p.Instance.TableInstanceId).ToList();
-        IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> cells = ids.Count == 0
-            ? new Dictionary<long, IReadOnlyList<CellRecord>>()
-            : await cellStore.ReadSlicesAsync(ids, period, ct).ConfigureAwait(false);
-        IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> rows = ids.Count == 0
-            ? new Dictionary<long, IReadOnlyDictionary<string, long>>()
-            : await rowStore.GetRowIdsBatchAsync(ids, period, ct).ConfigureAwait(false);
+        // Порядок — як екземпляри документа (оригінали першими, далі копії); таблиця без плану — порожній перелік.
+        var plannedById = planned.ToDictionary(p => p.Instance.TableInstanceId);
+        return new DocumentRequiredInputsDto(
+            periodKey,
+            WithinBudget(
+                instances.Select(i => i.TableInstanceId).Select(Func<int, RequiredInputsDto> (id) =>
+                    plannedById.TryGetValue(id, out var p)
+                        ? maxCells => GetRequiredInputsHandler.ToDto(id, scannedById[id], p.Plan, p.Table, readable, maxCells)
+                        : _ => new RequiredInputsDto(id, [], 0, Truncated: false)),
+                MaxDocumentCells));
+    }
 
-        var byInstance = new Dictionary<long, RequiredInputsDto>();
-        foreach (var (instance, table, snapshot, plan) in planned)
+    /// <summary>
+    /// Стеля документа: комірок у відповіді не більше <paramref name="budget"/> разом (кожна таблиця — ще й до
+    /// <see cref="GetRequiredInputsHandler.MaxCells"/>); таблиця, якій місця не лишилось, — з ознакою <c>Truncated</c> (клієнт уже
+    /// читає її як «перевірено не до кінця»), <c>Total</c> — повний.
+    /// </summary>
+    /// <param name="tables">Відповідь кожної таблиці за її стелею комірок — у порядку документа.</param>
+    /// <param name="budget">Стеля документа.</param>
+    internal static List<RequiredInputsDto> WithinBudget(IEnumerable<Func<int, RequiredInputsDto>> tables, int budget)
+    {
+        var result = new List<RequiredInputsDto>();
+        var remaining = budget;
+        foreach (var table in tables)
         {
-            var id = instance.TableInstanceId;
-            var scanned = RequiredInputsScanner.Scan(
-                plan, table, snapshot.ColumnsById,
-                cells.GetValueOrDefault(id) ?? [],
-                rows.GetValueOrDefault(id) ?? new Dictionary<string, long>(StringComparer.Ordinal),
-                currentUser.Language);
-            byInstance[id] = GetRequiredInputsHandler.ToDto(id, scanned, plan, table, readable);
+            var dto = table(Math.Max(0, Math.Min(GetRequiredInputsHandler.MaxCells, remaining)));
+            remaining -= dto.Cells.Count;
+            result.Add(dto);
         }
 
-        foreach (var id in empty)
-        {
-            byInstance[id] = new RequiredInputsDto(id, [], 0, Truncated: false);
-        }
-
-        // Порядок — як екземпляри документа (оригінали першими, далі копії).
-        return new DocumentRequiredInputsDto(periodKey, [.. instances.Select(i => byInstance[i.TableInstanceId])]);
+        return result;
     }
 }
-
 /// <summary>✎ perf-missing-inputs-panel: порожні обов'язкові входи всіх видимих таблиць документа за період.</summary>
 /// <param name="PeriodKey">Період.</param>
 /// <param name="Tables">Перелік кожної видимої таблиці (і без знахідок — тоді <c>Cells</c> порожній).</param>

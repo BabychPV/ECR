@@ -11,6 +11,8 @@ using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -55,6 +57,79 @@ public sealed class DocumentRequiredInputsQueryCountTests(SqlServerFixture sql, 
             $"Панель входів документа: 2 таблиці — {fewCount} звернень до бази, 7 таблиць іншого шаблону — {manyCount} (мають збігатися).\n2 таблиці:\n{fewShape}\n7 таблиць:\n{manyShape}");
     }
 
+    /// <summary>
+    /// ✎ Огляд L (M2, 1000 користувачів): перелік документа бере ту саму пам'ять, що й таблиця (ключ — версії рядків): другий
+    /// запит без змін не читає зрізів ЗОВСІМ, а після правки рядка однієї таблиці — зріз лише цієї таблиці.
+    /// </summary>
+    /// <remarks>Мутація: у <c>GetDocumentRequiredInputsHandler</c> не брати з пам'яті (завжди зріз) — червоний «0 читань».</remarks>
+    [Fact]
+    public async Task Другий_запит_без_змін_не_читає_зрізів_правка_рядка_перечитує_лише_свою_таблицю()
+    {
+        var s = await ArrangeAsync(tables: 3);
+        using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(5))
+        {
+            LayoutRegistry = EmptyLayoutRegistry.Instance,
+        };
+        app.Server.PreserveExecutionContext = true;
+        using var client = await SignInAsync(app, s.UserName);
+        var uri = new Uri(
+            $"/api/v1/documents/{Num(s.Document.DocumentId)}/required-inputs?periodKey={Num(s.Document.PeriodKey.Value)}",
+            UriKind.Relative);
+        var instanceIds = s.Required.Keys.ToHashSet();
+        var sliced = new List<HashSet<long>>();
+        using var counter = new SqlClientCommandCounter(new CommandTally(), command =>
+        {
+            if (Measuring.Value is not { Value: true } || !command.CommandText.Contains("CellValue", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            lock (sliced)
+            {
+                sliced.Add([.. command.Parameters.Cast<System.Data.Common.DbParameter>()
+                    .Select(p => p.Value is long id ? id : 0)
+                    .Where(instanceIds.Contains)]);
+            }
+
+            return true;
+        });
+
+        async Task<List<HashSet<long>>> SlicesOfAsync()
+        {
+            sliced.Clear();
+            var flag = new StrongBox<bool>(true);
+            Measuring.Value = flag;
+            try
+            {
+                AssertBody(s, await GetJsonAsync(client, uri, app));
+            }
+            finally
+            {
+                flag.Value = false;
+                Measuring.Value = null;
+            }
+
+            return [.. sliced];
+        }
+
+        var cold = await SlicesOfAsync();
+        Assert.Contains(cold, ids => ids.SetEquals(instanceIds));
+
+        var warm = await SlicesOfAsync();
+        Assert.True(warm.Count == 0, $"Другий запит без змін прочитав зрізи {warm.Count} раз(и).");
+
+        // Правка рядка ОДНІЄЇ таблиці піднімає її версію рядків — перечитується лише вона.
+        var changed = s.Document.TableInstanceId;
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE doc.TableRow SET ModifiedAt = SYSUTCDATETIME() WHERE PeriodKey = {s.Document.PeriodKey.Value} AND Id = {s.Document.RowIds[0]}");
+        }
+
+        var after = await SlicesOfAsync();
+        var read = Assert.Single(after, ids => ids.Count > 0);
+        Assert.Equal([changed], read);
+    }
     /// <summary>Найгірший теплий замір звернень до бази на один запит панелі; заодно — зміст відповіді.</summary>
     private async Task<(int Total, string Shape)> MeasureAsync(Scenario s)
     {
@@ -76,6 +151,8 @@ public sealed class DocumentRequiredInputsQueryCountTests(SqlServerFixture sql, 
         using var counter = new SqlClientCommandCounter(new CommandTally(), _ => Measuring.Value is { Value: true });
         for (var round = 1; round <= MeasuredRounds; round++)
         {
+            // Холодний перелік: пам'ять переліків таблиць (спільна з таблицею) стерта — міряється повний шлях (рядки, зрізи).
+            Forget(app);
             counter.Tally.Reset();
             var flag = new StrongBox<bool>(true);
             Measuring.Value = flag;
@@ -100,6 +177,9 @@ public sealed class DocumentRequiredInputsQueryCountTests(SqlServerFixture sql, 
 
         return (worst, shape);
     }
+
+    private static void Forget(EcrApiFactory app)
+        => ((MemoryCache)app.Services.GetRequiredService<IMemoryCache>()).Compact(1.0);
 
     private static void AssertBody(Scenario s, JsonElement body)
     {
