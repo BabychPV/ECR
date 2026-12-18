@@ -1315,6 +1315,10 @@ function TemplateVersionEditor(): JSX.Element {
                       onManageGroups={() => setGroupsTable(table)}
                       canEditPresentation={can(session.data, 'Template.Edit')}
                       canToggleManualOverride={can(session.data, 'Template.Edit')}
+                      canViewPiBindings={
+                        can(session.data, 'Integration.View') || can(session.data, 'Integration.Manage')
+                      }
+                      canManagePiBindings={can(session.data, 'Integration.Manage')}
                       onDelete={() =>
                         setPendingDelete({
                           kind: 'table',

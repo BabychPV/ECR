@@ -43,7 +43,8 @@ export type CtorNode =
   | { readonly kind: 'sheet'; readonly code: string }
   | { readonly kind: 'table'; readonly id: number };
 
-export const CtorTabs = ['columns', 'rows', 'formulas', 'rules', 'preview', 'permit'] as const;
+// ✎ D-603 крок 8: `pi` — прив'язки комірок місячних колонок до PI (вкладка видима лише з правом інтеграції).
+export const CtorTabs = ['columns', 'rows', 'formulas', 'rules', 'preview', 'permit', 'pi'] as const;
 export type CtorTab = (typeof CtorTabs)[number];
 
 export function nodeParam(node: CtorNode): string {

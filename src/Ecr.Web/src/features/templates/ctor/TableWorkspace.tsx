@@ -22,6 +22,10 @@ const TablePreview = lazy(async () => ({
 const PermitBindingPanel = lazy(async () => ({
   default: (await import('@/features/permits/bindings/PermitBindingPanel')).PermitBindingPanel,
 }));
+// ✎ D-603 крок 8: вкладка «PI» — окремий чанк; діалог прив'язки всередині — ще один, лінивий (`useBindingModal`).
+const TableBindingsPanel = lazy(async () => ({
+  default: (await import('@/features/piBinding/TableBindingsPanel')).TableBindingsPanel,
+}));
 
 export interface TableWorkspaceProps {
   readonly templateVersionId: number;
@@ -47,6 +51,13 @@ export interface TableWorkspaceProps {
    * Відсутній — як `canEditPresentation`.
    */
   readonly canToggleManualOverride?: boolean;
+  /**
+   * ✎ D-603 крок 8: право бачити прив'язки комірок до PI (`Integration.View` або `Integration.Manage`) — вкладка «PI».
+   * Відсутнє — вкладки немає.
+   */
+  readonly canViewPiBindings?: boolean;
+  /** ✎ D-603 крок 8: `Integration.Manage` — «Прив'язати до PI…», правка й зняття прив'язки. */
+  readonly canManagePiBindings?: boolean;
   readonly onDelete: () => void;
   readonly onAddColumn: () => void;
   readonly onFormula: (target: FormulaTarget) => void;
@@ -66,7 +77,9 @@ export function TableWorkspace(props: TableWorkspaceProps): JSX.Element {
   const { templateVersionId, located, onTab, canEditStructure } = props;
   // PERMIT-USAGE п. 1 (людина 30.10): вкладку «Permit binding» сховано прапорцем; `?tab=permit` тоді показує «Columns».
   const permitTab = permitSheetBindingsEnabled();
-  const tab: CtorTab = props.tab === 'permit' && !permitTab ? 'columns' : props.tab;
+  const piTab = props.canViewPiBindings === true || props.canManagePiBindings === true;
+  const tab: CtorTab =
+    (props.tab === 'permit' && !permitTab) || (props.tab === 'pi' && !piTab) ? 'columns' : props.tab;
   const { table, sheet, no } = located;
   const formulas = formulasOf(table);
   const cellFormulas = cellFormulasOf(table);
@@ -132,6 +145,7 @@ export function TableWorkspace(props: TableWorkspaceProps): JSX.Element {
             </Tabs.Tab>
             <Tabs.Tab value="preview">{t('ctor.tab.preview')}</Tabs.Tab>
             {permitTab && <Tabs.Tab value="permit">{t('ctor.tab.permit')}</Tabs.Tab>}
+            {piTab && <Tabs.Tab value="pi">{t('piBinding.tab')}</Tabs.Tab>}
           </Tabs.List>
 
           <Tabs.Panel value="columns">
@@ -284,6 +298,14 @@ export function TableWorkspace(props: TableWorkspaceProps): JSX.Element {
               <p className="ecr-ctor-hint">{t('ctor.permitHint')}</p>
               <Suspense fallback={<Skeleton height={160} radius="sm" />}>
                 <PermitBindingPanel templateVersionId={templateVersionId} table={table} canEdit={canEditStructure} />
+              </Suspense>
+            </Tabs.Panel>
+          )}
+
+          {piTab && (
+            <Tabs.Panel value="pi">
+              <Suspense fallback={<Skeleton height={160} radius="sm" />}>
+                <TableBindingsPanel table={table} canManage={props.canManagePiBindings === true} />
               </Suspense>
             </Tabs.Panel>
           )}
