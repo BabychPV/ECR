@@ -811,6 +811,15 @@ public sealed partial class RecalculationJob(
                         fullPeriods.Add(period);
                     }
 
+                    // ✎ integ-recalc-chain (AC-1, B79): що прогін перерахував у періоді — межа входів плану кнопки року
+                    // (`PlanningSinceAsync`). Лише документний прогін; прохід читача (ForeignOwnerPass) — без ключа.
+                    if (request.DocumentId > 0 && periods.Contains(period) && !request.ForeignOwnerPass)
+                    {
+                        runProfile.RecordInputsScope(request.SheetDefId is { } scopeSheet
+                            ? ModuleProfile.SheetInputsScope(scopeSheet)
+                            : ModuleProfile.DocumentInputsScope);
+                    }
+
                     if (!completionGuards.TryGetValue(period, out var periodGuards))
                     {
                         completionGuards[period] = periodGuards = [];

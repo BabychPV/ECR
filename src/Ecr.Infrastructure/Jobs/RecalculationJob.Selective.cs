@@ -1,5 +1,6 @@
 // src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs
 using System.Globalization;
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
@@ -313,7 +314,10 @@ public sealed partial class RecalculationJob
             return flagged;
         }
 
-        DateTime Since(int month) => DateTime.SpecifyKind(current[month].Inputs, DateTimeKind.Utc) - NightlyInputsSkew;
+        var planningInputs = await PlanningInputsAsync(
+                request, [.. open.Select(m => (current[m].Id, current[m].StartedAt, current[m].Inputs))], ct)
+            .ConfigureAwait(false);
+        DateTime Since(int month) => DateTime.SpecifyKind(planningInputs[current[month].Id], DateTimeKind.Utc) - NightlyInputsSkew;
 
         // (2)+(3) Входи місяця і похідні, переписані після прогону.
         var year = request.Year ?? open[0] / 100;
@@ -421,6 +425,59 @@ public sealed partial class RecalculationJob
         }
 
         return flagged;
+    }
+
+    /// <summary>
+    /// ✎ integ-recalc-chain (AC-1, рішення людини B79 «перерахунок усіх, крім погоджених»): межа входів місяця для плану — від
+    /// чого міряти «вхід змінився після прогону».
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>InputsAsOfUtc</c> знижує перенесення (D-324, N2-03): числа затвердженого аркуша й аркушів поза областю лишаються на
+    /// даних прогону-джерела. Для позначки свіжості це правильно, а для плану — ні: затверджений аркуш B79 не перераховує
+    /// ніколи, тож його давній момент щоразу показував місяць «зміненим» (копія live b88, doc 96: лютий із затвердженим аркушем
+    /// тягнув 11 кроків на кожне натискання; так само область аркуша — кожен місяць після натискання «цей аркуш»).
+    /// </para>
+    /// <para>
+    /// Тому межа — старт прогону, якщо він перерахував усе, що перерахує й це натискання: документний прогін
+    /// (<see cref="ModuleProfile.DocumentInputsScope"/>) — для будь-якого натискання; прогін області аркуша — для натискання того
+    /// самого аркуша. Інакше (натискання документа після прогону аркуша, прохід читача, старий прогін без ключа) — як доти,
+    /// <c>COALESCE(InputsAsOfUtc, StartedAt)</c>: перенесене поза областю те натискання перерахує.
+    /// </para>
+    /// <para>
+    /// Профіль читається лише для прогонів зі зниженою межею (переносом) — зазвичай жодного.
+    /// </para>
+    /// </remarks>
+    /// <param name="request">Натискання.</param>
+    /// <param name="runs">Актуальні прогони місяців: Id, старт, <c>COALESCE(InputsAsOfUtc, StartedAt)</c>.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Id прогону → межа входів (UTC без запасу).</returns>
+    internal async Task<Dictionary<long, DateTime>> PlanningInputsAsync(
+        RecalculationRequest request, IReadOnlyList<(long Id, DateTime StartedAt, DateTime Inputs)> runs, CancellationToken ct)
+    {
+        var result = runs.DistinctBy(r => r.Id).ToDictionary(r => r.Id, r => r.Inputs);
+        var lowered = runs.Where(r => r.Inputs < r.StartedAt).Select(r => r.Id).Distinct().ToList();
+        if (lowered.Count == 0)
+        {
+            return result;
+        }
+
+        var sameSheet = request.SheetDefId is { } sheet ? ModuleProfile.SheetInputsScope(sheet) : null;
+        foreach (var run in await db.CalculationRuns
+                     .AsNoTracking()
+                     .Where(r => lowered.Contains(r.Id))
+                     .Select(r => new { r.Id, r.StartedAt, r.ModulesProfileJson })
+                     .ToListAsync(ct)
+                     .ConfigureAwait(false))
+        {
+            var scope = ModuleProfile.ReadInputsScope(run.ModulesProfileJson);
+            if (scope == ModuleProfile.DocumentInputsScope || (sameSheet is not null && scope == sameSheet))
+            {
+                result[run.Id] = run.StartedAt;
+            }
+        }
+
+        return result;
     }
 
     /// <summary>Кеш «скрипт читає місячні колонки» за версією методології і її текстом (процес).</summary>

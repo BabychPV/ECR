@@ -120,6 +120,52 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
         Assert.Equal([202601, 202604], run.Steps);
     }
 
+    /// <summary>
+    /// ✎ integ-recalc-chain (AC-1, рішення людини B79 «перерахунок усіх, крім погоджених»): перенесення результатів (затверджений
+    /// аркуш, область аркуша) знижує <c>InputsAsOfUtc</c> прогону лютого на добу назад, а правка загальних даних якоря лягла між
+    /// цим моментом і стартом прогону. Прогін, що перерахував усе, що перерахує й натискання (документний — для будь-якого;
+    /// область того самого аркуша — для натискання аркуша), її вже бачив: лютий не рахується, лише місяць на екрані. Натискання
+    /// документа після прогону ІНШОЇ області чи старий прогін без ключа — лютий рахується, як доти (перенесене поза областю
+    /// натискання перерахує).
+    /// </summary>
+    /// <remarks>
+    /// Копія live b88, doc 96: лютий із затвердженим аркушем щоразу тягнув 11 кроків. МУТАЦІЯ: <c>PlanningInputsAsync</c>
+    /// завжди <c>COALESCE(InputsAsOfUtc, StartedAt)</c> — червоні «doc» і «sheet-same»; завжди старт прогону — червоні
+    /// «sheet-other» і «legacy».
+    /// </remarks>
+    [Theory]
+    [InlineData("doc", false)]
+    [InlineData("sheet-same", false)]
+    [InlineData("sheet-other", true)]
+    [InlineData("legacy", true)]
+    public async Task Перенесення_не_робить_місяць_зміненим_якщо_натискання_перенесе_те_саме(string runScope, bool flagged)
+    {
+        var (builder, document) = await ArrangeAsync();
+        await using (var db = Sql.CreateContext())
+        {
+            // Базовий ланцюжок — документний (ForceFull): ключ «doc» записав сам прогін; решта — підмінена область.
+            var profile = runScope switch
+            {
+                "sheet-same" or "sheet-other" => $$"""{"modules":[],"inputsScope":"sheet:{{document.SheetDefId}}"}""",
+                "legacy" => """{"modules":[]}""",
+                _ => null,
+            };
+            var lowered = Baseline.AddDays(-1);
+            Assert.Equal(1, await db.Database.ExecuteSqlAsync($"""
+                UPDATE calc.CalculationRun SET InputsAsOfUtc = {lowered}, ModulesProfileJson = COALESCE({profile}, ModulesProfileJson)
+                WHERE DocumentId = {document.DocumentId} AND PeriodKey = 202602 AND Status = N'Current'
+                  AND JSON_VALUE(ModulesProfileJson, '$.inputsScope') = N'doc';
+                """));
+        }
+
+        await CellChangeAsync(document, 202601, document.ColumnDefIds[1], CellChangeOrigins.UserEdit, Baseline.AddHours(-6));
+
+        var run = await PressAsync(
+            builder, document, screen: 202605, Press, sheet: runScope == "sheet-same" ? document.SheetDefId : null);
+
+        Assert.Equal(flagged ? [202602, 202605] : [202605], run.Steps);
+    }
+
     [Fact]
     public async Task Повний_перерахунок_рахує_всі_відкриті_місяці()
     {
@@ -652,10 +698,11 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
         await db.SaveChangesAsync();
     }
 
-    private static object PressPayload(TestDocument document, int screen, bool full, int user = Presser)
+    private static object PressPayload(TestDocument document, int screen, bool full, int user = Presser, int? sheet = null)
         => new
         {
             document.DocumentId,
+            SheetDefId = sheet,
             PeriodKey = (int?)null,
             Year,
             TriggeredByUserId = user,
@@ -665,13 +712,13 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
         };
 
     private async Task<PressRun> PressAsync(
-        TestDocumentBuilder builder, TestDocument document, int screen, DateTime at, bool full = false)
+        TestDocumentBuilder builder, TestDocument document, int screen, DateTime at, bool full = false, int? sheet = null)
     {
         await using var host = NewHost();
         var scheduler = Scheduler(host);
         var jobId = await scheduler.EnqueueCoalescedAsync<IRecalculationJob>(
             RecalculateDocumentHandler.YearScopedTargetOf(document.DocumentId, Year, null),
-            PressPayload(document, screen, full), CancellationToken.None, Presser);
+            PressPayload(document, screen, full, sheet: sheet), CancellationToken.None, Presser);
 
         var steps = new List<int>();
         var messages = new List<string?>();
