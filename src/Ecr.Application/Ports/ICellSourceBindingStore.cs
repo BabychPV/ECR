@@ -76,7 +76,7 @@ public interface ICellSourceBindingStore
     public Task SaveAsync(CancellationToken ct);
 
     /// <summary>
-    /// Пояс проєкту, що використовує таблицю (основний чи приєднаний шаблон), з найменшим Id; жоден — <c>null</c>.
+    /// Пояс проєкту з найменшим Id, у документах якого таблиця вже є (екземпляр таблиці); жоден — <c>null</c>.
     /// </summary>
     /// <param name="tableDefId">Таблиця.</param>
     /// <param name="ct">Скасування.</param>

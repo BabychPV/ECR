@@ -15,6 +15,12 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 public sealed class CellSourceBindingStore(EcrDbContext db) : ICellSourceBindingStore
 {
+    /// <summary>
+    /// Межа пар «пояс, стан» для поясу майданчика: поясів на установці одиниці, станів — п'ять; правилу досить знати,
+    /// чи пояс не чернеткових проєктів один.
+    /// </summary>
+    private const int MaxZonePairs = 64;
+
     /// <inheritdoc />
     public Task<TableDef?> FindTableAsync(int tableDefId, CancellationToken ct)
         => db.TableDefs.AsNoTracking().FirstOrDefaultAsync(t => t.Id == tableDefId && !t.IsDeleted, ct);
@@ -106,32 +112,16 @@ public sealed class CellSourceBindingStore(EcrDbContext db) : ICellSourceBinding
     public Task SaveAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
 
     /// <inheritdoc />
-    public async Task<string?> ProjectTimeZoneOfTableAsync(int tableDefId, CancellationToken ct)
-    {
-        // Ті самі шляхи «таблиця → аркуш → версія → проєкт», що й у ColumnProjectGrants (основний і приєднаний шаблон).
-        var byTemplate =
-            from t in db.TableDefs.AsNoTracking()
-            where t.Id == tableDefId
-            join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
-            join p in db.Projects.AsNoTracking() on s.TemplateVersionId equals p.TemplateVersionId
-            select new { p.Id, p.TimeZoneId };
-
-        var byAttached =
-            from t in db.TableDefs.AsNoTracking()
-            where t.Id == tableDefId
-            join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
-            join pt in db.ProjectTemplates.AsNoTracking() on s.TemplateVersionId equals pt.CurrentTemplateVersionId
-            join p in db.Projects.AsNoTracking() on pt.ProjectId equals p.Id
-            select new { p.Id, p.TimeZoneId };
-
-        var first = await byTemplate.Union(byAttached)
-            .OrderBy(p => p.Id)
-            .Select(p => p.TimeZoneId)
-            .FirstOrDefaultAsync(ct)
-            .ConfigureAwait(false);
-
-        return first;
-    }
+    public Task<string?> ProjectTimeZoneOfTableAsync(int tableDefId, CancellationToken ct)
+        // Пояс — властивість проєкту, не версії шаблону: беремо проєкти, у документах яких таблиця вже є
+        // (той самий шлях «таблиця → екземпляр → документ», яким пише синк). Жодного — null: обробник бере пояс майданчика.
+        => (from t in db.TableInstances.AsNoTracking()
+            where t.TableDefId == tableDefId
+            join d in db.Documents.AsNoTracking() on t.DocumentId equals d.Id
+            join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
+            orderby p.Id
+            select p.TimeZoneId)
+           .FirstOrDefaultAsync(ct);
 
     /// <inheritdoc />
     public Task<bool> TemplateRowExistsAsync(int tableDefId, string rowKey, CancellationToken ct)
@@ -144,6 +134,8 @@ public sealed class CellSourceBindingStore(EcrDbContext db) : ICellSourceBinding
         var rows = await db.Projects.AsNoTracking()
             .Select(p => new { p.TimeZoneId, p.Status })
             .Distinct()
+            .OrderBy(p => p.TimeZoneId)
+            .Take(MaxZonePairs)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 

@@ -414,7 +414,9 @@ public sealed class CellBindingHandlersTests
     public async Task Перелік_одним_запитом_а_відсутня_таблиця_404()
     {
         var list = new ListCellBindingsHandler(_store, _access, _user);
-        _store.ListActiveAsync(TableId, Arg.Any<CancellationToken>()).Returns([Row1(Existing())]);
+        // Рядок — до Returns: Existing() сам налаштовує підстановку, а вкладене налаштування NSubstitute не приймає.
+        var row = Row1(Existing());
+        _store.ListActiveAsync(TableId, Arg.Any<CancellationToken>()).Returns([row]);
 
         var rows = await list.ListAsync(TableId, CancellationToken.None);
 
