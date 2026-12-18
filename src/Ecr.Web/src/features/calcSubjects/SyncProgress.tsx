@@ -39,6 +39,8 @@ function resultTitle(state: string): string {
       return t('extcalc.syncResult.Succeeded');
     case 'Cancelled':
       return t('extcalc.syncResult.Cancelled');
+    case 'Unknown':
+      return t('extcalc.syncResult.Unknown');
     default:
       return t('extcalc.syncResult.Failed');
   }
@@ -47,7 +49,9 @@ function resultTitle(state: string): string {
 export function SyncProgress({ subjectId }: { readonly subjectId: number }): JSX.Element | null {
   const [jobId, dismiss] = useLastTrackedJobId(`sync:${String(subjectId)}`);
   const job = useTrackedJob(jobId);
-  const state = job.data?.state ?? (jobId === undefined ? undefined : 'Queued');
+  // ✎ огляд L #1312 MED-1: стан не читається (404 — задачу прибрано / перезапуск; мережа) — кінцевий «стан невідомий», а не
+  // «в черзі» назавжди. Ключ трекера знімає Watcher (outcomeOf(…, isError)); тут — чесний підсумок без «Скасувати».
+  const state = job.isError ? 'Unknown' : (job.data?.state ?? (jobId === undefined ? undefined : 'Queued'));
   const running = state === 'Queued' || state === 'Running';
   const now = useNow(running);
   const queryClient = useQueryClient();
@@ -107,13 +111,16 @@ export function SyncProgress({ subjectId }: { readonly subjectId: number }): JSX
     );
   }
 
-  const failed = state !== 'Succeeded' && state !== 'Cancelled';
-  const detail = failed
-    ? (job.data?.error ?? errorCodeText(job.data?.errorCode, t('extcalc.syncFailed')))
-    : (job.data?.message ?? null);
+  const unknown = state === 'Unknown';
+  const failed = !unknown && state !== 'Succeeded' && state !== 'Cancelled';
+  const detail = unknown
+    ? t('extcalc.syncResult.unknownDetail')
+    : failed
+      ? (job.data?.error ?? errorCodeText(job.data?.errorCode, t('extcalc.syncFailed')))
+      : (job.data?.message ?? null);
   return (
     <Alert
-      color={failed ? 'statusError' : 'gray'}
+      color={failed ? 'statusError' : unknown ? 'statusWarning' : 'gray'}
       variant="light"
       title={resultTitle(state)}
       withCloseButton
