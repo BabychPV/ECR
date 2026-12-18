@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { CellSourceSection } from '../CellSourceSection';
 import { testTheme } from '@/test/render';
 import type { CellBindingView, CellSourceView } from '../api';
-import { piDataHref, rangeOfDates, windowText } from '../cellSourceRange';
+import { piDataHref, rangeOfDates, rangeOfUrl, windowText } from '../cellSourceRange';
 
 /**
  * D-463 «Звідки це значення»: секція комірки в інспекторі. Комірка без мапінгу — секції немає (порожній перелік
@@ -279,15 +279,16 @@ describe('CellSourceSection', () => {
     expect(requested.some((url) => url.includes('from=') || url.includes('to='))).toBe(false);
   });
 
-  it('D-603: з Integration.View — діапазон перезапитує точки з from/to, посилання веде в «Дані з PI» сутності й тега', async () => {
+  it('D-603: з Integration.View — діапазон перезапитує точки з from/to, посилання веде в «Дані з PI» сутності й тега на показаному проміжку', async () => {
     permissions = ['Integration.View'];
     serve(200, Fed);
     show();
 
     fireEvent.click(await screen.findByRole('button', { name: /cellSource\.showPoints/ }));
     const link = await screen.findByText('⟦cellSource.openInPiData⟧');
+    // Хвіст B: показаний проміжок — вікно комірки (дати UTC, кінець виключний → останній день включно).
     expect(link.closest('a')?.getAttribute('href')).toBe(
-      `/admin/pi-data?entity=3&tag=${encodeURIComponent('\\\\AF\\Plant\\Stack01|CO').replace(/%20/g, '+')}`,
+      `/admin/pi-data?entity=3&tag=${encodeURIComponent('\\\\AF\\Plant\\Stack01|CO').replace(/%20/g, '+')}&from=2026-02-28&to=2026-03-31`,
     );
 
     // Поля дат заповнено вікном комірки (кінець виключний → останній день 31.03 включно → межа 01.04 00:00Z).
@@ -310,6 +311,8 @@ describe('CellSourceSection', () => {
         requested.some((url) => url.startsWith('/api/v1/documents/7/tables/70/cell-source/points?') && url.includes('from=')),
       ).toBe(true),
     );
+    // Застосований діапазон — він і в посиланні.
+    expect(screen.getByText('⟦cellSource.openInPiData⟧').closest('a')?.getAttribute('href')).toContain('&from=2026-02-28&to=2026-03-31');
   });
 });
 
@@ -334,5 +337,20 @@ describe('cellSourceRange', () => {
 
   it('посилання на «Дані з PI» — лише параметри, які читає сторінка', () => {
     expect(piDataHref({ sourceEntityId: 5, sourcePath: 'A|B C' })).toBe('/admin/pi-data?entity=5&tag=A%7CB+C');
+    expect(piDataHref({ sourceEntityId: 5, sourcePath: 'X' }, null)).toBe('/admin/pi-data?entity=5&tag=X');
+    expect(
+      piDataHref({ sourceEntityId: 5, sourcePath: 'X' }, { fromUtc: '2025-12-25T19:00:00Z', toUtc: '2026-01-26T00:00:00Z' }),
+    ).toBe('/admin/pi-data?entity=5&tag=X&from=2025-12-25&to=2026-01-25');
+  });
+
+  it('діапазон з адреси «Даних з PI»: лише дати ISO, `to` включно, у межах стелі', () => {
+    expect(rangeOfUrl('2025-12-25', '2026-01-25')).toEqual({
+      fromUtc: '2025-12-25T00:00:00.000Z',
+      toUtc: '2026-01-26T00:00:00.000Z',
+    });
+    expect(rangeOfUrl(null, '2026-01-25')).toBeNull();
+    expect(rangeOfUrl('2025-12-25T00:00', '2026-01-25')).toBeNull();
+    expect(rangeOfUrl('2026-02-01', '2026-01-01')).toBeNull();
+    expect(rangeOfUrl('2025-01-01', '2026-06-01')).toBeNull();
   });
 });

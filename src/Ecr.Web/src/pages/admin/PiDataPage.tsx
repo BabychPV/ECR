@@ -27,12 +27,13 @@ import {
   type RangePreset,
 } from '@/features/piData/rangePresets';
 import { RawPointsTable } from '@/features/piData/RawPointsTable';
+import { rangeOfUrl } from '@/features/piData/cellSourceRange';
 import { saveBlob } from '@/shared/download/saveBlob';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { FilterRow } from '@/shared/ui/FilterBar';
 import { PageHeader } from '@/shared/ui/PageHeader';
-import { useUrlNumber, useUrlState } from '@/shared/ui/useUrlState';
+import { useUrlNumber, useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
 import { t } from '@/shared/i18n';
 
 /**
@@ -46,22 +47,31 @@ const PiEventsPanel = lazy(() => import('@/features/piData/PiEventsPanel'));
 /** Що показує сторінка: часові ряди (`ext.RawDataPoint`) чи події PI (`ext.SourceEventLink`). */
 type PiDataView = 'series' | 'events';
 
+/** Значення селектора діапазону, коли вікно задано `from`/`to` адреси, а не пресетом. */
+const CustomRange = 'custom';
+
 /**
  * «Дані з PI» (`D-463`): що саме збір приніс із PI для сутності й тега — графік за вікно (до року), сирі точки
  * сторінками, покриття вікна збором і події «чому не лягло в документи», CSV.
  *
  * ⚠ Лише вже зібране (`ext.RawDataPoint`): у PI наживо екран не ходить, тож недоступне джерело не ламає перегляд.
  * ⚠ Сутність, тег і вікно живуть в адресі (`ФВ-14.29`): посиланням можна поділитися з тим, хто розбирає дані.
+ * ✎ D-603 (хвіст B): `from`/`to` (дати `yyyy-MM-dd`, `to` включно) — довільний діапазон, з яким сторінку відкриває
+ * «Звідки це значення»; він переважає пресет, доки людина не обере пресет (тоді `from`/`to` прибрано).
  */
 export function PiDataPage(): JSX.Element {
   const [entityId, setEntityId] = useUrlNumber('entity');
   const [tagParam, setTag] = useUrlState('tag');
-  const [rangeParam, setRange] = useUrlState('range');
+  const [rangeParam] = useUrlState('range');
   const [viewParam, setView] = useUrlState('view');
+  const [fromParam] = useUrlState('from');
+  const [toParam] = useUrlState('to');
+  const setParams = useUrlParamsSetter();
   const preset: RangePreset = isRangePreset(rangeParam) ? rangeParam : DefaultPreset;
+  const custom = useMemo(() => rangeOfUrl(fromParam, toParam), [fromParam, toParam]);
 
-  // ⚠ Вікно рахується раз на зміну пресета, а не на кожен рендер: інакше ключ запиту зсувався б щомиті.
-  const window = useMemo(() => presetWindow(preset, new Date()), [preset]);
+  // ⚠ Вікно рахується раз на зміну пресета (чи діапазону адреси), а не на кожен рендер: інакше ключ запиту зсувався б щомиті.
+  const window = useMemo(() => custom ?? presetWindow(preset, new Date()), [custom, preset]);
 
   const sources = useQuery({
     queryKey: ['sources'],
@@ -138,9 +148,18 @@ export function PiDataPage(): JSX.Element {
               miw={180}
               label={t('piData.range')}
               allowDeselect={false}
-              value={preset}
-              onChange={(value) => setRange(value === DefaultPreset ? null : value)}
-              data={RangePresets.map((value) => ({ value, label: presetLabel(value) }))}
+              value={custom === null ? preset : CustomRange}
+              onChange={(value) => {
+                if (value === null || value === CustomRange) return;
+                setParams({ range: value === DefaultPreset ? null : value, from: null, to: null });
+              }}
+              data={[
+                ...(custom === null || fromParam === null || toParam === null
+                  ? []
+                  : [{ value: CustomRange, label: t('piData.rangeCustom', { from: fromParam, to: toParam }) }]),
+                ...RangePresets.map((value) => ({ value, label: presetLabel(value) })),
+              ]}
+              data-pi-data-range=""
             />
             {view === 'series' && ref !== null && <ExportButton series={ref} />}
           </FilterRow>
