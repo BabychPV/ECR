@@ -98,7 +98,6 @@ export function SettingRow({
             variant="subtle"
             color="gray"
             size="sm"
-            radius="xl"
             className="ecr-srow-help"
             aria-label={t('projects.general.about', { name: label })}
           >
