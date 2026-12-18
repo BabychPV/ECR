@@ -121,7 +121,8 @@ function DerivedInputsTable({ methodologyId, versionId }: { methodologyId: numbe
               <Table.Tr>
                 <Table.Th>{t('methodologies.derivedField')}</Table.Th>
                 <Table.Th>{t('methodologies.derivedRequirement')}</Table.Th>
-                <Table.Th>{t('piflow2.whereFrom')}</Table.Th>
+                {/* ✎ fx-live-b87-meds AC-5: стовпець «звідки дані» був вужчий за свій текст (5 рядків переносу) — нижня межа ширини. */}
+                <Table.Th miw="16rem">{t('piflow2.whereFrom')}</Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>

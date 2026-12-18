@@ -1,4 +1,4 @@
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { Button, Stack, TextInput, Textarea } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
@@ -33,7 +33,12 @@ export function DeploymentWindowsDialog({
     setReason('');
   }, [view]);
 
-  const max = view?.maxCount ?? 0;
+  // ✎ fx-jobwin-dialog-flash AC-1: після Save батько скидає `view` в `null`, а діалог ще кілька кадрів закривається з уже
+  // збереженим текстом — межа 0 робила його «недійсним», і на мить світилося червоне «at most 0 windows». Межа лишається
+  // останньою відомою (з відкриття), а повідомлення валідації показується лише в відкритому діалозі.
+  const lastMax = useRef(0);
+  if (view !== null) lastMax.current = view.maxCount;
+  const max = view?.maxCount ?? lastMax.current;
   const trimmed = value.trim();
   const valid = isDeploymentWindowsText(trimmed, max);
 
@@ -72,7 +77,7 @@ export function DeploymentWindowsDialog({
           description={t('jobWindows.deploymentFieldHint', { max })}
           value={value}
           onChange={(event) => setValue(event.currentTarget.value)}
-          error={valid ? undefined : invalidText}
+          error={valid || !opened ? undefined : invalidText}
           ff="monospace"
           data-autofocus
           data-deployment-windows-input=""

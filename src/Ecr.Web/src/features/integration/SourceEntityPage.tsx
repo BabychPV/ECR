@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { RegistryDefDto, SourceEntityStatus } from '@/api/types';
+import { fetchPiEventMaps, piEventMapsKey } from '@/features/piData/eventsApi';
 import { presetWindow } from '@/features/piData/rangePresets';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -79,6 +80,12 @@ export function SourceEntityPage({
   // Вікно подій — останні 30 днів (як типовий діапазон «Дані PI»); фіксується на час показу сторінки.
   const eventsWindow = useMemo(() => presetWindow('30d', new Date()), []);
   const streams = useStreamsBySourceEntity(canManage);
+  // ✎ fx-live-b87-meds AC-1 (тестер b87; задум #1313): «Події» — лише коли в сутності є зіставлення подій. Той самий запит і ключ
+  // кешу, що в панелі «Події», тож відкриття вкладки не платить удруге.
+  const eventMaps = useQuery({
+    queryKey: piEventMapsKey(entityId, eventsWindow),
+    queryFn: () => fetchPiEventMaps(entityId, eventsWindow),
+  });
   // Вибір людини; `null` — типова вкладка (залежить від того, куди пише сутність, — див. `showEvents` нижче).
   const [pickedTab, setPickedTab] = useState<EntityTab | null>(null);
 
@@ -107,7 +114,9 @@ export function SourceEntityPage({
   // зіставлень подій» — зіставлення подій пишуть у таблицю документа, а такі сутності пишуть у розрахунок/реєстр.
   // «Події» — лише для сутностей, що не йдуть у розрахунок чи реєстр; решта відкривається на «Читаннях».
   // ⚠ Потоки розрахунків вантажаться окремо: поки їх немає, ціль — `None`; вкладка, якої вже немає, падає на «Читання».
-  const showEvents = target.kind !== 'Calc' && target.kind !== 'Registry';
+  // ⚠ Зіставлень ще не знаємо (запит іде) чи запит не вдався — вкладки немає: «Читання» відкриваються одразу, «Події» з'являються, щойно вони є.
+  const hasEventMaps = (eventMaps.data?.maps.length ?? 0) > 0;
+  const showEvents = target.kind !== 'Calc' && target.kind !== 'Registry' && hasEventMaps;
   const activeTab: EntityTab = pickedTab === 'events' && !showEvents ? 'reads' : (pickedTab ?? (showEvents ? 'events' : 'reads'));
 
   const chain: ChainNode[] = [

@@ -44,6 +44,9 @@ export function DateOnlyInput({
       description={description}
       size={size ?? 'sm'}
       clearable={clearable}
+      // ✎ fx-live-b87-meds AC-3: повторний клік по вибраному дню не стирає дату (за замовчуванням `allowDeselect` = `clearable`);
+      // очищення — кнопкою очищення чи стиранням тексту.
+      allowDeselect={false}
       // Значення — `yyyy-MM-dd` (те, що віддавало рідне поле); розбір у формі показу, незалежно від мови.
       value={value === '' ? null : parseUserDate(value, 'en')}
       onChange={(next) => onChange(next === null ? '' : formatIsoDay(next))}

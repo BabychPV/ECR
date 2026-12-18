@@ -5,7 +5,9 @@ import { DateOnlyInput } from '@/shared/dates/DateInputWithStyles';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { todayDateOnly } from '@/shared/format/dateOnly';
 import { t } from '@/shared/i18n';
+import type { RowLockDto } from '@/features/documents/rowLocks/api';
 import { lockFormError, lockFormErrorText, lockRequest, MaxNoteLength, type LockForm } from './rowLockForm';
+import { lockHint } from './rowLockModel';
 import type { LockTable } from './rowLockModel';
 import { useCreateRowLocks } from './useCreateRowLocks';
 
@@ -21,6 +23,8 @@ export interface RowLockDialogProps {
   readonly table: LockTable;
   /** Виділені в сітці рядки (діапазон або рядок фокусної комірки). */
   readonly rows: readonly LockRowItem[];
+  /** ✎ fx-live-b87-meds AC-3: чинні блокування серед `rows` — діалог каже про них, а не мовчки відкривається. */
+  readonly existingLocks?: readonly RowLockDto[];
   readonly onClose: () => void;
   /** Оновлення переліку блокувань і зрізів після створення (`useRowLocksRefresh` сітки). */
   readonly refresh: () => Promise<void>;
@@ -39,7 +43,7 @@ const ListedRows = 8;
  *
  * ⛔ Лінивий модуль (`D-132`): сітка вантажить його лише з першим відкриттям.
  */
-export default function RowLockDialog({ documentId, periodKey, table, rows, onClose, refresh }: RowLockDialogProps): JSX.Element {
+export default function RowLockDialog({ documentId, periodKey, table, rows, existingLocks = [], onClose, refresh }: RowLockDialogProps): JSX.Element {
   const [fromDate, setFromDate] = useState(() => todayDateOnly());
   const [toDate, setToDate] = useState('');
   const [note, setNote] = useState('');
@@ -69,6 +73,21 @@ export default function RowLockDialog({ documentId, periodKey, table, rows, onCl
         <Text size="sm" data-autofocus tabIndex={-1} style={{ outline: 'none' }}>
           {t('rowLock.dialogBody')}
         </Text>
+
+        {existingLocks.length > 0 && (
+          <div data-row-lock-existing>
+            <Text size="sm" fw={500}>
+              {t('rowLock.listTitle')}
+            </Text>
+            <List size="sm">
+              {existingLocks.map((existing) => (
+                <List.Item key={existing.id}>
+                  {rows.find((row) => row.rowKey === existing.rowKey)?.label ?? existing.rowKey}: {lockHint(existing)}
+                </List.Item>
+              ))}
+            </List>
+          </div>
+        )}
 
         <div>
           <Text size="sm" fw={500} id="row-lock-rows-label">
