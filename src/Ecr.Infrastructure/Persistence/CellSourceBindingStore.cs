@@ -3,6 +3,7 @@ using Ecr.Application.Ports;
 using Ecr.Application.Sources.CellBindings;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.External;
+using Ecr.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -130,6 +131,23 @@ public sealed class CellSourceBindingStore(EcrDbContext db) : ICellSourceBinding
             .ConfigureAwait(false);
 
         return first;
+    }
+
+    /// <inheritdoc />
+    public Task<bool> TemplateRowExistsAsync(int tableDefId, string rowKey, CancellationToken ct)
+        => db.RowDefs.AsNoTracking()
+            .AnyAsync(r => r.TableDefId == tableDefId && r.RowKeyValue == rowKey && !r.IsDeleted, ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<(string Zone, ProjectStatus Status)>> ProjectZonesAsync(CancellationToken ct)
+    {
+        var rows = await db.Projects.AsNoTracking()
+            .Select(p => new { p.TimeZoneId, p.Status })
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return rows.Select(r => (r.TimeZoneId, r.Status)).ToList();
     }
 
     /// <summary>Прив'язки з колонкою й мапінгом — одна проєкція для переліку й одного запису.</summary>

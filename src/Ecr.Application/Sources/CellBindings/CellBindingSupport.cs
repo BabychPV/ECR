@@ -2,6 +2,7 @@
 using System.Globalization;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.External;
@@ -14,7 +15,9 @@ namespace Ecr.Application.Sources.CellBindings;
 /// <summary>Спільні кроки обробників прив'язок комірки до PI (<c>D-603</c>): вікно, відмови, DTO, межі на рік.</summary>
 internal static class CellBindingSupport
 {
-    /// <summary>Пояс, коли таблицю ще не використовує жоден проєкт (той самий, що в пробному запуску джерела).</summary>
+    /// <summary>
+    /// Пояс, коли немає ні проєкту таблиці, ні поясу майданчика (той самий, що в пробному запуску джерела).
+    /// </summary>
     public const string DefaultTimeZoneId = SourceDryRunHandler.DefaultTimeZoneId;
 
     /// <summary>Найменший рік прев'ю меж.</summary>
@@ -89,11 +92,21 @@ internal static class CellBindingSupport
         return new CellWindowPreviewDto(year, zone.Id, months);
     }
 
-    /// <summary>Пояс для прев'ю: проєкт таблиці з найменшим Id, інакше — пояс за замовчуванням.</summary>
+    /// <summary>
+    /// Пояс для меж: проєкт таблиці з найменшим Id; без таблиці чи без її проєкту — пояс майданчика (те саме правило, що в
+    /// датах ролей і журналі безпеки, <see cref="RoleValidityCalendar.SiteZoneOf"/>); немає й його — <see cref="DefaultTimeZoneId"/>.
+    /// </summary>
     public static async Task<string> TimeZoneOfAsync(ICellSourceBindingStore store, int? tableDefId, CancellationToken ct)
-        => tableDefId is { } id
-            ? await store.ProjectTimeZoneOfTableAsync(id, ct).ConfigureAwait(false) ?? DefaultTimeZoneId
-            : DefaultTimeZoneId;
+    {
+        if (tableDefId is { } id
+            && await store.ProjectTimeZoneOfTableAsync(id, ct).ConfigureAwait(false) is { } projectZone)
+        {
+            return projectZone;
+        }
+
+        var zones = await store.ProjectZonesAsync(ct).ConfigureAwait(false);
+        return RoleValidityCalendar.SiteZoneOf(zones) ?? DefaultTimeZoneId;
+    }
 
     /// <summary>DTO рядка сховища.</summary>
     public static CellBindingDto ToDto(CellBindingRow row)

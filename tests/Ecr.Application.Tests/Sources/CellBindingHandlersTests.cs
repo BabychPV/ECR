@@ -3,6 +3,7 @@ using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
+using Ecr.Application.Sources;
 using Ecr.Application.Sources.CellBindings;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
@@ -76,6 +77,9 @@ public sealed class CellBindingHandlersTests
         _store.TakenColumnsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Array.Empty<int>());
         _store.ProjectTimeZoneOfTableAsync(TableId, Arg.Any<CancellationToken>()).Returns("Asia/Atyrau");
+        _store.ProjectZonesAsync(Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<(string Zone, ProjectStatus Status)>());
+        _store.TemplateRowExistsAsync(TableId, Row, Arg.Any<CancellationToken>()).Returns(true);
         _store.AddRangeAsync(Arg.Any<IReadOnlyList<CellSourceBinding>>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
@@ -208,6 +212,29 @@ public sealed class CellBindingHandlersTests
         var refusal = await ExpectRefusalAsync<BusinessRuleException>(
             Command(AllMonths()), "ECR-INT-0409", "err.ECR-INT-0409.bindingTargetHasLegacyMap");
         Assert.Equal("M3", refusal.Details!["column"] as string);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Decision", "D-603")]
+    public async Task Рядка_немає_в_шаблоні_фіксованої_таблиці_422()
+    {
+        _table = Table(TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+
+        var refusal = await ExpectRefusalAsync<BusinessRuleException>(
+            Command(AllMonths()) with { RowKey = "FLARE_99" }, "ECR-INT-0422", "err.ECR-INT-0422.bindingRowNotFound");
+        Assert.Equal("FLARE_99", refusal.Details!["rowKey"] as string);
+        await _store.Received(1).TemplateRowExistsAsync(TableId, "FLARE_99", Arg.Any<CancellationToken>());
+
+        // Рядок шаблону є — прив'язка проходить; динамічна таблиця шаблон рядків не питає (рядки додає документ).
+        var created = await Create().HandleAsync(Command(AllMonths()), CancellationToken.None);
+        Assert.Equal(12, created.Bindings.Count);
+
+        _table = Table(TableLayoutKind.PerPeriodInstance);
+        _store.ClearReceivedCalls();
+        var dynamic = await Create().HandleAsync(Command([101]) with { RowKey = "FLARE_99", DryRun = true }, CancellationToken.None);
+        Assert.Single(dynamic.Bindings);
+        await _store.DidNotReceive().TemplateRowExistsAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -361,9 +388,16 @@ public sealed class CellBindingHandlersTests
             (new DateTime(2024, 1, 31, 19, 0, 0, DateTimeKind.Utc), new DateTime(2024, 2, 29, 19, 0, 0, DateTimeKind.Utc)),
             (calendar.Months[1].FromUtc, calendar.Months[1].ToUtc));
 
-        // Без таблиці — пояс за замовчуванням; січень вікна «26-те попереднього» починається в попередньому році.
+        // Без таблиці й без поясу майданчика — пояс за замовчуванням; січень вікна «26-те попереднього» починається в попередньому році.
         var custom = await list.PreviewAsync(new CellWindowPreviewRequest(2026, Window(), null), CancellationToken.None);
+        Assert.Equal(SourceDryRunHandler.DefaultTimeZoneId, custom.TimeZoneId);
         Assert.Equal(("2025-12-26T00:00", "2026-01-26T00:00"), (custom.Months[0].LocalFrom, custom.Months[0].LocalTo));
+
+        // Без таблиці — пояс майданчика (спільний для не чернеткових проєктів; чернетка його не визначає), як у датах ролей.
+        _store.ProjectZonesAsync(Arg.Any<CancellationToken>())
+            .Returns(new[] { ("Asia/Almaty", ProjectStatus.Active), ("Asia/Aqtau", ProjectStatus.Draft) });
+        var site = await list.PreviewAsync(new CellWindowPreviewRequest(2026, null, null), CancellationToken.None);
+        Assert.Equal("Asia/Almaty", site.TimeZoneId);
 
         var year = await Assert.ThrowsAsync<BusinessRuleException>(
             () => list.PreviewAsync(new CellWindowPreviewRequest(1999, null, null), CancellationToken.None));
@@ -441,9 +475,9 @@ public sealed class CellBindingHandlersTests
 
     private static CellBindingRow Row1(CellSourceBinding binding) => new(binding, "M1", 1, EntityId, Field, true);
 
-    private static TableDef Table(TableLayoutKind layout)
+    private static TableDef Table(TableLayoutKind layout, TableRowMode rowMode = TableRowMode.Dynamic)
     {
-        var table = new TableDef(5, EcrCode.Create("EMISSIONS"), Name("Emissions"), 1, layout, TableRowMode.Dynamic);
+        var table = new TableDef(5, EcrCode.Create("EMISSIONS"), Name("Emissions"), 1, layout, rowMode);
         SetId(table, TableId);
         return table;
     }

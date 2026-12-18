@@ -4531,10 +4531,10 @@ public interface ISourceEventMapStore
 | Маршрут | Право | Що робить |
 |---|---|---|
 | `GET tables/{tableDefId}/cell-bindings` | `Integration.View`/`Manage` | чинні прив'язки таблиці (колонка, місяць, рядок, мапінг, сутність і поле, згортка, `isStep`, `window`, `allowManualOverride`, `rowVersion`); таблиці немає — `404 err.ECR-INT-0405.table` |
-| `POST cell-bindings` | `Integration.Manage` + грант `Manage` на кожен проєкт таблиці | `{rowKey, columnDefIds[1..12], sourceEntityId, sourceField, aggregation (8 видів), isStep, window (CalendarMonth \| Custom: зсув місяця, день, година початку й кінця), allowManualOverride = true, dryRun}` → `201 {dryRun, fieldMap {id, created, isActive}, bindings[], windowPreview}` (пробний — `200`, нічого не пише, `id = 0`); `404 ECR-INT-0405` (`column`, `table`), `ECR-INT-0404` (`sourceEntity`); `409 ECR-INT-0409` (`bindingTargetIsFormula`, `bindingTargetHasLegacyMap`, `bindingRoutedTable` — таблиця Q-17, `bindingCellTaken`); `422 ECR-INT-0422` (`bindingNotMonthColumn`, `bindingTargetNotNumeric`, `bindingColumnsNotOneTable`, `cellWindow.partOutOfRange`, `cellWindow.lengthOutOfRange`), `ECR-REQ-0422` (`cellBindingRequestInvalid`) |
+| `POST cell-bindings` | `Integration.Manage` + грант `Manage` на кожен проєкт таблиці | `{rowKey, columnDefIds[1..12], sourceEntityId, sourceField, aggregation (8 видів), isStep, window (CalendarMonth \| Custom: зсув місяця, день, година початку й кінця), allowManualOverride = true, dryRun}` → `201 {dryRun, fieldMap {id, created, isActive}, bindings[], windowPreview}` (пробний — `200`, нічого не пише, `id = 0`); `404 ECR-INT-0405` (`column`, `table`), `ECR-INT-0404` (`sourceEntity`); `409 ECR-INT-0409` (`bindingTargetIsFormula`, `bindingTargetHasLegacyMap`, `bindingRoutedTable` — таблиця Q-17, `bindingCellTaken`); `422 ECR-INT-0422` (`bindingNotMonthColumn`, `bindingTargetNotNumeric`, `bindingColumnsNotOneTable`, `bindingRowNotFound` — фіксована таблиця без такого `cfg.RowDef`, `cellWindow.partOutOfRange`, `cellWindow.lengthOutOfRange`), `ECR-REQ-0422` (`cellBindingRequestInvalid`) |
 | `PUT cell-bindings/{id}` | те саме | `{aggregation, isStep, window, allowManualOverride, rowVersion}`; комірка й тег — ключ і не змінюються; знята чи відсутня — `404 err.ECR-INT-0404.cellBinding`; `rowVersion` не збігається — `409 err.ECR-INT-0409.cellBindingConcurrency` |
 | `DELETE cell-bindings/{id}` | те саме | `204`; знімає (`IsActive = 0`), значення PI й позначки ручного значення лишаються |
-| `POST cell-bindings/window-preview` | `Integration.View`/`Manage` | `{year (2000..2100), window, tableDefId?}` → межі 12 місяців (`localFrom`/`localTo` без зони, `fromUtc`/`toUtc`) у поясі проєкту таблиці (найменший Id; немає — `Asia/Atyrau`) тим самим `CellWindowRule.Resolve`, що й синк; `422 err.ECR-REQ-0422.cellWindowPreviewYear` |
+| `POST cell-bindings/window-preview` | `Integration.View`/`Manage` | `{year (2000..2100), window, tableDefId?}` → межі 12 місяців (`localFrom`/`localTo` без зони, `fromUtc`/`toUtc`) у поясі проєкту таблиці (найменший Id; без таблиці чи її проєкту — пояс майданчика за `RoleValidityCalendar.SiteZoneOf`; немає й його — `SourceDryRunHandler.DefaultTimeZoneId`) тим самим `CellWindowRule.Resolve`, що й синк; `422 err.ECR-REQ-0422.cellWindowPreviewYear` |
 
 Слід кожної зміни — у `aud.StructureChange` (`ext.RowWindowMap`, `ФВ-12.10`).
 
@@ -5191,6 +5191,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-INT-0422.bindingNotMonthColumn` | 422 | колонка не місячна (M1..M12) |
 | `err.ECR-INT-0422.bindingTargetNotNumeric` | 422 | колонка не числова |
 | `err.ECR-INT-0422.bindingColumnsNotOneTable` | 422 | колонки запиту з різних таблиць |
+| `err.ECR-INT-0422.bindingRowNotFound` | 422 | фіксована таблиця: рядка `{rowKey}` немає в шаблоні |
 | `err.ECR-REQ-0422.cellBindingRequestInvalid` | 422 | форма запиту прив'язки: ключ рядка, поле, згортка, 1..12 різних колонок |
 | `err.ECR-REQ-0422.cellWindowPreviewYear` | 422 | рік прев'ю вікна поза 2000..2100 |
 | `err.ECR-INT-0405.registryEntry` | 404 | запис довідника, на який вказує ціль мапінгу, не існує |

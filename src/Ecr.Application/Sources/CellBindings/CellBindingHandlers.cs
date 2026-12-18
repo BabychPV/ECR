@@ -8,6 +8,7 @@ using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.External;
+using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
 using Ecr.Domain.ValueObjects;
 
@@ -171,6 +172,21 @@ public sealed class CreateCellBindingsHandler(
 
         // Усі колонки — однієї таблиці, тож і проєкти в них ті самі: досить однієї перевірки.
         await ColumnProjectGrants.RequireManageAsync(sources, profile, ordered[0].Id, ct).ConfigureAwait(false);
+
+        // Фіксована таблиця: рядки — лише з шаблону, тож ключ без cfg.RowDef ніколи не матиме комірки. У динамічній і
+        // змішаній рядки додає документ (і синк), тож ключ, якого в шаблоні немає, — законний.
+        if (table.RowMode == TableRowMode.Fixed
+            && !await store.TemplateRowExistsAsync(tableDefId, rowKey, ct).ConfigureAwait(false))
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.SourceUnitChanged,
+                $"Рядка «{rowKey}» немає в шаблоні таблиці.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-INT-0422.bindingRowNotFound",
+                    ["rowKey"] = rowKey,
+                });
+        }
 
         _ = await sources.FindSourceEntityAsync(command.SourceEntityId, ct).ConfigureAwait(false)
             ?? throw new NotFoundException(

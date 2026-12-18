@@ -1,6 +1,7 @@
 // src/Ecr.Application/Ports/ICellSourceBindingStore.cs
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.External;
+using Ecr.Domain.Enums;
 
 namespace Ecr.Application.Ports;
 
@@ -80,6 +81,21 @@ public interface ICellSourceBindingStore
     /// <param name="tableDefId">Таблиця.</param>
     /// <param name="ct">Скасування.</param>
     public Task<string?> ProjectTimeZoneOfTableAsync(int tableDefId, CancellationToken ct);
+
+    /// <summary>
+    /// Чи є в шаблоні таблиці рядок з цим ключем (<c>cfg.RowDef</c>, не видалений) — один запит.
+    /// </summary>
+    /// <param name="tableDefId">Таблиця.</param>
+    /// <param name="rowKey">Ключ рядка.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<bool> TemplateRowExistsAsync(int tableDefId, string rowKey, CancellationToken ct);
+
+    /// <summary>
+    /// Різні пари «пояс, стан» проєктів установки — для поясу майданчика
+    /// (<see cref="Ecr.Application.Security.RoleValidityCalendar.SiteZoneOf"/>).
+    /// </summary>
+    /// <param name="ct">Скасування.</param>
+    public Task<IReadOnlyList<(string Zone, ProjectStatus Status)>> ProjectZonesAsync(CancellationToken ct);
 }
 
 /// <summary>Прив'язка з тим, що потрібно відповіді: код і місяць колонки, сутність, поле й стан мапінгу.</summary>
