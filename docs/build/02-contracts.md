@@ -4128,6 +4128,30 @@ public interface IFormulaOverrideStore
 }
 ```
 
+✎ D-603 (крок 5): позначка несе `SourceKind` (0 Formula / 1 Pi) і `BindingId`; позначку PI `ApplyAsync` ставить лише під
+спільним замком рядка прив'язки `ext.CellSourceBinding` (`HOLDLOCK, ROWLOCK`: знята чи без «Дозволити ручне значення» —
+відмова, та сама команда). `FormulaOverrideMark`/`ProjectFormulaOverride` віддають вид (і прив'язку).
+
+#### `ICellSourceCatalog`
+
+✎ D-603 (крок 5): прив'язки комірок до PI й останні значення PI для доступу (`CellAccessContext.CellIsSourced`), запису
+(`PATCH …/cells`: ручне значення замість PI — журнал `SourceOverride`; видалення — повернення до PI: позначка знімається, у
+комірку лягає `ext.CellSourceValue.Value` у тій самій транзакції, журнал `SourceRestored`, без значення — порожньо) і зрізу
+(`formulaOverride.manualCells[*].source/piValue/piFoldedAt`, `sourceCells`). Прив'язки версії — кешем похідних версії
+(`IMetadataCache.GetDerivedAsync`, «живе» не довше вікна ревізії; обробники прив'язок — створення, зміна, зняття — після
+коміту скидають кеш версії таблиці `InvalidateTableAsync`, тож зміна діє одразу); значення — одним запитом на екземпляр × період за
+префіксом `PK_CellSourceValue`; повернення перечитує значення під `UPDLOCK, HOLDLOCK` у транзакції запису.
+
+```csharp
+public interface ICellSourceCatalog
+{
+    public Task<CellSourceBindingSet> ForVersionAsync(int templateVersionId, CancellationToken ct);
+    public Task<IReadOnlyDictionary<int, CellSourceValueFact>> ReadValuesAsync(long tableInstanceId, int periodKey, CancellationToken ct);
+    public Task<IReadOnlyDictionary<int, decimal?>> LockValuesAsync(long tableInstanceId, int periodKey, IReadOnlyCollection<int> bindingIds, CancellationToken ct);
+    public Task InvalidateTableAsync(int tableDefId, CancellationToken ct);
+}
+```
+
 **Правила `PATCH …/cell-styles` (CELL-STYLE L3b).**
 
 - Поле `null`/відсутнє — не чіпати; `""` — зняти; `#rrggbb` — задати. `isBold: false` означає «не задано» (жирність колонки так не зняти), а не «зняти жирність».

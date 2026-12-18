@@ -79,6 +79,10 @@ namespace Ecr.Application.Documents;
 /// <c>Calculated</c> і рядки <c>F_</c> беруть прив'язки й числа знімка, а не живі. <c>null</c> — лише тести, що
 /// конструюють обробник вручну (тоді — наживо, як до P6).
 /// </param>
+/// <param name="cellSources">
+/// ✎ D-603: прив'язки комірок до PI й останні значення PI (<see cref="TableSliceDto.SourceCells"/>). <c>null</c> — тести,
+/// що конструюють обробник вручну (тоді прив'язок у відповіді немає).
+/// </param>
 public sealed class GetTableSliceHandler(
     IRowStore rowStore,
     ICellStore cellStore,
@@ -101,7 +105,8 @@ public sealed class GetTableSliceHandler(
     IMonthColumnRouter? monthRouter = null,
     IFormulaOverrideStore? formulaOverrides = null,
     IFormulaErrorStore? formulaErrors = null,
-    IArchivedCalculationSnapshot? archivedCalculations = null)
+    IArchivedCalculationSnapshot? archivedCalculations = null,
+    ICellSourceCatalog? cellSources = null)
 {
     /// <summary>
     /// Q-17: колонки таблиці з іншим власником, період якого НЕ в області ролі читача (<c>InPeriod(власник)</c>).
@@ -634,8 +639,9 @@ public sealed class GetTableSliceHandler(
         var styleAccess = CellStyleAccessPolicy.Build(
             styleDecisions, keyById, columns.ToDictionary(c => c.Id, c => c.Code));
 
-        var formulaOverride = await FormulaOverrideAsync(
-                table, tableInstanceId, instance.PeriodKey, keyById, columns, profile, anyPeriodScope.ProjectId, ct)
+        var (formulaOverride, sourceCells) = await FormulaOverrideAsync(
+                table, instance.TemplateVersionId, tableInstanceId, instance.PeriodKey, keyById, columns, profile,
+                anyPeriodScope.ProjectId, ct)
             .ConfigureAwait(false);
 
         // ✎ C-1 (D-475): позначки помилок формул — лише коли екземпляр їх має (прапорець із запиту екземпляра).
@@ -650,6 +656,7 @@ public sealed class GetTableSliceHandler(
         {
             HeaderGroups = headerGroups,
             FormulaOverride = formulaOverride,
+            SourceCells = sourceCells,
             CalcErrors = calcErrors,
             DependentMonths = DependentMonthsOf(decisions, readable.CanReadColumn, columnCodeById),
         };
@@ -728,9 +735,16 @@ public sealed class GetTableSliceHandler(
     /// <remarks>
     /// ⚠ S6, нерозкриття: лише ВИДИМІ колонки (<paramref name="columns"/> — без схованих і заборонених), як і значення.
     /// Один запит позначок на зріз, лише коли в таблиці є формули колонки/комірки.
+    /// <para>
+    /// ✎ D-603: те саме для комірок, прив'язаних до PI: прив'язки — з кешу похідних версії (таблиця без прив'язок —
+    /// нуль звернень), значення PI — ОДИН запит на екземпляр за префіксом <c>PK_CellSourceValue</c>; число звернень не
+    /// залежить від кількості комірок.
+    /// </para>
     /// </remarks>
-    private async Task<FormulaOverrideSliceDto?> FormulaOverrideAsync(
+    private async Task<(FormulaOverrideSliceDto? Override, IReadOnlyDictionary<string, CellSourceSliceDto>? Sources)>
+        FormulaOverrideAsync(
         Domain.Entities.Configuration.TableDef table,
+        int templateVersionId,
         long tableInstanceId,
         int periodKey,
         Dictionary<long, string> keyById,
@@ -740,9 +754,12 @@ public sealed class GetTableSliceHandler(
         CancellationToken ct)
     {
         var policy = FormulaOverride.FormulaOverridePolicy.For(table);
-        if (!policy.HasTargets)
+        var bindings = cellSources is null
+            ? null
+            : (await cellSources.ForVersionAsync(templateVersionId, ct).ConfigureAwait(false)).ForTable(table.Id);
+        if (!policy.HasTargets && bindings is not { Count: > 0 })
         {
-            return null;
+            return (null, null);
         }
 
         var visibleCodeById = columns.ToDictionary(c => c.Id, c => c.Code);
@@ -756,11 +773,28 @@ public sealed class GetTableSliceHandler(
             .Order(StringComparer.Ordinal)
             .ToList();
 
+        // ✎ D-603: комірки, прив'язані до PI й видимі (колонка й рядок відповіді), з «Дозволити ручне значення».
+        var rowKeys = bindings is { Count: > 0 } ? keyById.Values.ToHashSet(StringComparer.Ordinal) : null;
+        var visibleBindings = bindings is { Count: > 0 }
+            ? bindings.Values
+                .Where(b => visibleCodeById.ContainsKey(b.ColumnDefId) && rowKeys!.Contains(b.RowKey))
+                .ToList()
+            : [];
+
         var overridableCells = policy.AllowingCells
             .Where(cell => visibleCodeById.ContainsKey(cell.ColumnDefId))
             .Select(cell => $"{cell.RowKey}:{visibleCodeById[cell.ColumnDefId]}")
+            .Concat(visibleBindings
+                .Where(b => b.AllowManualOverride)
+                .Select(b => $"{b.RowKey}:{visibleCodeById[b.ColumnDefId]}"))
+            .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .ToList();
+
+        // ✎ D-603: значення PI — один запит на екземпляр, лише коли видимі прив'язки є.
+        var values = visibleBindings.Count > 0
+            ? await cellSources!.ReadValuesAsync(tableInstanceId, periodKey, ct).ConfigureAwait(false)
+            : null;
 
         var manual = new Dictionary<string, FormulaManualCellDto>(StringComparer.Ordinal);
         if (formulaOverrides is not null)
@@ -774,7 +808,19 @@ public sealed class GetTableSliceHandler(
                 if (keyById.TryGetValue(mark.TableRowId, out var rowKey)
                     && visibleCodeById.TryGetValue(mark.ColumnDefId, out var code))
                 {
-                    manual[$"{rowKey}:{code}"] = new FormulaManualCellDto(mark.Reason, mark.SetByDisplayName, mark.SetAt);
+                    var cell = new FormulaManualCellDto(mark.Reason, mark.SetByDisplayName, mark.SetAt);
+                    if (mark.SourceKind == Domain.Entities.Documents.CellOverrideSourceKind.Pi)
+                    {
+                        var stored = mark.BindingId is { } bindingId ? values?.GetValueOrDefault(bindingId) : null;
+                        cell = cell with
+                        {
+                            Source = FormulaManualCellDto.PiSource,
+                            PiValue = stored?.Value,
+                            PiFoldedAt = stored?.FoldedAt,
+                        };
+                    }
+
+                    manual[$"{rowKey}:{code}"] = cell;
                 }
             }
         }
@@ -783,7 +829,31 @@ public sealed class GetTableSliceHandler(
         var canOverride = !profile.IsSimulation
                           && PermissionCheck.IsGrantedIn(profile, EditRules.OverrideFormulaPermission, projectId);
 
-        return new FormulaOverrideSliceDto(canOverride, overridableColumns, overridableCells, manual);
+        Dictionary<string, CellSourceSliceDto>? sources = null;
+        if (visibleBindings.Count > 0)
+        {
+            sources = new Dictionary<string, CellSourceSliceDto>(visibleBindings.Count, StringComparer.Ordinal);
+            foreach (var binding in visibleBindings)
+            {
+                var stored = values?.GetValueOrDefault(binding.Id);
+                var window = binding.Window;
+                sources[$"{binding.RowKey}:{visibleCodeById[binding.ColumnDefId]}"] = new CellSourceSliceDto(
+                    binding.Id,
+                    binding.Aggregation.ToString(),
+                    binding.IsStep,
+                    new CellSourceWindowDto(
+                        window.Kind.ToString(), window.StartMonthOffset, window.StartDay, window.StartHour,
+                        window.EndMonthOffset, window.EndDay, window.EndHour),
+                    binding.AllowManualOverride,
+                    stored?.Value,
+                    stored?.FoldedAt,
+                    stored?.PercentGood,
+                    stored?.WindowStartUtc,
+                    stored?.WindowEndUtc);
+            }
+        }
+
+        return (new FormulaOverrideSliceDto(canOverride, overridableColumns, overridableCells, manual), sources);
     }
 
     /// <summary>

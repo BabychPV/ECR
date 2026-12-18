@@ -44252,6 +44252,47 @@ export interface components {
             /** @description Одиниця документа. */
             targetUnitCode: null | string;
         };
+        /** @description ✎ D-603: комірка, прив'язана до PI, у зрізі — для значка «PI», підказки й повернення. */
+        CellSourceSliceDto: {
+            /** @description Згортка (назва `AggregationKind`). */
+            aggregation: string;
+            /** @description Чи прив'язка ЗАРАЗ дозволяє ручне значення. */
+            allowManualOverride: boolean;
+            /**
+             * Format: int32
+             * @description Прив'язка (`ext.CellSourceBinding.Id`).
+             */
+            bindingId: number;
+            /**
+             * Format: date-time
+             * @description Коли згорнуто (UTC); `null` — значення ще немає.
+             */
+            foldedAt: null | string;
+            /** @description Ступінчаста інтерполяція. */
+            isStep: boolean;
+            /**
+             * Format: decimal
+             * @description Покриття, %; `null` — невідоме.
+             */
+            percentGood: null | string;
+            /**
+             * Format: decimal
+             * @description Останнє значення PI; `null` — ще не згорнуто або точок не було.
+             */
+            piValue: null | string;
+            /** @description Вікно комірки (межі відносно місяця колонки, у поясі проєкту). */
+            window: components["schemas"]["CellSourceWindowDto"];
+            /**
+             * Format: date-time
+             * @description Кінець вікна останньої згортки (UTC, виключно).
+             */
+            windowEnd: null | string;
+            /**
+             * Format: date-time
+             * @description Початок вікна останньої згортки (UTC, включно).
+             */
+            windowStart: null | string;
+        };
         /** @description Звідки комірка отримує значення з PI. */
         CellSourceView: {
             /** @description D-465: події PI, що ведуть рядок комірки (рядок `EF-…`); порожньо — не рядок події. */
@@ -44283,6 +44324,41 @@ export interface components {
              * @description Період, у якому згортається комірка (Q-17 — період-власник колонки).
              */
             windowPeriodKey: number;
+        };
+        /** @description ✎ D-603: вікно комірки (`CellWindowSpec`): початок включно, кінець виключно; день `0` — останній день місяця. */
+        CellSourceWindowDto: {
+            /**
+             * Format: int32
+             * @description День кінця.
+             */
+            endDay: number;
+            /**
+             * Format: int32
+             * @description Година кінця.
+             */
+            endHour: number;
+            /**
+             * Format: int32
+             * @description Зсув місяця кінця.
+             */
+            endMonthOffset: number;
+            /** @description `CalendarMonth` чи `Custom`. */
+            kind: string;
+            /**
+             * Format: int32
+             * @description День початку.
+             */
+            startDay: number;
+            /**
+             * Format: int32
+             * @description Година початку.
+             */
+            startHour: number;
+            /**
+             * Format: int32
+             * @description Зсув місяця початку від місяця колонки.
+             */
+            startMonthOffset: number;
         };
         /** @description One month cell and its parts typed by the user (never divided by days). */
         CellSplitItem: {
@@ -48534,6 +48610,16 @@ export interface components {
         };
         /** @description ✎ D-461: ручне значення в комірці формули — для підказки «хто, коли, чому». */
         FormulaManualCellDto: {
+            /**
+             * Format: date-time
+             * @description ✎ D-603: коли згорнуто decimal? FormulaManualCellDto.PiValue (UTC); `null` — значення PI ще немає.
+             */
+            piFoldedAt?: null | string;
+            /**
+             * Format: decimal
+             * @description ✎ D-603: останнє значення PI, яке ручне значення замінює (повернення запише саме його); `null` — ще немає.
+             */
+            piValue?: null | string;
             /** @description Причина. */
             reason: string;
             /**
@@ -48543,6 +48629,8 @@ export interface components {
             setAt: string;
             /** @description Ім'я автора; `null` — користувача вже немає. */
             setBy: null | string;
+            /** @description ✎ D-603: що замінено — `"Formula"` чи `"Pi"`. */
+            source?: string;
         };
         /** @description ✎ D-461: відповідь на зміну «Дозволити ручне значення». */
         FormulaManualOverrideResult: {
@@ -61861,6 +61949,14 @@ export interface components {
             periodKey: number;
             /** @description Рядки зі значеннями. */
             rows: components["schemas"]["RowDto"][];
+            /**
+             * @description ✎ D-603: комірки, прив'язані до PI: ключ `"{rowKey}:{columnCode}"` → прив'язка, вікно й останнє значення PI.
+             *     `null` — у таблиці немає діючих прив'язок (більшість таблиць, нуль звернень і нуль байтів). Лише видимі
+             *     колонки й рядки відповіді. Ручне значення замість PI — у FormulaOverrideSliceDto? TableSliceDto.FormulaOverride (`source = "Pi"`).
+             */
+            sourceCells?: null | {
+                [key: string]: components["schemas"]["CellSourceSliceDto"];
+            };
             styleAccess?: null | components["schemas"]["CellStyleAccessDto"];
             /**
              * Format: int64

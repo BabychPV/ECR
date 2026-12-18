@@ -138,6 +138,7 @@ public static class DependencyInjection
             sp.GetRequiredService<EcrDbContext>()));
         services.AddScoped<ICellStyleStore, CellStyleStore>();
         services.AddScoped<IFormulaOverrideStore, FormulaOverrideStore>(); // ✎ D-461: ручне значення замість формули
+        services.AddScoped<ICellSourceCatalog, CellSourceCatalog>(); // ✎ D-603: прив'язки комірок до PI і значення PI
         services.AddScoped<IRowStore, RowStore>();
         services.AddScoped<IDocumentHeaderStore, DocumentHeaderStore>();
         services.AddScoped<ITableFillStore, TableFillStore>();

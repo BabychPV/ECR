@@ -144,6 +144,18 @@ public readonly record struct CellAccessContext(
     public bool FormulaOverridable { get; init; }
 
     /// <summary>
+    /// ✎ D-603: комірку живить діюча прив'язка до PI (<c>ext.CellSourceBinding</c>, <c>IsActive</c>). Для людини — та
+    /// сама гілка, що й комірка формули: писати можна лише як РУЧНЕ ЗНАЧЕННЯ ЗАМІСТЬ PI — коли прив'язка дозволяє
+    /// («Дозволити ручне значення») або комірка вже ручна (<see cref="FormulaOverridable"/>, рахує служба), і з правом
+    /// <see cref="EditRules.OverrideFormulaPermission"/>. Рахує служба.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Технічного автора інтеграції (<see cref="AccessProfile.IsIntegrationWriter"/>) ознака НЕ зачіпає: значення PI в
+    /// таку комірку пише саме він (синк, D-603 крок 4), а ручне значення він сам обходить за позначкою.
+    /// </remarks>
+    public bool CellIsSourced { get; init; }
+
+    /// <summary>
     /// ✎ B75: рядок комірки заблоковано діючим блокуванням (<c>doc.RowLock</c>) ІНШОЇ людини. Рахує служба; власник
     /// блокування (Q1), інтеграція й системні записи (Q2) сюди ознаки не отримують.
     /// </summary>
@@ -274,8 +286,10 @@ public static class EditRules
 
         // ✎ D-461: обчислювану комірку можна замінити ручним значенням, лише коли формула це дозволяє (чи комірка вже
         // ручна) І в користувача є окреме проєктне право. Решта перевірок нижче — як для будь-якої комірки.
+        // ✎ D-603: комірка, прив'язана до PI, — для людини те саме «обчислене значення» (інтеграція пише її як доти).
         var viaOverride = false;
-        if (context.ColumnIsComputed || context.CellIsComputed)
+        var sourced = context.CellIsSourced && !profile.IsIntegrationWriter;
+        if (context.ColumnIsComputed || context.CellIsComputed || sourced)
         {
             if (!context.FormulaOverridable
                 || !PermissionCheck.IsGrantedIn(profile, OverrideFormulaPermission, context.ProjectId))
@@ -361,7 +375,7 @@ public static class EditRules
 
         var allowed = lifted ? EditDecision.AllowViaAssignment() : EditDecision.Allow();
 
-        return viaOverride ? allowed with { ViaFormulaOverride = true } : allowed;
+        return viaOverride ? allowed with { ViaFormulaOverride = true, ViaSourceOverride = sourced } : allowed;
     }
 
     /// <summary>

@@ -6288,6 +6288,85 @@
         ],
         "type": "object"
       },
+      "CellSourceSliceDto": {
+        "description": "✎ D-603: комірка, прив'язана до PI, у зрізі — для значка «PI», підказки й повернення.",
+        "properties": {
+          "aggregation": {
+            "description": "Згортка (назва `AggregationKind`).",
+            "type": "string"
+          },
+          "allowManualOverride": {
+            "description": "Чи прив'язка ЗАРАЗ дозволяє ручне значення.",
+            "type": "boolean"
+          },
+          "bindingId": {
+            "description": "Прив'язка (`ext.CellSourceBinding.Id`).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "foldedAt": {
+            "description": "Коли згорнуто (UTC); `null` — значення ще немає.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isStep": {
+            "description": "Ступінчаста інтерполяція.",
+            "type": "boolean"
+          },
+          "percentGood": {
+            "description": "Покриття, %; `null` — невідоме.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "piValue": {
+            "description": "Останнє значення PI; `null` — ще не згорнуто або точок не було.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "window": {
+            "$ref": "#/components/schemas/CellSourceWindowDto",
+            "description": "Вікно комірки (межі відносно місяця колонки, у поясі проєкту)."
+          },
+          "windowEnd": {
+            "description": "Кінець вікна останньої згортки (UTC, виключно).",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "windowStart": {
+            "description": "Початок вікна останньої згортки (UTC, включно).",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "bindingId",
+          "aggregation",
+          "isStep",
+          "window",
+          "allowManualOverride",
+          "piValue",
+          "foldedAt",
+          "percentGood",
+          "windowStart",
+          "windowEnd"
+        ],
+        "type": "object"
+      },
       "CellSourceView": {
         "description": "Звідки комірка отримує значення з PI.",
         "properties": {
@@ -6348,6 +6427,55 @@
           "windowPeriodKey",
           "windowMonth",
           "eventSources"
+        ],
+        "type": "object"
+      },
+      "CellSourceWindowDto": {
+        "description": "✎ D-603: вікно комірки (`CellWindowSpec`): початок включно, кінець виключно; день `0` — останній день місяця.",
+        "properties": {
+          "endDay": {
+            "description": "День кінця.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "endHour": {
+            "description": "Година кінця.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "endMonthOffset": {
+            "description": "Зсув місяця кінця.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "kind": {
+            "description": "`CalendarMonth` чи `Custom`.",
+            "type": "string"
+          },
+          "startDay": {
+            "description": "День початку.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "startHour": {
+            "description": "Година початку.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "startMonthOffset": {
+            "description": "Зсув місяця початку від місяця колонки.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "startMonthOffset",
+          "startDay",
+          "startHour",
+          "endMonthOffset",
+          "endDay",
+          "endHour"
         ],
         "type": "object"
       },
@@ -15202,6 +15330,22 @@
       "FormulaManualCellDto": {
         "description": "✎ D-461: ручне значення в комірці формули — для підказки «хто, коли, чому».",
         "properties": {
+          "piFoldedAt": {
+            "description": "✎ D-603: коли згорнуто decimal? FormulaManualCellDto.PiValue (UTC); `null` — значення PI ще немає.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "piValue": {
+            "description": "✎ D-603: останнє значення PI, яке ручне значення замінює (повернення запише саме його); `null` — ще немає.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "reason": {
             "description": "Причина.",
             "type": "string"
@@ -15217,6 +15361,10 @@
               "null",
               "string"
             ]
+          },
+          "source": {
+            "description": "✎ D-603: що замінено — `\"Formula\"` чи `\"Pi\"`.",
+            "type": "string"
           }
         },
         "required": [
@@ -43549,6 +43697,16 @@
               "$ref": "#/components/schemas/RowDto"
             },
             "type": "array"
+          },
+          "sourceCells": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CellSourceSliceDto"
+            },
+            "description": "✎ D-603: комірки, прив'язані до PI: ключ `\"{rowKey}:{columnCode}\"` → прив'язка, вікно й останнє значення PI.\n`null` — у таблиці немає діючих прив'язок (більшість таблиць, нуль звернень і нуль байтів). Лише видимі\nколонки й рядки відповіді. Ручне значення замість PI — у FormulaOverrideSliceDto? TableSliceDto.FormulaOverride (`source = \"Pi\"`).",
+            "type": [
+              "null",
+              "object"
+            ]
           },
           "styleAccess": {
             "oneOf": [

@@ -85,6 +85,13 @@ public sealed record TableSliceDto(
     public FormulaOverrideSliceDto? FormulaOverride { get; init; }
 
     /// <summary>
+    /// ✎ D-603: комірки, прив'язані до PI: ключ <c>"{rowKey}:{columnCode}"</c> → прив'язка, вікно й останнє значення PI.
+    /// <c>null</c> — у таблиці немає діючих прив'язок (більшість таблиць, нуль звернень і нуль байтів). Лише видимі
+    /// колонки й рядки відповіді. Ручне значення замість PI — у <see cref="FormulaOverride"/> (<c>source = "Pi"</c>).
+    /// </summary>
+    public IReadOnlyDictionary<string, CellSourceSliceDto>? SourceCells { get; init; }
+
+    /// <summary>
     /// ✎ C-1 (D-475): комірки зі станом помилки формули: ключ <c>"{rowKey}:{columnCode}"</c>; <c>null</c> — таких немає
     /// (більшість зрізів, нуль байтів і нуль звернень). Лише видимі колонки.
     /// </summary>
@@ -150,7 +157,63 @@ public sealed record FormulaOverrideSliceDto(
 /// <param name="Reason">Причина.</param>
 /// <param name="SetBy">Ім'я автора; <c>null</c> — користувача вже немає.</param>
 /// <param name="SetAt">Коли (UTC).</param>
-public sealed record FormulaManualCellDto(string Reason, string? SetBy, DateTime SetAt);
+public sealed record FormulaManualCellDto(string Reason, string? SetBy, DateTime SetAt)
+{
+    /// <summary>Ручне значення замінює результат формули.</summary>
+    public const string FormulaSource = "Formula";
+
+    /// <summary>✎ D-603: ручне значення замінює значення PI (прив'язка комірки).</summary>
+    public const string PiSource = "Pi";
+
+    /// <summary>✎ D-603: що замінено — <c>"Formula"</c> чи <c>"Pi"</c>.</summary>
+    public string Source { get; init; } = FormulaSource;
+
+    /// <summary>✎ D-603: останнє значення PI, яке ручне значення замінює (повернення запише саме його); <c>null</c> — ще немає.</summary>
+    public decimal? PiValue { get; init; }
+
+    /// <summary>✎ D-603: коли згорнуто <see cref="PiValue"/> (UTC); <c>null</c> — значення PI ще немає.</summary>
+    public DateTime? PiFoldedAt { get; init; }
+}
+
+/// <summary>✎ D-603: комірка, прив'язана до PI, у зрізі — для значка «PI», підказки й повернення.</summary>
+/// <param name="BindingId">Прив'язка (<c>ext.CellSourceBinding.Id</c>).</param>
+/// <param name="Aggregation">Згортка (назва <c>AggregationKind</c>).</param>
+/// <param name="IsStep">Ступінчаста інтерполяція.</param>
+/// <param name="Window">Вікно комірки (межі відносно місяця колонки, у поясі проєкту).</param>
+/// <param name="AllowManualOverride">Чи прив'язка ЗАРАЗ дозволяє ручне значення.</param>
+/// <param name="PiValue">Останнє значення PI; <c>null</c> — ще не згорнуто або точок не було.</param>
+/// <param name="FoldedAt">Коли згорнуто (UTC); <c>null</c> — значення ще немає.</param>
+/// <param name="PercentGood">Покриття, %; <c>null</c> — невідоме.</param>
+/// <param name="WindowStart">Початок вікна останньої згортки (UTC, включно).</param>
+/// <param name="WindowEnd">Кінець вікна останньої згортки (UTC, виключно).</param>
+public sealed record CellSourceSliceDto(
+    int BindingId,
+    string Aggregation,
+    bool IsStep,
+    CellSourceWindowDto Window,
+    bool AllowManualOverride,
+    decimal? PiValue,
+    DateTime? FoldedAt,
+    decimal? PercentGood,
+    DateTime? WindowStart,
+    DateTime? WindowEnd);
+
+/// <summary>✎ D-603: вікно комірки (<c>CellWindowSpec</c>): початок включно, кінець виключно; день <c>0</c> — останній день місяця.</summary>
+/// <param name="Kind"><c>CalendarMonth</c> чи <c>Custom</c>.</param>
+/// <param name="StartMonthOffset">Зсув місяця початку від місяця колонки.</param>
+/// <param name="StartDay">День початку.</param>
+/// <param name="StartHour">Година початку.</param>
+/// <param name="EndMonthOffset">Зсув місяця кінця.</param>
+/// <param name="EndDay">День кінця.</param>
+/// <param name="EndHour">Година кінця.</param>
+public sealed record CellSourceWindowDto(
+    string Kind,
+    int StartMonthOffset,
+    int StartDay,
+    int StartHour,
+    int EndMonthOffset,
+    int EndDay,
+    int EndHour);
 
 /// <summary>Група заголовків у зрізі: підпис уже обрано за мовою запиту (fallback — як у заголовка колонки).</summary>
 /// <param name="Id">Ідентифікатор групи.</param>

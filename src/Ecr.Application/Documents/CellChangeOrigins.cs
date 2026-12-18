@@ -110,6 +110,29 @@ public static class CellChangeOrigins
     /// </remarks>
     public const string FormulaRestored = "FormulaRestored";
 
+    /// <summary>
+    /// ✎ D-603: ручне значення ЗАМІСТЬ ЗНАЧЕННЯ PI — людина з правом <c>Document.OverrideFormula</c> записала значення в
+    /// комірку, прив'язану до PI (<c>ext.CellSourceBinding</c>, «Дозволити ручне значення»); причина — у
+    /// <c>aud.CellChange.Reason</c>, позначка — <c>doc.CellFormulaOverride</c> з <c>SourceKind = Pi</c>.
+    /// </summary>
+    /// <remarks>
+    /// ⚠ Ставить СЕРВЕР (<c>PatchCellsHandler</c>); клієнт заявити його не може (<see cref="RequireClientOrigin"/>).
+    /// Людина (<see cref="HumanOriginsSql"/>, <see cref="IsHuman"/>). Перемагає <see cref="Import"/>, як
+    /// <see cref="FormulaOverride"/>.
+    /// </remarks>
+    public const string SourceOverride = "SourceOverride";
+
+    /// <summary>
+    /// ✎ D-603: ручне значення прибрано — комірка повернулася до значення PI: у тій самій транзакції записано останнє
+    /// згорнуте значення прив'язки (<c>ext.CellSourceValue</c>), а якщо його ще немає — комірка порожня.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ НЕ людина (немає в <see cref="HumanOriginsSql"/>/<see cref="IsHuman"/>): число в комірці — значення PI, і
+    /// наступна згортка синку має право його оновити (сторож «остання правка людини» інакше заморозив би комірку
+    /// назавжди — дефект, через який D-603 і вводить позначку). Ставить сервер, клієнт заявити не може.
+    /// </remarks>
+    public const string SourceRestored = "SourceRestored";
+
     /// <summary>✎ C-1 (D-475): формула комірки дала помилку; значення НЕ змінено (OldValue = NewValue), код і входи — у Reason.</summary>
     /// <remarks>Система (не в <see cref="HumanOriginsSql"/>/<see cref="IsHuman"/>); клієнт заявити не може.</remarks>
     public const string CalcError = "CalcError";
@@ -151,7 +174,7 @@ public static class CellChangeOrigins
     /// </remarks>
     public const string HumanOriginsSql =
         "N'" + UserEdit + "', N'" + Import + "', N'" + ImportOverwrite + "', N'" + ApproverEdit + "', N'"
-        + FormulaOverride + "', N'" + FormulaRestored + "'";
+        + FormulaOverride + "', N'" + FormulaRestored + "', N'" + SourceOverride + "'";
 
     /// <summary>
     /// Чи зробила зміну з цим походженням ЛЮДИНА: <see cref="UserEdit"/>,
@@ -171,7 +194,8 @@ public static class CellChangeOrigins
         || string.Equals(origin, ImportOverwrite, StringComparison.Ordinal)
         || string.Equals(origin, ApproverEdit, StringComparison.Ordinal)
         || string.Equals(origin, FormulaOverride, StringComparison.Ordinal)
-        || string.Equals(origin, FormulaRestored, StringComparison.Ordinal);
+        || string.Equals(origin, FormulaRestored, StringComparison.Ordinal)
+        || string.Equals(origin, SourceOverride, StringComparison.Ordinal);
 
     /// <summary>Скільки символів значення повертається в тексті відмови.</summary>
     private const int EchoLength = 32;
