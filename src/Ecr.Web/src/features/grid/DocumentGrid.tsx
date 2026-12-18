@@ -85,13 +85,13 @@ import {
 } from './formulaOverride';
 import {
   isPiManual,
+  loadedPiText,
   overrideKindOf,
-  piManualHint,
-  piSourceHint,
   piSourceOf,
   restoreLabelOf,
-  restoreOnlyText,
+  usePiText,
   type OverrideKind,
+  type PiText,
 } from './piCells';
 import { calcErrorHint, calcErrorOf } from './calcError';
 import { markOverrideReason, overrideReasonOf, previousOverrideReasonOf } from './overrideReasons';
@@ -1812,6 +1812,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [needsByColumn, needsCells, tableDefId, tableInstanceId],
   );
 
+  // ✎ D-603: тексти підказок PI — лінивим модулем, лише для зрізу з прив'язками (бюджет чанка сітки).
+  const piText = usePiText(data?.sourceCells);
+
   const columns = useMemo(
     () =>
       data === undefined
@@ -1836,6 +1839,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             tableDefId,
             monthDecision,
             needsHeader,
+            piText,
           ),
     [
       data,
@@ -1857,6 +1861,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       rowWarnings,
       tableDefId,
       monthDecision,
+      piText,
     ],
   );
 
@@ -2147,7 +2152,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       // якої вже не дозволяє ручного, — не надсилаються; нові ручні значення — з однією причиною на вставку.
       const overrideSplit = splitOverrideEdits(data, plannedEdits);
       const edits = overrideSplit.kept;
-      if (overrideSplit.restoreOnly.length > 0) showWarning(restoreOnlyText(overrideKindOf(data, overrideSplit.restoreOnly)));
+      if (overrideSplit.restoreOnly.length > 0) showWarning(t('grid.formulaOverride.restoreOnly'));
       if (edits.length === 0) return;
 
       const needing = cellsNeedingConfirmation(data, edits);
@@ -2539,7 +2544,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
       if (intent === 'restoreOnly') {
         event.preventDefault();
-        showWarning(restoreOnlyText(overrideKindOf(data, [{ rowKey, columnCode }])));
+        showWarning(t('grid.formulaOverride.restoreOnly'));
         return;
       }
 
@@ -2650,7 +2655,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       if (needing.length === 0 && !touchesFormulas) return;
 
       event.preventDefault();
-      if (split.restoreOnly.length > 0) showWarning(restoreOnlyText(overrideKindOf(data, split.restoreOnly)));
+      if (split.restoreOnly.length > 0) showWarning(t('grid.formulaOverride.restoreOnly'));
 
       const override = touchesFormulas
         ? { skip: new Set(skipped.map((edit) => cellKey(edit.rowKey, edit.columnCode))), blocked: true }
@@ -3610,12 +3615,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         {/* ✎ D-461: повернути формулу у виділених ручних комірках (те саме робить Delete).
             ✎ D-603: ручні замість PI — «Повернути значення з PI» (той самий PATCH `null`). */}
         {restorableCells.length > 0 && view !== undefined && (
-          <Button
-            variant="default"
-            onClick={restoreFormula}
-            data-restore-formula
-            data-restore-kind={overrideKindOf(view, restorableCells)}
-          >
+          <Button variant="default" onClick={restoreFormula} data-restore-formula>
             {restoreLabelOf(overrideKindOf(view, restorableCells), restorableCells.length)}
           </Button>
         )}
@@ -4180,6 +4180,9 @@ export function gridColumns(
 
   // ✎ DOCUX L2: скільки порожніх обов'язкових комірок у колонці (лічильник поруч із зірочкою) і перехід до першої.
   needsHeader?: { readonly counts: ReadonlyMap<string, number>; readonly goTo: (columnCode: string) => void },
+
+  // ✎ D-603: лінивий модуль текстів PI (`usePiText`); `null` — ще не завантажено (позначка є, підказка загальна).
+  piText: PiText | null = loadedPiText(),
 ): ColumnRegular[] {
   // ⚠ Тип оголошений ЯВНО, а не виведений із `map`. Без нього лямбди
   // всередині (`readonly`, `cellProperties`, `cellTemplate`) втрачають
@@ -4540,8 +4543,9 @@ export function gridColumns(
         const piSource = piSourceOf(slice, rowKey, column.code);
         const isPi = piSource !== null || isPiManual(manual);
         const piClass = isPi ? 'ecr-cell-pi' : null;
-        const piHint = piSource === null ? null : piSourceHint(piSource);
-        const manualHint = manual === null ? null : isPi ? piManualHint(manual) : manualCellHint(manual);
+        const piHint = piSource === null || piText === null ? null : piText.piSourceHint(piSource);
+        const manualHint =
+          manual === null ? null : isPi && piText !== null ? piText.piManualHint(manual) : manualCellHint(manual);
 
         // ✎ C-1 (D-475): помилка формули / «не оновлено через помилку» — маркер ПОВЕРХ стану (ліва лінія,
         // `cell-states.css`); причина й час — текстом у `title`, не лише формою.
@@ -4680,7 +4684,6 @@ export function gridColumns(
           ...(needsLevel === null ? {} : needsLevel === 'info' ? { 'data-needs-input': 'info' } : { 'data-needs-input': needsLevel, 'aria-required': 'true', 'aria-invalid': 'true' }),
           ...(isOutOfWindow ? { 'data-out-of-window': 'true' } : {}),
           ...(manual === null ? {} : { 'data-formula-manual': 'true' }),
-          ...(isPi ? { 'data-pi-source': 'true' } : {}),
           ...(calcError === null ? {} : { 'data-calc-error': calcError.kind }),
 
           // ⚠ Що комірку пофарбувало правило — атрибутом, не лише кольором: тест

@@ -97,7 +97,7 @@ export function applyPatchToSlice(
   const info = slice.formulaOverride;
   if (info === null || info === undefined) return { ...slice, rows };
 
-  return { ...slice, rows, formulaOverride: withManualCells(info, request, author, now, slice.sourceCells) };
+  return { ...slice, rows, formulaOverride: withManualCells(info, request, author, now) };
 }
 
 /**
@@ -139,7 +139,6 @@ function withManualCells(
   request: PatchCellsRequest,
   author: string | null,
   now: Date,
-  sources: TableSliceDto['sourceCells'] = null,
 ): NonNullable<TableSliceDto['formulaOverride']> {
   let manual: typeof info.manualCells | null = null;
 
@@ -150,12 +149,8 @@ function withManualCells(
 
       if (typeof reason === 'string' && !cell.isEmpty && cell.value !== null && cell.value !== undefined) {
         manual ??= { ...info.manualCells };
-        // ✎ D-603: ручне замість PI — те саме, що віддасть зріз (`source = "Pi"` і значення PI, яке замінено).
-        const source = sources?.[key];
-        manual[key] =
-          source === undefined
-            ? { reason, setBy: author, setAt: now.toISOString() }
-            : { reason, setBy: author, setAt: now.toISOString(), source: 'Pi', piValue: source.piValue, piFoldedAt: source.foldedAt };
+        // ✎ D-603: ручне замість PI сітка впізнає за прив'язкою (`sourceCells`); `source`/`piValue` принесе перечитаний зріз.
+        manual[key] = { reason, setBy: author, setAt: now.toISOString() };
         continue;
       }
 

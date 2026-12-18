@@ -5,7 +5,8 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MantineProvider } from '@mantine/core';
 import { testTheme } from '@/test/render';
-import { CellLegend, legendEntries } from '../CellLegend';
+import { CellLegend } from '../CellLegend';
+import { legendEntries } from '../CellLegendList';
 
 /**
  * ✎ DOCUX (доповнення координатора 26.11): легенда позначок комірок не розходиться з сіткою — КОЖЕН клас стану з

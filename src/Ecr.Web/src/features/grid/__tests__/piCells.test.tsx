@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { render } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import type { ColumnDto, PatchCellsRequest, TableSliceDto } from '@/api/types';
@@ -10,15 +10,14 @@ import { markOverrideReason, resetOverrideReasons } from '@/features/grid/overri
 import { applyPatchToSlice } from '@/features/grid/sliceApply';
 import FormulaOverrideReasonDialog from '@/features/grid/FormulaOverrideReasonDialog';
 import {
-  isPiCell,
+  loadPiText,
+  loadedPiText,
   overrideKindOf,
-  piManualHint,
-  piSourceHint,
   piSourceOf,
   restoreLabelOf,
-  restoreOnlyText,
   type PiSourceCell,
 } from '@/features/grid/piCells';
+import { isPiCell, piManualHint, piSourceHint } from '@/features/grid/piCellText';
 
 /**
  * ✎ D-603 (крок 7): PI-комірки на сітці. Сценарій: колонка формули F1 (дозволяє ручне), місячна колонка M1, прив'язана
@@ -97,6 +96,17 @@ function propsOf(data: TableSliceDto, rowKey: string, code: string): Record<stri
   return props ?? {};
 }
 
+// ⚠ Тексти PI — лінивий модуль; сітка вантажить його, коли в зрізі є PI-комірки (`usePiText`).
+beforeAll(async () => {
+  await loadPiText();
+});
+
+describe('лінивий модуль текстів', () => {
+  it('після завантаження — у кеші модуля (сітка читає його синхронно)', () => {
+    expect(loadedPiText()?.piSourceHint).toBe(piSourceHint);
+  });
+});
+
 describe('факти PI-комірки', () => {
   it('прив’язка — з словника зрізу; таблиця без прив’язок — null', () => {
     expect(piSourceOf(slice(), 'r1', 'M1')?.bindingId).toBe(7);
@@ -143,7 +153,6 @@ describe('позначка на сітці', () => {
   it('PI-комірка: клас ecr-cell-pi, атрибут, підказка PI і «можна замінити» словами PI', () => {
     const props = propsOf(slice(), 'r1', 'M1');
     expect(props.class).toContain('ecr-cell-pi');
-    expect(props['data-pi-source']).toBe('true');
     expect(props.title).toContain('grid.pi.hint');
     expect(props.title).toContain('grid.pi.overridableHint');
     expect(props.title).not.toContain('grid.formulaOverride.overridableHint');
@@ -185,7 +194,6 @@ describe('правка і повернення', () => {
     expect(overrideKindOf(s, [{ rowKey: 'r1', columnCode: 'M1' }, { rowKey: 'r2', columnCode: 'F1' }])).toBe('Mixed');
     expect(overrideKindOf(s, [{ rowKey: 'r2', columnCode: 'F1' }])).toBe('Formula');
     expect(overrideKindOf(slice(false), [{ rowKey: 'r1', columnCode: 'M1' }])).toBe('Formula');
-    expect(restoreOnlyText('Pi')).toContain('grid.pi.restoreOnly');
   });
 
   it('кнопка повернення: «Повернути значення з PI» для ручних замість PI, змішано — «обчислені значення»', () => {
@@ -226,7 +234,7 @@ describe('правка і повернення', () => {
     expect(next.rows.find((row) => row.rowKey === 'r3')?.cells).not.toHaveProperty('M1');
   });
 
-  it('нове ручне замість PI — з причиною в запиті; після відповіді позначка має source Pi і значення PI', () => {
+  it('нове ручне замість PI — з причиною в запиті; після відповіді — ручна позначка, комірка лишається PI-коміркою', () => {
     resetOverrideReasons();
     markOverrideReason(11, 202611, [{ rowKey: 'r1', columnCode: 'M1' }], 'why');
     const request = buildRequest(11, 202611, [
@@ -239,10 +247,8 @@ describe('правка і повернення', () => {
       reason: 'why',
       setBy: 'Admin',
       setAt: '2026-12-03T00:00:00.000Z',
-      source: 'Pi',
-      piValue: '12.5',
-      piFoldedAt: '2026-12-01T02:00:00Z',
     });
+    expect(isPiCell(next, 'r1', 'M1')).toBe(true);
     expect(next.rows.find((row) => row.rowKey === 'r1')?.cells.M1).toBe('9');
     resetOverrideReasons();
   });

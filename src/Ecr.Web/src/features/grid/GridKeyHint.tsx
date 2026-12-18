@@ -1,43 +1,12 @@
-import { useCallback, useRef, useState, type JSX } from 'react';
+import { lazy, Suspense, useCallback, useRef, useState, type JSX } from 'react';
 import { Popover, UnstyledButton } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import './gridKeyHint.css';
 import { usePopoverEscape } from './usePopoverEscape';
 import { CellLegend } from './CellLegend';
 
-/** Рядок довідки: клавіші (не перекладаються) і що вони роблять. */
-interface ShortcutRow {
-  readonly keys: string;
-  readonly what: string;
-  /** Лише там, де можна редагувати: на аркуші лише для читання рядка немає. */
-  readonly edit?: true;
-}
-
-/*
- * ⚠ Кожен підпис — окремим викликом із ЛІТЕРАЛОМ (сторож каталогу розбирає лише так).
- * ⚠ Перелік — лише те, що в коді перевірено: стрілки, Tab, Esc — RevoGrid; Enter/F2 — `f2Edit.ts`;
- * Ctrl+C/V — `clipboard.ts`/`bodyPaste.ts`; Ctrl+Z/Y/S — `shortcutKey.ts`; F9 — `isRecalculateKey`;
- * Shift+F5 — `isRefreshKey` (`liveRefresh/SheetLiveRefresh.tsx`);
- * Ctrl+K — палітра оболонки. PageUp/Home/Delete з макета не обіцяємо, доки їх не перевірено.
- */
-function rows(): ShortcutRow[] {
-  return [
-    { keys: '↑ ↓ ← →', what: t('grid.keys.move') },
-    { keys: 'Enter · F2', what: t('grid.keys.edit'), edit: true },
-    { keys: 'Tab', what: t('grid.keys.tab'), edit: true },
-    { keys: 'Esc', what: t('grid.keys.cancel'), edit: true },
-    { keys: 'Ctrl+C', what: t('grid.keys.copy') },
-    { keys: 'Ctrl+V', what: t('grid.keys.paste'), edit: true },
-    { keys: 'Ctrl+Z · Ctrl+Y', what: t('grid.keys.undo'), edit: true },
-    { keys: 'Ctrl+S', what: t('grid.keys.save'), edit: true },
-    { keys: 'F9', what: t('grid.keys.recalc'), edit: true },
-    // ✎ DOCUX L2: F8 / Shift+F8 — `needsInputStepKey` (`needsInputStore.ts`).
-    { keys: 'F8 · Shift+F8', what: t('grid.keys.nextRequired'), edit: true },
-    { keys: 'Shift+F5', what: t('grid.keys.refresh') },
-    { keys: 'Ctrl+K', what: t('grid.keys.palette') },
-    { keys: 'Ctrl+Shift+Enter', what: t('grid.keys.fullscreen') },
-  ];
-}
+// ⛔ Бюджет чанка сітки: перелік клавіш вантажиться лише при відкритті довідки.
+const GridKeyHintList = lazy(() => import('./GridKeyHintList'));
 
 /**
  * Видима підказка клавіш під таблицею і довідка «Keyboard shortcuts» (`UI-41`).
@@ -56,7 +25,6 @@ export function GridKeyHint({ readOnly }: { readonly readOnly: boolean }): JSX.E
   // ✎ DOCUX: Esc закриває довідку й повертає фокус на кнопку (`usePopoverEscape`).
   const button = useRef<HTMLButtonElement>(null);
   usePopoverEscape(opened, useCallback(() => setOpened(false), []), button);
-  const list = rows().filter((row) => !readOnly || row.edit !== true);
   const hint = readOnly ? t('grid.keys.hintReadOnly') : t('grid.keys.hint');
 
   return (
@@ -86,16 +54,9 @@ export function GridKeyHint({ readOnly }: { readonly readOnly: boolean }): JSX.E
           </UnstyledButton>
         </Popover.Target>
         <Popover.Dropdown aria-label={t('grid.keys.help')}>
-          <dl className="ecr-keyhint-list">
-            {list.map((row) => (
-              <div key={row.keys} className="ecr-keyhint-row">
-                <dt>
-                  <kbd>{row.keys}</kbd>
-                </dt>
-                <dd>{row.what}</dd>
-              </div>
-            ))}
-          </dl>
+          <Suspense fallback={null}>
+            <GridKeyHintList readOnly={readOnly} />
+          </Suspense>
         </Popover.Dropdown>
       </Popover>
     </div>
