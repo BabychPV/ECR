@@ -202,6 +202,48 @@ describe('вкладка розкладів задач', () => {
     expect(put.body).toEqual({ value: '05:00-05:30', reason: 'New slot' });
   });
 
+  // ✎ fx-jobwin-dialog-flash AC-1 (тестер b86): після «Save» діалог на мить показував червоне «at most 0 windows» — закритий діалог
+  // (`view = null`) мав межу 0 і валідував уже збережений текст. Під час закриття жодного повідомлення валідації.
+  it.each([
+    { typed: '05:00-05:30', note: 'one window' },
+    { typed: '02:00-02:20, 05:00-05:30, 23:00-23:40', note: 'three windows' },
+  ])('після Save ($note) повідомлення валідації не з\u2019являється ні на мить', async ({ typed }) => {
+    const calls: Call[] = [];
+    stubFetch(['System.ViewHealth', 'System.ManageJobSchedules'], calls);
+    show();
+
+    const change = await waitFor(() => {
+      const button = document.querySelector<HTMLButtonElement>('[data-deployment-windows-change]');
+      expect(button).not.toBeNull();
+      return button!;
+    });
+    fireEvent.click(change);
+    const input = await waitFor(() => {
+      const field = document.querySelector<HTMLInputElement>('[data-deployment-windows-input]');
+      expect(field).not.toBeNull();
+      return field!;
+    });
+    fireEvent.change(document.querySelector<HTMLTextAreaElement>('[data-deployment-windows-reason]')!, { target: { value: 'New slot' } });
+    fireEvent.change(input, { target: { value: typed } });
+    const save = document.querySelector<HTMLButtonElement>('[data-deployment-windows-dialog] [data-dialog-primary]')!;
+    await waitFor(() => expect(save.disabled).toBe(false));
+
+    const seen: string[] = [];
+    const record = (): void => {
+      if (document.body.textContent?.includes('jobWindows.deploymentInvalid')) seen.push(document.body.textContent);
+    };
+    const observer = new MutationObserver(record);
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
+    fireEvent.click(save);
+
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
+    await waitFor(() => expect(document.querySelector('[data-deployment-windows-dialog]')).toBeNull());
+    record();
+    observer.disconnect();
+
+    expect(seen, 'червоне повідомлення валідації з\u2019явилось під час закриття').toHaveLength(0);
+  });
+
   it.each([
     ['', true],
     ['01:00-01:30, 23:00-00:30', true],

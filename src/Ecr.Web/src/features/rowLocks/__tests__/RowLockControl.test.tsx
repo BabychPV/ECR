@@ -444,3 +444,41 @@ describe('RowLockControl (B139)', () => {
     });
   });
 });
+
+describe('діалог для вже заблокованого рядка (fx-live-b87-meds AC-3)', () => {
+  async function openFor(rowIndex: number, locks: RowLockDto[]): Promise<HTMLElement> {
+    show(['Document.RowLock'], locks);
+    act(() => publishFocus(TableInstanceId, PeriodKey, { rowIndex, columnCode: 'A' } as never));
+    const button = await screen.findByRole('button', { name: LockButton });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(button);
+
+    return screen.findByRole('dialog');
+  }
+
+  // Тестер b87: діалог відкривався для вже заблокованого рядка без жодної підказки. Тепер — хто й до якого дня; для іншого рядка
+  // чи іншої таблиці (чуже блокування) підказки немає.
+  it.each([
+    { rowIndex: 1, label: 'Boiler 2', owner: 'A. Serikbayev', until: '2026-11-30', locks: [lock({ rowKey: 'R2' })] },
+    { rowIndex: 0, label: 'Boiler 1', owner: 'M. Ivanova', until: '2027-02-15', locks: [lock({ id: 8, rowKey: 'R1', ownerDisplayName: 'M. Ivanova', lockUntil: '2027-02-15' })] },
+  ])('рядок $label: діалог показує наявне блокування ($owner, до $until)', async ({ rowIndex, label, owner, locks }) => {
+    const dialog = await openFor(rowIndex, locks);
+
+    const existing = dialog.querySelector('[data-row-lock-existing]');
+    expect(existing, 'підказки про наявне блокування немає').not.toBeNull();
+    expect(existing?.textContent).toContain(label);
+    expect(existing?.textContent).toContain(owner);
+    expect(existing?.textContent).toContain('rowLock.badgeHint');
+  });
+
+  it.each([
+    { name: 'інший рядок', rowIndex: 0, locks: [lock({ rowKey: 'R2' })] },
+    { name: 'інша таблиця', rowIndex: 1, locks: [lock({ rowKey: 'R2', tableCode: 'T9' })] },
+    { name: 'блокування ще не почате', rowIndex: 1, locks: [lock({ rowKey: 'R2', isActive: false })] },
+  ])('без блокування цього рядка ($name) підказки немає', async ({ rowIndex, locks }) => {
+    const dialog = await openFor(rowIndex, locks);
+
+    expect(dialog.querySelector('[data-row-lock-existing]')).toBeNull();
+  });
+});
+

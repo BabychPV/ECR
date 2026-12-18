@@ -39,6 +39,8 @@ const Base = {
 
 /** Пише в таблицю документа (не розрахунок і не реєстр). */
 const DocumentEntity = { ...Base, id: 21, code: 'Doc_Event_Template', kind: 'EventTemplate' };
+/** Інша сутність документа (не розрахунок і не реєстр): AC-U — те саме правило на іншій сутності. */
+const SecondDocumentEntity = { ...Base, id: 24, code: 'Other_Event_Template', kind: 'EventTemplate' };
 /** З неї читає зовнішній розрахунок 501. */
 const CalcEntity = { ...Base, id: 22, code: 'Calc_Element', kind: 'Element' };
 /** Пише в реєстр 3. */
@@ -47,12 +49,13 @@ const RegistryEntity = { ...Base, id: 23, code: 'Registry_View', kind: 'Template
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
-function serve(): void {
+/** Зіставлення подій по сутностях: ключ — id сутності; немає ключа — зіставлень немає. */
+function serve(mapsByEntity: Readonly<Record<number, number>> = { 21: 1 }): void {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const path = new URL(String(input), 'http://localhost').pathname;
-      if (path === '/api/v1/sources') return json([DocumentEntity, CalcEntity, RegistryEntity]);
+      if (path === '/api/v1/sources') return json([DocumentEntity, CalcEntity, RegistryEntity, SecondDocumentEntity]);
       if (path === '/api/v1/registries') return json([{ id: 3, code: 'FLARES', nameL10n: { en: 'Flares' } }]);
       if (path === '/api/v1/data-sources') return json([]);
       if (path === '/api/v1/calc-subjects') {
@@ -60,8 +63,11 @@ function serve(): void {
       }
       if (path === '/api/v1/calc-subjects/501/pipeline') return json({ steps: [{ order: 1 }] });
       if (path === '/api/v1/calc-subjects/501/stream') return json({ sourceEntityId: 22 });
-      if (path.endsWith('/raw-data/events/maps')) {
-        return json({ sourceEntityId: 21, code: 'Doc_Event_Template', displayName: null, maps: [], periods: [] });
+      const mapsOf = /\/api\/v1\/sources\/(\d+)\/raw-data\/events\/maps$/.exec(path);
+      if (mapsOf !== null) {
+        const id = Number(mapsOf[1]);
+        const maps = Array.from({ length: mapsByEntity[id] ?? 0 }, (_, index) => ({ mapId: 900 + index, code: `MAP_${String(index)}` }));
+        return json({ sourceEntityId: id, code: 'X', displayName: null, maps, periods: [] });
       }
       return json(null);
     }),
@@ -136,5 +142,32 @@ describe('сторінка сутності джерела: вкладки «П�
     fireEvent.click(tab('reads') as HTMLElement);
     await waitFor(() => expect(tab('reads')?.getAttribute('aria-selected')).toBe('true'));
     expect(document.querySelector('[data-source-entity-pi-data]')?.getAttribute('href')).toBe(`${routes.adminPiData.path}?entity=21`);
+  });
+
+  // ✎ fx-live-b87-meds AC-1/AC-U (тестер b87): «Події» показувались і для сутності без жодного зіставлення подій («This entity has
+  // no event mappings»). Тепер вкладка є лише коли сервер віддав хоча б одне зіставлення — для будь-якої сутності.
+  it.each([
+    { entityId: 21, code: 'Doc_Event_Template', maps: { 21: 0, 24: 3 } },
+    { entityId: 24, code: 'Other_Event_Template', maps: { 21: 2, 24: 0 } },
+  ])('сутність $code без зіставлень подій: вкладки «Події» немає, активні «Читання»', async ({ entityId, code, maps }) => {
+    serve(maps);
+    renderPage(entityId);
+
+    await screen.findByText((_, el) => el?.getAttribute('data-source-entity-page') === code);
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining(`/api/v1/sources/${String(entityId)}/raw-data/events/maps`), expect.anything()));
+    await waitFor(() => expect(tab('events')).toBeNull());
+    expectReadsOnly(entityId);
+  });
+
+  it.each([
+    { entityId: 21, code: 'Doc_Event_Template', maps: { 21: 1, 24: 0 } },
+    { entityId: 24, code: 'Other_Event_Template', maps: { 21: 0, 24: 2 } },
+  ])('сутність $code зі зіставленнями подій: «Події» є й типові', async ({ entityId, code, maps }) => {
+    serve(maps);
+    renderPage(entityId);
+
+    await screen.findByText((_, el) => el?.getAttribute('data-source-entity-page') === code);
+    await waitFor(() => expect(tab('events')).not.toBeNull());
+    await waitFor(() => expect(tab('events')?.getAttribute('aria-selected')).toBe('true'));
   });
 });
