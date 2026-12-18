@@ -238,6 +238,11 @@ public sealed class DocumentSheetCopyStore(EcrDbContext db) : IDocumentSheetCopy
             await db.RowWindowValues
                 .Where(v => v.PeriodKey == key && instances.Any(i => i.Id == v.TableInstanceId))
                 .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+
+            // ✎ D-603: значення PI комірок копії (без зовнішнього ключа на екземпляр).
+            await db.CellSourceValues
+                .Where(v => v.PeriodKey == key && instances.Any(i => i.Id == v.TableInstanceId))
+                .ExecuteDeleteAsync(ct).ConfigureAwait(false);
             await rows.ExecuteDeleteAsync(ct).ConfigureAwait(false);
             await instances.ExecuteDeleteAsync(ct).ConfigureAwait(false);
         }

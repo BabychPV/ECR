@@ -642,9 +642,10 @@ BEGIN
         FROM doc.CellStyle
         WHERE PeriodKey = @k;
 
+        -- ✎ D-603: + вид джерела ручного значення (формула / PI) і прив'язка.
         INSERT INTO arc.CellFormulaOverride WITH (TABLOCK)
-            (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetAt, SetByUserId)
-        SELECT PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetAt, SetByUserId
+            (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetAt, SetByUserId, SourceKind, BindingId)
+        SELECT PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetAt, SetByUserId, SourceKind, BindingId
         FROM doc.CellFormulaOverride
         WHERE PeriodKey = @k;
 
@@ -1012,7 +1013,9 @@ BEGIN
                            ISNULL(cr.n, 0) AS cr, ISNULL(CONVERT(varchar(40), cr.s), '0') AS crh,
                            ISNULL(sr.n, 0) AS sr, ISNULL(CONVERT(varchar(40), sr.s), '0') AS srh,
                            ISNULL(sb.n, 0) AS sb, ISNULL(CONVERT(varchar(40), sb.s), '0') AS sbh,
-                           ISNULL(sm.n, 0) AS sm, ISNULL(CONVERT(varchar(40), sm.s), '0') AS smh
+                           ISNULL(sm.n, 0) AS sm, ISNULL(CONVERT(varchar(40), sm.s), '0') AS smh,
+                           -- ✎ D-603: вид джерела ручних значень і прив'язка (os); еталон без них звіряється без них.
+                           ISNULL(os.n, 0) AS os, ISNULL(CONVERT(varchar(40), os.s), '0') AS osh
                       FROM k
                       LEFT JOIN agg AS c ON c.PeriodKey = k.p AND c.Kind = 1
                       LEFT JOIN agg AS r ON r.PeriodKey = k.p AND r.Kind = 2
@@ -1024,6 +1027,7 @@ BEGIN
                       LEFT JOIN agg AS sr ON sr.PeriodKey = k.p AND sr.Kind = 8
                       LEFT JOIN agg AS sb ON sb.PeriodKey = k.p AND sb.Kind = 9
                       LEFT JOIN agg AS sm ON sm.PeriodKey = k.p AND sm.Kind = 10
+                      LEFT JOIN agg AS os ON os.PeriodKey = k.p AND os.Kind = 11
                      ORDER BY k.p
                      FOR JSON PATH) AS periods
             FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
@@ -1298,8 +1302,9 @@ BEGIN
                              AND d.ColumnDefId = a.ColumnDefId);
 
         INSERT INTO doc.CellFormulaOverride (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetAt,
-                                             SetByUserId)
-        SELECT a.PeriodKey, a.TableRowId, a.ColumnDefId, a.TableInstanceId, a.Reason, a.SetAt, a.SetByUserId
+                                             SetByUserId, SourceKind, BindingId)
+        SELECT a.PeriodKey, a.TableRowId, a.ColumnDefId, a.TableInstanceId, a.Reason, a.SetAt, a.SetByUserId,
+               a.SourceKind, a.BindingId
         FROM arc.CellFormulaOverride AS a
         WHERE a.PeriodKey = @k
           AND NOT EXISTS (SELECT 1 FROM doc.CellFormulaOverride AS d
@@ -1590,10 +1595,10 @@ BEGIN
                                    WHERE a.PeriodKey = o.PeriodKey AND a.TableRowId = o.TableRowId
                                      AND a.ColumnDefId = o.ColumnDefId
                                      AND EXISTS (SELECT a.TableInstanceId, a.Reason COLLATE Latin1_General_BIN2,
-                                                        a.SetAt, a.SetByUserId
+                                                        a.SetAt, a.SetByUserId, a.SourceKind, a.BindingId
                                                  INTERSECT
                                                  SELECT o.TableInstanceId, o.Reason COLLATE Latin1_General_BIN2,
-                                                        o.SetAt, o.SetByUserId));
+                                                        o.SetAt, o.SetByUserId, o.SourceKind, o.BindingId));
 
                     DELETE c
                     FROM doc.CellValue AS c
