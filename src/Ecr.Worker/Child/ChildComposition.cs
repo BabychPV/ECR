@@ -119,7 +119,13 @@ internal static class ChildComposition
         services.AddSingleton(RecalculationBudgetOptions.Read(configuration) with { Mode = BudgetMode });
 
         // AN-13 D4: стеля відкладень — та сама, що в Api (Jobs:Recalculation:MaxDeferralMinutes).
-        services.AddSingleton(WorkerOptions(pool) with { MaxDeferral = JobDeferral.ReadMaxDeferral(configuration) });
+        services.AddSingleton(WorkerOptions(pool) with
+        {
+            MaxDeferral = JobDeferral.ReadMaxDeferral(configuration),
+
+            // ✎ CALC-ENGINE-PERF (черга в БД): запасне опитування (Jobs:Queue:PollIntervalMs, типово 1 с).
+            PollInterval = JobWorkerOptions.ReadPollInterval(configuration),
+        });
         services.AddHostedService<JobWorker>();
     }
 }

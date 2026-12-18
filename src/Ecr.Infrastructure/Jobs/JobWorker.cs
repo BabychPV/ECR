@@ -86,8 +86,24 @@ public sealed record JobWorkerOptions
     /// <summary>Скільки місць окремого циклу <see cref="SeparateLanes"/> (<c>Jobs:Excel:MaxConcurrency</c> в Api).</summary>
     public int SeparateConcurrency { get; init; } = JobLaneMap.DefaultExcelMaxConcurrency;
 
-    /// <summary>Опитування черги, коли роботи немає.</summary>
-    public TimeSpan PollInterval { get; init; } = TimeSpan.FromSeconds(1);
+    /// <summary>
+    /// Запасне опитування черги, коли роботи немає (<see cref="PollIntervalMsKey"/>, типово 1 с). ✎ CALC-ENGINE-PERF (черга
+    /// в БД): цикл будять постановка (<see cref="JobQueueSignal"/>, B125) і завершення задачі цього процесу — опитування
+    /// лишається для того, чого сигнал не бачить (інший процес, настання <c>AvailableAt</c> відкладеної задачі).
+    /// </summary>
+    public TimeSpan PollInterval { get; init; } = DefaultPollInterval;
+
+    /// <summary>Типове <see cref="PollInterval"/>.</summary>
+    public static readonly TimeSpan DefaultPollInterval = TimeSpan.FromSeconds(1);
+
+    /// <summary>✎ CALC-ENGINE-PERF (черга в БД): ключ запасного опитування черги в мілісекундах (Api і дочірній воркер).</summary>
+    public const string PollIntervalMsKey = "Jobs:Queue:PollIntervalMs";
+
+    /// <summary>✎ CALC-ENGINE-PERF: <see cref="PollIntervalMsKey"/>; не задано чи недійсне — <see cref="DefaultPollInterval"/>.</summary>
+    /// <param name="configuration">Конфігурація.</param>
+    /// <remarks>Недійсне значення старт зупиняє раніше (<c>EcrConfigurationValidation.Integers</c>).</remarks>
+    public static TimeSpan ReadPollInterval(Microsoft.Extensions.Configuration.IConfiguration configuration)
+        => TimeSpan.FromMilliseconds(ReadPositive(configuration, PollIntervalMsKey, (int)DefaultPollInterval.TotalMilliseconds));
 
     /// <summary>Оренда задачі (<c>D-208</c>).</summary>
     public TimeSpan Lease { get; init; } = JobQueueLimits.DefaultLease;
@@ -578,6 +594,13 @@ public sealed partial class JobWorker(
         {
             LogPhases(job, phases);
             slots.Release();
+
+            // ✎ CALC-ENGINE-PERF (черга в БД): завершена задача звільняє не лише місце цього циклу (його бере `slots`), а й
+            // те, на що claim інших циклів повертав null: стелю важких перерахунків (PERF-05), документ (PSS-04), ціль
+            // (Running тієї ж цілі), межу дітей розкладу. Доти цикл, що мав вільне місце, спав PollInterval (1 с) — під
+            // стелею меншою за місця кожне звільнення стелі коштувало до секунди простою. Сигнал — у спільний канал і
+            // підписки лейна задачі; зайвий сигнал коштує один порожній claim.
+            signal.Notify(job.Lane);
         }
     }
 
