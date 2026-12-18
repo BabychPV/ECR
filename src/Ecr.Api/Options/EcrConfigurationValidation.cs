@@ -98,7 +98,7 @@ public static partial class EcrConfigurationValidation
         (Infrastructure.Jobs.QuartzJobTypeLimiter.RetryDelayMsKey, 1),
 
         // ✎ CALC-ENGINE-PERF (черга в БД): запасне опитування черги — від 1 мс.
-        (Infrastructure.Jobs.JobWorkerOptions.PollIntervalMsKey, 1),
+        ("Jobs:Queue:PollIntervalMs", 1),
 
         // F1 (WW-02): нуль дочірніх задач розкладу перерахунку — не «без межі», а документи, яких не бере ніхто.
         (Infrastructure.Jobs.QuartzJobTypeLimiter.RecalcFanOutMaxConcurrencyKey, 1),
