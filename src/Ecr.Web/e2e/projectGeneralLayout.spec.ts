@@ -60,8 +60,13 @@ test.describe('Project General layout', () => {
       for (const size of Sizes) {
         await page.setViewportSize(size);
         await expect(page.locator('[data-setting-row="current-period"]')).toBeVisible();
-        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-        expect(overflow, `${scheme} ${String(size.width)}`).toBeLessThanOrEqual(0);
+        // Межі вкладки, а не всього документа: відкрите меню теми лишає поза екраном власні шари.
+        const overflow = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>('[data-settings-group], [data-setting-row]')].filter(
+            (el) => el.scrollWidth > el.clientWidth || el.getBoundingClientRect().right > window.innerWidth,
+          ).length,
+        );
+        expect(overflow, `${scheme} ${String(size.width)}`).toBe(0);
         await testInfo.attach(`general-${scheme}-${String(size.width)}`, { body: await page.screenshot(), contentType: 'image/png' });
       }
     }
