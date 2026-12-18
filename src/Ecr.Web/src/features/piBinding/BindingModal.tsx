@@ -22,6 +22,7 @@ import { checkRow, createRequestOf, localConflicts, targetColumns, type BindingT
 import { cellBindingKeys } from './bindingQueries';
 import { CalendarWindow } from './windowPresets';
 import { WindowEditor } from './WindowEditor';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
 
 /** Вісім видів згортки — рівно `AggregationKind` контракту. */
 export const AggregationKinds: readonly AggregationKind[] = [
@@ -152,6 +153,9 @@ export function BindingModal({ target, opened, onClose }: BindingModalProps): JS
     onError: showApiError,
   });
 
+  const checkLoading = usePendingLoading(checkMutation.isPending);
+  const createLoading = usePendingLoading(createMutation.isPending);
+  const updateLoading = usePendingLoading(updateMutation.isPending);
   const busy = checkMutation.isPending || createMutation.isPending || updateMutation.isPending || removeMutation.isPending;
 
   const entityOptions = (entities.data ?? [])
@@ -273,7 +277,7 @@ export function BindingModal({ target, opened, onClose }: BindingModalProps): JS
                   <Button
                     variant="default"
                     onClick={() => base !== null && checkMutation.mutate(base)}
-                    loading={checkMutation.isPending}
+                    loading={checkLoading}
                     disabled={base === null || busy}
                     data-testid="binding-check"
                   >
@@ -281,7 +285,7 @@ export function BindingModal({ target, opened, onClose }: BindingModalProps): JS
                   </Button>
                   <Button
                     onClick={() => base !== null && check !== null && createMutation.mutate(createRequestOf(base, check.ok))}
-                    loading={createMutation.isPending}
+                    loading={createLoading}
                     disabled={base === null || check === null || check.ok.length === 0 || busy}
                     data-testid="binding-confirm"
                   >
@@ -289,7 +293,7 @@ export function BindingModal({ target, opened, onClose }: BindingModalProps): JS
                   </Button>
                 </>
               ) : (
-                <Button onClick={() => updateMutation.mutate()} loading={updateMutation.isPending} disabled={busy}>
+                <Button onClick={() => updateMutation.mutate()} loading={updateLoading} disabled={busy}>
                   {t('piBinding.save')}
                 </Button>
               )}
