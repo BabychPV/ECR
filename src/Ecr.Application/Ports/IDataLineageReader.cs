@@ -22,6 +22,15 @@ public interface IDataLineageReader
     /// <param name="ct">Токен скасування.</param>
     /// <returns>Рядок на кожну адресу в тому самому порядку.</returns>
     public Task<IReadOnlyList<LineageColumn>> ReadColumnsAsync(IReadOnlyList<LineageColumnAddress> addresses, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ all1217-pi-data-flow: звідки методологія бере дані — поля, які читає скрипт версії, і хто їх збирає (мапінги полів,
+    /// мапи подій), плюс потоки розрахунку методології, що читають сутність джерела.
+    /// </summary>
+    /// <param name="methodologyId">Методологія.</param>
+    /// <param name="versionId">Версія.</param>
+    /// <param name="ct">Скасування.</param>
+    public Task<MethodologyInputSources> ReadMethodologyInputsAsync(int methodologyId, int versionId, CancellationToken ct);
 }
 
 /// <summary>Джерело даних.</summary>
@@ -101,3 +110,15 @@ public sealed record LineageColumn(
     bool Found,
     IReadOnlyList<LineageCollector> CollectedBy,
     IReadOnlyList<LineageMethodology> WrittenBy);
+
+/// <summary>Потік розрахунку, що читає сутність джерела для методології.</summary>
+/// <param name="CalcSubjectId">Потік.</param>
+/// <param name="CalcSubjectCode">Код потоку.</param>
+/// <param name="Source">Сутність джерела; <c>null</c> — потік читає власним запитом.</param>
+/// <param name="SourceCode">Код джерела потоку.</param>
+public sealed record LineageStream(int CalcSubjectId, string CalcSubjectCode, LineageCollector? Source, string SourceCode);
+
+/// <summary>Звідки методологія бере дані.</summary>
+/// <param name="Inputs">Поля скрипту версії й хто їх збирає.</param>
+/// <param name="Streams">Потоки розрахунку методології.</param>
+public sealed record MethodologyInputSources(IReadOnlyList<LineageInput> Inputs, IReadOnlyList<LineageStream> Streams);

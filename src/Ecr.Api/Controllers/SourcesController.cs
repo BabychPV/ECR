@@ -24,6 +24,7 @@ public sealed class SourcesController(
     Ecr.Application.Sources.BindSourceEntityRegistryHandler bindRegistry,
     Ecr.Application.Sources.SetSourceEntityRegistryPolicyHandler registryPolicy,
     Ecr.Application.Sources.SetSourceEntityKeyAttributeHandler keyAttribute,
+    Ecr.Application.Sources.ResolveSourceElementIdsHandler elementIds,
     Ecr.Application.Sources.SetSourceEntityColumnsHandler columns,
     Ecr.Application.Sources.SourceDryRunHandler dryRun,
     Ecr.Application.Sources.SourceStreamFromRolesHandler streamFromRoles,
@@ -136,6 +137,26 @@ public sealed class SourcesController(
         ArgumentNullException.ThrowIfNull(request);
 
         return Ok(await keyAttribute.HandleAsync(id, request.KeyAttribute, ct).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// ✎ all1217-pi-data-flow: вибір адміністратора — ID елемента AF для сутності з неоднозначним іменем (лише з
+    /// кандидатів цього імені). Право <c>Integration.Manage</c>; запис у журнал структурних змін.
+    /// </summary>
+    /// <param name="id">Сутність збору.</param>
+    /// <param name="request">ID елемента.</param>
+    /// <param name="ct">Скасування.</param>
+    [HttpPut("{id:int}/element-id")]
+    [ProducesResponseType<Ecr.Application.Sources.SourceElementIdItem>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> SetElementId(
+        int id, [FromBody] SetSourceEntityElementIdRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        return Ok(await elementIds.ChooseAsync(id, request.ElementId, ct).ConfigureAwait(false));
     }
 
     /// <summary>
@@ -346,6 +367,10 @@ public sealed record SetSourceEntityActiveRequest(bool IsActive);
 /// <summary>Атрибут бізнес-ключа сутності збору (PI-FLOW-C2, AC-8).</summary>
 /// <param name="KeyAttribute">Атрибут ключа; <c>null</c> — зіставлення за <c>ID</c> AF.</param>
 public sealed record SetSourceEntityKeyAttributeRequest(string? KeyAttribute);
+
+/// <summary>✎ all1217-pi-data-flow: тіло <c>PUT /sources/{id}/element-id</c>.</summary>
+/// <param name="ElementId">ID елемента AF з кандидатів імені.</param>
+public sealed record SetSourceEntityElementIdRequest(string? ElementId);
 
 /// <summary>Спосіб читання й обрані колонки сутності збору цілком (integ-pi-source-wizard lane 2).</summary>
 /// <param name="ReadMethod">Спосіб читання.</param>

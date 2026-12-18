@@ -25,6 +25,8 @@ export function stateText(state: ChainStep['state']): string {
       return t('pipeline.state.off');
     case 'error':
       return t('pipeline.state.error');
+    case 'syncing':
+      return t('pipeline.state.syncing');
   }
 }
 
@@ -45,6 +47,7 @@ const Glyph: Readonly<Record<ChainStep['state'], string>> = {
   warn: '!',
   off: '–',
   error: '✕',
+  syncing: '…',
 };
 const GlyphColor: Readonly<Record<ChainStep['state'], string>> = {
   ok: 'gray',
@@ -53,6 +56,7 @@ const GlyphColor: Readonly<Record<ChainStep['state'], string>> = {
   warn: 'statusWarning',
   off: 'gray',
   error: 'statusError',
+  syncing: 'gray',
 };
 
 /**

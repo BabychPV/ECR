@@ -135,7 +135,15 @@ public sealed partial class CalcSubjectSyncHandler(
     /// <param name="ct">Скасування.</param>
     /// <exception cref="NotFoundException">Потоку немає.</exception>
     /// <exception cref="BusinessRuleException">Потік вимкнено, немає адаптера, дельта понад стелю, немає колонки.</exception>
-    public async Task<CalcSubjectSyncResult> SyncAsync(int subjectId, int? userId, CancellationToken ct)
+    public Task<CalcSubjectSyncResult> SyncAsync(int subjectId, int? userId, CancellationToken ct)
+        => SyncAsync(subjectId, userId, null, ct);
+
+    /// <summary>Синк потоку з ходом задачі (✎ all1217-pi-data-flow: «чекає джерело (попереду N)» до входу в чергу).</summary>
+    /// <param name="subjectId">Потік.</param>
+    /// <param name="userId">Хто запустив; <c>null</c> — розклад.</param>
+    /// <param name="progress">Хід задачі; <c>null</c> — без звіту.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<CalcSubjectSyncResult> SyncAsync(int subjectId, int? userId, IJobProgress? progress, CancellationToken ct)
     {
         var config = await store.FindStreamAsync(subjectId, ct).ConfigureAwait(false) ?? throw NotStream(subjectId);
         var subject = config.Subject;
@@ -156,7 +164,18 @@ public sealed partial class CalcSubjectSyncHandler(
 
         // ✎ integ-pi-sync-chunked: один синк за раз на джерело — синки інших потоків того ж джерела чекають у черзі.
         // ✎ integ-pi-read-architecture: синк, запущений людиною, — перед синками розкладу, що ще чекають.
+        // ✎ all1217-pi-data-flow (AC-W): черга зайнята — «чекає джерело {source} (попереду N)», а не «running 0 %»; увійшли — знову «Starting».
+        var ahead = progress is null ? null : Gate.Ahead(subject.DataSourceId, userId is not null);
+        if (ahead is not null)
+        {
+            await CalcSubjectSyncProgressReport.WaitingAsync(progress!, subject.DataSourceCode, ahead, ct).ConfigureAwait(false);
+        }
+
         using var turn = await Gate.EnterAsync(subject.DataSourceId, userId is not null, ct).ConfigureAwait(false);
+        if (ahead is not null)
+        {
+            await CalcSubjectSyncProgressReport.StartingAsync(progress!, ct).ConfigureAwait(false);
+        }
 
         // ✎ integ-pi-sync-own-query (D-32, ≥2 інстанси): черга вище — лише в межах процесу. Між інстансами — лок бази на джерело;
         // зайнято іншим інстансом — задача відкладається (CalcSubjectSourceBusyException → виконавець повертає її в чергу), потік

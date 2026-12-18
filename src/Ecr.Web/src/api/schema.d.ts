@@ -4803,6 +4803,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/data-sources/{id}/entities/element-ids": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * ✎ all1217-pi-data-flow: звірка ID елементів AF сутностей збору з'єднання (імена AF не унікальні — збір читає за ID).
+         *     Право `Integration.Manage`. Неоднозначні імена — стан `Ambiguous` з кандидатами (ID + шляхи) для вибору.
+         */
+        post: {
+            parameters: {
+                query?: {
+                    /** @description `false` (типово) — лише звіт; `true` — запис з журналом. */
+                    apply?: boolean;
+                };
+                header?: never;
+                path: {
+                    /** @description З'єднання. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceElementIdReport"];
+                        "text/json": components["schemas"]["SourceElementIdReport"];
+                        "text/plain": components["schemas"]["SourceElementIdReport"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/data-sources/{id}/entities/reclassify": {
         parameters: {
             query?: never;
@@ -4993,6 +5062,90 @@ export interface paths {
                         "application/json": components["schemas"]["SourceObjectColumnDto"][];
                         "text/json": components["schemas"]["SourceObjectColumnDto"][];
                         "text/plain": components["schemas"]["SourceObjectColumnDto"][];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/data-sources/{id}/objects/element-paths": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ✎ all1217-pi-data-flow: повні шляхи ієрархії AF елемента (імена елементів повторюються — шлях їх розрізняє). */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Елемент (`ID` з каталогу, вузол `?element=`). */
+                    elementId?: string;
+                };
+                header?: never;
+                path: {
+                    /** @description Джерело. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceElementPathsDto"];
+                        "text/json": components["schemas"]["SourceElementPathsDto"];
+                        "text/plain": components["schemas"]["SourceElementPathsDto"];
                     };
                 };
                 /** @description Forbidden */
@@ -17504,6 +17657,74 @@ export interface paths {
                 };
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/methodologies/{id}/versions/{vid}/input-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Для кожного поля, яке читає скрипт версії, — сутності джерел (PI тощо), що його заповнюють; і потоки розрахунку
+         *     методології з сутністю джерела. Лише читання; право `Calculation.View`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Методологія. */
+                    id: number;
+                    /** @description Версія. */
+                    vid: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MethodologyInputSourcesDto"];
+                        "text/json": components["schemas"]["MethodologyInputSourcesDto"];
+                        "text/plain": components["schemas"]["MethodologyInputSourcesDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -33235,6 +33456,90 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sources/{id}/element-id": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * ✎ all1217-pi-data-flow: вибір адміністратора — ID елемента AF для сутності з неоднозначним іменем (лише з
+         *     кандидатів цього імені). Право `Integration.Manage`; запис у журнал структурних змін.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Сутність збору. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SetSourceEntityElementIdRequest"];
+                    "application/json": components["schemas"]["SetSourceEntityElementIdRequest"];
+                    "text/json": components["schemas"]["SetSourceEntityElementIdRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SourceElementIdItem"];
+                        "text/json": components["schemas"]["SourceElementIdItem"];
+                        "text/plain": components["schemas"]["SourceElementIdItem"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -49886,6 +50191,38 @@ export interface components {
              */
             versionId: null | number;
         };
+        /** @description Поле, яке читає скрипт версії, і хто його збирає (порожньо — вводиться в документі чи рахується). */
+        MethodologyInputSourceDto: {
+            /** @description Сутності джерел, що пишуть у колонку поля. */
+            collectedBy: components["schemas"]["ColumnChainCollectorDto"][];
+            /** @description Код поля. */
+            fieldCode: string;
+        };
+        /** @description Звідки методологія бере дані. */
+        MethodologyInputSourcesDto: {
+            /** @description Поля скрипту версії. */
+            fields: components["schemas"]["MethodologyInputSourceDto"][];
+            /**
+             * Format: int32
+             * @description Версія.
+             */
+            methodologyVersionId: number;
+            /** @description Потоки розрахунку методології. */
+            streams: components["schemas"]["MethodologyInputStreamDto"][];
+        };
+        /** @description Потік розрахунку методології і сутність джерела, яку він читає. */
+        MethodologyInputStreamDto: {
+            /**
+             * Format: int32
+             * @description Потік.
+             */
+            calcSubjectId: number;
+            /** @description Код потоку. */
+            code: string;
+            source: null | components["schemas"]["ColumnChainCollectorDto"];
+            /** @description Код джерела потоку. */
+            sourceCode: string;
+        };
         /**
          * @description Природа методології (директива ПК-1 №05, поправка 6).
          * @enum {unknown}
@@ -58496,6 +58833,11 @@ export interface components {
             /** @description Власний запит — лише для `Sql`. */
             sql: null | string;
         };
+        /** @description ✎ all1217-pi-data-flow: тіло `PUT /sources/{id}/element-id`. */
+        SetSourceEntityElementIdRequest: {
+            /** @description ID елемента AF з кандидатів імені. */
+            elementId: null | string;
+        };
         /** @description Атрибут бізнес-ключа сутності збору (PI-FLOW-C2, AC-8). */
         SetSourceEntityKeyAttributeRequest: {
             /** @description Атрибут ключа; `null` — зіставлення за `ID` AF. */
@@ -59282,6 +59624,59 @@ export interface components {
             /** @description Різні незіставлені значення (не більше int SourceDryRunHandler.MaxUnmatchedValues). */
             values: string[];
         };
+        /** @description ✎ all1217-pi-data-flow: елемент AF — кандидат за іменем. */
+        SourceElementCandidate: {
+            /** @description Незмінний `ID` елемента. */
+            elementId: string;
+            /** @description Повні шляхи ієрархії (`\батьки\…\ім'я`), для вибору людиною. */
+            paths: string[];
+        };
+        /** @description Рядок звіту звірки. */
+        SourceElementIdItem: {
+            /** @description Кандидати неоднозначного імені — для вибору адміністратором. */
+            candidates: components["schemas"]["SourceElementCandidate"][];
+            /** @description Код (показ). */
+            code: string;
+            /** @description Визначений ID; `null` — немає. */
+            elementId: null | string;
+            /** @description Ім'я елемента, за яким шукали. */
+            elementName: string;
+            /** @description Стан до. */
+            from: components["schemas"]["SourceElementIdState"];
+            /** @description Причина (ResolveSourceElementIdsHandler.`Reason*`). */
+            reason: string;
+            /**
+             * Format: int32
+             * @description Сутність збору.
+             */
+            sourceEntityId: number;
+            /** @description Стан після (у пробному прогоні — запланований). */
+            to: components["schemas"]["SourceElementIdState"];
+        };
+        /** @description ✎ all1217-pi-data-flow: звіт звірки ID елементів з'єднання. */
+        SourceElementIdReport: {
+            /** @description Зміни записано. */
+            applied: boolean;
+            /**
+             * Format: int32
+             * @description З'єднання.
+             */
+            dataSourceId: number;
+            /** @description Рядок на кожну сутність, що адресує елемент. */
+            items: components["schemas"]["SourceElementIdItem"][];
+        };
+        /**
+         * @description ✎ all1217-pi-data-flow: стан ідентифікатора елемента AF сутності збору (`ext.SourceEntity.ElementIdState`).
+         * @enum {unknown}
+         */
+        SourceElementIdState: "Unresolved" | "Resolved" | "Ambiguous" | "NotFound";
+        /** @description ✎ all1217-pi-data-flow: повні шляхи ієрархії AF одного елемента. */
+        SourceElementPathsDto: {
+            /** @description Елемент. */
+            elementId: string;
+            /** @description Шляхи `\…\ім'я`, спершу найглибший; порожньо — PI шляху не дав. */
+            paths: string[];
+        };
         /** @description Обрана колонка сутності збору з роллю (integ-pi-source-wizard lane 2). */
         SourceEntityColumnDto: {
             /** @description Ім'я колонки в джерелі. */
@@ -59306,8 +59701,12 @@ export interface components {
             dataSourceId: number;
             /** @description Підпис. */
             displayName: null | string;
+            /** @description Стан ID елемента (звірка; `Ambiguous` — обирає адміністратор). */
+            elementIdState?: components["schemas"]["SourceElementIdState"];
             /** @description Шлях в ієрархії. */
             entityPath: null | string;
+            /** @description ✎ all1217-pi-data-flow: ID елемента AF, за яким читає збір; `null` — не визначено. */
+            externalElementId?: null | string;
             /**
              * Format: int32
              * @description Ідентифікатор `ext.SourceEntity`.
@@ -60050,6 +60449,10 @@ export interface components {
         };
         /** @description Запит попереднього перегляду майстра. */
         SourceObjectPreviewRequest: {
+            /** @description Атрибути шаблону (1–`MaxTemplateAttributes`). */
+            attributes?: null | string[];
+            /** @description Лише цей елемент шаблону (`ID` з каталогу). */
+            elementId?: null | string;
             /**
              * Format: date-time
              * @description Початок вікна для власного запиту; `null` — 31 день до кінця.
@@ -60062,6 +60465,11 @@ export interface components {
             rows: null | number;
             /** @description Власний запит RTQP (один `SELECT`; `@PeriodStart`/`@PeriodEnd` — межі вікна). */
             sql: null | string;
+            /**
+             * @description ✎ all1217-pi-data-flow: шаблон елементів AF — поточні значення Attributes його елементів; задано —
+             *     View і Sql не задаються.
+             */
+            template?: null | string;
             /**
              * Format: date-time
              * @description Кінець вікна; `null` — зараз.

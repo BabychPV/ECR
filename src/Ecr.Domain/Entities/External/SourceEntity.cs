@@ -83,6 +83,85 @@ public sealed class SourceEntity : Entity<int>
     /// </remarks>
     public string? KeyAttribute { get; private set; }
 
+    /// <summary>Найбільша довжина <see cref="ExternalElementId"/> (GUID AF — 36; запас на інші джерела).</summary>
+    public const int MaxExternalElementIdLength = 64;
+
+    /// <summary>
+    /// ✎ all1217-pi-data-flow: ID елемента AF, який адресує сутність (вид <see cref="SourceEntityKind.Element"/> чи
+    /// <see cref="SourceEntityKind.Attribute"/>); ім'я (<see cref="Code"/>) і шлях (<see cref="EntityPath"/>) — для показу.
+    /// <c>null</c> — не визначено (<see cref="ElementIdState"/>).
+    /// </summary>
+    public string? ExternalElementId { get; private set; }
+
+    /// <summary>Стан <see cref="ExternalElementId"/>: не визначено / визначено / неоднозначне ім'я / немає в джерелі.</summary>
+    public SourceElementIdState ElementIdState { get; private set; }
+
+    /// <summary>Чи адресує вид сутності один елемент (і тому має ID елемента).</summary>
+    public bool AddressesElement => Kind is SourceEntityKind.Element or SourceEntityKind.Attribute;
+
+    /// <summary>
+    /// ✎ all1217-pi-data-flow: ID елемента для читання шляху <paramref name="sourcePath"/> — лише коли ID визначено і шлях
+    /// адресує саме елемент сутності (ім'я до першого <c>|</c>); інакше <c>null</c> — читання за іменем.
+    /// </summary>
+    /// <param name="sourcePath">Шлях «елемент|атрибут» або ім'я елемента.</param>
+    public string? ElementIdFor(string sourcePath)
+    {
+        ArgumentNullException.ThrowIfNull(sourcePath);
+        if (!AddressesElement || ElementIdState != SourceElementIdState.Resolved || ExternalElementId is null)
+        {
+            return null;
+        }
+
+        var split = sourcePath.IndexOf('|', StringComparison.Ordinal);
+        var element = split > 0 ? sourcePath[..split] : sourcePath;
+        return string.Equals(element, ElementName, StringComparison.OrdinalIgnoreCase) ? ExternalElementId : null;
+    }
+
+    /// <summary>Ім'я елемента, яке адресує сутність: код до <c>|</c> (атрибут) або весь код (елемент).</summary>
+    public string ElementName
+    {
+        get
+        {
+            var split = Code.IndexOf('|', StringComparison.Ordinal);
+            return split > 0 ? Code[..split] : Code;
+        }
+    }
+
+    /// <summary>Задає ID елемента (однозначне ім'я, каталог за ID або вибір адміністратора).</summary>
+    /// <exception cref="DomainException"><c>ECR-REQ-0422</c>: порожній чи задовгий ID, або вид не адресує елемент.</exception>
+    public void SetElementId(string elementId)
+    {
+        if (!AddressesElement || string.IsNullOrWhiteSpace(elementId) || elementId.Trim().Length > MaxExternalElementIdLength)
+        {
+            throw new DomainException(
+                ErrorCodes.RequestInvalid,
+                $"ID елемента — від 1 до {MaxExternalElementIdLength} символів і лише для елемента чи атрибута елемента.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-REQ-0422.elementIdInvalid",
+                    ["entity"] = Code,
+                    ["max"] = MaxExternalElementIdLength,
+                });
+        }
+
+        ExternalElementId = elementId.Trim();
+        ElementIdState = SourceElementIdState.Resolved;
+    }
+
+    /// <summary>За іменем кілька елементів: ID не вгадується, збір відмовляє до вибору адміністратора.</summary>
+    public void MarkElementIdAmbiguous()
+    {
+        ExternalElementId = null;
+        ElementIdState = SourceElementIdState.Ambiguous;
+    }
+
+    /// <summary>За іменем елемента в джерелі немає.</summary>
+    public void MarkElementIdNotFound()
+    {
+        ExternalElementId = null;
+        ElementIdState = SourceElementIdState.NotFound;
+    }
+
     /// <summary>Задає атрибут бізнес-ключа (AC-8).</summary>
     /// <param name="keyAttribute">Ім'я атрибута; <c>null</c> — зіставлення за <c>ID</c>.</param>
     /// <exception cref="DomainException"><c>ECR-REQ-0422</c>: порожнє чи задовге ім'я.</exception>

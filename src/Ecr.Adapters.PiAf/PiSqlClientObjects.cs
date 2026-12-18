@@ -67,6 +67,11 @@ public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog, IViewL
         var source = await store.FindDataSourceAsync(dataSourceId, ct).ConfigureAwait(false)
                      ?? throw Unavailable($"Джерело {dataSourceId} не існує або вимкнене.", dataSourceId);
 
+        if (query.Template is not null)
+        {
+            return await PreviewTemplateAsync(source, query, ct).ConfigureAwait(false);
+        }
+
         var (text, values) = PreviewCommand(query);
         return await WithConnectionAsync(
                 source,
@@ -84,6 +89,243 @@ public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog, IViewL
                 },
                 ct)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// ✎ all1217-pi-data-flow: поточні значення атрибутів елементів шаблону — запит за шаблоном
+    /// (<see cref="TemplateElementValuesQueryKey"/>, як у зборі), читання зупиняється після <c>n</c> рядків.
+    /// </summary>
+    private Task<SourcePreview> PreviewTemplateAsync(
+        Domain.Entities.External.DataSource source, SourcePreviewQuery query, CancellationToken ct)
+    {
+        var (text, columns) = TemplateValuesText(
+            Query(source.Code, TemplateElementValuesQueryKey, DefaultTemplateElementValuesQuery),
+            source.Code, query.Template!, query.Attributes ?? [], units: false);
+
+        return WithConnectionAsync(
+            source,
+            async connection =>
+            {
+                using var command = NewCommand(connection);
+                command.CommandText = text;
+
+                using var reader = await ExecuteNamedAsync(command, source.Code, null, ct).ConfigureAwait(false);
+                return await ReadTemplatePreviewRowsAsync(reader, columns, query.Rows, query.ElementId, ct).ConfigureAwait(false);
+            },
+            ct);
+    }
+
+    /// <summary>Колонка перегляду шаблону з ім'ям елемента.</summary>
+    public const string PreviewElementColumn = "Element";
+
+    /// <summary>
+    /// Рядки запиту за шаблоном → «Element» + атрибути (колонки <c>V0…</c> → імена атрибутів); службові <c>ID</c> не
+    /// показуються. <paramref name="elementId"/> — лише рядки цього елемента (перегляд не довше
+    /// <see cref="PiSqlClientDataSource.MaxCatalogRows"/> рядків). Публічний для тестів.
+    /// </summary>
+    public static async Task<SourcePreview> ReadTemplatePreviewRowsAsync(
+        DbDataReader reader, IReadOnlyDictionary<string, string> attributeColumns, int rows, string? elementId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(attributeColumns);
+
+        int? name = null;
+        int? id = null;
+        var values = new List<(int Ordinal, string Attribute)>();
+        for (var i = 0; i < reader.FieldCount; i++)
+        {
+            var column = reader.GetName(i);
+            if (attributeColumns.TryGetValue(column, out var attribute))
+            {
+                values.Add((i, attribute));
+            }
+            else if (name is null && (column.Equals("ElementName", StringComparison.OrdinalIgnoreCase) || column.Equals("Name", StringComparison.OrdinalIgnoreCase)))
+            {
+                name = i;
+            }
+            else if (id is null && (column.Equals("ElementId", StringComparison.OrdinalIgnoreCase) || column.Equals("ID", StringComparison.OrdinalIgnoreCase)))
+            {
+                id = i;
+            }
+        }
+
+        var header = new List<SourcePreviewColumn> { new(PreviewElementColumn, "String") };
+        header.AddRange(values.Select(v => new SourcePreviewColumn(v.Attribute, TypeOf(reader, v.Ordinal))));
+        var result = new List<IReadOnlyList<object?>>();
+        var truncated = false;
+        var scanned = 0;
+
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            if (++scanned > MaxCatalogRows)
+            {
+                truncated = true;
+                break;
+            }
+
+            if (elementId is not null
+                && (id is null || !string.Equals(
+                    Convert.ToString(reader.GetValue(id.Value), CultureInfo.InvariantCulture), elementId, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            if (result.Count >= rows)
+            {
+                truncated = true;
+                break;
+            }
+
+            var row = new List<object?> { name is null || reader.IsDBNull(name.Value) ? null : reader.GetValue(name.Value) };
+            row.AddRange(values.Select(v => reader.IsDBNull(v.Ordinal) ? null : PreviewValue(reader.GetValue(v.Ordinal))));
+            result.Add(row);
+        }
+
+        return new SourcePreview(header, result, truncated);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<string>> ElementPathsAsync(int dataSourceId, string elementId, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(elementId);
+
+        var source = await store.FindDataSourceAsync(dataSourceId, ct).ConfigureAwait(false)
+                     ?? throw Unavailable($"Джерело {dataSourceId} не існує або вимкнене.", dataSourceId);
+
+        return await WithConnectionAsync(
+                source,
+                connection => RunAsync(
+                    connection, ElementPathsCommand(source.Code, elementId), reader => ReadElementPathsAsync(reader, ct), ct),
+                ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SourceElementCandidate>> FindElementsByNameAsync(
+        int dataSourceId, string elementName, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(elementName);
+
+        var source = await store.FindDataSourceAsync(dataSourceId, ct).ConfigureAwait(false)
+                     ?? throw Unavailable($"Джерело {dataSourceId} не існує або вимкнене.", dataSourceId);
+
+        return await WithConnectionAsync(
+                source,
+                connection => RunAsync(
+                    connection, ElementsByNameCommand(source.Code, elementName), reader => ReadElementCandidatesAsync(reader, ct), ct),
+                ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Стеля кандидатів одного імені (більше — однаково «неоднозначно», людині досить побачити перші).</summary>
+    public const int MaxElementCandidates = 50;
+
+    /// <summary>
+    /// ✎ all1217-pi-data-flow: рядки <c>ElementId</c> + <c>Path</c> + <c>Name</c> → кандидати, згруповані за ID (елемент може
+    /// стояти в кількох місцях ієрархії — це ОДИН кандидат із кількома шляхами). Публічний для тестів.
+    /// </summary>
+    public static async Task<IReadOnlyList<SourceElementCandidate>> ReadElementCandidatesAsync(DbDataReader reader, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+
+        int? id = null, path = null, name = null;
+        for (var i = 0; i < reader.FieldCount; i++)
+        {
+            switch (reader.GetName(i).ToUpperInvariant())
+            {
+                case "ELEMENTID": id = i; break;
+                case "PATH": path = i; break;
+                case "NAME": name = i; break;
+            }
+        }
+
+        if (id is null)
+        {
+            throw new InvalidOperationException("Запит елементів за іменем PI SQL Client не дав колонки ElementId.");
+        }
+
+        string Text(int? ordinal)
+            => ordinal is null || reader.IsDBNull(ordinal.Value)
+                ? string.Empty
+                : Convert.ToString(reader.GetValue(ordinal.Value), CultureInfo.InvariantCulture) ?? string.Empty;
+
+        var order = new List<string>();
+        var paths = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            var elementId = Text(id);
+            if (elementId.Length == 0)
+            {
+                continue;
+            }
+
+            if (!paths.TryGetValue(elementId, out var list))
+            {
+                if (order.Count >= MaxElementCandidates)
+                {
+                    continue;
+                }
+
+                order.Add(elementId);
+                paths[elementId] = list = [];
+            }
+
+            var parent = Text(path);
+            var own = Text(name);
+            var full = own.Length == 0 ? parent : (parent.EndsWith('\\') ? parent : parent + "\\") + own;
+            if (full.Length > 0 && list.Count < MaxElementPaths && !list.Contains(full, StringComparer.OrdinalIgnoreCase))
+            {
+                list.Add(full);
+            }
+        }
+
+        return [.. order.Select(e => new SourceElementCandidate(e, paths[e]))];
+    }
+
+    /// <summary>Стеля шляхів одного елемента.</summary>
+    public const int MaxElementPaths = 20;
+
+    /// <summary>
+    /// Рядки <c>Path</c> (батьківський шлях) + <c>Name</c> → повні шляхи <c>\…\ім'я</c>, кожен раз, спершу найглибший;
+    /// не більше <see cref="MaxElementPaths"/>. Публічний для тестів.
+    /// </summary>
+    public static async Task<IReadOnlyList<string>> ReadElementPathsAsync(DbDataReader reader, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+
+        int? path = null;
+        int? name = null;
+        for (var i = 0; i < reader.FieldCount; i++)
+        {
+            var column = reader.GetName(i);
+            if (column.Equals("Path", StringComparison.OrdinalIgnoreCase))
+            {
+                path = i;
+            }
+            else if (column.Equals("Name", StringComparison.OrdinalIgnoreCase))
+            {
+                name = i;
+            }
+        }
+
+        if (path is null)
+        {
+            throw new InvalidOperationException("Запит шляхів елемента PI SQL Client не дав колонки Path.");
+        }
+
+        var result = new List<string>();
+        while (await reader.ReadAsync(ct).ConfigureAwait(false) && result.Count < MaxElementPaths * 2)
+        {
+            var parent = reader.IsDBNull(path.Value) ? string.Empty : Convert.ToString(reader.GetValue(path.Value), CultureInfo.InvariantCulture) ?? string.Empty;
+            var own = name is null || reader.IsDBNull(name.Value) ? string.Empty : Convert.ToString(reader.GetValue(name.Value), CultureInfo.InvariantCulture) ?? string.Empty;
+            var full = own.Length == 0 ? parent : (parent.EndsWith('\\') ? parent : parent + "\\") + own;
+            if (full.Length > 0 && !result.Contains(full, StringComparer.OrdinalIgnoreCase))
+            {
+                result.Add(full);
+            }
+        }
+
+        return [.. result.OrderByDescending(p => p.Count(c => c == '\\')).ThenBy(p => p, StringComparer.OrdinalIgnoreCase).Take(MaxElementPaths)];
     }
 
     /// <summary>

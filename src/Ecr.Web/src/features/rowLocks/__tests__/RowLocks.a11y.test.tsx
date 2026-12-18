@@ -43,6 +43,7 @@ describe('Блокування рядків — доступність', { timeo
               { rowKey: 'R2', label: 'Boiler 2' },
             ]}
             onClose={() => {}}
+            refresh={async () => {}}
           />
         </Shell>,
       );

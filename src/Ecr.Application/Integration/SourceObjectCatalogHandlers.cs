@@ -25,7 +25,20 @@ public sealed record SourceObjectColumnDto(
 /// <param name="Rows">Скільки рядків; <c>null</c> — 5, не більше 100.</param>
 /// <param name="FromUtc">Початок вікна для власного запиту; <c>null</c> — 31 день до кінця.</param>
 /// <param name="ToUtc">Кінець вікна; <c>null</c> — зараз.</param>
-public sealed record SourceObjectPreviewRequest(string? View, string? Sql, int? Rows, DateTime? FromUtc, DateTime? ToUtc);
+/// <param name="Template">
+/// ✎ all1217-pi-data-flow: шаблон елементів AF — поточні значення <paramref name="Attributes"/> його елементів; задано —
+/// <paramref name="View"/> і <paramref name="Sql"/> не задаються.
+/// </param>
+/// <param name="Attributes">Атрибути шаблону (1–<c>MaxTemplateAttributes</c>).</param>
+/// <param name="ElementId">Лише цей елемент шаблону (<c>ID</c> з каталогу).</param>
+public sealed record SourceObjectPreviewRequest(
+    string? View, string? Sql, int? Rows, DateTime? FromUtc, DateTime? ToUtc,
+    string? Template = null, IReadOnlyList<string>? Attributes = null, string? ElementId = null);
+
+/// <summary>✎ all1217-pi-data-flow: повні шляхи ієрархії AF одного елемента.</summary>
+/// <param name="ElementId">Елемент.</param>
+/// <param name="Paths">Шляхи <c>\…\ім'я</c>, спершу найглибший; порожньо — PI шляху не дав.</param>
+public sealed record SourceElementPathsDto(string ElementId, IReadOnlyList<string> Paths);
 
 /// <summary>Колонка перегляду з підказкою ролі.</summary>
 /// <param name="Name">Ім'я.</param>
@@ -120,6 +133,11 @@ public sealed class SourceObjectCatalogHandler(
         var rows = request.Rows ?? DefaultRows;
         var hasView = !string.IsNullOrWhiteSpace(request.View);
         var hasSql = !string.IsNullOrWhiteSpace(request.Sql);
+        if (!string.IsNullOrWhiteSpace(request.Template))
+        {
+            return await PreviewTemplateAsync(id, request, rows, hasView || hasSql, ct).ConfigureAwait(false);
+        }
+
         var to = request.ToUtc ?? policy.Time.GetUtcNow().UtcDateTime;
         var from = request.FromUtc ?? to.AddDays(-DefaultWindowDays);
         if (rows is < 1 or > MaxRows
@@ -159,6 +177,74 @@ public sealed class SourceObjectCatalogHandler(
             preview.Rows,
             preview.Truncated,
             watch.ElapsedMilliseconds);
+    }
+
+    /// <summary>Стеля атрибутів у перегляді шаблону.</summary>
+    public const int MaxTemplateAttributes = 20;
+
+    /// <summary>
+    /// ✎ all1217-pi-data-flow: поточні значення атрибутів шаблону елементів тим самим запитом за шаблоном, яким читатиме
+    /// збір («перевірка на реальних значеннях» до «Create»). Нічого не зберігається.
+    /// </summary>
+    private async Task<SourceObjectPreviewDto> PreviewTemplateAsync(
+        int id, SourceObjectPreviewRequest request, int rows, bool alsoViewOrSql, CancellationToken ct)
+    {
+        var attributes = (request.Attributes ?? [])
+            .Where(a => !string.IsNullOrWhiteSpace(a))
+            .Select(a => a.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (alsoViewOrSql
+            || !IsName(request.Template)
+            || attributes.Count is < 1 or > MaxTemplateAttributes
+            || attributes.Any(a => !IsName(a))
+            || rows is < 1 or > MaxRows
+            || (request.ElementId is not null && !IsName(request.ElementId)))
+        {
+            throw ListDataSourcesHandler.Invalid(
+                "err.ECR-REQ-0422.catalogQueryInvalid",
+                $"Перегляд шаблону: ім'я шаблону, від 1 до {MaxTemplateAttributes} атрибутів (до {MaxNameLength} символів), "
+                + $"рядків від 1 до {MaxRows}; без вʼюхи й власного запиту.");
+        }
+
+        var (source, catalog) = await ResolveAsync(id, ct).ConfigureAwait(false);
+        var timeout = policy.Timeout > MinPreviewTimeout ? policy.Timeout : MinPreviewTimeout;
+        var watch = Stopwatch.StartNew();
+        var to = policy.Time.GetUtcNow().UtcDateTime;
+        var query = new SourcePreviewQuery(
+            null, null, null, rows, to.AddDays(-DefaultWindowDays), to, request.Template!.Trim(), attributes, request.ElementId?.Trim());
+        var preview = await BoundedAsync(source, timeout, t => catalog.PreviewAsync(source.Id, query, t), ct).ConfigureAwait(false);
+        watch.Stop();
+
+        return new SourceObjectPreviewDto(
+            [.. preview.Columns.Select(c => new SourceObjectPreviewColumnDto(c.Name, c.DataType, null))],
+            preview.Rows,
+            preview.Truncated,
+            watch.ElapsedMilliseconds);
+    }
+
+    /// <summary>
+    /// ✎ all1217-pi-data-flow: повні шляхи ієрархії AF елемента — «власник і повний шлях видно» у виборі майстра. Одне
+    /// звернення до PI на обраний елемент; право <c>Integration.Manage</c>.
+    /// </summary>
+    /// <param name="id">Джерело.</param>
+    /// <param name="elementId">Елемент (<c>ID</c> з каталогу).</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<SourceElementPathsDto> ElementPathsAsync(int id, string? elementId, CancellationToken ct)
+    {
+        await PermissionCheck.RequireAsync(access, currentUser, SaveDataSourceHandler.Permission, ct).ConfigureAwait(false);
+
+        if (!IsName(elementId))
+        {
+            throw ListDataSourcesHandler.Invalid(
+                "err.ECR-REQ-0422.catalogQueryInvalid", $"Шляхи елемента: ID елемента від 1 до {MaxNameLength} символів.");
+        }
+
+        var (source, catalog) = await ResolveAsync(id, ct).ConfigureAwait(false);
+        var paths = await BoundedAsync(source, policy.Timeout, t => catalog.ElementPathsAsync(source.Id, elementId!.Trim(), t), ct)
+            .ConfigureAwait(false);
+
+        return new SourceElementPathsDto(elementId!.Trim(), paths);
     }
 
     /// <summary>

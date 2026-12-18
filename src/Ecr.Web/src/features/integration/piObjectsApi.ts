@@ -7,6 +7,7 @@ export type PiObjectColumn = components['schemas']['SourceObjectColumnDto'];
 export type PiColumnRole = components['schemas']['SourceColumnRole'];
 export type PiObjectPreviewRequest = components['schemas']['SourceObjectPreviewRequest'];
 export type PiObjectPreview = components['schemas']['SourceObjectPreviewDto'];
+export type PiElementPaths = components['schemas']['SourceElementPathsDto'];
 
 /** Вид об'єкта каталогу, що має колонки. */
 export type PiObjectKind = 'TemplateView' | 'TableFunction';
@@ -17,6 +18,8 @@ export const piObjectKeys = {
     ['data-sources', dataSourceId, 'objects', 'columns', kind, name] as const,
   preview: (dataSourceId: number, request: PiObjectPreviewRequest) =>
     ['data-sources', dataSourceId, 'objects', 'preview', request] as const,
+  elementPaths: (dataSourceId: number, elementId: string) =>
+    ['data-sources', dataSourceId, 'objects', 'element-paths', elementId] as const,
 };
 
 /*
@@ -43,4 +46,13 @@ export function previewPiObject(dataSourceId: number, request: PiObjectPreviewRe
     method: 'POST',
     body: JSON.stringify(request),
   });
+}
+
+/**
+ * ✎ all1217-pi-data-flow: повні шляхи ієрархії AF елемента (імена елементів повторюються — шлях їх розрізняє). Одне
+ * звернення до PI на обраний елемент.
+ */
+export function fetchPiElementPaths(dataSourceId: number, elementId: string): Promise<PiElementPaths> {
+  const query = new URLSearchParams({ elementId });
+  return apiFetch<PiElementPaths>(`/api/v1/data-sources/${dataSourceId}/objects/element-paths?${query.toString()}`);
 }

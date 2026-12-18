@@ -49,6 +49,7 @@ public static class DependencyInjection
         services.AddScoped<ReportDatasets.ReportDatasetCoverage>();
         services.AddScoped<ReportDatasets.ReportDatasetQueries>();
         services.AddScoped<ReportDatasets.ReportDatasetColumnChainHandler>(); // PI-FLOW-B (D-600): «Показати ланцюг»
+        services.AddScoped<DocumentDependencies.MethodologyInputSourcesHandler>(); // PI-FLOW v2: звідки методологія бере дані
         services.AddScoped<ReportDatasets.SaveReportDatasetHandler>();
         services.AddScoped<ReportDatasets.PublishReportDatasetHandler>();
         services.AddScoped<ReportDatasets.PreviewReportDatasetHandler>();
@@ -686,6 +687,7 @@ public static class DependencyInjection
         services.AddScoped<Sources.BindSourceEntityRegistryHandler>();
         services.AddScoped<Sources.SetSourceEntityRegistryPolicyHandler>(); // D-212: політика синку довідника
         services.AddScoped<Sources.SetSourceEntityKeyAttributeHandler>(); // PI-FLOW-C2: атрибут бізнес-ключа
+        services.AddScoped<Sources.ResolveSourceElementIdsHandler>(); // all1217-pi-data-flow: ID елементів AF
         services.AddScoped<Sources.SetSourceEntityActiveHandler>(); // fx-source-entity-active-toggle
         services.AddScoped<Sources.Deletion.SourceDeleteHandler>(); // ✎ integ-source-delete-cascade: кошик з'єднань/сутностей/потоків
         services.AddScoped<Sources.Deletion.SourceDeletionPurgeHandler>();

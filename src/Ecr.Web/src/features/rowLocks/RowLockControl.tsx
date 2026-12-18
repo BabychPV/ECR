@@ -10,6 +10,7 @@ import { rowDisplayName } from '@/features/permits/history/rowName';
 import { t } from '@/shared/i18n';
 import { can, useSession, type MeDto } from '@/shared/session/useSession';
 import { pickedRowKeys, type LockTable } from './rowLockModel';
+import { useRowLocksRefresh } from './useRowLocks';
 
 // ⛔ D-132: діалог і перелік — окремі чанки, з першим відкриттям (сітка документа їх не тягне).
 const RowLockDialog = lazy(() => import('./RowLockDialog'));
@@ -64,6 +65,7 @@ export function RowLockControl({ documentId, periodKey, tableInstanceId, table, 
   const focus = useFocusedCell(tableInstanceId, periodKey);
   const range = useSelectedRange(tableInstanceId, periodKey);
   const [open, setOpen] = useState<'lock' | 'list' | null>(null);
+  const refreshLocks = useRowLocksRefresh(documentId, periodKey);
 
   if (!allowed && locks.length === 0) return null;
 
@@ -102,6 +104,7 @@ export function RowLockControl({ documentId, periodKey, tableInstanceId, table, 
             table={table}
             rows={picked.map((rowKey) => ({ rowKey, label: rowName(rowKey) }))}
             onClose={() => setOpen(null)}
+            refresh={refreshLocks}
           />
         )}
         {open === 'list' && (

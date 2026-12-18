@@ -256,6 +256,15 @@ public sealed class CalcSubjectSyncGate
     public Task<IDisposable> EnterAsync(int dataSourceId, CancellationToken ct) => EnterAsync(dataSourceId, false, ct);
 
     /// <summary>
+    /// ✎ all1217-pi-data-flow: скільки синків попереду в черзі джерела для нового очікувача (той, що читає, + ті, хто стоїть
+    /// раніше); <c>null</c> — черга вільна, чекати не доведеться.
+    /// </summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="priority">Запущено людиною (стає перед синками розкладу).</param>
+    public int? Ahead(int dataSourceId, bool priority)
+        => gates.TryGetValue(dataSourceId, out var gate) ? gate.Ahead(priority) : null;
+
+    /// <summary>
     /// ✎ integ-pi-read-architecture: черга джерела з пріоритетом — синк, запущений людиною (<paramref name="priority"/>), стає
     /// перед синками розкладу, що ще чекають (той, що вже читає, не переривається).
     /// </summary>
@@ -351,6 +360,14 @@ public sealed class CalcSubjectSyncGate
         private readonly LinkedList<TaskCompletionSource> high = new();
         private readonly LinkedList<TaskCompletionSource> low = new();
         private bool busy;
+
+        public int? Ahead(bool priority)
+        {
+            lock (sync)
+            {
+                return busy ? 1 + high.Count + (priority ? 0 : low.Count) : null;
+            }
+        }
 
         public async Task EnterAsync(bool priority, CancellationToken ct)
         {

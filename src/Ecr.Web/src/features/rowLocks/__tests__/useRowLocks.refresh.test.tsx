@@ -4,7 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { queryKeys } from '@/api/queryKeys';
 import { rowLocksKey } from '@/features/documents/rowLocks/api';
-import { useCreateRowLocks, useReleaseRowLock } from '../useRowLocks';
+import { useCreateRowLocks } from '../useCreateRowLocks';
+import { useReleaseRowLock, useRowLocksRefresh } from '../useRowLocks';
 
 /**
  * ✎ B139 (F13, пункт a): після створення чи зняття блокування застарілими стають І перелік блокувань документа
@@ -54,7 +55,7 @@ describe('useRowLocks: оновлення після зміни блокуван
     stubServer();
     const client = seededClient();
     const created = vi.fn();
-    const { result } = renderHook(() => useCreateRowLocks(DocumentId, PeriodKey, created), {
+    const { result } = renderHook(() => useCreateRowLocks(DocumentId, created, useRowLocksRefresh(DocumentId, PeriodKey)), {
       wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
     });
 
