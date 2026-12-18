@@ -925,6 +925,10 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                     reclaimed || r.IsDBNull(11) ? null : Math.Max(0L, r.GetInt64(11)))
                 : null;
 
+        // ✎ CALC-ENGINE-PERF (черга в БД, крок 3): одне з'єднання й один пакет опцій сесії на ВЕСЬ claim, а не на кожен його
+        // крок (переклейм по лейнах, «черга людей», ручні, FIFO). Доти кожен крок відкривав з'єднання з пулу (скидання сесії) і
+        // слав окремий пакет SET — два звернення на крок; замір (24 виконавці, стеля 8) — у DbJobQueueClaimStressTests.
+        await PinSessionAsync(ct).ConfigureAwait(false);
         try
         {
             // Прострочені Running першими — по всіх лейнах, далі Queued.
@@ -977,7 +981,10 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                         ClaimedJob? manual = null;
 
                         // Кандидати за рангом (null — останнім: звичайний FIFO ручних).
-                        foreach (var preferred in picks.Cast<string?>().Append(null))
+                        // ✎ CALC-ENGINE-PERF (крок 3): вибір порожній — доступних ручних задач у лейні немає (кожна людина з такою
+                        // задачею дає вибору щонайменше один рядок), і прохід ручних FIFO нічого б не взяв: його не шлемо — один
+                        // запит з applock стелі менше на кожен claim системної задачі. Гонка з постановкою в цю мить — наступний claim.
+                        foreach (var preferred in picks.Count == 0 ? Enumerable.Empty<string?>() : picks.Cast<string?>().Append(null))
                         {
                             manual = await RunAsync(
                                     QueuedSqlOf(lane, priority: false, manualOnly: true, preferred: preferred is not null),
@@ -1030,6 +1037,10 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             // Правка А: гонку, яку NOT EXISTS не побачив, відбив UX_JobProgress_Target_Running —
             // це «нічого не взяв», а не помилка.
             return null;
+        }
+        finally
+        {
+            await UnpinSessionAsync().ConfigureAwait(false);
         }
     }
 
@@ -1908,6 +1919,50 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         p.Add("@parkKey", SqlDbType.NVarChar, 100).Value = IJobQueue.ParkedMessageKey;
     }
 
+    /// <summary>✎ CALC-ENGINE-PERF (крок 3): скільки claim тримають з'єднання відкритим з уже виставленими опціями сесії.</summary>
+    private int sessionPins;
+
+    /// <summary>
+    /// ✎ CALC-ENGINE-PERF (крок 3): відкриває з'єднання контексту на кілька запитів поспіль і раз шле опції сесії. EF рахує
+    /// відкриття, тож <see cref="RunAsync{T}"/> усередині не закриває з'єднання; опції живуть, доки воно відкрите.
+    /// </summary>
+    private async Task PinSessionAsync(CancellationToken ct)
+    {
+        await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (sessionPins == 0)
+            {
+                await SetSessionOptionsAsync(
+                        (SqlConnection)db.Database.GetDbConnection(),
+                        (SqlTransaction?)db.Database.CurrentTransaction?.GetDbTransaction(),
+                        ct)
+                    .ConfigureAwait(false);
+            }
+
+            sessionPins++;
+        }
+        catch
+        {
+            await db.Database.CloseConnectionAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async Task UnpinSessionAsync()
+    {
+        sessionPins--;
+        await db.Database.CloseConnectionAsync().ConfigureAwait(false);
+    }
+
+    private static async Task SetSessionOptionsAsync(SqlConnection connection, SqlTransaction? transaction, CancellationToken ct)
+    {
+        await using var options = connection.CreateCommand();
+        options.Transaction = transaction;
+        options.CommandText = SessionOptions;
+        await options.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
     /// <summary>Виконує пакет на з'єднанні контексту в його поточній транзакції.</summary>
     private async Task<T> RunAsync<T>(
         string sql, Action<SqlParameterCollection> bind, Func<SqlDataReader, Task<T>> read, CancellationToken ct)
@@ -1923,11 +1978,10 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             // параметрами йде через sp_executesql, і SET ANSI_NULLS усередині
             // нього не діє на вже скомпільований DML (перевірено: 1934 на UPDATE).
             // Пакет без параметрів ставить опції сесії до кінця з'єднання.
-            await using (var options = connection.CreateCommand())
+            // ✎ CALC-ENGINE-PERF (крок 3): у claim з'єднання тримається відкритим, і пакет уже пішов (PinSessionAsync).
+            if (sessionPins == 0)
             {
-                options.Transaction = transaction;
-                options.CommandText = SessionOptions;
-                await options.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                await SetSessionOptionsAsync(connection, transaction, ct).ConfigureAwait(false);
             }
 
             await using var command = connection.CreateCommand();
