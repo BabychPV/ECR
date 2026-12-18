@@ -42,6 +42,8 @@ public sealed class CellBindingHandlersTests
 
     private static readonly DateTime Now = new(2026, 12, 18, 8, 0, 0, DateTimeKind.Utc);
 
+    private static readonly string[] PassingMonths = ["M1", "M3", "M5", "M7", "M10", "M11", "M12"];
+
     private readonly ICellSourceBindingStore _store = Substitute.For<ICellSourceBindingStore>();
     private readonly ICollectionStore _sources = Substitute.For<ICollectionStore>();
     private readonly IAccessDecisionService _access = Substitute.For<IAccessDecisionService>();
@@ -190,6 +192,49 @@ public sealed class CellBindingHandlersTests
         Assert.Empty(_added);
         Assert.Empty(_journal);
         await _sources.DidNotReceive().AddFieldMapAsync(Arg.Any<EntityFieldMap>(), Arg.Any<CancellationToken>());
+        Assert.All(result.Columns, c => Assert.True(c.Ok));
+        Assert.Equal(AllMonths(), result.Columns.Select(c => c.ColumnDefId));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Decision", "D-603")]
+    public async Task Пробний_запуск_збирає_всі_відмови_по_колонках_одним_запитом_а_запис_відмовляє_на_першій()
+    {
+        _columns[102] = Column(102, "M2", CellDataType.Formula, 2);
+        _columns[104] = Column(104, "M4", CellDataType.String, 4);
+        _store.LegacyMappedColumnsAsync(Arg.Any<IReadOnlyCollection<int>>(), Row, Arg.Any<CancellationToken>()).Returns([106]);
+        _store.TakenColumnsAsync(Arg.Any<IReadOnlyCollection<int>>(), Row, Arg.Any<CancellationToken>()).Returns([108, 109]);
+
+        var result = await Create().HandleAsync(Command(AllMonths()) with { DryRun = true }, CancellationToken.None);
+
+        Assert.True(result.DryRun);
+        Assert.Equal(AllMonths(), result.Columns.Select(c => c.ColumnDefId));
+        var refused = result.Columns.Where(c => !c.Ok).ToDictionary(c => c.ColumnCode, c => (c.ErrorCode, c.MessageKey));
+        Assert.Equal(
+            new Dictionary<string, (string?, string?)>
+            {
+                ["M2"] = ("ECR-INT-0409", "err.ECR-INT-0409.bindingTargetIsFormula"),
+                ["M4"] = ("ECR-INT-0422", "err.ECR-INT-0422.bindingTargetNotNumeric"),
+                ["M6"] = ("ECR-INT-0409", "err.ECR-INT-0409.bindingTargetHasLegacyMap"),
+                ["M8"] = ("ECR-INT-0409", "err.ECR-INT-0409.bindingCellTaken"),
+                ["M9"] = ("ECR-INT-0409", "err.ECR-INT-0409.bindingCellTaken"),
+            },
+            refused);
+        var taken = result.Columns.Single(c => c.ColumnCode == "M8");
+        Assert.Equal(("M8", Row), (taken.Params!["column"], taken.Params["rowKey"]));
+        Assert.All(result.Columns.Where(c => c.Ok), c => Assert.Null(c.Params));
+
+        // Прив'язки — лише колонки, що пройшли, у порядку запиту.
+        Assert.Equal(PassingMonths, result.Bindings.Select(b => b.ColumnCode));
+
+        // Обидві перевірки бази — по одному запиту на всі колонки.
+        await _store.Received(1).LegacyMappedColumnsAsync(Arg.Any<IReadOnlyCollection<int>>(), Row, Arg.Any<CancellationToken>());
+        await _store.Received(1).TakenColumnsAsync(Arg.Any<IReadOnlyCollection<int>>(), Row, Arg.Any<CancellationToken>());
+        Assert.Equal(0, _transactions);
+
+        // Запис — усе або нічого: перша відмова (формула M2) — виняток.
+        await ExpectRefusalAsync<BusinessRuleException>(Command(AllMonths()), "ECR-INT-0409", "err.ECR-INT-0409.bindingTargetIsFormula");
     }
 
     [Fact]

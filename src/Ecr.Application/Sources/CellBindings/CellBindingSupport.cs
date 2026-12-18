@@ -189,11 +189,24 @@ internal static class CellBindingSupport
     /// </exception>
     public static void RequireBindableColumn(ColumnDef column)
     {
+        if (BindableColumnRefusal(column) is { } refusal)
+        {
+            throw refusal;
+        }
+    }
+
+    /// <summary>
+    /// Відмова «колонка не може нести значення PI» (формула, не місячна, не числова) або <c>null</c> — для пробного
+    /// запуску, що збирає відмови всіх колонок (<see cref="RequireBindableColumn"/> — те саме з винятком).
+    /// </summary>
+    /// <param name="column">Колонка.</param>
+    public static BusinessRuleException? BindableColumnRefusal(ColumnDef column)
+    {
         ArgumentNullException.ThrowIfNull(column);
 
         if (column.IsComputed)
         {
-            throw new BusinessRuleException(
+            return new BusinessRuleException(
                 ErrorCodes.EntityFieldMapStateConflict,
                 $"Колонка «{column.Code}» обчислюється формулою: її значення не можна прив'язати до PI.",
                 new Dictionary<string, object?>
@@ -205,7 +218,7 @@ internal static class CellBindingSupport
 
         if (!column.IsMonthColumn || column.MonthNumber is not (>= 1 and <= 12))
         {
-            throw new BusinessRuleException(
+            return new BusinessRuleException(
                 ErrorCodes.SourceUnitChanged,
                 $"Колонка «{column.Code}» не місячна (M1..M12): прив'язка до PI — лише для місячних колонок.",
                 new Dictionary<string, object?>
@@ -217,7 +230,7 @@ internal static class CellBindingSupport
 
         if (column.DataType is not (Domain.Enums.CellDataType.Decimal or Domain.Enums.CellDataType.Int))
         {
-            throw new BusinessRuleException(
+            return new BusinessRuleException(
                 ErrorCodes.SourceUnitChanged,
                 $"Колонка «{column.Code}» не числова: значення PI лягає лише в числову колонку.",
                 new Dictionary<string, object?>
@@ -226,6 +239,8 @@ internal static class CellBindingSupport
                     ["column"] = column.Code,
                 });
         }
+
+        return null;
     }
 
     /// <summary>Форма згортки: лише 8 відомих видів.</summary>

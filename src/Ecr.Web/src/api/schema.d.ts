@@ -42960,6 +42960,31 @@ export interface components {
              */
             windowLastDay: string;
         };
+        /** @description Підсумок перевірки однієї колонки запиту (`D-603`). */
+        CellBindingColumnCheckDto: {
+            /** @description Код колонки. */
+            columnCode: string;
+            /**
+             * Format: int32
+             * @description Колонка.
+             */
+            columnDefId: number;
+            /** @description Код відмови (`ECR-INT-0409`/`ECR-INT-0422`); пройшла — `null`. */
+            errorCode: null | string;
+            /** @description Ключ каталогу відмови; пройшла — `null`. */
+            messageKey: null | string;
+            /**
+             * Format: int32
+             * @description Місяць колонки (1…12); не місячна — `null`.
+             */
+            monthNumber: null | number;
+            /** @description `true` — колонку буде прив'язано. */
+            ok: boolean;
+            /** @description Параметри тексту відмови (`column`, `rowKey`); пройшла — `null`. */
+            params: null | {
+                [key: string]: string;
+            };
+        };
         /** @description Прив'язка комірки до PI у відповіді (`D-603`). */
         CellBindingDto: {
             /** @description Згортка точок вікна. */
@@ -44701,7 +44726,10 @@ export interface components {
             allowManualOverride: null | boolean;
             /** @description Місячні колонки однієї таблиці (головний сценарій — M1..M12 рядка). */
             columnDefIds: number[];
-            /** @description `true` — лише перевірити й показати, що вийшло б, нічого не записуючи. */
+            /**
+             * @description `true` — лише перевірити й показати, що вийшло б, нічого не записуючи; відмови про колонки — усі, по колонці
+             *             (`columns` відповіді), а не перша.
+             */
             dryRun: boolean;
             /** @description Ряд ступінчастий. */
             isStep: boolean;
@@ -44718,8 +44746,13 @@ export interface components {
         };
         /** @description Результат прив'язки рядка. */
         CreateCellBindingsResult: {
-            /** @description Прив'язки за колонками в порядку запиту. */
+            /** @description Прив'язки за колонками в порядку запиту; у пробному запуску — лише колонки, що пройшли. */
             bindings: components["schemas"]["CellBindingDto"][];
+            /**
+             * @description Підсумок КОЖНОЇ колонки запиту в його порядку: пробний запуск не зупиняється на першій відмові про колонку (формула,
+             *     не місячна, не числова, мапінг поля, зайнята комірка), а збирає всі. Запис — усе або нічого, тож тут усі «ok».
+             */
+            columns: components["schemas"]["CellBindingColumnCheckDto"][];
             /** @description Пробний запуск: нічого не записано. */
             dryRun: boolean;
             /** @description Мапінг-якір збору. */

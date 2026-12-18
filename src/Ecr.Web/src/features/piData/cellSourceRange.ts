@@ -11,13 +11,35 @@ export const MaxRangeDays = 366;
 const Day = 24 * 60 * 60 * 1000;
 
 /**
- * «Дані з PI» для тега джерела. ⚠ Лише параметри, які сторінка читає з адреси (`entity`, `tag`); межі вона бере з
- * власних пресетів, тож `from`/`to` туди не передаються. ⛔ Шлях літеральний: фіча не імпортує `app/routes`.
+ * «Дані з PI» для тега джерела. Лише параметри, які сторінка читає з адреси: `entity`, `tag` і, якщо передано
+ * `range`, — `from`/`to` (дати UTC `yyyy-MM-dd`, `to` ВКЛЮЧНО, як у полях діапазону; ✎ D-603 хвіст B), щоб сторінка
+ * відкрилася на тому самому проміжку. ⛔ Шлях літеральний: фіча не імпортує `app/routes`.
  */
-export function piDataHref(source: Pick<CellSourceItem, 'sourceEntityId' | 'sourcePath'>): string {
+export function piDataHref(
+  source: Pick<CellSourceItem, 'sourceEntityId' | 'sourcePath'>,
+  range?: RawWindow | null,
+): string {
   const query = new URLSearchParams({ entity: String(source.sourceEntityId), tag: source.sourcePath });
+  const from = range == null ? '' : dateOf(range.fromUtc, false);
+  const to = range == null ? '' : dateOf(range.toUtc, true);
+  if (from !== '' && to !== '') {
+    query.set('from', from);
+    query.set('to', to);
+  }
 
   return `/admin/pi-data?${query.toString()}`;
+}
+
+const IsoDate = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Діапазон з адреси «Даних з PI» (`from`/`to` — дати `yyyy-MM-dd`, `to` включно); `null` — параметра немає, дата не
+ * ISO, порядок обернений або довше за {@link MaxRangeDays} (тоді сторінка лишається на пресеті).
+ */
+export function rangeOfUrl(from: string | null, to: string | null): RawWindow | null {
+  if (from === null || to === null || !IsoDate.test(from) || !IsoDate.test(to)) return null;
+
+  return rangeOfDates(from, to);
 }
 
 /**

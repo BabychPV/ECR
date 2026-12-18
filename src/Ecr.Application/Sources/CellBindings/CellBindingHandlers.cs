@@ -164,9 +164,26 @@ public sealed class CreateCellBindingsHandler(
         }
 
         var table = await CellBindingSupport.RequireTableAsync(store, tableDefId, ct).ConfigureAwait(false);
+
+        // ✎ D-603 (хвіст A): відмова про КОЛОНКУ в пробному запуску не зупиняє перевірку — її записано колонці, решту
+        // перевірено далі; запис (не dryRun) — усе або нічого, тож перша відмова, як і досі, — виняток.
+        var refusals = new Dictionary<int, BusinessRuleException>();
+        void Refuse(int columnId, BusinessRuleException refusal)
+        {
+            if (!command.DryRun)
+            {
+                throw refusal;
+            }
+
+            refusals.TryAdd(columnId, refusal);
+        }
+
         foreach (var column in ordered)
         {
-            CellBindingSupport.RequireBindableColumn(column);
+            if (CellBindingSupport.BindableColumnRefusal(column) is { } refusal)
+            {
+                Refuse(column.Id, refusal);
+            }
         }
 
         RefuseRoutedTable(table);
@@ -199,29 +216,24 @@ public sealed class CreateCellBindingsHandler(
                     ["id"] = command.SourceEntityId.ToString(CultureInfo.InvariantCulture),
                 });
 
+        // Обидві перевірки — одним запитом на всі колонки (без запиту на місяць).
         var legacy = await store.LegacyMappedColumnsAsync(columnIds, rowKey, ct).ConfigureAwait(false);
-        if (legacy.Count > 0)
+        foreach (var id in columnIds.Where(legacy.Contains))
         {
-            var code = columns[legacy[0]].Code;
-            throw new BusinessRuleException(
-                ErrorCodes.EntityFieldMapStateConflict,
-                $"Комірку «{code}» рядка «{rowKey}» уже наповнює мапінг поля джерела: спершу приберіть його.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = "err.ECR-INT-0409.bindingTargetHasLegacyMap",
-                    ["column"] = code,
-                    ["rowKey"] = rowKey,
-                });
+            Refuse(id, LegacyMapped(columns[id].Code, rowKey));
         }
 
         var taken = await store.TakenColumnsAsync(columnIds, rowKey, ct).ConfigureAwait(false);
-        if (taken.Count > 0)
+        foreach (var id in columnIds.Where(taken.Contains))
         {
-            throw CellTaken(columns[taken[0]].Code, rowKey);
+            Refuse(id, CellTaken(columns[id].Code, rowKey));
         }
 
+        var checks = ordered.Select(c => ColumnCheck(c, refusals.GetValueOrDefault(c.Id))).ToList();
+        var passing = ordered.Where(c => !refusals.ContainsKey(c.Id)).ToList();
+
         var existingMap = await store.FindFieldMapAsync(command.SourceEntityId, sourceField, ct).ConfigureAwait(false);
-        var newMap = existingMap is null ? await RawMapAsync(command.SourceEntityId, sourceField, ordered[0], ct).ConfigureAwait(false) : null;
+        var newMap = existingMap is null && !command.DryRun ? await RawMapAsync(command.SourceEntityId, sourceField, ordered[0], ct).ConfigureAwait(false) : null;
 
         var userId = EntityFieldMapLifecycle.RequireUserId(currentUser);
         var now = clock.UtcNow;
@@ -229,7 +241,7 @@ public sealed class CreateCellBindingsHandler(
         var zone = await CellBindingSupport.TimeZoneOfAsync(store, tableDefId, ct).ConfigureAwait(false);
         var preview = CellBindingSupport.Preview(CurrentYear(now, zone), window, zone);
 
-        List<CellSourceBinding> Build(int mapId) => [.. ordered.Select(c => CellSourceBinding.Create(
+        List<CellSourceBinding> Build(int mapId) => [.. passing.Select(c => CellSourceBinding.Create(
             mapId, tableDefId, c.Id, rowKey, command.Aggregation, command.IsStep, window, allowManual, userId, now))];
 
         if (command.DryRun)
@@ -238,10 +250,11 @@ public sealed class CreateCellBindingsHandler(
                 dryRun: true,
                 new CellBindingFieldMapDto(existingMap?.Id, command.SourceEntityId, sourceField, existingMap is null, existingMap?.IsActive ?? true),
                 Build(existingMap?.Id ?? 0),
-                ordered,
+                passing,
                 command.SourceEntityId,
                 sourceField,
-                preview);
+                preview,
+                checks);
         }
 
         List<CellSourceBinding> created = [];
@@ -263,12 +276,12 @@ public sealed class CreateCellBindingsHandler(
 
             for (var i = 0; i < created.Count; i++)
             {
-                var dto = CellBindingSupport.ToDto(created[i], ordered[i].Code, ordered[i].MonthNumber, command.SourceEntityId, sourceField);
+                var dto = CellBindingSupport.ToDto(created[i], passing[i].Code, passing[i].MonthNumber, command.SourceEntityId, sourceField);
                 await IntegrationConfigAudit.WriteAsync(
                     audit, clock, currentUser, IntegrationConfigAudit.CellBindingType, created[i].Id, AuditOperation,
                     oldJson: null, newJson: IntegrationConfigAudit.Snapshot(dto),
                     reason: IntegrationConfigAudit.Reason(
-                        "integrationAudit.cellBindingCreated", ("column", ordered[i].Code), ("row", rowKey), ("field", sourceField)),
+                        "integrationAudit.cellBindingCreated", ("column", passing[i].Code), ("row", rowKey), ("field", sourceField)),
                     innerCt).ConfigureAwait(false);
             }
         }, ct).ConfigureAwait(false);
@@ -280,10 +293,11 @@ public sealed class CreateCellBindingsHandler(
             dryRun: false,
             new CellBindingFieldMapDto(map!.Id, command.SourceEntityId, sourceField, newMap is not null, map.IsActive),
             created,
-            ordered,
+            passing,
             command.SourceEntityId,
             sourceField,
-            preview);
+            preview,
+            checks);
     }
 
     /// <summary>Відмова «комірку вже займає чинна прив'язка» — <c>409 ECR-INT-0409 bindingCellTaken</c>.</summary>
@@ -342,12 +356,49 @@ public sealed class CreateCellBindingsHandler(
         List<ColumnDef> columns,
         int sourceEntityId,
         string sourceField,
-        CellWindowPreviewDto preview)
+        CellWindowPreviewDto preview,
+        List<CellBindingColumnCheckDto> checks)
         => new(
             dryRun,
             fieldMap,
             [.. bindings.Select((b, i) => CellBindingSupport.ToDto(b, columns[i].Code, columns[i].MonthNumber, sourceEntityId, sourceField))],
-            preview);
+            preview,
+            checks);
+
+    /// <summary>Підсумок колонки: пройшла або відмова з кодом, ключем і рядковими параметрами тексту.</summary>
+    private static CellBindingColumnCheckDto ColumnCheck(ColumnDef column, BusinessRuleException? refusal)
+    {
+        if (refusal is null)
+        {
+            return new(column.Id, column.Code, column.MonthNumber, Ok: true, ErrorCode: null, MessageKey: null, Params: null);
+        }
+
+        var details = refusal.Details ?? new Dictionary<string, object?>();
+        var parameters = details
+            .Where(d => d.Key != "messageKey" && d.Value is not null)
+            .ToDictionary(d => d.Key, d => Convert.ToString(d.Value, CultureInfo.InvariantCulture) ?? string.Empty, StringComparer.Ordinal);
+
+        return new(
+            column.Id,
+            column.Code,
+            column.MonthNumber,
+            Ok: false,
+            refusal.ErrorCode,
+            details.GetValueOrDefault("messageKey") as string,
+            parameters);
+    }
+
+    /// <summary>Відмова «комірку вже наповнює мапінг поля» — <c>409 ECR-INT-0409 bindingTargetHasLegacyMap</c>.</summary>
+    private static BusinessRuleException LegacyMapped(string column, string rowKey)
+        => new(
+            ErrorCodes.EntityFieldMapStateConflict,
+            $"Комірку «{column}» рядка «{rowKey}» уже наповнює мапінг поля джерела: спершу приберіть його.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-INT-0409.bindingTargetHasLegacyMap",
+                ["column"] = column,
+                ["rowKey"] = rowKey,
+            });
 }
 
 /// <summary>

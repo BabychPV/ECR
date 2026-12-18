@@ -134,4 +134,23 @@ describe('PiDataPage', () => {
     expect(query.get('fromUtc')).toBe(`${String(year - 1)}-01-01T00:00:00.000Z`);
     expect(query.get('toUtc')).toBe(`${String(year)}-01-01T00:00:00.000Z`);
   });
+
+  it('D-603 хвіст B: from/to з адреси переважають пресет — межі дат UTC, `to` включно; невалідні — пресет', async () => {
+    show('/admin/pi-data?entity=3&tag=Stack01%7CNOx&range=lastYear&from=2025-12-25&to=2026-01-25');
+
+    await waitFor(() => expect(requested.some((url) => url.startsWith('/api/v1/sources/3/raw-data/series?'))).toBe(true));
+    const series = new URLSearchParams((requested.find((url) => url.startsWith('/api/v1/sources/3/raw-data/series?')) ?? '').split('?')[1]);
+    expect(series.get('fromUtc')).toBe('2025-12-25T00:00:00.000Z');
+    expect(series.get('toUtc')).toBe('2026-01-26T00:00:00.000Z');
+    const coverage = requested.find((url) => url.startsWith('/api/v1/sources/3/raw-data/coverage?')) ?? '';
+    expect(coverage).toContain('2025-12-25T00%3A00%3A00.000Z');
+    // Селектор діапазону показує саме цей проміжок, а не пресет.
+    expect(screen.getByDisplayValue('⟦piData.rangeCustom (from=2025-12-25, to=2026-01-25)⟧')).toBeTruthy();
+
+    cleanup();
+    show('/admin/pi-data?entity=3&tag=Stack01%7CNOx&range=lastYear&from=2026-02-10&to=2026-01-01');
+    await waitFor(() => expect(requested.some((url) => url.startsWith('/api/v1/sources/3/raw-data/series?'))).toBe(true));
+    const fallback = new URLSearchParams((requested.find((url) => url.startsWith('/api/v1/sources/3/raw-data/series?')) ?? '').split('?')[1]);
+    expect(fallback.get('fromUtc')).toBe(`${String(new Date().getUTCFullYear() - 1)}-01-01T00:00:00.000Z`);
+  });
 });

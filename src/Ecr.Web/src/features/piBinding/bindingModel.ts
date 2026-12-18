@@ -1,4 +1,3 @@
-import { EcrApiError } from '@/api/client';
 import type { TemplateColumnDto } from '@/api/types';
 import { t } from '@/shared/i18n';
 import {
@@ -51,15 +50,6 @@ export interface MonthConflict {
   readonly messageKey: string;
   readonly text: string;
 }
-
-/** Ключі відмов, що стосуються ОДНІЄЇ колонки (сервер кладе її код у `column`). */
-export const ColumnConflictKeys: readonly string[] = [
-  'err.ECR-INT-0409.bindingTargetIsFormula',
-  'err.ECR-INT-0409.bindingTargetHasLegacyMap',
-  'err.ECR-INT-0409.bindingCellTaken',
-  'err.ECR-INT-0422.bindingNotMonthColumn',
-  'err.ECR-INT-0422.bindingTargetNotNumeric',
-];
 
 const NumericTypes: readonly string[] = ['Decimal', 'Int'];
 const FormulaTypes: readonly string[] = ['Formula', 'Calculated'];
@@ -130,45 +120,22 @@ export function localConflicts(target: BindingTarget, columns: readonly BindingM
   return found;
 }
 
-function paramsOf(error: EcrApiError): Record<string, string | number> {
-  const params: Record<string, string | number> = {};
-  for (const [key, value] of Object.entries(error.problem.extensions2 ?? {})) {
-    if (typeof value === 'string' || typeof value === 'number') params[key] = value;
-  }
-
-  return params;
-}
-
-/** Відмова сервера про одну колонку запиту; інша відмова (таблиця, вікно, право) — `null`. */
-export function columnConflictOf(error: unknown, columns: readonly BindingMonthColumn[]): MonthConflict | null {
-  if (!(error instanceof EcrApiError)) return null;
-
-  const messageKey = error.problem.extensions2?.['messageKey'];
-  const code = error.problem.extensions2?.['column'];
-  if (typeof messageKey !== 'string' || !ColumnConflictKeys.includes(messageKey) || typeof code !== 'string') return null;
-
-  const column = columns.find((c) => c.code === code);
-  if (column === undefined) return null;
-
-  return { columnDefId: column.id, messageKey, text: conflictText(messageKey, paramsOf(error)) ?? messageKey };
-}
-
 /** Підсумок перевірки рядка: які місяці пройдуть, які відмовлено й чому. */
 export interface RowCheck {
   /** Колонки, що пройшли пробний запуск. */
   readonly ok: readonly BindingMonthColumn[];
   readonly conflicts: ReadonlyMap<number, MonthConflict>;
-  /** Відповідь пробного запуску на колонки `ok`; `null` — жодна не пройшла. */
+  /** Відповідь пробного запуску (мапінг-якір, межі, підсумок колонок); `null` — запиту не було або відмова не про колонку. */
   readonly result: CreateCellBindingsResult | null;
   /** Відмова не про колонку (таблиця Q-17, вікно, рядок, право) — показати як помилку. */
   readonly error: unknown;
 }
 
 /**
- * Пробний запуск рядка з розкладкою відмов по місяцях.
+ * Пробний запуск рядка з розкладкою відмов по місяцях — ОДИН запит.
  *
- * ⚠ Сервер на `dryRun` зупиняється на ПЕРШІЙ відмові. Тож відмову про колонку записано її місяцю, а запит
- * повторено без неї — не більше, ніж колонок у запиті (≤ 12), і лише доки відмови стосуються колонок.
+ * ✎ D-603 (хвіст A): сервер на `dryRun` перевіряє всі колонки й повертає підсумок кожної (`columns`), тож повторів
+ * без відмовленої колонки більше немає. Відомі наперед відмови (`known`: формула, не числова, зайнята) у запит не йдуть.
  */
 export async function checkRow(
   base: Omit<CreateCellBindingsRequest, 'columnDefIds' | 'dryRun'>,
@@ -176,23 +143,29 @@ export async function checkRow(
   known: ReadonlyMap<number, MonthConflict>,
 ): Promise<RowCheck> {
   const conflicts = new Map(known);
-  let remaining = columns.filter((c) => !conflicts.has(c.id));
+  const remaining = columns.filter((c) => !conflicts.has(c.id));
+  if (remaining.length === 0) return { ok: [], conflicts, result: null, error: null };
 
-  while (remaining.length > 0) {
-    try {
-      const result = await createCellBindings({ ...base, columnDefIds: remaining.map((c) => c.id), dryRun: true });
-
-      return { ok: remaining, conflicts, result, error: null };
-    } catch (error) {
-      const found = columnConflictOf(error, remaining);
-      if (found === null) return { ok: [], conflicts, result: null, error };
-
-      conflicts.set(found.columnDefId, found);
-      remaining = remaining.filter((c) => c.id !== found.columnDefId);
-    }
+  let result: CreateCellBindingsResult;
+  try {
+    result = await createCellBindings({ ...base, columnDefIds: remaining.map((c) => c.id), dryRun: true });
+  } catch (error) {
+    return { ok: [], conflicts, result: null, error };
   }
 
-  return { ok: [], conflicts, result: null, error: null };
+  for (const check of result.columns) {
+    const column = remaining.find((c) => c.id === check.columnDefId);
+    if (check.ok || column === undefined) continue;
+
+    const messageKey = check.messageKey ?? check.errorCode ?? '';
+    conflicts.set(column.id, {
+      columnDefId: column.id,
+      messageKey,
+      text: conflictText(messageKey, { ...(check.params ?? {}) }) ?? messageKey,
+    });
+  }
+
+  return { ok: remaining.filter((c) => !conflicts.has(c.id)), conflicts, result, error: null };
 }
 
 /** Запит прив'язки рядка — колонки, що пройшли перевірку, без `dryRun`. */

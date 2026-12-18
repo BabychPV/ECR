@@ -28,7 +28,8 @@ const DateOnlyInput = lazy(async () => ({ default: (await import('@/shared/dates
  * Сирі точки, з яких складено значення комірки (`D-463`): згорнутий графік періоду й таблиця точок.
  *
  * ⚠ Типово вікно — рівно вікно комірки (для прив'язаної — вікно прив'язки, `D-603`). ✎ D-603: людина з
- * `Integration.View`/`Integration.Manage` може переглянути інший діапазон (до 366 діб) і відкрити тег у «Дані з PI»;
+ * `Integration.View`/`Integration.Manage` може переглянути інший діапазон (до 366 діб) і відкрити тег у «Дані з PI»
+ * на тому самому проміжку (`from`/`to` в адресі — хвіст B);
  * без права ні вибору діапазону, ні посилання немає — сервер однаково відповів би `404`.
  */
 export function CellSourceModal({
@@ -62,7 +63,7 @@ export function CellSourceModal({
             <Suspense fallback={null}>
               <RangePicker initial={initial} custom={range !== null} onApply={setRange} onReset={() => setRange(null)} />
             </Suspense>
-            <Anchor component={Link} to={piDataHref(source)} size="sm" data-cell-source-pi-data="">
+            <Anchor component={Link} to={piDataHref(source, range ?? initial)} size="sm" data-cell-source-pi-data="">
               {t('cellSource.openInPiData')}
             </Anchor>
           </Group>
