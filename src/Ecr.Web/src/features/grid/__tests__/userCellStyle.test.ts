@@ -3,7 +3,6 @@ import type { TableSliceDto } from '@/api/types';
 import { gridColumns } from '../DocumentGrid';
 import { NoLocalFlags } from '../cellState';
 import {
-  applyStylePatches,
   colourableCells,
   StandardColours,
   ThemeShades,
@@ -12,13 +11,12 @@ import {
   areaChunks,
   areaOf,
   canColourCell,
-  chunkPatches,
   isLightHeaderFill,
   headerStyleProps,
   scopeRange,
   withRowStyle,
-  isValidPatch,
 } from '../userCellStyle';
+import { applyStylePatches, chunkPatches, isValidPatch } from '../cellStylePatches';
 
 /**
  * Користувацький колір комірки (L4).

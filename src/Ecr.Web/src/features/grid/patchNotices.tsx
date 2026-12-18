@@ -1,7 +1,4 @@
-import type { JSX } from 'react';
-import { Alert, List } from '@mantine/core';
 import type { PatchCellsResponse } from '@/api/types';
-import { t } from '@/shared/i18n';
 
 /**
  * Зауваження `Warning`/`Info`, які сервер повертає в УСПІШНІЙ відповіді
@@ -46,38 +43,4 @@ export function mergePatchNotices(
     );
 
   return [...kept, ...fresh];
-}
-
-interface PatchNoticesAlertProps {
-  readonly notices: readonly PatchNotice[];
-  readonly onDismiss: () => void;
-}
-
-/**
- * ⚠ Та сама розкладка, що й у блоку «обов'язкові вхідні» (`Alert`, роль
- * `alert` Mantine): блок з'являється лише після патчу з зауваженнями.
- */
-export function PatchNoticesAlert({ notices, onDismiss }: PatchNoticesAlertProps): JSX.Element | null {
-  if (notices.length === 0) return null;
-
-  const warning = notices.some((notice) => notice.severity === 'Warning');
-
-  return (
-    <Alert
-      {...(warning ? { color: 'statusWarning' } : {})}
-      title={t('grid.patchNoticesTitle', { count: notices.length })}
-      withCloseButton
-      closeButtonLabel={t('common.close')}
-      onClose={onDismiss}
-      data-patch-notices={warning ? 'Warning' : 'Info'}
-    >
-      <List size="sm">
-        {notices.map((notice, index) => (
-          <List.Item key={`${notice.ruleCode}:${notice.rowKey ?? ''}:${notice.columnCode ?? ''}:${String(index)}`}>
-            {notice.message}
-          </List.Item>
-        ))}
-      </List>
-    </Alert>
-  );
 }
