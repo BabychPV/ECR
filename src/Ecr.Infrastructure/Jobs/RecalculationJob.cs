@@ -2014,6 +2014,25 @@ public sealed partial class RecalculationJob(
 
         var instances = await OwnerReaderInstancesAsync(routing, meta, candidates, ct).ConfigureAwait(false);
 
+        // ✎ integ-recalc-chain (AC-2): методології таблиці — без повторів (прив'язка є на КОЖНУ колонку, тож та сама методологія
+        // траплялась сотні разів), «чи читає скрипт чуже поле» — раз на (методологію, колонку) за виклик: відповідь не залежить
+        // від періоду. На копії live (doc 96) ця перевірка в циклі періоди × таблиці × прив'язки × колонки була ~3,5 с CPU
+        // з ~6,7 с натискання.
+        var methodologiesOfTable = bound
+            .GroupBy(b => b.TableDefId)
+            .ToDictionary(g => g.Key, g => g.Select(b => b.MethodologyId).Distinct().ToArray());
+        var readsForeign = new Dictionary<(int Methodology, int Column), bool>();
+        bool ReadsForeignOf(int methodologyId, ScriptFieldReads reads, ForeignColumn f)
+        {
+            if (!readsForeign.TryGetValue((methodologyId, f.Column.Id), out var value))
+            {
+                value = reads.ReadsForeign(f.Column, aliasesByColumn.GetValueOrDefault(f.Column.Id));
+                readsForeign[(methodologyId, f.Column.Id)] = value;
+            }
+
+            return value;
+        }
+
         var result = new List<int>();
         foreach (var inPeriod in instances.GroupBy(i => i.PeriodKeyValue))
         {
@@ -2048,11 +2067,10 @@ public sealed partial class RecalculationJob(
                     .Where(b => b.TableDefId == table.Id && foreign.Contains(b.ColumnDefId))
                     .Select(b => b.MethodologyId)
                     .ToHashSet();
-                var ownReader = bound
-                    .Where(b => b.TableDefId == table.Id)
-                    .Any(b => edges.Any(e => e.FromMethodologyId == b.MethodologyId && sources.Contains(e.ToMethodologyId))
-                              || (fieldReads.TryGetValue(b.MethodologyId, out var reads)
-                                  && owned.Exists(f => reads.ReadsForeign(f.Column, aliasesByColumn.GetValueOrDefault(f.Column.Id)))));
+                var ownReader = methodologiesOfTable.GetValueOrDefault(table.Id, [])
+                    .Any(m => edges.Any(e => e.FromMethodologyId == m && sources.Contains(e.ToMethodologyId))
+                              || (fieldReads.TryGetValue(m, out var reads)
+                                  && owned.Exists(f => ReadsForeignOf(m, reads, f))));
                 if (ownReader || readCodes.Contains(table.Code))
                 {
                     result.Add(inPeriod.Key);

@@ -1012,7 +1012,7 @@ public sealed partial class RecalculationJob
     private readonly Dictionary<int, Dictionary<int, int>> _yearAnchors = [];
 
     /// <summary>Міжмісячна залежність формули (див. <see cref="CrossReadsAsync"/>).</summary>
-    private sealed record CrossReadDependency(
+    internal sealed record CrossReadDependency(
         byte Kind, short? Offset, int? Column, bool MonthColumn, byte? Month, bool TableHasComputedMonths, bool AnnualOfRoutedTable);
 
     /// <summary>
@@ -1110,7 +1110,7 @@ public sealed partial class RecalculationJob
     }
 
     /// <summary>Залежності формул набору версій (кеш на екземпляр, <see cref="_crossReadRules"/>); <c>null</c> — понад стелю.</summary>
-    private async Task<IReadOnlyList<CrossReadDependency>?> CrossReadRulesAsync(IReadOnlyCollection<int> versionIds, CancellationToken ct)
+    internal async Task<IReadOnlyList<CrossReadDependency>?> CrossReadRulesAsync(IReadOnlyCollection<int> versionIds, CancellationToken ct)
     {
         var ids = versionIds.Order().ToList();
         var key = string.Join(',', ids);
@@ -1118,6 +1118,18 @@ public sealed partial class RecalculationJob
         {
             const Domain.Enums.CellDataType formula = Domain.Enums.CellDataType.Formula;
             const Domain.Enums.CellDataType calculated = Domain.Enums.CellDataType.Calculated;
+            // ✎ integ-recalc-chain (AC-2): таблиці з місячними колонками — ОДИН згрупований підзапит, з'єднаний двічі, а не
+            // корельований EXISTS на кожен рядок залежності: на копії live b88 (doc 96, 28,6 тис. залежностей версії) EXISTS
+            // давав спули — 771 тис. читань і ~0,85–1 с на кожне натискання; так — ~30 тис. читань, ~0,1 с, ті самі рядки.
+            var routedTables =
+                from x in db.ColumnDefs.AsNoTracking()
+                where !x.IsDeleted && x.IsMonthColumn
+                group x by x.TableDefId into g
+                select new
+                {
+                    TableDefId = (int?)g.Key,
+                    HasComputed = g.Max(x => x.DataType == formula || x.DataType == calculated ? 1 : 0),
+                };
             var found = await (
                     from d in db.FormulaDependencies.AsNoTracking()
                     join f in db.FormulaDefs.AsNoTracking() on d.FormulaDefId equals f.Id
@@ -1126,6 +1138,10 @@ public sealed partial class RecalculationJob
                     where ids.Contains(sh.TemplateVersionId) && !f.IsDeleted
                     join c in db.ColumnDefs.AsNoTracking() on d.ColumnDefId equals (int?)c.Id into cs
                     from c in cs.DefaultIfEmpty()
+                    join rf in routedTables on d.TableDefId equals rf.TableDefId into rfs
+                    from rf in rfs.DefaultIfEmpty()
+                    join rc in routedTables on (int?)c.TableDefId equals rc.TableDefId into rcs
+                    from rc in rcs.DefaultIfEmpty()
                     select new
                     {
                         Kind = d.DependsOnKind,
@@ -1134,11 +1150,8 @@ public sealed partial class RecalculationJob
                         Computed = c == null || c.DataType == formula || c.DataType == calculated,
                         MonthColumn = c != null && c.IsMonthColumn,
                         Month = c == null ? null : c.MonthNumber,
-                        TableHasComputedMonths = d.TableDefId != null
-                            && db.ColumnDefs.Any(x => x.TableDefId == d.TableDefId && !x.IsDeleted && x.IsMonthColumn
-                                                      && (x.DataType == formula || x.DataType == calculated)),
-                        AnnualOfRoutedTable = c != null && !c.IsMonthColumn
-                            && db.ColumnDefs.Any(x => x.TableDefId == c.TableDefId && !x.IsDeleted && x.IsMonthColumn),
+                        TableHasComputedMonths = d.TableDefId != null && rf.TableDefId != null && rf.HasComputed == 1,
+                        AnnualOfRoutedTable = c != null && !c.IsMonthColumn && rc.TableDefId != null,
                     })
                 .Where(x => x.Computed && ((x.Offset != null && x.Offset != 0) || x.MonthColumn || x.AnnualOfRoutedTable
                                            || (x.Column == null && x.TableHasComputedMonths)))
