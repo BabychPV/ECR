@@ -12,6 +12,6 @@ namespace Ecr.Application.Ports;
 /// </remarks>
 public interface IRecalcCommandTimeout
 {
-    /// <summary>Виставляє таймаут команд контексту поточного scope.</summary>
+    /// <summary>Виставляє таймаут команд контексту поточного scope і (✎ CALC-ENGINE-PERF, крок 7) тримає одне з'єднання на всю область.</summary>
     public void Apply();
 }
