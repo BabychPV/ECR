@@ -159,23 +159,12 @@ public sealed class Period : Entity<int>
     /// ⛔ ОДНЕ місце правила: його читають і матеріалізація (<c>MaterializeCollectedDataJob</c>), і «Звідки це
     /// значення» (<c>CellSourceHandler</c>). Дві копії розійшлися б першою ж правкою, і комірка показувала б точки
     /// не того вікна, з якого її згорнуто.
+    /// ✎ 2026-12-18 (<c>D-603</c>): правило переїхало в <see cref="Ecr.Domain.Services.CellWindowRule.Resolve"/>
+    /// разом із власним вікном прив'язки комірки; цей метод — календарний місяць (<c>spec = null</c>), результати
+    /// незмінні (сторож <c>CellWindowRuleTests</c>).
     /// </remarks>
     public static UtcRange? FoldBounds(DateOnly periodStart, DateOnly periodEnd, int? monthNumber, TimeZoneInfo siteTimeZone)
-    {
-        ArgumentNullException.ThrowIfNull(siteTimeZone);
-
-        if (monthNumber is not { } month || month is < 1 or > 12)
-        {
-            return UtcBounds(periodStart, periodEnd, siteTimeZone);
-        }
-
-        var first = new DateOnly(periodStart.Year, month, 1);
-        var last = first.AddMonths(1).AddDays(-1);
-        var from = first > periodStart ? first : periodStart;
-        var to = last < periodEnd ? last : periodEnd;
-
-        return from > to ? null : UtcBounds(from, to, siteTimeZone);
-    }
+        => Ecr.Domain.Services.CellWindowRule.Resolve(periodStart, periodEnd, monthNumber, spec: null, siteTimeZone);
 
     /// <summary>Напіввідкритий інтервал <c>[StartUtc, EndUtc)</c> у UTC.</summary>
     /// <param name="StartUtc">Початок, включно.</param>
