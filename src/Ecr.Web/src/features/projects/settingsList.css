@@ -17,7 +17,8 @@
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--mantine-color-dimmed);
+  /* ⛔ axe color-contrast (e2e 18.12): приглушений текст на тлі hover не проходить 4.5:1 у темній темі — основний колір. */
+  color: var(--mantine-color-text);
 }
 
 .ecr-srow {
