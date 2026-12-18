@@ -246,11 +246,11 @@ public sealed class RowWindowMapTests
 
         Assert.True(value.IsCurrent);
 
-        value.Record(RowWindowValueStatus.Partial, RowWindowComputedBy.Local, 1042.3m, "Sm3/h", 269.258m,
+        value.Record(RowWindowValueStatus.Partial, RowWindowComputedBy.Local, 1042.3m, "Sm3/h", 250.125m,
             0.000277777777777778m, pointCount: 12, percentGood: 93.456m, errorCode: null);
 
         // decimal(5,2) у базі: округлення явне, а не мовчки драйвером.
-        Assert.Equal((RowWindowValueStatus.Partial, 93.46m, 269.258m), (value.Status, value.PercentGood, value.ValueTarget));
+        Assert.Equal((RowWindowValueStatus.Partial, 93.46m, 250.125m), (value.Status, value.PercentGood, value.ValueTarget));
 
         value.Supersede();
         Assert.False(value.IsCurrent);

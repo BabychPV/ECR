@@ -68,7 +68,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
     public async Task Нова_подія_створює_рядок_EF_id_із_часом_у_поясі_проєкту_і_зв_язок_Synced()
     {
         await using var stand = await ArrangeAsync();
-        var source = new FakeEventSource(Ev("E1", Start, End, category: "V8", volume: 269.258m));
+        var source = new FakeEventSource(Ev("E1", Start, End, category: "V8", volume: 250.125m));
 
         await RunAsync(stand, source);
 
@@ -79,7 +79,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
         Assert.Equal(new DateTime(2026, 1, 28, 14, 9, 20), cells[stand.StartColumn].Date);
         Assert.Equal(new DateTime(2026, 1, 28, 14, 24, 50), cells[stand.EndColumn].Date);
         Assert.Equal("Flaring HP", cells[stand.NameColumn].Text);
-        Assert.Equal(269.258m, cells[stand.VolumeColumn].Numeric);
+        Assert.Equal(250.125m, cells[stand.VolumeColumn].Numeric);
         Assert.Equal(stand.V8EntryId, cells[stand.CategoryColumn].EntryId);
 
         var link = Assert.Single(await LinksAsync(stand));
@@ -99,7 +99,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
     public async Task Повторний_прогін_ідемпотентний_без_дублів_і_зайвих_записів()
     {
         await using var stand = await ArrangeAsync();
-        var source = new FakeEventSource(Ev("E1", Start, End, category: "V8", volume: 269.258m));
+        var source = new FakeEventSource(Ev("E1", Start, End, category: "V8", volume: 250.125m));
 
         await RunAsync(stand, source);
         var version = await RowVersionAsync(stand, "EF-E1");
@@ -142,7 +142,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
             groups.WithGroup(group.Id, [memberRegistryId]);
         }
 
-        var source = new FakeEventSource(Ev("E1", Start, End, category: "V8", volume: 269.258m));
+        var source = new FakeEventSource(Ev("E1", Start, End, category: "V8", volume: 250.125m));
 
         await RunAsync(stand, source, freshContainer: true, groups: groups);
 
@@ -163,7 +163,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
         var groups = new FakePermitGroupResolver();
         _groupsOverride = groups;
         await using var stand = await ArrangeAsync();
-        var source = new FakeEventSource(Ev("E1", Start, End, category: "V8", volume: 269.258m));
+        var source = new FakeEventSource(Ev("E1", Start, End, category: "V8", volume: 250.125m));
 
         await RunAsync(stand, source, freshContainer: true, groups: groups);
 
@@ -1733,7 +1733,7 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
     public async Task Під_маркером_міграції_версії_задача_нічого_не_пише_а_після_зняття_підхоплює_події()
     {
         await using var stand = await ArrangeAsync();
-        var source = new FakeEventSource(Ev("E1", Start, End, category: "V8", volume: 269.258m));
+        var source = new FakeEventSource(Ev("E1", Start, End, category: "V8", volume: 250.125m));
 
         string? original;
         await using (var db = sql.CreateContext())

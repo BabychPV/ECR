@@ -66,7 +66,7 @@ export const storedRows: RegistryRow[] = [
     values: {
       STREAM: { value: '162', display: '1D-2 · HP Separator Gas', unit: null },
       CASE_NAME: { value: '370 Winter', display: null, unit: null },
-      T_C: { value: '49.9999977539011', display: null, unit: 'degC' },
+      T_C: { value: '45.1234567891234', display: null, unit: 'degC' },
     },
   },
   {

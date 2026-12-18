@@ -26,7 +26,7 @@ const Row: RegistryRow = {
   values: {
     CASE: { value: '77', display: '370 Summer', unit: null },
     COMPONENT: { value: '3', display: 'Nitrogen', unit: null },
-    MOL_PCT: { value: '1.435977', display: null, unit: '%' },
+    MOL_PCT: { value: '1.500123', display: null, unit: '%' },
   },
 };
 
@@ -88,7 +88,7 @@ describe('batchItems', () => {
 
   it('повернення значення до серверного — вже не зміна', () => {
     let rows = setValue([fromServer(Row)], 'e501', 'MOL_PCT', '2');
-    rows = setValue(rows, 'e501', 'MOL_PCT', '1.435977');
+    rows = setValue(rows, 'e501', 'MOL_PCT', '1.500123');
     expect(dirtyCount(rows)).toBe(0);
   });
 

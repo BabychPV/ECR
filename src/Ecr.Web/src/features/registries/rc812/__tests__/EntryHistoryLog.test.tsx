@@ -40,7 +40,7 @@ const item = (over: Partial<RegistryEntryHistoryItem>): RegistryEntryHistoryItem
 const firstPage: RegistryEntryHistoryPage = {
   items: [
     item({ field: 'STREAM', oldValue: '161', oldDisplay: '1D-1 · LP Gas', newValue: '162', newDisplay: '1D-2 · HP Separator Gas' }),
-    item({ field: 'T_C', oldValue: '48.1', newValue: '49.9999977539011', byDisplayName: null, byUserId: null }),
+    item({ field: 'T_C', oldValue: '48.1', newValue: '45.1234567891234', byDisplayName: null, byUserId: null }),
   ],
   nextCursor: 'c2',
   totalCount: 3,
@@ -146,7 +146,7 @@ describe('Журнал змін запису довідника (RT-15)', () => 
     if (row === undefined) throw new Error('немає рядка');
     expect(within(row).getByText('Unknown (background job)')).toBeDefined();
     expect(within(row).getByText('Temperature')).toBeDefined();
-    expect(within(row).getByText('49.9999977539011')).toBeDefined();
+    expect(within(row).getByText('45.1234567891234')).toBeDefined();
   });
 
   it('ранні зміни — наступною сторінкою за курсором сервера', async () => {

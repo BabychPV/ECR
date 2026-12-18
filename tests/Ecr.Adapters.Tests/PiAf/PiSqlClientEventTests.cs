@@ -77,7 +77,7 @@ public sealed class PiSqlClientEventTests
     {
         using var table = View();
         table.Rows.Add(Ef1, "HP flare", "FlareEvent", Start, End, @"\\AF\HP", "E", "Category", "V8", null);
-        table.Rows.Add(Ef1, "HP flare", "FlareEvent", Start, End, @"\\AF\HP", "E", "Volume", "269.258", "Sm3");
+        table.Rows.Add(Ef1, "HP flare", "FlareEvent", Start, End, @"\\AF\HP", "E", "Volume", "250.125", "Sm3");
         table.Rows.Add(Ef1, "HP flare", "FlareEvent", Start, End, @"\\AF\HP", "P", "Season", "Winter", null);
 
         var result = await Read(table);
@@ -87,7 +87,7 @@ public sealed class PiSqlClientEventTests
         Assert.Equal(Ef1.ToString(), single.EventId);
         Assert.Equal(("HP flare", Start, End, @"\\AF\HP"), (single.Name, single.StartUtc, single.EndUtc, single.PrimaryElementPath));
         Assert.Equal(["Category", "Volume", "Season"], single.Attributes.Select(a => a.Name));
-        Assert.Equal(269.258m, single.Attributes[1].ValueNumeric);
+        Assert.Equal(250.125m, single.Attributes[1].ValueNumeric);
         Assert.Equal("Sm3", single.Attributes[1].SourceUnitSymbol);
         Assert.Equal(SourceEventAttributeScope.PrimaryElement, single.Attributes[2].Scope);
     }

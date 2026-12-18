@@ -123,12 +123,12 @@ internal sealed class ScopeStand
     public const int PercentUnit = 41;
     public const int SubstanceCount = 11;
 
-    private const decimal Volume = 269.258m;
-    private const decimal Density = 0.9589m;
+    private const decimal Volume = 250.125m;
+    private const decimal Density = 0.9494m;
     private const decimal SulphurWt = 17.5m;
 
-    /// <summary>269.258 · 0.9589 кг → т.</summary>
-    public const decimal ExpectedMass = 0.2581914962m;
+    /// <summary>250.125 · 0.9494 кг → т.</summary>
+    public const decimal ExpectedMass = 0.237468675m;
 
     /// <summary>Речовини 901…911 — порядок <c>Ordinal</c>.</summary>
     public static readonly long[] SubstanceIds = [.. Enumerable.Range(901, SubstanceCount).Select(i => (long)i)];

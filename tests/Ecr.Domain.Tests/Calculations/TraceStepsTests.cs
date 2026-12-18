@@ -20,7 +20,7 @@ namespace Ecr.Domain.Tests.Calculations;
 public sealed class TraceStepsTests
 {
     private const string Json =
-        """{"v":1,"expr":"CONVERT(!V_Sm3 * @Rho20, 'kg', 't') — тонни","result":"0.2581914962","unit":"t","inputs":[{"kind":"arg","code":"Rho20","value":"0.9589"}]}""";
+        """{"v":1,"expr":"CONVERT(!V_Sm3 * @Rho20, 'kg', 't') — тонни","result":"0.237468675","unit":"t","inputs":[{"kind":"arg","code":"Rho20","value":"0.9494"}]}""";
 
     [Fact]
     public void Прапор_вимкнено_за_замовчуванням_і_зміна_повідомляє_про_себе()
@@ -42,7 +42,7 @@ public sealed class TraceStepsTests
     {
         var step = new CalculationStep(1, 202601, 1, "M_t");
 
-        step.Describe("!V_Sm3 * @Rho20", 0.2581914962m, Json, resultId: 5);
+        step.Describe("!V_Sm3 * @Rho20", 0.237468675m, Json, resultId: 5);
 
         Assert.Null(step.TraceJsonText);
         Assert.NotNull(step.TraceJsonGz);

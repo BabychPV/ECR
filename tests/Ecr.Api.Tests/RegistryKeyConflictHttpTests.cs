@@ -49,7 +49,7 @@ public sealed class RegistryKeyConflictHttpTests(SqlServerFixture sql)
         using var client = await SignedInAsync(app);
         var fixture = await SeedAsync(isTemporal: false);
 
-        var first = await PostAsync(client, fixture, id: null, $"E1{fixture.Tag}", "1D-2", "370 Winter", 49.9999977539011000m);
+        var first = await PostAsync(client, fixture, id: null, $"E1{fixture.Tag}", "1D-2", "370 Winter", 45.1234567891234000m);
         Assert.True(first.StatusCode == HttpStatusCode.Created, $"{first.StatusCode}: {await first.Content.ReadAsStringAsync()}\n{app.ErrorsText}");
         var firstId = JsonDocument.Parse(await first.Content.ReadAsStringAsync()).RootElement.GetProperty("id").GetInt64();
 

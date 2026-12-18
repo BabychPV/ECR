@@ -33,7 +33,7 @@ public sealed class TraceJsonTests
 
         Assert.Equal(1, root.GetProperty("v").GetInt32());
         Assert.Equal("CONVERT(!V_Sm3 * @Rho20, 'kg', 't')", root.GetProperty("expr").GetString());
-        Assert.Equal("0.2581914962", root.GetProperty("result").GetString());
+        Assert.Equal("0.237468675", root.GetProperty("result").GetString());
         Assert.Equal("t", root.GetProperty("unit").GetString());
         Assert.Equal(JsonValueKind.Null, root.GetProperty("error").ValueKind);
 
@@ -42,12 +42,12 @@ public sealed class TraceJsonTests
 
         var volume = inputs[0];
         Assert.Equal("formula", volume.GetProperty("kind").GetString());
-        Assert.Equal("269.258", volume.GetProperty("value").GetString());
+        Assert.Equal("250.125", volume.GetProperty("value").GetString());
         Assert.Equal("Sm3", volume.GetProperty("unit").GetString());
 
         var density = inputs[1];
         Assert.Equal("arg", density.GetProperty("kind").GetString());
-        Assert.Equal("0.9589", density.GetProperty("value").GetString());
+        Assert.Equal("0.9494", density.GetProperty("value").GetString());
         var cell = density.GetProperty("cell");
         Assert.Equal(500, cell.GetProperty("tableInstanceId").GetInt64());
         Assert.Equal("E-2026-01-001", cell.GetProperty("row").GetString());
@@ -156,7 +156,7 @@ public sealed class TraceJsonTests
         var off = await new ScopeStand().RunAsync(TraceLevel.Off);
 
         Assert.Equal(["Volume", "Rho20", "S_wt"], shown.Inputs!.Select(a => a.ArgumentCode));
-        Assert.Equal(0.9589m, Assert.Single(shown.Inputs!, a => a.ArgumentCode == "Rho20").Value);
+        Assert.Equal(0.9494m, Assert.Single(shown.Inputs!, a => a.ArgumentCode == "Rho20").Value);
         Assert.Empty(hidden.Inputs!);
         Assert.Empty(off.Inputs!);
     }
@@ -202,13 +202,13 @@ public sealed class TraceJsonTests
         recorder.Step(
             "M_t",
             "CONVERT(!V_Sm3 * @Rho20, 'kg', 't')",
-            0.2581914962m,
+            0.237468675m,
             detail: new TraceDetail(
                 "t",
                 [
-                    new TraceInput(TraceInputKind.Formula, "V_Sm3", "269.258", "Sm3"),
+                    new TraceInput(TraceInputKind.Formula, "V_Sm3", "250.125", "Sm3"),
                     new TraceInput(
-                        TraceInputKind.Argument, "Rho20", "0.9589", "kg_per_Sm3",
+                        TraceInputKind.Argument, "Rho20", "0.9494", "kg_per_Sm3",
                         new TraceCell(500, "E-2026-01-001", "Rho20")),
                     new TraceInput(TraceInputKind.Constant, "K_MASS", "0.0024", "t_per_t", SubstanceEntryId: 905),
                     new TraceInput(TraceInputKind.Period, "Hours", "744", null),
@@ -221,7 +221,7 @@ public sealed class TraceJsonTests
         // Апостроф у виразі лишається апострофом: вираз у БД читається очима.
         Assert.Contains("'kg'", raw, StringComparison.Ordinal);
         Assert.Equal(1, root.GetProperty("v").GetInt32());
-        Assert.Equal("0.2581914962", root.GetProperty("result").GetString());
+        Assert.Equal("0.237468675", root.GetProperty("result").GetString());
         Assert.Equal("t", root.GetProperty("unit").GetString());
         Assert.Equal(JsonValueKind.Null, root.GetProperty("masked").ValueKind);
         Assert.Equal(JsonValueKind.Null, root.GetProperty("error").ValueKind);
