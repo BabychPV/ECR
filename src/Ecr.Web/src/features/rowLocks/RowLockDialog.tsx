@@ -6,8 +6,7 @@ import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { todayDateOnly } from '@/shared/format/dateOnly';
 import { t } from '@/shared/i18n';
 import type { RowLockDto } from '@/features/documents/rowLocks/api';
-import { lockFormError, lockFormErrorText, lockRequest, MaxNoteLength, type LockForm } from './rowLockForm';
-import { lockHint } from './rowLockModel';
+import { existingLockText, lockFormError, lockFormErrorText, lockRequest, MaxNoteLength, type LockForm } from './rowLockForm';
 import type { LockTable } from './rowLockModel';
 import { useCreateRowLocks } from './useCreateRowLocks';
 
@@ -82,7 +81,7 @@ export default function RowLockDialog({ documentId, periodKey, table, rows, exis
             <List size="sm">
               {existingLocks.map((existing) => (
                 <List.Item key={existing.id}>
-                  {rows.find((row) => row.rowKey === existing.rowKey)?.label ?? existing.rowKey}: {lockHint(existing)}
+                  {rows.find((row) => row.rowKey === existing.rowKey)?.label ?? existing.rowKey}: {existingLockText(existing)}
                 </List.Item>
               ))}
             </List>
