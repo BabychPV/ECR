@@ -267,7 +267,8 @@ public sealed class IntegrationCellPatcher(
             // ✎ D-603/D-118: умови доступу зрізів — одні на спробу: відсів «потрібне підтвердження» в плані й рішення
             // обробника питають про ті самі екземпляри (обидва — поза транзакцією запису; під блокуванням обробник читає
             // своє заново). Нова спроба (гонка за рядок) — нові умови.
-            using (access.ReuseSliceContexts())
+            // Пряме конструювання в старих тестах передає access = null — тоді без повторного використання умов.
+            using (access?.ReuseSliceContexts())
             {
                 await PlanAsync(pending, ct).ConfigureAwait(false);
 
