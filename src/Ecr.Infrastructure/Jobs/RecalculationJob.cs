@@ -1967,7 +1967,7 @@ public sealed partial class RecalculationJob(
     /// ✎ B2 L4: <see cref="ReaderPeriodsOfOwnersAsync"/> рік за роком — кожен рік скоупу зі своїм маршрутом
     /// (<see cref="ComputedRoutingOfYearAsync"/>); рік, чия версія не маршрутизує обчислювані, нічого не дає.
     /// </summary>
-    private async Task<IReadOnlyList<int>> ReaderPeriodsByYearAsync(
+    internal async Task<IReadOnlyList<int>> ReaderPeriodsByYearAsync(
         long documentId, IReadOnlyCollection<int> scope, CancellationToken ct)
     {
         var result = new List<int>();
@@ -2003,7 +2003,7 @@ public sealed partial class RecalculationJob(
         foreach (var year in scope.Select(p => new PeriodKey(p).Year).Distinct())
         {
             candidates.AddRange(
-                (await monthRouter!.YearPeriodKeysAsync(routing.ProjectId, year, ct).ConfigureAwait(false))
+                (await OwnerYearKeysAsync(routing.ProjectId, year, ct).ConfigureAwait(false))
                 .Where(key => !scope.Contains(key)));
         }
 
@@ -2119,7 +2119,7 @@ public sealed partial class RecalculationJob(
             var key = (routing.DocumentId, year);
             if (!_ownerReaderInstances.TryGetValue(key, out var ofYear))
             {
-                var yearKeys = (await monthRouter!.YearPeriodKeysAsync(routing.ProjectId, year, ct).ConfigureAwait(false)).ToList();
+                var yearKeys = await OwnerYearKeysAsync(routing.ProjectId, year, ct).ConfigureAwait(false);
                 var boundTableDefIds = meta.Bound.Select(b => b.TableDefId).Distinct().ToList();
                 ofYear = [.. (await db.TableInstances
                         .AsNoTracking()
@@ -2131,7 +2131,6 @@ public sealed partial class RecalculationJob(
                         .Distinct()
                         .OrderBy(i => i.PeriodKeyValue)
                         .ThenBy(i => i.TableDefId)
-                        .Take(MaxBindings)
                         .ToListAsync(ct)
                         .ConfigureAwait(false))
                     .Select(i => (i.PeriodKeyValue, i.TableDefId))];
@@ -2141,7 +2140,23 @@ public sealed partial class RecalculationJob(
             result.AddRange(ofYear.Where(i => candidates.Contains(i.PeriodKeyValue)));
         }
 
-        return result;
+        // ✎ Огляд #1337 (AC-R2): стеля — після фільтра кандидатів, як доти (запит року без стелі: пар «період × таблиця»
+        // не більше 12 × таблиць шаблону), інакше стеля на весь рік обрізала б пізні місяці.
+        return [.. result.Take(MaxBindings)];
+    }
+
+    /// <summary>✎ Огляд #1337 (AC-R2): ключі періодів року проєкту — один запит маршрутизатора на (проєкт, рік) за виконання.</summary>
+    private readonly Dictionary<(int ProjectId, int Year), List<int>> _ownerYearKeys = [];
+
+    private async Task<List<int>> OwnerYearKeysAsync(int projectId, int year, CancellationToken ct)
+    {
+        if (!_ownerYearKeys.TryGetValue((projectId, year), out var keys))
+        {
+            keys = [.. await monthRouter!.YearPeriodKeysAsync(projectId, year, ct).ConfigureAwait(false)];
+            _ownerYearKeys[(projectId, year)] = keys;
+        }
+
+        return keys;
     }
 
     private async Task<OwnerReaderMetadata?> LoadOwnerReaderMetadataAsync(int templateVersionId, CancellationToken ct)
