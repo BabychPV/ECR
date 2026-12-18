@@ -757,6 +757,7 @@ public static class DependencyInjection
         services.AddScoped<ISourceDryRunStore, SourceDryRunStore>(); // integ-pi-source-wizard lane 4
         services.AddScoped<ISourceEventMapStore, SourceEventMapStore>();
         services.AddScoped<IRowWindowMapStore, RowWindowMapStore>(); // HSE301 A1
+        services.AddScoped<ICellSourceBindingStore, CellSourceBindingStore>(); // D-603
         services.AddScoped<ICollectionScheduleStore, CollectionScheduleStore>();
         services.AddScoped<IDataSourceStore, DataSourceStore>();
         services.AddScoped<ICollectionRunReader, CollectionRunReader>();

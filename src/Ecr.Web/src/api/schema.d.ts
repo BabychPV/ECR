@@ -3416,6 +3416,334 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cell-bindings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Прив'язує кілька місячних колонок одного рядка до одного тега (N прив'язок однією транзакцією); `dryRun` —
+         *     лише показує, що вийшло б, і межі вікна. Право `Integration.Manage` і грант `Manage` на проєкти таблиці.
+         * @description `201` (пробний запуск — `200`); `409 ECR-INT-0409` (`bindingTargetIsFormula`,
+         *     `bindingTargetHasLegacyMap`, `bindingRoutedTable`, `bindingCellTaken`); `422 ECR-INT-0422`
+         *     (`bindingNotMonthColumn`, `bindingTargetNotNumeric`, `bindingColumnsNotOneTable`, `cellWindow.*`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["CreateCellBindingsCommand"];
+                    "application/json": components["schemas"]["CreateCellBindingsCommand"];
+                    "text/json": components["schemas"]["CreateCellBindingsCommand"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CreateCellBindingsResult"];
+                        "text/json": components["schemas"]["CreateCellBindingsResult"];
+                        "text/plain": components["schemas"]["CreateCellBindingsResult"];
+                    };
+                };
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CreateCellBindingsResult"];
+                        "text/json": components["schemas"]["CreateCellBindingsResult"];
+                        "text/plain": components["schemas"]["CreateCellBindingsResult"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cell-bindings/window-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Межі вікна для 12 місяців року в поясі проєкту таблиці (місцевий час і UTC) — те саме правило, що в синку, щоб
+         *     клієнт не дублював логіку. Право `Integration.View` або `Integration.Manage`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["CellWindowPreviewRequest"];
+                    "application/json": components["schemas"]["CellWindowPreviewRequest"];
+                    "text/json": components["schemas"]["CellWindowPreviewRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CellWindowPreviewDto"];
+                        "text/json": components["schemas"]["CellWindowPreviewDto"];
+                        "text/plain": components["schemas"]["CellWindowPreviewDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cell-bindings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Змінює згортку, форму ряду, вікно й дозвіл ручного значення. Право `Integration.Manage` і грант `Manage`.
+         * @description Знята чи відсутня — `404`; `rowVersion` не збігається — `409 cellBindingConcurrency`.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Прив'язка. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["UpdateCellBindingCommand"];
+                    "application/json": components["schemas"]["UpdateCellBindingCommand"];
+                    "text/json": components["schemas"]["UpdateCellBindingCommand"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CellBindingDto"];
+                        "text/json": components["schemas"]["CellBindingDto"];
+                        "text/plain": components["schemas"]["CellBindingDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /**
+         * Знімає прив'язку (`IsActive = 0`): значення PI й позначки ручного значення лишаються. Право
+         *     `Integration.Manage` і грант `Manage`.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Прив'язка. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/collection-runs": {
         parameters: {
             query?: never;
@@ -34993,6 +35321,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tables/{tableDefId}/cell-bindings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Чинні прив'язки таблиці шаблону. Право `Integration.View` або `Integration.Manage`.
+         * @description Таблиці немає чи її видалено — `404 ECR-INT-0405` (`table`).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Таблиця шаблону. */
+                    tableDefId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CellBindingDto"][];
+                        "text/json": components["schemas"]["CellBindingDto"][];
+                        "text/plain": components["schemas"]["CellBindingDto"][];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/template-versions/{id}": {
         parameters: {
             query?: never;
@@ -41027,8 +41421,11 @@ export interface components {
              */
             steps: number;
         };
-        /** @enum {unknown} */
-        AggregationKind: "Sum" | "Avg" | "Min" | "Max" | "Last" | "First" | "TimeWeightedAvg" | "TimeIntegral" | null;
+        /**
+         * @description Як згорнути точки періоду в одне число (`D-118`).
+         * @enum {unknown}
+         */
+        AggregationKind: "Sum" | "Avg" | "Min" | "Max" | "Last" | "First" | "TimeWeightedAvg" | "TimeIntegral";
         /** @description A column added to a sources table of the AIR type (P1 06.11 «Add as new column»), for the card headers. */
         AirAddedColumnDto: {
             /** @description Column (registry field) code, e.g. `FILE_B`. */
@@ -43432,6 +43829,76 @@ export interface components {
              */
             windowLastDay: string;
         };
+        /** @description Прив'язка комірки до PI у відповіді (`D-603`). */
+        CellBindingDto: {
+            /** @description Згортка точок вікна. */
+            aggregation: components["schemas"]["AggregationKind"];
+            /** @description Чи можна замінити значення PI ручним. */
+            allowManualOverride: boolean;
+            /** @description Код колонки. */
+            columnCode: string;
+            /**
+             * Format: int32
+             * @description Місячна колонка.
+             */
+            columnDefId: number;
+            /**
+             * Format: int32
+             * @description Мапінг, що збирає тег; у пробному запуску з новим мапінгом — `0`.
+             */
+            entityFieldMapId: number;
+            /**
+             * Format: int32
+             * @description Ідентифікатор `ext.CellSourceBinding`; у пробному запуску (`dryRun`) — `0`.
+             */
+            id: number;
+            /** @description Чи діє прив'язка. */
+            isActive: boolean;
+            /** @description Ряд ступінчастий. */
+            isStep: boolean;
+            /**
+             * Format: int32
+             * @description Місяць колонки (1…12).
+             */
+            monthNumber: null | number;
+            /** @description Ключ рядка шаблону. */
+            rowKey: string;
+            /** @description Версія для оптимістичного блокування (hex); у пробному запуску — порожньо. */
+            rowVersion: string;
+            /**
+             * Format: int32
+             * @description Сутність джерела.
+             */
+            sourceEntityId: number;
+            /** @description Поле (тег/атрибут) у джерелі. */
+            sourceField: string;
+            /**
+             * Format: int32
+             * @description Таблиця шаблону.
+             */
+            tableDefId: number;
+            /** @description Вікно комірки. */
+            window: components["schemas"]["CellWindowDto"];
+        };
+        /** @description Мапінг, що збирає тег прив'язок (якір збору). */
+        CellBindingFieldMapDto: {
+            /** @description `true` — мапінгу пари не було, заведено «сирий» (без адресата, `D-118`); `false` — використано наявний. */
+            created: boolean;
+            /**
+             * Format: int32
+             * @description Ідентифікатор `ext.EntityFieldMap`; у пробному запуску з новим мапінгом — `null`.
+             */
+            id: null | number;
+            /** @description Чи мапінг збирає; на паузі — прив'язки значень не отримають, доки його не відновлять. */
+            isActive: boolean;
+            /**
+             * Format: int32
+             * @description Сутність джерела.
+             */
+            sourceEntityId: number;
+            /** @description Поле в джерелі. */
+            sourceField: string;
+        };
         /** @description ✎ C-1 (D-475): стан помилки формули комірки зрізу. */
         CellCalcErrorDto: {
             /** @description Код (`#DIV/0`, `#REF`, `#VALUE`, `#UNIT`, `#BUDGET`, `#N/A`, `#MULTI`…). */
@@ -43956,6 +44423,94 @@ export interface components {
             reset: boolean;
             /** @description Ключі рядків; рядка немає в зрізі — `unknownCell`. */
             rowKeys?: null | string[];
+        };
+        /** @description Вікно комірки в запиті й відповіді (`D-603`): межа = (зсув місяця, день, година), кінець виключно. */
+        CellWindowDto: {
+            /**
+             * Format: int32
+             * @description День кінця, виключно (1…31; 0 — останній день місяця).
+             */
+            endDay: number;
+            /**
+             * Format: int32
+             * @description Година кінця, виключно (0…23).
+             */
+            endHour: number;
+            /**
+             * Format: int32
+             * @description Зсув місяця кінця (−12…12).
+             */
+            endMonthOffset: number;
+            /** @description Вид вікна; `CalendarMonth` — решта полів ігнорується. */
+            kind: components["schemas"]["CellWindowKind"];
+            /**
+             * Format: int32
+             * @description День початку (1…31; 0 — останній день місяця).
+             */
+            startDay: number;
+            /**
+             * Format: int32
+             * @description Година початку (0…23) у поясі проєкту.
+             */
+            startHour: number;
+            /**
+             * Format: int32
+             * @description Зсув місяця початку від місяця колонки (−12…12).
+             */
+            startMonthOffset: number;
+        };
+        /**
+         * @description Вид вікна комірки місячної колонки (`D-603`).
+         * @enum {unknown}
+         */
+        CellWindowKind: "CalendarMonth" | "Custom";
+        /** @description Межі вікна одного місяця року. */
+        CellWindowMonthDto: {
+            /**
+             * Format: date-time
+             * @description Початок, UTC.
+             */
+            fromUtc: string;
+            /** @description Початок у поясі проєкту, включно (`yyyy-MM-ddTHH:mm`, без зони). */
+            localFrom: string;
+            /** @description Кінець у поясі проєкту, виключно (`yyyy-MM-ddTHH:mm`, без зони). */
+            localTo: string;
+            /**
+             * Format: int32
+             * @description Місяць колонки (1…12).
+             */
+            month: number;
+            /**
+             * Format: date-time
+             * @description Кінець, UTC (виключно).
+             */
+            toUtc: string;
+        };
+        /** @description Межі вікна для 12 місяців року — те саме правило, що в синку (`CellWindowRule`). */
+        CellWindowPreviewDto: {
+            /** @description 12 місяців по порядку. */
+            months: components["schemas"]["CellWindowMonthDto"][];
+            /** @description Пояс (IANA), у якому пораховано межі. */
+            timeZoneId: string;
+            /**
+             * Format: int32
+             * @description Рік.
+             */
+            year: number;
+        };
+        /** @description Запит меж вікна на рік. */
+        CellWindowPreviewRequest: {
+            /**
+             * Format: int32
+             * @description Таблиця, за проєктом якої брати пояс; `null` — пояс майданчика за замовчуванням.
+             */
+            tableDefId: null | number;
+            window: null | components["schemas"]["CellWindowDto"];
+            /**
+             * Format: int32
+             * @description Рік (2000…2100).
+             */
+            year: number;
         };
         /**
          * @description Клас структурної зміни (документ 10 «Еволюція схеми»).
@@ -44847,6 +45402,40 @@ export interface components {
             sourceEntityName: null | string;
             /** @description Один зі статусів `CollectionCoverage.KnownStatuses` (`src/Ecr.Domain/Entities/Integration/IntegrationLogs.cs`): події матеріалізації й синку довідника. */
             status: string;
+        };
+        /** @description Прив'язка кількох місячних колонок одного рядка до одного тега. */
+        CreateCellBindingsCommand: {
+            /** @description Згортка точок вікна (8 видів). */
+            aggregation: components["schemas"]["AggregationKind"];
+            /** @description Чи можна замінити значення PI ручним; `null` — так (`D-603`, відповідь 3). */
+            allowManualOverride: null | boolean;
+            /** @description Місячні колонки однієї таблиці (головний сценарій — M1..M12 рядка). */
+            columnDefIds: number[];
+            /** @description `true` — лише перевірити й показати, що вийшло б, нічого не записуючи. */
+            dryRun: boolean;
+            /** @description Ряд ступінчастий. */
+            isStep: boolean;
+            /** @description Ключ рядка шаблону. */
+            rowKey: string;
+            /**
+             * Format: int32
+             * @description Сутність джерела.
+             */
+            sourceEntityId: number;
+            /** @description Поле (тег/атрибут) у джерелі. */
+            sourceField: string;
+            window: null | components["schemas"]["CellWindowDto"];
+        };
+        /** @description Результат прив'язки рядка. */
+        CreateCellBindingsResult: {
+            /** @description Прив'язки за колонками в порядку запиту. */
+            bindings: components["schemas"]["CellBindingDto"][];
+            /** @description Пробний запуск: нічого не записано. */
+            dryRun: boolean;
+            /** @description Мапінг-якір збору. */
+            fieldMap: components["schemas"]["CellBindingFieldMapDto"];
+            /** @description Межі вікна на рік першого проєкту таблиці (поточний рік у поясі проєкту). */
+            windowPreview: components["schemas"]["CellWindowPreviewDto"];
         };
         /** @description Тіло створення розкладу. */
         CreateCollectionScheduleRequest: {
@@ -62890,6 +63479,18 @@ export interface components {
             affectedRows: number;
             /** @description Entries whose window was reopened (topmost ancestor first, the node last); empty — it was live. */
             restoredIds: number[];
+        };
+        /** @description Зміна прив'язки; комірка (колонка, рядок) і тег — її ключ і не змінюються. */
+        UpdateCellBindingCommand: {
+            /** @description Згортка. */
+            aggregation: components["schemas"]["AggregationKind"];
+            /** @description Чи можна замінити значення PI ручним. */
+            allowManualOverride: boolean;
+            /** @description Ряд ступінчастий. */
+            isStep: boolean;
+            /** @description Версія, яку бачив клієнт; інша — `409`; `null` — без перевірки. */
+            rowVersion: null | string;
+            window: null | components["schemas"]["CellWindowDto"];
         };
         /** @description Тіло зміни розкладу. */
         UpdateCollectionScheduleRequest: {

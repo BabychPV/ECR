@@ -1,0 +1,447 @@
+// src/Ecr.Application/Sources/CellBindings/CellBindingHandlers.cs
+using System.Globalization;
+using Ecr.Application.Common;
+using Ecr.Application.Errors;
+using Ecr.Application.Integration;
+using Ecr.Application.Ports;
+using Ecr.Application.Security;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.External;
+using Ecr.Domain.Errors;
+using Ecr.Domain.ValueObjects;
+
+namespace Ecr.Application.Sources.CellBindings;
+
+/// <summary>
+/// ✎ D-603: прив'язки таблиці шаблону й межі вікна на рік. Право <c>Integration.View</c> або <c>Integration.Manage</c>.
+/// </summary>
+/// <param name="store">Сховище прив'язок.</param>
+/// <param name="access">Рішення доступу.</param>
+/// <param name="currentUser">Поточний користувач.</param>
+public sealed class ListCellBindingsHandler(
+    ICellSourceBindingStore store, IAccessDecisionService access, ICurrentUser currentUser)
+{
+    /// <summary>Чинні прив'язки таблиці — один запит; порожньо — перевірка, що таблиця є (інакше 404).</summary>
+    /// <param name="tableDefId">Таблиця шаблону.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<IReadOnlyList<CellBindingDto>> ListAsync(int tableDefId, CancellationToken ct)
+    {
+        await PermissionCheck
+            .RequireAnyAsync(access, currentUser, [ListDataSourcesHandler.Permission, SaveDataSourceHandler.Permission], ct)
+            .ConfigureAwait(false);
+
+        var rows = await store.ListActiveAsync(tableDefId, ct).ConfigureAwait(false);
+        if (rows.Count == 0)
+        {
+            // ⚠ Другий запит — лише коли прив'язок немає: «таблиці нема» і «прив'язок нема» мусять відрізнятися.
+            await CellBindingSupport.RequireTableAsync(store, tableDefId, ct).ConfigureAwait(false);
+        }
+
+        return [.. rows.Select(CellBindingSupport.ToDto)];
+    }
+
+    /// <summary>Межі вікна для 12 місяців року в поясі проєкту таблиці — те саме правило, що в синку.</summary>
+    /// <param name="request">Рік, вікно, таблиця (для поясу).</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<CellWindowPreviewDto> PreviewAsync(CellWindowPreviewRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        await PermissionCheck
+            .RequireAnyAsync(access, currentUser, [ListDataSourcesHandler.Permission, SaveDataSourceHandler.Permission], ct)
+            .ConfigureAwait(false);
+
+        if (request.Year is < CellBindingSupport.MinYear or > CellBindingSupport.MaxYear)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.RequestInvalid,
+                $"Рік прев'ю вікна — {CellBindingSupport.MinYear}…{CellBindingSupport.MaxYear}.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-REQ-0422.cellWindowPreviewYear",
+                    ["min"] = CellBindingSupport.MinYear,
+                    ["max"] = CellBindingSupport.MaxYear,
+                });
+        }
+
+        var spec = CellBindingSupport.ToSpec(request.Window);
+        if (request.TableDefId is { } tableDefId)
+        {
+            await CellBindingSupport.RequireTableAsync(store, tableDefId, ct).ConfigureAwait(false);
+        }
+
+        var zone = await CellBindingSupport.TimeZoneOfAsync(store, request.TableDefId, ct).ConfigureAwait(false);
+        return CellBindingSupport.Preview(request.Year, spec, zone);
+    }
+}
+
+/// <summary>
+/// ✎ D-603: прив'язує кілька місячних колонок одного рядка до одного тега PI — N прив'язок однією транзакцією.
+/// Право <c>Integration.Manage</c> і грант <c>Manage</c> на кожен проєкт, що використовує таблицю.
+/// </summary>
+/// <remarks>
+/// ⚠ Порядок — як у <see cref="CreateRowWindowMapHandler"/>: право першим, усі перевірки — до запису, слід у журналі
+/// структурних змін — в одній транзакції із записом. Тег збирає наявний мапінг пари (сутність, поле) — <c>UQ_EntityFieldMap</c>
+/// дає рівно один; немає — заводиться «сирий» (без адресата, <c>TargetRowKey NULL</c>, легально за <c>D-118</c>) на першу
+/// колонку запиту з одиницею колонки (як <c>CreateEntityFieldMapHandler</c>, F1-02).
+/// <para>
+/// ⛔ Відмови: колонка-формула — <c>409 bindingTargetIsFormula</c>; комірку вже адресує мапінг поля —
+/// <c>409 bindingTargetHasLegacyMap</c>; таблиця Q-17 — <c>409 bindingRoutedTable</c>; не місячна/не числова колонка —
+/// <c>422 bindingNotMonthColumn</c>/<c>bindingTargetNotNumeric</c>; вікно — <c>422 cellWindow.*</c>; комірку вже займає
+/// чинна прив'язка — <c>409 bindingCellTaken</c>.
+/// </para>
+/// </remarks>
+public sealed class CreateCellBindingsHandler(
+    ICellSourceBindingStore store,
+    ICollectionStore sources,
+    IAccessDecisionService access,
+    ICurrentUser currentUser,
+    IUnitOfWork uow,
+    IAuditWriter audit,
+    IClock clock,
+    IMonthColumnRouter monthRouter)
+{
+    /// <summary>Операція в журналі структурних змін.</summary>
+    public const string AuditOperation = "CreateCellSourceBinding";
+
+    /// <summary>Операція журналу для «сирого» мапінгу, заведеного разом із прив'язками.</summary>
+    public const string FieldMapAuditOperation = "CreateEntityFieldMap";
+
+    /// <summary>Прив'язує колонки рядка (або лише показує, що вийшло б, — <c>dryRun</c>).</summary>
+    /// <param name="command">Рядок, колонки, тег, згортка, вікно.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<CreateCellBindingsResult> HandleAsync(CreateCellBindingsCommand command, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        var profile = await PermissionCheck
+            .RequireAsync(access, currentUser, SaveDataSourceHandler.Permission, ct)
+            .ConfigureAwait(false);
+
+        var rowKey = command.RowKey?.Trim() ?? string.Empty;
+        var sourceField = command.SourceField?.Trim() ?? string.Empty;
+        var columnIds = command.ColumnDefIds ?? [];
+        if (rowKey.Length is 0 or > CellSourceBinding.MaxRowKeyLength
+            || sourceField.Length is 0 or > 200
+            || columnIds.Count is 0 or > CellBindingSupport.MaxColumns
+            || columnIds.Distinct().Count() != columnIds.Count)
+        {
+            throw CellBindingSupport.RequestInvalid(
+                "Потрібні ключ рядка (до 100 знаків), поле джерела (до 200) і від 1 до 12 різних колонок.");
+        }
+
+        CellBindingSupport.RequireAggregation(command.Aggregation);
+        var window = CellBindingSupport.ToSpec(command.Window);
+
+        var columns = await store.FindColumnsAsync(columnIds, ct).ConfigureAwait(false);
+        foreach (var id in columnIds.Where(id => !columns.ContainsKey(id)))
+        {
+            throw new NotFoundException(
+                ErrorCodes.EntityFieldMapTargetNotFound,
+                $"Колонки {id} немає, або її видалено.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-INT-0405.column",
+                    ["columnDefId"] = id.ToString(CultureInfo.InvariantCulture),
+                });
+        }
+
+        var ordered = columnIds.Select(id => columns[id]).ToList();
+        var tableDefId = ordered[0].TableDefId;
+        if (ordered.Any(c => c.TableDefId != tableDefId))
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.SourceUnitChanged,
+                "Прив'язка рядка — колонки однієї таблиці.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-INT-0422.bindingColumnsNotOneTable",
+                    ["tableDefId"] = tableDefId.ToString(CultureInfo.InvariantCulture),
+                });
+        }
+
+        var table = await CellBindingSupport.RequireTableAsync(store, tableDefId, ct).ConfigureAwait(false);
+        foreach (var column in ordered)
+        {
+            CellBindingSupport.RequireBindableColumn(column);
+        }
+
+        RefuseRoutedTable(table);
+
+        // Усі колонки — однієї таблиці, тож і проєкти в них ті самі: досить однієї перевірки.
+        await ColumnProjectGrants.RequireManageAsync(sources, profile, ordered[0].Id, ct).ConfigureAwait(false);
+
+        _ = await sources.FindSourceEntityAsync(command.SourceEntityId, ct).ConfigureAwait(false)
+            ?? throw new NotFoundException(
+                ErrorCodes.SourceEntityNotFound,
+                $"Сутності джерела {command.SourceEntityId} немає або вона вимкнена.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-INT-0404.sourceEntity",
+                    ["id"] = command.SourceEntityId.ToString(CultureInfo.InvariantCulture),
+                });
+
+        var legacy = await store.LegacyMappedColumnsAsync(columnIds, rowKey, ct).ConfigureAwait(false);
+        if (legacy.Count > 0)
+        {
+            var code = columns[legacy[0]].Code;
+            throw new BusinessRuleException(
+                ErrorCodes.EntityFieldMapStateConflict,
+                $"Комірку «{code}» рядка «{rowKey}» уже наповнює мапінг поля джерела: спершу приберіть його.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-INT-0409.bindingTargetHasLegacyMap",
+                    ["column"] = code,
+                    ["rowKey"] = rowKey,
+                });
+        }
+
+        var taken = await store.TakenColumnsAsync(columnIds, rowKey, ct).ConfigureAwait(false);
+        if (taken.Count > 0)
+        {
+            throw CellTaken(columns[taken[0]].Code, rowKey);
+        }
+
+        var existingMap = await store.FindFieldMapAsync(command.SourceEntityId, sourceField, ct).ConfigureAwait(false);
+        var newMap = existingMap is null ? await RawMapAsync(command.SourceEntityId, sourceField, ordered[0], ct).ConfigureAwait(false) : null;
+
+        var userId = EntityFieldMapLifecycle.RequireUserId(currentUser);
+        var now = clock.UtcNow;
+        var allowManual = command.AllowManualOverride ?? true;
+        var zone = await CellBindingSupport.TimeZoneOfAsync(store, tableDefId, ct).ConfigureAwait(false);
+        var preview = CellBindingSupport.Preview(CurrentYear(now, zone), window, zone);
+
+        List<CellSourceBinding> Build(int mapId) => [.. ordered.Select(c => CellSourceBinding.Create(
+            mapId, tableDefId, c.Id, rowKey, command.Aggregation, command.IsStep, window, allowManual, userId, now))];
+
+        if (command.DryRun)
+        {
+            return Result(
+                dryRun: true,
+                new CellBindingFieldMapDto(existingMap?.Id, command.SourceEntityId, sourceField, existingMap is null, existingMap?.IsActive ?? true),
+                Build(existingMap?.Id ?? 0),
+                ordered,
+                command.SourceEntityId,
+                sourceField,
+                preview);
+        }
+
+        List<CellSourceBinding> created = [];
+        var map = existingMap;
+        await uow.ExecuteInTransactionAsync(async innerCt =>
+        {
+            if (newMap is not null)
+            {
+                map = await sources.AddFieldMapAsync(newMap, innerCt).ConfigureAwait(false);
+                await IntegrationConfigAudit.WriteAsync(
+                    audit, clock, currentUser, IntegrationConfigAudit.FieldMapType, map.Id, FieldMapAuditOperation,
+                    oldJson: null, newJson: IntegrationConfigAudit.Snapshot(map),
+                    reason: IntegrationConfigAudit.Reason("integrationAudit.fieldMapCreated", ("field", map.SourceField), ("entity", map.SourceEntityId)),
+                    innerCt).ConfigureAwait(false);
+            }
+
+            created = Build(map!.Id);
+            await store.AddRangeAsync(created, innerCt).ConfigureAwait(false);
+
+            for (var i = 0; i < created.Count; i++)
+            {
+                var dto = CellBindingSupport.ToDto(created[i], ordered[i].Code, ordered[i].MonthNumber, command.SourceEntityId, sourceField);
+                await IntegrationConfigAudit.WriteAsync(
+                    audit, clock, currentUser, IntegrationConfigAudit.CellBindingType, created[i].Id, AuditOperation,
+                    oldJson: null, newJson: IntegrationConfigAudit.Snapshot(dto),
+                    reason: IntegrationConfigAudit.Reason(
+                        "integrationAudit.cellBindingCreated", ("column", ordered[i].Code), ("row", rowKey), ("field", sourceField)),
+                    innerCt).ConfigureAwait(false);
+            }
+        }, ct).ConfigureAwait(false);
+
+        return Result(
+            dryRun: false,
+            new CellBindingFieldMapDto(map!.Id, command.SourceEntityId, sourceField, newMap is not null, map.IsActive),
+            created,
+            ordered,
+            command.SourceEntityId,
+            sourceField,
+            preview);
+    }
+
+    /// <summary>Відмова «комірку вже займає чинна прив'язка» — <c>409 ECR-INT-0409 bindingCellTaken</c>.</summary>
+    /// <param name="column">Код колонки.</param>
+    /// <param name="rowKey">Ключ рядка.</param>
+    public static BusinessRuleException CellTaken(string column, string rowKey)
+        => new(
+            ErrorCodes.EntityFieldMapStateConflict,
+            $"Комірку «{column}» рядка «{rowKey}» уже прив'язано до PI.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-INT-0409.bindingCellTaken",
+                ["column"] = column,
+                ["rowKey"] = rowKey,
+            });
+
+    /// <summary>
+    /// Q-17: таблиця з маршрутизацією місяців (місячна комірка живе в екземплярі місяця-власника) — у першій версії не
+    /// прив'язується (<c>D-603</c>): значення PI й позначка ручного значення розійшлися б по екземплярах.
+    /// </summary>
+    private void RefuseRoutedTable(TableDef table)
+    {
+        if (monthRouter is { Enabled: true } && monthRouter.AppliesToTable(table))
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.EntityFieldMapStateConflict,
+                $"Таблиця «{table.Code}» маршрутизує місяці (Q-17): прив'язка комірок до PI тут поки не підтримується.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-INT-0409.bindingRoutedTable",
+                    ["table"] = table.Code,
+                });
+        }
+    }
+
+    /// <summary>«Сирий» мапінг пари: адресат — перша колонка, рядка немає (не матеріалізується); одиниці — колонки.</summary>
+    private async Task<EntityFieldMap> RawMapAsync(int sourceEntityId, string sourceField, ColumnDef column, CancellationToken ct)
+    {
+        var map = EntityFieldMap.ToColumn(sourceEntityId, sourceField, column.Id);
+        if (await sources.FindColumnUnitIdAsync(column.Id, ct).ConfigureAwait(false) is { } unitId)
+        {
+            // F1-02: оголошення одиниці колонки — перший збір звірить її з UOM атрибута (ФВ-16.9).
+            map.SetUnits(unitId, unitId);
+        }
+
+        return map;
+    }
+
+    private static int CurrentYear(DateTime utcNow, string zoneId)
+        => TimeZoneInfo.ConvertTimeFromUtc(utcNow, SiteTimeZone.Create(zoneId).ToTimeZoneInfo()).Year;
+
+    private static CreateCellBindingsResult Result(
+        bool dryRun,
+        CellBindingFieldMapDto fieldMap,
+        List<CellSourceBinding> bindings,
+        List<ColumnDef> columns,
+        int sourceEntityId,
+        string sourceField,
+        CellWindowPreviewDto preview)
+        => new(
+            dryRun,
+            fieldMap,
+            [.. bindings.Select((b, i) => CellBindingSupport.ToDto(b, columns[i].Code, columns[i].MonthNumber, sourceEntityId, sourceField))],
+            preview);
+}
+
+/// <summary>
+/// ✎ D-603: змінює згортку, форму ряду, вікно й дозвіл ручного значення прив'язки. Право <c>Integration.Manage</c> і
+/// грант <c>Manage</c> на проєкти таблиці; <c>rowVersion</c> — оптимістичне блокування.
+/// </summary>
+public sealed class UpdateCellBindingHandler(
+    ICellSourceBindingStore store,
+    ICollectionStore sources,
+    IAccessDecisionService access,
+    ICurrentUser currentUser,
+    IUnitOfWork uow,
+    IAuditWriter audit,
+    IClock clock)
+{
+    /// <summary>Операція в журналі структурних змін.</summary>
+    public const string AuditOperation = "UpdateCellSourceBinding";
+
+    /// <summary>Змінює прив'язку.</summary>
+    /// <param name="id">Прив'язка.</param>
+    /// <param name="command">Нові налаштування.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task<CellBindingDto> HandleAsync(int id, UpdateCellBindingCommand command, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        var profile = await PermissionCheck
+            .RequireAsync(access, currentUser, SaveDataSourceHandler.Permission, ct)
+            .ConfigureAwait(false);
+
+        var binding = await CellBindingSupport.RequireActiveAsync(store, id, ct).ConfigureAwait(false);
+        await ColumnProjectGrants.RequireManageAsync(sources, profile, binding.ColumnDefId, ct).ConfigureAwait(false);
+
+        if (command.RowVersion is { } expected
+            && !string.Equals(expected, Convert.ToHexString(binding.RowVersion), StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ConcurrencyConflictException(
+                ErrorCodes.EntityFieldMapStateConflict,
+                $"Прив'язку комірки {id} змінили після того, як ви її прочитали.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-INT-0409.cellBindingConcurrency",
+                    ["cellBindingId"] = id.ToString(CultureInfo.InvariantCulture),
+                });
+        }
+
+        CellBindingSupport.RequireAggregation(command.Aggregation);
+        var window = CellBindingSupport.ToSpec(command.Window);
+
+        var row = await store.FindRowAsync(id, ct).ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"Прив'язка {id} зникла між двома читаннями.");
+        var old = IntegrationConfigAudit.Snapshot(CellBindingSupport.ToDto(row));
+
+        var now = clock.UtcNow;
+        binding.ChangeFold(command.Aggregation, command.IsStep, now);
+        binding.ChangeWindow(window, now);
+        binding.SetAllowManualOverride(command.AllowManualOverride, now);
+
+        await uow.ExecuteInTransactionAsync(async innerCt =>
+        {
+            await store.SaveAsync(innerCt).ConfigureAwait(false);
+            await IntegrationConfigAudit.WriteAsync(
+                audit, clock, currentUser, IntegrationConfigAudit.CellBindingType, id, AuditOperation,
+                old, IntegrationConfigAudit.Snapshot(CellBindingSupport.ToDto(binding, row.ColumnCode, row.MonthNumber, row.SourceEntityId, row.SourceField)),
+                IntegrationConfigAudit.Reason("integrationAudit.cellBindingChanged", ("column", row.ColumnCode), ("row", binding.RowKey)),
+                innerCt).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
+
+        return CellBindingSupport.ToDto(binding, row.ColumnCode, row.MonthNumber, row.SourceEntityId, row.SourceField);
+    }
+}
+
+/// <summary>
+/// ✎ D-603: знімає прив'язку (<c>IsActive = 0</c>), не видаляючи: значення PI (<c>ext.CellSourceValue</c>) і позначки
+/// ручного значення лишаються історією. Право <c>Integration.Manage</c> і грант <c>Manage</c> на проєкти таблиці.
+/// </summary>
+public sealed class DeactivateCellBindingHandler(
+    ICellSourceBindingStore store,
+    ICollectionStore sources,
+    IAccessDecisionService access,
+    ICurrentUser currentUser,
+    IUnitOfWork uow,
+    IAuditWriter audit,
+    IClock clock)
+{
+    /// <summary>Операція в журналі структурних змін.</summary>
+    public const string AuditOperation = "DeactivateCellSourceBinding";
+
+    /// <summary>Знімає прив'язку.</summary>
+    /// <param name="id">Прив'язка.</param>
+    /// <param name="ct">Скасування.</param>
+    public async Task HandleAsync(int id, CancellationToken ct)
+    {
+        var profile = await PermissionCheck
+            .RequireAsync(access, currentUser, SaveDataSourceHandler.Permission, ct)
+            .ConfigureAwait(false);
+
+        var binding = await CellBindingSupport.RequireActiveAsync(store, id, ct).ConfigureAwait(false);
+        await ColumnProjectGrants.RequireManageAsync(sources, profile, binding.ColumnDefId, ct).ConfigureAwait(false);
+
+        var row = await store.FindRowAsync(id, ct).ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"Прив'язка {id} зникла між двома читаннями.");
+        var old = IntegrationConfigAudit.Snapshot(CellBindingSupport.ToDto(row));
+
+        binding.Deactivate(clock.UtcNow);
+
+        await uow.ExecuteInTransactionAsync(async innerCt =>
+        {
+            await store.SaveAsync(innerCt).ConfigureAwait(false);
+            await IntegrationConfigAudit.WriteAsync(
+                audit, clock, currentUser, IntegrationConfigAudit.CellBindingType, id, AuditOperation,
+                old, IntegrationConfigAudit.Snapshot(CellBindingSupport.ToDto(binding, row.ColumnCode, row.MonthNumber, row.SourceEntityId, row.SourceField)),
+                IntegrationConfigAudit.Reason("integrationAudit.cellBindingRemoved", ("column", row.ColumnCode), ("row", binding.RowKey)),
+                innerCt).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
+    }
+}

@@ -4519,6 +4519,23 @@ public interface ISourceEventMapStore
 | `PUT row-window-maps/{id}` | те саме | повна заміна вікна, селектора, згортки, порогів, `isActive` (пауза) і джерел; таблиця й колонка-ціль — ключ і не змінюються; `rowVersion` не збігається — `409 err.ECR-INT-0409.rowWindowConcurrency` |
 | `DELETE row-window-maps/{id}` | те саме | `204`; із записами провенансу (`ext.RowWindowValue`) — `409 err.ECR-INT-0409.rowWindowMapHasValues`, вихід — пауза |
 
+#### `ICellSourceBindingStore` — прив'язки комірки місячної колонки до PI (D-603, крок 3)
+
+Налаштування «тег PI → комірка (колонка місяця, рядок) шаблону з власним вікном» (`ext.CellSourceBinding`). Один
+тег живить M1..M12 рядка — кожен місяць своєю прив'язкою. Тег збирає наявний `ext.EntityFieldMap` пари
+(сутність, поле); немає — заводиться «сирий» (адресат — перша колонка запиту, `TargetRowKey NULL`, одиниці колонки;
+`D-118`). Синк значень (`ext.CellSourceValue`) — окремий крок; порт обслуговує лише налаштування. Читання — без
+відстеження й одним запитом (`IX_CellSourceBinding_Table`); журнал — `aud.StructureChange` (`ext.CellSourceBinding`,
+для «сирого» мапінгу — ще й `ext.EntityFieldMap`) в одній транзакції із записом.
+
+| Маршрут | Право | Що робить |
+|---|---|---|
+| `GET tables/{tableDefId}/cell-bindings` | `Integration.View`/`Manage` | чинні прив'язки таблиці (колонка, місяць, рядок, мапінг, сутність і поле, згортка, `isStep`, `window`, `allowManualOverride`, `rowVersion`); таблиці немає — `404 err.ECR-INT-0405.table` |
+| `POST cell-bindings` | `Integration.Manage` + грант `Manage` на кожен проєкт таблиці | `{rowKey, columnDefIds[1..12], sourceEntityId, sourceField, aggregation (8 видів), isStep, window (CalendarMonth \| Custom: зсув місяця, день, година початку й кінця), allowManualOverride = true, dryRun}` → `201 {dryRun, fieldMap {id, created, isActive}, bindings[], windowPreview}` (пробний — `200`, нічого не пише, `id = 0`); `404 ECR-INT-0405` (`column`, `table`), `ECR-INT-0404` (`sourceEntity`); `409 ECR-INT-0409` (`bindingTargetIsFormula`, `bindingTargetHasLegacyMap`, `bindingRoutedTable` — таблиця Q-17, `bindingCellTaken`); `422 ECR-INT-0422` (`bindingNotMonthColumn`, `bindingTargetNotNumeric`, `bindingColumnsNotOneTable`, `cellWindow.partOutOfRange`, `cellWindow.lengthOutOfRange`), `ECR-REQ-0422` (`cellBindingRequestInvalid`) |
+| `PUT cell-bindings/{id}` | те саме | `{aggregation, isStep, window, allowManualOverride, rowVersion}`; комірка й тег — ключ і не змінюються; знята чи відсутня — `404 err.ECR-INT-0404.cellBinding`; `rowVersion` не збігається — `409 err.ECR-INT-0409.cellBindingConcurrency` |
+| `DELETE cell-bindings/{id}` | те саме | `204`; знімає (`IsActive = 0`), значення PI й позначки ручного значення лишаються |
+| `POST cell-bindings/window-preview` | `Integration.View`/`Manage` | `{year (2000..2100), window, tableDefId?}` → межі 12 місяців (`localFrom`/`localTo` без зони, `fromUtc`/`toUtc`) у поясі проєкту таблиці (найменший Id; немає — `Asia/Atyrau`) тим самим `CellWindowRule.Resolve`, що й синк; `422 err.ECR-REQ-0422.cellWindowPreviewYear` |
+
 Слід кожної зміни — у `aud.StructureChange` (`ext.RowWindowMap`, `ФВ-12.10`).
 
 ```csharp
@@ -5164,6 +5181,18 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-TMPL-0422.columnTypeFamilyChanged` | 422 | ✎ R-3 (D-478): публікація версії, у якій код колонки (той самий аркуш і таблиця за кодом) має іншу родину типу зберігання, ніж в опублікованих/застарілих версіях шаблону (родини: String; Bool; Date; Lookup; Unit; число = Int/Decimal/Formula/Calculated); `columnPath`, `publishedTypes`, `newType`; іде в `diagnostics` загальної відмови `publishRejected` |
 | `err.ECR-INT-0404.eventMap` | 404 | мапінг подій PI (`source-event-maps`) не знайдено |
 | `err.ECR-INT-0404.rowWindowMap` | 404 | прив'язку вікна рядка (`row-window-maps`) не знайдено |
+| `err.ECR-INT-0404.cellBinding` | 404 | прив'язку комірки до PI (`cell-bindings`) не знайдено або знято (D-603) |
+| `err.ECR-INT-0405.table` | 404 | таблиці шаблону немає або її видалено (`cell-bindings`) |
+| `err.ECR-INT-0409.bindingTargetIsFormula` | 409 | колонка-формула не прив'язується до PI (D-603) |
+| `err.ECR-INT-0409.bindingTargetHasLegacyMap` | 409 | комірку вже наповнює мапінг поля (`TargetColumnDefId` + `TargetRowKey`) |
+| `err.ECR-INT-0409.bindingRoutedTable` | 409 | таблиця Q-17 (маршрутизація місяців) у першій версії не прив'язується |
+| `err.ECR-INT-0409.bindingCellTaken` | 409 | комірку вже займає чинна прив'язка (`UQ_CellSourceBinding_Cell`) |
+| `err.ECR-INT-0409.cellBindingConcurrency` | 409 | прив'язку змінили після читання (`rowVersion`) |
+| `err.ECR-INT-0422.bindingNotMonthColumn` | 422 | колонка не місячна (M1..M12) |
+| `err.ECR-INT-0422.bindingTargetNotNumeric` | 422 | колонка не числова |
+| `err.ECR-INT-0422.bindingColumnsNotOneTable` | 422 | колонки запиту з різних таблиць |
+| `err.ECR-REQ-0422.cellBindingRequestInvalid` | 422 | форма запиту прив'язки: ключ рядка, поле, згортка, 1..12 різних колонок |
+| `err.ECR-REQ-0422.cellWindowPreviewYear` | 422 | рік прев'ю вікна поза 2000..2100 |
 | `err.ECR-INT-0405.registryEntry` | 404 | запис довідника, на який вказує ціль мапінгу, не існує |
 | `err.ECR-INT-0409.eventMapColumnTaken` | 409 | колонка таблиці вже зайнята іншим мапінгом подій |
 | `err.ECR-INT-0409.eventMapExists` | 409 | мапінг подій для цієї пари документ–таблиця вже існує |
@@ -5822,6 +5851,11 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/row-window-maps` | `Integration.Manage` | 7 |
 | `PUT` | `/api/v1/row-window-maps/{id}` | `Integration.Manage` | 7 |
 | `DELETE` | `/api/v1/row-window-maps/{id}` | `Integration.Manage` | 7 |
+| `GET` | `/api/v1/tables/{tableDefId}/cell-bindings` | `Integration.View` | 7 |
+| `POST` | `/api/v1/cell-bindings` | `Integration.Manage` | 7 |
+| `PUT` | `/api/v1/cell-bindings/{id}` | `Integration.Manage` | 7 |
+| `DELETE` | `/api/v1/cell-bindings/{id}` | `Integration.Manage` | 7 |
+| `POST` | `/api/v1/cell-bindings/window-preview` | `Integration.View` | 7 |
 | `GET` | `/api/v1/campaign/documents` | `Report.ViewCampaign` | 5 |
 | — | ~~`/api/v1/reports*`~~ (описи звітів, зрізи: перелік, побудова, перевірка, рядки, XLSX) | ✎ 2026-11-24, `D-NEW` (P-1124-3): прибрано разом із конструктором звітів; звітність — SSRS над сирим шаром `rpt.*` | — |
 | `GET` | `/api/v1/languages` | — (будь-який автентифікований) | 3 |

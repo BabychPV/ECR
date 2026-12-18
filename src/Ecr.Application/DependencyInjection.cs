@@ -718,6 +718,12 @@ public static class DependencyInjection
         services.AddScoped<Sources.UpdateRowWindowMapHandler>();
         services.AddScoped<Sources.DeleteRowWindowMapHandler>();
 
+        // D-603: прив'язки комірки місячної колонки до PI (ext.CellSourceBinding).
+        services.AddScoped<Sources.CellBindings.ListCellBindingsHandler>();
+        services.AddScoped<Sources.CellBindings.CreateCellBindingsHandler>();
+        services.AddScoped<Sources.CellBindings.UpdateCellBindingHandler>();
+        services.AddScoped<Sources.CellBindings.DeactivateCellBindingHandler>();
+
         // BE-07: публічні дані екрана входу. Єдиний обробник, який НЕ перевіряє
         // жодного права — бо викликається до автентифікації; склад полів і
         // причина кожного з них — у самому файлі.
