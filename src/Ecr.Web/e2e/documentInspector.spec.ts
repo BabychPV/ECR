@@ -286,6 +286,13 @@ test.describe('Water lock (UAT 08.11)', () => {
       const body = (await response.json()) as Record<string, unknown>;
       await route.fulfill({ response, json: { ...body, items: [], formulaErrors: [], formulaErrorTotal: 0, sourceIssues: [] } });
     });
+    // ✎ perf-missing-inputs-panel: перелік — одним запитом документа за період (`tables[]`), а таблиці — лише після збереження.
+    await page.route(/\/api\/v1\/documents\/\d+\/required-inputs\?/, async (route) => {
+      const response = await route.fetch();
+      const body = (await response.json()) as { tables?: Record<string, unknown>[] };
+      const tables = (body.tables ?? []).map((table) => ({ ...table, cells: [], total: 0, truncated: false }));
+      await route.fulfill({ response, json: { ...body, tables } });
+    });
     await page.route(/\/api\/v1\/documents\/\d+\/tables\/\d+\/required-inputs/, async (route) => {
       const response = await route.fetch();
       const body = (await response.json()) as Record<string, unknown>;

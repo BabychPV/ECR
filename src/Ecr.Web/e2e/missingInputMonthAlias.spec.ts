@@ -107,16 +107,23 @@ test('P-1203 no-activity month: no calc issue, no «Required» on month cells, n
     body['items'] = ((body['items'] as { kind?: string }[] | undefined) ?? []).filter((item) => item.kind !== 'MissingInputs');
     await route.fulfill({ response, json: body });
   });
-  await page.route(/\/api\/v1\/documents\/\d+\/tables\/\d+\/required-inputs/, async (route) => {
+  const neutral = {
+    total: 1,
+    truncated: false,
+    exclusionColumns: [],
+    cells: [{ rowKey: 'R3', columnCode: 'NAME', level: 'info', methodologies: ['ECW_C05_04'], message: 'info', derived: true }],
+  };
+  // ✎ perf-missing-inputs-panel: перелік — одним запитом документа за період (`tables[]`); таблиця — лише після збереження.
+  await page.route(/\/api\/v1\/documents\/\d+\/required-inputs\?/, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { periodKey: number; tables?: { tableInstanceId: number }[] };
     await route.fulfill({
-      json: {
-        tableInstanceId: 0,
-        total: 1,
-        truncated: false,
-        exclusionColumns: [],
-        cells: [{ rowKey: 'R3', columnCode: 'NAME', level: 'info', methodologies: ['ECW_C05_04'], message: 'info', derived: true }],
-      },
+      response,
+      json: { ...body, tables: (body.tables ?? []).map((table) => ({ ...neutral, tableInstanceId: table.tableInstanceId })) },
     });
+  });
+  await page.route(/\/api\/v1\/documents\/\d+\/tables\/\d+\/required-inputs/, async (route) => {
+    await route.fulfill({ json: { ...neutral, tableInstanceId: 0 } });
   });
 
   await page.goto(`/documents/${String(arranged.documentId)}?periodKey=${String(arranged.anchor)}`);

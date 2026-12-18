@@ -1,6 +1,6 @@
 import { clearNeedsInput, publishNeedsInput, publishUnmountedTables } from './needsInputStore';
-import { getRequiredInputs, requiredInputsKey } from './requiredInputsServer';
-import { QueryClientContext, useQueries } from '@tanstack/react-query';
+import { documentRequiredInputsKey, getDocumentRequiredInputs, getRequiredInputs, requiredInputsKey, seedRequiredInputs } from './requiredInputsServer';
+import { QueryClientContext, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useContext, useEffect, useRef, useState, type JSX, type ReactNode, type RefObject } from 'react';
 import { GridHeight, useGridFitHeight } from './gridFitHeight';
 import { Box, Button, Group, Skeleton, Stack, Text } from '@mantine/core';
@@ -547,15 +547,30 @@ function RequiredInputsPublisher({
   readonly tables: readonly DocumentTableDto[];
   readonly mounted: ReadonlySet<number>;
 }): null {
+  // ✎ perf-missing-inputs-panel: ОДИН запит на документ і період (доти — по запиту на таблицю: doc 96 ~83 на період); перелік
+  // розкладається в кеш таблиць, який читають і цей вузол, і змонтовані сітки. Ті самі вузли аркушів документа (ключ однаковий)
+  // спільно чекають один запит.
+  const queryClient = useQueryClient();
+  const batch = useQuery({
+    queryKey: documentRequiredInputsKey(documentId, periodKey),
+    queryFn: () => getDocumentRequiredInputs(documentId, periodKey),
+    retry: false,
+    staleTime: 30_000,
+    // Повернення у вікно (з Excel) перечитувало б перелік; свіжість після правки дає `refreshRequiredInputsAfterSave`.
+    refetchOnWindowFocus: false,
+  });
+  useEffect(() => {
+    // Відповідь без очікуваної форми (старший сервер, заглушка) — таблиці лишаються «не перевірено», а не збій сторінки.
+    if (batch.data !== undefined && Array.isArray(batch.data.tables)) {
+      seedRequiredInputs(queryClient, documentId, batch.data, batch.dataUpdatedAt);
+    }
+  }, [batch.data, batch.dataUpdatedAt, documentId, queryClient]);
+  // Кеш таблиць — без власного запиту: його наповнює перелік документа, а після збереження рядка — перечитування таблиці.
   const required = useQueries({
     queries: tables.map((table) => ({
       queryKey: requiredInputsKey(documentId, table.tableInstanceId),
       queryFn: () => getRequiredInputs(documentId, table.tableInstanceId),
-      retry: false,
-      staleTime: 30_000,
-      // Повернення у вікно (з Excel) інакше давало N запитів — по одному на таблицю аркуша.
-      // Свіжість після правки дає `refreshRequiredInputsAfterSave`, а не фокус вікна.
-      refetchOnWindowFocus: false,
+      enabled: false,
     })),
   });
   const requiredSignature = required.map((query) => query.dataUpdatedAt).join(',');
