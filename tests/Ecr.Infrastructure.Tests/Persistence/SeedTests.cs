@@ -496,25 +496,41 @@ public sealed class SeedTests(SqlServerFixture sql)
     /// <c>SystemAdministrator</c>: саме тому «або роль адміністратора» з рішення PO окремої перевірки ролі в коді
     /// не потребує. Якщо сід видасть право ще комусь (наприклад, «Аудитору»), звуження S-2 мовчки зникне.
     /// </summary>
-    /// <remarks>
-    /// Мутація: додати <c>System.RunJob</c> будь-якій іншій вбудованій ролі в сіді — червоніє. ✎ огляд #1307: те саме для
-    /// <c>System.ManageJobSchedules</c> (час фонових задач і вікна викладки) — лише <c>SystemAdministrator</c> (шаблон <c>%</c>).
-    /// </remarks>
-    [Theory]
+    /// <remarks>Мутація: додати <c>System.RunJob</c> будь-якій іншій вбудованій ролі в сіді — червоніє.</remarks>
+    [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "S-2")]
-    [InlineData("System.RunJob")]
-    [InlineData("System.ManageJobSchedules")]
-    public async Task System_RunJob_серед_вбудованих_ролей_має_лише_SystemAdministrator(string permission)
+    public async Task System_RunJob_серед_вбудованих_ролей_має_лише_SystemAdministrator()
     {
         Assert.Equal(
             "SystemAdministrator",
-            await StringAsync($"""
+            await StringAsync("""
                 SELECT STRING_AGG(r.Code, N',') WITHIN GROUP (ORDER BY r.Code)
                 FROM sec.RolePermission AS rp
                 JOIN sec.Role AS r ON r.Id = rp.RoleId AND r.IsBuiltIn = 1
-                WHERE rp.PermissionCode = N'{permission}'
+                WHERE rp.PermissionCode = N'System.RunJob'
+                """));
+    }
+
+    /// <summary>
+    /// ✎ огляд #1307: час фонових задач і вікна викладки — окреме право <c>System.ManageJobSchedules</c>; серед вбудованих
+    /// ролей його має лише <c>SystemAdministrator</c> (шаблон <c>%</c>), як і <c>System.RunJob</c> (S-2).
+    /// </summary>
+    /// <remarks>Мутація: додати <c>System.ManageJobSchedules</c> будь-якій іншій вбудованій ролі в сіді — червоніє.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "S-2")]
+    public async Task System_ManageJobSchedules_серед_вбудованих_ролей_має_лише_SystemAdministrator()
+    {
+        Assert.Equal(
+            "SystemAdministrator",
+            await StringAsync("""
+                SELECT STRING_AGG(r.Code, N',') WITHIN GROUP (ORDER BY r.Code)
+                FROM sec.RolePermission AS rp
+                JOIN sec.Role AS r ON r.Id = rp.RoleId AND r.IsBuiltIn = 1
+                WHERE rp.PermissionCode = N'System.ManageJobSchedules'
                 """));
     }
 

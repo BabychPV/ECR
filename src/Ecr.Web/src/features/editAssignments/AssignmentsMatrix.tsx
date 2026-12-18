@@ -120,7 +120,7 @@ function IssuerInactive({
         {t('editAssign.issuerInactive', { issuer: assignment.delegatedByDisplayName })}
       </Text>
       {onReassign === undefined ? null : (
-        <Button size="compact-xs" variant="light" onClick={() => onReassign(assignment)}>
+        <Button size="xs" variant="light" onClick={() => onReassign(assignment)}>
           {t('editAssign.reassignIssuer')}
         </Button>
       )}
