@@ -1,0 +1,773 @@
+// src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.CellBindings.cs
+using System.Data;
+using System.Globalization;
+using System.Text.Json;
+using Ecr.Application.Ports;
+using Ecr.Application.Sources;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.External;
+using Ecr.Domain.Entities.Integration;
+using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+
+namespace Ecr.Infrastructure.Jobs;
+
+/// <summary>
+/// ✎ D-603: прив'язки комірок місячних колонок до PI (<c>ext.CellSourceBinding</c>) — згортка за ВЛАСНИМ вікном комірки,
+/// значення PI в <c>ext.CellSourceValue</c> ЗАВЖДИ, запис у комірку — лише без позначки ручного значення.
+/// </summary>
+/// <remarks>
+/// ⛔ Продуктивність (вимога людини 18.12: «максимально продуктивно на тисячі документів»). Вікно прив'язки залежить
+/// лише від (прив'язка, період), а не від документа, тож і згортка одна на (прив'язка, період) — для всіх документів.
+/// Звернень до бази за прогін — сталий набір, НЕ залежний від кількості документів і місяців:
+/// <list type="number">
+/// <item>прив'язки таблиці екземпляра, яких живить сутність задачі (<c>IX_CellSourceBinding_Table</c>);</item>
+/// <item>періоди проєкту в досяжності вікон (±<see cref="BindingReachMonths"/> міс.) зі станом і архівом;</item>
+/// <item>екземпляри таблиці в цих періодах у всіх документах проєкту;</item>
+/// <item>на кожне ПОЛЕ (тег) — ОДНЕ читання <c>ext.RawDataPoint</c> за об'єднаним проміжком усіх вікон (стеля
+/// <see cref="PointCeilingPerField"/>; понад неї — поштучно за вікном), плюс дві межові точки для згорток за часом і
+/// позначки видалення лише для порожніх вікон;</item>
+/// <item>стан комірок усіх документів (рядок, позначка, чинне значення) — ОДИН запит (<c>OPENJSON</c>);</item>
+/// <item>значення PI — ОДИН <c>MERGE ext.CellSourceValue</c> на пачку <see cref="CellSourceValueChunk"/> рядків;</item>
+/// <item>журнал покриття — один <c>SaveChanges</c>.</item>
+/// </list>
+/// Запис у комірки — тим самим <c>ICellPatcher</c> (D-118, другого шляху запису немає) і ЛИШЕ для екземплярів, де
+/// значення справді змінилося: повторний прогін без нових точок не кличе патчер зовсім (ні аудиту, ні «дотику» рядка,
+/// ні перерахунку).
+///
+/// ⛔ Задачу з <see cref="MaterializeTask.CellBindings"/> = <c>true</c> постановка дає ОДНІЙ задачі на (сутність, проєкт,
+/// період, таблиця); решта задач того самого прогону цю гілку пропускають — інакше N задач документів згорнули б усе N
+/// разів.
+///
+/// ⚠ Ручне значення (D-461/D-603): позначка <c>doc.CellFormulaOverride</c> на комірці — комірку не пишемо
+/// (<c>ConflictKeptManual</c> лише коли значення PI змінилося, а не щопрогону), значення PI в <c>CellSourceValue</c> —
+/// пишемо. Без позначки — пише патчер з <see cref="IntegrationCellValue.Governed"/>: «ручне» вирішує позначка, не журнал.
+///
+/// ⚠ Вікно, що виходить за період (M12 до наступного року, M1 від попереднього; зсунуте 26-те–25-те в місячному
+/// проєкті): прогін періоду P згортає й сусідні періоди, чиї вікна прив'язок перетинають інтервал збору задачі. Закритий
+/// сусід — значення PI зберігається (відповідь 11), комірки не пишуться, подія <c>SkippedPeriodClosed</c>.
+///
+/// ⚠ Обмеження першої версії: B2 (екземпляр періоду «до X» на таблиці старої версії) прив'язок не отримує — прив'язка
+/// живе на таблиці своєї версії; таблиці Q-17 прив'язувати заборонено (API, план §8).
+/// </remarks>
+public sealed partial class MaterializeCollectedDataJob
+{
+    /// <summary>Досяжність вікна прив'язки від місяця колонки: вікно ≤ 366 діб, зсув ≤ 12 місяців — плюс запас.</summary>
+    private const int BindingReachMonths = 13;
+
+    /// <summary>Рядків <c>ext.CellSourceValue</c> на один <c>MERGE</c>.</summary>
+    /// <remarks>⚠ Один параметр JSON на пачку: план запиту один для будь-якого розміру (WR-02), пам'ять обмежена.</remarks>
+    internal const int CellSourceValueChunk = 5000;
+
+    /// <summary>Наслідок гілки прив'язок для решти задачі.</summary>
+    /// <param name="Applied">Скільки комірок записано.</param>
+    /// <param name="UnitFailures">Прив'язки, чиє значення не переводиться в одиницю цілі (відмова — в кінці задачі).</param>
+    /// <param name="PeriodClosedRecorded">За період задачі вже лежить <c>SkippedPeriodClosed</c> — гілці мапінгів не дублювати.</param>
+    private sealed record CellBindingRun(int Applied, IReadOnlyList<string> UnitFailures, bool PeriodClosedRecorded)
+    {
+        public static CellBindingRun None { get; } = new(0, [], false);
+    }
+
+    /// <summary>Прив'язка разом із полем-якорем і колонкою.</summary>
+    private sealed record BoundCell(
+        CellSourceBinding Binding,
+        string Field,
+        int? SourceUnitId,
+        int? TargetUnitId,
+        int Month,
+        string ColumnCode,
+        CellDataType DataType,
+        byte? Scale)
+    {
+        public string Address => $"{Binding.RowKey}:{ColumnCode}";
+    }
+
+    /// <summary>Період проєкту в досяжності вікон.</summary>
+    private sealed record BindingPeriod(int Key, DateOnly Start, DateOnly End, PeriodState State, bool Archived)
+    {
+        /// <summary>У період пише матеріалізація (D-118).</summary>
+        public bool Writable => State is PeriodState.Open or PeriodState.Grace;
+
+        /// <summary>Закритий (не <c>Scheduled</c>): подія <c>SkippedPeriodClosed</c>.</summary>
+        public bool Closed => State is not (PeriodState.Open or PeriodState.Grace or PeriodState.Scheduled);
+    }
+
+    /// <summary>Вікно прив'язки в періоді.</summary>
+    private sealed record BindingWindow(BoundCell Cell, BindingPeriod Period, Domain.Entities.Documents.Period.UtcRange Range);
+
+    /// <summary>Згортка вікна: значення PI і що писати в комірку.</summary>
+    /// <param name="Window">Вікно.</param>
+    /// <param name="Value">Значення PI в одиниці цілі (масштаб сховища); <c>null</c> — немає придатних точок.</param>
+    /// <param name="PercentGood">Покриття, %.</param>
+    /// <param name="PointCount">Точок із числом у вікні.</param>
+    /// <param name="Write">Писати в комірку: число або очищення (D-462); <c>false</c> — «немає даних», комірку не чіпати.</param>
+    private sealed record BindingFold(
+        BindingWindow Window, decimal? Value, decimal? PercentGood, int PointCount, bool Write);
+
+    /// <summary>Екземпляр таблиці документа.</summary>
+    private sealed record BoundInstance(long Id, long DocumentId, int PeriodKey);
+
+    /// <summary>Стан комірки документа перед записом (<see cref="CellStateSql"/>).</summary>
+    internal sealed class BoundCellState
+    {
+        public long TableInstanceId { get; init; }
+
+        public int BindingId { get; init; }
+
+        public bool RowExists { get; init; }
+
+        public bool Overridden { get; init; }
+
+        public bool HasValue { get; init; }
+
+        public decimal? ValueNumeric { get; init; }
+
+        public bool IsEmpty { get; init; }
+
+        public bool IsCalculated { get; init; }
+    }
+
+    /// <summary>Рядок <c>ext.CellSourceValue</c>, який <c>MERGE</c> вставив або змінив.</summary>
+    internal sealed class ChangedSourceValue
+    {
+        public long TableInstanceId { get; init; }
+
+        public int PeriodKey { get; init; }
+
+        public int BindingId { get; init; }
+    }
+
+    /// <summary>
+    /// Стан комірок прив'язок у ВСІХ документах одним запитом: чи є рядок, позначка ручного значення, чинне значення.
+    /// </summary>
+    /// <remarks>
+    /// ⚠ Кожне з'єднання несе <c>PeriodKey</c> (WR-05: таблиці на <c>ps_ByPeriodKey</c>); позначку й значення шукає PK
+    /// <c>(PeriodKey, TableRowId, ColumnDefId)</c>.
+    /// </remarks>
+    internal const string CellStateSql = """
+        SELECT s.TableInstanceId, s.BindingId,
+               CAST(CASE WHEN r.Id IS NULL THEN 0 ELSE 1 END AS bit) AS RowExists,
+               CAST(CASE WHEN o.TableRowId IS NULL THEN 0 ELSE 1 END AS bit) AS Overridden,
+               CAST(CASE WHEN v.TableRowId IS NULL THEN 0 ELSE 1 END AS bit) AS HasValue,
+               v.ValueNumeric,
+               CAST(ISNULL(v.IsEmpty, 0) AS bit) AS IsEmpty,
+               CAST(ISNULL(v.IsCalculated, 0) AS bit) AS IsCalculated
+          FROM OPENJSON(@cells)
+               WITH (TableInstanceId bigint '$.i',
+                     PeriodKey int '$.k',
+                     BindingId int '$.b',
+                     RowKey nvarchar(100) '$.r',
+                     ColumnDefId int '$.c') AS s
+          LEFT JOIN doc.TableRow AS r
+            ON r.PeriodKey = s.PeriodKey AND r.TableInstanceId = s.TableInstanceId
+           AND r.RowKey = s.RowKey AND r.IsDeleted = 0
+          LEFT JOIN doc.CellFormulaOverride AS o
+            ON o.PeriodKey = s.PeriodKey AND o.TableRowId = r.Id AND o.ColumnDefId = s.ColumnDefId
+          LEFT JOIN doc.CellValue AS v
+            ON v.PeriodKey = s.PeriodKey AND v.TableRowId = r.Id AND v.ColumnDefId = s.ColumnDefId
+        """;
+
+    /// <summary>
+    /// Значення PI пачкою: вставити нове, переписати змінене, незмінене не чіпати; повертає вставлене й змінене.
+    /// </summary>
+    /// <remarks>
+    /// ⚠ <c>HOLDLOCK</c>: дві задачі сусідніх періодів можуть згортати той самий період одночасно — без нього
+    /// <c>MERGE</c> ловить порушення PK. Незмінений рядок не оновлюється (<c>EXCEPT</c> порівнює й <c>NULL</c>):
+    /// повторний прогін без нових точок не пише в таблицю нічого, а <c>FoldedAt</c> — мить, коли значення стало таким.
+    /// </remarks>
+    internal const string MergeSourceValuesSql = """
+        MERGE ext.CellSourceValue WITH (HOLDLOCK) AS t
+        USING (SELECT *
+                 FROM OPENJSON(@rows)
+                      WITH (TableInstanceId bigint '$.i',
+                            PeriodKey int '$.k',
+                            BindingId int '$.b',
+                            Value decimal(34, 16) '$.v',
+                            PercentGood decimal(5, 2) '$.g',
+                            PointCount int '$.n',
+                            WindowStartUtc datetime2(3) '$.s',
+                            WindowEndUtc datetime2(3) '$.e')) AS s
+           ON t.TableInstanceId = s.TableInstanceId AND t.PeriodKey = s.PeriodKey AND t.BindingId = s.BindingId
+        WHEN MATCHED AND EXISTS (SELECT t.Value, t.PercentGood, t.PointCount, t.WindowStartUtc, t.WindowEndUtc
+                                 EXCEPT
+                                 SELECT s.Value, s.PercentGood, s.PointCount, s.WindowStartUtc, s.WindowEndUtc)
+            THEN UPDATE SET Value = s.Value, PercentGood = s.PercentGood, PointCount = s.PointCount,
+                            WindowStartUtc = s.WindowStartUtc, WindowEndUtc = s.WindowEndUtc, FoldedAt = @now
+        WHEN NOT MATCHED BY TARGET
+            THEN INSERT (TableInstanceId, PeriodKey, BindingId, Value, PercentGood, PointCount,
+                         WindowStartUtc, WindowEndUtc, FoldedAt)
+                 VALUES (s.TableInstanceId, s.PeriodKey, s.BindingId, s.Value, s.PercentGood, s.PointCount,
+                         s.WindowStartUtc, s.WindowEndUtc, @now)
+        OUTPUT inserted.TableInstanceId, inserted.PeriodKey, inserted.BindingId;
+        """;
+
+    /// <summary>Гілка прив'язок комірок (див. опис partial).</summary>
+    /// <param name="task">Задача.</param>
+    /// <param name="state">Стан періоду задачі.</param>
+    /// <param name="periodStart">Перший день періоду задачі.</param>
+    /// <param name="periodEnd">Останній день періоду задачі.</param>
+    /// <param name="timeZoneId">Пояс проєкту.</param>
+    /// <param name="ct">Скасування.</param>
+    private async Task<CellBindingRun> MaterializeCellBindingsAsync(
+        MaterializeTask task,
+        PeriodState state,
+        DateOnly periodStart,
+        DateOnly periodEnd,
+        string? timeZoneId,
+        CancellationToken ct)
+    {
+        if (!task.CellBindings)
+        {
+            return CellBindingRun.None;
+        }
+
+        // (1) Прив'язки таблиці екземпляра, яких живить сутність задачі. RS (Q5): копія аркуша прив'язок не отримує.
+        var loaded = await (
+                from t in db.TableInstances.AsNoTracking().OriginalOnly()
+                where t.Id == task.TableInstanceId && t.PeriodKeyValue == task.PeriodKey
+                from b in db.CellSourceBindings.AsNoTracking()
+                where b.IsActive && b.TableDefId == t.TableDefId
+                join m in db.EntityFieldMaps.AsNoTracking() on b.EntityFieldMapId equals m.Id
+                where m.SourceEntityId == task.SourceEntityId && m.IsActive
+                join c in db.ColumnDefs.AsNoTracking() on b.ColumnDefId equals c.Id
+                where !c.IsDeleted && c.IsMonthColumn && c.MonthNumber != null
+                select new
+                {
+                    Binding = b,
+                    m.SourceField,
+                    m.SourceUnitId,
+                    m.TargetUnitId,
+                    Month = c.MonthNumber!.Value,
+                    c.Code,
+                    c.DataType,
+                    c.Scale,
+                })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        if (loaded.Count == 0)
+        {
+            return CellBindingRun.None;
+        }
+
+        var cells = loaded
+            .Select(x => new BoundCell(x.Binding, x.SourceField, x.SourceUnitId, x.TargetUnitId, x.Month, x.Code, x.DataType, x.Scale))
+            .ToList();
+        var tableDefId = cells[0].Binding.TableDefId;
+        var zone = SiteTimeZone.Create(timeZoneId).ToTimeZoneInfo();
+        var unitFailures = new List<string>();
+
+        // (2) Періоди проєкту в досяжності вікон — з тим самим правилом архіву, що й задача (P6b).
+        var reachFrom = periodStart.AddMonths(-BindingReachMonths);
+        var reachTo = periodEnd.AddMonths(BindingReachMonths);
+        var periodRows = await db.Periods
+            .AsNoTracking()
+            .Where(p => p.ProjectId == task.ProjectId && p.PeriodEnd >= reachFrom && p.PeriodStart <= reachTo)
+            .Select(p => new
+            {
+                p.PeriodKeyValue,
+                p.PeriodStart,
+                p.PeriodEnd,
+                p.State,
+                LastArchiveDirection = db.ArchiveRuns
+                    .Where(r => r.ProjectId == p.ProjectId && r.Status == "Completed"
+                                && r.FromPeriodKey <= p.PeriodKeyValue && r.ToPeriodKey >= p.PeriodKeyValue)
+                    .OrderByDescending(r => r.StartedAt)
+                    .Select(r => r.Direction)
+                    .FirstOrDefault(),
+            })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var periods = periodRows
+            .Select(p => new BindingPeriod(
+                p.PeriodKeyValue, p.PeriodStart, p.PeriodEnd,
+                p.PeriodKeyValue == task.PeriodKey ? state : p.State,
+                p.LastArchiveDirection == ArchiveRun.ToArchive))
+            .Where(p => !p.Archived)
+            .ToList();
+
+        // Вікна: період задачі — усі прив'язки, що мають у ньому місяць; сусід — лише вікна, які перетинає збір задачі.
+        var windows = new List<BindingWindow>();
+        foreach (var cell in cells)
+        {
+            CellWindowSpec spec;
+            try
+            {
+                spec = cell.Binding.Window;
+            }
+            catch (Exception ex) when (ex is DomainException)
+            {
+                // Рядок змінено в обхід домену: не тихо інше вікно, а відмова прив'язки (ECR-INT-0422).
+                unitFailures.Add($"{cell.Field} (binding {cell.Binding.Id.ToString(CultureInfo.InvariantCulture)}): {FailureReason.Of(ex)}");
+                continue;
+            }
+
+            foreach (var period in periods)
+            {
+                if (CellWindowRule.Resolve(period.Start, period.End, cell.Month, spec, zone) is not { } range)
+                {
+                    continue;
+                }
+
+                if (period.Key == task.PeriodKey || range.Overlaps(task.FromUtc, task.ToUtc))
+                {
+                    windows.Add(new BindingWindow(cell, period, range));
+                }
+            }
+        }
+
+        if (windows.Count == 0)
+        {
+            return new CellBindingRun(0, unitFailures, false);
+        }
+
+        // (3) Екземпляри таблиці в цих періодах у ВСІХ документах проєкту.
+        var periodKeys = windows.Select(w => w.Period.Key).Distinct().ToList();
+        var instances = await (
+                from t in db.TableInstances.AsNoTracking().OriginalOnly()
+                where t.TableDefId == tableDefId && periodKeys.Contains(t.PeriodKeyValue)
+                join d in db.Documents.AsNoTracking() on t.DocumentId equals d.Id
+                where d.ProjectId == task.ProjectId
+                select new BoundInstance(t.Id, t.DocumentId, t.PeriodKeyValue))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var instancesByPeriod = instances.GroupBy(i => i.PeriodKey).ToDictionary(g => g.Key, g => g.ToList());
+
+        // Згортати варто лише вікна періодів, де є екземпляри.
+        windows = [.. windows.Where(w => instancesByPeriod.ContainsKey(w.Period.Key))];
+        if (windows.Count == 0)
+        {
+            return new CellBindingRun(0, unitFailures, false);
+        }
+
+        // (4) Згортка: одне читання сирих точок на поле, нарізка на вікна в пам'яті.
+        var events = new List<CoverageEvent>();
+        var folds = await FoldBindingWindowsAsync(task, windows, unitFailures, events, ct).ConfigureAwait(false);
+
+        // (5) Значення PI — ЗАВЖДИ, у всі екземпляри періоду, пачками MERGE.
+        var changed = await UpsertSourceValuesAsync(folds, instancesByPeriod, ct).ConfigureAwait(false);
+
+        // (6) Комірки: лише відкриті періоди; закриті — подія один раз на період.
+        var closedRecorded = false;
+        foreach (var closed in folds.Select(f => f.Window.Period).Where(p => p.Closed).DistinctBy(p => p.Key))
+        {
+            events.Add(new CoverageEvent(
+                task.SourceEntityId, new PeriodKey(closed.Key), CollectionCoverage.SkippedPeriodClosed,
+                CoverageDetails.PeriodNotOpen(closed.State)));
+            closedRecorded |= closed.Key == task.PeriodKey;
+        }
+
+        var applied = await WriteBindingCellsAsync(task, folds, instancesByPeriod, changed, events, ct).ConfigureAwait(false);
+
+        if (events.Count > 0)
+        {
+            await coverage.RecordManyAsync(events, ct).ConfigureAwait(false);
+        }
+
+        return new CellBindingRun(applied, unitFailures, closedRecorded);
+    }
+
+    /// <summary>
+    /// Згортає вікна прив'язок: на кожне поле — одне читання сирих точок за об'єднаним проміжком усіх його вікон
+    /// (усіх періодів), далі кожне вікно — зрізом у пам'яті тим самим <see cref="CollectedFold.FoldMap"/>, що й мапінги.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Ті самі правила, що в <see cref="AggregateAsync"/>: стеля точок (понад — подія <see cref="PointCeilingStatus"/>,
+    /// значення не пишеться), межові точки для згорток за часом (остання ДО вікна й перша НА чи ПІСЛЯ кінця — зі
+    /// спільного ряду, а за його межами — двома запитами на поле), змішані одиниці, «очистити» лише за позначкою
+    /// видалення, конверсія ПІСЛЯ згортки, неповне покриття й «немає даних» — лише після кінця вікна.
+    /// <para>
+    /// ⚠ Об'єднаний проміжок довший за стелю (хвилинний тег, вікна двох років) — читання поштучно за вікном: вікно ≤ 366
+    /// діб, тож для нього діє та сама стеля, що й для річного мапінгу (D-462).
+    /// </para>
+    /// </remarks>
+    private async Task<List<BindingFold>> FoldBindingWindowsAsync(
+        MaterializeTask task,
+        List<BindingWindow> windows,
+        List<string> unitFailures,
+        List<CoverageEvent> events,
+        CancellationToken ct)
+    {
+        var folds = new List<BindingFold>(windows.Count);
+        var ceiling = PointCeilingPerField;
+        var now = clock?.UtcNow;
+        UnitCatalogSnapshot? units = null;
+
+        foreach (var group in windows.GroupBy(w => w.Cell.Field, StringComparer.Ordinal))
+        {
+            var field = group.Key;
+            var fieldWindows = group.ToList();
+            var needsTime = fieldWindows.Any(w => CollectedFold.IsTimeFold(w.Cell.Binding.Aggregation));
+            var span = new Domain.Entities.Documents.Period.UtcRange(
+                fieldWindows.Min(w => w.Range.StartUtc), fieldWindows.Max(w => w.Range.EndUtc));
+
+            var union = await CollectedFold
+                .LoadInsideAsync(db, task.SourceEntityId, field, span, needsTime, ceiling + 1, ct)
+                .ConfigureAwait(false);
+            var shared = union.Count <= ceiling;
+
+            var outer = shared && needsTime
+                ? await CollectedFold.LoadBoundsAsync(db, task.SourceEntityId, field, span, ct).ConfigureAwait(false)
+                : default;
+
+            List<(DateTime From, DateTime To)>? removals = null;
+            var ceilingReported = false;
+
+            foreach (var window in fieldWindows)
+            {
+                var range = window.Range;
+                List<CollectedFold.PointRow> inside;
+                CollectedFold.Bounds bounds;
+
+                if (shared)
+                {
+                    inside = Slice(union, range);
+                    bounds = needsTime ? EdgesOf(union, range, outer) : default;
+                }
+                else
+                {
+                    inside = await CollectedFold
+                        .LoadInsideAsync(db, task.SourceEntityId, field, range, needsTime, ceiling + 1, ct)
+                        .ConfigureAwait(false);
+                    if (inside.Count > ceiling)
+                    {
+                        if (!ceilingReported)
+                        {
+                            events.Add(new CoverageEvent(
+                                task.SourceEntityId, new PeriodKey(window.Period.Key), PointCeilingStatus,
+                                CoverageDetails.PointCeiling(field, ceiling)));
+                            ceilingReported = true;
+                        }
+
+                        continue;
+                    }
+
+                    bounds = needsTime
+                        ? await CollectedFold.LoadBoundsAsync(db, task.SourceEntityId, field, range, ct).ConfigureAwait(false)
+                        : default;
+                }
+
+                var binding = window.Cell.Binding;
+                var kind = binding.Aggregation;
+
+                // Згортка точок (не за часом) бачить лише точки з числом — як мапінг без згортки за часом у групі.
+                if (!CollectedFold.IsTimeFold(kind) && needsTime)
+                {
+                    inside = [.. inside.Where(p => p.Value is not null)];
+                }
+
+                if (CollectedFold.IsTimeFold(kind) && CollectedFold.HasForeignEdge(bounds, window.Cell.SourceUnitId))
+                {
+                    units ??= await new UnitCatalog(db).GetAsync(ct).ConfigureAwait(false);
+                }
+
+                // ✎ Аудит 31.10 (G4): «очистити» — лише якщо точки вікна справді видаляли; позначки — один запит на поле.
+                var removed = false;
+                if (inside.Count == 0)
+                {
+                    removals ??= await RemovalsAsync(task.SourceEntityId, field, span, ct).ConfigureAwait(false);
+                    removed = removals.Any(r => r.From < range.EndUtc && r.To > range.StartUtc);
+                }
+
+                var label = $"{field} (binding {binding.Id.ToString(CultureInfo.InvariantCulture)})";
+                var outcome = CollectedFold.FoldMap(kind, binding.IsStep, window.Cell.SourceUnitId, inside, bounds, range, units, removed);
+                var ended = now is { } at && at >= range.EndUtc;
+                var count = inside.Count(p => p.Value is not null);
+                var periodKey = new PeriodKey(window.Period.Key);
+
+                switch (outcome.Kind)
+                {
+                    case FoldOutcomeKind.MixedUnits:
+                        unitFailures.Add($"{label}: {MixedSourceUnitsReason}");
+                        continue;
+
+                    case FoldOutcomeKind.Clear:
+                        folds.Add(new BindingFold(window, null, null, 0, Write: true));
+                        continue;
+                }
+
+                if (outcome.Folded is not { } folded)
+                {
+                    // «Немає даних»: значення PI — порожнє, комірку не чіпаємо (HSE301 §4.1: «даних не було» ≠ 0).
+                    if (ended)
+                    {
+                        events.Add(new CoverageEvent(
+                            task.SourceEntityId, periodKey, CollectionCoverage.SkippedNoData,
+                            CoverageDetails.NoData(label, binding.EntityFieldMapId)));
+                    }
+
+                    folds.Add(new BindingFold(window, null, null, count, Write: false));
+                    continue;
+                }
+
+                if (ended && outcome.PercentGood is { } good && good < MinPercentGood)
+                {
+                    events.Add(new CoverageEvent(
+                        task.SourceEntityId, periodKey, CollectionCoverage.PartialCoverage,
+                        CoverageDetails.PartialCoverage(label, binding.EntityFieldMapId, good, MinPercentGood)));
+                }
+
+                units ??= CollectedFold.NeedsCatalog(kind, window.Cell.SourceUnitId, window.Cell.TargetUnitId)
+                    ? await new UnitCatalog(db).GetAsync(ct).ConfigureAwait(false)
+                    : null;
+
+                var (storable, failure) = CollectedFold.ToStorable(
+                    kind, folded, window.Cell.SourceUnitId, window.Cell.TargetUnitId, units);
+                if (failure is not null || storable is not { } value)
+                {
+                    unitFailures.Add($"{label}: {failure}");
+                    continue;
+                }
+
+                var percent = outcome.PercentGood is { } share
+                    ? Math.Clamp(decimal.Round(share, 2, MidpointRounding.AwayFromZero), 0m, 100m)
+                    : (decimal?)null;
+                folds.Add(new BindingFold(window, value, percent, count, Write: true));
+            }
+        }
+
+        return folds;
+    }
+
+    /// <summary>Точки ряду у вікні <c>[початок, кінець)</c> — ряд за зростанням часу, пошук меж двійковий.</summary>
+    private static List<CollectedFold.PointRow> Slice(
+        List<CollectedFold.PointRow> series, Domain.Entities.Documents.Period.UtcRange range)
+    {
+        var from = FirstAtOrAfter(series, range.StartUtc);
+        var to = FirstAtOrAfter(series, range.EndUtc);
+        return to > from ? series.GetRange(from, to - from) : [];
+    }
+
+    /// <summary>
+    /// Межові точки вікна зі спільного ряду: остання ДО початку й перша НА чи ПІСЛЯ кінця; за межами ряду — межові
+    /// точки всього проміжку (<see cref="CollectedFold.LoadBoundsAsync"/>). Той самий результат, що окремий запит на вікно.
+    /// </summary>
+    private static CollectedFold.Bounds EdgesOf(
+        List<CollectedFold.PointRow> series,
+        Domain.Entities.Documents.Period.UtcRange range,
+        CollectedFold.Bounds outer)
+    {
+        var start = FirstAtOrAfter(series, range.StartUtc);
+        var end = FirstAtOrAfter(series, range.EndUtc);
+        return new CollectedFold.Bounds(
+            start > 0 ? series[start - 1] : outer.Before,
+            end < series.Count ? series[end] : outer.After);
+    }
+
+    /// <summary>Індекс першої точки з часом ≥ <paramref name="at"/> (або довжина ряду).</summary>
+    private static int FirstAtOrAfter(List<CollectedFold.PointRow> series, DateTime at)
+    {
+        var lo = 0;
+        var hi = series.Count;
+        while (lo < hi)
+        {
+            var mid = lo + ((hi - lo) / 2);
+            if (series[mid].Timestamp < at)
+            {
+                lo = mid + 1;
+            }
+            else
+            {
+                hi = mid;
+            }
+        }
+
+        return lo;
+    }
+
+    /// <summary>Проміжки, за які видаляли зниклі в джерелі точки поля (позначки <c>PointsRemoved</c>), — одним запитом.</summary>
+    private async Task<List<(DateTime From, DateTime To)>> RemovalsAsync(
+        int sourceEntityId, string field, Domain.Entities.Documents.Period.UtcRange span, CancellationToken ct)
+    {
+        var rows = await db.CollectionCoverages
+            .AsNoTracking()
+            .Where(c => c.SourceEntityId == sourceEntityId
+                        && c.Status == CollectionCoverage.PointsRemoved
+                        && c.PeriodKey == null
+                        && c.Details == field
+                        && c.CoveredFrom < span.EndUtc
+                        && c.CoveredTo > span.StartUtc)
+            .Select(c => new { c.CoveredFrom, c.CoveredTo })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return [.. rows.Select(r => (r.CoveredFrom, r.CoveredTo))];
+    }
+
+    /// <summary>
+    /// Значення PI згортки — у кожен екземпляр періоду вікна, пачками <see cref="MergeSourceValuesSql"/>.
+    /// </summary>
+    /// <returns>Вставлені й змінені рядки: (екземпляр, період, прив'язка).</returns>
+    private async Task<HashSet<(long Instance, int Period, int Binding)>> UpsertSourceValuesAsync(
+        List<BindingFold> folds,
+        Dictionary<int, List<BoundInstance>> instancesByPeriod,
+        CancellationToken ct)
+    {
+        var changed = new HashSet<(long, int, int)>();
+
+        var rows = folds
+            .SelectMany(f => instancesByPeriod[f.Window.Period.Key].Select(i => new
+            {
+                i = i.Id,
+                k = f.Window.Period.Key,
+                b = f.Window.Cell.Binding.Id,
+                v = f.Value,
+                g = f.PercentGood,
+                n = f.PointCount,
+                s = Iso(f.Window.Range.StartUtc),
+                e = Iso(f.Window.Range.EndUtc),
+            }))
+            .ToList();
+
+        var at = clock?.UtcNow ?? DateTime.UtcNow;
+
+        foreach (var chunk in rows.Chunk(CellSourceValueChunk))
+        {
+            var json = new SqlParameter("@rows", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(chunk) };
+            var foldedAt = new SqlParameter("@now", SqlDbType.DateTime2) { Value = at };
+
+            var output = await db.Database
+                .SqlQueryRaw<ChangedSourceValue>(MergeSourceValuesSql, json, foldedAt)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+
+            foreach (var row in output)
+            {
+                changed.Add((row.TableInstanceId, row.PeriodKey, row.BindingId));
+            }
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// Пише згорнуті значення в комірки відкритих періодів: стан усіх комірок — одним запитом, патчер — лише для
+    /// екземплярів зі зміною.
+    /// </summary>
+    /// <returns>Скільки комірок записано.</returns>
+    /// <remarks>
+    /// ⚠ «Незмінне» тут — оптимізація, а не суддя: збіг лише для числа, введеного (не обчисленого) й непорожнього, рівного
+    /// значенню після масштабу колонки (<see cref="IntegrationValueScale"/>) — інакше вирішує патчер тим самим критерієм,
+    /// що й доти (<c>Unchanged</c>, U-22). Хибного «незмінне» бути не може, хибне «змінене» лише кличе патчер.
+    /// </remarks>
+    private async Task<int> WriteBindingCellsAsync(
+        MaterializeTask task,
+        List<BindingFold> folds,
+        Dictionary<int, List<BoundInstance>> instancesByPeriod,
+        HashSet<(long Instance, int Period, int Binding)> changed,
+        List<CoverageEvent> events,
+        CancellationToken ct)
+    {
+        var planned = folds
+            .Where(f => f.Write && f.Window.Period.Writable)
+            .SelectMany(f => instancesByPeriod[f.Window.Period.Key].Select(i => (Instance: i, Fold: f)))
+            .ToList();
+
+        if (planned.Count == 0)
+        {
+            return 0;
+        }
+
+        var cellsJson = new SqlParameter("@cells", SqlDbType.NVarChar, -1)
+        {
+            Value = JsonSerializer.Serialize(planned.Select(p => new
+            {
+                i = p.Instance.Id,
+                k = p.Instance.PeriodKey,
+                b = p.Fold.Window.Cell.Binding.Id,
+                r = p.Fold.Window.Cell.Binding.RowKey,
+                c = p.Fold.Window.Cell.Binding.ColumnDefId,
+            })),
+        };
+
+        var states = (await db.Database
+                .SqlQueryRaw<BoundCellState>(CellStateSql, cellsJson)
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToDictionary(s => (s.TableInstanceId, s.BindingId));
+
+        var toWrite = new List<(BoundInstance Instance, IntegrationCellValue Cell)>();
+        foreach (var (instance, fold) in planned)
+        {
+            var cell = fold.Window.Cell;
+            states.TryGetValue((instance.Id, cell.Binding.Id), out var state);
+
+            if (state is { Overridden: true })
+            {
+                // ⛔ Ручне значення замість PI (D-461/D-603): комірку не пишемо. Подія — лише коли PI справді змінився:
+                // щопрогонний рядок на кожну позначену комірку тисяч документів був би шумом, а не інформацією.
+                if (changed.Contains((instance.Id, instance.PeriodKey, cell.Binding.Id)))
+                {
+                    events.Add(new CoverageEvent(
+                        task.SourceEntityId, new PeriodKey(instance.PeriodKey), CollectionCoverage.ConflictKeptManual,
+                        CoverageDetails.KeptManual(cell.Address)));
+                }
+
+                continue;
+            }
+
+            if (Unchanged(fold.Value, cell, state))
+            {
+                continue;
+            }
+
+            toWrite.Add((instance, new IntegrationCellValue(cell.Binding.RowKey, cell.Binding.ColumnDefId, fold.Value, Governed: true)));
+        }
+
+        var applied = 0;
+        foreach (var group in toWrite.GroupBy(w => w.Instance))
+        {
+            var instance = group.Key;
+            var periodKey = new PeriodKey(instance.PeriodKey);
+            var (written, rejected) = await WriteAsync(
+                    task with { DocumentId = instance.DocumentId, TableInstanceId = instance.Id },
+                    periodKey,
+                    [.. group.Select(w => w.Cell)],
+                    ct)
+                .ConfigureAwait(false);
+
+            events.AddRange(written.KeptManual.Select(kept => new CoverageEvent(
+                task.SourceEntityId, periodKey, CollectionCoverage.ConflictKeptManual, CoverageDetails.KeptManual(kept))));
+            events.AddRange((written.WriteConflicts ?? []).Select(cell => new CoverageEvent(
+                task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.WriteConflict(cell))));
+            events.AddRange((written.AwaitingConfirmation ?? []).Select(cell => new CoverageEvent(
+                task.SourceEntityId, periodKey, CollectionCoverage.SkippedNeedsConfirmation, CoverageDetails.NeedsConfirmation(cell))));
+            events.AddRange((written.SkippedClosedPeriod ?? []).Select(cell => new CoverageEvent(
+                task.SourceEntityId, periodKey, CollectionCoverage.SkippedPeriodClosed, CoverageDetails.OwnerPeriodClosed(cell))));
+            events.AddRange(rejected.Select(cell => new CoverageEvent(
+                task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.CellRejected(cell.Cell, cell.Code))));
+
+            applied += written.Applied;
+
+            // ⛔ HSE301 A4: нові числа — перерахунок документа за період; черга зливає дублікати (ICalculationTrigger).
+            if (written.Applied > 0 && recalculation is not null)
+            {
+                await recalculation.RequestAsync(instance.DocumentId, periodKey, ct).ConfigureAwait(false);
+            }
+        }
+
+        return applied;
+    }
+
+    /// <summary>Чи збігається згорнуте з чинним значенням комірки (консервативно, див. <see cref="WriteBindingCellsAsync"/>).</summary>
+    private static bool Unchanged(decimal? value, BoundCell cell, BoundCellState? state)
+    {
+        if (value is not { } number)
+        {
+            // Очищення: рядка чи значення немає, або комірка вже явно порожня.
+            return state is null || !state.RowExists || !state.HasValue || state.IsEmpty;
+        }
+
+        return state is { RowExists: true, HasValue: true, IsEmpty: false, IsCalculated: false, ValueNumeric: { } stored }
+               && stored == IntegrationValueScale.Round(number, cell.DataType, cell.Scale);
+    }
+
+    /// <summary>Мітка часу для <c>OPENJSON … datetime2</c>: ISO без суфікса зони (межі й так UTC).</summary>
+    private static string Iso(DateTime utc) => utc.ToString("yyyy-MM-ddTHH:mm:ss.fffffff", CultureInfo.InvariantCulture);
+}

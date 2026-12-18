@@ -74,6 +74,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "лише факт існування рядків за аркушем/таблицею версії — і копія, і оригінал однаково блокують відкидання",
         ["src/Ecr.Infrastructure/Jobs/MaterializationTargets.cs"] = "OriginalOnly (адресати й відсутні екземпляри)",
         ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.cs"] = "OriginalOnly: задача на копію мапінгів не має",
+        ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.CellBindings.cs"] =
+            "D-603: OriginalOnly — прив'язки екземпляра задачі й екземпляри документів, у які пише синк, лише оригінали",
         ["src/Ecr.Infrastructure/Jobs/SourceEventSyncJob.cs"] = "OriginalOnly (екземпляри, стан блокування, сирий SQL)",
         ["src/Ecr.Infrastructure/Jobs/RowWindowFetchJob.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Persistence/RowWindowMapStore.cs"] = "OriginalOnly",

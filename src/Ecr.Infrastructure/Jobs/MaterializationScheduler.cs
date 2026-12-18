@@ -105,7 +105,9 @@ public sealed class MaterializationScheduler(
         var targets = (await MaterializationTargets
                 .FindAsync(db, sourceEntityId: null, projectId, [periodKey], null, null, int.MaxValue, ct)
                 .ConfigureAwait(false))
-            .Where(t => t.DocumentId == documentId)
+            // ✎ D-603: адресат прив'язок комірок — один на таблицю (найменший екземпляр, можливо, іншого документа), і його
+            // задача пише прив'язки всіх документів; без нього повернений аркуш не отримав би значень PI до наступного збору.
+            .Where(t => t.DocumentId == documentId || t.HasBindings)
             .ToList();
 
         if (targets.Count == 0)

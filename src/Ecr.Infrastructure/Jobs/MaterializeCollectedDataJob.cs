@@ -186,6 +186,15 @@ public sealed partial class MaterializeCollectedDataJob(
             return;
         }
 
+        // ✎ D-603: прив'язки комірок до PI — власним шляхом і ДО мапінгів: таблиця може мати лише прив'язки (якір —
+        // «сирий» мапінг без адресата), і ранні виходи гілки мапінгів нижче їх не мають зупиняти. Відмова за одиницями
+        // прив'язок — разом із відмовою мапінгів (`ThrowIfUnitFailures`), після запису решти.
+        var bound = period is null
+            ? CellBindingRun.None
+            : await MaterializeCellBindingsAsync(
+                    task, period.State, period.PeriodStart, period.PeriodEnd, period.TimeZoneId, ct)
+                .ConfigureAwait(false);
+
         await progress.ReportKeyAsync(10, "jobs.materializeReadingMappings", ct).ConfigureAwait(false);
 
         // ⚠ Беруться лише МАТЕРІАЛІЗОВАНІ мапінги: `TargetRowKey IS NULL`
@@ -232,6 +241,7 @@ public sealed partial class MaterializeCollectedDataJob(
         var maps = rows.Select(r => r.Map).ToList();
         if (maps.Count == 0)
         {
+            ThrowIfUnitFailures(bound.UnitFailures);
             await progress.ReportKeyAsync(100, "jobs.materializeNoMappings", ct).ConfigureAwait(false);
             return;
         }
@@ -261,6 +271,7 @@ public sealed partial class MaterializeCollectedDataJob(
 
             if (maps.Count == 0)
             {
+                ThrowIfUnitFailures(bound.UnitFailures);
                 await progress.ReportKeyAsync(100, "jobs.materializeNoMappings", ct).ConfigureAwait(false);
                 return;
             }
@@ -274,6 +285,7 @@ public sealed partial class MaterializeCollectedDataJob(
         // лишається сирим» — хибний рядок у журналі покриття щопрогону.
         if (state is PeriodState.Scheduled)
         {
+            ThrowIfUnitFailures(bound.UnitFailures);
             await progress
                 .ReportKeyAsync(
                     100,
@@ -291,11 +303,16 @@ public sealed partial class MaterializeCollectedDataJob(
 
         if (period is null || state is not (PeriodState.Open or PeriodState.Grace))
         {
-            await coverage
-                .RecordAsync(task.SourceEntityId, periodKey, CollectionCoverage.SkippedPeriodClosed,
-                    CoverageDetails.PeriodNotOpen(state), ct)
-                .ConfigureAwait(false);
+            // ✎ D-603: рядок за цей період уже лишила гілка прив'язок — другий був би дублем.
+            if (!bound.PeriodClosedRecorded)
+            {
+                await coverage
+                    .RecordAsync(task.SourceEntityId, periodKey, CollectionCoverage.SkippedPeriodClosed,
+                        CoverageDetails.PeriodNotOpen(state), ct)
+                    .ConfigureAwait(false);
+            }
 
+            ThrowIfUnitFailures(bound.UnitFailures);
             await progress.ReportKeyAsync(100, "jobs.materializePeriodClosed", ct).ConfigureAwait(false);
             return;
         }
@@ -368,7 +385,7 @@ public sealed partial class MaterializeCollectedDataJob(
 
         if (aggregated.Count == 0)
         {
-            ThrowIfUnitFailures(unitFailures);
+            ThrowIfUnitFailures([.. unitFailures, .. bound.UnitFailures]);
             await progress.ReportKeyAsync(100, "jobs.materializeNoPoints", ct).ConfigureAwait(false);
             return;
         }
@@ -441,7 +458,7 @@ public sealed partial class MaterializeCollectedDataJob(
         // ⛔ Після запису решти: несумісна одиниця одного мапінгу не зупиняє
         // перенесення інших полів, але й не губиться — задача завершується
         // відмовою з переліком (журнал задач, сповіщення `JobFailed`).
-        ThrowIfUnitFailures(unitFailures);
+        ThrowIfUnitFailures([.. unitFailures, .. bound.UnitFailures]);
 
         await progress
             .ReportKeyAsync(
@@ -790,6 +807,13 @@ internal static class MaterializePayload
 /// <param name="PeriodKey">Період.</param>
 /// <param name="FromUtc">Початок інтервалу збору (довідково: згортка йде за межами періоду, D16-03).</param>
 /// <param name="ToUtc">Кінець інтервалу збору, виключно (довідково, як і <c>FromUtc</c>).</param>
+/// <param name="CellBindings">
+/// ✎ D-603: задача згортає й прив'язки комірок (<c>ext.CellSourceBinding</c>) таблиці свого екземпляра — для ВСІХ
+/// документів проєкту за період (і сусідні періоди, у вікна яких лягає інтервал збору). Постановка
+/// (<see cref="MaterializationTargets.EnqueueAsync"/>) дає <c>true</c> одній задачі на (сутність, проєкт, період,
+/// таблицю), решті — <c>false</c>: інакше N задач документів згортали б прив'язки N разів кожна (N²). Payload без поля
+/// (поставлений до D-603) — <c>true</c>: прив'язок тоді ще не було, тож це нуль роботи.
+/// </param>
 public sealed record MaterializeTask(
     int SourceEntityId,
     int ProjectId,
@@ -797,4 +821,5 @@ public sealed record MaterializeTask(
     long TableInstanceId,
     int PeriodKey,
     DateTime FromUtc,
-    DateTime ToUtc);
+    DateTime ToUtc,
+    bool CellBindings = true);
