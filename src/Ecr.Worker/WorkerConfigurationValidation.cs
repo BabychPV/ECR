@@ -37,6 +37,10 @@ internal static class WorkerConfigurationValidation
 
         // ✎ PERF-05 (D-564c): глобальна стеля важких перерахунків — її теж тримає claim дочірнього процесу.
         ("Jobs:Recalculation:MaxConcurrent", 1),
+
+        // ✎ CALC-ENGINE-PERF (крок 3): необов'язкова стеля від ядер SQL — дільник (0 — вимкнено) і верхня межа.
+        ("Jobs:Recalculation:MaxConcurrentPerSqlCores", 0),
+        ("Jobs:Recalculation:MaxConcurrentFromCoresCap", 2),
     ];
 
     /// <summary>Ключі з переліком допустимих значень (без урахування регістру).</summary>

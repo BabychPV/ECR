@@ -103,6 +103,13 @@ public static partial class EcrConfigurationValidation
         // ✎ PERF-05 (D-564c): нуль — не «без стелі», а перерахунки, яких не бере ніхто.
         (Infrastructure.Jobs.QuartzJobTypeLimiter.RecalcMaxConcurrentKey, 1),
 
+        // ✎ CALC-ENGINE-PERF (крок 3): стеля від ядер SQL — дільник (0 — вимкнено, як було) і верхня межа (від 2).
+        ("Jobs:Recalculation:MaxConcurrentPerSqlCores", 0),
+        ("Jobs:Recalculation:MaxConcurrentFromCoresCap", 2),
+
+        // ✎ CALC-ENGINE-PERF (крок 4): резерв місць стелі для натискань і автоперерахунку після правки (0 — як було, D-564c).
+        (Infrastructure.Jobs.QuartzJobTypeLimiter.InteractiveReservedKey, 0),
+
         // ✎ PERF-04 (D-564d): місця воркера Api — від одного.
         (Infrastructure.Jobs.JobWorkerOptions.ApiMaxConcurrencyKey, 1),
         (Infrastructure.Jobs.JobWorkerOptions.InteractiveReservedConcurrencyKey, 1),

@@ -22,6 +22,36 @@ public sealed class SqlCapabilitiesProbe : ISqlCapabilities
     /// <summary>Розмір батча архівації: Enterprise.</summary>
     private const int EnterpriseArchiveBatch = 2_000_000;
 
+    /// <summary>
+    /// ✎ CALC-ENGINE-PERF (крок 3): кількість логічних ядер SQL Server (<c>sys.dm_os_sys_info.cpu_count</c>) — лише для
+    /// необов'язкового режиму «стеля перерахунків від ядер SQL». <c>null</c> — недоступно (немає права
+    /// <c>VIEW SERVER PERFORMANCE STATE</c>, сервер недосяжний): викликач лишає типову стелю.
+    /// </summary>
+    /// <param name="connectionString">Рядок підключення до бази застосунку.</param>
+    public static int? CpuCount(string? connectionString)
+    {
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var connection = new SqlConnection(connectionString);
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT cpu_count FROM sys.dm_os_sys_info;";
+            command.CommandTimeout = 10;
+            return command.ExecuteScalar() is int cores ? cores : null;
+        }
+#pragma warning disable CA1031 // Режим «від ядер» необов'язковий: будь-який збій — типова стеля, а не зупинка старту.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return null;
+        }
+    }
+
     /// <summary>Виконує запит і заповнює властивості.</summary>
     public async Task ProbeAsync(string connectionString, SqlEditionMode configuredMode, CancellationToken ct)
     {
