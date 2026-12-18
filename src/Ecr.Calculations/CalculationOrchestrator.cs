@@ -716,7 +716,10 @@ public sealed class CalculationOrchestrator(
                 //    не пише і не читає з бази між рядками.
                 try
                 {
-                    var output = await module.ExecuteAsync(prepared, input, ct).ConfigureAwait(false);
+                    // ✎ CALC-ENGINE-PERF (крок 8): без TraceSteps кроки сліду писач однаково відкидає — JSON кроку не будуємо.
+                    var output = await module
+                        .ExecuteAsync(prepared, binding.Descriptor.TraceSteps ? input : input with { OmitTraceDetail = true }, ct)
+                        .ConfigureAwait(false);
                     outputs.Add(output);
 
                     // AN-164: рядок закрито правилом, але жодного значення — бо формулам бракує аргументів. Без цього

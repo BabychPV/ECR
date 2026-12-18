@@ -286,7 +286,13 @@ public sealed class ScriptCalculationModule(
     /// <inheritdoc />
     public async Task<CalculationOutput> ExecuteAsync(
         CalculationBindingContext binding, CalculationInput input, CancellationToken ct)
-        => (await ExecuteDetailedAsync(binding, input, ct).ConfigureAwait(false)).Output;
+    {
+        ArgumentNullException.ThrowIfNull(binding);
+        ArgumentNullException.ThrowIfNull(input);
+
+        // ✎ CALC-ENGINE-PERF 18.12 (крок 8): поза живим переглядом величини рядка (detail) нікому не потрібні — не збираємо.
+        return (await ExecuteCoreAsync(binding, input, ScriptRunLimits.Default, collectDetail: false, ct).ConfigureAwait(false)).Output;
+    }
 
     /// <summary>
     /// Те саме, що <see cref="ExecuteAsync(CalculationBindingContext, CalculationInput, CancellationToken)"/>, і ще
@@ -307,8 +313,12 @@ public sealed class ScriptCalculationModule(
     /// <param name="input">Вхід рядка.</param>
     /// <param name="limits">Межі прогону.</param>
     /// <param name="ct">Токен скасування: перевіряється й між операторами скрипта.</param>
-    public async Task<(CalculationOutput Output, IReadOnlyList<ScriptValue> Values)> ExecuteDetailedAsync(
+    public Task<(CalculationOutput Output, IReadOnlyList<ScriptValue> Values)> ExecuteDetailedAsync(
         CalculationBindingContext binding, CalculationInput input, ScriptRunLimits limits, CancellationToken ct)
+        => ExecuteCoreAsync(binding, input, limits, collectDetail: true, ct);
+
+    private async Task<(CalculationOutput Output, IReadOnlyList<ScriptValue> Values)> ExecuteCoreAsync(
+        CalculationBindingContext binding, CalculationInput input, ScriptRunLimits limits, bool collectDetail, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(binding);
         ArgumentNullException.ThrowIfNull(input);
@@ -343,7 +353,7 @@ public sealed class ScriptCalculationModule(
             input.Arguments, instance.Calculated.GetValueOrDefault(input.SourceRowKey ?? string.Empty));
 
         var values = new List<CalculationOutputValue>();
-        var detail = new List<ScriptValue>();
+        var detail = collectDetail ? new List<ScriptValue>() : null;
         var context = new ScriptEvaluationContext(
             runtime,
             version.NumericMode == NumericMode.Legacy ? _legacy : _strict,
@@ -370,7 +380,8 @@ public sealed class ScriptCalculationModule(
             input.SourceRowKey,
             values,
             [.. trace.Steps.Select(s => new CalculationTraceStep(
-                s.Order, s.Code, s.Expression, s.Value, s.Error, s.Masked, s.ToJson(), s.SubstanceEntryId))],
+                s.Order, s.Code, s.Expression, s.Value, s.Error, s.Masked, input.OmitTraceDetail ? null : s.ToJson(),
+                s.SubstanceEntryId))],
             ReadArguments(input, trace),
             input.TableInstanceId > 0 ? input.TableInstanceId : (long?)null)
         {
@@ -389,7 +400,7 @@ public sealed class ScriptCalculationModule(
                 : null,
         };
 
-        return (output, detail);
+        return (output, (IReadOnlyList<ScriptValue>?)detail ?? []);
     }
 
     /// <summary>
