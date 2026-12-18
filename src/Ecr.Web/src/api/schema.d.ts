@@ -50031,6 +50031,12 @@ export interface components {
             remaining: number;
             /**
              * Format: int32
+             * @description Пропущено: стан змінився між переліком і блокуванням (видавця ввімкнули, передачу чи
+             *                 документ видалено) — перевіряється під блоком передачі.
+             */
+            skippedChanged: number;
+            /**
+             * Format: int32
              * @description Пропущено: власник документа вимкнений.
              */
             skippedOwnerInactive: number;
