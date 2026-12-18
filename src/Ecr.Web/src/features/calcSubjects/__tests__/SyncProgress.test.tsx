@@ -125,6 +125,30 @@ describe('all1217: хід синку потоку замість нескінч�
     expect(cancelled.textContent).toContain(Catalog['extcalc.syncResult.Cancelled']);
   });
 
+  // ✎ огляд L #1312 MED-1: стан задачі не читається (404 — задачу прибрано / перезапуск; мережа впала) — не «в черзі» з
+  // анімованою смугою і живою «Скасувати» назавжди, а підсумок «стан невідомий» без «Скасувати»; ключ трекера знято.
+  // ⛔ Доказ: повернути `state = job.data?.state ?? 'Queued'` без isError — червоне.
+  it.each([
+    ['404', (): Promise<Response> => Promise.resolve(new Response(JSON.stringify({ code: 'ECR-NF-0404' }), { status: 404, headers: { 'Content-Type': 'application/problem+json' } }))],
+    ['мережа', (): Promise<Response> => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('MED-1: стан задачі не читається (%s) — «стан невідомий», без «Скасувати», ключ знято', async (_name, jobResponse) => {
+    const base = serve({ pipeline: { subjectId: 7, steps: [{ step: 'source', count: 0, label: 'Never', message: null }, { step: 'stored', count: 0, label: null, message: null }, { step: 'results', count: 0, label: null, message: null }] } });
+    const inner = base.getMockImplementation() as (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes('/api/v1/jobs/') ? jobResponse() : inner(input, init)));
+    await loadCatalog('en', 'private');
+    show();
+    fireEvent.click(await screen.findByTestId('extcalc-sync'));
+
+    const result = await screen.findByTestId('extcalc-sync-result');
+    expect(result.getAttribute('data-sync-state')).toBe('Unknown');
+    expect(result.textContent).toContain(Catalog['extcalc.syncResult.Unknown']);
+    expect(result.textContent).toContain(Catalog['extcalc.syncResult.unknownDetail']);
+    expect(screen.queryByTestId('extcalc-sync-progress')).toBeNull();
+    expect(screen.queryByTestId('extcalc-sync-cancel')).toBeNull();
+    await waitFor(() => expect(sessionStorage.getItem('extcalc-jobs') ?? '{}').not.toContain('job-sync'));
+  });
+
   it('час — «чч:хх:сс» без слів', () => {
     expect(elapsedText(0)).toBe('00:00:00');
     expect(elapsedText(65_000)).toBe('00:01:05');
