@@ -255,6 +255,12 @@ internal static class NightlyInputChangeQuery
     /// формально читає змінену колонку (<c>[Period].Sequence = 3 ? [X_M03] : …</c>), не будиться.
     /// </para>
     /// <para>⚠ Індекс — <c>IX_CellChange_DocPeriodChanged</c> (документ, період, момент); якір — один період.</para>
+    /// <para>
+    /// ✎ recalc-perf (AC-4 fx-live-b64-meds, копія live b88): кожен <c>EXISTS</c> по <c>aud.CellChange</c> — <c>FORCESEEK</c>. Без
+    /// нього оптимізатор із цілі «один рядок» обирав скан <c>PK_CellChange</c> (момент, Id) для гілки якоря: 10 сканів усього
+    /// журналу (5,9 млн рядків) — 1,02 млн читань і 12–16 с на кожне натискання «Перерахувати»; з підказкою — 718 читань, 7 мс.
+    /// Журнал росте з кожною правкою всіх документів, тож скан ріс би разом із ним.
+    /// </para>
     /// </remarks>
     public static async Task<IReadOnlyDictionary<int, int>> MonthCellChangesAsync(
         EcrDbContext db, long documentId, int anchor, IReadOnlyList<MonthInputProbe> months, CancellationToken ct,
@@ -295,27 +301,27 @@ internal static class NightlyInputChangeQuery
             /* ecr:month-input-change */
             SELECT m.P AS PeriodKey,
                    CASE
-                     WHEN EXISTS (SELECT 1 FROM aud.CellChange AS c
+                     WHEN EXISTS (SELECT 1 FROM aud.CellChange AS c WITH (FORCESEEK)
                                    WHERE c.DocumentId = {0} AND c.PeriodKey = m.P AND c.ChangedAt >= m.Since
                                      AND c.Origin NOT IN ({2}, {3}, {4}))
-                       OR EXISTS (SELECT 1 FROM aud.CellChange AS a
+                       OR EXISTS (SELECT 1 FROM aud.CellChange AS a WITH (FORCESEEK)
                                     JOIN cfg.ColumnDef AS cd ON cd.Id = a.ColumnDefId
                                    WHERE a.DocumentId = {0} AND a.PeriodKey = {1} AND m.P <> {1} AND a.ChangedAt >= m.Since
                                      AND a.Origin NOT IN ({2}, {3}, {4}) AND cd.IsMonthColumn = 0)
                        OR EXISTS (SELECT 1 FROM aud.RowChange AS rc
                                    WHERE rc.DocumentId = {0} AND rc.ChangedAt >= m.Since)
-                       OR ({5} = 1 AND EXISTS (SELECT 1 FROM aud.CellChange AS y
+                       OR ({5} = 1 AND EXISTS (SELECT 1 FROM aud.CellChange AS y WITH (FORCESEEK)
                                                WHERE y.DocumentId = {0} AND y.PeriodKey BETWEEN {6} AND {7}
                                                  AND y.ChangedAt >= m.Since AND y.Origin NOT IN ({2}, {3}, {4})))
                        THEN {{MonthInputCode}}
-                     WHEN EXISTS (SELECT 1 FROM aud.CellChange AS d
+                     WHEN EXISTS (SELECT 1 FROM aud.CellChange AS d WITH (FORCESEEK)
                                    WHERE d.DocumentId = {0} AND d.PeriodKey = m.P AND d.Id > m.Watermark AND d.ChangedAt >= DATEADD(hour, -6, m.Finished)
                                      AND d.Origin IN ({2}, {3}, {4}))
-                       OR EXISTS (SELECT 1 FROM aud.CellChange AS ad
+                       OR EXISTS (SELECT 1 FROM aud.CellChange AS ad WITH (FORCESEEK)
                                     JOIN cfg.ColumnDef AS acd ON acd.Id = ad.ColumnDefId
                                    WHERE ad.DocumentId = {0} AND ad.PeriodKey = {1} AND m.P <> {1} AND ad.Id > m.Watermark AND ad.ChangedAt >= DATEADD(hour, -6, m.Finished)
                                      AND ad.Origin IN ({2}, {3}, {4}) AND acd.IsMonthColumn = 0)
-                       OR EXISTS (SELECT 1 FROM aud.CellChange AS sm
+                       OR EXISTS (SELECT 1 FROM aud.CellChange AS sm WITH (FORCESEEK)
                                    WHERE sm.DocumentId = {0} AND (sm.PeriodKey = m.P OR (sm.PeriodKey = {1} AND m.P <> {1}))
                                      AND sm.ChangedAt >= m.SubmitSince AND sm.CorrelationId = {8})
                        THEN {{MonthDerivedCode}}
