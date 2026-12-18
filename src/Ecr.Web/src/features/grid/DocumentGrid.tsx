@@ -83,6 +83,16 @@ import {
   restorableCellsIn,
   splitOverrideEdits,
 } from './formulaOverride';
+import {
+  isPiManual,
+  overrideKindOf,
+  piManualHint,
+  piSourceHint,
+  piSourceOf,
+  restoreLabelOf,
+  restoreOnlyText,
+  type OverrideKind,
+} from './piCells';
 import { calcErrorHint, calcErrorOf } from './calcError';
 import { markOverrideReason, overrideReasonOf, previousOverrideReasonOf } from './overrideReasons';
 import {
@@ -796,6 +806,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const [overrideRequest, setOverrideRequest] = useState<{
     count: number;
     initialReason: string;
+    /** ✎ D-603: формула, PI чи обидва — формулювання діалогу. */
+    kind: OverrideKind;
     apply: (reason: string) => void;
   } | null>(null);
 
@@ -2135,7 +2147,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       // якої вже не дозволяє ручного, — не надсилаються; нові ручні значення — з однією причиною на вставку.
       const overrideSplit = splitOverrideEdits(data, plannedEdits);
       const edits = overrideSplit.kept;
-      if (overrideSplit.restoreOnly.length > 0) showWarning(t('grid.formulaOverride.restoreOnly'));
+      if (overrideSplit.restoreOnly.length > 0) showWarning(restoreOnlyText(overrideKindOf(data, overrideSplit.restoreOnly)));
       if (edits.length === 0) return;
 
       const needing = cellsNeedingConfirmation(data, edits);
@@ -2195,6 +2207,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         setOverrideRequest({
           count: overrideSplit.reasonCells.length,
           initialReason: '',
+          kind: overrideKindOf(data, overrideSplit.reasonCells),
           apply: (reason) => {
             markOverrideReason(tableInstanceId, periodKey, overrideSplit.reasonCells, reason);
             proceed();
@@ -2526,7 +2539,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
       if (intent === 'restoreOnly') {
         event.preventDefault();
-        showWarning(t('grid.formulaOverride.restoreOnly'));
+        showWarning(restoreOnlyText(overrideKindOf(data, [{ rowKey, columnCode }])));
         return;
       }
 
@@ -2538,6 +2551,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         setOverrideRequest({
           count: 1,
           initialReason: manualCellOf(data, rowKey, columnCode)?.reason ?? '',
+          kind: overrideKindOf(data, [{ rowKey, columnCode }]),
           apply: (reason) => {
             markOverrideReason(tableInstanceId, periodKey, [{ rowKey, columnCode }], reason);
 
@@ -2636,7 +2650,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       if (needing.length === 0 && !touchesFormulas) return;
 
       event.preventDefault();
-      if (split.restoreOnly.length > 0) showWarning(t('grid.formulaOverride.restoreOnly'));
+      if (split.restoreOnly.length > 0) showWarning(restoreOnlyText(overrideKindOf(data, split.restoreOnly)));
 
       const override = touchesFormulas
         ? { skip: new Set(skipped.map((edit) => cellKey(edit.rowKey, edit.columnCode))), blocked: true }
@@ -2654,6 +2668,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         setOverrideRequest({
           count: split.reasonCells.length,
           initialReason: '',
+          kind: overrideKindOf(data, split.reasonCells),
           apply: (reason) => {
             markOverrideReason(tableInstanceId, periodKey, split.reasonCells, reason);
             proceed();
@@ -3592,12 +3607,16 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             </Stack>
           </Popover.Dropdown>
         </Popover>
-        {/* ✎ D-461: повернути формулу у виділених ручних комірках (те саме робить Delete). */}
-        {restorableCells.length > 0 && (
-          <Button variant="default" onClick={restoreFormula} data-restore-formula>
-            {restorableCells.length > 1
-              ? t('grid.formulaOverride.restoreMany', { count: restorableCells.length })
-              : t('grid.formulaOverride.restore')}
+        {/* ✎ D-461: повернути формулу у виділених ручних комірках (те саме робить Delete).
+            ✎ D-603: ручні замість PI — «Повернути значення з PI» (той самий PATCH `null`). */}
+        {restorableCells.length > 0 && view !== undefined && (
+          <Button
+            variant="default"
+            onClick={restoreFormula}
+            data-restore-formula
+            data-restore-kind={overrideKindOf(view, restorableCells)}
+          >
+            {restoreLabelOf(overrideKindOf(view, restorableCells), restorableCells.length)}
           </Button>
         )}
         {/*
@@ -4068,6 +4087,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           <FormulaOverrideReasonDialog
             count={overrideRequest.count}
             initialReason={overrideRequest.initialReason}
+            kind={overrideRequest.kind}
             onCancel={() => setOverrideRequest(null)}
             onSave={(reason) => {
               const request = overrideRequest;
@@ -4513,7 +4533,15 @@ export function gridColumns(
         // причина, автор і час — текстом у `title`, не лише формою.
         const manual = manualCellOf(slice, rowKey, column.code);
         const manualClass = manual === null ? null : 'ecr-cell-formula-manual';
-        const manualHint = manual === null ? null : manualCellHint(manual);
+
+        // ✎ D-603: комірка з PI — позначка «PI» поверх стану (`cell-states.css`, `ecr-cell-pi`); значення PI, згортка,
+        // проміжок і час — текстом у `title`. Ручне значення замість PI — та сама позначка ручного, але словами «замість PI».
+        // ⚡ O(1): словник зрізу за ключем; таблиця без прив'язок (`sourceCells = null`) — одне порівняння.
+        const piSource = piSourceOf(slice, rowKey, column.code);
+        const isPi = piSource !== null || isPiManual(manual);
+        const piClass = isPi ? 'ecr-cell-pi' : null;
+        const piHint = piSource === null ? null : piSourceHint(piSource);
+        const manualHint = manual === null ? null : isPi ? piManualHint(manual) : manualCellHint(manual);
 
         // ✎ C-1 (D-475): помилка формули / «не оновлено через помилку» — маркер ПОВЕРХ стану (ліва лінія,
         // `cell-states.css`); причина й час — текстом у `title`, не лише формою.
@@ -4574,6 +4602,7 @@ export function gridColumns(
           navigationClass === null &&
           outOfWindowClass === null &&
           manualClass === null &&
+          piClass === null &&
           calcErrorClass === null &&
           appearance === undefined
         ) {
@@ -4599,7 +4628,11 @@ export function gridColumns(
 
         // ✎ D-461: комірку рахує формула, але її можна замінити ручним значенням — сказати про це словами.
         const overridableHint =
-          state === 'calculated' && decision.editable && !readOnly ? t('grid.formulaOverride.overridableHint') : null;
+          state === 'calculated' && decision.editable && !readOnly
+            ? isPi
+              ? t('grid.pi.overridableHint')
+              : t('grid.formulaOverride.overridableHint')
+            : null;
 
         // Стан доступний і ТЕКСТОМ, не лише кольором/формою: причина заборони
         // чи незаповненого входу вже є на сервері — читалка має її почути.
@@ -4610,6 +4643,7 @@ export function gridColumns(
           calcErrorHintText,
           orphanedHint,
           manualHint,
+          piHint,
           decision.hint,
           overridableHint,
           submittedHint,
@@ -4631,6 +4665,7 @@ export function gridColumns(
             navigationClass,
             outOfWindowClass,
             manualClass,
+            piClass,
             calcErrorClass,
             numericClass,
             appearanceClass,
@@ -4645,6 +4680,7 @@ export function gridColumns(
           ...(needsLevel === null ? {} : needsLevel === 'info' ? { 'data-needs-input': 'info' } : { 'data-needs-input': needsLevel, 'aria-required': 'true', 'aria-invalid': 'true' }),
           ...(isOutOfWindow ? { 'data-out-of-window': 'true' } : {}),
           ...(manual === null ? {} : { 'data-formula-manual': 'true' }),
+          ...(isPi ? { 'data-pi-source': 'true' } : {}),
           ...(calcError === null ? {} : { 'data-calc-error': calcError.kind }),
 
           // ⚠ Що комірку пофарбувало правило — атрибутом, не лише кольором: тест

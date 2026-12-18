@@ -21,6 +21,9 @@ export function legendEntries(): LegendEntry[] {
     { classes: 'ecr-cell ecr-cell--dirty', sample: '12.5', what: t('grid.legend.dirty') },
     { classes: 'ecr-cell ecr-cell--calculated', sample: '40.2', what: t('grid.legend.calculated') },
     { classes: 'ecr-cell ecr-cell-formula-manual', sample: '38', what: t('grid.legend.manual') },
+    // ✎ D-603: значення з PI (замість `ƒ`) і ручне значення замість PI.
+    { classes: 'ecr-cell ecr-cell--calculated ecr-cell-pi', sample: '512', what: t('grid.legend.pi') },
+    { classes: 'ecr-cell ecr-cell-formula-manual ecr-cell-pi', sample: '500', what: t('grid.legend.piManual') },
     { classes: 'ecr-cell ecr-cell--calculated ecr-cell-calc-error', sample: '#DIV/0', what: t('grid.legend.calcError') },
     { classes: 'ecr-cell ecr-cell--calculated ecr-cell-calc-stale', sample: '40.2', what: t('grid.legend.calcStale') },
     { classes: 'ecr-cell ecr-cell-needs-input ecr-cell-needs-input--block', sample: '', what: t('grid.legend.requiredBlock') },
