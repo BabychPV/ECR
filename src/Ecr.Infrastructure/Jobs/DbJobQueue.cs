@@ -141,6 +141,16 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
               AND ISNULL(CASE WHEN ISJSON(q.Payload) = 1 THEN JSON_VALUE(q.Payload, '$.foreignOwnerPass') END, N'false') <> N'true'
         """;
 
+    /// <summary>
+    /// ✎ CALC-ENGINE-PERF 18.12 (крок 4, лише з <see cref="QuartzJobTypeLimiter.InteractiveReservedKey"/> ≥ 1): прохід
+    /// автоперерахунку після правки людини — системна задача (без автора) з ціллю <c>…-auto</c> / <c>…-auto-s{аркуш}</c>
+    /// (<see cref="QuartzJobTypeLimiter.IsAfterEditTarget"/>).
+    /// </summary>
+    internal const string AfterEditFilter = """
+              AND q.CreatedByUserId IS NULL AND q.FanOutParentJobId IS NULL
+              AND (q.TargetKey LIKE N'%-auto' OR q.TargetKey LIKE N'%-auto-s%')
+        """;
+
     /// <summary>Момент «запарковано» в <c>AvailableAt</c>: claim такий рядок не бере ніколи (PSS-06).</summary>
     internal const string ParkedAt = "CAST(N'9999-12-31T00:00:00' AS datetime2(3))";
 
@@ -295,14 +305,16 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     /// <param name="manualOnly">Прохід «спершу ручні» (<see cref="ManualFilter"/>).</param>
     /// <param name="heavyCap">✎ PERF-05: глобальна стеля важких перерахунків діє (<see cref="HeavyCapFilter"/>).</param>
     /// <param name="preferred">✎ PERF-10: лише рядок <c>@preferred</c> — кандидат «черги людей» (<see cref="FairPickSql"/>).</param>
+    /// <param name="afterEditOnly">✎ CALC-ENGINE-PERF (крок 4): лише автоперерахунок після правки (<see cref="AfterEditFilter"/>).</param>
     internal static string ClaimQueuedSqlFor(
         bool documentExclusive, bool fanOutCap, bool priority, bool recalcLane = false, bool manualOnly = false,
-        bool heavyCap = false, bool preferred = false)
+        bool heavyCap = false, bool preferred = false, bool afterEditOnly = false)
     {
         var sql = priority ? ClaimPriorityQueuedSql : ClaimQueuedSql;
         var extra = (documentExclusive ? DocumentExclusion : string.Empty)
                     + (recalcLane ? EditFirstExclusion : string.Empty)
                     + (manualOnly ? ManualFilter : string.Empty)
+                    + (afterEditOnly ? AfterEditFilter : string.Empty)
                     + (fanOutCap ? FanOutCapFilter : string.Empty)
                     + (heavyCap ? HeavyCapFilter : string.Empty)
                     + (preferred ? "\n              AND q.JobId = @preferred\n" : string.Empty);
@@ -883,7 +895,11 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
 
         // ✎ PERF-05: глобальна стеля важких перерахунків — ручному проходу вся, решті — без останнього місця (якщо стеля ≥ 2).
         var heavyCap = limits?.RecalcMaxConcurrent ?? 0;
-        var heavySystem = heavyCap >= 2 ? heavyCap - 1 : heavyCap;
+
+        // ✎ CALC-ENGINE-PERF (крок 4): резерв N ≥ 1 місць інтерактиву — масовій роботі «стеля − N» і окремий прохід автоперерахунку
+        // після правки; 0 — як було («стеля − 1», автоперерахунок у загальному FIFO).
+        var interactiveReserved = heavyCap > 0 ? limits?.InteractiveReserved ?? 0 : 0;
+        var heavySystem = heavyCap >= 2 ? Math.Max(1, heavyCap - Math.Max(1, interactiveReserved)) : heavyCap;
 
         void Bind(SqlParameterCollection p, string lane)
         {
@@ -899,17 +915,18 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             AddShown(p);
         }
 
-        string QueuedSqlOf(string lane, bool priority, bool manualOnly = false, bool preferred = false)
+        string QueuedSqlOf(string lane, bool priority, bool manualOnly = false, bool preferred = false, bool afterEditOnly = false)
         {
             var recalc = string.Equals(lane, JobLanes.Recalc, StringComparison.Ordinal);
             return ClaimQueuedSqlFor(
                 documentExclusive: IsDocumentExclusiveLane(lane),
-                fanOutCap: (fanOutCap > 0 || exceptFanOut) && recalc && !manualOnly,
+                fanOutCap: (fanOutCap > 0 || exceptFanOut) && recalc && !manualOnly && !afterEditOnly,
                 priority,
                 recalcLane: recalc,
                 manualOnly: manualOnly,
                 heavyCap: heavyCap > 0 && recalc,
-                preferred: preferred);
+                preferred: preferred,
+                afterEditOnly: afterEditOnly);
         }
 
         async Task<ClaimedJob?> Read(SqlDataReader r, bool reclaimed)
@@ -1009,6 +1026,26 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                         if (manual is not null)
                         {
                             return manual;
+                        }
+
+                        // ✎ CALC-ENGINE-PERF (крок 4): з резервом інтерактиву — автоперерахунок після правки перед масовою чергою,
+                        // у межах усієї стелі (масова робота — «стеля − N»).
+                        if (interactiveReserved > 0)
+                        {
+                            var afterEdit = await RunAsync(
+                                    QueuedSqlOf(lane, priority: false, afterEditOnly: true),
+                                    p =>
+                                    {
+                                        Bind(p, lane);
+                                        p.Add("@heavyLimit", SqlDbType.Int).Value = heavyCap;
+                                    },
+                                    r => Read(r, false),
+                                    ct)
+                                .ConfigureAwait(false);
+                            if (afterEdit is not null)
+                            {
+                                return afterEdit;
+                            }
                         }
                     }
 

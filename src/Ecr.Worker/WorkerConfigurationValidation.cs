@@ -44,6 +44,9 @@ internal static class WorkerConfigurationValidation
 
         // ✎ CALC-ENGINE-PERF (черга в БД): запасне опитування черги дочірнього воркера — від 1 мс.
         ("Jobs:Queue:PollIntervalMs", 1),
+
+        // ✎ CALC-ENGINE-PERF (крок 4): резерв місць стелі для інтерактиву (0 — як було).
+        ("Jobs:Recalculation:InteractiveReserved", 0),
     ];
 
     /// <summary>Ключі з переліком допустимих значень (без урахування регістру).</summary>
