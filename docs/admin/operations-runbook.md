@@ -451,7 +451,7 @@ IF @@ROWCOUNT = 0
 | `Integration:SourceColumnHints:Key` | ні | `ID,EventId,EventFrameID,ElementId` | Значення на старті не перевіряється. |
 | `Integration:SourceColumnHints:Start` | ні | `StartTime` | Значення на старті не перевіряється. |
 | `Jobs:Api:MaxConcurrency` | ні | — | Ціле число, не менше 1. |
-| `Jobs:DeploymentWindows` | ні | `02:00-02:45, 03:15-04:15` | Значення на старті не перевіряється. |
+| `Jobs:DeploymentWindows` | ні | *порожньо* | Значення на старті не перевіряється. |
 | `Jobs:Excel:MaxConcurrency` | ні | `2` | Ціле число, не менше 1. |
 | `Jobs:Interactive:ReservedConcurrency` | ні | — | Ціле число, не менше 1. |
 | `Jobs:NightlyRecalculation:Enabled` | ні | `true` | `true` або `false`. |
@@ -717,8 +717,8 @@ Server Agent ідуть за локальним часом сервера SQL. �
 через північ) для прибирання прогонів, щоденний запуск `HH:mm` для решти. Перетин із вікнами викладки майданчика — попередження, не відмова.
 ✎ Огляд #1307: **вікна викладки — дані, не код**: задаються на тій самій вкладці («Change deployment windows…», причина
 обов'язкова, подія `JobDeploymentWindowsUpdated`, ключ `sys_ecr.SystemSetting` `Jobs.DeploymentWindows`); початкове значення —
-`Jobs:DeploymentWindows` в `appsettings.json` Api (рядок `HH:mm-HH:mm` через кому або масив; постачається з вікнами майданчика
-замовника); ніде не задано або порожньо — вікон немає й попереджень теж. Ключі конфігурації — лише **початкове** значення (діють, доки на екрані нічого не
+`Jobs:DeploymentWindows` в `appsettings.json` Api (рядок `HH:mm-HH:mm` через кому або масив; ✎ L-огляд LOW-3: постачається ПОРОЖНІМ — вікна майданчика задає адміністратор на
+екрані після оновлення, див. `docs/release-notes/job-windows.md`); ніде не задано або порожньо — вікон немає й попереджень теж. Ключі конфігурації — лише **початкове** значення (діють, доки на екрані нічого не
 збережено): `Calculations:SupersededPurge:NightWindow`, `Jobs:Schedules:ConsistencyCheck`,
 `Jobs:Schedules:SubmissionSnapshotRetention`, `Jobs:Schedules:PartitionCheck`, `Jobs:Schedules:ReportRetention`,
 `Jobs:Schedules:DatasetRangeCheck`, `Jobs:Schedules:OrphanScan` (типово `02:15`; недійсне — вбудоване). Повернути до

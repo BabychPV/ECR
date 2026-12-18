@@ -1,6 +1,7 @@
 -- JOBS:schedule-rights ── ✎ огляд #1307 (integ-job-windows-screen): окреме право зміни часу фонових задач і вікна викладки ──
 -- Право `System.ManageJobSchedules` (рядок каталогу — у 00-prelude.sql, секція JOBS:schedule-rights; тут лише назви): з вбудованих
--- ролей його бере лише `SystemAdministrator` шаблоном `%` (сторож SeedTests). `System.RunJob` вікон більше не змінює.
+-- ролей його бере лише `SystemAdministrator` — шаблоном `%` у 00-prelude.sql; явної пари й роздачі в цьому файлі немає (сторож
+-- SeedTests). `System.RunJob` вікон більше не змінює (власні ролі — docs/release-notes/job-windows.md).
 -- Вікна викладки майданчика — дані (`sys_ecr.SystemSetting` `Jobs.DeploymentWindows`, початкове — `Jobs:DeploymentWindows`),
 -- редагуються на вкладці «Schedules». ⚠ kz — робочий переклад, на звірку термінологу.
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
