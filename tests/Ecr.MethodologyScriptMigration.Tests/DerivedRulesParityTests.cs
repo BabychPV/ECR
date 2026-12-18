@@ -34,6 +34,57 @@ public sealed class DerivedRulesParityTests
         AssertParity(source, Compile(source, common));
     }
 
+    /// <summary>
+    /// ✎ integ-ms-script-rules (людина: «блокувати лише тоді, коли гілка справді виконується для рядка»): КОЖНЕ поле, яке
+    /// скрипт корпусу читає лише в гілці, має умову гілок (або явну позначку «не розпізнано» — тоді лише попередження), жодне
+    /// поле, яке читається на кожному шляху, умови не має, а умова обчислюється над будь-яким рядком без винятків; поле, умову
+    /// якого розпізнано, при повністю заповненому рядку ніколи не вимагає поля умови.
+    /// </summary>
+    [Fact]
+    public void Корпус_кожне_поле_лише_з_гілки_має_умову_гілок()
+    {
+        var sources = PackageCorpus.Load();
+        var common = Compile(sources.Single(s => s.IsLibrary), null);
+        int fields = 0, recognized = 0;
+        foreach (var source in sources.Where(s => !s.IsLibrary))
+        {
+            var script = Compile(source, common);
+            var required = ScriptRequiredReads.Unconditional(script);
+            var conditional = script.RowFields.Where(f => !f.IsOptional)
+                .Select(f => f.Name)
+                .Where(n => !required.Contains(n))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var set = ScriptBranchGuards.Of(script, (registry, code) => (long)(uint)StringComparer.OrdinalIgnoreCase.GetHashCode(registry + "/" + code));
+            Assert.DoesNotContain(set.Fields.Keys, k => required.Contains(k));
+            var table = BranchGuard.Parse(set.Conditions);
+            var names = (table?.Fields ?? []).Concat(conditional).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var bound = table?.Bind(code => names.FindIndex(n => string.Equals(n, code, StringComparison.OrdinalIgnoreCase)) is var i and >= 0
+                ? (i + 1, GuardColumnKind.Text)
+                : null);
+            foreach (var field in conditional)
+            {
+                fields++;
+                Assert.True(set.Fields.TryGetValue(field, out var guard), $"{source.MethodologyCode}: поле {field} без умови гілок");
+                if (BranchGuard.ParsePaths(guard) is not { } paths || bound is null)
+                {
+                    continue;
+                }
+
+                recognized++;
+                foreach (var fill in new string?[] { null, "1", "x" })
+                {
+                    var result = bound.ForRow(_ => fill is not null, _ => fill).Evaluate(paths);
+                    Assert.True(fill is null || result.Outcome != BranchGuardOutcome.ConditionMissing,
+                        $"{source.MethodologyCode}/{field}: заповнений рядок вимагає поле умови");
+                }
+            }
+        }
+
+        Assert.True(fields > 0, "корпус без полів лише з гілки");
+        Assert.True(recognized > 0, $"жодної умови не розпізнано з {fields}");
+    }
+
     public static TheoryData<string> Synthetic() => new()
     {
         "one-pair", "two-pairs", "or-of-rules", "product", "entry", "whole-table", "two-tables",

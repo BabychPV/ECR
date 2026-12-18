@@ -291,6 +291,44 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
     }
 
     [Fact]
+    public async Task MSR02_умову_гілок_дозаписано_для_поля_лише_з_гілки_повторно_не_вибирається()
+    {
+        // integ-ms-script-rules (людина: «блокувати лише тоді, коли гілка справді виконується для рядка»): перелік з ознакою
+        // «лише в гілці», але без умови (записаний до MSR02), дозапис старту доповнює умовою гілок — один раз.
+        var world = await ArrangeAsync(Reader.OwnLegacy);
+        await using (var setup = world.Builder.CreateContext())
+        {
+            setup.MethodologyReadFields.AddRange(
+                new MethodologyReadField(world.VersionId, MethodologyReadField.RecordedMarker, otherMonths: false),
+                new MethodologyReadField(world.VersionId, "QBRANCH", otherMonths: false).WithConditional(true),
+                new MethodologyReadField(world.VersionId, "KCOND", otherMonths: false).WithConditional(false));
+            await setup.SaveChangesAsync();
+            await setup.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE calc.MethodologyVersion SET ScriptText = {"rows from T1;\noutput Z : t = row.KCOND == \"x\" ? row.QBRANCH : 0;\n"} WHERE Id = {world.VersionId}");
+        }
+
+        await using var db = world.Builder.CreateContext();
+        Assert.Equal(1, await new MethodologyReadFieldsBackfill(db) { OnlyVersions = [world.VersionId] }.RunAsync(CancellationToken.None));
+
+        var rows = await db.MethodologyReadFields.AsNoTracking()
+            .Where(f => f.MethodologyVersionId == world.VersionId)
+            .Select(f => new { f.FieldCode, f.IsConditional, f.Guard })
+            .ToListAsync();
+        Assert.False(string.IsNullOrEmpty(rows.Single(r => r.FieldCode == MethodologyReadField.RecordedMarker).Guard));
+        var branch = rows.Single(r => string.Equals(r.FieldCode, "QBRANCH", StringComparison.OrdinalIgnoreCase));
+        Assert.True(branch.IsConditional);
+        Assert.NotNull(Ecr.Scripting.BranchGuard.ParsePaths(branch.Guard));
+        Assert.Null(rows.Single(r => string.Equals(r.FieldCode, "KCOND", StringComparison.OrdinalIgnoreCase)).Guard);
+
+        db.ChangeTracker.Clear();
+        Assert.Equal(0, await new MethodologyReadFieldsBackfill(db)
+        {
+            OnlyVersions = [world.VersionId],
+            BeforeCompileProbe = _ => throw new InvalidOperationException("must not compile again"),
+        }.RunAsync(CancellationToken.None));
+    }
+
+    [Fact]
     public async Task D568_стеля_версій_досягнута_кожна_методологія_читає_будь_що()
     {
         // Огляд b9, п. 3: дві методології-скрипти, кожна читає лише свій місяць. Стеля 1 обрізала б версії другої — вона
