@@ -456,6 +456,8 @@ IF @@ROWCOUNT = 0
 | `Jobs:Interactive:ReservedConcurrency` | ні | — | Ціле число, не менше 1. |
 | `Jobs:NightlyRecalculation:Enabled` | ні | `true` | `true` або `false`. |
 | `Jobs:NightlyRecalculation:SkipUnchanged` | ні | `true` | `true` або `false`. |
+| `Jobs:OutboxRetry:IntervalMinutes` | ні | `1` | Значення на старті не перевіряється. |
+| `Jobs:OutboxRetry:PendingExpiryDays` | ні | `7` | Значення на старті не перевіряється. |
 | `Jobs:Quartz:ThreadCount` | ні | `16` | Ціле число, не менше 1. |
 | `Jobs:Queue:Mode` | ні | `Quartz` | Одне з: Quartz, Database. |
 | `Jobs:QueueDepth:RefreshSeconds` | ні | `15` | Ціле число, не менше 5. |

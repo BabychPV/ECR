@@ -6,6 +6,7 @@ using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using NSubstitute;
 using Xunit;
 
@@ -128,5 +129,20 @@ public sealed class OutboxPeriodicRetryTests(SqlServerFixture sql)
         Assert.Equal("Failed", stored.State);
         Assert.Contains("notify.delivery.expired", stored.Error, StringComparison.Ordinal);
         Assert.Null(stored.NextAttemptAt);
+    }
+
+    [Theory]
+    [InlineData(null, "0 0/1 * * * ?")]
+    [InlineData("5", "0 0/5 * * * ?")]
+    [InlineData("0", null)]
+    [InlineData("abc", "0 0/1 * * * ?")]
+    [InlineData("99", "0 0/1 * * * ?")]
+    public void Interval_comes_from_settings_not_code(string? configured, string? expectedCron)
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [OutboxRetryJob.IntervalMinutesKey] = configured })
+            .Build();
+
+        Assert.Equal(expectedCron, OutboxRetryJob.CronFrom(config));
     }
 }

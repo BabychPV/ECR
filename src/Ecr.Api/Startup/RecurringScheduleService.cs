@@ -438,6 +438,14 @@ public sealed partial class RecurringScheduleService(
             .ScheduleAsync<Infrastructure.Jobs.NotificationJob>(HourlyCron, null, CancellationToken.None)
             .ConfigureAwait(false);
 
+        // fx-notify-outbox-retry: лист із NextAttemptAt ≤ now іде без нової події. Інтервал — Jobs:OutboxRetry:IntervalMinutes (0 — вимкнено).
+        if (Infrastructure.Jobs.OutboxRetryJob.CronFrom(configuration) is { } outboxCron)
+        {
+            await scheduler
+                .ScheduleAsync<Infrastructure.Jobs.OutboxRetryJob>(outboxCron, null, CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+
         // HSE301 A1: повтор підтягування вікон рядків за пізніми даними PI (§4.4).
         await scheduler
             .ScheduleAsync<Infrastructure.Jobs.RowWindowRefetchJob>(HourlyCron, null, CancellationToken.None)

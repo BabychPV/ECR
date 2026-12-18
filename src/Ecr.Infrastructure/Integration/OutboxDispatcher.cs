@@ -182,6 +182,10 @@ public sealed partial class OutboxDispatcher(
         // зависла подія лишається невидимою до наступного виклику.
         await ReclaimStaleAsync(now, ct).ConfigureAwait(false);
 
+        // fx-notify-outbox-retry: лист, що не доставлений за PendingExpiry (транспорт не налаштовано, адресатів нема),
+        // стає Failed з кодом причини, а не висить Pending вічно; видно в Health/журналі як Failed.
+        await ExpireStaleAsync(now, ct).ConfigureAwait(false);
+
         if (!sender.IsConfigured)
         {
             return (0, await PendingCountAsync(ct).ConfigureAwait(false));
@@ -453,6 +457,20 @@ public sealed partial class OutboxDispatcher(
                     .SetProperty(n => n.ClaimToken, (Guid?)null),
                 ct)
             .ConfigureAwait(false);
+    }
+
+    private Task<int> ExpireStaleAsync(DateTime now, CancellationToken ct)
+    {
+        var threshold = now - PendingExpiry;
+        var error = StoredMessage.Encode("notify.delivery.expired");
+        return db.NotificationOutbox
+            .Where(n => n.State == "Pending" && n.CreatedAt < threshold)
+            .ExecuteUpdateAsync(
+                s => s
+                    .SetProperty(n => n.State, "Failed")
+                    .SetProperty(n => n.Error, error)
+                    .SetProperty(n => n.NextAttemptAt, (DateTime?)null),
+                ct);
     }
 
     private Task<int> PendingCountAsync(CancellationToken ct)
