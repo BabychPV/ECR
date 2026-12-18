@@ -874,6 +874,11 @@ public sealed class CalcSubjectStore(
     /// ⚠ <c>MAX(ValidFrom)</c> / <c>MIN(ValidTo)</c> ігнорують <c>NULL</c> — це і є перетин вікон («без межі» не звужує).
     /// Момент системної історії рядка значення лише росте з кожною правкою (SQL Server відмовляє в зміні з ранішим моментом),
     /// тож сума змінюється з будь-якою правкою, вставкою чи видаленням значення.
+    /// <para>
+    /// ✎ integ-recalc-coalesce (D1, п. 3): агрегати значень і ключа — групуванням один раз (з'єднання за записом), а не
+    /// <c>OUTER APPLY</c> на кожен запис: план сканував <c>cfg.RegistryKeyDef</c> і робочу таблицю на кожен із ~27,5 тис. записів
+    /// (копія: ~890 тис. логічних читань, 2,2 с CPU → ~5,4 тис., 0,56 с; результат той самий — EXCEPT в обидва боки 0 рядків).
+    /// </para>
     /// </remarks>
     private async Task<List<CalcSubjectRegistryEntryFact>> LoadEntryFactsAsync(List<int> registryIds, CancellationToken ct)
     {
@@ -885,19 +890,19 @@ public sealed class CalcSubjectStore(
                        e.PeriodStart AS EntryChanged, p.PeriodStart AS ParentChanged, v.Changed AS ValueChanged, k.KeyChanged
                   FROM dic.RegistryEntry e
                   LEFT JOIN dic.RegistryEntry p ON p.Id = e.ParentEntryId
-                  OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt,
-                                      SUM(DATEDIFF_BIG(millisecond, CAST('2000-01-01' AS datetime2(3)), x.PeriodStart)) AS Ticks,
-                                      MAX(x.PeriodStart) AS Changed
-                                 FROM dic.RegistryValue x
-                                WHERE x.RegistryEntryId = e.Id) v
-                  OUTER APPLY (SELECT MAX(r.ValidFrom) AS KeyFrom, MIN(r.ValidTo) AS KeyTo, MAX(r.PeriodStart) AS KeyChanged
-                                 FROM dic.RegistryValue kv
-                                 JOIN cfg.RegistryKeyField kf ON kf.RegistryFieldDefId = kv.RegistryFieldDefId
-                                 JOIN cfg.RegistryKeyDef kd ON kd.Id = kf.RegistryKeyDefId
-                                                           AND kd.RegistryDefId = e.RegistryDefId
-                                                           AND kd.IsPrimary = 1 AND kd.IsActive = 1
-                                 JOIN dic.RegistryEntry r ON r.Id = kv.ValueRefEntryId
-                                WHERE kv.RegistryEntryId = e.Id) k
+                  LEFT JOIN (SELECT x.RegistryEntryId, COUNT_BIG(*) AS Cnt,
+                                    SUM(DATEDIFF_BIG(millisecond, CAST('2000-01-01' AS datetime2(3)), x.PeriodStart)) AS Ticks,
+                                    MAX(x.PeriodStart) AS Changed
+                               FROM dic.RegistryValue x
+                              GROUP BY x.RegistryEntryId) v ON v.RegistryEntryId = e.Id
+                  LEFT JOIN (SELECT kv.RegistryEntryId, kd.RegistryDefId,
+                                    MAX(r.ValidFrom) AS KeyFrom, MIN(r.ValidTo) AS KeyTo, MAX(r.PeriodStart) AS KeyChanged
+                               FROM cfg.RegistryKeyDef kd
+                               JOIN cfg.RegistryKeyField kf ON kf.RegistryKeyDefId = kd.Id
+                               JOIN dic.RegistryValue kv ON kv.RegistryFieldDefId = kf.RegistryFieldDefId
+                               JOIN dic.RegistryEntry r ON r.Id = kv.ValueRefEntryId
+                              WHERE kd.IsPrimary = 1 AND kd.IsActive = 1
+                              GROUP BY kv.RegistryEntryId, kd.RegistryDefId) k ON k.RegistryEntryId = e.Id AND k.RegistryDefId = e.RegistryDefId
                 """)
             .Where(r => registryIds.Contains(r.RegistryDefId))
             .ToListAsync(ct)
