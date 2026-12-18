@@ -25,7 +25,6 @@ export function DateOnlyInput({
   onFocus,
   onBlur,
   onInvalidChange,
-  popoverPosition,
 }: {
   readonly value: string;
   readonly onChange: (value: string) => void;
@@ -38,11 +37,6 @@ export function DateOnlyInput({
   readonly onFocus?: FocusEventHandler<HTMLInputElement> | undefined;
   readonly onBlur?: FocusEventHandler<HTMLInputElement> | undefined;
   readonly onInvalidChange?: ((invalid: boolean) => void) | undefined;
-  /**
-   * ✎ fx-live-b88-meds AC-3: де відкривати календар. Без значення — як у Mantine (знизу, з автоперевертанням);
-   * `top-start` — коли нижче поля стоїть те, що календар не має закривати (напр. «Note» діалогу блокування рядків).
-   */
-  readonly popoverPosition?: 'top-start' | 'top-end' | 'bottom-start' | 'bottom-end' | undefined;
 }): JSX.Element {
   return (
     <StrictDateInput
@@ -59,7 +53,6 @@ export function DateOnlyInput({
       onFocus={onFocus}
       onBlur={onBlur}
       onInvalidChange={onInvalidChange}
-      {...(popoverPosition === undefined ? {} : { popoverProps: { position: popoverPosition } })}
       {...(autoFocus === true ? { 'data-autofocus': true } : {})}
     />
   );

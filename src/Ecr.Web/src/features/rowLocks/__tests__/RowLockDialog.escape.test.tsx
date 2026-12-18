@@ -55,3 +55,27 @@ describe('Lock rows: Esc', () => {
     });
   });
 });
+
+// ✎ fx-live-b88-meds AC-3: календар дат відкривається ПІД полями дат — «Note» має стояти вище, а не під ними.
+describe.each([
+  { rowKey: 'R1', label: 'Boiler 1' },
+  { rowKey: 'R7', label: 'Flare 7' },
+])('Lock rows: порядок полів ($label)', (row) => {
+  it('«Note» стоїть перед полями дат у діалозі', async () => {
+    const slice = { columns: [], rows: [row] } as unknown as TableSliceDto;
+    holdWrites({ read: (url) => (url.endsWith('/api/v1/me') ? Me : []), write: () => ({ status: 201, body: [] }) });
+    renderKeepMounted(<RowLockControl documentId={42} periodKey={202611} tableInstanceId={501} table={Table} slice={slice} locks={[]} />);
+    act(() => publishFocus(501, 202611, { rowIndex: 0, columnCode: 'A' } as never));
+    const open = await screen.findByRole('button', { name: /rowLock\.lockAction/ });
+    await waitFor(() => {
+      expect((open as HTMLButtonElement).disabled).toBe(false);
+    });
+    fireEvent.click(open);
+    const dialog = await screen.findByRole('dialog');
+    const note = dialog.querySelector('[data-row-lock-note]');
+    const dates = dialog.querySelector('input');
+    expect(note).not.toBeNull();
+    expect(dates).not.toBeNull();
+    expect((note!.compareDocumentPosition(dates!) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, '«Note» нижче за поля дат').toBe(true);
+  });
+});
