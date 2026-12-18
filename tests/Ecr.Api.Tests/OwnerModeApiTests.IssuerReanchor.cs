@@ -2,9 +2,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -149,6 +151,84 @@ public sealed partial class OwnerModeApiTests
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"UPDATE doc.EditAssignment SET DelegatedByUserId = {b.Owner.Id} WHERE Id = {idB}").ConfigureAwait(true);
         }
+    }
+
+    /// <summary>
+    /// Огляд L (PR #1307), LOW-2: у Legacy масова дія переприв'язує до САМОГО адміністратора (як і дія над документом), а
+    /// не до автора документа — тож вимкнений автор не блокує її. LOW-1: перелік — лише кандидати; передача, чий видавець
+    /// між переліком і блокуванням знову активний, пропускається з причиною <c>skippedChanged</c> і не чіпається.
+    /// </summary>
+    /// <remarks>⛔ МУТАЦІЇ: L1 масова дія без повторної перевірки видавця під блоком; L2 Legacy — до автора документа.</remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "P-1129-ACCESS-A")]
+    public async Task AC19_масова_дія_у_Legacy_до_адміністратора_і_застарілий_перелік_пропускається()
+    {
+        var legacy = await ArrangeAsync().ConfigureAwait(true);
+        var stale = await ArrangeAsync().ConfigureAwait(true);
+        Person root;
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            root = await PersonAsync(db, legacy.ProjectId, "oml", null, "Document.View", "Document.AdministerAll", "System.ViewHealth")
+                .ConfigureAwait(true);
+        }
+
+        long idL, idS;
+        using (var app = new EcrApiFactory(sql))
+        {
+            using (var adminL = await SignedInAsync(app, legacy.Admin).ConfigureAwait(true))
+            using (var adminS = await SignedInAsync(app, stale.Admin).ConfigureAwait(true))
+            using (var ownerL = await SignedInAsync(app, legacy.Owner).ConfigureAwait(true))
+            using (var ownerS = await SignedInAsync(app, stale.Owner).ConfigureAwait(true))
+            {
+                Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(adminL, legacy, "OwnerScoped").ConfigureAwait(true)).StatusCode);
+                Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(adminS, stale, "OwnerScoped").ConfigureAwait(true)).StatusCode);
+                idL = (await JsonAsync(await ownerL.PostAsJsonAsync(Assignments(legacy), Body(legacy, legacy.Executor.Id)).ConfigureAwait(true), HttpStatusCode.OK, app)
+                    .ConfigureAwait(true)).GetProperty("id").GetInt64();
+                idS = (await JsonAsync(await ownerS.PostAsJsonAsync(Assignments(stale), Body(stale, stale.Executor.Id)).ConfigureAwait(true), HttpStatusCode.OK, app)
+                    .ConfigureAwait(true)).GetProperty("id").GetInt64();
+                Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(adminL, legacy, "Legacy").ConfigureAwait(true)).StatusCode);
+            }
+        }
+
+        await DisabledIssuerAsync(idL, legacy.Admin.Id).ConfigureAwait(true);
+        await SetActiveAsync(legacy.Owner.Id, active: false).ConfigureAwait(true);
+        try
+        {
+            // LOW-1: перелік застарів — передача idS у ньому як «видавець вимкнений», а насправді видавець (власник) активний.
+            var staleRow = new OrphanedEditAssignment(idS, stale.DocumentId, stale.ProjectId, stale.Owner.Id, stale.Owner.Id, OwnerActive: true);
+            using (var staleApp = new EcrApiFactory(sql) { ExtraServices = services => services.AddScoped<IOrphanedEditAssignmentStore>(_ => new StaleOrphans(staleRow)) })
+            using (var rootStale = await SignedInAsync(staleApp, root).ConfigureAwait(true))
+            {
+                var result = await JsonAsync(await rootStale.PostAsync(OrphansUri("/reassign"), null).ConfigureAwait(true), HttpStatusCode.OK, staleApp)
+                    .ConfigureAwait(true);
+                Assert.Equal(0, result.GetProperty("reassigned").GetInt32());
+                Assert.Equal(1, result.GetProperty("skippedChanged").GetInt32());
+                Assert.Equal(stale.Owner.Id, await IssuerOfAsync(idS).ConfigureAwait(true));
+            }
+
+            // LOW-2: Legacy — до адміністратора, вимкнений автор документа не заважає.
+            using var app = new EcrApiFactory(sql);
+            using var rootClient = await SignedInAsync(app, root).ConfigureAwait(true);
+            var bulk = await JsonAsync(await rootClient.PostAsync(OrphansUri("/reassign"), null).ConfigureAwait(true), HttpStatusCode.OK, app)
+                .ConfigureAwait(true);
+            Assert.True(bulk.GetProperty("reassigned").GetInt32() >= 1);
+            Assert.Equal(root.Id, await IssuerOfAsync(idL).ConfigureAwait(true));
+            Assert.DoesNotContain(idL, await OrphanIdsAsync(rootClient, app).ConfigureAwait(true));
+        }
+        finally
+        {
+            await SetActiveAsync(legacy.Owner.Id, active: true).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>Перелік, що застарів: віддає наперед заданий рядок незалежно від стану бази.</summary>
+    private sealed class StaleOrphans(OrphanedEditAssignment row) : IOrphanedEditAssignmentStore
+    {
+        public Task<int> CountAsync(DateTime utcNow, CancellationToken ct) => Task.FromResult(1);
+
+        public Task<IReadOnlyList<OrphanedEditAssignment>> ListAsync(DateTime utcNow, int limit, CancellationToken ct)
+            => Task.FromResult<IReadOnlyList<OrphanedEditAssignment>>([row]);
     }
 
     private static Uri Reassign(Scenario s, long id) => Action(s, id, "reassign-issuer");

@@ -32,7 +32,7 @@ export function OrphanedAssignmentsBanner(): JSX.Element | null {
       showDone(
         t('health.orphanedAssignments.done', {
           reassigned: result.reassigned,
-          skipped: result.skippedOwnerInactive,
+          skipped: result.skippedOwnerInactive + result.skippedChanged,
         }),
       );
     },

@@ -22496,6 +22496,11 @@
             "format": "int32",
             "type": "integer"
           },
+          "skippedChanged": {
+            "description": "Пропущено: стан змінився між переліком і блокуванням (видавця ввімкнули, передачу чи\n            документ видалено) — перевіряється під блоком передачі.",
+            "format": "int32",
+            "type": "integer"
+          },
           "skippedOwnerInactive": {
             "description": "Пропущено: власник документа вимкнений.",
             "format": "int32",
@@ -22505,7 +22510,8 @@
         "required": [
           "reassigned",
           "skippedOwnerInactive",
-          "remaining"
+          "remaining",
+          "skippedChanged"
         ],
         "type": "object"
       },

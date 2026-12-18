@@ -9,7 +9,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'health.orphanedAssignments.title', N'en', N'Assignments of disabled users: {count}', 1),
     (N'health.orphanedAssignments.text', N'en', N'These assignments were given by people who are now disabled, so they do not work: their people cannot see or fill the data. Reassign them to the owners of the documents.', 1),
     (N'health.orphanedAssignments.reassign', N'en', N'Reassign to document owners', 1),
-    (N'health.orphanedAssignments.done', N'en', N'Reassigned: {reassigned}. Skipped (document owner disabled — transfer ownership first): {skipped}.', 1)
+    (N'health.orphanedAssignments.done', N'en', N'Reassigned: {reassigned}. Skipped: {skipped} — the document owner is disabled (transfer ownership first) or the assignment changed meanwhile.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -32,8 +32,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'health.orphanedAssignments.text', N'kz', N'Бұл тапсырмаларды қазір өшірілген адамдар берген, сондықтан олар әрекет етпейді: орындаушылар деректерді көрмейді және толтырмайды. Оларды құжат иелеріне қайта тағайындаңыз.'),
     (N'health.orphanedAssignments.reassign', N'ru', N'Переназначить владельцам документов'),
     (N'health.orphanedAssignments.reassign', N'kz', N'Құжат иелеріне қайта тағайындау'),
-    (N'health.orphanedAssignments.done', N'ru', N'Переназначено: {reassigned}. Пропущено (владелец документа отключён — сначала передайте владение): {skipped}.'),
-    (N'health.orphanedAssignments.done', N'kz', N'Қайта тағайындалды: {reassigned}. Өткізілді (құжат иесі өшірілген — алдымен иелікті беріңіз): {skipped}.')
+    (N'health.orphanedAssignments.done', N'ru', N'Переназначено: {reassigned}. Пропущено: {skipped} — владелец документа отключён (сначала передайте владение) или передача тем временем изменилась.'),
+    (N'health.orphanedAssignments.done', N'kz', N'Қайта тағайындалды: {reassigned}. Өткізілді: {skipped} — құжат иесі өшірілген (алдымен иелікті беріңіз) немесе тапсырма осы уақытта өзгерді.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
