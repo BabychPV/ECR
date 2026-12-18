@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
@@ -675,11 +676,7 @@ public sealed partial class CalculationResultStore(
                 });
         }
 
-        var source = await sourceQuery
-            .OrderBy(r => r.Id)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-        if (source.Count == 0)
+        if (total == 0)
         {
             return 0;
         }
@@ -688,7 +685,7 @@ public sealed partial class CalculationResultStore(
         // нового прогону не може бути пізнішим за момент входів джерела — інакше правка довідника між ними
         // гасила б позначку застарілості. Береться `COALESCE(InputsAsOfUtc, StartedAt)` саме ДЖЕРЕЛА (а не лише
         // його StartedAt): ланцюжок переносів A → B → C не губить найдавніший момент.
-        var sourceRunIds = source.Select(r => r.CalculationRunId).Distinct().ToList();
+        var sourceRunIds = await sourceQuery.Select(r => r.CalculationRunId).Distinct().ToListAsync(ct).ConfigureAwait(false);
         var sourceRuns = await db.CalculationRuns
             .AsNoTracking()
             .Where(r => sourceRunIds.Contains(r.Id))
@@ -700,24 +697,35 @@ public sealed partial class CalculationResultStore(
             run.LimitInputsAsOf(sourceRun.InputsAsOfUtc ?? sourceRun.StartedAt);
         }
 
-        var nextId = await ReserveResultIdRangeAsync(source.Count, ct).ConfigureAwait(false);
+        var nextId = await ReserveResultIdRangeAsync(total, ct).ConfigureAwait(false);
 
-        foreach (var row in source)
-        {
-            var copy = new CalculationResult(
-                calculationRunId, row.MethodologyVersionId, periodKey, row.DocumentId!.Value, row.SourceRowKey,
-                row.OutputCode, row.Value, row.UnitId, row.Kind);
+        // ✎ CALC-ENGINE-PERF 18.12 (крок 2, аудит #9): копія — ОДИН INSERT … SELECT на сервері в транзакції завершення, а не
+        // поштучні EF-вставки (до 50 тис. рядків з reflection на кожен Id) під X-блокуванням прогону. Id — той самий
+        // зарезервований діапазон у порядку Id джерела; вибірка — та сама, що підрахунок вище (прогони заблоковані UPDLOCK).
+        // `LOOP JOIN`: перевірки FK (прогін, версія, одиниця) — пошуком ключа, без скану чужих рядків під блокуваннями.
+        var runs = JsonSerializer.Serialize(currentRunIds);
+        var versions = JsonSerializer.Serialize(versionIds);
+        var allInstances = tableInstanceIds is null ? 1 : 0;
+        var instances = JsonSerializer.Serialize(tableInstanceIds?.Distinct() ?? []);
+        var copied = await db.Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO calc.CalculationResult
+                       (PeriodKey, Id, CalculationRunId, MethodologyVersionId, DocumentId, CalcSubjectId, SourceRowKey, OutputCode,
+                        Value, UnitId, SubstanceEntryId, Kind, TableInstanceId)
+                SELECT {periodKey}, {nextId} - 1 + ROW_NUMBER() OVER (ORDER BY r.Id), {calculationRunId}, r.MethodologyVersionId,
+                       r.DocumentId, NULL, r.SourceRowKey, r.OutputCode, r.Value, r.UnitId, r.SubstanceEntryId, r.Kind, r.TableInstanceId
+                FROM   calc.CalculationResult AS r
+                WHERE  r.PeriodKey = {periodKey} AND r.DocumentId = {documentId}
+                  AND  r.CalculationRunId IN (SELECT CAST(o.[value] AS bigint) FROM OPENJSON({runs}) AS o)
+                  AND  r.MethodologyVersionId IN (SELECT CAST(v.[value] AS int) FROM OPENJSON({versions}) AS v)
+                  AND  ({allInstances} = 1
+                        OR r.TableInstanceId IN (SELECT CAST(t.[value] AS bigint) FROM OPENJSON({instances}) AS t))
+                OPTION (LOOP JOIN);
+                """,
+                ct)
+            .ConfigureAwait(false);
 
-            typeof(Domain.Abstractions.Entity<long>)
-                .GetProperty(nameof(Domain.Abstractions.Entity<long>.Id))!
-                .SetValue(copy, nextId++);
-
-            copy.SetSubstance(row.SubstanceEntryId);
-            copy.SetTable(row.TableInstanceId);
-            db.CalculationResults.Add(copy);
-        }
-
-        return source.Count;
+        return copied;
     }
 
     /// <summary>Скільки разів повторити вибір і блокування прогонів-джерел, якщо актуальність змінилась між ними.</summary>

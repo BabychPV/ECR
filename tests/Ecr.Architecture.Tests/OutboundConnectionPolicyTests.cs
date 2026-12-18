@@ -143,8 +143,7 @@ public sealed class OutboundConnectionPolicyTests
             ("new SqlBulkCopy", 1)),
         OwnDb("src/Ecr.Infrastructure/Persistence/CalculationResultStore.Bulk.cs", 0, // B85 + D-565 (кроки): з'єднання й транзакція EcrDbContext
             ("new SqlBulkCopy", 2)),
-        OwnDb("src/Ecr.Infrastructure/Persistence/CalculationRowStatusStore.cs", 0, // R3 F2: статуси рядків — з'єднання й транзакція EcrDbContext
-            ("new SqlBulkCopy", 1)),
+        // ✎ CALC-ENGINE-PERF (крок 2): CalculationRowStatusStore більше не має SqlBulkCopy — статуси рядків INSERT … SELECT.
     ];
 
     [Fact]

@@ -1,32 +1,19 @@
 // src/Ecr.Infrastructure/Persistence/CalculationRowStatusStore.cs
-using System.Data;
 using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary><see cref="ICalculationRowStatusStore"/> over <c>calc.CalculationRowStatus</c> (R3 F2, AC-8/AC-9).</summary>
 /// <remarks>
-/// ⛔ Cost: the rows of a run go in ONE bulk insert in the switch transaction (never row by row); carry-over is one
-/// set-based UPDATE per superseded run. No triggers or audit on the table.
+/// ⛔ Cost: the rows of a run go in set-based INSERT … SELECT from a JSON parameter in the switch transaction (never row by
+/// row; ✎ CALC-ENGINE-PERF step 2 — not SqlBulkCopy, see <see cref="BulkInsertAsync"/>); carry-over is one set-based UPDATE
+/// per superseded run. No triggers or audit on the table.
 /// </remarks>
 public sealed class CalculationRowStatusStore(EcrDbContext db) : ICalculationRowStatusStore
 {
-    private static readonly (string Name, Type Type)[] Columns =
-    [
-        ("CalculationRunId", typeof(long)),
-        ("TableInstanceId", typeof(long)),
-        ("RowKey", typeof(string)),
-        ("MethodologyId", typeof(int)),
-        ("DocumentId", typeof(long)),
-        ("PeriodKey", typeof(int)),
-        ("Reason", typeof(byte)),
-    ];
-
     /// <inheritdoc />
     public async Task<(int Written, int Carried)> WriteAsync(
         long calculationRunId,
@@ -254,32 +241,42 @@ public sealed class CalculationRowStatusStore(EcrDbContext db) : ICalculationRow
         public byte Reason { get; set; }
     }
 
+    /// <summary>Рядків в одному операторі вставки статусів (JSON-параметр, без межі 2 100 параметрів).</summary>
+    internal const int InsertChunkRows = 5_000;
+
+    /// <summary>
+    /// ✎ CALC-ENGINE-PERF 18.12 (крок 2): статуси рядків — <c>INSERT … SELECT</c> з JSON-параметра, а не <c>SqlBulkCopy</c>.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ <c>insert bulk</c> з <c>CheckConstraints</c> перевіряв <c>FK_CRowStatus_Run</c> злиттям зі сканом
+    /// <c>PK_CalculationRun</c>: під RCSI така перевірка бере S-блокування й на ЧУЖИХ рядках прогонів, а кожна транзакція
+    /// завершення тримає X на своєму рядку <c>calc.CalculationRun</c> (перемикання актуальності). Дві одночасні
+    /// транзакції завершення чекали одна одну — аудит 18.12, сценарій A3: 42 взаємоблокування на 250 прогонів, 60/60 графів
+    /// саме тут. Тепер прогін у вставці — один параметр, перевірка FK — пошук одного ключа (власного рядка, X якого тримає
+    /// ця ж транзакція), <c>LOOP JOIN</c> не дає оптимізатору вибрати скан навіть на великих пачках.
+    /// </remarks>
     private async Task BulkInsertAsync(long runId, int periodKey, List<RowStatusInput> rows, CancellationToken ct)
     {
-        using var table = new DataTable();
-        foreach (var (name, type) in Columns)
+        foreach (var chunk in rows.Chunk(InsertChunkRows))
         {
-            table.Columns.Add(name, type);
+            var json = JsonSerializer.Serialize(chunk.Select(r => new RowJson(r.TableInstanceId, r.RowKey, r.MethodologyId, r.DocumentId, (byte)r.Reason)));
+            await db.Database.ExecuteSqlAsync(
+                    $"""
+                    INSERT INTO calc.CalculationRowStatus (CalculationRunId, TableInstanceId, RowKey, MethodologyId, DocumentId, PeriodKey, Reason)
+                    SELECT {runId}, j.i, j.k, j.m, j.d, {periodKey}, j.r
+                    FROM   OPENJSON({json}) WITH (i bigint '$.i', k nvarchar(100) '$.k', m int '$.m', d bigint '$.d', r tinyint '$.r') AS j
+                    OPTION (LOOP JOIN);
+                    """,
+                    ct)
+                .ConfigureAwait(false);
         }
-
-        foreach (var r in rows)
-        {
-            table.Rows.Add(runId, r.TableInstanceId, r.RowKey, r.MethodologyId, r.DocumentId, periodKey, (byte)r.Reason);
-        }
-
-        var connection = (SqlConnection)db.Database.GetDbConnection();
-        var transaction = (SqlTransaction)db.Database.CurrentTransaction!.GetDbTransaction();
-        using var copy = new SqlBulkCopy(connection, SqlBulkCopyOptions.CheckConstraints, transaction)
-        {
-            DestinationTableName = "calc.CalculationRowStatus",
-            BulkCopyTimeout = db.Database.GetCommandTimeout() ?? 30,
-            BatchSize = CalculationResultStore.BulkCopyBatchRows,
-        };
-        foreach (var (name, _) in Columns)
-        {
-            copy.ColumnMappings.Add(name, name);
-        }
-
-        await copy.WriteToServerAsync(table, ct).ConfigureAwait(false);
     }
+
+    /// <summary>Рядок статусу в JSON-параметрі вставки (короткі імена — менший параметр).</summary>
+    private sealed record RowJson(
+        [property: System.Text.Json.Serialization.JsonPropertyName("i")] long TableInstanceId,
+        [property: System.Text.Json.Serialization.JsonPropertyName("k")] string RowKey,
+        [property: System.Text.Json.Serialization.JsonPropertyName("m")] int MethodologyId,
+        [property: System.Text.Json.Serialization.JsonPropertyName("d")] long DocumentId,
+        [property: System.Text.Json.Serialization.JsonPropertyName("r")] byte Reason);
 }
