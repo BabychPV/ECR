@@ -113,16 +113,23 @@ public sealed class SyncProbeMemory
     /// <param name="columns">Потрібні колонки.</param>
     /// <param name="nowUtc">Зараз.</param>
     /// <param name="ttl">Вік, до якого читання спільне.</param>
+    /// <param name="print">
+    /// ✎ огляд L MED-1: відбиток проби місяця, з яким читання повторно використовується, — лише той самий, з яким його зроблено.
+    /// <c>null</c> (немає проби: відкритий місяць, потік без часу зміни, синк людини) — спільного читання немає.
+    /// </param>
     /// <param name="read">Читання.</param>
     public bool TryRead(
-        int dataSourceId, string table, SyncInterval month, IReadOnlyList<string> columns, DateTime nowUtc, TimeSpan ttl, out ExternalTable read)
+        int dataSourceId, string table, SyncInterval month, IReadOnlyList<string> columns, DateTime nowUtc, TimeSpan ttl, string? print,
+        out ExternalTable read)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(columns);
         if (ttl > TimeSpan.Zero
+            && print is not null
             && reads.TryGetValue((dataSourceId, table.ToUpperInvariant(), month.FromUtc, month.ToUtc), out var entry)
             && nowUtc >= entry.At
             && nowUtc - entry.At < ttl
+            && string.Equals(entry.Print, print, StringComparison.Ordinal)
             && columns.All(c => entry.Table.Columns.Contains(c, StringComparer.OrdinalIgnoreCase)))
         {
             read = entry.Table;
@@ -139,11 +146,12 @@ public sealed class SyncProbeMemory
     /// <param name="month">Місяць.</param>
     /// <param name="read">Читання.</param>
     /// <param name="nowUtc">Зараз.</param>
-    public void KeepRead(int dataSourceId, string table, SyncInterval month, ExternalTable read, DateTime nowUtc)
+    /// <param name="print">Відбиток проби, знятої ДО цього читання; <c>null</c> — читання не спільне.</param>
+    public void KeepRead(int dataSourceId, string table, SyncInterval month, ExternalTable read, DateTime nowUtc, string? print)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(read);
-        if (read.Truncated || read.Rows.Count > MaxSharedRows)
+        if (print is null || read.Truncated || read.Rows.Count > MaxSharedRows)
         {
             return;
         }
@@ -151,7 +159,7 @@ public sealed class SyncProbeMemory
         lock (reads)
         {
             var key = (dataSourceId, table.ToUpperInvariant(), month.FromUtc, month.ToUtc);
-            reads[key] = new SharedRead(read, nowUtc);
+            reads[key] = new SharedRead(read, nowUtc, print);
             var total = reads.Values.Sum(e => (long)e.Table.Rows.Count);
             foreach (var old in reads.OrderBy(e => e.Value.At).ToList())
             {
@@ -168,7 +176,7 @@ public sealed class SyncProbeMemory
         }
     }
 
-    private sealed record SharedRead(ExternalTable Table, DateTime At);
+    private sealed record SharedRead(ExternalTable Table, DateTime At, string Print);
 
     /// <summary>
     /// Відбиток результату проби: перші дві колонки (ID, час зміни) кожного рядка, відсортовані, — SHA-256. Порядок рядків джерела

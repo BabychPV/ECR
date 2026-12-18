@@ -425,7 +425,10 @@ public sealed partial class CalcSubjectSyncHandler(
                     await PauseAsync(reads++, ct).ConfigureAwait(false);
                     var part = await ReadChunkAsync(
                             table, subject, queryKey, idQuery ?? fullQuery, idQuery is null ? branches : null, chunk, NoWatermark, saved, sizes, ct,
-                            idQuery is null ? local : null)
+                            idQuery is null ? local : null,
+                            // ✎ огляд L MED-1: спільне читання — лише з відбитком проби, знятої в цьому синку до читання; синк людини
+                            // читає джерело.
+                            userId is null ? monthPrint : null)
                         .ConfigureAwait(false);
                     var chunkIds = EventIds(part, stream.EventIdColumn, subject.Code);
 
@@ -728,13 +731,13 @@ public sealed partial class CalcSubjectSyncHandler(
     /// </summary>
     private async Task<ExternalTable?> ReadLocalAsync(
         IExternalTableSource table, CalcSubjectInfo subject, string queryKey, LocalReads local, SyncInterval chunk, DateTime? modified,
-        SplitMemory sizes, CancellationToken ct)
+        SplitMemory sizes, string? sharePrint, CancellationToken ct)
     {
         var read = new Dictionary<string, ExternalTable>(StringComparer.OrdinalIgnoreCase);
         foreach (var (name, (text, columns)) in local.Tables)
         {
             var key = name + "|" + local.RangeColumn;
-            if (!Probes.TryRead(subject.DataSourceId, key, chunk, columns, clock.UtcNow, settings.ProbeShareTtl, out var rows))
+            if (!Probes.TryRead(subject.DataSourceId, key, chunk, columns, clock.UtcNow, settings.ProbeShareTtl, sharePrint, out var rows))
             {
                 if (read.Count > 0)
                 {
@@ -743,7 +746,7 @@ public sealed partial class CalcSubjectSyncHandler(
 
                 rows = await ReadSplitAsync(table, subject, queryKey, text, chunk, modified, new TimeoutBudget(MaxChunkTimeouts), sizes, ct)
                     .ConfigureAwait(false);
-                Probes.KeepRead(subject.DataSourceId, key, chunk, rows, clock.UtcNow);
+                Probes.KeepRead(subject.DataSourceId, key, chunk, rows, clock.UtcNow, sharePrint);
             }
 
             read[name] = rows;
@@ -847,12 +850,13 @@ public sealed partial class CalcSubjectSyncHandler(
     /// <exception cref="SourceReadTimeoutException">Місяць не прочитано навіть частинами (<see cref="ErrorCodes.SourceUnavailable"/>).</exception>
     private async Task<ExternalTable> ReadChunkAsync(
         IExternalTableSource table, CalcSubjectInfo subject, string queryKey, string query, IReadOnlyList<string>? branches,
-        SyncInterval chunk, DateTime? modified, SavedProgress saved, SplitMemory sizes, CancellationToken ct, LocalReads? local = null)
+        SyncInterval chunk, DateTime? modified, SavedProgress saved, SplitMemory sizes, CancellationToken ct, LocalReads? local = null,
+        string? sharePrint = null)
     {
         IReadOnlyList<string> texts = branches ?? [query];
         try
         {
-            if (local is not null && await ReadLocalAsync(table, subject, queryKey, local, chunk, modified, sizes, ct).ConfigureAwait(false) is { } evaluated)
+            if (local is not null && await ReadLocalAsync(table, subject, queryKey, local, chunk, modified, sizes, sharePrint, ct).ConfigureAwait(false) is { } evaluated)
             {
                 return evaluated;
             }

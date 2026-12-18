@@ -67,18 +67,25 @@ public sealed partial class CalcSubjectSyncHandlerTests
     }
 
     /// <summary>Другий потік джерела над тією самою вʼюхою одразу після першого — жодного читання джерела.</summary>
-    /// <remarks>Мутація: спільне читання вимкнено — ще 12 читань, червоне.</remarks>
+    /// <remarks>
+    /// ✎ огляд L MED-1: спільне — лише читання закритих місяців з тим самим відбитком проби; відкритий грудень (без проби) B читає
+    /// сам. Мутація: спільне читання вимкнено — ще 11 читань, червоне.
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Requirement", "PI-READ-ARCH-3")]
     public async Task Читання_вʼюхи_спільне_для_потоків_джерела()
     {
         var (handler, source, _) = LocalSetup();
+        source.ProbeEnabled = true;
         await handler.SyncAsync(SubjectId, null, default);
-        var before = source.Calls.Count;
+        var before = source.FullCalls.Count;
+        var probes = source.ProbeCalls.Count;
 
         await handler.SyncAsync(SubjectId + 1, null, default);
 
-        Assert.Equal(before, source.Calls.Count);
+        Assert.Equal([Utc(2026, 12, 1, 0)], MonthsRead(source, before));
+        Assert.Equal(1, source.FullCalls.Count - before);
+        Assert.Equal(probes, source.ProbeCalls.Count);
     }
 }
