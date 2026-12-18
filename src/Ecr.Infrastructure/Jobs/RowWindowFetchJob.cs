@@ -482,7 +482,11 @@ public sealed partial class RowWindowFetchJob(
                         span.ToUtc,
                         (SourceSummaryKind)(byte)map.Summary,
                         map.IsStep,
-                        map.MaxGap),
+                        map.MaxGap)
+                    {
+                        // ✎ all1217-pi-data-flow: імена AF не унікальні — сутність з визначеним ID читається за ID.
+                        ElementId = entity.ElementIdFor(source.SourceField),
+                    },
                     ct)
                 .ConfigureAwait(false);
         }
