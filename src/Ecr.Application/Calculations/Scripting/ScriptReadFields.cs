@@ -6,7 +6,11 @@ namespace Ecr.Application.Calculations.Scripting;
 /// <summary>✎ D-568: поле власної таблиці, яке читає скрипт.</summary>
 /// <param name="FieldCode">Ім'я поля рядка (<c>row.X</c>).</param>
 /// <param name="OtherMonths">Місячне поле читається за інший місяць, ніж свій (чи індекс невідомий).</param>
-public sealed record ScriptReadField(string FieldCode, bool OtherMonths);
+/// <param name="IsConditional">
+/// ✎ integ-ms-script-rules: поле не обов'язкове на кожному шляху до виходу (<see cref="ScriptRequiredReads"/>) — вимога лише
+/// попереджає. Типово <c>true</c> (безпечний бік).
+/// </param>
+public sealed record ScriptReadField(string FieldCode, bool OtherMonths, bool IsConditional = true);
 
 /// <summary>
 /// ✎ D-568: поля власної таблиці, які читає скомпільований скрипт (<see cref="CompiledScript.RowFields"/>), з ознакою «місячне
@@ -36,11 +40,13 @@ public static class ScriptReadFields
         }
 
         var (text, complete) = fields.Exists(f => f.Monthly) ? Print(script) : (string.Empty, true);
+        var required = ScriptRequiredReads.Unconditional(script);
         return
         [
             .. fields.Select(f => new ScriptReadField(
                 f.Name,
-                f.Monthly && (!complete || Count(text, f.Name, own: false) > Count(text, f.Name, own: true)))),
+                f.Monthly && (!complete || Count(text, f.Name, own: false) > Count(text, f.Name, own: true)),
+                !required.Contains(f.Name))),
         ];
     }
 

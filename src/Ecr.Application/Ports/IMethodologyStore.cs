@@ -198,6 +198,27 @@ public interface IMethodologyStore
         int versionId, IReadOnlyList<Calculations.Scripting.ScriptReadField> fields, CancellationToken ct);
 
     /// <summary>
+    /// ✎ integ-ms-script-rules: замінює правила рядків, ВИВЕДЕНІ з умов <c>where</c> скрипта версії
+    /// (<see cref="Domain.Entities.Calculations.MethodologyRule.IsDerived"/>). Правила, написані людиною (мігрована версія
+    /// тримає правила формульного джерела), мають перевагу: якщо вони є, нічого не змінюється.
+    /// </summary>
+    /// <param name="versionId">Версія-скрипт.</param>
+    /// <param name="rules">Виведені правила (<c>MethodologyRule.Derived</c>); порожньо — умову не розпізнано, виведених немає.</param>
+    /// <param name="unrecognizedCondition">Текст умови, з якої правил не виведено (<c>MethodologyVersion.UnrecognizedCondition</c>).</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns><c>false</c> — версія має правила людини, виведені не записано. Збереження робить <c>IUnitOfWork</c>.</returns>
+    public Task<bool> ReplaceDerivedRulesAsync(
+        int versionId, IReadOnlyList<Domain.Entities.Calculations.MethodologyRule> rules, string? unrecognizedCondition, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ integ-ms-script-rules: опубліковані (і застарілі) версії-скрипти БЕЗ жодного правила — для дозапису виведених правил
+    /// на старті (версії, опубліковані до виведення).
+    /// </summary>
+    /// <param name="max">Стеля версій.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public Task<IReadOnlyList<ScriptVersionSource>> GetScriptVersionsWithoutRulesAsync(int max, CancellationToken ct);
+
+    /// <summary>
     /// Повністю замінює виходи версії-скрипта (<c>calc.MethodologyOutput</c>) — рядок на кожен <c>output</c> (MS, план 5.1).
     /// </summary>
     /// <param name="versionId">Версія методології.</param>
@@ -766,4 +787,16 @@ public sealed record ColumnBindingInfo(
 /// <param name="MethodologyVersionId">Версія.</param>
 /// <param name="FieldCode">Код поля (колонки) або службовий код.</param>
 /// <param name="OtherMonths">Читається за інший місяць (поза межами виведених вимог — етап 2).</param>
-public sealed record MethodologyReadFieldInfo(int MethodologyVersionId, string FieldCode, bool OtherMonths);
+/// <param name="IsConditional">
+/// ✎ integ-ms-script-rules: поле не обов'язкове на кожному шляху до виходу; <c>null</c> — не визначено (до дозапису).
+/// </param>
+public sealed record MethodologyReadFieldInfo(int MethodologyVersionId, string FieldCode, bool OtherMonths, bool? IsConditional = null);
+
+/// <summary>✎ integ-ms-script-rules: текст версії-скрипта для дозапису виведених правил.</summary>
+/// <param name="VersionId">Версія.</param>
+/// <param name="MethodologyId">Методологія.</param>
+/// <param name="ScriptText">Текст скрипта.</param>
+/// <param name="NumericMode">Режим чисел.</param>
+/// <param name="IsLibrary">Методологія-бібліотека.</param>
+public sealed record ScriptVersionSource(
+    int VersionId, int MethodologyId, string ScriptText, Ecr.Domain.Enums.NumericMode NumericMode, bool IsLibrary);

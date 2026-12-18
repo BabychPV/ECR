@@ -453,7 +453,9 @@ public sealed class MethodologyDraftStore(EcrDbContext db) : IMethodologyDraftSt
         }
 
         foreach (var source in await ChildrenAsync(
-                     db.MethodologyRules.Where(r => r.MethodologyVersionId == sourceVersionId), ct)
+                     // ✎ integ-ms-script-rules: виведені з умови скрипта правила не копіюються — їх виводить публікація клону
+                     // з ЙОГО тексту (скопійоване виведене правило лишилося б від тексту джерела).
+                     db.MethodologyRules.Where(r => r.MethodologyVersionId == sourceVersionId && !r.IsDerived), ct)
                      .ConfigureAwait(false))
         {
             var clone = new MethodologyRule(

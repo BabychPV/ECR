@@ -78,10 +78,16 @@ public sealed partial class MethodologyReadFieldsBackfill(EcrDbContext db, ILogg
             query = query.Where(v => only.Contains(v.Id));
         }
 
+        // ✎ integ-ms-script-rules: і версії, чий перелік записано до ознаки «читається не на кожному шляху» (IsConditional
+        // null у рядку поля) — перелік переписується тим самим правилом; доти вимога за таким полем лише попереджає.
         var versions = await query
             .Where(v => v.Engine == MethodologyEngine.Script
                         && (v.Status == TemplateVersionStatus.Published || v.Status == TemplateVersionStatus.Deprecated)
-                        && !db.MethodologyReadFields.Any(f => f.MethodologyVersionId == v.Id))
+                        && (!db.MethodologyReadFields.Any(f => f.MethodologyVersionId == v.Id)
+                            || db.MethodologyReadFields.Any(f => f.MethodologyVersionId == v.Id
+                                                                 && f.IsConditional == null
+                                                                 && f.FieldCode != MethodologyReadField.RecordedMarker
+                                                                 && f.FieldCode != MethodologyReadField.AllFields)))
             .OrderBy(v => v.Id)
             .Select(v => new
             {
@@ -117,6 +123,22 @@ public sealed partial class MethodologyReadFieldsBackfill(EcrDbContext db, ILogg
                 fields = null;
             }
 
+            var stale = await db.MethodologyReadFields
+                .Where(f => f.MethodologyVersionId == version.Id)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            if (stale.Count > 0)
+            {
+                // Перелік до ознаки IsConditional: скомпільовано — переписується; ні — лишається як був (поля відомі, вимога
+                // за ними попереджає, бо IsConditional null).
+                if (fields is null)
+                {
+                    continue;
+                }
+
+                db.MethodologyReadFields.RemoveRange(stale);
+            }
+
             db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, MethodologyReadField.RecordedMarker, otherMonths: false));
             if (fields is null)
             {
@@ -128,7 +150,7 @@ public sealed partial class MethodologyReadFieldsBackfill(EcrDbContext db, ILogg
             foreach (var field in fields
                          .Where(f => f.FieldCode.Length is > 0 and <= MethodologyReadField.MaxFieldCodeLength))
             {
-                db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, field.FieldCode, field.OtherMonths));
+                db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, field.FieldCode, field.OtherMonths).WithConditional(field.IsConditional));
             }
         }
 

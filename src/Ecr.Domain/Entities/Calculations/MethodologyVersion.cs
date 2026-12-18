@@ -110,6 +110,21 @@ public sealed class MethodologyVersion : Entity<int>
     /// <summary>SHA-256 від UTF-8 тексту скрипта (без BOM, переводи рядків нормалізовано до LF).</summary>
     public byte[]? ScriptHash { get; private set; }
 
+    /// <summary>
+    /// ✎ integ-ms-script-rules: текст умови <c>where</c> скрипта, з якої правила рядків НЕ виведено (не рівності — <c>!=</c>,
+    /// <c>!</c>, <c>null</c>, <c>row.key</c>; таблиці/колонки немає); <c>null</c> — виведено або умов немає. Підказка проблем
+    /// чесно каже «умову не розпізнано» замість переліку значень. Похідне від тексту (як поля читання), пишеться публікацією
+    /// й дозаписом старту.
+    /// </summary>
+    public string? UnrecognizedCondition { get; private set; }
+
+    /// <summary>✎ integ-ms-script-rules: задає <see cref="UnrecognizedCondition"/> (обрізає до стелі колонки).</summary>
+    /// <param name="text">Текст умови; <c>null</c> чи порожньо — розпізнано.</param>
+    public void SetUnrecognizedCondition(string? text)
+        => UnrecognizedCondition = string.IsNullOrEmpty(text)
+            ? null
+            : text.Length <= MethodologyRule.MaxConditionTextLength ? text : text[..(MethodologyRule.MaxConditionTextLength - 1)] + "\u2026";
+
     /// <summary>Чи опублікована версія.</summary>
     public bool IsPublished => Status == TemplateVersionStatus.Published;
 

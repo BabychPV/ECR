@@ -42,6 +42,48 @@ public sealed class MethodologyRule : Entity<int>
         IsActive = true;
     }
 
+    /// <summary>Префікс коду правила, виведеного з умови <c>rows from … where</c> скрипта.</summary>
+    public const string DerivedCodePrefix = "SCRIPT_";
+
+    /// <summary>Довжина тексту умови виведеного правила.</summary>
+    public const int MaxConditionTextLength = 1000;
+
+    /// <summary>
+    /// ✎ integ-ms-script-rules: правило версії-скрипта, ВИВЕДЕНЕ з умови <c>where</c> (не написане людиною) — щоб підказки,
+    /// код правила проблеми й застосовність обов'язкових входів працювали для скрипта так само, як для формульних правил.
+    /// </summary>
+    /// <param name="methodologyVersionId">Версія-скрипт.</param>
+    /// <param name="ordinal">Порядковий номер (1…) — код <c>SCRIPT_n</c> і пріоритет.</param>
+    /// <param name="matchJson">Предикат «ColumnDefId → значення» (один терм умови).</param>
+    /// <param name="conditionText">Детермінований текст умови речення мовою скрипта (код правила для людини).</param>
+    public static MethodologyRule Derived(int methodologyVersionId, int ordinal, string matchJson, string conditionText)
+    {
+        ArgumentNullException.ThrowIfNull(matchJson);
+        ArgumentNullException.ThrowIfNull(conditionText);
+        ArgumentOutOfRangeException.ThrowIfLessThan(ordinal, 1);
+
+        return new MethodologyRule(
+            methodologyVersionId,
+            EcrCode.Create(DerivedCodePrefix + ordinal.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            matchJson,
+            ordinal)
+        {
+            IsDerived = true,
+            ConditionText = conditionText.Length <= MaxConditionTextLength
+                ? conditionText
+                : conditionText[..(MaxConditionTextLength - 1)] + "\u2026",
+        };
+    }
+
+    /// <summary>Правило виведене з умови скрипта (<see cref="Derived"/>), а не написане людиною.</summary>
+    public bool IsDerived { get; private set; }
+
+    /// <summary>Текст умови виведеного правила; <c>null</c> — правило написане людиною.</summary>
+    public string? ConditionText { get; private set; }
+
+    /// <summary>Як правило називати людині: текст умови виведеного правила, інакше код.</summary>
+    public string DisplayCode => ConditionText is { Length: > 0 } text ? text : Code;
+
     /// <summary>Версія методології, якій належить правило.</summary>
     public int MethodologyVersionId { get; private set; }
 

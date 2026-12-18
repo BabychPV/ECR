@@ -303,7 +303,8 @@ public sealed class VersionSourceReader(EcrDbContext db, IFormulaEngine formulaE
     {
         var ruleEntities = await _store.GetRulesAsync(versionId, ct).ConfigureAwait(false);
         var parsed = new List<(MethodologyRule Rule, IReadOnlyList<KeyValuePair<string, string?>> Pairs)>();
-        foreach (var rule in ruleEntities)
+        // ✎ integ-ms-script-rules: виведені з умови скрипта правила — не джерело (їх дає сам текст), у відбиток не йдуть.
+        foreach (var rule in ruleEntities.Where(r => !r.IsDerived))
         {
             if (MethodologyRuleMatcher.CanonicalPairs(rule.MatchJson) is not { } pairs)
             {
