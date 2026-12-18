@@ -23,6 +23,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 schema: "ext",
                 table: "CellSourceBinding");
 
+            // Індекс IX_CellSourceBinding_Table включає StartDay/EndDay (INCLUDE) — ALTER COLUMN без зняття індексу падає.
+            migrationBuilder.DropIndex(
+                name: "IX_CellSourceBinding_Table",
+                schema: "ext",
+                table: "CellSourceBinding");
+
             migrationBuilder.AlterColumn<short>(
                 name: "StartDay",
                 schema: "ext",
@@ -46,6 +52,14 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 schema: "ext",
                 table: "CellSourceBinding",
                 sql: "StartMonthOffset BETWEEN -12 AND 12 AND EndMonthOffset BETWEEN -12 AND 12 AND StartDay BETWEEN -27 AND 31 AND EndDay BETWEEN -27 AND 31 AND StartHour BETWEEN 0 AND 23 AND EndHour BETWEEN 0 AND 23");
+            migrationBuilder.CreateIndex(
+                name: "IX_CellSourceBinding_Table",
+                schema: "ext",
+                table: "CellSourceBinding",
+                column: "TableDefId",
+                filter: "[IsActive] = 1")
+                .Annotation("SqlServer:Include", new[] { "ColumnDefId", "RowKey", "EntityFieldMapId", "Aggregation", "IsStep", "WindowKind", "StartMonthOffset", "StartDay", "StartHour", "EndMonthOffset", "EndDay", "EndHour", "AllowManualOverride" });
+
         }
 
         /// <inheritdoc />
@@ -59,6 +73,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
             migrationBuilder.Sql(
                 "UPDATE ext.CellSourceBinding SET StartDay = CASE WHEN StartDay < 0 THEN 0 ELSE StartDay END, "
                 + "EndDay = CASE WHEN EndDay < 0 THEN 0 ELSE EndDay END WHERE StartDay < 0 OR EndDay < 0;");
+
+            // Індекс IX_CellSourceBinding_Table включає StartDay/EndDay (INCLUDE) — ALTER COLUMN без зняття індексу падає.
+            migrationBuilder.DropIndex(
+                name: "IX_CellSourceBinding_Table",
+                schema: "ext",
+                table: "CellSourceBinding");
 
             migrationBuilder.AlterColumn<byte>(
                 name: "StartDay",
@@ -83,6 +103,14 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 schema: "ext",
                 table: "CellSourceBinding",
                 sql: "StartMonthOffset BETWEEN -12 AND 12 AND EndMonthOffset BETWEEN -12 AND 12 AND StartDay BETWEEN 0 AND 31 AND EndDay BETWEEN 0 AND 31 AND StartHour BETWEEN 0 AND 23 AND EndHour BETWEEN 0 AND 23");
+            migrationBuilder.CreateIndex(
+                name: "IX_CellSourceBinding_Table",
+                schema: "ext",
+                table: "CellSourceBinding",
+                column: "TableDefId",
+                filter: "[IsActive] = 1")
+                .Annotation("SqlServer:Include", new[] { "ColumnDefId", "RowKey", "EntityFieldMapId", "Aggregation", "IsStep", "WindowKind", "StartMonthOffset", "StartDay", "StartHour", "EndMonthOffset", "EndDay", "EndHour", "AllowManualOverride" });
+
         }
     }
 }
