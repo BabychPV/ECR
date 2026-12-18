@@ -460,7 +460,7 @@ IF @@ROWCOUNT = 0
 | `Jobs:Quartz:LimitRetryDelayMs` | ні | — | Ціле число, не менше 1. |
 | `Jobs:Quartz:ThreadCount` | ні | `16` | Ціле число, не менше 1. |
 | `Jobs:Queue:Mode` | ні | `Quartz` | Одне з: Quartz, Database. |
-| `Jobs:Queue:PollIntervalMs` | ні | `1000` | Ціле число, не менше 1. Запасне опитування черги в БД (Api і `Ecr.Worker`); постановку й завершення задачі процес бачить сигналом одразу. |
+| `Jobs:Queue:PollIntervalMs` | ні | — | Ціле число, не менше 1. |
 | `Jobs:QueueDepth:RefreshSeconds` | ні | `15` | Ціле число, не менше 5. |
 | `Jobs:Recalculation:Executor` | ні | `InProcess` | Одне з: InProcess, Worker. |
 | `Jobs:Recalculation:FanOutMaxConcurrency` | ні | — | Ціле число, не менше 1. |
