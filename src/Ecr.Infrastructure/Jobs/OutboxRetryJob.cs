@@ -60,5 +60,5 @@ public sealed class OutboxRetryJob(OutboxDispatcher dispatcher) : IBackgroundJob
 
     /// <inheritdoc />
     public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
-        => await dispatcher.FlushAsync(ct).ConfigureAwait(false);
+        => await dispatcher.FlushAsync(payload as string, ct).ConfigureAwait(false); // payload — необов'язковий код події (для вузьких прогонів і тестів)
 }

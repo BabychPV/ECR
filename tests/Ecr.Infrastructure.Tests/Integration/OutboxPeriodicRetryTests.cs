@@ -59,11 +59,17 @@ public sealed class OutboxPeriodicRetryTests(SqlServerFixture sql)
         return await verify.NotificationOutbox.AsNoTracking().SingleAsync(n => n.EventCode == code);
     }
 
-    private async Task RetryJobAsync(TestClock clock, INotificationSender sender, TimeSpan? expiry = null)
+    private async Task DeleteAsync(string code)
+    {
+        await using var cleanup = CreateContext();
+        await cleanup.NotificationOutbox.Where(n => n.EventCode == code).ExecuteDeleteAsync();
+    }
+
+    private async Task RetryJobAsync(string code, TestClock clock, INotificationSender sender, TimeSpan? expiry = null)
     {
         await using var db = CreateContext();
         var job = new OutboxRetryJob(new OutboxDispatcher(db, clock, sender, null, expiry));
-        await job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+        await job.ExecuteAsync(code, Substitute.For<IJobProgress>(), CancellationToken.None);
     }
 
     [Theory]
@@ -72,7 +78,7 @@ public sealed class OutboxPeriodicRetryTests(SqlServerFixture sql)
     [Trait("Finding", "fx-notify-outbox-retry")]
     public async Task Due_retry_is_sent_by_periodic_job_without_new_event(string kind)
     {
-        var clock = new TestClock(new DateTime(2001, 6, 1, 7, 0, 0, DateTimeKind.Utc));
+        var clock = new TestClock(new DateTime(2034, 6, 1, 7, 0, 0, DateTimeKind.Utc));
         var code = await SeedAsync(kind, clock.UtcNow);
         await using (var db = CreateContext())
         {
@@ -82,11 +88,12 @@ public sealed class OutboxPeriodicRetryTests(SqlServerFixture sql)
         Assert.Equal("Pending", (await LoadAsync(code)).State);
 
         clock.Advance(OutboxDispatcher.RetryDelay + TimeSpan.FromMinutes(1));
-        await RetryJobAsync(clock, Sender(true, fails: false));
+        await RetryJobAsync(code, clock, Sender(true, fails: false));
 
         var stored = await LoadAsync(code);
         Assert.Equal("Sent", stored.State);
         Assert.Equal(2, stored.Attempts);
+        await DeleteAsync(code);
     }
 
     [Theory]
@@ -95,7 +102,7 @@ public sealed class OutboxPeriodicRetryTests(SqlServerFixture sql)
     [Trait("Finding", "fx-notify-outbox-retry")]
     public async Task Retry_before_next_attempt_time_is_not_sent(string kind)
     {
-        var clock = new TestClock(new DateTime(2001, 6, 2, 7, 0, 0, DateTimeKind.Utc));
+        var clock = new TestClock(new DateTime(2034, 6, 2, 7, 0, 0, DateTimeKind.Utc));
         var code = await SeedAsync(kind, clock.UtcNow);
         await using (var db = CreateContext())
         {
@@ -103,11 +110,12 @@ public sealed class OutboxPeriodicRetryTests(SqlServerFixture sql)
         }
 
         clock.Advance(TimeSpan.FromMinutes(1));
-        await RetryJobAsync(clock, Sender(true, fails: false));
+        await RetryJobAsync(code, clock, Sender(true, fails: false));
 
         var stored = await LoadAsync(code);
         Assert.Equal("Pending", stored.State);
         Assert.Equal(1, stored.Attempts);
+        await DeleteAsync(code);
     }
 
     [Theory]
@@ -117,21 +125,22 @@ public sealed class OutboxPeriodicRetryTests(SqlServerFixture sql)
     public async Task Undeliverable_row_goes_terminal_with_reason_code_instead_of_pending_forever(string kind)
     {
         var expiry = TimeSpan.FromDays(3);
-        var clock = new TestClock(new DateTime(2001, 6, 3, 7, 0, 0, DateTimeKind.Utc));
+        var clock = new TestClock(new DateTime(2034, 6, 3, 7, 0, 0, DateTimeKind.Utc));
         var code = await SeedAsync(kind, clock.UtcNow);
 
         // Транспорт не налаштований: рядок чекає, але не вічно.
         clock.Advance(expiry - TimeSpan.FromHours(1));
-        await RetryJobAsync(clock, Sender(false, fails: false), expiry);
+        await RetryJobAsync(code, clock, Sender(false, fails: false), expiry);
         Assert.Equal("Pending", (await LoadAsync(code)).State);
 
         clock.Advance(TimeSpan.FromHours(2));
-        await RetryJobAsync(clock, Sender(false, fails: false), expiry);
+        await RetryJobAsync(code, clock, Sender(false, fails: false), expiry);
 
         var stored = await LoadAsync(code);
         Assert.Equal("Failed", stored.State);
         Assert.Contains("notify.delivery.expired", stored.Error, StringComparison.Ordinal);
         Assert.Null(stored.NextAttemptAt);
+        await DeleteAsync(code);
     }
 
     [Theory]
@@ -173,7 +182,7 @@ public sealed class OutboxPeriodicRetryTests(SqlServerFixture sql)
         await using (var setup = CreateContext())
         {
             setup.NotificationOutbox.AddRange(Enumerable.Range(0, 1000).Select(i =>
-                new NotificationOutboxItem($"{prefix}.{i}", "Тема", "Текст", "ops@example.local", created.AddSeconds(i))));
+                new NotificationOutboxItem(prefix, "Тема", "Текст", "ops@example.local", created.AddSeconds(i))));
             await setup.SaveChangesAsync();
         }
 
@@ -183,7 +192,7 @@ public sealed class OutboxPeriodicRetryTests(SqlServerFixture sql)
             await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
                 .UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
             var watch = Stopwatch.StartNew();
-            var (sent, _) = await new OutboxDispatcher(db, clock, Sender(true, fails: false)).FlushAsync(CancellationToken.None);
+            var (sent, _) = await new OutboxDispatcher(db, clock, Sender(true, fails: false)).FlushAsync(prefix, CancellationToken.None);
             watch.Stop();
 
             Assert.Equal(OutboxDispatcher.MaxPerRun, sent);
@@ -194,13 +203,56 @@ public sealed class OutboxPeriodicRetryTests(SqlServerFixture sql)
 
             await using var verify = CreateContext();
             Assert.Equal(1000 - OutboxDispatcher.MaxPerRun, await verify.NotificationOutbox
-                .CountAsync(n => n.EventCode.StartsWith(prefix) && n.State == "Pending"));
+                .CountAsync(n => n.EventCode == prefix && n.State == "Pending"));
             Console.WriteLine($"AC-P: SELECTs={counter.Selects}, sent={sent}, elapsed={watch.Elapsed.TotalMilliseconds:F0} ms");
         }
         finally
         {
             await using var cleanup = CreateContext();
-            await cleanup.NotificationOutbox.Where(n => n.EventCode.StartsWith(prefix)).ExecuteDeleteAsync();
+            await cleanup.NotificationOutbox.Where(n => n.EventCode == prefix).ExecuteDeleteAsync();
+        }
+    }
+
+    /// <summary>Не готові до повтору листи не захоплюються і не витісняють готовий: 300 попереду + 1 готовий.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "fx-notify-outbox-retry")]
+    public async Task Not_yet_due_rows_are_never_claimed_and_do_not_starve_a_due_row()
+    {
+        var clock = new TestClock(new DateTime(2034, 7, 1, 9, 0, 0, DateTimeKind.Utc));
+        var code = $"starve.{Guid.NewGuid():N}";
+        await using (var setup = CreateContext())
+        {
+            for (var i = 0; i < 300; i++)
+            {
+                var notDue = new NotificationOutboxItem(code, "Тема", "Текст", "ops@example.local", clock.UtcNow.AddHours(-2).AddSeconds(i));
+                notDue.MarkFailed("x", OutboxDispatcher.MaxAttempts, clock.UtcNow.AddMinutes(30));
+                setup.NotificationOutbox.Add(notDue);
+            }
+
+            setup.NotificationOutbox.Add(new NotificationOutboxItem(code, "Тема", "Текст", "ops@example.local", clock.UtcNow.AddMinutes(-1)));
+            await setup.SaveChangesAsync();
+        }
+
+        try
+        {
+            var sender = Sender(true, fails: false);
+            await using (var db = CreateContext())
+            {
+                var (sent, _) = await new OutboxDispatcher(db, clock, sender).FlushAsync(code, CancellationToken.None);
+                Assert.Equal(1, sent);
+            }
+
+            await sender.Received(1).SendAsync(
+                Arg.Any<IReadOnlyList<string>>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+            await using var verify = CreateContext();
+            Assert.Equal(300, await verify.NotificationOutbox.CountAsync(n => n.EventCode == code && n.State == "Pending" && n.Attempts == 1));
+            Assert.Equal(1, await verify.NotificationOutbox.CountAsync(n => n.EventCode == code && n.State == "Sent"));
+        }
+        finally
+        {
+            await using var cleanup = CreateContext();
+            await cleanup.NotificationOutbox.Where(n => n.EventCode == code).ExecuteDeleteAsync();
         }
     }
 }
