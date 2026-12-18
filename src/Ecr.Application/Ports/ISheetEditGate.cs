@@ -191,4 +191,78 @@ public interface ISheetEditGate
     /// перевірка під замком тоді виконується (fail-closed).
     /// </returns>
     public bool RowLocksSeen(long documentId, int periodKey) => true;
+
+    /// <summary>
+    /// ✎ D-603/D-118 (пакетний запис): для кожної цілі ПО ЧЕРЗІ — спільне блокування структури документа за період
+    /// (<see cref="EnterStructureForPeriodAsync"/>), і лише коли воно взяте, проєкт не переноситься, а версія під ним та
+    /// сама, що <see cref="SheetEditTarget.ExpectedVersion"/>, — спільне блокування аркуша (копії) і його стан
+    /// (<see cref="EnterEditAsync"/> / <see cref="EnterCopyEditAsync"/>). Рівно ті самі кроки й той самий порядок, що й
+    /// поштучні виклики; справжня реалізація — одним зверненням на всі блокування і одним читанням станів.
+    /// </summary>
+    /// <param name="targets">Цілі в порядку блокування (його визначає викликач).</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Наслідок кожної цілі — у порядку <paramref name="targets"/>.</returns>
+    /// <remarks>
+    /// ⚠ Відмова блокування (зайнято, перенос, документ видалено) — не виняток, а наслідок цілі
+    /// (<see cref="SheetEditEntry.StructureRefusal"/> / <see cref="SheetEditEntry.SheetRefusal"/>), той самий, що кинув би
+    /// поштучний виклик; решта цілей ідуть далі, як і поштучно в пакеті. Збій (не <see cref="Errors.EcrException"/>) —
+    /// виняток.
+    /// </remarks>
+    public async Task<IReadOnlyList<SheetEditEntry>> EnterEditsAsync(
+        IReadOnlyList<SheetEditTarget> targets, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+        var entries = new List<SheetEditEntry>(targets.Count);
+        foreach (var target in targets)
+        {
+            int? version;
+            try
+            {
+                version = await EnterStructureForPeriodAsync(target.DocumentId, exclusive: false, target.PeriodKey, ct)
+                    .ConfigureAwait(false);
+            }
+            catch (Errors.EcrException refusal)
+            {
+                entries.Add(new SheetEditEntry(null, refusal, null, null));
+                continue;
+            }
+
+            if (version is { } locked && locked != target.ExpectedVersion)
+            {
+                entries.Add(new SheetEditEntry(version, null, null, null));
+                continue;
+            }
+
+            try
+            {
+                var status = target.SheetCopyId is { } copy
+                    ? await EnterCopyEditAsync(target.DocumentId, target.SheetDefId, new PeriodKey(target.PeriodKey), copy, ct)
+                        .ConfigureAwait(false)
+                    : await EnterEditAsync(target.DocumentId, target.SheetDefId, new PeriodKey(target.PeriodKey), ct)
+                        .ConfigureAwait(false);
+                entries.Add(new SheetEditEntry(version, null, null, status));
+            }
+            catch (Errors.EcrException refusal)
+            {
+                entries.Add(new SheetEditEntry(version, null, refusal, null));
+            }
+        }
+
+        return entries;
+    }
 }
+
+/// <summary>✎ D-603/D-118: ціль пакетного входу в правку (<see cref="ISheetEditGate.EnterEditsAsync"/>).</summary>
+/// <param name="DocumentId">Документ.</param>
+/// <param name="PeriodKey">Період (структура — за періодом, аркуш — за цим періодом).</param>
+/// <param name="SheetDefId">Аркуш.</param>
+/// <param name="SheetCopyId">Копія аркуша (RS); <c>null</c> — оригінал.</param>
+/// <param name="ExpectedVersion">Версія шаблону, за якою готувався запис: інша під блокуванням структури — аркуш не береться.</param>
+public sealed record SheetEditTarget(long DocumentId, int PeriodKey, int SheetDefId, long? SheetCopyId, int ExpectedVersion);
+
+/// <summary>✎ D-603/D-118: наслідок однієї цілі <see cref="ISheetEditGate.EnterEditsAsync"/>.</summary>
+/// <param name="Version">Версія під блокуванням структури (<see cref="ISheetEditGate.EnterStructureForPeriodAsync"/>).</param>
+/// <param name="StructureRefusal">Відмова блокування структури; тоді решти кроків не було.</param>
+/// <param name="SheetRefusal">Відмова блокування аркуша (зайнято, документ видалено).</param>
+/// <param name="Status">Стан аркуша під блокуванням; <c>null</c> — аркуш не брався.</param>
+public sealed record SheetEditEntry(int? Version, Exception? StructureRefusal, Exception? SheetRefusal, DocumentStatus? Status);

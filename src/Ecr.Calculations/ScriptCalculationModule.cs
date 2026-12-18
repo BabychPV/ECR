@@ -286,7 +286,13 @@ public sealed class ScriptCalculationModule(
     /// <inheritdoc />
     public async Task<CalculationOutput> ExecuteAsync(
         CalculationBindingContext binding, CalculationInput input, CancellationToken ct)
-        => (await ExecuteDetailedAsync(binding, input, ct).ConfigureAwait(false)).Output;
+    {
+        ArgumentNullException.ThrowIfNull(binding);
+        ArgumentNullException.ThrowIfNull(input);
+
+        // ✎ CALC-ENGINE-PERF 18.12 (крок 8): поза живим переглядом величини рядка (detail) нікому не потрібні — не збираємо.
+        return (await ExecuteCoreAsync(binding, input, ScriptRunLimits.Default, collectDetail: false, ct).ConfigureAwait(false)).Output;
+    }
 
     /// <summary>
     /// Те саме, що <see cref="ExecuteAsync(CalculationBindingContext, CalculationInput, CancellationToken)"/>, і ще
@@ -307,8 +313,12 @@ public sealed class ScriptCalculationModule(
     /// <param name="input">Вхід рядка.</param>
     /// <param name="limits">Межі прогону.</param>
     /// <param name="ct">Токен скасування: перевіряється й між операторами скрипта.</param>
-    public async Task<(CalculationOutput Output, IReadOnlyList<ScriptValue> Values)> ExecuteDetailedAsync(
+    public Task<(CalculationOutput Output, IReadOnlyList<ScriptValue> Values)> ExecuteDetailedAsync(
         CalculationBindingContext binding, CalculationInput input, ScriptRunLimits limits, CancellationToken ct)
+        => ExecuteCoreAsync(binding, input, limits, collectDetail: true, ct);
+
+    private async Task<(CalculationOutput Output, IReadOnlyList<ScriptValue> Values)> ExecuteCoreAsync(
+        CalculationBindingContext binding, CalculationInput input, ScriptRunLimits limits, bool collectDetail, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(binding);
         ArgumentNullException.ThrowIfNull(input);
@@ -343,7 +353,7 @@ public sealed class ScriptCalculationModule(
             input.Arguments, instance.Calculated.GetValueOrDefault(input.SourceRowKey ?? string.Empty));
 
         var values = new List<CalculationOutputValue>();
-        var detail = new List<ScriptValue>();
+        var detail = collectDetail ? new List<ScriptValue>() : null;
         var context = new ScriptEvaluationContext(
             runtime,
             version.NumericMode == NumericMode.Legacy ? _legacy : _strict,
@@ -370,7 +380,8 @@ public sealed class ScriptCalculationModule(
             input.SourceRowKey,
             values,
             [.. trace.Steps.Select(s => new CalculationTraceStep(
-                s.Order, s.Code, s.Expression, s.Value, s.Error, s.Masked, s.ToJson(), s.SubstanceEntryId))],
+                s.Order, s.Code, s.Expression, s.Value, s.Error, s.Masked, input.OmitTraceDetail ? null : s.ToJson(),
+                s.SubstanceEntryId))],
             ReadArguments(input, trace),
             input.TableInstanceId > 0 ? input.TableInstanceId : (long?)null)
         {
@@ -389,7 +400,7 @@ public sealed class ScriptCalculationModule(
                 : null,
         };
 
-        return (output, detail);
+        return (output, (IReadOnlyList<ScriptValue>?)detail ?? []);
     }
 
     /// <summary>
@@ -438,7 +449,7 @@ public sealed class ScriptCalculationModule(
             }
         }
 
-        var own = await rows.ResolveTableInstanceAsync(tableInstanceId, ct).ConfigureAwait(false);
+        var own = await InstanceOfAsync(tableInstanceId, ct).ConfigureAwait(false);
         var wanted = new HashSet<(int TableDefId, int ColumnDefId, long InstanceId)>();
 
         async Task AddAsync(TableInstanceRef instance, IEnumerable<string> columnNames)
@@ -461,8 +472,10 @@ public sealed class ScriptCalculationModule(
         var aliasScripts = ScriptRuntime.AllScripts(program).Where(s => s.Tables.Count > 0).ToList();
         if (aliasScripts.Count > 0)
         {
-            var instances = await rows
-                .GetTableInstancesAsync(own.DocumentId, new PeriodKey(own.PeriodKey), ct)
+            // ✎ CALC-ENGINE-PERF (крок 6): екземпляри документа за період — раз на задачу, не на кожну скриптову прив'язку.
+            var instances = await JobCachedAsync(
+                    Key("instances", own.DocumentId, own.PeriodKey),
+                    () => rows.GetTableInstancesAsync(own.DocumentId, new PeriodKey(own.PeriodKey), ct))
                 .ConfigureAwait(false);
             foreach (var instance in instances)
             {
@@ -508,7 +521,7 @@ public sealed class ScriptCalculationModule(
     /// <param name="ct">Токен скасування.</param>
     public async Task<string> TableCodeOfInstanceAsync(long tableInstanceId, CancellationToken ct)
     {
-        var instance = await rows.ResolveTableInstanceAsync(tableInstanceId, ct).ConfigureAwait(false);
+        var instance = await InstanceOfAsync(tableInstanceId, ct).ConfigureAwait(false);
         var snapshot = await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
         return ScriptRuntime.TableCodeOf(snapshot, instance.TableDefId);
     }
@@ -521,7 +534,7 @@ public sealed class ScriptCalculationModule(
     /// <param name="ct">Токен скасування.</param>
     public async Task<string> SheetNameOfInstanceAsync(long tableInstanceId, CancellationToken ct)
     {
-        var instance = await rows.ResolveTableInstanceAsync(tableInstanceId, ct).ConfigureAwait(false);
+        var instance = await InstanceOfAsync(tableInstanceId, ct).ConfigureAwait(false);
         var snapshot = await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
         var sheet = snapshot.Sheets.FirstOrDefault(s => s.Tables.Any(t => t.Id == instance.TableDefId));
         if (sheet is null)
@@ -595,6 +608,13 @@ public sealed class ScriptCalculationModule(
                 "units",
                 async () => UnitCatalogTables.Build(await unitCatalog.GetAsync(ct).ConfigureAwait(false)))
             .ConfigureAwait(false);
+
+    /// <summary>
+    /// ✎ CALC-ENGINE-PERF 18.12 (крок 6): екземпляр таблиці (документ, період, таблиця, версія шаблону — незмінні для Id) — у
+    /// задачі раз на екземпляр, а не на кожну прив'язку; поза задачею — як було.
+    /// </summary>
+    private Task<TableInstanceRef> InstanceOfAsync(long tableInstanceId, CancellationToken ct)
+        => JobCachedAsync(Key("instance", tableInstanceId), () => rows.ResolveTableInstanceAsync(tableInstanceId, ct));
 
     /// <summary>✎ DESIGN-calc-speedup P4: значення з кешу задачі перерахунку; поза задачею — прочитане щоразу, як до кроку.</summary>
     private static Task<T> JobCachedAsync<T>(string key, Func<Task<T>> load)

@@ -70,9 +70,21 @@ internal sealed record FormulaOverrideFacts(
         PeriodKey periodKey,
         CancellationToken ct,
         CellSourceBindingSet? bindings = null)
+        => await LoadManyAsync(db, [.. instances.Select(i => (i.InstanceId, i.TableDefId, snapshot, bindings))], periodKey, ct)
+            .ConfigureAwait(false);
+
+    /// <summary>
+    /// ✎ D-603/D-118 (пакет): <see cref="LoadAsync"/> для екземплярів РІЗНИХ знімків одного періоду — політики з власного
+    /// знімка кожного, позначки — одним запитом на всі.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<long, FormulaOverrideFacts>> LoadManyAsync(
+        EcrDbContext db,
+        IReadOnlyList<(long InstanceId, int TableDefId, TemplateVersionSnapshot Snapshot, CellSourceBindingSet? Bindings)> instances,
+        PeriodKey periodKey,
+        CancellationToken ct)
     {
         var policies = new Dictionary<long, (FormulaOverridePolicy Policy, IReadOnlyDictionary<(string, int), CellSourceBindingFact> Sources)>();
-        foreach (var (instanceId, tableDefId) in instances)
+        foreach (var (instanceId, tableDefId, snapshot, bindings) in instances)
         {
             var table = snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == tableDefId);
             if (table is null)

@@ -971,6 +971,43 @@ public sealed class AccessDecisionService(
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// ✎ D-603/D-118: проєкт і власник усіх документів — одним запитом; рішення ролей — те саме
+    /// <see cref="ReadDecision"/>. Документ, який ролі не відкривають (область ролі, надання учасника), — поштучним
+    /// <see cref="CanReadDocumentAsync(AccessProfile, long, int?, CancellationToken)"/>, як і доти.
+    /// </remarks>
+    public async Task<IReadOnlyDictionary<long, EditDecision>> CanReadDocumentsAsync(
+        AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(documentIds);
+
+        var ids = documentIds.Distinct().ToList();
+        var result = new Dictionary<long, EditDecision>(ids.Count);
+        if (ids.Count == 0)
+        {
+            return result;
+        }
+
+        var owners = await db.Documents
+            .AsNoTracking()
+            .Where(d => ids.Contains(d.Id))
+            .Select(d => new { d.Id, d.ProjectId, d.CreatedByUserId })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        foreach (var owner in owners)
+        {
+            var byRoles = ReadDecision(profile, owner.ProjectId, owner.CreatedByUserId, participates: false);
+            result[owner.Id] = byRoles.IsAllowed
+                ? byRoles
+                : await CanReadDocumentAsync(profile, owner.Id, periodKey: null, ct).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlySet<long>> DocumentsWithinRoleScopeAsync(
         AccessProfile profile, IReadOnlyCollection<long> documentIds, int? periodKey, CancellationToken ct)
     {
@@ -2621,6 +2658,81 @@ public sealed class AccessDecisionService(
     private async Task<IReadOnlyDictionary<long, SliceContext>> SliceContextsAsync(
         AccessProfile profile, IReadOnlyCollection<long> tableInstanceIds, CancellationToken ct)
     {
+        if (_reusedSlices is not { } reused)
+        {
+            return await BuildSliceContextsAsync(profile, tableInstanceIds, ct).ConfigureAwait(false);
+        }
+
+        // ✎ D-603/D-118: у межах ReuseSliceContexts — умови, вже зібрані для ЦЬОГО користувача, не читаються вдруге.
+        var ids = tableInstanceIds.Distinct().ToList();
+        var missing = ids
+            .Where(id => !(reused.TryGetValue(id, out var known) && SameReuser(known.Profile, profile)))
+            .ToList();
+        if (missing.Count > 0)
+        {
+            foreach (var (id, slice) in await BuildSliceContextsAsync(profile, missing, ct).ConfigureAwait(false))
+            {
+                reused[id] = (profile, slice);
+            }
+        }
+
+        return ids.ToDictionary(id => id, id => reused[id].Slice);
+    }
+
+    /// <summary>Профіль, для якого умови зрізу зібрано, — той самий користувач у тій самій ролі.</summary>
+    private static bool SameReuser(AccessProfile known, AccessProfile asked)
+        => ReferenceEquals(known, asked)
+           || (known.UserId == asked.UserId
+               && known.IsIntegrationWriter == asked.IsIntegrationWriter
+               && known.IsSimulation == asked.IsSimulation);
+
+    /// <summary>
+    /// ✎ D-603/D-118: умови зрізів, зібрані в межах <see cref="ReuseSliceContexts"/>; <c>null</c> — межі немає (звичайний
+    /// шлях: кожне рішення читає свої).
+    /// </summary>
+    private Dictionary<long, (AccessProfile Profile, SliceContext Slice)>? _reusedSlices;
+
+    private int _reuseDepth;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// ⚠ Лише рішення ПОЗА транзакцією запису: те, що перевіряється під блокуванням (стан аркуша, передачі, блокування
+    /// рядків), обробник читає під ним заново, а цей словник туди не дістає.
+    /// </remarks>
+    public IDisposable ReuseSliceContexts()
+    {
+        if (_reuseDepth++ == 0)
+        {
+            _reusedSlices = [];
+        }
+
+        return new ReuseScope(this);
+    }
+
+    /// <summary>Межа <see cref="ReuseSliceContexts"/>: остання закрита — словник геть.</summary>
+    private sealed class ReuseScope(AccessDecisionService owner) : IDisposable
+    {
+        private bool _disposed;
+
+        public void Dispose()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            if (--owner._reuseDepth == 0)
+            {
+                owner._reusedSlices = null;
+            }
+        }
+    }
+
+    /// <summary>Збирає умови зрізів (<see cref="SliceContextsAsync"/> без повторного використання).</summary>
+    private async Task<IReadOnlyDictionary<long, SliceContext>> BuildSliceContextsAsync(
+        AccessProfile profile, IReadOnlyCollection<long> tableInstanceIds, CancellationToken ct)
+    {
         var ids = tableInstanceIds.Distinct().ToList();
 
         // `WR-05`/O3: саме цей запит і ВИЗНАЧАЄ період, тож ключ партиції
@@ -2672,12 +2784,22 @@ public sealed class AccessDecisionService(
         var result = new Dictionary<long, SliceContext>(instances.Count);
         var dependentsByVersion = new Dictionary<int, GeneralInputDependents>();
 
-        foreach (var group in instances.GroupBy(i => (i.DocumentId, i.PeriodKeyValue)))
+        var groups = instances.GroupBy(i => (i.DocumentId, i.PeriodKeyValue)).ToList();
+
+        // ✎ D-603/D-118 (пакет синку PI): кілька груп — знімки, умови доступу, стани аркушів, передачі, правила періоду й
+        // позначки ручних значень читаються ПАКЕТОМ на виклик (сталі звернення на будь-яку кількість документів), а не на
+        // групу. Одна група — рівно ті самі поштучні запити, що й доти. Результат той самий: ті самі запити, лише з
+        // множиною документів замість одного; чого пакет не знайшов — поштучний шлях із тією самою відмовою.
+        var batch = groups.Count > 1 ? await SliceBatchAsync(profile, groups, ct).ConfigureAwait(false) : null;
+
+        foreach (var group in groups)
         {
             var documentId = group.Key.DocumentId;
             var periodKey = new PeriodKey(group.Key.PeriodKeyValue);
 
-            var snapshot = await SnapshotAsync(documentId, ct).ConfigureAwait(false);
+            var snapshot = batch is not null && batch.Snapshots.TryGetValue(documentId, out var batchSnapshot)
+                ? batchSnapshot
+                : await SnapshotAsync(documentId, ct).ConfigureAwait(false);
 
             // ⛔ Аркуш визначається ДО побудови умов, а не лишається нульовим.
             // З <c>sheetDefId: null</c> стан робочого процесу не читався взагалі й
@@ -2691,18 +2813,25 @@ public sealed class AccessDecisionService(
             // ⚠ Спільні для зрізу умови рахуються ОДИН раз. Поштучний виклик
             // CanEditCellAsync у циклі — антипатерн: на таблиці 500×60 це 30 000
             // запитів, а на права відведено 50 мс на весь запит (ФВ-6.10).
-            var sharedBySheet = await SheetContextsAsync(
-                    documentId, periodKey, [.. sheetOf.Values.Distinct()], ct)
-                .ConfigureAwait(false);
+            var batchState = batch?.StateOf(documentId, periodKey.Value);
+            var sharedBySheet = batchState is not null
+                ? await SheetContextsOfStateAsync(batchState, batch!.Statuses[periodKey.Value], periodKey, [.. sheetOf.Values.Distinct()], batch.DecisionNow, ct)
+                    .ConfigureAwait(false)
+                : await SheetContextsAsync(
+                        documentId, periodKey, [.. sheetOf.Values.Distinct()], ct)
+                    .ConfigureAwait(false);
 
             var projectId = sharedBySheet.Values.First().ProjectId;
 
             // ⛔ EA-B: передачі читаються З БАЗИ на кожне рішення (не з кешу профілю — профіль не
             // знає документа) і ЛИШЕ для документа, у якого вони є (ознака — з запиту умов доступу).
+            // ✎ D-603 (пакет): документи пакета з передачами — одним читанням (словник шукається лише за цим документом).
             var documentHasAssignments = sharedBySheet.Values.First().HasEditAssignments;
-            var assignments = documentHasAssignments
-                ? await EditAssignmentsAsync(profile, [documentId], ct).ConfigureAwait(false)
-                : EmptyAssignments;
+            var assignments = !documentHasAssignments
+                ? EmptyAssignments
+                : batchState is not null
+                    ? batch!.Assignments
+                    : await EditAssignmentsAsync(profile, [documentId], ct).ConfigureAwait(false);
 
             // ✎ D-443: надання учасника — з тих самих фактів, 0 нових звернень; лише для профілю-учасника і без
             // заборони проєкту (заборона перемагає й тут, і в `EditRules.Effective`).
@@ -2716,9 +2845,14 @@ public sealed class AccessDecisionService(
             // читається ОДИН раз на групу — див. `PeriodRuleContextAsync`.
             // Вікна чинності ключовані `TableRow.Id`, а він унікальний, тож
             // один словник на всі екземпляри групи дає кожному рівно його рядки.
-            var ruleContext = await PeriodRuleContextAsync(
-                    snapshot.TemplateVersionId, projectId, [.. group.Select(i => i.Id)], periodKey, ct)
-                .ConfigureAwait(false);
+            // ✎ D-603 (пакет): одна на (версія, проєкт, період) пакета — вікна чинності всіх його екземплярів того періоду.
+            var ruleContext = batch is not null
+                              && batch.Rules.TryGetValue((snapshot.TemplateVersionId, projectId, periodKey.Value), out var batchRules)
+                              && batch.RuleInstances.Contains(group.First().Id)
+                ? batchRules
+                : await PeriodRuleContextAsync(
+                        snapshot.TemplateVersionId, projectId, [.. group.Select(i => i.Id)], periodKey, ct)
+                    .ConfigureAwait(false);
 
             // ✎ B75: діючі блокування рядків ІНШИХ людей — ОДИН запит на групу і лише тоді, коли ознака з запиту умов
             // каже, що вони є. Інтеграція й симуляція їх не читають (Q2; симуляцію відхиляє `EditRules` раніше).
@@ -2740,12 +2874,21 @@ public sealed class AccessDecisionService(
             // ✎ D-461: що з комірок групи можна замінити ручним значенням — ОДИН запит позначок на групу, і лише для
             // таблиць, де взагалі є формули колонки/комірки (більшість таблиць не платить нічого).
             // ✎ D-603: і для таблиць з діючими прив'язками до PI — прив'язки версії з кешу похідних (0 звернень зазвичай).
-            var cellBindings = cellSources is null
-                ? null
-                : await cellSources.ForVersionAsync(snapshot.TemplateVersionId, ct).ConfigureAwait(false);
-            var overrideFacts = await FormulaOverrideFacts
-                .LoadAsync(db, snapshot, [.. group.Select(i => (i.Id, i.TableDefId))], periodKey, ct, cellBindings)
-                .ConfigureAwait(false);
+            // ✎ D-603 (пакет): позначки всіх екземплярів пакета того самого знімка й періоду — одним запитом.
+            IReadOnlyDictionary<long, FormulaOverrideFacts> overrideFacts;
+            if (batch is not null && batch.OverrideInstances.Contains(group.First().Id))
+            {
+                overrideFacts = batch.Overrides;
+            }
+            else
+            {
+                var cellBindings = cellSources is null
+                    ? null
+                    : await cellSources.ForVersionAsync(snapshot.TemplateVersionId, ct).ConfigureAwait(false);
+                overrideFacts = await FormulaOverrideFacts
+                    .LoadAsync(db, snapshot, [.. group.Select(i => (i.Id, i.TableDefId))], periodKey, ct, cellBindings)
+                    .ConfigureAwait(false);
+            }
 
             foreach (var instance in group)
             {
@@ -2937,6 +3080,187 @@ public sealed class AccessDecisionService(
                     ReaderCopies = readerCopies,
                 };
             }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// ✎ D-603/D-118: те, що <see cref="SliceContextsAsync"/> читає на групу «документ × період», — для всіх груп виклику
+    /// пакетом (<see cref="SliceBatchAsync"/>).
+    /// </summary>
+    private sealed class SliceBatch(DateTime decisionNow)
+    {
+        /// <summary>Годинник рішень пакета (поштучно — свій на кожне читання умов).</summary>
+        public DateTime DecisionNow { get; } = decisionNow;
+
+        /// <summary>Знімок шаблону документа.</summary>
+        public Dictionary<long, TemplateVersionSnapshot> Snapshots { get; } = [];
+
+        /// <summary>Період → рядки умов документів (<see cref="ContextStatesAsync"/>).</summary>
+        public Dictionary<int, Dictionary<long, ContextStateRow>> States { get; } = [];
+
+        /// <summary>Період → стани аркушів і копій документів.</summary>
+        public Dictionary<int, Dictionary<(long DocumentId, int SheetDefId, long? SheetCopyId), DocumentStatus>> Statuses { get; } = [];
+
+        /// <summary>Передачі документів пакета, що їх мають (шукаються лише за своїм документом).</summary>
+        public IReadOnlyDictionary<long, (int OwnerUserId, IReadOnlyList<EditAssignmentFact> Facts)> Assignments { get; set; }
+            = EmptyAssignments;
+
+        /// <summary>(версія, проєкт, період) → правила доступу періоду.</summary>
+        public Dictionary<(int Version, int ProjectId, int Period), PeriodRuleContext> Rules { get; } = [];
+
+        /// <summary>Екземпляри, чиї вікна чинності є в <see cref="Rules"/>.</summary>
+        public HashSet<long> RuleInstances { get; } = [];
+
+        /// <summary>Позначки ручних значень екземплярів пакета.</summary>
+        public Dictionary<long, FormulaOverrideFacts> Overrides { get; } = [];
+
+        /// <summary>Екземпляри, для яких <see cref="Overrides"/> прочитано.</summary>
+        public HashSet<long> OverrideInstances { get; } = [];
+
+        public ContextStateRow? StateOf(long documentId, int period)
+            => States.TryGetValue(period, out var rows) && rows.TryGetValue(documentId, out var row) ? row : null;
+    }
+
+    /// <summary>
+    /// ✎ D-603/D-118 (пакет синку PI): читання <see cref="SliceContextsAsync"/> для багатьох груп — сталою кількістю
+    /// звернень: знімки (1 + кеш метаданих), умови й стани аркушів (2 на період), передачі (1, лише коли є), правила
+    /// періоду (на версію × проєкт × період), позначки (1 на знімок × період).
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Ті самі запити й правила, що й поштучно (умови — <see cref="ContextOfStateAsync"/>, стан першого аркуша —
+    /// перший знайдений рядок, решти — «немає рядка — Draft»); вікна чинності й позначки ключовані <c>TableRow.Id</c> /
+    /// екземпляром, тож спільний словник дає кожному рівно його. Документа, якого пакет не знайшов, у пакеті немає — він
+    /// іде поштучним шляхом із тією самою відмовою.
+    /// </remarks>
+    private async Task<SliceBatch> SliceBatchAsync(
+        AccessProfile profile, IReadOnlyList<IGrouping<(long DocumentId, int PeriodKeyValue), SliceInstance>> groups,
+        CancellationToken ct)
+    {
+        var batch = new SliceBatch(clock.UtcNow);
+        var documentIds = groups.Select(g => g.Key.DocumentId).Distinct().ToList();
+
+        // Знімки: проєкт і версія документів — одним запитом (той самий вираз, що й SnapshotAsync), знімок — раз на версію.
+        var scopes = await SnapshotScopes(db.Documents.AsNoTracking().Where(d => documentIds.Contains(d.Id)))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var snapshotOf = new Dictionary<(int ProjectId, int VersionId, bool Multi), TemplateVersionSnapshot>();
+        foreach (var scope in scopes)
+        {
+            var key = (scope.ProjectId, scope.TemplateVersionId, scope.Multi);
+            if (!snapshotOf.TryGetValue(key, out var snapshot))
+            {
+                snapshotOf[key] = snapshot = await ProjectReadSnapshotAsync(scope.ProjectId, scope.TemplateVersionId, scope.Multi, ct)
+                    .ConfigureAwait(false);
+            }
+
+            batch.Snapshots[scope.DocumentId] = snapshot;
+        }
+
+        // Умови документів і стани аркушів — на період.
+        foreach (var period in groups.Select(g => g.Key.PeriodKeyValue).Distinct())
+        {
+            var (rows, statuses) = await ContextStatesAsync(
+                    [.. groups.Where(g => g.Key.PeriodKeyValue == period).Select(g => g.Key.DocumentId).Distinct()],
+                    new PeriodKey(period), batch.DecisionNow, ct)
+                .ConfigureAwait(false);
+            batch.States[period] = rows;
+            batch.Statuses[period] = statuses;
+        }
+
+        // Передачі — лише документи з ознакою, одним читанням.
+        var withAssignments = batch.States.Values
+            .SelectMany(rows => rows.Values)
+            .Where(r => r.HasAssignments)
+            .Select(r => r.DocumentId)
+            .Distinct()
+            .ToList();
+        if (withAssignments.Count > 0)
+        {
+            batch.Assignments = await EditAssignmentsAsync(profile, withAssignments, ct).ConfigureAwait(false);
+        }
+
+        // Правила періоду й позначки — групи, у яких є і знімок, і умови (решта піде поштучно).
+        var covered = groups
+            .Where(g => batch.Snapshots.ContainsKey(g.Key.DocumentId) && batch.StateOf(g.Key.DocumentId, g.Key.PeriodKeyValue) is not null)
+            .ToList();
+
+        foreach (var byRules in covered.GroupBy(g => (
+                     Version: batch.Snapshots[g.Key.DocumentId].TemplateVersionId,
+                     ProjectId: batch.StateOf(g.Key.DocumentId, g.Key.PeriodKeyValue)!.ProjectId,
+                     Period: g.Key.PeriodKeyValue)))
+        {
+            var ids = byRules.SelectMany(g => g.Select(i => i.Id)).ToList();
+            batch.Rules[byRules.Key] = await PeriodRuleContextAsync(
+                    byRules.Key.Version, byRules.Key.ProjectId, ids, new PeriodKey(byRules.Key.Period), ct)
+                .ConfigureAwait(false);
+            batch.RuleInstances.UnionWith(ids);
+        }
+
+        // Позначки — одним запитом на період (політики — зі знімка кожного документа, прив'язки — з кешу версії).
+        var bindingsOf = new Dictionary<int, Ecr.Application.Documents.CellSources.CellSourceBindingSet?>();
+        foreach (var byPeriod in covered.GroupBy(g => g.Key.PeriodKeyValue))
+        {
+            var instances = new List<(long InstanceId, int TableDefId, TemplateVersionSnapshot Snapshot, Ecr.Application.Documents.CellSources.CellSourceBindingSet? Bindings)>();
+            foreach (var group in byPeriod)
+            {
+                var snapshot = batch.Snapshots[group.Key.DocumentId];
+                if (!bindingsOf.TryGetValue(snapshot.TemplateVersionId, out var cellBindings))
+                {
+                    bindingsOf[snapshot.TemplateVersionId] = cellBindings = cellSources is null
+                        ? null
+                        : await cellSources.ForVersionAsync(snapshot.TemplateVersionId, ct).ConfigureAwait(false);
+                }
+
+                instances.AddRange(group.Select(i => (i.Id, i.TableDefId, snapshot, cellBindings)));
+            }
+
+            foreach (var (id, facts) in await FormulaOverrideFacts
+                         .LoadManyAsync(db, instances, new PeriodKey(byPeriod.Key), ct)
+                         .ConfigureAwait(false))
+            {
+                batch.Overrides[id] = facts;
+            }
+
+            batch.OverrideInstances.UnionWith(instances.Select(i => i.InstanceId));
+        }
+
+        return batch;
+    }
+
+    /// <summary>
+    /// <see cref="SheetContextsAsync"/> з пакетно прочитаних умов: перший аркуш — <see cref="ContextOfStateAsync"/> зі станом
+    /// першого знайденого рядка, решта — той самий <c>with</c>, «немає рядка — Draft».
+    /// </summary>
+    private async Task<IReadOnlyDictionary<SheetKey, CellAccessContext>> SheetContextsOfStateAsync(
+        ContextStateRow state,
+        Dictionary<(long DocumentId, int SheetDefId, long? SheetCopyId), DocumentStatus> statuses,
+        PeriodKey periodKey,
+        IReadOnlyList<SheetKey> sheets,
+        DateTime decisionNow,
+        CancellationToken ct)
+    {
+        var documentId = state.DocumentId;
+        var firstStatus = statuses.TryGetValue((documentId, sheets[0].SheetDefId, sheets[0].SheetCopyId), out var known)
+            ? known
+            : (DocumentStatus?)null;
+        var first = await ContextOfStateAsync(
+                state with { SheetStatus = firstStatus }, periodKey, sheets[0].SheetDefId, sheets[0].SheetCopyId, decisionNow, ct)
+            .ConfigureAwait(false);
+
+        var result = new Dictionary<SheetKey, CellAccessContext>(sheets.Count) { [sheets[0]] = first };
+        foreach (var sheet in sheets.Skip(1))
+        {
+            result[sheet] = first with
+            {
+                SheetDefId = sheet.SheetDefId,
+                SheetCopyId = sheet.SheetCopyId,
+                SheetStatus = statuses.TryGetValue((documentId, sheet.SheetDefId, sheet.SheetCopyId), out var status)
+                    ? status
+                    : DocumentStatus.Draft,
+            };
         }
 
         return result;
@@ -3267,7 +3591,7 @@ public sealed class AccessDecisionService(
         EmptyAssignments = new Dictionary<long, (int, IReadOnlyList<EditAssignmentFact>)>();
 
     private async Task<IReadOnlyDictionary<long, (int OwnerUserId, IReadOnlyList<EditAssignmentFact> Facts)>>
-        EditAssignmentsAsync(AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct)
+        EditAssignmentsAsync(AccessProfile profile, List<long> documentIds, CancellationToken ct)
     {
         if (profile.IsSimulation || profile.IsIntegrationWriter || documentIds.Count == 0)
         {
@@ -4309,19 +4633,20 @@ public sealed class AccessDecisionService(
                 from d in db.Documents.AsNoTracking()
                 where d.Id == documentId
                 join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                select new
+                select new ContextStateRow
                 {
-                    d.ProjectId,
-                    d.CreatedByUserId,
-                    p.Status,
-                    p.IsArchiving,
+                    DocumentId = d.Id,
+                    ProjectId = d.ProjectId,
+                    CreatedByUserId = d.CreatedByUserId,
+                    Status = p.Status,
+                    IsArchiving = p.IsArchiving,
 
                     // ⚠ ФВ-1.8: річне вікно — з того самого рядка проєкту, без
                     // окремого звернення (храповик `PatchCellsQueryCountTests`).
-                    p.PeriodStart,
-                    p.PeriodEnd,
-                    p.WindowOffsetDays,
-                    p.TimeZoneId,
+                    PeriodStart = p.PeriodStart,
+                    PeriodEnd = p.PeriodEnd,
+                    WindowOffsetDays = p.WindowOffsetDays,
+                    TimeZoneId = p.TimeZoneId,
 
                     // ⛔ EA-B: ознака «у документа є передачі» — EXISTS у тому самому запиті,
                     // 0 нових звернень; документ без передач не читає їх ні в рішенні, ні під гейтом.
@@ -4386,6 +4711,128 @@ public sealed class AccessDecisionService(
                     ["documentId"] = documentId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 });
 
+        return await ContextOfStateAsync(state, periodKey, sheetDefId, sheetCopyId, decisionNow, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Рядок умов доступу документа за період (<see cref="BuildContextAsync"/>; ✎ D-603 пакет — <see cref="ContextStatesAsync"/>).
+    /// </summary>
+    private sealed record ContextStateRow
+    {
+        public long DocumentId { get; init; }
+
+        public int ProjectId { get; init; }
+
+        public int CreatedByUserId { get; init; }
+
+        public ProjectStatus Status { get; init; }
+
+        public bool IsArchiving { get; init; }
+
+        public DateOnly PeriodStart { get; init; }
+
+        public DateOnly PeriodEnd { get; init; }
+
+        public int? WindowOffsetDays { get; init; }
+
+        public string TimeZoneId { get; init; } = null!;
+
+        public bool HasAssignments { get; init; }
+
+        public bool HasRowLocks { get; init; }
+
+        public bool DocumentReopened { get; init; }
+
+        public Period? Period { get; init; }
+
+        public TemplateRuleRow? Rule { get; init; }
+
+        public DocumentStatus? SheetStatus { get; init; }
+    }
+
+    /// <summary>
+    /// ✎ D-603/D-118 (пакет): рядки <see cref="BuildContextAsync"/> для БАГАТЬОХ документів одного періоду — одним
+    /// запитом (ті самі підзапити, корельовані з документом), стани аркушів — другим (усі аркуші й копії документів за
+    /// період). Документа, якого немає, у словнику немає — викликач іде поштучним шляхом і отримує ту саму відмову.
+    /// </summary>
+    private async Task<(Dictionary<long, ContextStateRow> Rows, Dictionary<(long DocumentId, int SheetDefId, long? SheetCopyId), DocumentStatus> Statuses)>
+        ContextStatesAsync(IReadOnlyCollection<long> documentIds, PeriodKey periodKey, DateTime decisionNow, CancellationToken ct)
+    {
+        var ids = documentIds.Distinct().ToList();
+        var periodValue = periodKey.Value;
+
+        var rows = await (
+                from d in db.Documents.AsNoTracking()
+                where ids.Contains(d.Id)
+                join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
+                select new ContextStateRow
+                {
+                    DocumentId = d.Id,
+                    ProjectId = d.ProjectId,
+                    CreatedByUserId = d.CreatedByUserId,
+                    Status = p.Status,
+                    IsArchiving = p.IsArchiving,
+                    PeriodStart = p.PeriodStart,
+                    PeriodEnd = p.PeriodEnd,
+                    WindowOffsetDays = p.WindowOffsetDays,
+                    TimeZoneId = p.TimeZoneId,
+                    HasAssignments = db.EditAssignments.Any(x => x.DocumentId == d.Id),
+                    HasRowLocks = db.RowLocks.Any(x => x.DocumentId == d.Id
+                                                       && x.PeriodKeyValue == periodValue
+                                                       && x.ReleasedAt == null
+                                                       && x.LockUntil > decisionNow),
+                    DocumentReopened = db.DocumentPeriodReopens.Any(x => x.DocumentId == d.Id
+                                                                            && x.PeriodKeyValue == periodValue
+                                                                            && x.ClosedAt == null
+                                                                            && x.OpenUntil > decisionNow),
+                    Period = db.Periods
+                        .AsNoTracking()
+                        .Where(x => x.ProjectId == d.ProjectId && x.PeriodKeyValue == periodValue)
+                        .FirstOrDefault(),
+                    Rule = (from pt in db.ProjectTemplates
+                            where pt.ProjectId == d.ProjectId
+                                  && ((d.TemplateId != null && pt.TemplateId == d.TemplateId)
+                                      || db.TemplateVersions.Any(v => v.TemplateId == pt.TemplateId
+                                          && v.Id == (d.TemplateId == null
+                                              ? EcrDbContext.VersionOf(d.ProjectId, periodValue)
+                                              : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, periodValue))))
+                            from pp in db.PeriodPolicies.Where(x => (int?)x.Id == pt.PeriodPolicyId).DefaultIfEmpty()
+                            select new TemplateRuleRow
+                            {
+                                Kind = pt.RuleKind,
+                                WindowOffsetDays = pt.WindowOffsetDays,
+                                YearEndAutoReopen = pt.YearEndAutoReopen,
+                                OpenOffsetDays = (int?)pp!.OpenOffsetDays,
+                                GraceOffsetDays = (int?)pp!.GraceOffsetDays,
+                                HardCloseOffsetDays = (int?)pp!.HardCloseOffsetDays,
+                            })
+                        .FirstOrDefault(),
+                })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        // RS: стани оригіналів і копій — ключ (документ, аркуш, копія); перший знайдений, як `FirstOrDefault` поштучного.
+        var states = await db.ApprovalStates
+            .AsNoTracking()
+            .Where(a => ids.Contains(a.DocumentId) && a.PeriodKey == periodValue)
+            .Select(a => new { a.DocumentId, a.SheetDefId, a.SheetCopyId, a.Status })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var statuses = new Dictionary<(long DocumentId, int SheetDefId, long? SheetCopyId), DocumentStatus>();
+        foreach (var state in states)
+        {
+            statuses.TryAdd((state.DocumentId, state.SheetDefId, state.SheetCopyId), state.Status);
+        }
+
+        return (rows.ToDictionary(r => r.DocumentId), statuses);
+    }
+
+    /// <summary>Умови доступу з рядка <see cref="ContextStateRow"/> — спільне для поштучного й пакетного читання.</summary>
+    private async Task<CellAccessContext> ContextOfStateAsync(
+        ContextStateRow state, PeriodKey periodKey, int? sheetDefId, long? sheetCopyId, DateTime decisionNow,
+        CancellationToken ct)
+    {
         var period = state.Period;
 
         // ⛔ F-08: стан для РІШЕННЯ — на `clock.UtcNow`, а не збережений.
@@ -4751,24 +5198,30 @@ public sealed class AccessDecisionService(
     /// <summary>Знімок структури шаблону документа.</summary>
     private async Task<TemplateVersionSnapshot> SnapshotAsync(long documentId, CancellationToken ct)
     {
-        var scope = await db.Documents
-            .AsNoTracking()
-            .Where(d => d.Id == documentId)
-            // ✎ B74 P3 (D-576): версія ПАРИ проєкт × шаблон документа і шкала лише цього шаблону; без пари — як доти.
-            .Join(db.Projects, d => d.ProjectId, p => p.Id, (d, p) => new
-            {
-                d.ProjectId,
-                TemplateVersionId = db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId,
-                Multi = db.ProjectTemplateVersions.Any(t => t.ProjectId == p.Id
-                    && (d.TemplateId == null || t.TemplateId == d.TemplateId)
-                    && t.TemplateVersionId != (db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId)),
-            })
+        var scope = await SnapshotScopes(db.Documents.AsNoTracking().Where(d => d.Id == documentId))
             .FirstAsync(ct)
             .ConfigureAwait(false);
 
         // ✎ RPT-STABLE Part B: проєкт з кількома версіями за періодами - знімок-обʼєднання (колонки старих періодів теж відомі).
         return await ProjectReadSnapshotAsync(scope.ProjectId, scope.TemplateVersionId, scope.Multi, ct).ConfigureAwait(false);
     }
+
+    /// <summary>Проєкт, версія й «кілька версій» документів для знімка (<see cref="SnapshotAsync"/>, пакет D-603).</summary>
+    private sealed record SnapshotScope(long DocumentId, int ProjectId, int TemplateVersionId, bool Multi);
+
+    /// <summary>
+    /// Вираз знімка документів — один на поштучний і пакетний шлях (D-603/D-118: пакет не додає читань версії проєкту).
+    /// </summary>
+    private IQueryable<SnapshotScope> SnapshotScopes(IQueryable<Document> documents)
+        => documents
+            // ✎ B74 P3 (D-576): версія ПАРИ проєкт × шаблон документа і шкала лише цього шаблону; без пари — як доти.
+            .Join(db.Projects, d => d.ProjectId, p => p.Id, (d, p) => new SnapshotScope(
+                d.Id,
+                d.ProjectId,
+                db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId,
+                db.ProjectTemplateVersions.Any(t => t.ProjectId == p.Id
+                    && (d.TemplateId == null || t.TemplateId == d.TemplateId)
+                    && t.TemplateVersionId != (db.ProjectTemplates.Where(pt => pt.ProjectId == d.ProjectId && pt.TemplateId == d.TemplateId).Select(pt => (int?)pt.CurrentTemplateVersionId).FirstOrDefault() ?? p.TemplateVersionId))));
 }
 
 /// <summary>Посилання однієї комірки на запис довідника разом із вікном чинності.</summary>

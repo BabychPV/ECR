@@ -188,6 +188,51 @@ public interface IPeriodStore
         long documentId, IReadOnlyCollection<int> sheetDefIds, int periodKey, CancellationToken ct);
 
     /// <summary>
+    /// ✎ D-603/D-118 (пакетний запис): <see cref="FindPeriodStateAsync"/> для багатьох документів одного періоду. Ключ є
+    /// для кожного запитаного документа; <c>null</c> — періоду (чи документа) немає, як і поштучно.
+    /// </summary>
+    /// <param name="documentIds">Документи.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <remarks>Типова реалізація — по одному (тестові заглушки); справжня — <c>PeriodStore</c>, один запит.</remarks>
+    public async Task<IReadOnlyDictionary<long, Ecr.Domain.Enums.PeriodState?>> FindPeriodStatesOfDocumentsAsync(
+        IReadOnlyCollection<long> documentIds, int periodKey, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+        var states = new Dictionary<long, Ecr.Domain.Enums.PeriodState?>();
+        foreach (var documentId in documentIds.Distinct())
+        {
+            states[documentId] = await FindPeriodStateAsync(documentId, periodKey, ct).ConfigureAwait(false);
+        }
+
+        return states;
+    }
+
+    /// <summary>
+    /// ✎ D-603/D-118 (пакетний запис): <see cref="HasReopenedSheetAsync"/> для багатьох документів одного періоду —
+    /// документи, у яких відповідь «так».
+    /// </summary>
+    /// <param name="sheetsOfDocuments">Документ → аркуші, у які пишуться комірки.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <remarks>Типова реалізація — по одному; справжня — <c>PeriodStore</c>, один запит.</remarks>
+    public async Task<IReadOnlySet<long>> DocumentsWithReopenedSheetAsync(
+        IReadOnlyDictionary<long, IReadOnlyCollection<int>> sheetsOfDocuments, int periodKey, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(sheetsOfDocuments);
+        var reopened = new HashSet<long>();
+        foreach (var (documentId, sheetDefIds) in sheetsOfDocuments)
+        {
+            if (await HasReopenedSheetAsync(documentId, sheetDefIds, periodKey, ct).ConfigureAwait(false))
+            {
+                reopened.Add(documentId);
+            }
+        }
+
+        return reopened;
+    }
+
+    /// <summary>
     /// <see cref="HasReopenedSheetAsync"/> для КОПІЇ аркуша (RS): стан саме цієї копії, не оригіналу.
     /// </summary>
     /// <param name="documentId">Документ.</param>

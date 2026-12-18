@@ -76,6 +76,36 @@ public sealed class DocumentHeaderStore(EcrDbContext db) : IDocumentHeaderStore
     }
 
     /// <inheritdoc />
+    /// <remarks>✎ D-603/D-118: той самий запит, що й <see cref="GetExpressionValuesAsync"/>, — одним на всі документи.</remarks>
+    public async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<string, ExpressionValue>>> GetExpressionValuesManyAsync(
+        IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+        var ids = documentIds.Distinct().ToList();
+        var result = ids.ToDictionary(
+            id => id, _ => new Dictionary<string, ExpressionValue>(StringComparer.Ordinal));
+        if (ids.Count == 0)
+        {
+            return new Dictionary<long, IReadOnlyDictionary<string, ExpressionValue>>();
+        }
+
+        var rows = await (
+            from value in db.DocumentHeaderValues.AsNoTracking()
+            join field in db.HeaderFieldDefs.AsNoTracking() on value.HeaderFieldDefId equals field.Id
+            where ids.Contains(value.DocumentId) && !field.IsDeleted
+            select new { value.DocumentId, field.Code, Value = value })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        foreach (var row in rows)
+        {
+            result[row.DocumentId][row.Code] = HeaderValueMapping.ToExpressionValue(row.Value.ToData());
+        }
+
+        return result.ToDictionary(r => r.Key, IReadOnlyDictionary<string, ExpressionValue> (r) => r.Value);
+    }
+
+    /// <inheritdoc />
     public async Task SaveValuesAsync(
         long documentId,
         IReadOnlyDictionary<int, DocumentHeaderValueData> values,

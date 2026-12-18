@@ -180,6 +180,233 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
         => !_rowLocksSeen.TryGetValue((documentId, periodKey), out var seen) || seen;
 
     /// <inheritdoc />
+    /// <remarks>
+    /// <para>
+    /// ✎ D-603/D-118: усі блокування цілей — ОДНИМ пакетом команд (той самий <c>sp_getapplock</c>, той самий власник
+    /// <c>Transaction</c>, той самий таймаут на кожне блокування, той самий порядок: структура цілі → її аркуш → наступна
+    /// ціль), версія структури — окремим оператором після свого блокування (RCSI: бачить перенос, що зафіксувався, поки
+    /// чекали), стани аркушів — ПІСЛЯ всіх блокувань (оператор, що починається під уже взятими блокуваннями, бачить усе,
+    /// що зафіксувалося до них, — як і поштучне читання одразу після свого).
+    /// </para>
+    /// <para>
+    /// ⛔ Наслідки розбираються в порядку цілей тими самими правилами, що й <see cref="EnterStructureForPeriodAsync"/> та
+    /// <see cref="EnterEditAsync"/>: зайнято / жертва дедлоку / перенос / документ видалено (X8-05) — та сама відмова тієї
+    /// самої цілі; інший від'ємний код — той самий збій.
+    /// </para>
+    /// </remarks>
+    public async Task<IReadOnlyList<SheetEditEntry>> EnterEditsAsync(
+        IReadOnlyList<SheetEditTarget> targets, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+        if (targets.Count == 0)
+        {
+            return [];
+        }
+
+        var transaction = db.Database.CurrentTransaction
+                          ?? throw new InvalidOperationException(
+                              "Блокування аркуша чи документа береться лише всередині транзакції: " +
+                              "поза нею воно звільнилося б одразу і нічого не захистило б.");
+
+        var input = System.Text.Json.JsonSerializer.Serialize(targets.Select((t, i) => new
+        {
+            o = i + 1,
+            d = t.DocumentId,
+            p = t.PeriodKey,
+            s = StructureResourceOf(t.DocumentId),
+            r = ResourceOf(t.DocumentId, t.SheetDefId, t.PeriodKey, t.SheetCopyId),
+            e = t.ExpectedVersion,
+            g = _goneDocuments.Contains(t.DocumentId),
+        }));
+
+        var connection = db.Database.GetDbConnection();
+        var locks = new List<(int StructureCode, int? Version, bool Migrating, int? SheetCode)>(targets.Count);
+        await using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction.GetDbTransaction();
+            command.CommandType = CommandType.Text;
+            command.CommandText = """
+                SET NOCOUNT ON;
+                DECLARE @t TABLE (Ord int PRIMARY KEY, DocumentId bigint NOT NULL, PeriodKey int NOT NULL,
+                                  StructureResource nvarchar(255) NOT NULL, SheetResource nvarchar(255) NOT NULL,
+                                  Expected int NOT NULL, Gone bit NOT NULL);
+                INSERT INTO @t (Ord, DocumentId, PeriodKey, StructureResource, SheetResource, Expected, Gone)
+                SELECT j.o, j.d, j.p, j.s, j.r, j.e, j.g
+                FROM OPENJSON(@Targets) WITH (o int, d bigint, p int, s nvarchar(255), r nvarchar(255), e int, g bit) AS j;
+
+                DECLARE @r TABLE (Ord int PRIMARY KEY, StructureCode int NOT NULL, Version int NULL, Migrating bit NOT NULL,
+                                  SheetCode int NULL);
+                DECLARE @ord int = 0, @count int = (SELECT COUNT(*) FROM @t), @doc bigint, @period int,
+                        @structure nvarchar(255), @sheet nvarchar(255), @expected int, @gone bit,
+                        @code int, @version int, @migrating bit, @sheetCode int;
+
+                -- ⚠ Цілі — у порядку викликача; на кожну: структура, версія під нею, аркуш (лише коли структура взята, проєкт
+                -- не переноситься, документ є, версія та сама) — рівно кроки EnterStructureForPeriodAsync → EnterEditAsync.
+                WHILE @ord < @count
+                BEGIN
+                    SET @ord += 1;
+                    SELECT @doc = DocumentId, @period = PeriodKey, @structure = StructureResource, @sheet = SheetResource,
+                           @expected = Expected, @gone = Gone
+                    FROM @t WHERE Ord = @ord;
+
+                    SET @version = NULL; SET @migrating = 0; SET @sheetCode = NULL;
+                    EXEC @code = sp_getapplock @Resource = @structure, @LockMode = 'Shared',
+                                               @LockOwner = 'Transaction', @LockTimeout = @LockTimeout;
+                    IF @code >= 0
+                        SELECT @version = CASE WHEN d.TemplateId IS NULL THEN doc.fn_VersionOf(d.ProjectId, @period)
+                                               ELSE doc.fn_TemplateVersionOf(d.ProjectId, d.TemplateId, @period) END,
+                               @migrating = CASE WHEN p.ExternalSettingsJson LIKE '%"migratingTo"%' THEN 1 ELSE 0 END
+                        FROM   doc.Document d
+                        JOIN   doc.Project  p ON p.Id = d.ProjectId
+                        WHERE  d.Id = @doc;
+
+                    IF @code >= 0 AND @migrating = 0 AND @gone = 0 AND @version IS NOT NULL AND @version = @expected
+                        EXEC @sheetCode = sp_getapplock @Resource = @sheet, @LockMode = 'Shared',
+                                                        @LockOwner = 'Transaction', @LockTimeout = @LockTimeout;
+
+                    INSERT INTO @r (Ord, StructureCode, Version, Migrating, SheetCode)
+                    VALUES (@ord, @code, @version, @migrating, @sheetCode);
+                END;
+
+                SELECT Ord, StructureCode, Version, Migrating, SheetCode FROM @r ORDER BY Ord;
+                """;
+            command.Parameters.Add(new SqlParameter("@Targets", SqlDbType.NVarChar, -1) { Value = input });
+            command.Parameters.Add(new SqlParameter("@LockTimeout", SqlDbType.Int)
+            {
+                Value = (int)Math.Min(int.MaxValue, _lockTimeout.TotalMilliseconds),
+            });
+
+            // ⚠ Таймаут команди — більший за сумарне очікування всіх блокувань пакета (див. GetAppLockAsync).
+            command.CommandTimeout = (int)Math.Min(
+                int.MaxValue / 2, (Math.Ceiling(_lockTimeout.TotalSeconds) * 2 * targets.Count) + 15);
+
+            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                locks.Add((
+                    reader.GetInt32(1),
+                    reader.IsDBNull(2) ? null : reader.GetInt32(2),
+                    reader.GetBoolean(3),
+                    reader.IsDBNull(4) ? null : reader.GetInt32(4)));
+            }
+        }
+
+        // Наслідки — у порядку цілей, правилами поштучних методів.
+        var entries = new SheetEditEntry?[targets.Count];
+        var entered = new List<int>();
+        for (var i = 0; i < targets.Count; i++)
+        {
+            var target = targets[i];
+            var (code, version, migrating, sheetCode) = locks[i];
+
+            try
+            {
+                var resource = StructureResourceOf(target.DocumentId);
+                ThrowIfRefused(code, resource, SharedMode, () => DocumentBusy(
+                    target.DocumentId, SharedMode, code, "err.ECR-DOC-4091.structureChanging"));
+                if (migrating)
+                {
+                    throw new ConcurrencyConflictException(
+                        ErrorCodes.SheetBusy,
+                        string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"Документ {target.DocumentId} належить проєкту, що переноситься на іншу версію шаблону: нічого не записано, повторіть після завершення."),
+                        new Dictionary<string, object?>
+                        {
+                            ["messageKey"] = "err.ECR-DOC-4091.structureChanging",
+                            ["documentId"] = target.DocumentId.ToString(CultureInfo.InvariantCulture),
+                        });
+                }
+            }
+            catch (EcrException refusal)
+            {
+                entries[i] = new SheetEditEntry(null, refusal, null, null);
+                continue;
+            }
+
+            if (version is null)
+            {
+                _goneDocuments.Add(target.DocumentId);
+            }
+            else if (version != target.ExpectedVersion)
+            {
+                entries[i] = new SheetEditEntry(version, null, null, null);
+                continue;
+            }
+
+            try
+            {
+                ThrowIfGone(target.DocumentId);
+                ThrowIfRefused(
+                    sheetCode ?? throw new InvalidOperationException(
+                        $"Пакет блокувань: аркуш цілі {i + 1} не брався, хоча структура взята."),
+                    ResourceOf(target.DocumentId, target.SheetDefId, target.PeriodKey, target.SheetCopyId),
+                    SharedMode,
+                    () => Busy(target.DocumentId, target.SheetDefId, new PeriodKey(target.PeriodKey), SharedMode, sheetCode.Value));
+            }
+            catch (EcrException refusal)
+            {
+                entries[i] = new SheetEditEntry(version, null, refusal, null);
+                continue;
+            }
+
+            entered.Add(i);
+            entries[i] = new SheetEditEntry(version, null, null, null);
+        }
+
+        // Стани аркушів (і ознаки блокувань рядків, версії без погодження) — ПІСЛЯ всіх блокувань, на період.
+        foreach (var byPeriod in entered.GroupBy(i => targets[i].PeriodKey))
+        {
+            var period = byPeriod.Key;
+            var documentIds = byPeriod.Select(i => targets[i].DocumentId).Distinct().ToList();
+            var documents = await db.Documents
+                .AsNoTracking()
+                .Where(d => documentIds.Contains(d.Id))
+                .Select(d => new
+                {
+                    d.Id,
+                    RowLocks = db.RowLocks.Any(x => x.DocumentId == d.Id
+                                                    && x.PeriodKeyValue == period
+                                                    && x.ReleasedAt == null),
+                    WorkflowNone = db.TemplateVersions.Any(v =>
+                        v.WorkflowMode == WorkflowMode.None
+                        && v.Id == (d.TemplateId == null
+                            ? EcrDbContext.VersionOf(d.ProjectId, period)
+                            : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, period))),
+                })
+                .ToDictionaryAsync(d => d.Id, ct)
+                .ConfigureAwait(false);
+
+            var states = await db.ApprovalStates
+                .AsNoTracking()
+                .Where(a => documentIds.Contains(a.DocumentId) && a.PeriodKey == period)
+                .Select(a => new { a.DocumentId, a.SheetDefId, a.SheetCopyId, a.Status })
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            var statusOf = new Dictionary<(long, int, long?), DocumentStatus>();
+            foreach (var state in states)
+            {
+                statusOf.TryAdd((state.DocumentId, state.SheetDefId, state.SheetCopyId), state.Status);
+            }
+
+            foreach (var i in byPeriod)
+            {
+                var target = targets[i];
+                var found = documents.GetValueOrDefault(target.DocumentId);
+                _rowLocksSeen[(target.DocumentId, period)] = found?.RowLocks ?? false;
+                var status = found is { WorkflowNone: true }
+                    ? DocumentStatus.Draft
+                    : statusOf.TryGetValue((target.DocumentId, target.SheetDefId, target.SheetCopyId), out var known)
+                        ? known
+                        : DocumentStatus.Draft;
+                entries[i] = entries[i]! with { Status = status };
+            }
+        }
+
+        return [.. entries.Select(e => e!)];
+    }
+
+    /// <inheritdoc />
     public Task EnterSubmitAsync(long documentId, int sheetDefId, PeriodKey periodKey, CancellationToken ct)
     {
         ThrowIfGone(documentId);
