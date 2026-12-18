@@ -345,7 +345,7 @@ internal sealed class CalculationRejectionReasons(
                 var localized = await MethodologyKeyLocalizer
                     .LocalizeAsync(columnMapper, instance.TemplateVersionId, rules, requiredInputs: null, ct)
                     .ConfigureAwait(false);
-                compiled = MethodologyRuleMatcher.Compile(localized.Predicates);
+                compiled = MethodologyRuleMatcher.Compile(Displayed(localized.Predicates, rules));
                 rulesOf[(versionId, instance.TemplateVersionId)] = compiled;
             }
 
@@ -533,9 +533,24 @@ internal sealed class CalculationRejectionReasons(
                 var localized = await MethodologyKeyLocalizer
                     .LocalizeAsync(mapper, pair.TemplateVersion, rules, requiredInputs: null, ct)
                     .ConfigureAwait(false);
-                rulesOf[pair] = MethodologyRuleMatcher.Compile(localized.Predicates);
+                rulesOf[pair] = MethodologyRuleMatcher.Compile(Displayed(localized.Predicates, rules));
             }
         }
+    }
+
+    /// <summary>
+    /// ✎ integ-ms-script-rules: код правила для людини — текст умови для правила, виведеного з <c>where</c> скрипта
+    /// (<see cref="MethodologyRule.DisplayCode"/>), інакше код правила.
+    /// </summary>
+    private static IEnumerable<RulePredicate> Displayed(IEnumerable<RulePredicate> predicates, IEnumerable<MethodologyRule> rules)
+    {
+        var display = rules
+            .Where(r => r.IsDerived)
+            .GroupBy(r => r.Code, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First().DisplayCode, StringComparer.Ordinal);
+        return display.Count == 0
+            ? predicates
+            : predicates.Select(p => display.TryGetValue(p.Code, out var text) ? p with { Code = text } : p);
     }
 
     private static readonly string[] MonthNames =

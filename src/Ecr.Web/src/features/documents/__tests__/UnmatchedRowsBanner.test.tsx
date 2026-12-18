@@ -394,4 +394,27 @@ describe('UnmatchedRowsBanner', () => {
       '⟦document.unmatchedRows.rowValue (row=2, value=⟦document.unmatchedRows.emptyValue⟧)⟧',
     ]);
   });
+
+  it('integ-ms-script-rules: умову скрипта не розпізнано - чесний текст з умовою й методологією, без переліку значень', () => {
+    show({
+      formulaErrors: [],
+      issues: [issue(1, 1, { rowKey: 'S01' })],
+      hints: [
+        {
+          tableCode: 'T1',
+          sheetCopyId: null,
+          methodologies: [{ code: 'ECW_C11_11_02', nameL10n: { values: { en: 'Cooling medium' } } }],
+          columns: [],
+          options: [],
+          unrecognizedCondition: 'row.KIND != "Gas"',
+        },
+      ],
+      finishedAt: null,
+    });
+
+    const text = screen.getByTestId('document-unmatched-rows-unrecognized').textContent ?? '';
+    expect(text).toContain('⟦document.unmatchedRows.conditionUnrecognized (condition=row.KIND != "Gas")⟧');
+    expect(text).toContain('⟦document.unmatchedRows.methodology (name=Cooling medium)⟧');
+    expect(screen.queryByTestId('document-unmatched-rows-allowed')).toBeNull();
+  });
 });

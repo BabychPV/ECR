@@ -97,9 +97,32 @@ public sealed class CalculationIssueHintsTests
         Assert.Null(Assert.Single(result.Items).CurrentValues);
     }
 
+    /// <summary>
+    /// ✎ integ-ms-script-rules: версія-скрипт, з умови якої правил не виведено, — чесна підказка «умову не розпізнано» з
+    /// текстом умови й назвою методології, без переліку значень. МУТАЦІЯ (локально): у <c>CalculationIssueHints</c> не
+    /// додавати підказку <c>UnrecognizedOf</c> — червоний.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "integ-ms-script-rules")]
+    public async Task Нерозпізнана_умова_скрипта_дає_чесну_підказку_з_текстом()
+    {
+        var world = new World { Unrecognized = true };
+
+        var result = await world.Handler().HandleAsync(Document, Period, null, CancellationToken.None);
+
+        var table = Assert.Single(result.Tables!);
+        Assert.Equal("row.Status != \"X\"", table.UnrecognizedCondition);
+        Assert.Empty(table.Columns);
+        Assert.Empty(table.Options);
+        Assert.Equal("ECW_C11_11_02", Assert.Single(table.Methodologies).Code);
+    }
+
     private sealed class World
     {
         public bool ForeignRule { get; init; }
+
+        public bool Unrecognized { get; init; }
 
         public bool HideCodeColumn { get; init; }
 
@@ -159,6 +182,11 @@ public sealed class CalculationIssueHintsTests
             }
 
             version.Publish(publishedByUserId: 2, "тест", new DateOnly(2026, 1, 1), testsPassed: true, Now);
+            if (Unrecognized)
+            {
+                rules.Clear();
+                version.SetUnrecognizedCondition("row.Status != \"X\"");
+            }
 
             var versions = new List<MethodologyVersion> { version };
             var later = new MethodologyVersion(MethodologyId, "2.0", CalculationLevel.Configuration, 1, Now);
@@ -173,6 +201,8 @@ public sealed class CalculationIssueHintsTests
             var methodologies = Substitute.For<IMethodologyStore>();
             methodologies.GetMethodologyIdsBoundToTablesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
                          .Returns([MethodologyId]);
+            methodologies.GetMethodologyIdsBoundPerTableAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+                         .Returns(new Dictionary<int, IReadOnlyList<int>> { [table.Id] = [MethodologyId] });
             methodologies.GetPublishedVersionsOfAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
                          .Returns(versions);
             methodologies.GetRulesOfVersionsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())

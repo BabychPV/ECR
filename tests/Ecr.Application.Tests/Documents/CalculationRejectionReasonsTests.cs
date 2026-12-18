@@ -47,6 +47,21 @@ public sealed class CalculationRejectionReasonsTests
         Assert.Null(result.Tables);
     }
 
+    /// <summary>
+    /// ✎ integ-ms-script-rules: правило, виведене з умови <c>where</c> скрипта, людині називається текстом умови, а не
+    /// службовим кодом SCRIPT_n. МУТАЦІЯ (локально): <c>Displayed</c> повертає предикати без заміни — червоний.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "integ-ms-script-rules")]
+    public async Task Виведене_правило_називається_текстом_умови()
+    {
+        var result = await new World { DerivedRule = true }.Handler().HandleAsync(Document, Period, null, CancellationToken.None);
+
+        var item = Assert.Single(result.Items);
+        Assert.Equal("row.Land_TypeFuel == \"36\"", item.RuleCode);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public async Task Прихована_колонка_не_називається_а_правило_лишається()
@@ -195,6 +210,8 @@ public sealed class CalculationRejectionReasonsTests
 
         public bool HideRef { get; init; }
 
+        public bool DerivedRule { get; init; }
+
         public bool RefFilled { get; init; }
 
         /// <summary>Скільки відхилених рядків у таблиці (перший — <see cref="RowKey"/>/<see cref="RowId"/>).</summary>
@@ -273,7 +290,9 @@ public sealed class CalculationRejectionReasonsTests
             var rules = new List<MethodologyRule>
             {
                 version.AddRule(EcrCode.Create("R_C05_01_02"), $$"""{"{{fuel.Id}}":"38","{{status.Id}}":"1"}""", 20),
-                version.AddRule(EcrCode.Create("R_C05_01_01"), $$"""{"{{fuel.Id}}":"36","{{status.Id}}":"1"}""", 10),
+                DerivedRule
+                    ? MethodologyRule.Derived(2, 1, $$"""{"{{fuel.Id}}":"36","{{status.Id}}":"1"}""", "row.Land_TypeFuel == \"36\"")
+                    : version.AddRule(EcrCode.Create("R_C05_01_01"), $$"""{"{{fuel.Id}}":"36","{{status.Id}}":"1"}""", 10),
             };
             var formulas = new List<MethodologyFormula>
             {

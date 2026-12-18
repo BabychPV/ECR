@@ -54,7 +54,11 @@ public sealed class MethodologyCategoryStoreTests(SqlServerFixture sql)
         Assert.Equal([1, 2], list.Select(c => c.Ordinal));
         Assert.All(list, c => Assert.False(c.IsRetired));
 
-        var usage = await new MethodologyDraftStore(db).CountConstantsByCategoryAsync(version.Id, CancellationToken.None);
+        var usage = await db.MethodologyConstants.AsNoTracking()
+            .Where(c => c.MethodologyVersionId == version.Id && c.Category != null)
+            .GroupBy(c => c.Category!)
+            .Select(g => new { Category = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.Category, g => g.Count);
         Assert.Equal(2, usage["Loc_BeforeMR_B"]);
         Assert.Equal(1, usage["Diesel_2754"]);
     }
@@ -76,7 +80,10 @@ public sealed class MethodologyCategoryStoreTests(SqlServerFixture sql)
         var draft = new MethodologyVersion(source.MethodologyId, "2.0", CalculationLevel.Configuration, 1, Now);
         var draftId = await drafts.SaveDraftAsync(draft, source.Id, CancellationToken.None);
 
-        var cloned = await drafts.GetCategoriesTrackedAsync(draftId, CancellationToken.None);
+        var cloned = await db.MethodologyCategories.AsNoTracking()
+            .Where(c => c.MethodologyVersionId == draftId)
+            .OrderBy(c => c.Ordinal).ThenBy(c => c.Id)
+            .ToListAsync();
 
         Assert.Equal(["Diesel", "Old"], cloned.Select(c => c.Code));
         Assert.Equal([false, true], cloned.Select(c => c.IsRetired));

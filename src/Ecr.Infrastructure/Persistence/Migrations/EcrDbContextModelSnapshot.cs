@@ -1375,6 +1375,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("nvarchar(128)");
 
+                    b.Property<string>("Guard")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool?>("IsConditional")
+                        .HasColumnType("bit");
+
                     b.Property<int>("MethodologyVersionId")
                         .HasColumnType("int");
 
@@ -1460,10 +1466,19 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
 
+                    b.Property<string>("ConditionText")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
                     b.Property<bool>("IsActive")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bit")
                         .HasDefaultValue(true);
+
+                    b.Property<bool>("IsDerived")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
 
                     b.Property<string>("MatchJson")
                         .IsRequired()
@@ -1619,6 +1634,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<byte>("TraceLevel")
                         .HasColumnType("tinyint")
                         .HasDefaultValue((byte)1);
+
+                    b.Property<string>("UnrecognizedCondition")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
 
                     b.Property<string>("Version")
                         .IsRequired()

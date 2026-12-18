@@ -10,7 +10,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// <summary>
 /// ✎ D-568: одноразовий дозапис <c>calc.MethodologyReadField</c> для версій-скриптів, опублікованих до D-568 (у них переліку
 /// немає): скрипт компілюється, і поля власної таблиці записуються тим самим правилом, що й при публікації
-/// (<see cref="ScriptReadFields.Of"/>).
+/// (<see cref="ScriptReadFields"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -78,10 +78,17 @@ public sealed partial class MethodologyReadFieldsBackfill(EcrDbContext db, ILogg
             query = query.Where(v => only.Contains(v.Id));
         }
 
+        // ✎ integ-ms-script-rules: і версії, чий перелік записано до ознаки «читається не на кожному шляху» (IsConditional
+        // null у рядку поля) — перелік переписується тим самим правилом; доти вимога за таким полем лише попереджає.
         var versions = await query
             .Where(v => v.Engine == MethodologyEngine.Script
                         && (v.Status == TemplateVersionStatus.Published || v.Status == TemplateVersionStatus.Deprecated)
-                        && !db.MethodologyReadFields.Any(f => f.MethodologyVersionId == v.Id))
+                        && (!db.MethodologyReadFields.Any(f => f.MethodologyVersionId == v.Id)
+                            || (v.ScriptText != null && v.ScriptText != ""
+                                && db.MethodologyReadFields.Any(f => f.MethodologyVersionId == v.Id
+                                                                 && (f.IsConditional == null || (f.IsConditional == true && f.Guard == null))
+                                                                 && f.FieldCode != MethodologyReadField.RecordedMarker
+                                                                 && f.FieldCode != MethodologyReadField.AllFields))))
             .OrderBy(v => v.Id)
             .Select(v => new
             {
@@ -110,14 +117,41 @@ public sealed partial class MethodologyReadFieldsBackfill(EcrDbContext db, ILogg
                 var compiled = Ecr.Scripting.ScriptCompiler
                     .Compile(version.ScriptText ?? string.Empty, new Ecr.Scripting.ScriptCompileOptions(version.NumericMode, version.Library))
                     .Script;
-                fields = compiled is null ? null : ScriptReadFields.Of(compiled);
+                fields = compiled is null
+                    ? null
+                    : ScriptReadFields.Of(
+                        compiled,
+                        Ecr.Scripting.ScriptBranchGuards.Of(compiled, await EntryIdsAsync(compiled, ct).ConfigureAwait(false)));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 fields = null;
             }
 
-            db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, MethodologyReadField.RecordedMarker, otherMonths: false));
+            var stale = await db.MethodologyReadFields
+                .Where(f => f.MethodologyVersionId == version.Id)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            if (stale.Count > 0)
+            {
+                // Перелік до ознаки IsConditional: скомпільовано — переписується; ні — поля лишаються, позначені «не на кожному
+                // шляху» (вимога за ними попереджає, як і за null), щоб версію не вибирало знову на кожному старті.
+                // Версію без тексту скрипта запит не вибирає зовсім: виводити нема з чого, перелік лишається як записали.
+                if (fields is null)
+                {
+                    foreach (var field in stale.Where(f => f.IsConditional is null || (f.IsConditional == true && f.Guard is null)))
+                    {
+                        field.WithConditional(true).WithGuard(Ecr.Scripting.ScriptBranchGuards.Unrecognized);
+                    }
+
+                    continue;
+                }
+
+                db.MethodologyReadFields.RemoveRange(stale);
+            }
+
+            db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, MethodologyReadField.RecordedMarker, otherMonths: false)
+                .WithGuard(fields?.FirstOrDefault(f => f.FieldCode.Length == 0)?.Guard));
             if (fields is null)
             {
                 unknown++;
@@ -128,7 +162,9 @@ public sealed partial class MethodologyReadFieldsBackfill(EcrDbContext db, ILogg
             foreach (var field in fields
                          .Where(f => f.FieldCode.Length is > 0 and <= MethodologyReadField.MaxFieldCodeLength))
             {
-                db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, field.FieldCode, field.OtherMonths));
+                db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, field.FieldCode, field.OtherMonths)
+                    .WithConditional(field.IsConditional)
+                    .WithGuard(field.Guard));
             }
         }
 
@@ -144,6 +180,60 @@ public sealed partial class MethodologyReadFieldsBackfill(EcrDbContext db, ILogg
         }
 
         return versions.Count;
+    }
+
+    /// <summary>
+    /// ✎ integ-ms-script-rules: Id записів <c>entry()</c> скрипта (для умов гілок) — одним запитом на всі записи версії; код без
+    /// регістру, як <c>ScriptRuntime.EntryKey</c>.
+    /// </summary>
+    private readonly Dictionary<string, int?> definitionsByCode = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<int, Dictionary<string, long>> entriesByDefinition = [];
+
+    private async Task<Func<string, string, long?>> EntryIdsAsync(Ecr.Scripting.CompiledScript script, CancellationToken ct)
+    {
+        if (script.RegistryEntries.Count == 0)
+        {
+            return static (_, _) => null;
+        }
+
+        // Записи довідника — раз на прогін дозапису (кеш за довідником), не на кожну версію.
+        var found = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        foreach (var registry in script.RegistryEntries.Select(e => e.RegistryCode).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!definitionsByCode.TryGetValue(registry, out var definitionId))
+            {
+                definitionsByCode[registry] = definitionId = await db.RegistryDefs.AsNoTracking()
+                    .Where(d => d.Code == registry)
+                    .Select(d => (int?)d.Id)
+                    .FirstOrDefaultAsync(ct)
+                    .ConfigureAwait(false);
+            }
+
+            if (definitionId is not { } defId)
+            {
+                continue;
+            }
+
+            // ✎ L-огляд #1315: видалених записів НЕ відкидаємо — як FindEntryByCodeAsync, яким Id беруть публікація
+            // (ScriptMaterializer) і рантайм entry() (ScriptCalculationModule); інакше умова розійшлася б зі скриптом.
+            if (!entriesByDefinition.TryGetValue(defId, out var codes))
+            {
+                entriesByDefinition[defId] = codes = (await db.RegistryEntries.AsNoTracking()
+                        .Where(e => e.RegistryDefId == defId)
+                        .Select(e => new { e.Id, Code = e.Code.ToString() })
+                        .ToListAsync(ct)
+                        .ConfigureAwait(false))
+                    .GroupBy(e => e.Code, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
+            }
+
+            foreach (var (code, id) in codes)
+            {
+                found.TryAdd(registry + "\u0001" + code, id);
+            }
+        }
+
+        return (registry, code) => found.TryGetValue(registry + "\u0001" + code, out var id) ? id : null;
     }
 
     [LoggerMessage(Level = LogLevel.Warning,

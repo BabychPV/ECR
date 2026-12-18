@@ -101,9 +101,9 @@ builder.Services.AddSqlAdapters();
 builder.Services.AddSingleton(Ecr.Application.ReportDatasets.ReportDatasetLimits.From(
     builder.Configuration[Ecr.Application.ReportDatasets.ReportDatasetLimits.MaxColumnsKey]));
 builder.Services.AddEcrApplication();
-// ✎ P-1124-1: формульний авторинг (нові формульні версії, клон, публікація, імпорт пакета) — у продукті вимкнено.
-builder.Services.AddSingleton(Ecr.Application.Calculations.FormulaEngineAuthoring.From(
-    builder.Configuration[Ecr.Application.Calculations.FormulaEngineAuthoring.EnabledKey]));
+// ✎ P-1124-1 → 17.12 (integ-ms-formulas-api-retire): формульний авторинг (нові формульні версії, клон, публікація,
+// правило рядків формульної чернетки) виведено безумовно — ключа, що повертав би його, немає.
+builder.Services.AddSingleton(Ecr.Application.Calculations.FormulaEngineAuthoring.Off);
 
 builder.Services.AddEcrAuthentication(builder.Configuration);
 builder.Services.AddHttpContextAccessor();

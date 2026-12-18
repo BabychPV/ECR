@@ -233,6 +233,155 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
     }
 
     [Fact]
+    public async Task MSR01_перелік_до_ознаки_умовності_переписується_збій_лишає_поля_з_ознакою_а_версію_без_скрипта_не_чіпає()
+    {
+        // integ-ms-script-rules: перелік, записаний до IsConditional (null), дозапис старту переписує за скриптом; збій компіляції
+        // лишає поля (ознака «не на кожному шляху» — попередження) і версію наступного старту не вибирає; версію без тексту
+        // скрипта не чіпає зовсім (DataLineageApiTests: перелік, записаний руками, зникав).
+        var stale = await ArrangeAsync(Reader.OwnLegacy);
+        var broken = await ArrangeAsync(Reader.OwnLegacy);
+        var noScript = await ArrangeAsync(Reader.OwnLegacy);
+        await using (var setup = stale.Builder.CreateContext())
+        {
+            foreach (var id in new[] { stale.VersionId, broken.VersionId, noScript.VersionId })
+            {
+                setup.MethodologyReadFields.AddRange(
+                    new MethodologyReadField(id, MethodologyReadField.RecordedMarker, otherMonths: false),
+                    new MethodologyReadField(id, "LegacyField", otherMonths: false));
+            }
+
+            await setup.SaveChangesAsync();
+            await setup.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE calc.MethodologyVersion SET ScriptText = NULL WHERE Id = {noScript.VersionId}");
+        }
+
+        await using var db = stale.Builder.CreateContext();
+        var backfill = new MethodologyReadFieldsBackfill(db)
+        {
+            OnlyVersions = [stale.VersionId, broken.VersionId, noScript.VersionId],
+            BeforeCompileProbe = id =>
+            {
+                if (id == broken.VersionId)
+                {
+                    throw new InvalidOperationException("reflection");
+                }
+            },
+        };
+        await backfill.RunAsync(CancellationToken.None);
+
+        var rows = await db.MethodologyReadFields.AsNoTracking()
+            .Where(f => f.MethodologyVersionId == stale.VersionId || f.MethodologyVersionId == broken.VersionId
+                        || f.MethodologyVersionId == noScript.VersionId)
+            .Select(f => new { f.MethodologyVersionId, f.FieldCode, f.IsConditional })
+            .ToListAsync();
+        Assert.DoesNotContain(rows, r => r.MethodologyVersionId == stale.VersionId && r.FieldCode == "LegacyField");
+        Assert.Contains(rows, r => r.MethodologyVersionId == stale.VersionId
+                                   && string.Equals(r.FieldCode, stale.Field, StringComparison.OrdinalIgnoreCase)
+                                   && r.IsConditional == false);
+        Assert.Contains(rows, r => r.MethodologyVersionId == broken.VersionId && r.FieldCode == "LegacyField" && r.IsConditional == true);
+        Assert.Contains(rows, r => r.MethodologyVersionId == noScript.VersionId && r.FieldCode == "LegacyField" && r.IsConditional == null);
+
+        // Наступний старт: нічого не вибрано.
+        db.ChangeTracker.Clear();
+        Assert.Equal(0, await new MethodologyReadFieldsBackfill(db)
+        {
+            OnlyVersions = [stale.VersionId, broken.VersionId, noScript.VersionId],
+            BeforeCompileProbe = _ => throw new InvalidOperationException("must not compile again"),
+        }.RunAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task MSR02_умову_гілок_дозаписано_для_поля_лише_з_гілки_повторно_не_вибирається()
+    {
+        // integ-ms-script-rules (людина: «блокувати лише тоді, коли гілка справді виконується для рядка»): перелік з ознакою
+        // «лише в гілці», але без умови (записаний до MSR02), дозапис старту доповнює умовою гілок — один раз.
+        var world = await ArrangeAsync(Reader.OwnLegacy);
+        await using (var setup = world.Builder.CreateContext())
+        {
+            setup.MethodologyReadFields.AddRange(
+                new MethodologyReadField(world.VersionId, MethodologyReadField.RecordedMarker, otherMonths: false),
+                new MethodologyReadField(world.VersionId, "QBRANCH", otherMonths: false).WithConditional(true),
+                new MethodologyReadField(world.VersionId, "KCOND", otherMonths: false).WithConditional(false));
+            await setup.SaveChangesAsync();
+            await setup.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE calc.MethodologyVersion SET ScriptText = {"rows from T1;\noutput Z : t = row.KCOND == \"x\" ? row.QBRANCH : 0;\n"} WHERE Id = {world.VersionId}");
+        }
+
+        await using var db = world.Builder.CreateContext();
+        Assert.Equal(1, await new MethodologyReadFieldsBackfill(db) { OnlyVersions = [world.VersionId] }.RunAsync(CancellationToken.None));
+
+        var rows = await db.MethodologyReadFields.AsNoTracking()
+            .Where(f => f.MethodologyVersionId == world.VersionId)
+            .Select(f => new { f.FieldCode, f.IsConditional, f.Guard })
+            .ToListAsync();
+        Assert.False(string.IsNullOrEmpty(rows.Single(r => r.FieldCode == MethodologyReadField.RecordedMarker).Guard));
+        var branch = rows.Single(r => string.Equals(r.FieldCode, "QBRANCH", StringComparison.OrdinalIgnoreCase));
+        Assert.True(branch.IsConditional);
+        Assert.NotNull(Ecr.Scripting.BranchGuard.ParsePaths(branch.Guard));
+        Assert.Null(rows.Single(r => string.Equals(r.FieldCode, "KCOND", StringComparison.OrdinalIgnoreCase)).Guard);
+
+        db.ChangeTracker.Clear();
+        Assert.Equal(0, await new MethodologyReadFieldsBackfill(db)
+        {
+            OnlyVersions = [world.VersionId],
+            BeforeCompileProbe = _ => throw new InvalidOperationException("must not compile again"),
+        }.RunAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task MSR02_дозапис_розв_язує_entry_так_само_як_публікація_і_рантайм_включно_з_видаленим_записом()
+    {
+        // ✎ L-огляд #1315: дозапис бере Id запису тим самим правилом, що публікація (ScriptMaterializer) і рантайм
+        // (ScriptCalculationModule) — FindEntryByCodeAsync, який видалених записів не відкидає: entry() на видалений запис у
+        // скрипті повертає його Id, тож і умова гілок має обчислюватися з ним, а не розходитися з рантаймом.
+        var world = await ArrangeAsync(Reader.OwnLegacy);
+        var registry = "MSRREG_" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+        long gone;
+        await using (var setup = world.Builder.CreateContext())
+        {
+            var def = new RegistryDef(EcrCode.Create(registry), Name("reg"), isTemporal: false);
+            setup.RegistryDefs.Add(def);
+            await setup.SaveChangesAsync();
+            var entry = new Ecr.Domain.Entities.Dictionaries.RegistryEntry(def.Id, EcrCode.Create("GONE"), Name("gone"));
+            setup.RegistryEntries.Add(entry);
+            await setup.SaveChangesAsync();
+            entry.SoftDelete();
+            setup.MethodologyReadFields.AddRange(
+                new MethodologyReadField(world.VersionId, MethodologyReadField.RecordedMarker, otherMonths: false),
+                new MethodologyReadField(world.VersionId, "QBRANCH", otherMonths: false).WithConditional(true),
+                new MethodologyReadField(world.VersionId, "KCOND", otherMonths: false).WithConditional(false));
+            await setup.SaveChangesAsync();
+            gone = entry.Id;
+            var script = "rows from T1;\noutput Z : t = row.KCOND == entry(\"" + registry + "\", \"GONE\") ? row.QBRANCH : 0;\n";
+            await setup.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE calc.MethodologyVersion SET ScriptText = {script} WHERE Id = {world.VersionId}");
+        }
+
+        await using var db = world.Builder.CreateContext();
+        var runtime = await new RegistryStore(db).FindEntryByCodeAsync(
+            (await db.RegistryDefs.AsNoTracking().SingleAsync(d => d.Code == registry)).Id, "GONE", CancellationToken.None);
+        Assert.Equal(gone, runtime?.Id);
+        Assert.Equal(1, await new MethodologyReadFieldsBackfill(db) { OnlyVersions = [world.VersionId] }.RunAsync(CancellationToken.None));
+
+        var rows = await db.MethodologyReadFields.AsNoTracking()
+            .Where(f => f.MethodologyVersionId == world.VersionId)
+            .Select(f => new { f.FieldCode, f.Guard })
+            .ToListAsync();
+        var bound = Ecr.Scripting.BranchGuard.Parse(rows.Single(r => r.FieldCode == MethodologyReadField.RecordedMarker).Guard)!
+            .Bind(code => string.Equals(code, "KCOND", StringComparison.OrdinalIgnoreCase)
+                ? (1, Ecr.Scripting.GuardColumnKind.Registry)
+                : (2, Ecr.Scripting.GuardColumnKind.Number));
+        var paths = Ecr.Scripting.BranchGuard.ParsePaths(rows.Single(r => string.Equals(r.FieldCode, "QBRANCH", StringComparison.OrdinalIgnoreCase)).Guard)!;
+        string? Text(int id, string kcond) => id == 1 ? kcond : null;
+        Assert.Equal(
+            Ecr.Scripting.BranchGuardOutcome.Executes,
+            bound.ForRow(id => id == 1, id => Text(id, gone.ToString(System.Globalization.CultureInfo.InvariantCulture))).Evaluate(paths).Outcome);
+        Assert.Equal(
+            Ecr.Scripting.BranchGuardOutcome.Skipped,
+            bound.ForRow(id => id == 1, id => Text(id, (gone + 1).ToString(System.Globalization.CultureInfo.InvariantCulture))).Evaluate(paths).Outcome);
+    }
+
+    [Fact]
     public async Task D568_стеля_версій_досягнута_кожна_методологія_читає_будь_що()
     {
         // Огляд b9, п. 3: дві методології-скрипти, кожна читає лише свій місяць. Стеля 1 обрізала б версії другої — вона

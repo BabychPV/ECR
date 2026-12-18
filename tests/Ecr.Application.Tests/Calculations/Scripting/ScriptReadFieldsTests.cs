@@ -8,7 +8,7 @@ using Xunit;
 namespace Ecr.Application.Tests.Calculations.Scripting;
 
 /// <summary>
-/// ✎ D-568: поля власної таблиці, які читає скрипт (<see cref="ScriptReadFields.Of"/>), і їхній запис при публікації — за ними
+/// ✎ D-568: поля власної таблиці, які читає скрипт (<see cref="ScriptReadFields"/>), і їхній запис при публікації — за ними
 /// прохід читача знаходить скрипти, що читають число іншого місяця.
 /// </summary>
 public sealed class ScriptReadFieldsTests
@@ -66,6 +66,32 @@ public sealed class ScriptReadFieldsTests
             50,
             Arg.Is<IReadOnlyList<ScriptReadField>>(f => f.Count == 1 && f[0].OtherMonths
                                                          && string.Equals(f[0].FieldCode, "Hours", StringComparison.OrdinalIgnoreCase)),
+            Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>✎ integ-ms-script-rules: публікація записує умову гілок поля «лише в гілці» (раз на версію, не на рядок).</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    public async Task Публікація_записує_умову_гілок_поля_лише_з_гілки()
+    {
+        var store = ScriptTestKit.Store();
+        var bindings = Substitute.For<ICalculationBindingStore>();
+        bindings.ListAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<CalculationBinding>>([]));
+        var materializer = new ScriptMaterializer(store, Substitute.For<IMethodologyDraftStore>(), ScriptTestKit.Catalog(), bindings);
+        var script = ScriptTestKit.Compile("rows from T1; output O1 : t = row.Kind == \"x\" ? row.Hours : 0;").Script!;
+
+        await materializer.MaterializeAsync(
+            50, 5, script,
+            new ScriptEnvironment([], [ScriptTestKit.Table("T1", [ScriptTestKit.Column(1, "Hours"), ScriptTestKit.Column(2, "Kind")])], []),
+            new ScriptMaterializeOptions(Publish: true), default);
+
+        await store.Received(1).ReplaceScriptReadFieldsAsync(
+            50,
+            Arg.Is<IReadOnlyList<ScriptReadField>>(f =>
+                f.Any(x => x.FieldCode.Length == 0 && x.Guard != null)
+                && f.Any(x => x.FieldCode == "Hours" && x.IsConditional && Ecr.Scripting.BranchGuard.ParsePaths(x.Guard) != null)
+                && f.Any(x => x.FieldCode == "Kind" && !x.IsConditional && x.Guard == null)),
             Arg.Any<CancellationToken>());
     }
 

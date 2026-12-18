@@ -92,15 +92,15 @@ internal sealed class CalculationIssueHints(
 
         var published = (await methodologies.GetPublishedVersionsOfAsync(methodologyIds, ct).ConfigureAwait(false))
             .ToLookup(v => v.MethodologyId);
-        var chosen = methodologyIds
+        var chosenVersions = methodologyIds
             .Select(id => published[id]
                 .Where(v => v.EffectiveFrom is not null && v.EffectiveFrom <= bounds.PeriodEnd)
                 .OrderByDescending(v => new MethodologyVersionKey(v.EffectiveFrom, v.Version, v.Id), MethodologyVersionKey.Currency)
                 .FirstOrDefault())
             .OfType<MethodologyVersion>()
-            .Select(v => v.Id)
-            .Distinct()
+            .DistinctBy(v => v.Id)
             .ToList();
+        var chosen = chosenVersions.Select(v => v.Id).ToList();
         if (chosen.Count == 0)
         {
             return CalculationIssueHintSet.Empty;
@@ -109,12 +109,21 @@ internal sealed class CalculationIssueHints(
         var rules = (await methodologies.GetRulesOfVersionsAsync(chosen, ct).ConfigureAwait(false))
             .Where(r => r.IsActive)
             .ToList();
-        if (rules.Count == 0)
+
+        // ✎ integ-ms-script-rules: версія-скрипт, з умови якої правил не виведено, — чесна підказка «умову не розпізнано»
+        // з її текстом (MethodologyVersion.UnrecognizedCondition), а не порожнеча.
+        var unrecognized = chosenVersions
+            .Where(v => v.UnrecognizedCondition is not null && !rules.Exists(r => r.MethodologyVersionId == v.Id))
+            .ToDictionary(v => v.MethodologyId);
+        if (rules.Count == 0 && unrecognized.Count == 0)
         {
             return CalculationIssueHintSet.Empty;
         }
 
         var labels = await methodologies.GetVersionLabelsAsync(chosen, ct).ConfigureAwait(false);
+        var boundPerTable = unrecognized.Count == 0
+            ? new Dictionary<int, IReadOnlyList<int>>()
+            : await methodologies.GetMethodologyIdsBoundPerTableAsync(tableIds, ct).ConfigureAwait(false);
 
         var tables = new List<CalculationIssueTableHintDto>();
         var columnsOf = new Dictionary<int, IReadOnlyList<ColumnDef>>();
@@ -130,6 +139,13 @@ internal sealed class CalculationIssueHints(
                 var hint = HintOf(instance.TableDefId, snapshot, rules, localized.Rules, labels, canReadColumn);
                 if (hint is null)
                 {
+                    if (UnrecognizedOf(instance.TableDefId, boundPerTable, unrecognized, labels) is { } honest)
+                    {
+                        var at = issues.First(i => i.TableDefId == instance.TableDefId);
+                        tables.Add(new CalculationIssueTableHintDto(
+                            at.TableCode, at.SheetCopyId, honest.Methodologies, [], [], honest.Condition));
+                    }
+
                     continue;
                 }
 
@@ -152,6 +168,36 @@ internal sealed class CalculationIssueHints(
         var current = await CurrentValuesAsync(period, issues, instances, columnsOf, ct).ConfigureAwait(false);
 
         return new CalculationIssueHintSet(tables, current);
+    }
+
+    /// <summary>
+    /// ✎ integ-ms-script-rules: підказка таблиці, прив'язаної до версії-скрипта, умову якої не розпізнано: методологія й
+    /// текст умови (без переліку значень — його чесно немає).
+    /// </summary>
+    private static (IReadOnlyList<CalculationIssueMethodologyDto> Methodologies, string Condition)? UnrecognizedOf(
+        int tableDefId,
+        IReadOnlyDictionary<int, IReadOnlyList<int>> boundPerTable,
+        Dictionary<int, MethodologyVersion> unrecognized,
+        IReadOnlyDictionary<int, MethodologyVersionLabel> labels)
+    {
+        var versions = (boundPerTable.GetValueOrDefault(tableDefId) ?? [])
+            .Select(id => unrecognized.GetValueOrDefault(id))
+            .OfType<MethodologyVersion>()
+            .ToList();
+        if (versions.Count == 0)
+        {
+            return null;
+        }
+
+        var methodologies = versions
+            .Select(v => labels.GetValueOrDefault(v.Id))
+            .OfType<MethodologyVersionLabel>()
+            .DistinctBy(l => l.MethodologyCode, StringComparer.Ordinal)
+            .OrderBy(l => l.MethodologyCode, StringComparer.Ordinal)
+            .Select(l => new CalculationIssueMethodologyDto(l.MethodologyCode, l.MethodologyNameL10n))
+            .ToList();
+        var condition = string.Join("; ", versions.Select(v => v.UnrecognizedCondition!).Distinct(StringComparer.Ordinal));
+        return (methodologies, condition);
     }
 
     private static (IReadOnlyList<CalculationIssueMethodologyDto> Methodologies, IReadOnlyList<ColumnDef> Columns, IReadOnlyList<IReadOnlyList<string>> Options)?

@@ -6,7 +6,15 @@ namespace Ecr.Application.Calculations.Scripting;
 /// <summary>✎ D-568: поле власної таблиці, яке читає скрипт.</summary>
 /// <param name="FieldCode">Ім'я поля рядка (<c>row.X</c>).</param>
 /// <param name="OtherMonths">Місячне поле читається за інший місяць, ніж свій (чи індекс невідомий).</param>
-public sealed record ScriptReadField(string FieldCode, bool OtherMonths);
+/// <param name="IsConditional">
+/// ✎ integ-ms-script-rules: поле не обов'язкове на кожному шляху до виходу (<see cref="ScriptRequiredReads"/>) — вимога лише
+/// попереджає. Типово <c>true</c> (безпечний бік).
+/// </param>
+/// <param name="Guard">
+/// ✎ integ-ms-script-rules: умова гілок (<see cref="ScriptBranchGuards"/>) — для поля «лише в гілці» шляхи посиланнями на умови;
+/// для рядка-маркера (<c>FieldCode</c> порожній) — таблиця умов версії. <c>null</c> — не визначено.
+/// </param>
+public sealed record ScriptReadField(string FieldCode, bool OtherMonths, bool IsConditional = true, string? Guard = null);
 
 /// <summary>
 /// ✎ D-568: поля власної таблиці, які читає скомпільований скрипт (<see cref="CompiledScript.RowFields"/>), з ознакою «місячне
@@ -23,7 +31,39 @@ public static class ScriptReadFields
     /// <summary>Поля власної таблиці, які читає скрипт.</summary>
     /// <param name="script">Скомпільований скрипт.</param>
     /// <returns>Поле й ознака «інший місяць»; без повторів (без регістру).</returns>
-    public static IReadOnlyList<ScriptReadField> Of(CompiledScript script)
+    public static IReadOnlyList<ScriptReadField> Of(CompiledScript script) => Of(script, guards: null);
+
+    /// <summary>
+    /// Те саме з умовами гілок (✎ integ-ms-script-rules): поле «лише в гілці» отримує шляхи, а рядок-маркер
+    /// (<see cref="Ecr.Domain.Entities.Calculations.MethodologyReadField.RecordedMarker"/>) — таблицю умов версії.
+    /// </summary>
+    /// <param name="script">Скомпільований скрипт.</param>
+    /// <param name="guards">Умови гілок (<see cref="ScriptBranchGuards.Of"/>); <c>null</c> — без умов (вимога лише попереджає).</param>
+    public static IReadOnlyList<ScriptReadField> Of(CompiledScript script, ScriptGuardSet? guards)
+    {
+        var fields = Plain(script);
+        if (guards is null)
+        {
+            return fields;
+        }
+
+        ScriptReadField[] guarded =
+        [
+            .. fields.Select(f => f.IsConditional
+                ? f with { Guard = guards.Fields.GetValueOrDefault(f.FieldCode) ?? ScriptBranchGuards.Unrecognized }
+                : f),
+        ];
+        // Таблиця умов версії — на рядку-маркері; без умов (поля лише безумовні) маркера в переліку немає, як доти.
+        return guards.Conditions is null
+            ? guarded
+            :
+            [
+                new ScriptReadField(Ecr.Domain.Entities.Calculations.MethodologyReadField.RecordedMarker, false, true, guards.Conditions),
+                .. guarded,
+            ];
+    }
+
+    private static IReadOnlyList<ScriptReadField> Plain(CompiledScript script)
     {
         ArgumentNullException.ThrowIfNull(script);
         var fields = script.RowFields
@@ -36,11 +76,13 @@ public static class ScriptReadFields
         }
 
         var (text, complete) = fields.Exists(f => f.Monthly) ? Print(script) : (string.Empty, true);
+        var required = ScriptRequiredReads.Unconditional(script);
         return
         [
             .. fields.Select(f => new ScriptReadField(
                 f.Name,
-                f.Monthly && (!complete || Count(text, f.Name, own: false) > Count(text, f.Name, own: true)))),
+                f.Monthly && (!complete || Count(text, f.Name, own: false) > Count(text, f.Name, own: true)),
+                !required.Contains(f.Name))),
         ];
     }
 

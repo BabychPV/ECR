@@ -56,6 +56,7 @@ public sealed class ConversionCompletenessTests
             [nameof(MethodologyVersion.ScriptText)] = Technical,
             [nameof(MethodologyVersion.ScriptHash)] = Technical,
             [nameof(MethodologyVersion.IsPublished)] = Technical,
+            [nameof(MethodologyVersion.UnrecognizedCondition)] = Derived, // integ-ms-script-rules: похідне від тексту скрипта
         },
         [typeof(MethodologyFormula)] = new()
         {
@@ -93,6 +94,9 @@ public sealed class ConversionCompletenessTests
             [nameof(MethodologyRule.MatchJson)] = Text,
             [nameof(MethodologyRule.Priority)] = Text, // «або» комутативне: порядок рядків where не змінює відбір
             [nameof(MethodologyRule.IsActive)] = Text, // неактивні правила не читаються
+            [nameof(MethodologyRule.IsDerived)] = Derived, // integ-ms-script-rules: виведене з where — не джерело перенесення
+            [nameof(MethodologyRule.ConditionText)] = Derived, // текст умови виведеного правила
+            [nameof(MethodologyRule.DisplayCode)] = Derived, // ConditionText ?? Code
         },
         [typeof(MethodologyCategory)] = new()
         {

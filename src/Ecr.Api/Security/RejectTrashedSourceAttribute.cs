@@ -143,7 +143,7 @@ public sealed class RejectTrashedSourceAttribute(SourceDeletionKind kind) : Attr
         return profile.Has("Integration.View") || profile.Has("Integration.Manage") || profile.Has("Integration.EditSchedule")
                || profile.Has("Calculation.ManageSourceBinding") || profile.Has("Calculation.View")
                || profile.Has("Calculation.EditFormula") || profile.Has("Calculation.EditRule")
-               || profile.Has("Calculation.EditConstant") || profile.Has("Calculation.Publish")
+               || profile.Has("Calculation.Publish")
                || profile.Has("Calculation.ReopenSubjectPeriod");
     }
 

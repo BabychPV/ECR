@@ -153,6 +153,7 @@ public sealed class MethodologyVersionConfiguration : IEntityTypeConfiguration<M
         // одним прочитаним хешем обидва її проходили, і другий мовчки затирав перший. З токеном UPDATE іде з
         // `WHERE ScriptHash = <прочитаний>` (для ще порожнього — `IS NULL`): другий отримує 409 з одиниці роботи.
         builder.Property(x => x.ScriptHash).HasColumnType("varbinary(32)").IsConcurrencyToken();
+        builder.Property(x => x.UnrecognizedCondition).HasMaxLength(MethodologyRule.MaxConditionTextLength);
 
         // ⛔ Токен паралельності (F13a): гонка «Save проти Publish». Публікація пише `Status`, але не `ScriptHash`, тож
         // `UPDATE ... WHERE ScriptHash = <прочитаний>` збереження, що чекало на її блокування, проходило й після коміту
@@ -471,6 +472,8 @@ public sealed class MethodologyReadFieldConfiguration : IEntityTypeConfiguration
         builder.ToTable("MethodologyReadField", "calc");
         builder.HasKey(x => x.Id);
         builder.Property(x => x.FieldCode).HasMaxLength(MethodologyReadField.MaxFieldCodeLength).IsRequired();
+        builder.Property(x => x.IsConditional);
+        builder.Property(x => x.Guard);
 
         builder.HasIndex(x => new { x.MethodologyVersionId, x.FieldCode })
                .IsUnique().HasDatabaseName("UQ_MethodologyReadField");
@@ -494,6 +497,11 @@ public sealed class MethodologyRuleConfiguration : IEntityTypeConfiguration<Meth
         builder.Property(x => x.MatchJson).IsRequired();
         builder.Property(x => x.Priority).HasDefaultValue(100);
         builder.Property(x => x.IsActive).HasDefaultValue(true);
+
+        // ✎ integ-ms-script-rules: правила, виведені з умови `where` скрипта (MethodologyRule.Derived).
+        builder.Property(x => x.IsDerived).HasDefaultValue(false);
+        builder.Property(x => x.ConditionText).HasMaxLength(MethodologyRule.MaxConditionTextLength);
+        builder.Ignore(x => x.DisplayCode);
 
         builder.HasIndex(x => new { x.MethodologyVersionId, x.Code })
                .IsUnique().HasDatabaseName("UQ_MethodologyRule");

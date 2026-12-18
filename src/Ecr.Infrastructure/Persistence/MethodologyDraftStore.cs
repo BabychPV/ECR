@@ -111,43 +111,12 @@ public sealed class MethodologyDraftStore(EcrDbContext db) : IMethodologyDraftSt
             .ConfigureAwait(false);
 
     /// <inheritdoc />
-    public async Task<MethodologyFormula?> FindFormulaAsync(
-        int methodologyVersionId, string code, CancellationToken ct)
-        => await db.MethodologyFormulas
-            .FirstOrDefaultAsync(
-                f => f.MethodologyVersionId == methodologyVersionId && f.Code == code, ct)
-            .ConfigureAwait(false);
-
-    /// <inheritdoc />
-    public async Task<IReadOnlyList<MethodologyConstant>> GetConstantsByCodeAsync(
-        int methodologyVersionId, string code, CancellationToken ct)
-        => await db.MethodologyConstants
-            .Where(c => c.MethodologyVersionId == methodologyVersionId && c.Code == code)
-            .OrderBy(c => c.Id)
-            .Take(MaxChildren)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-
-    /// <inheritdoc />
     public async Task<MethodologyRule?> FindRuleAsync(
         int methodologyVersionId, string code, CancellationToken ct)
         => await db.MethodologyRules
             .FirstOrDefaultAsync(
                 r => r.MethodologyVersionId == methodologyVersionId && r.Code == code, ct)
             .ConfigureAwait(false);
-
-    /// <inheritdoc />
-    public async Task<MethodologyCategoryRule?> FindCategoryRuleAsync(
-        int methodologyVersionId, CancellationToken ct)
-        => await db.MethodologyCategoryRules
-            .FirstOrDefaultAsync(r => r.MethodologyVersionId == methodologyVersionId, ct)
-            .ConfigureAwait(false);
-
-    /// <inheritdoc />
-    public void Add(MethodologyCategoryRule rule) => db.MethodologyCategoryRules.Add(rule);
-
-    /// <inheritdoc />
-    public void Remove(MethodologyCategoryRule rule) => db.MethodologyCategoryRules.Remove(rule);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<MethodologySubstance>> GetSubstancesTrackedAsync(
@@ -181,63 +150,11 @@ public sealed class MethodologyDraftStore(EcrDbContext db) : IMethodologyDraftSt
     public void Remove(MethodologySubstance substance) => db.MethodologySubstances.Remove(substance);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<MethodologyCategory>> GetCategoriesTrackedAsync(
-        int methodologyVersionId, CancellationToken ct)
-        => await db.MethodologyCategories
-            .Where(c => c.MethodologyVersionId == methodologyVersionId)
-            .OrderBy(c => c.Ordinal)
-            .ThenBy(c => c.Id)
-            .Take(MaxChildren)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-
-    /// <inheritdoc />
-    /// <remarks>
-    /// ⚠ Групування робить база (одне звернення), за її зіставленням — без регістру. Варіантів однієї
-    /// категорії, що різняться лише регістром, усередині версії немає (замір Land, 2026-11-01).
-    /// </remarks>
-    public async Task<IReadOnlyDictionary<string, int>> CountConstantsByCategoryAsync(
-        int methodologyVersionId, CancellationToken ct)
-    {
-        var rows = await db.MethodologyConstants
-            .AsNoTracking()
-            .Where(c => c.MethodologyVersionId == methodologyVersionId && c.Category != null)
-            .GroupBy(c => c.Category!)
-            .Select(g => new { Category = g.Key, Count = g.Count() })
-            .OrderBy(g => g.Category)
-            .Take(MaxChildren)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-
-        var result = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (var row in rows)
-        {
-            result[row.Category] = result.GetValueOrDefault(row.Category) + row.Count;
-        }
-
-        return result;
-    }
-
-    /// <inheritdoc />
-    public void Add(MethodologyCategory category) => db.MethodologyCategories.Add(category);
-
-    /// <inheritdoc />
-    public void Remove(MethodologyCategory category) => db.MethodologyCategories.Remove(category);
-
-    /// <inheritdoc />
     public async Task<MethodologyRequiredInput?> FindRequiredInputAsync(
         int methodologyVersionId, int columnDefId, CancellationToken ct)
         => await db.MethodologyRequiredInputs
             .FirstOrDefaultAsync(
                 r => r.MethodologyVersionId == methodologyVersionId && r.ColumnDefId == columnDefId, ct)
-            .ConfigureAwait(false);
-
-    /// <inheritdoc />
-    public async Task<MethodologyOutput?> FindOutputAsync(
-        int methodologyVersionId, string code, CancellationToken ct)
-        => await db.MethodologyOutputs
-            .FirstOrDefaultAsync(
-                o => o.MethodologyVersionId == methodologyVersionId && o.Code == code, ct)
             .ConfigureAwait(false);
 
     /// <inheritdoc />
@@ -290,43 +207,16 @@ public sealed class MethodologyDraftStore(EcrDbContext db) : IMethodologyDraftSt
             .ConfigureAwait(false);
 
     /// <inheritdoc />
-    public void Add(MethodologyFormula formula) => db.MethodologyFormulas.Add(formula);
-
-    /// <inheritdoc />
-    public void Add(MethodologyConstant constant) => db.MethodologyConstants.Add(constant);
-
-    /// <inheritdoc />
     public void Add(MethodologyRule rule) => db.MethodologyRules.Add(rule);
 
     /// <inheritdoc />
     public void Add(MethodologyRequiredInput requiredInput) => db.MethodologyRequiredInputs.Add(requiredInput);
 
     /// <inheritdoc />
-    public void Add(MethodologyOutput output) => db.MethodologyOutputs.Add(output);
-
-    /// <inheritdoc />
     public void Add(MethodologyTestCaseEntity testCase) => db.MethodologyTestCases.Add(testCase);
 
     /// <inheritdoc />
-    public void Remove(MethodologyFormula formula) => db.MethodologyFormulas.Remove(formula);
-
-    /// <inheritdoc />
     public void Remove(MethodologyRequiredInput requiredInput) => db.MethodologyRequiredInputs.Remove(requiredInput);
-
-    /// <inheritdoc />
-    public void Add(MethodologyImport import) => db.MethodologyImports.Add(import);
-
-    /// <inheritdoc />
-    public async Task<IReadOnlyList<string>> GetImportedMethodologyCodesAsync(
-        int methodologyVersionId, CancellationToken ct)
-        => await db.MethodologyImports
-            .AsNoTracking()
-            .Where(i => i.MethodologyVersionId == methodologyVersionId)
-            .Join(db.Methodologies, i => i.ImportedMethodologyId, m => m.Id, (i, m) => m.Code)
-            .OrderBy(code => code)
-            .Take(MaxChildren)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
 
     /// <inheritdoc />
     /// <remarks>
@@ -453,7 +343,9 @@ public sealed class MethodologyDraftStore(EcrDbContext db) : IMethodologyDraftSt
         }
 
         foreach (var source in await ChildrenAsync(
-                     db.MethodologyRules.Where(r => r.MethodologyVersionId == sourceVersionId), ct)
+                     // ✎ integ-ms-script-rules: виведені з умови скрипта правила не копіюються — їх виводить публікація клону
+                     // з ЙОГО тексту (скопійоване виведене правило лишилося б від тексту джерела).
+                     db.MethodologyRules.Where(r => r.MethodologyVersionId == sourceVersionId && !r.IsDerived), ct)
                      .ConfigureAwait(false))
         {
             var clone = new MethodologyRule(

@@ -483,8 +483,10 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         var wanted = fields
             .Where(f => !string.IsNullOrWhiteSpace(f.FieldCode))
             .GroupBy(f => f.FieldCode.Trim(), StringComparer.OrdinalIgnoreCase)
-            .Select(g => (Code: g.Key, OtherMonths: g.Any(f => f.OtherMonths)))
-            .Prepend((Code: MethodologyReadField.RecordedMarker, OtherMonths: false))
+            .Select(g => (Code: g.Key, OtherMonths: g.Any(f => f.OtherMonths), Conditional: g.All(f => f.IsConditional),
+                Guard: g.All(f => f.IsConditional) ? g.Select(f => f.Guard).FirstOrDefault(x => x is not null) : null))
+            .Prepend((Code: MethodologyReadField.RecordedMarker, OtherMonths: false, Conditional: true,
+                Guard: fields.FirstOrDefault(f => f.FieldCode.Length == 0)?.Guard))
             .ToList();
 
         // ✎ Огляд b9, п. 4: рядків понад стелю — частковий перелік дав би вставку поля, що вже лежить за стелею
@@ -500,9 +502,9 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                 .Where(f => f.MethodologyVersionId == versionId)
                 .ExecuteDeleteAsync(ct)
                 .ConfigureAwait(false);
-            foreach (var (code, otherMonths) in wanted)
+            foreach (var (code, otherMonths, conditional, guard) in wanted)
             {
-                db.MethodologyReadFields.Add(new MethodologyReadField(versionId, code, otherMonths));
+                db.MethodologyReadFields.Add(new MethodologyReadField(versionId, code, otherMonths).WithConditional(conditional).WithGuard(guard));
             }
 
             return;
@@ -511,12 +513,79 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         db.MethodologyReadFields.RemoveRange(existing.Where(e => !wanted.Exists(
             w => string.Equals(w.Code, e.FieldCode, StringComparison.OrdinalIgnoreCase) && w.OtherMonths == e.OtherMonths)));
 
-        foreach (var (code, otherMonths) in wanted.Where(w => !existing.Exists(
+        // ✎ integ-ms-script-rules: ознака «читається не на кожному шляху» оновлюється на місці (той самий рядок поля).
+        foreach (var row in existing)
+        {
+            var match = wanted.Find(w => string.Equals(w.Code, row.FieldCode, StringComparison.OrdinalIgnoreCase) && w.OtherMonths == row.OtherMonths);
+            if (match.Code is not null && row.IsConditional != match.Conditional)
+            {
+                row.WithConditional(match.Conditional);
+            }
+
+            if (match.Code is not null && !string.Equals(row.Guard, match.Guard, StringComparison.Ordinal))
+            {
+                row.WithGuard(match.Guard);
+            }
+        }
+
+        foreach (var (code, otherMonths, conditional, guard) in wanted.Where(w => !existing.Exists(
                      e => string.Equals(e.FieldCode, w.Code, StringComparison.OrdinalIgnoreCase) && e.OtherMonths == w.OtherMonths)))
         {
-            db.MethodologyReadFields.Add(new MethodologyReadField(versionId, code, otherMonths));
+            db.MethodologyReadFields.Add(new MethodologyReadField(versionId, code, otherMonths).WithConditional(conditional).WithGuard(guard));
         }
     }
+
+    /// <inheritdoc />
+    public async Task<bool> ReplaceDerivedRulesAsync(
+        int versionId, IReadOnlyList<MethodologyRule> rules, string? unrecognizedCondition, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+
+        var existing = await db.MethodologyRules
+            .Where(r => r.MethodologyVersionId == versionId)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (existing.Exists(r => !r.IsDerived))
+        {
+            return false;
+        }
+
+        var version = await db.MethodologyVersions.FirstOrDefaultAsync(v => v.Id == versionId, ct).ConfigureAwait(false);
+        version?.SetUnrecognizedCondition(rules.Count == 0 ? unrecognizedCondition : null);
+
+        // Той самий набір (код, предикат, текст, пріоритет) — нічого не чіпаємо: повторна публікація не міняє Id правил.
+        static string Key(MethodologyRule r) => $"{r.Code}\u001f{r.MatchJson}\u001f{r.ConditionText}\u001f{r.Priority}";
+        if (existing.Count == rules.Count
+            && existing.Select(Key).Order(StringComparer.Ordinal).SequenceEqual(rules.Select(Key).Order(StringComparer.Ordinal)))
+        {
+            return true;
+        }
+
+        // UQ_MethodologyRule (версія, код): EF упорядковує видалення раніше за вставку того самого унікального ключа.
+        db.MethodologyRules.RemoveRange(existing);
+        db.MethodologyRules.AddRange(rules);
+        return true;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ScriptVersionSource>> GetScriptVersionsWithoutRulesAsync(int max, CancellationToken ct)
+        => await db.MethodologyVersions
+            .AsNoTracking()
+            .Where(v => v.Engine == MethodologyEngine.Script
+                        && v.ScriptText != null
+                        && (v.Status == TemplateVersionStatus.Published || v.Status == TemplateVersionStatus.Deprecated)
+                        && v.UnrecognizedCondition == null
+                        && !db.MethodologyRules.Any(r => r.MethodologyVersionId == v.Id))
+            .OrderBy(v => v.Id)
+            .Take(max)
+            .Select(v => new ScriptVersionSource(
+                v.Id,
+                v.MethodologyId,
+                v.ScriptText!,
+                v.NumericMode,
+                db.Methodologies.Any(m => m.Id == v.MethodologyId && m.Kind == MethodologyKind.Library)))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
 
     /// <inheritdoc />
     public async Task ReplaceScriptOutputsAsync(
@@ -1091,7 +1160,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .Where(f => ids.Contains(f.MethodologyVersionId))
             .OrderBy(f => f.MethodologyVersionId)
             .ThenBy(f => f.FieldCode)
-            .Select(f => new MethodologyReadFieldInfo(f.MethodologyVersionId, f.FieldCode, f.OtherMonths))
+            .Select(f => new MethodologyReadFieldInfo(f.MethodologyVersionId, f.FieldCode, f.OtherMonths, f.IsConditional, f.Guard))
             .Take(MaxReadFields)
             .ToListAsync(ct)
             .ConfigureAwait(false);

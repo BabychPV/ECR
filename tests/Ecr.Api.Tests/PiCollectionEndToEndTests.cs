@@ -38,7 +38,7 @@ namespace Ecr.Api.Tests;
 /// та, що в проді: збирач, сховище, патчер, тригер перерахунку, оркестратор методологій.
 /// </para>
 /// <para>
-/// Методологія заводиться маршрутами API (як <c>S-24</c>): <c>EMISSION = @A × CST.EF</c>, <c>EF = 2.5</c>; <c>A</c> —
+/// Методологія-скрипт заводиться маршрутами API: <c>EMISSION = row.A × EF</c>, <c>EF = 2.5</c>; <c>A</c> —
 /// колонка, яку пише інтеграція (згортка <c>Sum</c> точок атрибута за місяць).
 /// </para>
 /// </remarks>
@@ -485,6 +485,14 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
                 db.ColumnDefs.Add(emission);
                 await db.SaveChangesAsync();
                 emissionColumn = emission.Id;
+
+                // ✎ 17.12: методологія — скрипт, а `rows from` бачить лише опубліковані версії шаблонів.
+                var templateVersion = await db.TemplateVersions.SingleAsync(v => v.Id == doc.TemplateVersionId);
+                if (templateVersion.Status != TemplateVersionStatus.Published)
+                {
+                    templateVersion.Publish(1, now);
+                    await db.SaveChangesAsync();
+                }
             }
         }
 
@@ -528,7 +536,7 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
             foreach (var permission in new[]
                      {
                          "Document.View", "Calculation.View", "Calculation.EditFormula",
-                         "Calculation.EditConstant", "Calculation.EditRule", "Calculation.Publish", "Calculation.Recalculate",
+                         "Calculation.EditRule", "Calculation.Publish", "Calculation.Recalculate",
                      })
             {
                 db.RolePermissions.Add(new RolePermission(role.Id, permission));
@@ -848,13 +856,9 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
             await PumpAsync();
         }
 
-        /// <summary>Методологія через API (як S-24): EF = 2.5, EMISSION = @A × CST.EF, прив'язка до EMISSION, публікація.</summary>
+        /// <summary>Методологія-скрипт через API: EF = 2.5, EMISSION = row.A × EF (прив'язку до EMISSION дає публікація), публікація.</summary>
         public async Task ArrangeMethodologyAsync()
         {
-            var unitId = (await GetJsonAsync("/api/v1/units")).EnumerateArray()
-                .First(u => string.Equals(u.GetProperty("code").GetString(), "t", StringComparison.Ordinal))
-                .GetProperty("id").GetInt32();
-
             var methodology = await SendAsync(HttpMethod.Post, "/api/v1/methodologies", new
             {
                 code = $"PIE_{Guid.NewGuid():N}"[..20],
@@ -870,30 +874,26 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
                 versionNumber = "1.0.0",
                 copyFromVersionId = (int?)null,
                 level = "Configuration",
+                engine = "Script",
             })).GetProperty("id").GetInt32();
             var version = $"{root}/versions/{versionId}";
 
-            await SendAsync(HttpMethod.Put, $"{version}/constants/EF", new
+            // ✎ 17.12 (integ-ms-formulas-api-retire): методологія — скриптом (формульного авторингу немає); числа ті самі.
+            string tableCode;
+            await using (var db = builder.CreateContext())
             {
-                kind = "Numeric",
-                value = 2.5m,
-                unitId,
-                textValue = (string?)null,
-                validFrom = (string?)null,
-                validTo = (string?)null,
-                category = (string?)null,
-                substanceEntryId = (long?)null,
-                source = "D-462 e2e",
-            });
-            await SendAsync(HttpMethod.Put, $"{version}/formulas/EMISSION", new
-            {
-                expression = $"@{ColumnACode} * CST.EF",
-                resultType = "Number",
-                outputUnitId = unitId,
-                argumentsCsv = ColumnACode,
-            });
-            await SendAsync(HttpMethod.Put, $"{version}/outputs/EMISSION", new { unitId, ordinal = 1 });
-            await SendAsync(HttpMethod.Put, $"{version}/rules/ALL_ROWS", new { matchJson = "{}", priority = 1, isActive = true });
+                // `Шаблон.Таблиця`: код таблиці фікстури спільний для багатьох шаблонів спільної тестової бази.
+                var templateCode = await db.TemplateVersions.AsNoTracking()
+                    .Where(v => v.Id == doc.TemplateVersionId)
+                    .Join(db.Templates.AsNoTracking(), v => v.TemplateId, t => t.Id, (_, t) => t.Code)
+                    .SingleAsync();
+                var table = await db.TableDefs.AsNoTracking().Where(t => t.Id == doc.TableDefId).Select(t => t.Code).SingleAsync();
+                tableCode = $"{templateCode}.{table}";
+            }
+
+            var text = $"rows from {tableCode};\nconst EF = 2.5;\noutput EMISSION : t = row.{ColumnACode} * EF;";
+            var saved = await SendAsync(HttpMethod.Put, $"{version}/script", new { text });
+            Assert.True(saved.GetProperty("diagnostics").GetArrayLength() == 0, $"діагностики скрипта: {saved}");
 
             var input = string.Create(
                 CultureInfo.InvariantCulture,
@@ -908,12 +908,20 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
                 expectedJson = """{"EMISSION":10}""",
                 tolerance = 0.0001m,
             });
-            await SendAsync(HttpMethod.Put, $"{root}/bindings/{emissionColumn}/EMISSION", new { matchJson = "{}", isActive = true });
             await SendAsync(HttpMethod.Post, $"{version}/publish", new
             {
                 changeReason = "D-462 e2e",
                 effectiveFrom = "2025-01-01",
             });
+
+            // Прив'язку виходу EMISSION до однойменної Calculated-колонки дає публікація скрипта.
+            await using (var db = builder.CreateContext())
+            {
+                Assert.True(
+                    await db.CalculationBindings.AsNoTracking().AnyAsync(
+                        x => x.MethodologyId == methodologyId && x.ColumnDefId == emissionColumn && x.OutputCode == "EMISSION"),
+                    "публікація скрипта не прив'язала EMISSION");
+            }
         }
 
         /// <summary>Знімає сутність з активних: стенд не має фарбувати здоров'я джерел для сусідніх тестів.</summary>
@@ -977,14 +985,6 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
                 .Select(c => (
                     c.GetMethodInfo().GetGenericArguments()[0],
                     c.GetMethodInfo().Name == "EnqueueAsync" ? c.GetArguments()[0] : c.GetArguments()[1]))];
-
-        private async Task<JsonElement> GetJsonAsync(string url)
-        {
-            var response = await client.GetAsync(new Uri(url, UriKind.Relative));
-            var body = await response.Content.ReadAsStringAsync();
-            Assert.True(response.IsSuccessStatusCode, $"{url}: {response.StatusCode}: {body}: {factory.ErrorsText}");
-            return JsonDocument.Parse(body).RootElement.Clone();
-        }
 
         private async Task<JsonElement> SendAsync(HttpMethod method, string url, object body)
         {

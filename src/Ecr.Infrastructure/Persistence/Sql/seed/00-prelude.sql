@@ -49,6 +49,10 @@ DELETE FROM sec.Permission     WHERE Code           IN (N'Calculation.EditScript
 -- Те саме робить міграція P1124RemoveReportSnapshots; тут — на випадок бази, де їх повернули руками після оновлення.
 DELETE FROM sec.RolePermission WHERE PermissionCode IN (N'Report.BuildSnapshot', N'Report.ViewSnapshot', N'Report.Export', N'Report.EditDefinition');
 DELETE FROM sec.Permission     WHERE Code           IN (N'Report.BuildSnapshot', N'Report.ViewSnapshot', N'Report.Export', N'Report.EditDefinition');
+-- ✎ 18.12 (integ-ms-script-rules, людина: «право прибрати»): `Calculation.EditConstant` — константи/категорії формульного
+-- авторингу прибрано з сервера (integ-ms-formulas-api-retire; у скрипті константи — `const`). Право нічого не відкриває.
+DELETE FROM sec.RolePermission WHERE PermissionCode = N'Calculation.EditConstant';
+DELETE FROM sec.Permission     WHERE Code           = N'Calculation.EditConstant';
 GO
 
 -- Функціональні права
@@ -64,7 +68,7 @@ USING (VALUES
   (N'Project.Manage',           N'Project',     0),
   (N'Period.Configure',         N'Period',      0), (N'Period.Reopen',        N'Period',      1),
   (N'Calculation.View',         N'Calculation', 0), (N'Calculation.EditFormula',  N'Calculation', 0),
-  (N'Calculation.EditConstant', N'Calculation', 0), (N'Calculation.EditRule',     N'Calculation', 0),
+  (N'Calculation.EditRule',     N'Calculation', 0),
   (N'Calculation.Publish',      N'Calculation', 1),
   (N'Calculation.Recalculate',  N'Calculation', 0), (N'Calculation.ManageRequiredInputs', N'Calculation', 0),
   (N'Report.ViewRegulatory',    N'Report',      0),
@@ -4924,7 +4928,6 @@ SELECT v.[Key], v.Lang, v.Val
     (N'permission.Period.Reopen', N'ru', N'Переоткрытие закрытого периода'),
     (N'permission.Calculation.View', N'ru', N'Просмотр методик'),
     (N'permission.Calculation.EditFormula', N'ru', N'Изменение формул методики'),
-    (N'permission.Calculation.EditConstant', N'ru', N'Изменение констант методики'),
     (N'permission.Calculation.EditRule', N'ru', N'Изменение правил методики'),
     (N'permission.Calculation.Publish', N'ru', N'Публикация версий методики'),
     (N'permission.Calculation.Recalculate', N'ru', N'Запуск пересчёта'),
@@ -7730,7 +7733,6 @@ SELECT v.[Key], v.Lang, v.Val
     (N'permission.Period.Reopen', N'kz', N'Жабық кезеңді қайта ашу'),
     (N'permission.Calculation.View', N'kz', N'Әдістемелерді қарау'),
     (N'permission.Calculation.EditFormula', N'kz', N'Әдістеме формулаларын өңдеу'),
-    (N'permission.Calculation.EditConstant', N'kz', N'Әдістеме константаларын өңдеу'),
     (N'permission.Calculation.EditRule', N'kz', N'Әдістеме ережелерін өңдеу'),
     (N'permission.Calculation.Publish', N'kz', N'Әдістеме нұсқаларын жариялау'),
     (N'permission.Calculation.Recalculate', N'kz', N'Қайта есептеуді іске қосу'),

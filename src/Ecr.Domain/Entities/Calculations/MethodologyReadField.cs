@@ -53,4 +53,35 @@ public sealed class MethodologyReadField : Entity<int>
 
     /// <summary>Місячне поле читається за інший місяць (<c>row.X[m]</c>, m — не свій місяць).</summary>
     public bool OtherMonths { get; private set; }
+
+    /// <summary>
+    /// ✎ integ-ms-script-rules: поле НЕ обов'язкове на кожному шляху до виходу (читається лише в гілці, необов'язковим
+    /// зверненням тощо — <c>ScriptRequiredReads</c>): вимога «заповніть» для нього лише попереджає. <c>null</c> — не
+    /// визначено (запис до цієї ознаки): так само попередження, доки дозапис старту не визначить.
+    /// </summary>
+    public bool? IsConditional { get; private set; }
+
+    /// <summary>Записує ознаку «читається не на кожному шляху».</summary>
+    /// <param name="isConditional">Ознака.</param>
+    public MethodologyReadField WithConditional(bool isConditional)
+    {
+        IsConditional = isConditional;
+        return this;
+    }
+
+    /// <summary>
+    /// ✎ integ-ms-script-rules (людина: «блокувати лише тоді, коли гілка справді виконується для рядка»): у рядку-маркері
+    /// (<see cref="RecordedMarker"/>) — таблиця умов гілок версії; у рядку поля «лише в гілці» — шляхи до читання посиланнями на
+    /// умови (<c>ScriptBranchGuards</c>), <c>"?"</c> — не розпізнано. <c>null</c> — не визначено (запис до ознаки) або поле
+    /// читається на кожному шляху.
+    /// </summary>
+    public string? Guard { get; private set; }
+
+    /// <summary>Записує умову гілок.</summary>
+    /// <param name="guard">Умова (див. <see cref="Guard"/>).</param>
+    public MethodologyReadField WithGuard(string? guard)
+    {
+        Guard = guard;
+        return this;
+    }
 }

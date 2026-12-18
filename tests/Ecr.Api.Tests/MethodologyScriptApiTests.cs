@@ -203,6 +203,23 @@ public sealed class MethodologyScriptApiTests(SqlServerFixture sql)
     private EcrDbContext Context()
         => new(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
 
+    /// <summary>Наявна формульна версія-чернетка (як ті, що лишилися з часів формульного авторингу) — повз API.</summary>
+    private async Task<Created> SeedFormulaVersionAsync()
+    {
+        var code = $"MF{Guid.NewGuid():N}"[..12];
+        await using var db = Context();
+        var methodology = new Methodology(
+            EcrCode.Create(code), new LocalizedText(new Dictionary<string, string> { ["en"] = "Formula methodology" }));
+        var draft = new MethodologyVersion(
+            methodology.Id, "1.0", CalculationLevel.Configuration, createdByUserId: 1,
+            new DateTime(2026, 3, 1, 9, 0, 0, DateTimeKind.Utc));
+        methodology.AddVersion(draft);
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        Assert.Equal(MethodologyEngine.Formulas, draft.Engine);
+        return new Created(methodology.Id, draft.Id, code);
+    }
+
     // ---------- тести ----------
 
     [Fact]
@@ -332,26 +349,18 @@ public sealed class MethodologyScriptApiTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "MS-T3.2")]
-    public async Task Ручна_правка_формул_констант_категорій_правил_речовин_виходів_версії_скрипта_409_scriptManaged()
+    public async Task Ручна_правка_правил_і_речовин_версії_скрипта_409_scriptManaged()
     {
         using var app = new EcrApiFactory(sql);
         var (editor, _) = await SignInAsync(
-            app, [.. Editor, "Calculation.EditConstant", "Calculation.EditRule"]).ConfigureAwait(true);
+            app, [.. Editor, "Calculation.EditRule"]).ConfigureAwait(true);
         var created = await CreateScriptVersionAsync(editor).ConfigureAwait(true);
         var root = $"/api/v1/methodologies/{created.MethodologyId}/versions/{created.VersionId}";
 
         var attempts = new (string Name, HttpMethod Method, string Path, object? Body)[]
         {
-            ("PUT formula", HttpMethod.Put, "/formulas/tons", new { expression = "1", resultType = 0, outputUnitId = (int?)null, argumentsCsv = (string?)null }),
-            ("DELETE formula", HttpMethod.Delete, "/formulas/tons", null),
-            ("PUT constant", HttpMethod.Put, "/constants/k1", new { kind = 0, value = 5m, unitId = (int?)null }),
-            ("PUT category", HttpMethod.Put, "/categories/gas", new { description = (string?)null, ordinal = (int?)null, isRetired = (bool?)null }),
-            ("DELETE category", HttpMethod.Delete, "/categories/gas", null),
             ("PUT rule", HttpMethod.Put, "/rules/r1", new { matchJson = "{}", priority = 1, isActive = true }),
-            ("PUT category-rule", HttpMethod.Put, "/category-rule", new { expression = "'A'" }),
-            ("DELETE category-rule", HttpMethod.Delete, "/category-rule", null),
             ("PUT substances", HttpMethod.Put, "/substances", new { substanceEntryIds = Array.Empty<long>() }),
-            ("PUT output", HttpMethod.Put, "/outputs/extra", new { unitId = 1, ordinal = 2 }),
         };
 
         foreach (var (name, method, path, body) in attempts)
@@ -381,14 +390,9 @@ public sealed class MethodologyScriptApiTests(SqlServerFixture sql)
             HttpStatusCode.OK).ConfigureAwait(true);
         Assert.Equal("case1", test.RootElement.GetProperty("code").GetString());
 
-        // Версія з формулами правиться як і було.
-        var formulaVersion = await CreateScriptVersionAsync(editor, engine: null).ConfigureAwait(true);
-        using var formula = await JsonAsync(
-            await PutAsync(editor, $"/api/v1/methodologies/{formulaVersion.MethodologyId}/versions/{formulaVersion.VersionId}/formulas/tons",
-                new { expression = "1", resultType = 0, outputUnitId = (int?)null, argumentsCsv = (string?)null }).ConfigureAwait(true),
-            HttpStatusCode.OK).ConfigureAwait(true);
-        Assert.Equal("tons", formula.RootElement.GetProperty("code").GetString());
-
+        // ✎ 17.12: наявна формульна версія (формульний авторинг виведено — заводиться повз API) читається як і було, а
+        // скрипт у неї не пишеться.
+        var formulaVersion = await SeedFormulaVersionAsync().ConfigureAwait(true);
         using var formulaScript = await JsonAsync(
             await GetAsync(editor, Script(formulaVersion.MethodologyId, formulaVersion.VersionId)).ConfigureAwait(true), HttpStatusCode.OK).ConfigureAwait(true);
         Assert.Equal("Formulas", formulaScript.RootElement.GetProperty("engine").GetString());
