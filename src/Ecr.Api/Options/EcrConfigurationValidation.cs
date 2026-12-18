@@ -94,6 +94,9 @@ public static partial class EcrConfigurationValidation
         (Infrastructure.Jobs.JobLaneMap.ExcelMaxConcurrencyKey, 1),
         (Infrastructure.Jobs.QuartzJobTypeLimiter.ThreadCountKey, 1),
 
+        // ✎ CALC-ENGINE-PERF (крок 1): запасна пауза повтору задачі понад межу — від 1 мс.
+        (Infrastructure.Jobs.QuartzJobTypeLimiter.RetryDelayMsKey, 1),
+
         // F1 (WW-02): нуль дочірніх задач розкладу перерахунку — не «без межі», а документи, яких не бере ніхто.
         (Infrastructure.Jobs.QuartzJobTypeLimiter.RecalcFanOutMaxConcurrencyKey, 1),
 

@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Jobs/QuartzJobTypeLimiter.cs
+using System.Collections.Concurrent;
 using System.Globalization;
 using Microsoft.Extensions.Configuration;
 
@@ -35,6 +36,13 @@ namespace Ecr.Infrastructure.Jobs;
 /// <c>doc.CellValue</c> до таблиці, і 70 із 91 задач падали <c>ECR-DOC-4091</c>. Межа лише на ДІТЕЙ розкладу:
 /// ручний «Перерахувати» документа (без позначки батька) й інкрементний перерахунок після PATCH (інший тип)
 /// її не бачать і не стоять за розкладом — це і є пріоритет людини над масовим перерахунком.
+/// </para>
+/// <para>
+/// ✎ CALC-ENGINE-PERF 18.12 (крок 1): звільнене місце БУДИТЬ голову черги чекаючих (<see cref="Park"/>, як
+/// <see cref="DocumentRecalcWaiters"/> для лока документа). Доти <c>Release</c> лише зменшував лічильник, і задача поза
+/// стелею поверталась лише своїм триґером через 5 с — пропускна здатність ≈ (стеля − 1) / 5 с незалежно від тривалості
+/// прогону (аудит, сценарій A3: 381 с на 1 000 прогонів методологій). Триґер лишається запобіжником
+/// (<see cref="RetryDelayMsKey"/>, типово 0.5 с) — на випадок розбудження, що загубилось.
 /// </para>
 /// <para>
 /// ⚠ Лічильник — у процесі: режим Quartz — сховище в пам'яті, і задачу виконує той процес, що її
@@ -100,10 +108,26 @@ public sealed class QuartzJobTypeLimiter(
     /// </summary>
     public const int DefaultRecalcFanOutMaxConcurrency = 4;
 
-    /// <summary>Через скільки повторити задачу, що не вмістилася в межу.</summary>
-    public static readonly TimeSpan DefaultRetryDelay = TimeSpan.FromSeconds(5);
+    /// <summary>
+    /// ✎ CALC-ENGINE-PERF 18.12 (крок 1): ключ запасної паузи повтору задачі, що не вмістилася в межу, у мілісекундах.
+    /// Звільнення місця будить голову черги саме (<see cref="Park"/>); пауза — лише запобіжник загубленого розбудження.
+    /// </summary>
+    public const string RetryDelayMsKey = "Jobs:Quartz:LimitRetryDelayMs";
+
+    /// <summary>
+    /// Через скільки повторити задачу, що не вмістилася в межу, коли ключ не задано: 0.5 с (було 5 с — тоді це був
+    /// єдиний шлях повернення задачі, і він обмежував пропускну здатність черги).
+    /// </summary>
+    public static readonly TimeSpan DefaultRetryDelay = TimeSpan.FromMilliseconds(500);
 
     private readonly TimeProvider clock = time ?? TimeProvider.System;
+
+    /// <summary>Запарковані задачі (відкладені за межею): ідентифікатор → розбудження.</summary>
+    private readonly ConcurrentDictionary<string, Func<Task<bool>>> parked = new(StringComparer.Ordinal);
+
+    /// <summary>Наскрізний номер звільнення місця (будь-якої межі) у процесі.</summary>
+    private long releases;
+
     private readonly Gate excel = new(excelMaxConcurrency);
     private readonly Gate fanOut = new(recalcFanOutMaxConcurrency);
     private readonly Gate? heavy = recalcMaxConcurrent > 0 ? new Gate(recalcMaxConcurrent) : null;
@@ -140,6 +164,80 @@ public sealed class QuartzJobTypeLimiter(
     /// не менше 30 с - запас на зайнятий пул потоків.
     /// </summary>
     public TimeSpan WaiterExpiry => TimeSpan.FromTicks(Math.Max(RetryDelay.Ticks * 4, TimeSpan.FromSeconds(30).Ticks));
+
+    /// <summary>
+    /// ✎ CALC-ENGINE-PERF (крок 1): номер звільнення місця в процесі. Задача читає його ДО <see cref="TryEnter(Type, string?, bool, bool)"/>
+    /// і віддає в <see cref="Park"/>: звільнення між відмовою і паркуванням не губиться.
+    /// </summary>
+    public long ReleaseGeneration => Interlocked.Read(ref releases);
+
+    /// <summary>Скільки задач запарковано до звільнення місця (тести, метрики).</summary>
+    public int ParkedCount => parked.Count;
+
+    /// <summary>
+    /// ✎ CALC-ENGINE-PERF (крок 1): паркує задачу, відкладену за межею, до звільнення місця. Звільнення будить голову черги
+    /// чекаючих своєї межі (стільки перших, скільки вільних місць), а не всіх: черговість FIFO та сама, двох на одне місце не
+    /// будить. Якщо звільнення вже сталося після <paramref name="seenGeneration"/> і задача зараз у голові — будить одразу.
+    /// </summary>
+    /// <param name="jobId">Ідентифікатор задачі (той самий, що в <see cref="TryEnter(Type, string?, bool, bool)"/>).</param>
+    /// <param name="seenGeneration"><see cref="ReleaseGeneration"/>, прочитаний до спроби місця.</param>
+    /// <param name="wake">Розбудження (перенос триґера-запобіжника на «зараз»); <c>false</c> — задачі вже немає.</param>
+    public void Park(string jobId, long seenGeneration, Func<Task<bool>> wake)
+    {
+        ArgumentNullException.ThrowIfNull(jobId);
+        ArgumentNullException.ThrowIfNull(wake);
+
+        parked[jobId] = wake;
+        if (ReleaseGeneration != seenGeneration
+            && (excel.IsHead(jobId) || fanOut.IsHead(jobId) || (heavy?.IsHead(jobId) ?? false))
+            && parked.TryRemove(new KeyValuePair<string, Func<Task<bool>>>(jobId, wake)))
+        {
+            _ = FireAsync(wake);
+        }
+    }
+
+    /// <summary>Запасна пауза повтору з конфігурації (<see cref="RetryDelayMsKey"/>); не задано чи недійсне — <see cref="DefaultRetryDelay"/>.</summary>
+    /// <remarks>Недійсне значення старт зупиняє раніше (<c>EcrConfigurationValidation.Integers</c>).</remarks>
+    public static TimeSpan ReadRetryDelay(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        return int.TryParse(configuration[RetryDelayMsKey], NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+               && value >= 1
+            ? TimeSpan.FromMilliseconds(value)
+            : DefaultRetryDelay;
+    }
+
+    /// <summary>Місце межі <paramref name="gate"/> звільнено: номер +1 і розбудження запаркованих у голові її черги.</summary>
+    private void Released(Gate gate)
+    {
+        Interlocked.Increment(ref releases);
+        if (parked.IsEmpty)
+        {
+            return;
+        }
+
+        foreach (var jobId in gate.Heads())
+        {
+            if (parked.TryRemove(jobId, out var wake))
+            {
+                _ = FireAsync(wake);
+            }
+        }
+    }
+
+    private static async Task FireAsync(Func<Task<bool>> wake)
+    {
+        try
+        {
+            await wake().ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // Розбудження — лише швидкий шлях: збій лишає задачу на її триґері-запобіжнику.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+        }
+    }
 
     /// <summary>Потоків пулу Quartz з конфігурації; не задано чи недійсне — <see cref="DefaultThreadCount"/>.</summary>
     /// <remarks>Недійсне значення старт зупиняє раніше (<c>EcrConfigurationValidation.Integers</c>).</remarks>
@@ -290,14 +388,14 @@ public sealed class QuartzJobTypeLimiter(
 
         if (JobLaneMap.IsExcel(jobType))
         {
-            return excel.TryEnter(jobId, clock, WaiterExpiry);
+            return excel.TryEnter(this, jobId, clock, WaiterExpiry);
         }
 
         // ✎ PERF-05 (D-564c): кожен перерахунок методологій — під глобальною стелею; дитина розкладу — ще й під своєю межею.
         var heavyApplies = heavy is not null && JobLaneMap.Of(jobType) == Application.Ports.JobLanes.Recalc;
         var heavySlot = heavyApplies
             ? heavy!.TryEnter(
-                jobId, clock, WaiterExpiry, manualPress || heavy.Max < 2 ? heavy.Max : heavy.Max - 1, jumpQueue: manualPress)
+                this, jobId, clock, WaiterExpiry, manualPress || heavy.Max < 2 ? heavy.Max : heavy.Max - 1, jumpQueue: manualPress)
             : null;
         if (heavyApplies && heavySlot is null)
         {
@@ -309,7 +407,7 @@ public sealed class QuartzJobTypeLimiter(
             return heavySlot ?? new Slot(null);
         }
 
-        var child = fanOut.TryEnter(jobId, clock, WaiterExpiry);
+        var child = fanOut.TryEnter(this, jobId, clock, WaiterExpiry);
         if (child is null)
         {
             heavySlot?.Dispose();
@@ -338,6 +436,7 @@ public sealed class QuartzJobTypeLimiter(
     {
         ArgumentNullException.ThrowIfNull(jobId);
 
+        parked.TryRemove(jobId, out _);
         var removed = excel.Forget(jobId);
         removed = (heavy?.Forget(jobId) ?? false) || removed;
         return fanOut.Forget(jobId) || removed;
@@ -365,7 +464,8 @@ public sealed class QuartzJobTypeLimiter(
             }
         }
 
-        public Slot? TryEnter(string? jobId, TimeProvider clock, TimeSpan expiry, int? limit = null, bool jumpQueue = false)
+        public Slot? TryEnter(
+            QuartzJobTypeLimiter owner, string? jobId, TimeProvider clock, TimeSpan expiry, int? limit = null, bool jumpQueue = false)
         {
             lock (sync)
             {
@@ -390,7 +490,7 @@ public sealed class QuartzJobTypeLimiter(
                     }
 
                     Interlocked.Increment(ref running);
-                    return new Slot(this);
+                    return new Slot(this, owner);
                 }
 
                 if (node is not null)
@@ -422,6 +522,25 @@ public sealed class QuartzJobTypeLimiter(
         }
 
         public void Release() => Interlocked.Decrement(ref running);
+
+        /// <summary>Перші чекаючі в межах вільних місць (щонайменше один) — кого будити звільненням.</summary>
+        public List<string> Heads()
+        {
+            lock (sync)
+            {
+                var take = Math.Max(1, Max - Volatile.Read(ref running));
+                var heads = new List<string>(Math.Min(take, waiters.Count));
+                for (var current = waiters.First; current is not null && heads.Count < take; current = current.Next)
+                {
+                    heads.Add(current.Value.JobId);
+                }
+
+                return heads;
+            }
+        }
+
+        /// <summary>Задача — серед перших чекаючих у межах вільних місць.</summary>
+        public bool IsHead(string jobId) => Heads().Contains(jobId, StringComparer.Ordinal);
 
         /// <summary>Місце в черзі чекаючих (1 — голова); <c>null</c> — задачі в черзі немає (прострочені не рахуються).</summary>
         public int? PositionOf(string jobId, TimeProvider clock, TimeSpan expiry)
@@ -493,7 +612,7 @@ public sealed class QuartzJobTypeLimiter(
         }
     }
 
-    private sealed class Slot(Gate? owner) : IDisposable
+    private sealed class Slot(Gate? owner, QuartzJobTypeLimiter? limiter = null) : IDisposable
     {
         private int released;
 
@@ -502,6 +621,7 @@ public sealed class QuartzJobTypeLimiter(
             if (owner is not null && Interlocked.Exchange(ref released, 1) == 0)
             {
                 owner.Release();
+                limiter?.Released(owner);
             }
         }
     }

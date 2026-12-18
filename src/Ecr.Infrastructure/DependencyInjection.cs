@@ -471,7 +471,12 @@ public static class DependencyInjection
             recalcFanOutMaxConcurrency: Jobs.QuartzJobTypeLimiter.ReadRecalcFanOutMaxConcurrency(configuration),
 
             // ✎ PERF-05 (D-564c): одна стеля на всі важкі перерахунки (Jobs:Recalculation:MaxConcurrent, типово 5).
-            recalcMaxConcurrent: Jobs.QuartzJobTypeLimiter.ReadRecalcMaxConcurrent(configuration)));
+            recalcMaxConcurrent: Jobs.QuartzJobTypeLimiter.ReadRecalcMaxConcurrent(configuration))
+        {
+            // ✎ CALC-ENGINE-PERF (крок 1): запасна пауза повтору (Jobs:Quartz:LimitRetryDelayMs, типово 500 мс) — звільнене
+            // місце будить голову черги саме, пауза лише страхує загублене розбудження.
+            RetryDelay = Jobs.QuartzJobTypeLimiter.ReadRetryDelay(configuration),
+        });
 
         services.AddQuartzHostedService(options =>
         {
