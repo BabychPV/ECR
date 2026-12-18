@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -58,9 +59,9 @@ public static class ScriptBranchGuards
         ArgumentNullException.ThrowIfNull(script);
         var always = ScriptRequiredReads.Unconditional(script);
         var walker = new Walker(script);
-        walker.Block(script.Statements, Path.Empty);
+        walker.Block(script.Statements, Path.Empty, Scope.Empty);
 
-        var conditions = new List<AstNode>();
+        var conditions = new List<(AstNode Cond, Scope Scope)>();
         var index = new Dictionary<string, int>(StringComparer.Ordinal);
         var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (field, paths) in walker.Paths)
@@ -89,12 +90,12 @@ public static class ScriptBranchGuards
                 text.Append('[');
                 for (var c = 0; c < paths[p].Conditions.Count; c++)
                 {
-                    var (cond, polarity) = paths[p].Conditions[c];
-                    var key = AstPrinter.Print(cond);
+                    var (cond, polarity, scope) = paths[p].Conditions[c];
+                    var key = scope.Key(cond);
                     if (!index.TryGetValue(key, out var at))
                     {
                         index[key] = at = conditions.Count;
-                        conditions.Add(cond);
+                        conditions.Add((cond, scope));
                     }
 
                     text.Append(c == 0 ? string.Empty : ",")
@@ -110,7 +111,7 @@ public static class ScriptBranchGuards
         return new ScriptGuardSet(fields.Count == 0 ? null : Serialize(script, conditions, entryId), fields);
     }
 
-    private static string Serialize(CompiledScript script, List<AstNode> conditions, Func<string, string, long?>? entryId)
+    private static string Serialize(CompiledScript script, List<(AstNode Cond, Scope Scope)> conditions, Func<string, string, long?>? entryId)
     {
         using var stream = new MemoryStream();
         using (var json = new Utf8JsonWriter(stream))
@@ -119,10 +120,10 @@ public static class ScriptBranchGuards
             json.WriteNumber("r", script.NeedsRegistries ? 1 : 0);
             json.WritePropertyName("c");
             json.WriteStartArray();
-            foreach (var cond in conditions)
+            foreach (var (cond, scope) in conditions)
             {
                 // Умова понад стелю вузлів — «не розпізнано» (лише вона, не вся версія).
-                var writer = new GuardWriter(script, entryId);
+                var writer = new GuardWriter(script, scope, entryId);
                 using var probe = new MemoryStream();
                 using (var one = new Utf8JsonWriter(probe))
                 {
@@ -148,66 +149,125 @@ public static class ScriptBranchGuards
         return Encoding.UTF8.GetString(stream.ToArray());
     }
 
-    /// <summary>Шлях до читання: умови з полярністю; <see cref="Unrecognized"/> — шлях, якого не виражено.</summary>
-    private sealed record Path(IReadOnlyList<(AstNode Cond, bool Polarity)> Conditions, bool Unrecognized)
+    /// <summary>Оголошення змінної: номер (унікальний на скрипт) і вираз.</summary>
+    private sealed record Binding(int Id, AstNode Expr);
+
+    /// <summary>
+    /// ✎ L-огляд #1315: змінні, видимі в точці умови. Сусідні блоки можуть оголосити змінну з тим самим іменем (зовнішнє ім'я
+    /// повторювати не можна — <c>ScriptBinder.CheckBlockName</c>), тож умова зберігає свою область: вбудовується саме ця змінна, і
+    /// ключ однаковості умови — текст плюс номери оголошень, які вона (транзитивно) читає.
+    /// </summary>
+    private sealed record Scope(ImmutableDictionary<string, Binding> Vars)
+    {
+        public static Scope Empty { get; } = new(ImmutableDictionary.Create<string, Binding>(StringComparer.Ordinal));
+
+        public Scope With(string name, Binding binding) => new(Vars.SetItem(name, binding));
+
+        public string Key(AstNode cond)
+        {
+            var ids = new SortedSet<int>();
+            Collect(cond, ids);
+            return ids.Count == 0 ? AstPrinter.Print(cond) : AstPrinter.Print(cond) + "\u001d" + string.Join(",", ids);
+        }
+
+        private void Collect(AstNode node, SortedSet<int> ids)
+        {
+            System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack();
+            switch (node)
+            {
+                case SymbolReferenceNode { Kind: SymbolKind.Formula } symbol:
+                    if (Vars.TryGetValue(symbol.Name, out var binding) && ids.Add(binding.Id))
+                    {
+                        Collect(binding.Expr, ids);
+                    }
+
+                    break;
+                case FunctionNode f:
+                    foreach (var argument in f.Arguments)
+                    {
+                        Collect(argument, ids);
+                    }
+
+                    break;
+                case ConditionalNode c:
+                    Collect(c.Condition, ids);
+                    Collect(c.WhenTrue, ids);
+                    Collect(c.WhenFalse, ids);
+                    break;
+                case BinaryNode b:
+                    Collect(b.Left, ids);
+                    Collect(b.Right, ids);
+                    break;
+                case UnaryNode u:
+                    Collect(u.Operand, ids);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+    /// <summary>Шлях до читання: умови з полярністю й областю; <see cref="Unrecognized"/> — шлях, якого не виражено.</summary>
+    private sealed record Path(IReadOnlyList<(AstNode Cond, bool Polarity, Scope Scope)> Conditions, bool Unrecognized)
     {
         public static Path Empty { get; } = new([], false);
 
         public static Path Unknown { get; } = new([], true);
 
-        public Path And(AstNode cond, bool polarity)
-            => Unrecognized ? this : new Path([.. Conditions, (cond, polarity)], false);
+        public Path And(AstNode cond, bool polarity, Scope scope)
+            => Unrecognized ? this : new Path([.. Conditions, (cond, polarity, scope)], false);
 
         public string Key()
             => Unrecognized
                 ? "u"
-                : string.Join("\u001e", Conditions.Select(c => (c.Polarity ? "+" : "-") + AstPrinter.Print(c.Cond)));
+                : string.Join("\u001e", Conditions.Select(c => (c.Polarity ? "+" : "-") + c.Scope.Key(c.Cond)));
     }
 
     private sealed class Walker(CompiledScript script)
     {
-        private readonly Dictionary<string, AstNode> vars = new(StringComparer.Ordinal);
         private readonly HashSet<string> visited = new(StringComparer.Ordinal);
 
         public Dictionary<string, List<Path>> Paths { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         private readonly Dictionary<string, HashSet<string>> keys = new(StringComparer.OrdinalIgnoreCase);
 
-        public void Block(IReadOnlyList<ScriptStatement> statements, Path path)
+        private int declarations;
+
+        public void Block(IReadOnlyList<ScriptStatement> statements, Path path, Scope scope)
         {
             foreach (var statement in statements)
             {
                 switch (statement)
                 {
                     case VarStatement v:
-                        vars[v.Name] = v.Expr;
+                        scope = scope.With(v.Name, new Binding(++declarations, v.Expr));
                         break;
                     case OutputStatement o when o.Applies is { } applies:
-                        Expr(applies, path);
-                        Expr(o.Expr, path.And(applies, true));
+                        Expr(applies, path, scope);
+                        Expr(o.Expr, path.And(applies, true, scope), scope);
                         break;
                     case OutputStatement o:
-                        Expr(o.Expr, path);
+                        Expr(o.Expr, path, scope);
                         break;
                     case RejectStatement r:
-                        Expr(r.Cond, path);
-                        path = path.And(r.Cond, false);
+                        Expr(r.Cond, path, scope);
+                        path = path.And(r.Cond, false, scope);
                         break;
                     case SkipStatement s:
-                        Expr(s.Cond, path);
-                        path = path.And(s.Cond, false);
+                        Expr(s.Cond, path, scope);
+                        path = path.And(s.Cond, false, scope);
                         break;
                     case IfStatement i:
-                        Expr(i.Cond, path);
-                        Block(i.Then.Statements, path.And(i.Cond, true));
+                        Expr(i.Cond, path, scope);
+                        Block(i.Then.Statements, path.And(i.Cond, true, scope), scope);
                         if (i.Else is { } otherwise)
                         {
-                            Block(otherwise.Statements, path.And(i.Cond, false));
+                            Block(otherwise.Statements, path.And(i.Cond, false, scope), scope);
                         }
 
                         break;
                     case ForeachSubstanceStatement f:
-                        Block(f.Body.Statements, f.Codes.Count == 0 ? Path.Unknown : path);
+                        Block(f.Body.Statements, f.Codes.Count == 0 ? Path.Unknown : path, scope);
                         break;
                     default:
                         path = Path.Unknown;
@@ -230,7 +290,7 @@ public static class ScriptBranchGuards
             }
         }
 
-        private void Expr(AstNode node, Path path)
+        private void Expr(AstNode node, Path path, Scope scope)
         {
             System.Runtime.CompilerServices.RuntimeHelpers.EnsureSufficientExecutionStack();
             switch (node)
@@ -243,9 +303,10 @@ public static class ScriptBranchGuards
 
                     break;
                 case SymbolReferenceNode { Kind: SymbolKind.Formula } symbol:
-                    if (vars.TryGetValue(symbol.Name, out var init) && visited.Add(symbol.Name + "\u001f" + path.Key()))
+                    if (scope.Vars.TryGetValue(symbol.Name, out var binding)
+                        && visited.Add(binding.Id.ToString(CultureInfo.InvariantCulture) + "\u001f" + path.Key()))
                     {
-                        Expr(init, path);
+                        Expr(binding.Expr, path, scope);
                     }
 
                     break;
@@ -256,7 +317,7 @@ public static class ScriptBranchGuards
                         Record(field, path);
                     }
 
-                    Expr(month.Arguments[1], path);
+                    Expr(month.Arguments[1], path, scope);
                     break;
                 case FunctionNode { Name: "$key" } key when key.Arguments.Count >= 1:
                     // key(row.X): поле читається, але ScriptRequiredReads його не рахує безумовним — консервативно «не
@@ -268,20 +329,20 @@ public static class ScriptBranchGuards
 
                     break;
                 case FunctionNode { Name: "if" } branch when branch.Arguments.Count == 3:
-                    Expr(branch.Arguments[0], path);
-                    Expr(branch.Arguments[1], path.And(branch.Arguments[0], true));
-                    Expr(branch.Arguments[2], path.And(branch.Arguments[0], false));
+                    Expr(branch.Arguments[0], path, scope);
+                    Expr(branch.Arguments[1], path.And(branch.Arguments[0], true, scope), scope);
+                    Expr(branch.Arguments[2], path.And(branch.Arguments[0], false, scope), scope);
                     break;
                 case FunctionNode call when call.Name.StartsWith("$call:", StringComparison.Ordinal):
                     foreach (var argument in call.Arguments)
                     {
-                        Expr(argument, Path.Unknown);
+                        Expr(argument, Path.Unknown, scope);
                     }
 
                     if (script.Functions.TryGetValue(call.Name["$call:".Length..], out var body)
                         && visited.Add("$fn:" + body.Name))
                     {
-                        Expr(body.Body, Path.Unknown);
+                        Expr(body.Body, Path.Unknown, scope);
                     }
 
                     break;
@@ -289,29 +350,29 @@ public static class ScriptBranchGuards
                     var eager = Eager.Contains(function.Name);
                     foreach (var argument in function.Arguments)
                     {
-                        Expr(argument, eager ? path : Path.Unknown);
+                        Expr(argument, eager ? path : Path.Unknown, scope);
                     }
 
                     break;
                 case ConditionalNode c:
-                    Expr(c.Condition, path);
-                    Expr(c.WhenTrue, path.And(c.Condition, true));
-                    Expr(c.WhenFalse, path.And(c.Condition, false));
+                    Expr(c.Condition, path, scope);
+                    Expr(c.WhenTrue, path.And(c.Condition, true, scope), scope);
+                    Expr(c.WhenFalse, path.And(c.Condition, false, scope), scope);
                     break;
                 case BinaryNode { Operator: BinaryOperator.And } and:
-                    Expr(and.Left, path);
-                    Expr(and.Right, path.And(and.Left, true));
+                    Expr(and.Left, path, scope);
+                    Expr(and.Right, path.And(and.Left, true, scope), scope);
                     break;
                 case BinaryNode { Operator: BinaryOperator.Or } or:
-                    Expr(or.Left, path);
-                    Expr(or.Right, path.And(or.Left, false));
+                    Expr(or.Left, path, scope);
+                    Expr(or.Right, path.And(or.Left, false, scope), scope);
                     break;
                 case BinaryNode b:
-                    Expr(b.Left, path);
-                    Expr(b.Right, path);
+                    Expr(b.Left, path, scope);
+                    Expr(b.Right, path, scope);
                     break;
                 case UnaryNode u:
-                    Expr(u.Operand, path);
+                    Expr(u.Operand, path, scope);
                     break;
                 default:
                     break;
@@ -320,13 +381,8 @@ public static class ScriptBranchGuards
     }
 
     /// <summary>Пише умову деревом формату; вузли, яких не виражено, — <c>["u"]</c>.</summary>
-    private sealed class GuardWriter(CompiledScript script, Func<string, string, long?>? entryId)
+    private sealed class GuardWriter(CompiledScript script, Scope scope, Func<string, string, long?>? entryId)
     {
-        private readonly Dictionary<string, AstNode> vars = script.Statements
-            .OfType<VarStatement>()
-            .GroupBy(v => v.Name, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.Last().Expr, StringComparer.Ordinal);
-
         public int Nodes { get; private set; }
 
         public void Write(Utf8JsonWriter json, AstNode node, HashSet<string> inlining)
@@ -364,10 +420,10 @@ public static class ScriptBranchGuards
                         }
                     }
                     else if (symbol.Kind == SymbolKind.Formula
-                             && vars.TryGetValue(symbol.Name, out var init)
+                             && scope.Vars.TryGetValue(symbol.Name, out var binding)
                              && inlining.Add(symbol.Name))
                     {
-                        Write(json, init, inlining);
+                        Write(json, binding.Expr, inlining);
                         inlining.Remove(symbol.Name);
                     }
                     else

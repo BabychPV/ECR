@@ -214,6 +214,8 @@ public sealed partial class MethodologyReadFieldsBackfill(EcrDbContext db, ILogg
                 continue;
             }
 
+            // ✎ L-огляд #1315: видалених записів НЕ відкидаємо — як FindEntryByCodeAsync, яким Id беруть публікація
+            // (ScriptMaterializer) і рантайм entry() (ScriptCalculationModule); інакше умова розійшлася б зі скриптом.
             if (!entriesByDefinition.TryGetValue(defId, out var codes))
             {
                 entriesByDefinition[defId] = codes = (await db.RegistryEntries.AsNoTracking()
