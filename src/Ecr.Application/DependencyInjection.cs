@@ -238,6 +238,7 @@ public static class DependencyInjection
         services.AddScoped<Ports.IRowExclusion, Calculations.RowExclusion.RowExclusionProvider>(); // R3 F1
         services.AddScoped<Documents.RequiredInputs.RequiredInputsScanner>();         // D-577 (L6)
         services.AddScoped<Documents.RequiredInputs.GetRequiredInputsHandler>();      // D-577 (L6)
+        services.AddScoped<Documents.RequiredInputs.GetDocumentRequiredInputsHandler>(); // perf-missing-inputs-panel
         services.AddScoped<GetTableSliceHandler>();
         services.AddScoped<CreateRowHandler>();
         services.AddScoped<DeleteRowHandler>();
