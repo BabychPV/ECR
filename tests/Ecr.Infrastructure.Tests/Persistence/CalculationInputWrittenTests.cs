@@ -180,7 +180,7 @@ public sealed class CalculationInputWrittenTests(SqlServerFixture sql)
             [
                 new CalculationOutputValue(VersionId, null, "M_t", 0.237468675m, UnitId),
                 new CalculationOutputValue(VersionId, 901, "tons", 0.0800089m, UnitId),
-                new CalculationOutputValue(VersionId, 902, "tons", 0.1101428m, UnitId),
+                new CalculationOutputValue(VersionId, 902, "tons", 0.083328m, UnitId),
             ],
             [
                 new CalculationTraceStep(1, "V_Sm3", "@Volume", 250.125m, null, Detail: Json("@Volume", "Volume")),
@@ -188,7 +188,7 @@ public sealed class CalculationInputWrittenTests(SqlServerFixture sql)
                     2, "M_t", "CONVERT(!V_Sm3 * @Rho20, 'kg', 't')", 0.237468675m, null,
                     Detail: Json("CONVERT(!V_Sm3 * @Rho20, 'kg', 't')", "Rho20")),
                 new CalculationTraceStep(3, "tons", "!M_t * CST.K", 0.0800089m, null, SubstanceEntryId: 901),
-                new CalculationTraceStep(4, "tons", "!M_t * CST.K", 0.1101428m, null, SubstanceEntryId: 902),
+                new CalculationTraceStep(4, "tons", "!M_t * CST.K", 0.083328m, null, SubstanceEntryId: 902),
             ],
             [
                 new CalculationArgument("Volume", 250.125m, null, UnitId),

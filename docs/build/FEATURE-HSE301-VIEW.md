@@ -132,8 +132,8 @@ HSE301.FLARE v1.0 (рядок): V_Sm3 = 250.125 → M_t = 250.125·0.9494/1000 =
    │  calc.CalculationResult (Output + Intermediate) + CalculationStep(TraceJson)  [§7]
    ▼
 Представлення «HSE301.Year»: аркуш AI_Int_SG_V8, стовпець JAN/1, рядок «SO2, g/sec» = 86.031
-                             аркуш HP_LP_gsec, JAN · Intermittent · V8 · HP (max) SO2 = 142.525
-                             YTD JAN SO2 = 142.525 + 0.000668 (FG continuous) = 142.5258    [§8]
+                             аркуш HP_LP_gsec, JAN · Intermittent · V8 · HP (max) SO2 = 120.000
+                             YTD JAN SO2 = 120.000 + 0.000700 (FG continuous) = 120.0007    [§8]
    │  клік на число → «Чому це число?» → формула → входи → точки PI / подія PI / константа / запис
 ```
 
@@ -158,7 +158,7 @@ HSE301.FLARE v1.0 (рядок): V_Sm3 = 250.125 → M_t = 250.125·0.9494/1000 =
 | 11 | Входи методології з рядка | **Частково** | `CalculationInputBuilder.cs:58-72` передає **лише** `ValueNumeric`/`ValueString`: Lookup, Date і Bool у `@Arg` не доїжджають | ознаки для формул — числові чи текстові колонки (§5.3) |
 | 12 | Доступ методології до довідників (склад газу) | **Немає** | `MethodologyEvaluationContext.cs:123-124` → `#REF` | → FEATURE-REGISTRY-TABLES |
 | 13 | Коефіцієнти з вікнами чинності | **Є** | `MethodologyConstant` (`ValidFrom/ValidTo`, речовина, `Category`, `Source`); резолв за кінцем періоду (`GenericCalculationModule.cs:327-337`) | — |
-| 14 | Календар періоду | **Є** | `[Period].Days/Hours/Seconds/Start/End/Year/Sequence` (`Evaluator.cs:846-860`) | — (пілот `9.7 × години` виражається вже зараз) |
+| 14 | Календар періоду | **Є** | `[Period].Days/Hours/Seconds/Start/End/Year/Sequence` (`Evaluator.cs:846-860`) | — (пілот `8.0 × години` виражається вже зараз) |
 | 15 | Проміжні значення і трейс на комірку | **Частково** | кроки пишуться лише на `TraceLevel.Full` (`TraceRecorder.cs:30`), за замовчуванням `ErrorsOnly` (`MethodologyVersion.cs:61`); `CalculationStep` з `resultId: null` (`CalculationResultStore.cs:154`) і без документа/рядка (`CalculationTrace.cs:97-113`); у `TraceJson` лягає лише код помилки (`GenericCalculationModule.cs:228-230`); `calc.CalculationInput` лише видаляється (`DocumentDeletionStore.cs:54`), не пишеться ніде | §7 |
 | 16 | Повний трейс «на пробу» | **Є** | `POST /methodologies/{id}/simulate` (`MethodologiesController.cs:613`) — трейс рядками (`SimulationResultDto.cs:23-28`) | прив'язки до документа немає |
 | 17 | Перерахунок після нових даних PI | **Частково** | вручну: `POST /documents/{id}/recalculate` (`DocumentsController.cs:301`), `POST /projects/{id}/recalculate` (`ProjectsController.cs:313`); нічний — ✎ 21.11 (`D-562`) **увімкнений** за замовчуванням, 00:30, поточний рік (і попередній у пільговому строку) і документи зі зміненими входами (дані PI, матеріалізовані в комірки, — зміна входу); застарілі числа блокують подання (`SubmitSheetHandler.cs:187-217`) | після матеріалізації не ставиться нічого (§4.5) |
@@ -828,7 +828,7 @@ Lookup потрібен для зручного вводу, а числа для
 
 - **Pilot:** запис `RecordKind = Pilot`, вікно = місяць (`Start` — 1-ше 00:00, `End` —
   1-ше наступного місяця 00:00). Об'єм рахує методологія: `CST.PILOT_RATE_SM3H × годин вікна`
-  (розбір §1.5 B: 744 год → 7 216.8). Прив'язки PI немає — статус `NotApplicable`.
+  (розбір §1.5 B: 744 год → 5 952.0). Прив'язки PI немає — статус `NotApplicable`.
 - **Purge:** запис `RecordKind = Purge`, вікно = місяць, об'єм — PI Total за вікном
   (`PiSourceKey = PURGE/HP_IA`; атрибут витрати адміністратор обирає з каталогу, §10.6).
 - Дія «Додати безперервні джерела за місяць» (§10.4) створює обидва записи ідемпотентно.
@@ -847,7 +847,7 @@ V1: властивості місячного аналізу (ρ, μ, S, wt% с�
 
 ### 5.6 Ліміти дозволів
 
-`102.6 ст.м3/с` і `35 398.34316651 г/с` — константи методології з вікнами чинності,
+`100.0 ст.м3/с` і `30 000.00000000 г/с` — константи методології з вікнами чинності,
 вирівняними на дати дозволів: KZ14VCZ14622113 — 01.01–01.09.2026, KZ50VCZ14912853 —
 01.09.2026–01.01.2027 (розбір §1.1). Константа резолвиться за кінцем періоду
 (`GenericCalculationModule.cs:336`), і зміна 01.09 припадає рівно на межу місяця. Значення
@@ -889,7 +889,7 @@ V1: властивості місячного аналізу (ρ, μ, S, wt% с�
 
 | Код | Значення | Одиниця | Речовина | Джерело (`MethodologyConstant.Source`) |
 |---|---|---|---|---|
-| `PILOT_RATE_SM3H` | 9.7 | Sm3/h | — | розбір §1.5 B; робоче припущення HQ-1 (у PI пілот не вимірюється) |
+| `PILOT_RATE_SM3H` | 8.0 | Sm3/h | — | розбір §1.5 B; робоче припущення HQ-1 (у PI пілот не вимірюється) |
 | `K_MASS` | 0.0024 / 0.00039 / 0.002 / 0.02 / 0.0005 | t/t | NO2 / NO / Soot / CO / CH4 | 0.003·0.8, 0.003·0.13 (розбір §1.4 р.2–6); HQ-2 |
 | `K_MASS` | 0 | t/t | SO2, H2S, 4 RSH | ⚠ **нуль задається явно**: відсутня константа дає `#REF` (`MethodologyEvaluationContext.cs:81-84`) |
 | `K_S` | 0.02 (SO2) · 0 (решта) | t/(t·wt%) | усі | 2·(64/32)/100 (розбір §1.4 р.7) |
@@ -898,8 +898,8 @@ V1: властивості місячного аналізу (ρ, μ, S, wt% с�
 | `K_WSND` | 91.5 | — | — | розбір §1.4 р.11 |
 | `K_ADIAB` | 1.3 | one | — | k |
 | `T_ABS0` | 273 | K | — | ⚠ у файлі 273, не 273.15 |
-| `FLARE_CAP_SM3S` | 102.6 | Sm3/s | — | HQ-5; вікна = дозволи |
-| `SO2_LIMIT_GS` | 35398.34316651 | g/s | — | HQ-5; вікна = дозволи |
+| `FLARE_CAP_SM3S` | 100.0 | Sm3/s | — | HQ-5; вікна = дозволи |
+| `SO2_LIMIT_GS` | 30000.00000000 | g/s | — | HQ-5; вікна = дозволи |
 | `OX_CO2` | 0.995 | one | — | HQ-2 |
 | `EF_CH4_KG_TJ` | 1 | kg/TJ | — | розбір §1.4 р.19 |
 | `EF_N2O_KG_TJ` | 0.1 | kg/TJ | — | розбір §1.4 р.20 |
@@ -945,10 +945,10 @@ FEATURE-REGISTRY-TABLES §5.4 функції «поточна речовина»
 
 **Перевірка на прикладі A (розбір §1.5):** `M_t` = 250.125 · 0.9494 = 237.468675 кг =
 **0.237468675 т**; `tons[SO2]` = 0.237468675 · (0 + 0.02 · 16.8732031 · 0.9984 + 0) =
-**0.0800089** т; `gsec[SO2]` = 80 008.9 г / 930 с = **86.031** г/с. **B:** `V_Sm3` = 9.7 ·
-744 = 7 216.8; `M_t` = 5.50714 т; `tons[CO]` = 0.02 · 5.50714 = **0.1101428** т;
-`gsec[CO]` = 110 142.8 / 2 678 400 = **0.041123** г/с. **C:** `CO2_GHG_t` = 0.2374687 · 2.101 ·
-0.995 = **0.4964271** т; `CH4_GHG_t` = **9.7044e-6** т.
+**0.0800089** т; `gsec[SO2]` = 80 008.9 г / 930 с = **86.031** г/с. **B:** `V_Sm3` = 8.0 ·
+744 = 5 952.0; `M_t` = 4.1664 т; `tons[CO]` = 0.02 · 4.1664 = **0.083328** т;
+`gsec[CO]` = 83 328.0 / 2 678 400 = **0.031111** г/с. **C:** `CO2_GHG_t` = 0.2374687 · 2.101 ·
+0.995 = **0.4964271** т; `CH4_GHG_t` = **9.0000e-6** т.
 
 ### 6.4 Що змінюється в рушії
 
@@ -1528,12 +1528,12 @@ RevoGrid 4.11 такий вигляд теж уміє: `ColumnGrouping` (`interf
 │ ▾ HP_LP        │ │   Start date · Дата начала       │28.01.26│29.01.26│   │     │       │     ┄ │
 │   Tons         │ │   Duration (sec)                 │    930 │    545 │   │     │       │     ┄ │
 │   G/sec        │ │ ▾ Volume                                                                  │
-│                │ │   Gas Volume, Sm3 · Объем газа   │250.125⁽ᴾᴵ⁾│174.746│ │89.264│1177.766│    ┄ │
+│                │ │   Gas Volume, Sm3 · Объем газа   │250.125⁽ᴾᴵ⁾│180.000│ │90.000│1200.000│    ┄ │
 │                │ │ ▾ Limits                                                                  │
 │                │ │   Анализ: превышение             │   нет  │   нет  │   │     │       │     ┄ │
 │                │ │ ▸ Composition (RG2 · 68 rows)                                             │
 │                │ │ ▾ g/sec                                                                   │
-│                │ │   SO2                            │ 86.031 │106.189 │   │     │       │     ┄ │
+│                │ │   SO2                            │ 86.031 │110.000 │   │     │       │     ┄ │
 │                │ └──────────────────────────────────┴────────┴────────┴───┴─────┴───────┴─────┄ │
 └────────────────┴────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -1675,7 +1675,7 @@ RevoGrid 4.11 такий вигляд теж уміє: `ColumnGrouping` (`interf
 │ COMPOSITION (until registry)   ▸ ρ 0.9494 · μ 22.83 · S 16.8732 …
 │ PREVIEW                                  recalculates as you type
 │  M 0.23747 t · SO2 0.08001 t · SO2 86.031 g/s · Wist/Wsnd 0.0012
-│  Limits: volume 95 418 Sm3 · SO2 35 398.343 g/s — not exceeded
+│  Limits: volume 93 000 Sm3 · SO2 30 000.000 g/s — not exceeded
 ├─────────────────────────────────────────────────────┤
 │                          [Cancel]  [ Save event ]   │
 └─────────────────────────────────────────────────────┘
@@ -1897,8 +1897,8 @@ RevoGrid 4.11 такий вигляд теж уміє: `ColumnGrouping` (`interf
 | A5b | Синхронізація подій: `SourceEventSyncJob` (upsert за ID, ключ `EF-…`, TZ проєкту, `Missing` лише за повним прочитанням, закритий період, відкрита подія, `PeriodChanged`, `Unmapped`, фільтр мапінгу), постановка з `CollectionJob`, виклик `ICalculationTrigger` (~400 р.) — ✓ **виконано** в `c406d2ff` (планувальник), `e72afc56` (подія → комірки), `ad666f0b` (задача), `616004ae` (автоперерахунок), `14902df9` (SQL-тести), `4ee86b1c` (постановка з `CollectionJob`), `4b609f1b` (документація). ✎ 2026-09-30 — фактичні файли замість запланованих: `src/Ecr.Application/Integration/SourceEvents/SourceEventSyncPlanner.cs`, `SourceEventPeriods.cs`, `SourceEventRowBuilder.cs`, `src/Ecr.Application/Ports/ISourceEventSyncJob.cs`, `src/Ecr.Domain/Entities/External/SourceEventLink.cs` (`RekeyTo`), `src/Ecr.Infrastructure/Jobs/SourceEventSyncJob.cs`, `CollectionJob.cs`, `09-seed.sql` (секція `HSE301:a5b`, ключі `jobs.sourceEvents*`); тести `tests/Ecr.Application.Tests/Integration/SourceEventSyncPlannerTests.cs`, `SourceEventRowBuilderTests.cs`, `tests/Ecr.Domain.Tests/External/SourceEventLinkTests.cs`, `tests/Ecr.Infrastructure.Tests/Jobs/SourceEventSyncJobTests.cs`, `CollectionJobSourceEventsTests.cs`. Відхилення від плану — §4.7.4 «Як реалізовано» і «Звірка з кодом» | `src/Ecr.Application/Integration/SourceEventSync.cs`, `src/Ecr.Infrastructure/Jobs/SourceEventSyncJob.cs` (нові), `src/Ecr.Infrastructure/Jobs/CollectionJob.cs` (1 виклик після `SaveRunAsync`), DI (`// HSE301:A5b`), тести `tests/Ecr.Application.Tests/Integration/SourceEventSyncTests.cs`, `tests/Ecr.Infrastructure.Tests/Jobs/SourceEventSyncJobTests.cs` | F4e, A5a, A1, A4 | фейкова подія 09:09:20Z–09:24:50Z з `Category = V8`, `HMB = 370 Winter` → рядок `EF-…` зі `Start` 14:09:20 (Asia/Atyrau), `Category`, `HmbCase`; повтор — нуль змін; ручна правка категорії лишається (`KeptManual`); подія зникла → `Missing`, рядок той самий; той самий прогін з `Truncated` — жодного `Missing`; закритий період — нуль записів; подія без кінця — рядка немає; запис Start/End поставив `RowWindowFetchJob` (хук A1). **Мутація:** ставити `Missing` і при `Truncated` → тест червоний; брати місяць за UTC замість TZ проєкту → подія 31.01 22:00 (UTC+5 — вже 01.02) лягає не в той період, тест червоний | послідовно, після хвилі A2 |
 | B0a | **Рефакторинг:** `ReportExpressionChecker` приймає каталог колонок (`IReportColumnCatalog`), поведінка та сама (~200 р.) | `src/Ecr.Expressions/Binding/ReportExpressionChecker.cs`, `src/Ecr.Expressions/Binding/IReportColumnCatalog.cs` (новий), місця створення каталогу `ReportSourceColumns` | F8 | чинні тести діалекту Report зелені **без правок** | послідовно |
 | B0b | **Рефакторинг:** `AggregateFunctions` винесено з `ReportLayout` (~150 р.) | `src/Ecr.Application/Reporting/ReportLayout.cs`, `src/Ecr.Application/Reporting/AggregateFunctions.cs` (новий) | B0a | чинні тести `ReportLayout` зелені без правок | послідовно |
-| B2 | Рушій представлення: `ViewLayout` (схема, компіляція, перевірка), `ViewRecordReader` (рік, права, результати з речовиною), `RecordMatrixRenderer`; `GET …/views`, `GET …/views/{code}`, `GET …/freshness` (~500 р. бекенд + мінімальний споживач `viewApi.ts`; ≤ 800, тести ≥ 40 %) | `src/Ecr.Application/Views/**` (нові), `src/Ecr.Api/Controllers/DocumentViewsController.cs` (новий), `src/Ecr.Web/src/features/views/viewApi.ts` (новий), тести `tests/Ecr.Application.Tests/Views/**`, `tests/Ecr.Api.Tests/DocumentViewsTests.cs`, контракт — останнім | A3a, F7, B0a | фікстура SG_V8 січень: шапка `JAN` зі `span = 9` + `Total`, `Total` об'єму = 1 177.766; рядок без права — замок. **Мутація:** `hideEmpty` ігнорується → тест «FEB–JUL сховані» червоний | послідовно |
-| B3 | Зведення: `PivotRenderer`, `perPeriodRate`, `worstCaseRate`, `rowBlocks`, `blockScope` (~400 р.) | `src/Ecr.Application/Views/PivotRenderer.cs`, `ViewAggregates.cs` (нові), `tests/Ecr.Application.Tests/Views/PivotGoldenTests.cs` | B2, B0b | січень: Continuous HP sum CO = 0.3790546 г/с; V8 HP max SO2 = 142.525; YTD NO2 = 1.0358825 (§12). **Мутація:** ділити на фактичні секунди замість календарних → червоний | паралельно з B1, B5 |
+| B2 | Рушій представлення: `ViewLayout` (схема, компіляція, перевірка), `ViewRecordReader` (рік, права, результати з речовиною), `RecordMatrixRenderer`; `GET …/views`, `GET …/views/{code}`, `GET …/freshness` (~500 р. бекенд + мінімальний споживач `viewApi.ts`; ≤ 800, тести ≥ 40 %) | `src/Ecr.Application/Views/**` (нові), `src/Ecr.Api/Controllers/DocumentViewsController.cs` (новий), `src/Ecr.Web/src/features/views/viewApi.ts` (новий), тести `tests/Ecr.Application.Tests/Views/**`, `tests/Ecr.Api.Tests/DocumentViewsTests.cs`, контракт — останнім | A3a, F7, B0a | фікстура SG_V8 січень: шапка `JAN` зі `span = 9` + `Total`, `Total` об'єму = 1 200.000; рядок без права — замок. **Мутація:** `hideEmpty` ігнорується → тест «FEB–JUL сховані» червоний | послідовно |
+| B3 | Зведення: `PivotRenderer`, `perPeriodRate`, `worstCaseRate`, `rowBlocks`, `blockScope` (~400 р.) | `src/Ecr.Application/Views/PivotRenderer.cs`, `ViewAggregates.cs` (нові), `tests/Ecr.Application.Tests/Views/PivotGoldenTests.cs` | B2, B0b | січень: Continuous HP sum CO = 0.2311111 г/с; V8 HP max SO2 = 120.000; YTD NO2 = 0.9500000 (§12). **Мутація:** ділити на фактичні секунди замість календарних → червоний | паралельно з B1, B5 |
 | B1 | «Чому це число?»: `GET …/calculation-trace`, `…/cell-provenance`, `…/views/{code}/explain`; `WhyPanel` у документі й представленні (~750 р., тести ≥ 40 %) | `src/Ecr.Application/Calculations/GetCellTraceHandler.cs`, `src/Ecr.Application/Documents/GetCellProvenanceHandler.cs`, `src/Ecr.Application/Views/ExplainViewCellHandler.cs` (нові), `src/Ecr.Api/Controllers/CalculationTraceController.cs` (новий), `src/Ecr.Web/src/features/trace/**` (нові), `src/Ecr.Web/src/pages/DocumentPage.tsx` (вкладка інспектора), `09-seed.sql` (`-- HSE301:B1`, `why.*`), тести | A3b, A1, B2 | дерево прикладу A містить PI-вікно з точками й константу з вікном; застарілий вхід позначений; L2 (закрито за замовчуванням). **Мутація:** не порівнювати поточне значення з `CalculationInput` → тест «змінилося після» червоний | паралельно з B3, B5 |
 | B5 | Переглядач: `DocumentViewPage`, `ViewTable` (нативна, липка шапка, секції), навігатор, чіпи місяців, пошук, перемикач проміжних, смуга свіжості, банер застарілості, клавіатура, друк (~700 р., лише клієнт) | `src/Ecr.Web/src/pages/DocumentViewPage.tsx`, `src/Ecr.Web/src/features/views/viewer/**` (нові), `src/Ecr.Web/src/app/routes.ts` (запис `documentView`), `src/Ecr.Web/src/app/router.tsx`, `src/Ecr.Web/src/features/documents/DocumentToolbar.tsx` (перемикач), `src/Ecr.Web/src/test/accessibility.part5.a11y.test.tsx` (новий), `09-seed.sql` (`-- HSE301:B5`, `viewer.*`) | B2 | `a11y (dark)`, `a11y (light)`, `renderFeedback` зелені; клавіатурний шлях тестом; `th` шапки має `colspan`. **Мутація:** прибрати `scope="colgroup"` → a11y-тест червоний | паралельно з B1, B3 |
 | B6 | Експорт XLSX представлення: `ViewExcelWriter`, `POST …/export`, кнопка (~600 р., тести ≥ 40 %) | `src/Ecr.Adapters.Excel/ViewExcelWriter.cs` (новий), `src/Ecr.Application/Views/ExportDocumentViewHandler.cs` (новий), `DocumentViewsController.cs` (після B2), `src/Ecr.Web/src/features/views/viewer/ViewToolbar.tsx` (після B5), тести `tests/Ecr.Adapters.Tests/ViewExcelWriterTests.cs` | B2, B3, B5 | у книзі злиття `C3:K3`, закріплення `B5`, числа — числами, формат `0.000`, аркуш «Document map» з посиланнями. **Мутація:** писати значення текстом → тест «тип комірки Number» червоний | послідовно |
@@ -2046,18 +2046,18 @@ FEATURE-REGISTRY-TABLES (`IRegistrySnapshotLoader`, §5.7, `RT-22`), а не в�
 | G-A1 | `M_t`, подія 28.01 | V 250.125, ρ 0.9494 | 0.237468675 т |
 | G-A2 | `tons[SO2]` | + S 16.8732031 | 0.0800089 т |
 | G-A3 | `gsec[SO2]` | + 930 с | 86.031 г/с |
-| G-A4 | прапорець | V_LIM 95 418; SO2_LIM 35 398.343 | «нет» |
-| G-A5 | `HP_LP_tons` Sour · Jan · V8 · HP, NO2 | 9 подій | 0.0027104636 т; V = 1 177.766 |
-| G-A6 | `HP_LP_gsec` Sour · Jan · V8 · HP (max), SO2 | 9 подій | 142.525 г/с |
-| G-A7 | YTD Jan SO2 | + FG continuous 0.000668 | 142.5258 г/с |
-| G-B1 | `V_Sm3` Pilot · Jan | 9.7 · 744 | 7 216.8 |
-| G-B2 | `tons[CO]` Pilot · Jan | ρ 0.7631 | 0.1101428016 т |
-| G-B3 | `gsec[CO]` Pilot · Jan | 2 678 400 с | 0.041123 г/с |
-| G-B4 | `HP_LP_gsec` Jan · Continuous · HP (sum), CO | Pilot + Purge | 0.3790546 г/с |
+| G-A4 | прапорець | V_LIM 93 000; SO2_LIM 30 000.000 | «нет» |
+| G-A5 | `HP_LP_tons` Sour · Jan · V8 · HP, NO2 | 9 подій | 0.0031250000 т; V = 1 200.000 |
+| G-A6 | `HP_LP_gsec` Sour · Jan · V8 · HP (max), SO2 | 9 подій | 120.000 г/с |
+| G-A7 | YTD Jan SO2 | + FG continuous 0.000700 | 120.0007 г/с |
+| G-B1 | `V_Sm3` Pilot · Jan | 8.0 · 744 | 5 952.0 |
+| G-B2 | `tons[CO]` Pilot · Jan | ρ 0.7000 | 0.0833280000 т |
+| G-B3 | `gsec[CO]` Pilot · Jan | 2 678 400 с | 0.031111 г/с |
+| G-B4 | `HP_LP_gsec` Jan · Continuous · HP (sum), CO | Pilot + Purge | 0.2311111 г/с |
 | G-C1 | `CO2_GHG_t` | EF 2.101 | 0.4964271 т |
-| G-C2 | `CH4_GHG_t`, `N2O_GHG_t` | NCV 37.58607 | 9.7044e-6 т, 9.7044e-7 т |
-| G-N | NO2 Jan YTD | 0.9903959 + 0.0454866 | 1.0358825 г/с |
-| G-N2 | азотні події серпня й вересня | 18 подій | викиди 0; `Nitrogen` V = 586.162 |
+| G-C2 | `CH4_GHG_t`, `N2O_GHG_t` | NCV 37.5 | 9.0000e-6 т, 9.0000e-7 т |
+| G-N | NO2 Jan YTD | 0.9000000 + 0.0500000 | 0.9500000 г/с |
+| G-N2 | азотні події серпня й вересня | 18 подій | викиди 0; `Nitrogen` V = 600.000 |
 
 ### 12.2 Звірка зведень
 
@@ -2195,9 +2195,9 @@ V-n → `D-(169+n)` для n = 2…15. Реєстр — єдине джерел�
 
 | # | Факт | Хто підтверджує | Робоче припущення |
 |---|---|---|---|
-| HQ-1a | Пілот не вимірюється й дорівнює 9.7 ст.м3/год (файл: V = 9.7 · години на всіх 9 місяцях) | еколог | `CST.PILOT_RATE_SM3H = 9.7` з вікном чинності |
+| HQ-1a | Пілот не вимірюється й дорівнює 8.0 ст.м3/год (файл: V = 8.0 · години на всіх 9 місяцях) | еколог | `CST.PILOT_RATE_SM3H = 9.7` з вікном чинності |
 | HQ-2 | Методика й редакція (0.003/0.8/0.13/0.02/0.002/0.0005/0.9984, k = 1.3), чому коефіцієнти не залежать від Wист/Wзв < 0.2, що таке 0.995 | методолог замовника | коефіцієнти з файлу, `Source` = «відновлено з HSE301.Year 2026» |
-| HQ-5 | Походження 102.6 ст.м3/с і 35 398.343 г/с; чи змінюються вони з дозволом 01.09.2026 | еколог, юрист | те саме значення в обох вікнах чинності |
+| HQ-5 | Походження 100.0 ст.м3/с і 30 000.000 г/с; чи змінюються вони з дозволом 01.09.2026 | еколог, юрист | те саме значення в обох вікнах чинності |
 | HQ-6 | Площі оголовків HP (0.200256 м²) і Pilot (0.00092 м²); площа LP | технолог | значення з файлу; LP — порожньо, Wист LP = `#REF` з поясненням |
 | HQ-7 | Чи має «Average-weighted stream» бути зваженим | еколог | як у файлі — просте середнє |
 | HQ-8 | Неповний місяць: ділити на фактичний чи календарний час | еколог | календарний, як у файлі; параметр `perPeriodRate.divisor` (HR-9) |

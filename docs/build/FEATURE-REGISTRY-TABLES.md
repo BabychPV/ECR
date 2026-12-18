@@ -945,7 +945,7 @@ registry / Custom expression. Рівень задає `SegmentedControl`. Для
 │ [Search number or name…]  [Onshore: All ▾]  [Group: All ▾]                        126 streams · 3 unsaved   │
 ├─ Streams ────────────────────────────────────────────────┬─ Cases of 1D-2 · HP Separator Gas ─────────────┤
 │  № stream  Name                  Onshore Sour Group HMB  │  Case         T, °C    ρ op    MW      Z       │
-│  1D-1      HP Separator Inlet    No      Yes  1     370  │  370 Winter   50.00   110.10  22.83   0.7485   │
+│  1D-1      HP Separator Inlet    No      Yes  1     370  │  370 Winter   50.00   110.00  22.83   0.7500   │
 │▶ 1D-2      HP Separator Gas      No      Yes  1     370  │▶ 370 Summer ● 75.00   …       …       …        │
 │  1D-7      …                                             │  + Add case                  Ctrl+Enter        │
 │  …                                                       ├─ Composition · 1D-2 · 370 Summer ──────────────┤
