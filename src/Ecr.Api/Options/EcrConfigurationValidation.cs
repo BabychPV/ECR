@@ -107,6 +107,9 @@ public static partial class EcrConfigurationValidation
         (Infrastructure.Jobs.QuartzJobTypeLimiter.RecalcMaxConcurrentPerSqlCoresKey, 0),
         (Infrastructure.Jobs.QuartzJobTypeLimiter.RecalcMaxConcurrentFromCoresCapKey, 2),
 
+        // ✎ CALC-ENGINE-PERF (крок 4): резерв місць стелі для натискань і автоперерахунку після правки (0 — як було, D-564c).
+        (Infrastructure.Jobs.QuartzJobTypeLimiter.InteractiveReservedKey, 0),
+
         // ✎ PERF-04 (D-564d): місця воркера Api — від одного.
         (Infrastructure.Jobs.JobWorkerOptions.ApiMaxConcurrencyKey, 1),
         (Infrastructure.Jobs.JobWorkerOptions.InteractiveReservedConcurrencyKey, 1),

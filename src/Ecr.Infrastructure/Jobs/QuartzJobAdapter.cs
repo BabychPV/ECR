@@ -134,7 +134,10 @@ public sealed partial class QuartzJobAdapter(
 
         // ✎ CALC-ENGINE-PERF (крок 1): номер звільнення місця — ДО спроби: звільнення між відмовою і паркуванням не губиться.
         var limiterGeneration = limiter?.ReleaseGeneration ?? 0;
-        using var typeSlot = limiter?.TryEnter(job.GetType(), jobId, fanOutChild, manualPress);
+        // ✎ CALC-ENGINE-PERF (крок 4): автоперерахунок після правки — інтерактивний лише з резервом (Jobs:Recalculation:InteractiveReserved ≥ 1).
+        var afterEdit = limiter is { InteractiveReserved: > 0 }
+                        && QuartzJobTypeLimiter.IsAfterEditTarget(QuartzJobScheduler.TargetPrefixOfJobId(jobId));
+        using var typeSlot = limiter?.TryEnter(job.GetType(), jobId, fanOutChild, manualPress, afterEdit);
         if (limiter is not null && typeSlot is null)
         {
             LogJobTypeLimitReached(

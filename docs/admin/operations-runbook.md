@@ -463,6 +463,7 @@ IF @@ROWCOUNT = 0
 | `Jobs:QueueDepth:RefreshSeconds` | ні | `15` | Ціле число, не менше 5. |
 | `Jobs:Recalculation:Executor` | ні | `InProcess` | Одне з: InProcess, Worker. |
 | `Jobs:Recalculation:FanOutMaxConcurrency` | ні | — | Ціле число, не менше 1. |
+| `Jobs:Recalculation:InteractiveReserved` | ні | — | Ціле число, не менше 0. |
 | `Jobs:Recalculation:MaxConcurrent` | ні | — | Ціле число, не менше 1. |
 | `Jobs:Recalculation:MaxConcurrentFromCoresCap` | ні | — | Ціле число, не менше 2. |
 | `Jobs:Recalculation:MaxConcurrentPerSqlCores` | ні | — | Ціле число, не менше 0. |
@@ -1148,7 +1149,9 @@ Api в обслуговуванні), інакше міграція чекати
 **Розмір стелі.** Рекомендація — `max(2, ядра SQL ÷ 4)`: 20 ядер → 5, 12 ядер → 3. ✎ 2026-12-18 (CALC-ENGINE-PERF, крок 3): ту саму
 формулу можна ввімкнути ключем `Jobs:Recalculation:MaxConcurrentPerSqlCores` = 4 (стеля від ядер SQL на старті, не більше
 `Jobs:Recalculation:MaxConcurrentFromCoresCap`, типово 16) — лише коли `Jobs:Recalculation:MaxConcurrent` не задано; без ключа
-стеля, як і раніше, 5. Узгодження з `Jobs:Workers:Count` і Resource Governor — інструкція встановлення, розділ про воркер. Важких сеансів SQL ≈ стеля ×
+стеля, як і раніше, 5. Узгодження з `Jobs:Workers:Count` і Resource Governor — інструкція встановлення, розділ про воркер.
+✎ 2026-12-18 (крок 4): `Jobs:Recalculation:InteractiveReserved` = N ≥ 1 тримає N місць стелі для натискань і
+автоперерахунку після правки (ціль `…-auto`): масова хвиля бере «стеля − N», правка не чекає всю чергу. Типово 0 — як було. Діє в режимі Quartz; для черги в базі — окремим кроком. Важких сеансів SQL ≈ стеля ×
 `Calculations:MaxParallelism` (воркер — 4). Разом зі стелею налаштуйте на SQL Server **MAXDOP 4** і **cost threshold for
 parallelism 50** (інструкція встановлення): за MAXDOP 0 на 20 ядрах навіть 5 перерахунків можуть вичерпати потоки
 (`THREADPOOL`). Ключ задається там, де береться лейн перерахунку: у режимі `Worker` — змінна служби `EcrWorker`

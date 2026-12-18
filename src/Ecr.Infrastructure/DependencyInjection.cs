@@ -478,6 +478,9 @@ public static class DependencyInjection
             // ✎ CALC-ENGINE-PERF (крок 1): запасна пауза повтору (Jobs:Quartz:LimitRetryDelayMs, типово 500 мс) — звільнене
             // місце будить голову черги саме, пауза лише страхує загублене розбудження.
             RetryDelay = Jobs.QuartzJobTypeLimiter.ReadRetryDelay(configuration),
+
+            // ✎ CALC-ENGINE-PERF (крок 4): резерв місць для інтерактивних перерахунків (типово 0 — як було, D-564c).
+            InteractiveReserved = Jobs.QuartzJobTypeLimiter.ReadInteractiveReserved(configuration),
         });
 
         services.AddQuartzHostedService(options =>

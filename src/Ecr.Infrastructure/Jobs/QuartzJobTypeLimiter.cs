@@ -97,6 +97,14 @@ public sealed class QuartzJobTypeLimiter(
     /// <summary>Верхня межа стелі від ядер SQL, коли ключ не задано (аудит: на 16 місцях уже видно <c>THREADPOOL</c>).</summary>
     public const int DefaultRecalcMaxConcurrentFromCoresCap = 16;
 
+    /// <summary>
+    /// ✎ CALC-ENGINE-PERF 18.12 (крок 4, лише конфігурація): скільки місць глобальної стелі тримати для ІНТЕРАКТИВНИХ
+    /// перерахунків — натискання людини й автоперерахунку після її правки (ціль <c>…-auto</c>). Масова робота (PI, відкриття
+    /// періоду, розклад, каскад) бере не більше «стеля − N». Типово 0 — як було (<c>D-561</c>/<c>D-564c</c>): FIFO, останнє
+    /// місце — лише натисканню людини, автоперерахунок після правки — у загальній черзі.
+    /// </summary>
+    public const string InteractiveReservedKey = "Jobs:Recalculation:InteractiveReserved";
+
     /// <summary>Ключ кількості потоків пулу Quartz.</summary>
     public const string ThreadCountKey = "Jobs:Quartz:ThreadCount";
 
@@ -160,6 +168,40 @@ public sealed class QuartzJobTypeLimiter(
 
     /// <summary>Межа одночасних дочірніх задач розкладу перерахунку.</summary>
     public int RecalcFanOutMaxConcurrency => fanOut.Max;
+
+    /// <summary>
+    /// ✎ CALC-ENGINE-PERF (крок 4): місця стелі для інтерактивних перерахунків (<see cref="InteractiveReservedKey"/>);
+    /// 0 — як було.
+    /// </summary>
+    public int InteractiveReserved { get; init; }
+
+    /// <summary>Інтерактивний резерв з конфігурації; не задано чи недійсне — 0 (як було).</summary>
+    /// <param name="configuration">Конфігурація.</param>
+    public static int ReadInteractiveReserved(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        return int.TryParse(configuration[InteractiveReservedKey], NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+               && value >= 0
+            ? value
+            : 0;
+    }
+
+    /// <summary>
+    /// ✎ CALC-ENGINE-PERF (крок 4): ціль автоперерахунку після правки людини (<c>doc{id}-p{p}-auto</c>, <c>…-auto-s{аркуш}</c>);
+    /// роздільник Quartz наприкінці префікса ідентифікатора не заважає.
+    /// </summary>
+    /// <param name="target">Ціль задачі (<c>TargetKey</c> або префікс ідентифікатора Quartz).</param>
+    public static bool IsAfterEditTarget(string? target)
+    {
+        if (string.IsNullOrEmpty(target))
+        {
+            return false;
+        }
+
+        var key = target.TrimEnd('~');
+        return key.EndsWith("-auto", StringComparison.Ordinal) || key.Contains("-auto-s", StringComparison.Ordinal);
+    }
 
     /// <summary>Затримка повтору задачі понад межу; лише тести підміняють.</summary>
     public TimeSpan RetryDelay { get; init; } = DefaultRetryDelay;
@@ -436,6 +478,20 @@ public sealed class QuartzJobTypeLimiter(
     /// <param name="manualPress">Перерахунок, який натиснула людина (<see cref="RecalculationJob.IsManualPress"/>).</param>
     /// <returns>Оренда місця або <c>null</c> — слід відкласти.</returns>
     public IDisposable? TryEnter(Type jobType, string? jobId, bool recalcFanOutChild, bool manualPress)
+        => TryEnter(jobType, jobId, recalcFanOutChild, manualPress, afterEdit: false);
+
+    /// <summary>
+    /// ✎ CALC-ENGINE-PERF (крок 4): те саме, що <see cref="TryEnter(Type, string?, bool, bool)"/>; з резервом
+    /// <see cref="InteractiveReserved"/> ≥ 1 автоперерахунок після правки (<paramref name="afterEdit"/>) теж інтерактивний: бере
+    /// всю стелю й не стоїть за масовою чергою, а решта — не більше «стеля − N». Резерв 0 — як було.
+    /// </summary>
+    /// <param name="jobType">Тип реалізації задачі.</param>
+    /// <param name="jobId">Ідентифікатор задачі.</param>
+    /// <param name="recalcFanOutChild">Дитина розкладу перерахунку проєкту.</param>
+    /// <param name="manualPress">Перерахунок, який натиснула людина.</param>
+    /// <param name="afterEdit">Автоперерахунок після правки людини (<see cref="IsAfterEditTarget"/>).</param>
+    /// <returns>Оренда місця або <c>null</c> — слід відкласти.</returns>
+    public IDisposable? TryEnter(Type jobType, string? jobId, bool recalcFanOutChild, bool manualPress, bool afterEdit)
     {
         ArgumentNullException.ThrowIfNull(jobType);
 
@@ -446,9 +502,12 @@ public sealed class QuartzJobTypeLimiter(
 
         // ✎ PERF-05 (D-564c): кожен перерахунок методологій — під глобальною стелею; дитина розкладу — ще й під своєю межею.
         var heavyApplies = heavy is not null && JobLaneMap.Of(jobType) == Application.Ports.JobLanes.Recalc;
+        var interactive = manualPress || (afterEdit && InteractiveReserved > 0);
         var heavySlot = heavyApplies
             ? heavy!.TryEnter(
-                this, jobId, clock, WaiterExpiry, manualPress || heavy.Max < 2 ? heavy.Max : heavy.Max - 1, jumpQueue: manualPress)
+                this, jobId, clock, WaiterExpiry,
+                interactive || heavy.Max < 2 ? heavy.Max : Math.Max(1, heavy.Max - Math.Max(1, InteractiveReserved)),
+                jumpQueue: interactive)
             : null;
         if (heavyApplies && heavySlot is null)
         {
