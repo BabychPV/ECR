@@ -200,6 +200,27 @@ public sealed class CellSourceBindingsApiTests(SqlServerFixture sql)
             january.GetProperty("localFrom").GetString(), january.GetProperty("localTo").GetString()));
         Assert.Equal(new DateTime(2025, 12, 25, 19, 0, 0, DateTimeKind.Utc), january.GetProperty("fromUtc").GetDateTime().ToUniversalTime());
 
+        // D-603: «за 3 дні до кінця місяця» (день −2) з обох боків — лютий 2028 (високосний): 29.01 → 27.02.
+        var daysBeforeEnd = await viewer.PostAsJsonAsync(Preview, new
+        {
+            year = 2028,
+            tableDefId = stand.TableDefId,
+            window = new { kind = "Custom", startMonthOffset = -1, startDay = -2, startHour = 0, endMonthOffset = 0, endDay = -2, endHour = 0 },
+        });
+        Assert.True(daysBeforeEnd.StatusCode == HttpStatusCode.OK, $"{daysBeforeEnd.StatusCode}: {app.ErrorsText}");
+        var february = (await JsonAsync(daysBeforeEnd)).GetProperty("months")[1];
+        Assert.Equal(("2028-01-29T00:00", "2028-02-27T00:00"), (
+            february.GetProperty("localFrom").GetString(), february.GetProperty("localTo").GetString()));
+
+        // День −28 (N = 29) — поза межами.
+        var tooFar = await viewer.PostAsJsonAsync(Preview, new
+        {
+            year = 2028,
+            window = new { kind = "Custom", startMonthOffset = -1, startDay = -28, startHour = 0, endMonthOffset = 0, endDay = 0, endHour = 0 },
+        });
+        Assert.Equal(422, (int)tooFar.StatusCode);
+        Assert.Equal("err.ECR-INT-0422.cellWindow.partOutOfRange", (await JsonAsync(tooFar)).GetProperty("messageKey").GetString());
+
         var badYear = await viewer.PostAsJsonAsync(Preview, new { year = 1900 });
         Assert.Equal(422, (int)badYear.StatusCode);
         Assert.Equal("err.ECR-REQ-0422.cellWindowPreviewYear", (await JsonAsync(badYear)).GetProperty("messageKey").GetString());

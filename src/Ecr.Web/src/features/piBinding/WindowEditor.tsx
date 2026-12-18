@@ -6,7 +6,14 @@ import { t } from '@/shared/i18n';
 import { problemText } from '@/shared/ui/problemText';
 import { previewCellWindow, type CellWindow } from './bindingApi';
 import { cellBindingKeys } from './bindingQueries';
-import { presetOf, windowOfPreset, WindowPresets, type WindowPreset } from './windowPresets';
+import {
+  MaxDaysBeforeEnd,
+  presetOf,
+  windowOfPreset,
+  WindowPresets,
+  type DaysBeforeEnd,
+  type WindowPreset,
+} from './windowPresets';
 
 /** Пауза після останньої зміни, перш ніж питати сервер про межі (одна відповідь — усі 12 місяців). */
 export const PreviewDebounceMs = 400;
@@ -36,10 +43,10 @@ type Part = 'startMonthOffset' | 'startDay' | 'startHour' | 'endMonthOffset' | '
 
 const Parts: readonly { readonly part: Part; readonly min: number; readonly max: number }[] = [
   { part: 'startMonthOffset', min: -12, max: 12 },
-  { part: 'startDay', min: 0, max: 31 },
+  { part: 'startDay', min: 1 - MaxDaysBeforeEnd, max: 31 },
   { part: 'startHour', min: 0, max: 23 },
   { part: 'endMonthOffset', min: -12, max: 12 },
-  { part: 'endDay', min: 0, max: 31 },
+  { part: 'endDay', min: 1 - MaxDaysBeforeEnd, max: 31 },
   { part: 'endHour', min: 0, max: 23 },
 ];
 
@@ -65,8 +72,8 @@ function localText(value: string): string {
 }
 
 /**
- * ✎ D-603 крок 8: вікно комірки — пресети (календарний місяць, зсунутий місяць, закриття за день до кінця місяця,
- * власне) і межі на 12 місяців року від сервера.
+ * ✎ D-603 крок 8: вікно комірки — пресети (календарний місяць, зсунутий місяць, «N днів до кінця місяця» з N
+ * окремо для початку й кінця, власне) і межі на 12 місяців року від сервера.
  *
  * ⚠ Прев'ю — ОДИН запит на зміну (після паузи `PreviewDebounceMs`), а не по запиту на місяць: сервер віддає рік цілком.
  */
@@ -74,6 +81,7 @@ export function WindowEditor({ value, onChange, tableDefId, disabled = false }: 
   const initial = presetOf(value);
   const [preset, setPreset] = useState<WindowPreset>(initial.preset);
   const [shiftDay, setShiftDay] = useState<number>(initial.shiftDay);
+  const [monthEnd, setMonthEnd] = useState<DaysBeforeEnd>(initial.monthEnd);
   const [year, setYear] = useState<number>(() => new Date().getFullYear());
 
   const [debounced] = useDebouncedValue(value, PreviewDebounceMs);
@@ -88,7 +96,7 @@ export function WindowEditor({ value, onChange, tableDefId, disabled = false }: 
 
   const choose = (next: WindowPreset): void => {
     setPreset(next);
-    onChange(windowOfPreset(next, value, shiftDay));
+    onChange(windowOfPreset(next, value, shiftDay, monthEnd));
   };
 
   const setPart = (part: Part, raw: string | number): void => {
@@ -129,9 +137,32 @@ export function WindowEditor({ value, onChange, tableDefId, disabled = false }: 
       )}
 
       {preset === 'monthEnd' && (
-        <Text size="xs" c="dimmed">
-          {t('piBinding.window.monthEnd')}
-        </Text>
+        <Stack gap="xs">
+          <Group gap="xs" align="flex-end">
+            {(['start', 'end'] as const).map((side) => (
+              <NumberInput
+                key={side}
+                label={t(side === 'start' ? 'piBinding.window.startDaysBeforeEnd' : 'piBinding.window.endDaysBeforeEnd')}
+                min={1}
+                max={MaxDaysBeforeEnd}
+                allowDecimal={false}
+                value={monthEnd[side]}
+                disabled={disabled}
+                data-testid={`window-month-end-${side}`}
+                onChange={(raw) => {
+                  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1 || raw > MaxDaysBeforeEnd) return;
+                  const next = { ...monthEnd, [side]: raw };
+                  setMonthEnd(next);
+                  onChange(windowOfPreset('monthEnd', value, shiftDay, next));
+                }}
+                maw={260}
+              />
+            ))}
+          </Group>
+          <Text size="xs" c="dimmed">
+            {t('piBinding.window.monthEnd')}
+          </Text>
+        </Stack>
       )}
 
       {preset === 'custom' && (

@@ -97,8 +97,8 @@ public sealed class CellSourceBinding : Entity<int>
     /// <summary>Зсув місяця початку від місяця колонки.</summary>
     public short StartMonthOffset { get; private set; }
 
-    /// <summary>День початку (0 — останній день місяця).</summary>
-    public byte StartDay { get; private set; }
+    /// <summary>День початку (0 — останній день місяця; −k — за k днів до останнього).</summary>
+    public short StartDay { get; private set; }
 
     /// <summary>Година початку.</summary>
     public byte StartHour { get; private set; }
@@ -106,8 +106,8 @@ public sealed class CellSourceBinding : Entity<int>
     /// <summary>Зсув місяця кінця від місяця колонки.</summary>
     public short EndMonthOffset { get; private set; }
 
-    /// <summary>День кінця, виключно (0 — останній день місяця).</summary>
-    public byte EndDay { get; private set; }
+    /// <summary>День кінця, виключно (0 — останній день місяця; −k — за k днів до останнього).</summary>
+    public short EndDay { get; private set; }
 
     /// <summary>Година кінця, виключно.</summary>
     public byte EndHour { get; private set; }
@@ -181,10 +181,10 @@ public sealed class CellSourceBinding : Entity<int>
     {
         WindowKind = window.Kind;
         StartMonthOffset = (short)window.StartMonthOffset;
-        StartDay = (byte)window.StartDay;
+        StartDay = (short)window.StartDay;
         StartHour = (byte)window.StartHour;
         EndMonthOffset = (short)window.EndMonthOffset;
-        EndDay = (byte)window.EndDay;
+        EndDay = (short)window.EndDay;
         EndHour = (byte)window.EndHour;
     }
 }

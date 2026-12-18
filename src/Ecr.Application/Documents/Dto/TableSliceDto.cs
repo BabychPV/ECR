@@ -198,7 +198,7 @@ public sealed record CellSourceSliceDto(
     DateTime? WindowStart,
     DateTime? WindowEnd);
 
-/// <summary>✎ D-603: вікно комірки (<c>CellWindowSpec</c>): початок включно, кінець виключно; день <c>0</c> — останній день місяця.</summary>
+/// <summary>✎ D-603: вікно комірки (<c>CellWindowSpec</c>): початок включно, кінець виключно; день <c>0</c> — останній день місяця, <c>−k</c> — за k днів до останнього.</summary>
 /// <param name="Kind"><c>CalendarMonth</c> чи <c>Custom</c>.</param>
 /// <param name="StartMonthOffset">Зсув місяця початку від місяця колонки.</param>
 /// <param name="StartDay">День початку.</param>

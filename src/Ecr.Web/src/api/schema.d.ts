@@ -43628,7 +43628,7 @@ export interface components {
              */
             windowPeriodKey: number;
         };
-        /** @description ✎ D-603: вікно комірки (`CellWindowSpec`): початок включно, кінець виключно; день `0` — останній день місяця. */
+        /** @description ✎ D-603: вікно комірки (`CellWindowSpec`): початок включно, кінець виключно; день `0` — останній день місяця, `−k` — за k днів до останнього. */
         CellSourceWindowDto: {
             /**
              * Format: int32
@@ -43807,7 +43807,7 @@ export interface components {
         CellWindowDto: {
             /**
              * Format: int32
-             * @description День кінця, виключно (1…31; 0 — останній день місяця).
+             * @description День кінця, виключно (1…31; 0 — останній день місяця; −27…−1 — за стільки днів до останнього).
              */
             endDay: number;
             /**
@@ -43824,7 +43824,7 @@ export interface components {
             kind: components["schemas"]["CellWindowKind"];
             /**
              * Format: int32
-             * @description День початку (1…31; 0 — останній день місяця).
+             * @description День початку (1…31; 0 — останній день місяця; −27…−1 — за стільки днів до останнього).
              */
             startDay: number;
             /**

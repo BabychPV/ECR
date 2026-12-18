@@ -39,7 +39,7 @@ public sealed class TemplateVersionCellBindingCarryOverTests(SqlServerFixture sq
             var row1 = await CellSourceBindingTestKit.RowKeyAsync(db, doc, 0);
             var row2 = await CellSourceBindingTestKit.RowKeyAsync(db, doc, 1);
             shifted = await CellSourceBindingTestKit.BindAsync(
-                db, doc, doc.MonthColumnDefIds[0], row1, CellWindowSpec.Custom(-1, 26, 6, 0, 26, 6));
+                db, doc, doc.MonthColumnDefIds[0], row1, CellWindowSpec.Custom(-1, 26, 6, 0, -2, 6)); // кінець — за 3 дні до кінця місяця (D-603)
             shifted.ChangeFold(AggregationKind.Max, isStep: true, Now);
             shifted.SetAllowManualOverride(false, Now);
             plain = await CellSourceBindingTestKit.BindAsync(db, doc, doc.MonthColumnDefIds[1], row2);

@@ -5652,8 +5652,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<int>("CreatedByUserId")
                         .HasColumnType("int");
 
-                    b.Property<byte>("EndDay")
-                        .HasColumnType("tinyint");
+                    b.Property<short>("EndDay")
+                        .HasColumnType("smallint");
 
                     b.Property<byte>("EndHour")
                         .HasColumnType("tinyint");
@@ -5685,8 +5685,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("rowversion");
 
-                    b.Property<byte>("StartDay")
-                        .HasColumnType("tinyint");
+                    b.Property<short>("StartDay")
+                        .HasColumnType("smallint");
 
                     b.Property<byte>("StartHour")
                         .HasColumnType("tinyint");
@@ -5722,7 +5722,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_CSB_RowKey", "LEN(RowKey) > 0");
 
-                            t.HasCheckConstraint("CK_CSB_Window", "StartMonthOffset BETWEEN -12 AND 12 AND EndMonthOffset BETWEEN -12 AND 12 AND StartDay BETWEEN 0 AND 31 AND EndDay BETWEEN 0 AND 31 AND StartHour BETWEEN 0 AND 23 AND EndHour BETWEEN 0 AND 23");
+                            t.HasCheckConstraint("CK_CSB_Window", "StartMonthOffset BETWEEN -12 AND 12 AND EndMonthOffset BETWEEN -12 AND 12 AND StartDay BETWEEN -27 AND 31 AND EndDay BETWEEN -27 AND 31 AND StartHour BETWEEN 0 AND 23 AND EndHour BETWEEN 0 AND 23");
                         });
                 });
 

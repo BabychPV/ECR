@@ -7,10 +7,10 @@ namespace Ecr.Application.Sources.CellBindings;
 /// <summary>Вікно комірки в запиті й відповіді (<c>D-603</c>): межа = (зсув місяця, день, година), кінець виключно.</summary>
 /// <param name="Kind">Вид вікна; <c>CalendarMonth</c> — решта полів ігнорується.</param>
 /// <param name="StartMonthOffset">Зсув місяця початку від місяця колонки (−12…12).</param>
-/// <param name="StartDay">День початку (1…31; 0 — останній день місяця).</param>
+/// <param name="StartDay">День початку (1…31; 0 — останній день місяця; −27…−1 — за стільки днів до останнього).</param>
 /// <param name="StartHour">Година початку (0…23) у поясі проєкту.</param>
 /// <param name="EndMonthOffset">Зсув місяця кінця (−12…12).</param>
-/// <param name="EndDay">День кінця, виключно (1…31; 0 — останній день місяця).</param>
+/// <param name="EndDay">День кінця, виключно (1…31; 0 — останній день місяця; −27…−1 — за стільки днів до останнього).</param>
 /// <param name="EndHour">Година кінця, виключно (0…23).</param>
 public sealed record CellWindowDto(
     CellWindowKind Kind,

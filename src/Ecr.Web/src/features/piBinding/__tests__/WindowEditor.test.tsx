@@ -95,4 +95,37 @@ describe('features/piBinding/WindowEditor', () => {
 
     expect(onWindow.mock.calls.at(-1)![0]).toMatchObject({ kind: 'Custom', startMonthOffset: -1, startDay: 21, endDay: 21 });
   });
+
+  it('пресет «N днів до кінця місяця»: N початку й кінця — окремо, межа — день 1 − N', async () => {
+    const onWindow = vi.fn();
+    renderWithQuery(<Harness onWindow={onWindow} />);
+
+    fireEvent.click(presetRadio('monthEnd'));
+    expect(onWindow.mock.calls.at(-1)![0]).toEqual(MonthEndWindow);
+
+    fireEvent.change(screen.getByTestId('window-month-end-end'), { target: { value: '3' } });
+    expect(onWindow.mock.calls.at(-1)![0]).toMatchObject({ startMonthOffset: -1, startDay: 0, endMonthOffset: 0, endDay: -2 });
+
+    fireEvent.change(screen.getByTestId('window-month-end-start'), { target: { value: '28' } });
+    expect(onWindow.mock.calls.at(-1)![0]).toMatchObject({ startDay: -27, endDay: -2 });
+
+    // N поза 1..28 не змінює вікна.
+    const calls = onWindow.mock.calls.length;
+    fireEvent.change(screen.getByTestId('window-month-end-end'), { target: { value: '29' } });
+    expect(onWindow.mock.calls.length).toBe(calls);
+  });
+
+  it('наявне вікно «N днів до кінця» відкривається цим пресетом зі своїми N', () => {
+    renderWithQuery(
+      <WindowEditor
+        value={{ ...MonthEndWindow, startDay: -4, endDay: -9 }}
+        tableDefId={40}
+        onChange={vi.fn()}
+      />,
+    );
+
+    expect(presetRadio('monthEnd').checked).toBe(true);
+    expect((screen.getByTestId('window-month-end-start') as HTMLInputElement).value).toBe('5');
+    expect((screen.getByTestId('window-month-end-end') as HTMLInputElement).value).toBe('10');
+  });
 });
