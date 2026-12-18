@@ -2768,6 +2768,14 @@ public sealed partial class DocumentVersionMigrationStore(
 
     /// <summary>Екземпляри таблиць (їх мало: документи × таблиці × періоди) — одним оператором.</summary>
     private const string InstancesSql = """
+        -- ✎ D-603: значення PI комірок екземплярів, яких нова версія не має, — ключа на екземпляр немає, тож явно й ДО
+        -- видалення екземпляра. Значення решти екземплярів лишаються: їх перезгортає синк за прив'язками версії.
+        DELETE sv
+        FROM   ext.CellSourceValue sv
+        JOIN   @instances i ON i.PeriodKey = sv.PeriodKey AND i.Id = sv.TableInstanceId
+        WHERE  sv.PeriodKey IN (SELECT PeriodKey FROM @periods)
+          AND  NOT EXISTS (SELECT 1 FROM @tableMap t WHERE t.o = i.TableDefId);
+
         DELETE ti
         FROM   doc.TableInstance ti
         JOIN   @instances i ON i.PeriodKey = ti.PeriodKey AND i.Id = ti.Id

@@ -390,6 +390,11 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
             .Where(v => instances.Any(i => i.Id == v.TableInstanceId && i.PeriodKeyValue == v.PeriodKey))
             .ExecuteDeleteAsync(ct).ConfigureAwait(false);
 
+        // ✎ D-603: значення PI комірок за прив'язкою — так само ключуються екземпляром без зовнішнього ключа.
+        await db.CellSourceValues
+            .Where(v => instances.Any(i => i.Id == v.TableInstanceId && i.PeriodKeyValue == v.PeriodKey))
+            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+
         await rows.ExecuteDeleteAsync(ct).ConfigureAwait(false);
         await instances.ExecuteDeleteAsync(ct).ConfigureAwait(false);
 

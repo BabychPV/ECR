@@ -137,6 +137,18 @@ CREATE TABLE arc.CellFormulaOverride
 ) ON [DATA_ARCHIVE];
 GO
 
+-- ✎ D-603: дзеркало doc.CellFormulaOverride.SourceKind/BindingId (ручне значення замість формули чи замість PI). Лише
+-- ALTER, без правки CREATE вище: порядок колонок однаковий на свіжій і на оновленій базі (сторож ArchiveMirrorTests).
+-- Ключа на ext.CellSourceBinding в архіві немає, як і решти ключів arc.*.
+IF COL_LENGTH(N'arc.CellFormulaOverride', N'SourceKind') IS NULL
+    ALTER TABLE arc.CellFormulaOverride
+        ADD SourceKind tinyint NOT NULL CONSTRAINT DF_arc_CellFormulaOverride_Source DEFAULT (0);
+GO
+
+IF COL_LENGTH(N'arc.CellFormulaOverride', N'BindingId') IS NULL
+    ALTER TABLE arc.CellFormulaOverride ADD BindingId int NULL;
+GO
+
 IF OBJECT_ID(N'arc.CellChange', N'U') IS NULL
 CREATE TABLE arc.CellChange
 (
@@ -695,7 +707,17 @@ SELECT CAST(10 AS tinyint),
        CAST(SUBSTRING(HASHBYTES('SHA2_256', CONCAT(
            sp.PeriodKey, N'|', sp.ArchiveRunId, N'|',
            CONVERT(nvarchar(30), sp.TakenAt, 126))), 1, 8) AS bigint)
-  FROM arc.CalcSnapshotPeriod AS sp;
+  FROM arc.CalcSnapshotPeriod AS sp
+-- ✎ D-603: вид джерела ручного значення (формула / PI) і прив'язка — ОКРЕМИЙ вид 11 над тими самими рядками
+-- arc.CellFormulaOverride. ⛔ Не в Kind 6: його еталони вже лежать на живих базах, і нові поля в серіалізації зробили б
+-- «зміненим» кожен рік із ручними значеннями. Еталон без виду 11 (архів до D-603) звіряється без нього.
+UNION ALL
+SELECT CAST(11 AS tinyint),
+       o.PeriodKey,
+       CAST(SUBSTRING(HASHBYTES('SHA2_256', CONCAT(
+           o.TableRowId, N'|', o.ColumnDefId, N'|', o.SourceKind, N'|',
+           ISNULL(CONVERT(nvarchar(12), o.BindingId), N'~'))), 1, 8) AS bigint)
+  FROM arc.CellFormulaOverride AS o;
 GO
 
 -- R-1 (audit 2026-11, D-498): the SSRS views (05-rpt-views.sql) read archived years from arc.* with the same per-row

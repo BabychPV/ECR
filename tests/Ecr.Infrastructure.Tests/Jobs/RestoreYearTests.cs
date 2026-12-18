@@ -348,6 +348,68 @@ public sealed class RestoreYearTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// ✎ D-603: позначка «ручне значення замість PI» (<c>SourceKind = 1</c> + <c>BindingId</c>) переїжджає в архів і
+    /// повертається з нього ТОЮ САМОЮ — інакше після розархівації ручне значення стало б «замість формули» без
+    /// прив'язки, і синк переписав би його значенням PI.
+    /// </summary>
+    /// <remarks>
+    /// Мутаційний доказ (локально): прибрати <c>SourceKind, BindingId</c> з INSERT розархівації в
+    /// <c>03-archive-proc.sql</c> — відновлена позначка «формула», червоне.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-603")]
+    public async Task Архівація_і_розархівація_зберігають_вид_джерела_і_прив_язку_ручного_значення()
+    {
+        // ⚠ Свій період (жоден інший тест збірки його не бере): процедури переносять партицію цілком.
+        const int period = 203805;
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, period, period);
+        var doc = await DocumentAsync(period);
+        await CellAsync(doc, 0, 1, 7m);
+        await CellAsync(doc, 1, 2, 8m);
+
+        int bindingId;
+        await using (var db = sql.CreateContext())
+        {
+            var rowKey = await Persistence.CellSourceBindingTestKit.RowKeyAsync(db, doc, 0);
+            bindingId = (await Persistence.CellSourceBindingTestKit.BindAsync(db, doc, doc.ColumnDefIds[1], rowKey)).Id;
+        }
+
+        await ExecuteAsync($"""
+            INSERT INTO doc.CellFormulaOverride
+                (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetAt, SetByUserId, SourceKind, BindingId)
+            VALUES ({period}, {doc.RowIds[0]}, {doc.ColumnDefIds[1]}, {doc.TableInstanceId}, N'Ручне замість PI',
+                    '2027-11-05T06:07:08.009', 3, 1, {bindingId}),
+                   ({period}, {doc.RowIds[1]}, {doc.ColumnDefIds[2]}, {doc.TableInstanceId}, N'Ручне замість формули',
+                    '2027-11-05T06:07:08.010', 3, 0, NULL);
+            """);
+
+        var rows = string.Join(", ", doc.RowIds.Take(2));
+        var overrides = $"""
+            SELECT PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetAt, SetByUserId, SourceKind, BindingId
+              FROM SCHEMA.CellFormulaOverride WHERE PeriodKey = {period} AND TableRowId IN ({rows})
+             ORDER BY TableRowId, ColumnDefId FOR JSON PATH, INCLUDE_NULL_VALUES
+            """;
+        Task<string> Json(string schema)
+            => ScalarAsync<string>(overrides.Replace("SCHEMA.", schema + ".", StringComparison.Ordinal));
+
+        var before = await Json("doc");
+        Assert.Contains($"\"SourceKind\":1,\"BindingId\":{bindingId}", before, StringComparison.Ordinal);
+        Assert.Contains("\"SourceKind\":0,\"BindingId\":null", before, StringComparison.Ordinal);
+
+        await ArchiveAsync(doc.ProjectId, period, period);
+
+        Assert.Null(await Json("doc"));
+        Assert.Equal(before, await Json("arc"));
+
+        await RestoreAsync(doc.ProjectId, period, period);
+
+        Assert.Equal(before, await Json("doc"));
+        Assert.Null(await Json("arc"));
+    }
+
+    /// <summary>
     /// D-12 (аудит 2026-11): частини місяця звіряються при розархівації так само, як комірки, — за логічним ключем і
     /// ТОТОЖНИМ значенням. Гарячий рядок із тим самим ключем, але іншим значенням більше не замінює архівний мовчки.
     /// </summary>

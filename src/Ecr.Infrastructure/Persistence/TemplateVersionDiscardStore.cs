@@ -45,6 +45,10 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
         "doc.TableRow", "ext.LegacyRowMapping", "doc.DocumentIndexValue", "calc.MethodologyRequiredInput",
         "ext.EntityFieldMap", "ext.LegacyColumnMapping", "ext.RowWindowValue", "ext.SourceEventFieldMap",
         "cfg.FormulaDependency", "cfg.TableRelationDef", "cfg.ColumnDef",
+
+        // ✎ D-603: прив'язка комірки до PI — налаштована інтеграція (як ext.RowWindowMap), і на неї посилаються значення
+        // й позначки ручних значень; не видаляється разом із чернеткою — відмова.
+        "ext.CellSourceBinding",
     };
 
     /// <summary>
@@ -112,6 +116,8 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
         INSERT @out SELECT N'ext.LegacyColumnMapping', COUNT(*) FROM ext.LegacyColumnMapping WHERE ColumnDefId IN (SELECT Id FROM @C);
         INSERT @out SELECT N'ext.RowWindowValue', COUNT(*) FROM ext.RowWindowValue WHERE ColumnDefId IN (SELECT Id FROM @C);
         INSERT @out SELECT N'ext.SourceEventFieldMap', COUNT(*) FROM ext.SourceEventFieldMap WHERE TargetColumnDefId IN (SELECT Id FROM @C);
+        INSERT @out SELECT N'ext.CellSourceBinding', COUNT(*) FROM ext.CellSourceBinding
+            WHERE TableDefId IN (SELECT Id FROM @T) OR ColumnDefId IN (SELECT Id FROM @C);
         -- Структура ІНШИХ версій, що дивиться на цю: залежність чужої формули, зв'язок з однією стороною тут,
         -- каскад чужої колонки від нашої. Каскад їх не чіпає — це відмова.
         INSERT @out SELECT N'cfg.FormulaDependency', COUNT(*) FROM cfg.FormulaDependency

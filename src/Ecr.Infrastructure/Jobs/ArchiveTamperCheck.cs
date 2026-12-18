@@ -52,6 +52,11 @@ namespace Ecr.Infrastructure.Jobs;
 /// дозаповнюється, рішення П6), і далі поява чи правка рядка знімка — знахідка.
 /// </para>
 /// <para>
+/// ✎ D-603: вид 11 — вид джерела ручного значення (формула / PI) і прив'язка тих самих рядків
+/// <c>arc.CellFormulaOverride</c>. Окремий вид, а не правка виду 6: еталони виду 6 уже лежать на живих базах. Той самий
+/// прийом — еталон без нього звіряється без нього й доповнюється.
+/// </para>
+/// <para>
 /// ⚠ Бюджет часу на прохід (<see cref="Budget"/>) і ротація початку за днем: рік прод-обсягу (~108 млн комірок)
 /// перераховується хвилинами, і на кількох роках прохід не має права з'їсти ніч. Перевіряється щонайменше один період
 /// за прохід; що не вклалося — наступної ночі починається з іншого місця, тож кожен період перевіряється принаймні
@@ -306,6 +311,7 @@ internal sealed class ArchiveTamperCheck(EcrDbContext db)
         var snapshotRuns = Part(8);
         var bindings = Part(9);
         var marker = Part(10);
+        var overrideSources = Part(11);
 
         return new PeriodPrint(periodKey, cells.Total, cells.Digest, rows.Total, rows.Digest, instances.Total, instances.Digest)
         {
@@ -323,6 +329,8 @@ internal sealed class ArchiveTamperCheck(EcrDbContext db)
             Sbh = bindings.Digest,
             Sm = marker.Total,
             Smh = marker.Digest,
+            Os = overrideSources.Total,
+            Osh = overrideSources.Digest,
         };
     }
 
@@ -443,11 +451,21 @@ internal sealed record PeriodPrint(int P, long C, string Ch, long R, string Rh, 
     public string? Smh { get; init; }
 
     /// <summary>
+    /// ✎ D-603: кількість рядків виду 11 — вид джерела ручних значень і прив'язка (<c>arc.CellFormulaOverride</c>);
+    /// <c>null</c> — еталон до D-603.
+    /// </summary>
+    public long? Os { get; init; }
+
+    /// <summary>Сума хешів виду 11.</summary>
+    public string? Osh { get; init; }
+
+    /// <summary>
     /// Чи несе відбиток усі види B87 і P4 (інакше це еталон до B87/P4, який варто доповнити — той самий прийом).
     /// </summary>
     public bool CoversAllKinds
         => Covers(Pp, Pph) && Covers(S, Sh) && Covers(O, Oh)
-           && Covers(Cr, Crh) && Covers(Sr, Srh) && Covers(Sb, Sbh) && Covers(Sm, Smh);
+           && Covers(Cr, Crh) && Covers(Sr, Srh) && Covers(Sb, Sbh) && Covers(Sm, Smh)
+           && Covers(Os, Osh);
 
     /// <summary>
     /// Ті самі дані (період не порівнюється — його задає ключ пошуку). Викликається на ЕТАЛОНІ: вид B87, якого еталон не
@@ -466,7 +484,8 @@ internal sealed record PeriodPrint(int P, long C, string Ch, long R, string Rh, 
            && SameKind(Cr, Crh, other.Cr, other.Crh)
            && SameKind(Sr, Srh, other.Sr, other.Srh)
            && SameKind(Sb, Sbh, other.Sb, other.Sbh)
-           && SameKind(Sm, Smh, other.Sm, other.Smh);
+           && SameKind(Sm, Smh, other.Sm, other.Smh)
+           && SameKind(Os, Osh, other.Os, other.Osh);
 
     private static bool Covers(long? count, string? digest) => count is not null || digest is not null;
 
