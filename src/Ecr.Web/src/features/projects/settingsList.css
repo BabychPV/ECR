@@ -23,7 +23,7 @@
 
 .ecr-srow {
   display: grid;
-  grid-template-columns: 14rem minmax(0, 1fr) 9.5rem 6.5rem;
+  grid-template-columns: 14rem minmax(0, 1fr) 12rem 6.5rem;
   align-items: center;
   gap: var(--mantine-spacing-sm);
   min-height: calc(var(--ecr-ctl-height, 28px) + 12px);
@@ -52,6 +52,21 @@
   color: var(--mantine-color-dimmed);
 }
 
+.ecr-srow-status [data-chip],
+.ecr-srow-status .mantine-Badge-root {
+  /* ⛔ ref\08: статус не обрізається «…» — довший підпис переноситься, а не ховається. */
+  max-width: 100%;
+  height: auto;
+  min-height: 18px;
+  overflow: visible;
+}
+
+.ecr-srow-status .mantine-Badge-label {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
 .ecr-srow-act {
   display: flex;
   justify-content: flex-end;
@@ -74,4 +89,14 @@
   .ecr-srow-status {
     display: none;
   }
+}
+
+/* «?» — приглушений кружок (макет); видиме кільце фокуса лишає тема `ActionIcon`. */
+.ecr-srow-help {
+  color: var(--mantine-color-dimmed);
+}
+
+.ecr-srow-help:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 1px;
 }

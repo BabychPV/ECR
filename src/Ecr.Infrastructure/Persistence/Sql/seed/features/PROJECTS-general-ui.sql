@@ -22,6 +22,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'projects.general.recipientsEdit', N'ru', N'Изменить получателей уведомлений…'),
     (N'projects.general.rolloverDefault', N'ru', N'Системное значение перехода года'),
     (N'projects.general.rolloverDefaultValue', N'ru', N'Переключатель, дни, напоминание и получатели по умолчанию'),
+    (N'projects.general.windowSystem', N'ru', N'Система: {days} дн.'),
     (N'projects.general.archive', N'ru', N'Настройки архива'),
     (N'projects.general.archiveValue', N'ru', N'Автопометка и ночной перенос'),
     (N'projects.general.about', N'kz', N'«{name}» баптауы туралы'),
@@ -44,6 +45,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'projects.general.recipientsEdit', N'kz', N'Хабарлама алушыларды өзгерту…'),
     (N'projects.general.rolloverDefault', N'kz', N'Жыл ауысуының жүйелік мәні'),
     (N'projects.general.rolloverDefaultValue', N'kz', N'Қосқыш, күндер, еске салу және әдепкі алушылар'),
+    (N'projects.general.windowSystem', N'kz', N'Жүйе: {days} күн'),
     (N'projects.general.archive', N'kz', N'Мұрағат баптаулары'),
     (N'projects.general.archiveValue', N'kz', N'Автоматты белгілеу және түнгі көшіру')
        ) AS v ([Key], Lang, Val)
@@ -74,6 +76,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'projects.general.recipientsEdit', N'en', N'Edit rollover recipients…', 1),
     (N'projects.general.rolloverDefault', N'en', N'Rollover system default', 1),
     (N'projects.general.rolloverDefaultValue', N'en', N'Switch, days, reminder and default recipients', 1),
+    (N'projects.general.windowSystem', N'en', N'System: {days} days', 1),
     (N'projects.general.archive', N'en', N'Archive settings', 1),
     (N'projects.general.archiveValue', N'en', N'Auto-marking and nightly transfer', 1)
        ) AS v ([Key], Lang, Val, Scope)

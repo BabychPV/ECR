@@ -60,11 +60,12 @@ export function ProjectWindowSection({
   const lastDay = windowLastDay(project.windowEndsAtUtc, project.timeZoneId);
   const archived = project.status === 'Archived';
 
+  // ✎ чип статусу — КОРОТКИЙ («System: 90 days» / «Own: 90 days»): повне «As in the system: …» не вміщалось і обрізалось.
   let offset: string | null = null;
   if (days !== undefined) {
     offset =
       project.windowOffsetSource === 'System'
-        ? t('projects.window.offsetSystem', { days })
+        ? t('projects.general.windowSystem', { days })
         : t('projects.window.offsetOwn', { days });
   }
 

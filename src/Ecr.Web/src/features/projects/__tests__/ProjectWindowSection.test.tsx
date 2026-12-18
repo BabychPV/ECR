@@ -141,7 +141,7 @@ describe('розділ «Project window»', () => {
 
     const text = section().textContent ?? '';
     expect(text).toContain(`${day(2026, 1, 1)} – ${day(2026, 12, 31)}`);
-    expect(text).toContain('As in the system: 45 days');
+    expect(text).toContain('System: 45 days');
     expect(text).toContain(day(2027, 2, 14));
     expect(text).toContain('Aigerim S.');
     expect(screen.getByRole('button', { name: 'Change window…' })).toBeDefined();
@@ -175,7 +175,7 @@ describe('розділ «Project window»', () => {
     serve();
     await show({ canManage: false });
 
-    expect(section().textContent).toContain('As in the system: 45 days');
+    expect(section().textContent).toContain('System: 45 days');
     expect(screen.queryByRole('button', { name: 'Change window…' })).toBeNull();
   });
 });

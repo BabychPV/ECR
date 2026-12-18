@@ -30,6 +30,17 @@ export function SettingsGroup({
   );
 }
 
+/** Кружок із питанням (14 px, `currentColor`): без нових залежностей — іконки застосунку малюються вбудованим SVG. */
+function HelpIcon(): JSX.Element {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <circle cx="12" cy="12" r="10" />
+      <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5" />
+      <path d="M12 18h.01" />
+    </svg>
+  );
+}
+
 /**
  * Рядок налаштування: підпис з «?» (пояснення — не на сторінці), значення, короткий статус і одна дія. Довге пояснення
  * дії живе у діалозі, який дія відкриває.
@@ -83,8 +94,15 @@ export function SettingRow({
           {label}
         </Text>
         <Hint label={help}>
-          <ActionIcon variant="subtle" color="gray" size="sm" radius="xl" aria-label={t('projects.general.about', { name: label })}>
-            ?
+          <ActionIcon
+            variant="subtle"
+            color="gray"
+            size="sm"
+            radius="xl"
+            className="ecr-srow-help"
+            aria-label={t('projects.general.about', { name: label })}
+          >
+            <HelpIcon />
           </ActionIcon>
         </Hint>
       </div>

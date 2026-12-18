@@ -67,6 +67,13 @@ test.describe('Project General layout', () => {
           ).length,
         );
         expect(overflow, `${scheme} ${String(size.width)}`).toBe(0);
+        // ⛔ ref\08: статус-чип не обрізається «…».
+        const clipped = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>('[data-setting-row] .mantine-Badge-root, [data-setting-row] .mantine-Badge-label')]
+            .filter((el) => el.scrollWidth > el.clientWidth)
+            .map((el) => el.textContent ?? ''),
+        );
+        expect(clipped, `chips ${scheme} ${String(size.width)}`).toEqual([]);
         await testInfo.attach(`general-${scheme}-${String(size.width)}`, { body: await page.screenshot(), contentType: 'image/png' });
       }
     }
