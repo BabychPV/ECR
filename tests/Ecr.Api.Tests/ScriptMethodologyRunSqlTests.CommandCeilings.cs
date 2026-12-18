@@ -59,6 +59,46 @@ public sealed partial class ScriptMethodologyRunSqlTests
         Assert.True(scales == 1, $"масштаби виходів: {scales} запитів на задачу (стеля 1); усього команд {total}");
     }
 
+    /// <summary>
+    /// ✎ CALC-ENGINE-PERF 18.12, крок 0: храповик «SQL-команд на прогін малого документа» — одна таблиця, два рядки, чотири
+    /// скриптові методології з трьома обчисленнями (форма сценарію A3, <c>CalcThousandBenchTests</c>). Другий прогін (перший
+    /// створює актуальний прогін, другий — ще й перемикання й перенос). Стеля — заміряне значення +10 %: більше — червоне;
+    /// менше після оптимізації — стелю опускають у тому ж коміті (числа — <c>docs/build/perf/CALC-1000.md</c>).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Храповик_SQL_команд_на_прогін_малого_документа_з_чотирма_методологіями()
+    {
+        const int methodologies = 4;
+        var f = await ArrangeAsync(209909);
+        await InsertValuesAsync(f, ("gas", 10m), ("gas", 5m));
+        for (var i = 1; i <= methodologies; i++)
+        {
+            var column = i == 1 ? f.OutAColumnId : await AddCalculatedColumnAsync(f, $"OUT{i}_{f.Tag}", ordinal: 10 + i);
+            await PublishScriptAsync(
+                f, $"R{i}",
+                $"rows from {f.TableCode} where row.{f.C1} == \"gas\";\nvar a = row.{f.C2} * {i};\nvar b = a + {i};\n"
+                + $"output Y{i}: kg = a + b;",
+                [($"Y{i}", column)]);
+        }
+
+        var (_, first) = await MeasureJobAsync(f);
+        var (_, second) = await MeasureJobAsync(f);
+
+        var shape = await ShapeAsync(f);
+        Assert.Equal(methodologies * 2, shape.Count);
+        Assert.Contains("Y4|84", shape);
+
+        Assert.True(
+            second <= SmallRunCommandCeiling,
+            $"SQL-команд на прогін малого документа: {second} (перший прогін {first}), стеля {SmallRunCommandCeiling} "
+            + "(заміряне +10 %). Зросло — знайдіть нове звернення; зменшилось — опустіть стелю.");
+    }
+
+    /// <summary>Стеля храповика: заміряне значення другого прогону +10 % (CALC-1000.md).</summary>
+    private const int SmallRunCommandCeiling = 163;
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
