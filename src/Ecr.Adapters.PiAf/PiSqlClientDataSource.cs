@@ -390,9 +390,14 @@ public sealed partial class PiSqlClientDataSource(
 
         var (element, attribute) = Split(request.SourcePath);
 
+        // ✎ all1217-pi-data-flow: ID — явний (сутність з визначеним ID) або з адреси «ім'я{ID}»; без фільтра `e.Name = ?` у
+        // тексті summary — за іменем повністю.
+        var elementId = RequestElementId(request.ElementId, request.SourcePath);
+        var byId = ByIdValueText(configured, elementId) is not null ? elementId : null;
+
         return await WithConnectionAsync(
                 source,
-                connection => ReadSummaryAsync(connection, source, request, configured, element, attribute, ct),
+                connection => ReadSummaryAsync(connection, source, request, configured, element, byId, attribute, ct),
                 ct)
             .ConfigureAwait(false);
     }
@@ -404,17 +409,21 @@ public sealed partial class PiSqlClientDataSource(
         WindowRequest request,
         string configured,
         string element,
+        string? elementId,
         string attribute,
         CancellationToken ct)
     {
-        var lookup = await TemplateAsync(connection, source.Code, element, ct).ConfigureAwait(false);
+        var lookup = elementId is null
+            ? await TemplateAsync(connection, source.Code, element, ct).ConfigureAwait(false)
+            : await TemplateLookupByIdAsync(connection, source, elementId, ct).ConfigureAwait(false);
 
         // Те саме правило, що й у сторінці збору: відсутній елемент — відмова шляху `0404` (fx-pi-sync-int0503).
         var template = RequireTemplate(lookup, source.Code, request.SourcePath);
 
         using var command = NewCommand(connection);
-        command.CommandText = SummaryQuery(configured, template, attribute, request.Summary);
-        command.Parameters.Add(new OdbcParameter("element", OdbcType.NVarChar) { Value = element });
+        var (text, elementParameter) = ElementFilterCommand(SummaryQuery(configured, template, attribute, request.Summary), element, elementId);
+        command.CommandText = text;
+        command.Parameters.Add(elementParameter);
         command.Parameters.Add(clock.Parameter("from", request.FromUtc));
         command.Parameters.Add(clock.Parameter("to", request.ToUtc));
 
@@ -533,11 +542,25 @@ public sealed partial class PiSqlClientDataSource(
 
         return await WithConnectionAsync(
                 source,
-                connection => ReadCurrentPathsAsync(
-                    paths,
-                    (element, _) => TemplateAsync(connection, source.Code, element, ct),
-                    (path, element, _, template, attribute) => ReadCurrentPointAsync(
-                        connection, source.Code, queryText, path, element, template, attribute, ct)),
+                async connection =>
+                {
+                    // ✎ all1217-pi-data-flow: адреса «ім'я{ID}» (перелік елементів) — шаблон і значення за ID, якщо текст
+                    // запиту фільтрує `e.Name = ?`; інакше — за іменем, як раніше (неоднозначне ім'я — відмова шляху).
+                    var byId = ByIdValueText(queryText, "id") is not null;
+                    if (byId)
+                    {
+                        await PrimePathsAsync(connection, source, paths, ct).ConfigureAwait(false);
+                    }
+
+                    return await ReadCurrentPathsAsync(
+                            paths,
+                            (element, id) => byId && id is not null
+                                ? TemplateLookupByIdAsync(connection, source, id, ct)
+                                : TemplateAsync(connection, source.Code, element, ct),
+                            (path, element, id, template, attribute) => ReadCurrentPointAsync(
+                                connection, source.Code, queryText, path, element, byId ? id : null, template, attribute, ct))
+                        .ConfigureAwait(false);
+                },
                 ct)
             .ConfigureAwait(false);
     }
@@ -558,16 +581,18 @@ public sealed partial class PiSqlClientDataSource(
     {
         var values = new List<SourceDataPoint>();
         var failures = new List<CurrentValueFailure>();
-        var templates = new Dictionary<string, TemplateLookup>(StringComparer.Ordinal);
+        var templates = new Dictionary<(string Element, string? Id), TemplateLookup>();
 
         foreach (var path in paths.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.Ordinal))
         {
             var (element, attribute) = Split(path);
 
-            if (!templates.TryGetValue(element, out var lookup))
+            // ✎ all1217-pi-data-flow: ID з адреси «ім'я{ID}» — однойменні елементи різні, кеш шаблону — на (ім'я, ID).
+            var id = RequestElementId(null, path);
+            if (!templates.TryGetValue((element, id), out var lookup))
             {
-                lookup = await templateOf(element, null).ConfigureAwait(false);
-                templates[element] = lookup;
+                lookup = await templateOf(element, id).ConfigureAwait(false);
+                templates[(element, id)] = lookup;
             }
 
             // ⛔ L4-10: однакове ім'я в різних гілках AF — значення, прочитане за ним, може бути чужим.
@@ -587,7 +612,7 @@ public sealed partial class PiSqlClientDataSource(
                 continue;
             }
 
-            var point = await pointOf(path, element, null, template, attribute).ConfigureAwait(false);
+            var point = await pointOf(path, element, id, template, attribute).ConfigureAwait(false);
 
             if (point is null)
             {
@@ -609,13 +634,15 @@ public sealed partial class PiSqlClientDataSource(
         string queryText,
         string path,
         string element,
+        string? elementId,
         string template,
         string attribute,
         CancellationToken ct)
     {
         using var command = NewCommand(connection);
-        command.CommandText = Fill(queryText, template, attribute);
-        command.Parameters.Add(new OdbcParameter("element", OdbcType.NVarChar) { Value = element });
+        var (text, elementParameter) = ElementFilterCommand(Fill(queryText, template, attribute), element, elementId);
+        command.CommandText = text;
+        command.Parameters.Add(elementParameter);
 
         using var reader = await RetryAsync(
             () => ExecuteAsync(command, CommandBehavior.SingleRow, ct),
@@ -943,8 +970,8 @@ public sealed partial class PiSqlClientDataSource(
     /// <para>
     /// Контракт тексту: один параметр <c>?</c> — корінь (<c>EntityPath</c> сутності, інакше її код).
     /// Колонки: <c>ElementId</c> (GUID), <c>ElementName</c>, необов'язкова <c>ElementPath</c>.
-    /// Адреса читання — <c>ElementName</c>: саме за ним <see cref="ReadCurrentAsync"/> шукає
-    /// елемент (<c>WHERE e.Name = ?</c>). Повний — менше ніж <see cref="MaxCatalogRows"/>
+    /// Адреса читання — <c>ElementName{ElementId}</c> (✎ all1217-pi-data-flow): <see cref="ReadCurrentAsync"/> шукає
+    /// елемент за ID (<c>e.ID = ?</c>), якщо текст запиту фільтрує <c>e.Name = ?</c>; інакше — за іменем. Повний — менше ніж <see cref="MaxCatalogRows"/>
     /// рядків і кожен має <c>ElementId</c>.
     /// </para>
     /// </remarks>
@@ -1012,7 +1039,9 @@ public sealed partial class PiSqlClientDataSource(
                 continue;
             }
 
-            elements.Add(new SourceElement(id, name, Column(row, "ElementPath") as string, name, Column(row, "TemplateName") as string));
+            // ✎ all1217-pi-data-flow: адреса читання «ім'я{ID}» — імена AF не унікальні; ReadCurrentAsync читає за ID.
+            elements.Add(new SourceElement(
+                id, name, Column(row, "ElementPath") as string, $"{name}{{{id}}}", Column(row, "TemplateName") as string));
         }
 
         return new SourceElementsResult(elements, complete && rows < ceiling);

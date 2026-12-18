@@ -104,7 +104,18 @@ public sealed class SourceEntity : Entity<int>
     /// адресує саме елемент сутності (ім'я до першого <c>|</c>); інакше <c>null</c> — читання за іменем.
     /// </summary>
     /// <param name="sourcePath">Шлях «елемент|атрибут» або ім'я елемента.</param>
-    public string? ElementIdFor(string sourcePath) => null;
+    public string? ElementIdFor(string sourcePath)
+    {
+        ArgumentNullException.ThrowIfNull(sourcePath);
+        if (!AddressesElement || ElementIdState != SourceElementIdState.Resolved || ExternalElementId is null)
+        {
+            return null;
+        }
+
+        var split = sourcePath.IndexOf('|', StringComparison.Ordinal);
+        var element = split > 0 ? sourcePath[..split] : sourcePath;
+        return string.Equals(element, ElementName, StringComparison.OrdinalIgnoreCase) ? ExternalElementId : null;
+    }
 
     /// <summary>Ім'я елемента, яке адресує сутність: код до <c>|</c> (атрибут) або весь код (елемент).</summary>
     public string ElementName
