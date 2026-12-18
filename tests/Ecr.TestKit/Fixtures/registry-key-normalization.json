@@ -46,7 +46,7 @@
     { "id": "десяткове 1.0", "ignoreCase": true, "parts": [["Decimal", "1.0"]], "canonical": ["N:1"] },
     { "id": "Lookup 1", "ignoreCase": true, "parts": [["Lookup", 1]], "canonical": ["L:1"] },
     { "id": "Unit 1", "ignoreCase": true, "parts": [["Unit", 1]], "canonical": ["U:1"] },
-    { "id": "хвостові нулі", "ignoreCase": true, "parts": [["Decimal", "49.9999977539011000"]], "canonical": ["N:49.9999977539011"] },
+    { "id": "хвостові нулі", "ignoreCase": true, "parts": [["Decimal", "45.1234567891234000"]], "canonical": ["N:45.1234567891234"] },
     { "id": "-0", "ignoreCase": true, "parts": [["Decimal", "-0"]], "canonical": ["N:0"] },
     { "id": "-0.000", "ignoreCase": true, "parts": [["Decimal", "-0.000"]], "canonical": ["N:0"] },
     { "id": "0", "ignoreCase": true, "parts": [["Int", "0"]], "canonical": ["N:0"] },

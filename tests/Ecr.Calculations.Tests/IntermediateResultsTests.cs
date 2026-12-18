@@ -29,7 +29,7 @@ public sealed class IntermediateResultsTests
         Assert.Equal(CalculationResultKind.Intermediate, volume.Kind);
         Assert.Null(volume.SubstanceEntryId);
         Assert.Equal(ScopeStand.Sm3Unit, volume.UnitId);
-        Assert.Equal(269.258m, volume.Value);
+        Assert.Equal(250.125m, volume.Value);
 
         // Формула речовини — рядок на кожну речовину.
         var composition = output.Values.Where(v => v.OutputCode == "W_COMP").ToList();

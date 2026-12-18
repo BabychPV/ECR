@@ -534,7 +534,7 @@ public sealed class RegistryKeyService(IRegistryKeyStore store, IUnitOfWork uow)
                 ? unit
                 : ((int)part.Value!).ToString(invariant),
 
-            // Число й дата — канонічна форма без тегу: «N:49.9999977539011» → «49.9999977539011».
+            // Число й дата — канонічна форма без тегу: «N:45.1234567891234» → «45.1234567891234».
             _ => RegistryKeyNormalizer.NormalizePart(part.DataType, part.Value)![2..],
         };
     }

@@ -80,14 +80,14 @@ public sealed class Hse301UnitsTests
     [Trait("Requirement", "ФВ-16.2")]
     public void Маса_і_час_конвертуються_точно()
     {
-        // §6.3 №2, приклад A: 269.258 Sm3 · 0.9589 kg/Sm3 = 258.1914962 kg.
-        Assert.Equal(0.2581914962m, Convert(258.1914962m, "kg", "t"));
+        // §6.3 №2, приклад A: 250.125 Sm3 · 0.9494 kg/Sm3 = 237.468675 kg.
+        Assert.Equal(0.237468675m, Convert(237.468675m, "kg", "t"));
 
-        // №14: tons[SO2] = 0.0891735 t → g.
-        Assert.Equal(89_173.5m, Convert(0.0891735m, "t", "g"));
+        // №14: tons[SO2] = 0.0800089 t → g.
+        Assert.Equal(80_008.9m, Convert(0.0800089m, "t", "g"));
 
         // №10–11: CONVERT(!M_t, 't', 'kt').
-        Assert.Equal(0.0002581914962m, Convert(0.2581914962m, "t", "kt"));
+        Assert.Equal(0.000237468675m, Convert(0.237468675m, "t", "kt"));
 
         // №1, приклад B: пілот за січень — 2 678 400 s = 744 h рівно.
         Assert.Equal(744m, Convert(2_678_400m, "s", "h"));
@@ -150,8 +150,8 @@ public sealed class Hse301UnitsTests
     [Trait("Requirement", "ФВ-16.2")]
     public void Відсотки_і_енергія_конвертуються_у_своїх_розмірностях()
     {
-        // S wt% прикладу A: 17.2965447 мас.% = 172.965447 кг/т.
-        Assert.Equal(172.965447m, Convert(17.2965447m, "pct_wt", "kg_per_t"));
+        // S wt% прикладу A: 16.8732031 мас.% = 168.732031 кг/т.
+        Assert.Equal(168.732031m, Convert(16.8732031m, "pct_wt", "kg_per_t"));
 
         // K_MASS[NO2] = 0.0024 t/t = 2.4 kg/t.
         Assert.Equal(2.4m, Convert(0.0024m, "t_per_t", "kg_per_t"));

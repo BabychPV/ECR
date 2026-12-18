@@ -112,7 +112,7 @@ describe('перевірка комірки до сервера', () => {
     const decimal = field('MOL', 'Decimal');
     expect(validateCell(decimal, '12,5')).toBeNull();
     expect(validateCell(decimal, '1,234')).toBe('ambiguous');
-    expect(validateCell(decimal, '12.4246690')).toBeNull();
+    expect(validateCell(decimal, '12.0000010')).toBeNull();
     expect(validateCell(decimal, 'abc')).toBe('notNumber');
     expect(validateCell(field('N', 'Int'), '1 000')).toBeNull();
   });

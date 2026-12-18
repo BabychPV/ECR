@@ -187,7 +187,7 @@ public sealed class RegistryKeyServiceTests
 
         var entry = NewEntry();
         Value(entry, StreamId, CellDataType.Lookup, 162L);
-        Value(entry, CaseId, CellDataType.Decimal, 49.9999977539011000m);
+        Value(entry, CaseId, CellDataType.Decimal, 45.1234567891234000m);
         _store.FindEntryCodesAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<long, string> { [162] = "HP_SEP_GAS" });
 
@@ -196,7 +196,7 @@ public sealed class RegistryKeyServiceTests
 
         await Service().SaveAsync(definition, entry, CancellationToken.None);
 
-        Assert.Equal("HP_SEP_GAS · 49.9999977539011", added!.KeyText);
+        Assert.Equal("HP_SEP_GAS · 45.1234567891234", added!.KeyText);
     }
 
     [Fact]

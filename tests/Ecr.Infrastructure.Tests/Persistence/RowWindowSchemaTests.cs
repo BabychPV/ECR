@@ -222,7 +222,7 @@ public sealed class RowWindowSchemaTests(SqlServerFixture sql)
             await db.SaveChangesAsync();
 
             var first = Value(arranged, map.Id);
-            first.Record(RowWindowValueStatus.Fetched, RowWindowComputedBy.Local, 1042.3m, "Sm3/h", 269.258m,
+            first.Record(RowWindowValueStatus.Fetched, RowWindowComputedBy.Local, 1042.3m, "Sm3/h", 250.125m,
                 0.000277777777777778m, 12, 99.5m, null);
             db.RowWindowValues.Add(first);
             await db.SaveChangesAsync();
@@ -257,7 +257,7 @@ public sealed class RowWindowSchemaTests(SqlServerFixture sql)
 
         var expected = new (bool, RowWindowValueStatus, decimal?, decimal?)[]
         {
-            (false, RowWindowValueStatus.Fetched, 269.258m, 99.5m),
+            (false, RowWindowValueStatus.Fetched, 250.125m, 99.5m),
             (true, RowWindowValueStatus.NoData, null, null),
         };
         Assert.Equal(expected, rows.Select(r => (r.IsCurrent, r.Status, r.ValueTarget, r.PercentGood)));

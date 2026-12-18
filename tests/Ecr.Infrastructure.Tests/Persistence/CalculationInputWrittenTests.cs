@@ -136,9 +136,9 @@ public sealed class CalculationInputWrittenTests(SqlServerFixture sql)
 
         // Значення — в одиниці джерела, як його бачила формула.
         var volume = inputs[0];
-        Assert.Equal(269.258m, volume.Value);
+        Assert.Equal(250.125m, volume.Value);
         Assert.Equal(stand.UnitId, volume.UnitId);
-        Assert.Equal(0.9589m, inputs[1].Value);
+        Assert.Equal(0.9494m, inputs[1].Value);
         Assert.Null(inputs[1].UnitId);
         Assert.Null(inputs[2].Value);
         Assert.Equal("V8", inputs[2].ValueString);
@@ -178,24 +178,24 @@ public sealed class CalculationInputWrittenTests(SqlServerFixture sql)
             DocumentId,
             Row,
             [
-                new CalculationOutputValue(VersionId, null, "M_t", 0.2581914962m, UnitId),
-                new CalculationOutputValue(VersionId, 901, "tons", 0.0891735m, UnitId),
+                new CalculationOutputValue(VersionId, null, "M_t", 0.237468675m, UnitId),
+                new CalculationOutputValue(VersionId, 901, "tons", 0.0800089m, UnitId),
                 new CalculationOutputValue(VersionId, 902, "tons", 0.1101428m, UnitId),
             ],
             [
-                new CalculationTraceStep(1, "V_Sm3", "@Volume", 269.258m, null, Detail: Json("@Volume", "Volume")),
+                new CalculationTraceStep(1, "V_Sm3", "@Volume", 250.125m, null, Detail: Json("@Volume", "Volume")),
                 new CalculationTraceStep(
-                    2, "M_t", "CONVERT(!V_Sm3 * @Rho20, 'kg', 't')", 0.2581914962m, null,
+                    2, "M_t", "CONVERT(!V_Sm3 * @Rho20, 'kg', 't')", 0.237468675m, null,
                     Detail: Json("CONVERT(!V_Sm3 * @Rho20, 'kg', 't')", "Rho20")),
-                new CalculationTraceStep(3, "tons", "!M_t * CST.K", 0.0891735m, null, SubstanceEntryId: 901),
+                new CalculationTraceStep(3, "tons", "!M_t * CST.K", 0.0800089m, null, SubstanceEntryId: 901),
                 new CalculationTraceStep(4, "tons", "!M_t * CST.K", 0.1101428m, null, SubstanceEntryId: 902),
             ],
             [
-                new CalculationArgument("Volume", 269.258m, null, UnitId),
-                new CalculationArgument("Rho20", 0.9589m, null, null),
+                new CalculationArgument("Volume", 250.125m, null, UnitId),
+                new CalculationArgument("Rho20", 0.9494m, null, null),
 
                 // Той самий аргумент двічі (два кроки читали його) — один рядок входу.
-                new CalculationArgument("rho20", 0.9589m, null, null),
+                new CalculationArgument("rho20", 0.9494m, null, null),
                 new CalculationArgument("Category", null, "V8", null),
             ]);
 

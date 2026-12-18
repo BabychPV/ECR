@@ -36,7 +36,7 @@ public sealed class SourceEventFolderTests
         var result = SourceEventFolder.Fold(
             [
                 Row("EF-1", "Category", "V8"),
-                Row("EF-1", "Volume", "269.258", uom: "Sm3"),
+                Row("EF-1", "Volume", "250.125", uom: "Sm3"),
                 Row("EF-1", "Season", "Winter", scope: "P"),
             ],
             Template,
@@ -54,7 +54,7 @@ public sealed class SourceEventFolderTests
         (string, SourceEventAttributeScope, decimal?, string?, string?)[] expected =
         [
             ("Category", SourceEventAttributeScope.Event, null, "V8", null),
-            ("Volume", SourceEventAttributeScope.Event, 269.258m, null, "Sm3"),
+            ("Volume", SourceEventAttributeScope.Event, 250.125m, null, "Sm3"),
             ("Season", SourceEventAttributeScope.PrimaryElement, null, "Winter", null),
         ];
         Assert.Equal(

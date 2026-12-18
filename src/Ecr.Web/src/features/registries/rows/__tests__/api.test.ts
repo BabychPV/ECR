@@ -141,7 +141,7 @@ describe('пакет рядків довідника', () => {
         id: 9001,
         code: null,
         baseVersion: 'AAABkWmN3kM=',
-        values: { MOL_PCT: '12.4246690' },
+        values: { MOL_PCT: '12.0000010' },
       },
       { clientRowId: 'r3', op: 'delete', id: 9005, code: null, baseVersion: null, values: null },
     ];
@@ -177,8 +177,8 @@ describe('історія запису довідника', () => {
           byDisplayName: 'D. Akhmetova',
           kind: 'value',
           field: 'H2S',
-          oldValue: '12.4246686',
-          newValue: '12.4246690',
+          oldValue: '11.9999990',
+          newValue: '12.0000010',
           oldDisplay: null,
           newDisplay: null,
         },
@@ -191,7 +191,7 @@ describe('історія запису довідника', () => {
 
     expect(urls).toEqual(['/api/v1/registries/GAS%2FCOMP/entries/4411/history?cursor=YWJj&limit=20']);
     expect(page.items[0]!.kind).toBe('value');
-    expect(page.items[0]!.newValue).toBe('12.4246690');
+    expect(page.items[0]!.newValue).toBe('12.0000010');
     expect(page.nextCursor).toBe('MTIz');
   });
 });

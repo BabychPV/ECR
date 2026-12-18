@@ -123,15 +123,15 @@ doc.CellValue  FLARE_RECORD[EF-…].Start = 28.01 14:09:20, .End = 14:24:50, .Ca
    │   б) хук IRowWindowTrigger (Start/End змінилися) → ReadWindowAsync(Total,
    │      [14:09:20; 14:24:50) за TZ проєкту → UTC) → ext.RowWindowValue           [§4.4]
    ▼
-doc.CellValue  FLARE_RECORD[EF-…].Volume_Sm3 = 269.258                             [§5.2]
+doc.CellValue  FLARE_RECORD[EF-…].Volume_Sm3 = 250.125                             [§5.2]
    │  CalculationTrigger → IRecalculationJob(документ, 202601)                     [§4.5]
    ▼
-HSE301.FLARE v1.0 (рядок): V_Sm3 = 269.258 → M_t = 269.258·0.9589/1000 = 0.2581915
-                           tons[SO2] = M·0.02·17.2965447·0.9984 = 0.0891735
-                           gsec[SO2] = 0.0891735·10⁶/930 = 95.885               [§6]
+HSE301.FLARE v1.0 (рядок): V_Sm3 = 250.125 → M_t = 250.125·0.9494/1000 = 0.2374687
+                           tons[SO2] = M·0.02·16.8732031·0.9984 = 0.0800089
+                           gsec[SO2] = 0.0800089·10⁶/930 = 86.031               [§6]
    │  calc.CalculationResult (Output + Intermediate) + CalculationStep(TraceJson)  [§7]
    ▼
-Представлення «HSE301.Year»: аркуш AI_Int_SG_V8, стовпець JAN/1, рядок «SO2, g/sec» = 95.885
+Представлення «HSE301.Year»: аркуш AI_Int_SG_V8, стовпець JAN/1, рядок «SO2, g/sec» = 86.031
                              аркуш HP_LP_gsec, JAN · Intermittent · V8 · HP (max) SO2 = 142.525
                              YTD JAN SO2 = 142.525 + 0.000668 (FG continuous) = 142.5258    [§8]
    │  клік на число → «Чому це число?» → формула → входи → точки PI / подія PI / константа / запис
@@ -943,12 +943,12 @@ FEATURE-REGISTRY-TABLES §5.4 функції «поточна речовина»
   визначення не підтверджене (HQ-11). Якщо замовник назве його показником звітності, він
   стає формулою №15.
 
-**Перевірка на прикладі A (розбір §1.5):** `M_t` = 269.258 · 0.9589 = 258.1914962 кг =
-**0.2581914962 т**; `tons[SO2]` = 0.2581914962 · (0 + 0.02 · 17.2965447 · 0.9984 + 0) =
-**0.0891735** т; `gsec[SO2]` = 89 173.5 г / 930 с = **95.885** г/с. **B:** `V_Sm3` = 9.7 ·
+**Перевірка на прикладі A (розбір §1.5):** `M_t` = 250.125 · 0.9494 = 237.468675 кг =
+**0.237468675 т**; `tons[SO2]` = 0.237468675 · (0 + 0.02 · 16.8732031 · 0.9984 + 0) =
+**0.0800089** т; `gsec[SO2]` = 80 008.9 г / 930 с = **86.031** г/с. **B:** `V_Sm3` = 9.7 ·
 744 = 7 216.8; `M_t` = 5.50714 т; `tons[CO]` = 0.02 · 5.50714 = **0.1101428** т;
-`gsec[CO]` = 110 142.8 / 2 678 400 = **0.041123** г/с. **C:** `CO2_GHG_t` = 0.2581915 · 2.087 ·
-0.995 = **0.5361514** т; `CH4_GHG_t` = **9.7044e-6** т.
+`gsec[CO]` = 110 142.8 / 2 678 400 = **0.041123** г/с. **C:** `CO2_GHG_t` = 0.2374687 · 2.101 ·
+0.995 = **0.4964271** т; `CH4_GHG_t` = **9.7044e-6** т.
 
 ### 6.4 Що змінюється в рушії
 
@@ -992,8 +992,8 @@ EF_t_t     = Round(!EF_RAW, 3)                                   // округл
 | Властивість | Що фактично є | Звідки в `COMPONENT` |
 |---|---|---|
 | `N_C`, `N_S` | прямо не записані; **виводяться з хімічної формули** в підписах Add Stream `streams Onshore!A10:A54` (і тих самих у `TOx!A9:A53`): «Methane (CH4)…», «Butyl mercaptan (C4H10S)…» — 42 з 45 рядків. Без формули — три псевдокомпоненти HYSYS `CN1_35*`, `CN2_35*`, `CN3_16*` | імпорт профілем `ADDSTREAM_COMPONENTS`. Перевірка на 301: `S = 32.064·Σ(n_S·x)/μ` відтворює S мас.% до 1e-14 на трьох складах; EF (нижче) — на 11 складах, з `N_C = 0` у псевдокомпонентів (на 1D-1/370 Summer з 4.1 об.% псевдокомпонентів будь-яке `N_C ≥ 1` дало б EF ≥ 1.887 замість 1.85) |
-| `MW` | в Add Stream **немає** молярних мас компонентів: `Current_20250805` має лише `Molecular_Weight` кейсу (HYSYS, 23.05), `streams Onshore` — `Molecular Weight` фаз потоку (рядки 58, 64, 78). Маси з формул (атомні маси IUPAC) μ файлу **не** відтворюють: 23.0572 проти 23.0544679 — файл рахує масами бібліотеки HYSYS, зокрема гіпотетичних компонентів (`IC5_18*` 71.76, `C6_21*` 85.36, `CN1_35*` 230.85) | значення бібліотеки HYSYS, **відновлені з самого 301**: `M_i = wt%_i · μ / об.%_i` (`AI_Int_SG_V8`, рядки 30–63 і 66–99) для 33 із 34 компонентів моря; з ними μ збігається з файлом до 2e-14 на всіх трьох складах. Решта компонентів (суша й `TEG`) — з формули до підтвердження |
-| `LHV` | в Add Stream **немає** ні LHV компонентів, ні LHV суміші (пошук по всіх 13 аркушах). У 301 є лише LHV суміші: 36.0412787449075 (1D-2/370 Winter), 37.0428156330934 (1D-2/370 Summer), 56.7489145967575 (1D-1/370 Summer), рядок 101 аркушів SG, і щомісячний LHV FG (рядок 72). Відновити LHV компонентів із трьох сумішей неможливо (34 невідомі) | нейтральний дефолт: `LHV` у `COMPONENT` — необов'язкове поле; LHV суміші — необов'язкове поле кейсу `STREAM_CASE.LHV_STD`, його вводить чи імпортує методолог. Коли `COMPONENT.LHV` заповнять, методологія v1.2 може перейти на `REGSUM(… ROW.MOL_PCT * ROW.COMPONENT.LHV) / 100` без зміни моделі. **Відкрите лише одне:** з якого джерела замовник бере LHV (RQ-2a FEATURE-REGISTRY-TABLES) |
+| `MW` | в Add Stream **немає** молярних мас компонентів: `Current_20250805` має лише `Molecular_Weight` кейсу (HYSYS, 22.83), `streams Onshore` — `Molecular Weight` фаз потоку (рядки 58, 64, 78). Маси з формул (атомні маси IUPAC) μ файлу **не** відтворюють: 22.8302 проти 22.8253482 — файл рахує масами бібліотеки HYSYS, зокрема гіпотетичних компонентів (`IC5_18*` 71.76, `C6_21*` 85.36, `CN1_35*` 230.85) | значення бібліотеки HYSYS, **відновлені з самого 301**: `M_i = wt%_i · μ / об.%_i` (`AI_Int_SG_V8`, рядки 30–63 і 66–99) для 33 із 34 компонентів моря; з ними μ збігається з файлом до 2e-14 на всіх трьох складах. Решта компонентів (суша й `TEG`) — з формули до підтвердження |
+| `LHV` | в Add Stream **немає** ні LHV компонентів, ні LHV суміші (пошук по всіх 13 аркушах). У 301 є лише LHV суміші: 35.5 (1D-2/370 Winter), 36.5 (1D-2/370 Summer), 55.5 (1D-1/370 Summer), рядок 101 аркушів SG, і щомісячний LHV FG (рядок 72). Відновити LHV компонентів із трьох сумішей неможливо (34 невідомі) | нейтральний дефолт: `LHV` у `COMPONENT` — необов'язкове поле; LHV суміші — необов'язкове поле кейсу `STREAM_CASE.LHV_STD`, його вводить чи імпортує методолог. Коли `COMPONENT.LHV` заповнять, методологія v1.2 може перейти на `REGSUM(… ROW.MOL_PCT * ROW.COMPONENT.LHV) / 100` без зміни моделі. **Відкрите лише одне:** з якого джерела замовник бере LHV (RQ-2a FEATURE-REGISTRY-TABLES) |
 
 **EF — округлення, а не обрізання (перевірено 2026-09-27).** Розбір §1.4 р.17 припускав
 `Truncate(44.01·…)`. На 11 різних складах файлу (3 SG і 8 місяців FG, де
@@ -1001,8 +1001,8 @@ EF_t_t     = Round(!EF_RAW, 3)                                   // округл
 (сире 1.8499748 → у файлі 1.85) і FG квітня (2.7100073 → 2.709). Жодна стала K не робить
 `Truncate(K·…)` правильним для всіх 11, а `Round(K·Σ(nC·x)/100/μ, 3)` — для будь-якої
 K ∈ [43.9987; 44.0018), тому `CST.M_CO2 = 44.00` (§6.2); 44.01 цей інтервал не містить.
-Звідси `EF_RAW` = 2.0869542 для прикладу A, а EF = 2.087 — те саме число, що й раніше, тож
-`CO2_GHG_t` = 0.5361514 не змінюється.
+Звідси `EF_RAW` = 2.1005617 для прикладу A, а EF = 2.101 — те саме число, що й раніше, тож
+`CO2_GHG_t` = 0.4964271 не змінюється.
 
 - `@Stream` приходить як `EntryRef` лише у версії `Strict` (R-12, крок `RT-23a`); `@HmbCase` —
   назва кейсу (`CASE_NAME`, «370 Winter»). Якщо шаблон v2 зробить `HmbCase` Lookup-колонкою на
@@ -1013,9 +1013,9 @@ K ∈ [43.9987; 44.0018), тому `CST.M_CO2 = 44.00` (§6.2); 44.01 цей і�
   псевдокомпоненти HYSYS мають `N_C = N_S = 0`.
 - `Rho20`: за робочим припущенням RQ-4 FEATURE-REGISTRY-TABLES густина — **вхід події**, тож
   колонка `Rho20` лишається й у шаблоні v2. Якщо замовник підтвердить збережене поле кейсу —
-  `Rho20 = REGFIELD(!CASE, 'RHO_STD')` (розбір §1.4 р.15: `μ/24.04` дає 0.9590, а не 0.9589).
+  `Rho20 = REGFIELD(!CASE, 'RHO_STD')` (розбір §1.4 р.15: `μ/24.04` дає 0.9495, а не 0.9494).
 - `LHV_MJ_Sm3` — поле кейсу `LHV_STD` (таблиця вище); для золотих A/C воно дорівнює LHV суміші
-  з файлу, 36.0412787449075. Порожнє поле кейсу дає `null` (R-11), і `MethodologyRequiredInput`
+  з файлу, 35.5. Порожнє поле кейсу дає `null` (R-11), і `MethodologyRequiredInput`
   (§5.7) не пускає такий рядок у розрахунок мовчки.
 - `SEL_*` (V-11) лишаються: формула №12 бере `!H2S_wt … !C2H6S_wt` замість `@…`.
 - ⚠ Записи FG (Pilot, Purge, події FG) складу потоку не мають: `@Stream` порожній, `REGFIND`
@@ -1023,9 +1023,9 @@ K ∈ [43.9987; 44.0018), тому `CST.M_CO2 = 44.00` (§6.2); 44.01 цей і�
   SG — склад потоку, FG — колонки лабораторного аналізу (§5.5) до кроку RG3. Ознака для формули —
   числова Formula-колонка `IsSG` за зразком `IsPilot`/`IsN2` (§5.2; поле `IsSG` у `FlareGasType`).
 
-Контрольні числа ті самі, що в AC-1 FEATURE-REGISTRY-TABLES і в §12.1: μ = 23.0544679,
-S = 17.2965447 мас.%, EF_RAW = 2.0869542 → EF = 2.087, LHV = 36.0412787, M = 0.2581915 т,
-SO2 = 0.0891735 т і 95.885 г/с, CO2 = 0.5361514 т (розбір §1.5 A, C).
+Контрольні числа ті самі, що в AC-1 FEATURE-REGISTRY-TABLES і в §12.1: μ = 22.8253482,
+S = 16.8732031 мас.%, EF_RAW = 2.1005617 → EF = 2.101, LHV = 35.5, M = 0.2374687 т,
+SO2 = 0.0800089 т і 86.031 г/с, CO2 = 0.4964271 т (розбір §1.5 A, C).
 
 Версія `1.1.0` читає склад SG із довідника. У шаблоні v2 колонки складу (`Mu`, `S_wt`, `T0_C`,
 wt% сполук, `LHV_MJ_Sm3`, `EF_t_t`) лишаються лише для FG до RG3; `Stream`/`HmbCase` переходять
@@ -1068,10 +1068,10 @@ HYSYS, відновлені з файлу; `M_S = 32.064`); формула `EF` 
 {
   "v": 1,
   "expr": "CONVERT(!V_Sm3 * @Rho20, 'kg', 't')",
-  "result": "0.2581914962", "unit": "t", "masked": null, "error": null,
+  "result": "0.237468675", "unit": "t", "masked": null, "error": null,
   "inputs": [
-    { "kind": "formula",  "code": "V_Sm3",  "value": "269.258",  "unit": "Sm3", "stepId": 88121 },
-    { "kind": "arg",      "code": "Rho20",  "value": "0.9589",   "unit": "kg_per_Sm3",
+    { "kind": "formula",  "code": "V_Sm3",  "value": "250.125",  "unit": "Sm3", "stepId": 88121 },
+    { "kind": "arg",      "code": "Rho20",  "value": "0.9494",   "unit": "kg_per_Sm3",
       "cell": { "table": "FLARE_RECORD", "row": "E-2026-01-001", "column": "Rho20" } },
     { "kind": "const",    "code": "K_MASS", "value": "0.0024",   "unit": "t_per_t",
       "constantId": 412, "substance": "NO2", "validFrom": "2026-01-01", "validTo": null,
@@ -1455,7 +1455,7 @@ RevoGrid 4.11 такий вигляд теж уміє: `ColumnGrouping` (`interf
                          [{ "label": "1" }, …]], "frozenColumns": 1 },
   "rows": [{ "key": "vol", "section": "volume", "kind": "data", "label": ["Gas Volume, Sm3", "Объем газа, ст.м3"],
              "format": "fixed:3", "intermediate": false }],
-  "cells": [[{ "v": "269.258000", "t": "n",
+  "cells": [[{ "v": "250.125000", "t": "n",
                "ref": { "periodKey": 202601, "rowKey": "E-2026-01-001", "attr": "calc_V_Sm3" },
                "status": "fetched" }]],
   "freshness": [{ "source": "pi-window", "at": "2026-09-27T15:00:07Z", "counts": { "noData": 0, "partial": 1 } }],
@@ -1528,12 +1528,12 @@ RevoGrid 4.11 такий вигляд теж уміє: `ColumnGrouping` (`interf
 │ ▾ HP_LP        │ │   Start date · Дата начала       │28.01.26│29.01.26│   │     │       │     ┄ │
 │   Tons         │ │   Duration (sec)                 │    930 │    545 │   │     │       │     ┄ │
 │   G/sec        │ │ ▾ Volume                                                                  │
-│                │ │   Gas Volume, Sm3 · Объем газа   │269.258⁽ᴾᴵ⁾│174.746│ │89.264│1177.766│    ┄ │
+│                │ │   Gas Volume, Sm3 · Объем газа   │250.125⁽ᴾᴵ⁾│174.746│ │89.264│1177.766│    ┄ │
 │                │ │ ▾ Limits                                                                  │
 │                │ │   Анализ: превышение             │   нет  │   нет  │   │     │       │     ┄ │
 │                │ │ ▸ Composition (RG2 · 68 rows)                                             │
 │                │ │ ▾ g/sec                                                                   │
-│                │ │   SO2                            │ 95.885 │106.189 │   │     │       │     ┄ │
+│                │ │   SO2                            │ 86.031 │106.189 │   │     │       │     ┄ │
 │                │ └──────────────────────────────────┴────────┴────────┴───┴─────┴───────┴─────┄ │
 └────────────────┴────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -1586,21 +1586,21 @@ RevoGrid 4.11 такий вигляд теж уміє: `ColumnGrouping` (`interf
 ```
 ┌ Why this number? ─────────────────────────────── ✕ ┐
 │ SO2 · g/sec · JAN event 1 (28.01 14:09:20)          │
-│ 95.885 g/s                         HSE301.FLARE 1.0 │
+│ 86.031 g/s                         HSE301.FLARE 1.0 │
 ├─────────────────────────────────────────────────────┤
 │ gsec = CONVERT(!tons, 't', 'g') / @DurationSec      │
-│  ├ tons (SO2) ............... 0.0891735 t      ›    │
+│  ├ tons (SO2) ............... 0.0800089 t      ›    │
 │  │  = M_t · (K_MASS + K_S·S_wt·ETA + (1−ETA)·W/100) │
-│  │  ├ M_t .................. 0.2581915 t      ›     │
-│  │  │  ├ V_Sm3 ............. 269.258 Sm3      ›     │
+│  │  ├ M_t .................. 0.2374687 t      ›     │
+│  │  │  ├ V_Sm3 ............. 250.125 Sm3      ›     │
 │  │  │  │  └ Volume_Sm3 · PI Total                   │
 │  │  │  │     HP_Flare_IA|Flow  28.01 14:09:20–14:24:50 (UTC+5)
 │  │  │  │     42 points · 100 % good · local integral│
 │  │  │  │     Sm3/h·s → Sm3 ×0.000277778 · 27.09 20:00│
-│  │  │  └ Rho20 ............. 0.9589 kg/Sm3          │
+│  │  │  └ Rho20 ............. 0.9494 kg/Sm3          │
 │  │  │     entered by D. Akhmetova 03.02 10:12       │
 │  │  ├ K_S (SO2) ............ 0.02   2026-01-01 → ∞  │
-│  │  ├ S_wt ................. 17.2965447 wt%         │
+│  │  ├ S_wt ................. 16.8732031 wt%         │
 │  │  └ ETA .................. 0.9984                 │
 │  └ DurationSec ............. 930 s                  │
 │     = ROUND(([End] − [Start]) · 86400, 0)           │
@@ -1611,7 +1611,7 @@ RevoGrid 4.11 такий вигляд теж уміє: `ColumnGrouping` (`interf
 
 - Дерево розкривається на вимогу (`›`); крихти вгорі — шлях назад.
 - Константа: значення, одиниця, вікно чинності, речовина, джерело, версія методології.
-- Вхід, що змінився після розрахунку, — рядок `info` «змінилося після розрахунку: було 0.9589,
+- Вхід, що змінився після розрахунку, — рядок `info` «змінилося після розрахунку: було 0.9494,
   зараз 0.9601» + «Перерахувати».
 - Клітинка зведення (max/Σ/YTD): спершу функція й фільтр, далі записи-внески (для `max` —
   переможець і наступні три), кожен веде в дерево свого запису (`…/views/{code}/explain`).
@@ -1652,7 +1652,7 @@ RevoGrid 4.11 такий вигляд теж уміє: `ColumnGrouping` (`interf
 │ WHEN    Start 28.01.2026 14:09:20 [PI]  End 14:24:50 [PI]
 │ WHAT    Category V8 [PI]   HMB 370 Winter [PI]      │
 │         Flare HP Flare – Island A [edited]  [Revert to PI value]
-│ VOLUME  269.258 Sm3 ● From PI · Total over the row window
+│ VOLUME  250.125 Sm3 ● From PI · Total over the row window
 │ ☐ Do not count this event                           │
 └─────────────────────────────────────────────────────┘
 ```
@@ -1670,11 +1670,11 @@ RevoGrid 4.11 такий вигляд теж уміє: `ColumnGrouping` (`interf
 │  Gas [SG ▾]  Nitrogen [No ▾]                        │
 │  Stream [1D-2 · HP Separator Gas ▾]  HMB [370 Winter ▾]
 │ VOLUME                                              │
-│  269.258 Sm3   ● From PI · 27.09 20:00  [Fetch again]
+│  250.125 Sm3   ● From PI · 27.09 20:00  [Fetch again]
 │  ( ) Enter manually                                  │
-│ COMPOSITION (until registry)   ▸ ρ 0.9589 · μ 23.05 · S 17.2965 …
+│ COMPOSITION (until registry)   ▸ ρ 0.9494 · μ 22.83 · S 16.8732 …
 │ PREVIEW                                  recalculates as you type
-│  M 0.25819 t · SO2 0.08917 t · SO2 95.885 g/s · Wist/Wsnd 0.0012
+│  M 0.23747 t · SO2 0.08001 t · SO2 86.031 g/s · Wist/Wsnd 0.0012
 │  Limits: volume 95 418 Sm3 · SO2 35 398.343 g/s — not exceeded
 ├─────────────────────────────────────────────────────┤
 │                          [Cancel]  [ Save event ]   │
@@ -1902,13 +1902,13 @@ RevoGrid 4.11 такий вигляд теж уміє: `ColumnGrouping` (`interf
 | B1 | «Чому це число?»: `GET …/calculation-trace`, `…/cell-provenance`, `…/views/{code}/explain`; `WhyPanel` у документі й представленні (~750 р., тести ≥ 40 %) | `src/Ecr.Application/Calculations/GetCellTraceHandler.cs`, `src/Ecr.Application/Documents/GetCellProvenanceHandler.cs`, `src/Ecr.Application/Views/ExplainViewCellHandler.cs` (нові), `src/Ecr.Api/Controllers/CalculationTraceController.cs` (новий), `src/Ecr.Web/src/features/trace/**` (нові), `src/Ecr.Web/src/pages/DocumentPage.tsx` (вкладка інспектора), `09-seed.sql` (`-- HSE301:B1`, `why.*`), тести | A3b, A1, B2 | дерево прикладу A містить PI-вікно з точками й константу з вікном; застарілий вхід позначений; L2 (закрито за замовчуванням). **Мутація:** не порівнювати поточне значення з `CalculationInput` → тест «змінилося після» червоний | паралельно з B3, B5 |
 | B5 | Переглядач: `DocumentViewPage`, `ViewTable` (нативна, липка шапка, секції), навігатор, чіпи місяців, пошук, перемикач проміжних, смуга свіжості, банер застарілості, клавіатура, друк (~700 р., лише клієнт) | `src/Ecr.Web/src/pages/DocumentViewPage.tsx`, `src/Ecr.Web/src/features/views/viewer/**` (нові), `src/Ecr.Web/src/app/routes.ts` (запис `documentView`), `src/Ecr.Web/src/app/router.tsx`, `src/Ecr.Web/src/features/documents/DocumentToolbar.tsx` (перемикач), `src/Ecr.Web/src/test/accessibility.part5.a11y.test.tsx` (новий), `09-seed.sql` (`-- HSE301:B5`, `viewer.*`) | B2 | `a11y (dark)`, `a11y (light)`, `renderFeedback` зелені; клавіатурний шлях тестом; `th` шапки має `colspan`. **Мутація:** прибрати `scope="colgroup"` → a11y-тест червоний | паралельно з B1, B3 |
 | B6 | Експорт XLSX представлення: `ViewExcelWriter`, `POST …/export`, кнопка (~600 р., тести ≥ 40 %) | `src/Ecr.Adapters.Excel/ViewExcelWriter.cs` (новий), `src/Ecr.Application/Views/ExportDocumentViewHandler.cs` (новий), `DocumentViewsController.cs` (після B2), `src/Ecr.Web/src/features/views/viewer/ViewToolbar.tsx` (після B5), тести `tests/Ecr.Adapters.Tests/ViewExcelWriterTests.cs` | B2, B3, B5 | у книзі злиття `C3:K3`, закріплення `B5`, числа — числами, формат `0.000`, аркуш «Document map» з посиланнями. **Мутація:** писати значення текстом → тест «тип комірки Number» червоний | послідовно |
-| B7 | Реєстр подій: шухляда події + `preview-calculation` + «Додати безперервні джерела» + статус об'єму (~750 р., тести ≥ 40 %) | `src/Ecr.Application/Calculations/PreviewRowCalculationHandler.cs` (новий), `src/Ecr.Api/Controllers/RowCalculationPreviewController.cs` (новий), `src/Ecr.Web/src/features/events/**` (нові), `DocumentPage.tsx` (після B1), `09-seed.sql` (`-- HSE301:B7`, `events.*`) | B1, A1 | попередній розрахунок прикладу A = 95.885 г/с без запису в БД; закритий період — помилка до збереження. **Мутація:** preview пише результат → тест «нічого не записано» червоний | послідовно |
+| B7 | Реєстр подій: шухляда події + `preview-calculation` + «Додати безперервні джерела» + статус об'єму (~750 р., тести ≥ 40 %) | `src/Ecr.Application/Calculations/PreviewRowCalculationHandler.cs` (новий), `src/Ecr.Api/Controllers/RowCalculationPreviewController.cs` (новий), `src/Ecr.Web/src/features/events/**` (нові), `DocumentPage.tsx` (після B1), `09-seed.sql` (`-- HSE301:B7`, `events.*`) | B1, A1 | попередній розрахунок прикладу A = 86.031 г/с без запису в БД; закритий період — помилка до збереження. **Мутація:** preview пише результат → тест «нічого не записано» червоний | послідовно |
 | B8 | Реєстр подій: походження з PI — чіп стану, замкнені поля з PI з «Виправити вручну» (`F2`), «Повернути значення з PI», банер зниклої події й «Не враховувати», «Отримати з PI зараз / за період»; `GET …/source-events`, `POST …/source-events/sync`, `POST …/source-events/{linkId}/revert` (ендпоінт + споживач, ~750 р., тести ≥ 40 %) | `src/Ecr.Application/Integration/SourceEventLinkHandlers.cs` (новий), `src/Ecr.Api/Controllers/DocumentSourceEventsController.cs` (новий), `src/Ecr.Web/src/features/events/EventOriginChip.tsx`, `LockedPiField.tsx`, `sourceEventLinksApi.ts` (нові), `src/Ecr.Web/src/features/events/EventEditorDrawer.tsx` (після B7), `09-seed.sql` (`-- HSE301:B8`, `events.origin.*`, `events.*`), тести, `accessibility.part5.a11y.test.tsx` (дописати), контракт — останнім | B7, A5b | «Повернути значення з PI» пише значення з `origin = Integration`, і наступна синхронізація знову веде поле; замкнене поле не приймає ввід без `F2`; `Missing` — `warn` з текстом; `sync` з `from`/`to` довше року → `ECR-INT-0422`; a11y обох тем. **Мутація:** `revert` пише з `origin = UserEdit` → тест «після повернення поле знову веде PI» червоний | послідовно |
 | B4 | Конструктор представлення: API (`templates/{id}/views…`), сторінка-редактор, пресети зведень, перегляд на реальному документі (~800 р., тести ≥ 40 %) | `src/Ecr.Application/Views/ViewDefinitionHandlers.cs` (новий), `src/Ecr.Api/Controllers/TemplateViewsController.cs` (новий), `src/Ecr.Web/src/features/views/constructor/**` (нові), `routes.ts`/`router.tsx` (після B5), `09-seed.sql` (`-- HSE301:B4`, `viewDef.*`) | B5, B3 | пресет «як HP_LP_gsec» дає дерево листків §8.6; публікація з помилкою макета неможлива, фокус на полі (L9). **Мутація:** не перевіряти `aggregateNotNumeric` → тест червоний | послідовно |
 | I1 | Пакет HSE301: довідники §5.3 (з `Season`), шаблон §5.2, методологія §6 (константи з вікнами), **структура** мапінгу подій і прив'язки PI (колонки й режим об'єму; імена шаблону й атрибутів адміністратор обирає з каталогу на середовищі — у пакеті їх немає), представлення 6 аркушів; фікстура 2026 з файлу; золоті тести | `tools/hse301/*.json`, `tools/hse301/Install-Hse301.ps1` (нові), `tests/Ecr.Scenarios.Tests/Hse301/**` (нові: фікстура 94 записів, фейкове джерело подій, `Hse301GoldenTests.cs`, `Hse301SourceEventsScenarioTests.cs`, `Hse301SummaryReconciliationTests.cs`) | B3, B4, B8 | §12: A/B/C, NO2 січня, 2 304 співвідношення зведень — 0 розбіжностей; §12.5 G-E1…G-E6. **Мутація:** `ETA = 0.998` → SO2 A червоний; фейкова подія з `Category = V9` → рядок зникає з аркуша `AI_Int_SG_V8` і з'являється у V9 | послідовно |
 | I2 | E2E і знімки: шлях «подія PI (фейк) → рядок → об'єм PI за вікном (фейк) → перерахунок → представлення → Чому? → XLSX» і «виправити вручну → синхронізація не перетирає» | `src/Ecr.Web/e2e/hse301View.spec.ts` (новий), `src/Ecr.Web/e2e/screenshots.spec.ts` (2 знімки: SG_V8 світла/темна) | I1 | `tools/e2e-stand.ps1` і `tools/smoke.ps1` з окремого worktree — зелені; знімки в PR поруч з аркушем файлу | послідовно |
 | I3 | Документація: `B24-hse301-view.md`; позначки «реалізовано» в цьому документі. V-1…V-15 уже внесено в реєстр як `D-149`, `D-171…D-184` (2026-09-27); V-16…V-25 — як `D-185…D-194` (за делегуванням, 2026-09-27) | `docs/reference/backend/B24-hse301-view.md`, `docs/build/FEATURE-HSE301-VIEW.md` | I2 | `git grep` посилань на цей документ зелений; `JournalIntegrityTests` зелений | послідовно |
-| RG1 | Методологія v1.1 зі складом SG із довідника (§6.5); шаблон v2: `Stream`/`HmbCase` на `STREAM`/`STREAM_CASE`, колонки складу лишаються лише для FG | методологія й шаблон — дані в `tools/hse301/*.json`; тести `Hse301GoldenTests.cs` | I1; FEATURE-REGISTRY-TABLES `RT-23a` (методологія бачить довідник), `RT-23b` (публікація з функціями довідників); дані `STREAM`…`GAS_COMPOSITION` — імпортом `RT-18b` або CSV; `COMPONENT` — профілем `ADDSTREAM_COMPONENTS` (FEATURE-REGISTRY-TABLES §11.4) | ті самі числа A/B/C з точністю DoD §6.5; зведення — 0 розбіжностей; `EF` = значенню файлу на 11 складах. **Мутація:** μ з поля кейсу `MW_HYSYS` (23.05, `Molecular_Weight` HYSYS) замість складу (23.0544679) → червоний (розбір §3); `Round` → `Truncate` у `EF_t_t` → червоний 1D-1/370 Summer | послідовно |
+| RG1 | Методологія v1.1 зі складом SG із довідника (§6.5); шаблон v2: `Stream`/`HmbCase` на `STREAM`/`STREAM_CASE`, колонки складу лишаються лише для FG | методологія й шаблон — дані в `tools/hse301/*.json`; тести `Hse301GoldenTests.cs` | I1; FEATURE-REGISTRY-TABLES `RT-23a` (методологія бачить довідник), `RT-23b` (публікація з функціями довідників); дані `STREAM`…`GAS_COMPOSITION` — імпортом `RT-18b` або CSV; `COMPONENT` — профілем `ADDSTREAM_COMPONENTS` (FEATURE-REGISTRY-TABLES §11.4) | ті самі числа A/B/C з точністю DoD §6.5; зведення — 0 розбіжностей; `EF` = значенню файлу на 11 складах. **Мутація:** μ з поля кейсу `MW_HYSYS` (22.83, `Molecular_Weight` HYSYS) замість складу (22.8253482) → червоний (розбір §3); `Round` → `Truncate` у `EF_t_t` → червоний 1D-1/370 Summer | послідовно |
 | RG2 | Секція «Склад» представлення: 34 компоненти vol%/wt%, контроль Σ = 100 | `src/Ecr.Application/Views/ViewRecordReader.cs` (атрибути `reg_*`), `tools/hse301/views.json` | RG1; FEATURE-REGISTRY-TABLES `RT-22` (знімок довідників) | рядок «Сумма должна быть равна 100» = 100.0000000000 для 1D-2/370 Winter | послідовно |
 | RG3 | Лабораторний аналіз FG: мг/м3 → об.% (22.414), N2 балансом, похідні властивості | `tools/hse301/*.json`, тести | RG1 | склад січня FG збігається з `AI_Cont_FG_V7` (похибка ≤ 0.05 %, розбір §1.4 р.24) | послідовно |
 | F4b | (за потреби) PI Web API `summary`/`interpolated` і `ReadEventsAsync` через `eventframes/search` (форма запиту — `as-is/03-pi-af-integration.md` §4) | `src/Ecr.Adapters.PiAf/PiWebApiDataSource.cs`, тести | F4e | серверний Total = локальному на фейковому транспорті; події з фейкового `eventframes/search` = тим самим подіям із PI SQL Client | паралельно будь-коли після F4e |
@@ -2043,9 +2043,9 @@ FEATURE-REGISTRY-TABLES (`IRegistrySnapshotLoader`, §5.7, `RT-22`), а не в�
 
 | # | Що | Вхід | Очікувано |
 |---|---|---|---|
-| G-A1 | `M_t`, подія 28.01 | V 269.258, ρ 0.9589 | 0.2581914962 т |
-| G-A2 | `tons[SO2]` | + S 17.2965447 | 0.0891735 т |
-| G-A3 | `gsec[SO2]` | + 930 с | 95.885 г/с |
+| G-A1 | `M_t`, подія 28.01 | V 250.125, ρ 0.9494 | 0.237468675 т |
+| G-A2 | `tons[SO2]` | + S 16.8732031 | 0.0800089 т |
+| G-A3 | `gsec[SO2]` | + 930 с | 86.031 г/с |
 | G-A4 | прапорець | V_LIM 95 418; SO2_LIM 35 398.343 | «нет» |
 | G-A5 | `HP_LP_tons` Sour · Jan · V8 · HP, NO2 | 9 подій | 0.0027104636 т; V = 1 177.766 |
 | G-A6 | `HP_LP_gsec` Sour · Jan · V8 · HP (max), SO2 | 9 подій | 142.525 г/с |
@@ -2054,7 +2054,7 @@ FEATURE-REGISTRY-TABLES (`IRegistrySnapshotLoader`, §5.7, `RT-22`), а не в�
 | G-B2 | `tons[CO]` Pilot · Jan | ρ 0.7631 | 0.1101428016 т |
 | G-B3 | `gsec[CO]` Pilot · Jan | 2 678 400 с | 0.041123 г/с |
 | G-B4 | `HP_LP_gsec` Jan · Continuous · HP (sum), CO | Pilot + Purge | 0.3790546 г/с |
-| G-C1 | `CO2_GHG_t` | EF 2.087 | 0.5361514 т |
+| G-C1 | `CO2_GHG_t` | EF 2.101 | 0.4964271 т |
 | G-C2 | `CH4_GHG_t`, `N2O_GHG_t` | NCV 37.58607 | 9.7044e-6 т, 9.7044e-7 т |
 | G-N | NO2 Jan YTD | 0.9903959 + 0.0454866 | 1.0358825 г/с |
 | G-N2 | азотні події серпня й вересня | 18 подій | викиди 0; `Nitrogen` V = 586.162 |
@@ -2098,7 +2098,7 @@ FEATURE-REGISTRY-TABLES (`IRegistrySnapshotLoader`, §5.7, `RT-22`), а не в�
 
 | # | Що | Вхід | Очікувано |
 |---|---|---|---|
-| G-E1 | подія з EF → рядок → розрахунок = приклад A | EF 28.01.2026 09:09:20Z–09:24:50Z, `Category = V8`, кейс «370 Winter», факел HP; об'єм — (а) атрибут EF 269.258 Sm3, (б) `RowWindow` на фейкових точках з Total 269.258 | рядок `EF-…` зі `Start` 28.01 14:09:20 і `End` 14:24:50 (Asia/Atyrau), `DurationSec` 930; `M_t` 0.2581914962 т; `gsec[SO2]` 95.885 г/с; подія в аркуші `AI_Int_SG_V8`, стовпець JAN/1 — **однаково в обох режимах об'єму** |
+| G-E1 | подія з EF → рядок → розрахунок = приклад A | EF 28.01.2026 09:09:20Z–09:24:50Z, `Category = V8`, кейс «370 Winter», факел HP; об'єм — (а) атрибут EF 250.125 Sm3, (б) `RowWindow` на фейкових точках з Total 250.125 | рядок `EF-…` зі `Start` 28.01 14:09:20 і `End` 14:24:50 (Asia/Atyrau), `DurationSec` 930; `M_t` 0.237468675 т; `gsec[SO2]` 86.031 г/с; подія в аркуші `AI_Int_SG_V8`, стовпець JAN/1 — **однаково в обох режимах об'єму** |
 | G-E2 | повторна синхронізація | те саме вікно ще раз | нуль змінених комірок, нуль нових рядків, `aud.CellChange` не росте |
 | G-E3 | ручна правка не перетирається | людина змінила `Category` на V9, у PI лишилося V8 | після синхронізації — V9, стан `Synced` + `KeptManual = [Category]`; «Повернути значення з PI» → V8, і наступна синхронізація знову веде поле |
 | G-E4 | зникла подія | EF прибрали з фейкового джерела | `Missing`, рядок і числа ті самі; «Не враховувати» → усі виходи рядка 0, подія лишається в реєстрі; той самий прогін із `Truncated` — `Missing` не ставиться |

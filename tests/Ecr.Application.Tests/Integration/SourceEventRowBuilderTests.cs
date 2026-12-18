@@ -49,12 +49,12 @@ public sealed class SourceEventRowBuilderTests
     public void Число_текст_і_назва_події_пишуться_прямо()
     {
         var built = Build(
-            Ev(Attr("Volume", numeric: 269.258m), Attr("Note", text: "night flaring")),
+            Ev(Attr("Volume", numeric: 250.125m), Attr("Note", text: "night flaring")),
             Field(3, "Volume", CellDataType.Decimal, "Volume"),
             Field(4, "Note", CellDataType.String, "Note"),
             Field(5, "Title", CellDataType.String, SourceEventMap.NameAttribute));
 
-        Assert.Equal(269.258m, Assert.IsType<decimal>(Cell(built, 3).Raw));
+        Assert.Equal(250.125m, Assert.IsType<decimal>(Cell(built, 3).Raw));
         Assert.Equal("night flaring", Cell(built, 4).Raw);
         Assert.Equal("Flaring", Cell(built, 5).Raw);
     }

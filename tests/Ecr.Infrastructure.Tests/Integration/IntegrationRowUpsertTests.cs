@@ -51,7 +51,7 @@ public sealed class IntegrationRowUpsertTests(SqlServerFixture sql)
         var stand = await ArrangeAsync();
         var key = IntegrationRowUpsert.EventRowKey(Guid.NewGuid().ToString());
 
-        var result = await RunAsync(stand, new RowStoreHook(), Row(key, stand, "V8", 269.258m, Start, stand.OwnEntryId));
+        var result = await RunAsync(stand, new RowStoreHook(), Row(key, stand, "V8", 250.125m, Start, stand.OwnEntryId));
 
         Assert.Equal(4, result.Applied);
         Assert.Empty(result.KeptManual);
@@ -60,7 +60,7 @@ public sealed class IntegrationRowUpsertTests(SqlServerFixture sql)
 
         var cells = await CellsAsync(stand, key);
         Assert.Equal("V8", cells[stand.Text].Text);
-        Assert.Equal(269.258m, cells[stand.Number].Numeric);
+        Assert.Equal(250.125m, cells[stand.Number].Numeric);
         Assert.Equal(Start, cells[stand.Date].Date);
         Assert.Equal(stand.OwnEntryId, cells[stand.Lookup].EntryId);
         Assert.Equal($"{stand.SvcId}|Integration", await LastChangeAsync(stand, key, stand.Lookup));
@@ -218,7 +218,7 @@ public sealed class IntegrationRowUpsertTests(SqlServerFixture sql)
     {
         var stand = await ArrangeAsync();
         var key = IntegrationRowUpsert.EventRowKey(Guid.NewGuid().ToString());
-        var row = Row(key, stand, "V8", 269.258m, Start, stand.OwnEntryId);
+        var row = Row(key, stand, "V8", 250.125m, Start, stand.OwnEntryId);
 
         await RunAsync(stand, new RowStoreHook(), row);
         var version = await RowVersionAsync(stand, key);
