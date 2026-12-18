@@ -2264,6 +2264,8 @@ public interface ICollectionStore
 }
 ```
 
+> ✎ огляд L #1312 MED-2: `ISourceElementKeyStore` (`src/Ecr.Application/Ports/ISourceElementKeyStore.cs`) — пам'ять власників адрес збору `ext.SourceElementKey` (адреса → ID елемента AF): `GetElementKeysAsync(sourceEntityId)`, `AddElementKeysAsync(sourceEntityId, keys)` (запис ідемпотентний, наявний не перезаписується). Реалізує `CollectionStore`; збирач бере його через `store is ISourceElementKeyStore` і передає власників у `ITemplateElementExpansionSource.ExpandTemplateAttributeElementsAsync(…, keyOwners, …)` — природний ключ сирої точки не переїжджає, коли в AF зʼявляється однойменний елемент.
+
 ---
 
 
