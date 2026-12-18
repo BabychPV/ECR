@@ -1,7 +1,5 @@
-import { clearNeedsInput, publishNeedsInput, publishUnmountedTables } from './needsInputStore';
-import { documentRequiredInputsKey, getDocumentRequiredInputs, getRequiredInputs, requiredInputsKey, seedRequiredInputs } from './requiredInputsServer';
-import { QueryClientContext, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useContext, useEffect, useRef, useState, type JSX, type ReactNode, type RefObject } from 'react';
+import { QueryClientContext } from '@tanstack/react-query';
+import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type JSX, type ReactNode, type RefObject } from 'react';
 import { GridHeight, useGridFitHeight } from './gridFitHeight';
 import { Box, Button, Group, Skeleton, Stack, Text } from '@mantine/core';
 import type { DocumentTableDto } from '@/api/types';
@@ -389,7 +387,11 @@ export function SheetTables({
 
   return (
     <>
-      {hasQueryClient && <RequiredInputsPublisher documentId={documentId} periodKey={periodKey} tables={tables} mounted={mounted} />}
+      {hasQueryClient && (
+        <Suspense fallback={null}>
+          <RequiredInputsPublisher documentId={documentId} periodKey={periodKey} tables={tables} mounted={mounted} />
+        </Suspense>
+      )}
       {tables.map((table) => {
         const id = table.tableInstanceId;
         const isMounted = mounted.has(id);
@@ -530,86 +532,5 @@ export function LazyTablePlaceholder({
   );
 }
 
-/**
- * ✎ DOCUX L6-клієнт (контракт doc-ux-server): порожні обов'язкові входи КОЖНОЇ таблиці аркуша — з сервера, по всіх рядках.
- * Змонтована сітка публікує власну модель (сервер + миттєві правки); за незмонтовані таблиці публікує цей вузол —
- * лічильник «Submit», F8 і вкладка аркуша бачать увесь аркуш. Таблиця, чий перелік ще не прийшов чи не прочитався, —
- * «ще не перевірено» (рядок «Cannot submit…» каже про неї прямо).
- */
-function RequiredInputsPublisher({
-  documentId,
-  periodKey,
-  tables,
-  mounted,
-}: {
-  readonly documentId: number;
-  readonly periodKey: number;
-  readonly tables: readonly DocumentTableDto[];
-  readonly mounted: ReadonlySet<number>;
-}): null {
-  // ✎ perf-missing-inputs-panel: ОДИН запит на документ і період (доти — по запиту на таблицю: doc 96 ~83 на період); перелік
-  // розкладається в кеш таблиць, який читають і цей вузол, і змонтовані сітки. Ті самі вузли аркушів документа (ключ однаковий)
-  // спільно чекають один запит.
-  const queryClient = useQueryClient();
-  const batch = useQuery({
-    queryKey: documentRequiredInputsKey(documentId, periodKey),
-    queryFn: () => getDocumentRequiredInputs(documentId, periodKey),
-    retry: false,
-    staleTime: 30_000,
-    // Повернення у вікно (з Excel) перечитувало б перелік; свіжість після правки дає `refreshRequiredInputsAfterSave`.
-    refetchOnWindowFocus: false,
-  });
-  useEffect(() => {
-    // Відповідь без очікуваної форми (старший сервер, заглушка) — таблиці лишаються «не перевірено», а не збій сторінки.
-    if (batch.data !== undefined && Array.isArray(batch.data.tables)) {
-      seedRequiredInputs(queryClient, documentId, batch.data, batch.dataUpdatedAt);
-    }
-  }, [batch.data, batch.dataUpdatedAt, documentId, queryClient]);
-  // Кеш таблиць — без власного запиту: його наповнює перелік документа, а після збереження рядка — перечитування таблиці.
-  const required = useQueries({
-    queries: tables.map((table) => ({
-      queryKey: requiredInputsKey(documentId, table.tableInstanceId),
-      queryFn: () => getRequiredInputs(documentId, table.tableInstanceId),
-      enabled: false,
-    })),
-  });
-  const requiredSignature = required.map((query) => query.dataUpdatedAt).join(',');
-  const mountedSignature = [...mounted].sort((a, b) => a - b).join(',');
-  useEffect(() => {
-    let unknown = 0;
-    tables.forEach((table, index) => {
-      if (mounted.has(table.tableInstanceId)) return;
-      const raw = required[index]?.data;
-      // Відповідь без очікуваної форми (старший сервер, заглушка) — «не перевірено», а не збій сторінки.
-      const data = raw !== null && raw !== undefined && Array.isArray(raw.cells) ? raw : undefined;
-      if (data === undefined) {
-        unknown += 1;
-        clearNeedsInput(table.tableInstanceId, periodKey);
-        return;
-      }
-      publishNeedsInput({
-        tableInstanceId: table.tableInstanceId,
-        tableDefId: table.tableDefId,
-        periodKey,
-        order: table.tableInstanceId,
-        labelOffset: 0,
-        cells: data.cells.map((cell, position) => ({
-          rowKey: cell.rowKey,
-          columnCode: cell.columnCode,
-          level: cell.level === 'block' ? ('block' as const) : ('warn' as const),
-          source: 'methodology' as const,
-          methodologies: cell.methodologies,
-          rowIndex: position,
-          columnIndex: 0,
-        })),
-      });
-      // ✎ Сервер обрізав перелік (стеля відповіді) — таблицю перевірено не до кінця: рядок «Cannot submit…» це каже.
-      if (data.truncated) unknown += 1;
-    });
-    publishUnmountedTables(unknown);
-    // `required` — масив нового посилання щорендеру; підпис — час даних кожного запиту.
-  }, [requiredSignature, mountedSignature, tables, periodKey]);
-  useEffect(() => () => publishUnmountedTables(0), []);
-
-  return null;
-}
+// ✎ perf-missing-inputs-panel: вузол публікації переліку — ліниво (див. `RequiredInputsPublisher.tsx`).
+const RequiredInputsPublisher = lazy(() => import('./RequiredInputsPublisher').then((module) => ({ default: module.RequiredInputsPublisher })));
