@@ -32,6 +32,10 @@ describe('structureChangeReasonText', () => {
     'integrationAudit.rowWindowCreated',
     'integrationAudit.rowWindowChanged',
     'integrationAudit.rowWindowDeleted',
+    // D-603: прив'язка комірки до PI
+    'integrationAudit.cellBindingCreated',
+    'integrationAudit.cellBindingChanged',
+    'integrationAudit.cellBindingRemoved',
     'integrationAudit.sourceEntityCreated',
     'integrationAudit.sourceEntityBound',
     'integrationAudit.sourceEntityUnbound',

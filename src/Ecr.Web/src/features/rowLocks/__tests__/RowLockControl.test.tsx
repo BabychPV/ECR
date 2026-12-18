@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import type { JSX } from 'react';
 import { apiFetch } from '@/api/client';
 import type { TableSliceDto } from '@/api/types';
-import type { RowLockDto } from '@/features/documents/rowLocks/api';
+import { rowLocksKey, type RowLockDto } from '@/features/documents/rowLocks/api';
 import { publishFocus, resetFocus } from '@/features/grid/focusStore';
 import { testTheme } from '@/test/render';
 import { RowLockControl } from '../RowLockControl';
@@ -244,6 +244,21 @@ describe('RowLockControl (B139)', () => {
       note: null,
     });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  /**
+   * ✎ rowlock-split: оновлення після створення — пропом із сітки (`useRowLocksRefresh`), бо лінивий діалог не імпортує
+   * її модулів (бюджет PSS-20). Мутація: не передати `refresh` діалогу (порожня функція) → перелік не стає застарілим.
+   */
+  it('після створення перелік блокувань документа за період стає застарілим', async () => {
+    const client = show(['Document.View', 'Document.RowLock']);
+    const locksKey = rowLocksKey(DocumentId, PeriodKey);
+    client.setQueryData(locksKey, []);
+    expect(client.getQueryState(locksKey)?.isInvalidated).toBe(false);
+
+    await lockFocusedRowThroughDialog();
+
+    await waitFor(() => expect(client.getQueryState(locksKey)?.isInvalidated).toBe(true));
   });
 
   /*

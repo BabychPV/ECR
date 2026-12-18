@@ -103,7 +103,11 @@ public sealed partial class PatchCellsHandler(
 
     // ✎ B75: блокування рядків — повторно під замком аркуша (`RowLocks.RowLockRecheck`). `null` (прямий конструктор у
     // тестах) — перевірки під замком немає; у проді вприснуте завжди.
-    IRowLockStore? rowLocks = null)
+    IRowLockStore? rowLocks = null,
+
+    // ✎ D-603 (крок 5): прив'язки комірок до PI і значення PI — ручне значення замість PI й повернення до PI. `null`
+    // (прямий конструктор у тестах) — прив'язок немає, поведінка до D-603.
+    ICellSourceCatalog? cellSources = null)
 {
     /// <summary>Застосовує зміни.</summary>
     /// <exception cref="ConcurrencyConflictException">
@@ -3405,12 +3409,12 @@ public sealed partial class PatchCellsHandler(
         IReadOnlyDictionary<CellAddress, CellValueData> previous,
         CancellationToken ct)
     {
-        var (overrideReasons, restored) = AuditOverrides(context, changes);
+        var (overrideReasons, restored, sourced) = AuditOverrides(context, changes);
         await audit.WriteCellChangesAsync(
             BuildAuditRecords(
                 request, changes.Upserts, changes.Deletes, context.UserId, now, context.Instance.DocumentId,
                 changes.RowKeyById, previous, isLateEdit, AuditCorrelationId(), context.OutOfWindow,
-                overrideReasons: overrideReasons, restored: restored),
+                overrideReasons: overrideReasons, restored: restored, sourced: sourced),
             ct).ConfigureAwait(false);
     }
 
@@ -3903,7 +3907,8 @@ public sealed partial class PatchCellsHandler(
         HashSet<CellAddress>? outOfWindow = null,
         IReadOnlySet<string>? overwrittenRowKeys = null,
         IReadOnlyDictionary<CellAddress, string>? overrideReasons = null,
-        IReadOnlySet<CellAddress>? restored = null)
+        IReadOnlySet<CellAddress>? restored = null,
+        IReadOnlySet<CellAddress>? sourced = null)
     {
         var records = new List<CellChangeRecord>(upserts.Count + deletes.Count);
 
@@ -3940,21 +3945,27 @@ public sealed partial class PatchCellsHandler(
             // ⚠ Сама комірка при цьому записується, як і доти (версія рядка,
             // перерахунок — без змін): журнал змін фіксує ЗМІНИ ЗНАЧЕНЬ, а не
             // факт натиску Enter.
-            if (previous.TryGetValue(u.Address, out var was) && was == u.Value)
+            // ✎ D-603: повернення до PI — запис журналу і тоді, коли число PI збіглося з ручним: знято позначку.
+            var sourceRestore = restored?.Contains(u.Address) == true;
+            if (!sourceRestore && previous.TryGetValue(u.Address, out var was) && was == u.Value)
             {
                 continue;
             }
 
             // ✎ D-461: ручне значення замість формули — власне походження й причина (перемагає Import).
+            // ✎ D-603: замість PI — SourceOverride; повернення до PI (значення PI в комірку) — SourceRestored.
             var overrideReason = overrideReasons?.GetValueOrDefault(u.Address);
+            var bySource = sourced?.Contains(u.Address) == true;
             records.Add(new CellChangeRecord(
                 now, u.Address, DocumentId: documentId,
                 RowKey: rowKeyById.GetValueOrDefault(u.Address.TableRowId, string.Empty),
                 OldValue: Was(previous, u.Address), NewValue: Describe(u.Value),
                 userId,
-                overrideReason is null
-                    ? OriginOf(rowKeyById.GetValueOrDefault(u.Address.TableRowId, string.Empty))
-                    : CellChangeOrigins.FormulaOverride,
+                sourceRestore
+                    ? CellChangeOrigins.SourceRestored
+                    : overrideReason is null
+                        ? OriginOf(rowKeyById.GetValueOrDefault(u.Address.TableRowId, string.Empty))
+                        : bySource ? CellChangeOrigins.SourceOverride : CellChangeOrigins.FormulaOverride,
                 isLateEdit,
                 CorrelationId: correlationId,
                 IsOutOfWindow: outOfWindow?.Contains(u.Address) == true,
@@ -3978,7 +3989,7 @@ public sealed partial class PatchCellsHandler(
                 OldValue: Was(previous, d), NewValue: null,
                 userId,
                 restored?.Contains(d) == true
-                    ? CellChangeOrigins.FormulaRestored
+                    ? sourced?.Contains(d) == true ? CellChangeOrigins.SourceRestored : CellChangeOrigins.FormulaRestored
                     : OriginOf(rowKeyById.GetValueOrDefault(d.TableRowId, string.Empty)),
                 isLateEdit,
                 CorrelationId: correlationId,

@@ -74,6 +74,12 @@ public sealed class SourceEntityConfiguration : IEntityTypeConfiguration<SourceE
         builder.Property(x => x.ValidToAttribute).HasMaxLength(SourceEntity.MaxValidityAttributeLength);
         // PI-FLOW-C2 (AC-8): атрибут бізнес-ключа, nullable — наявні рядки зіставляються за ID, як раніше.
         builder.Property(x => x.KeyAttribute).HasMaxLength(SourceEntity.MaxKeyAttributeLength);
+        // ✎ all1217-pi-data-flow: ID елемента AF (імена не унікальні) і його стан; nullable / 0 — наявні рядки «не визначено»,
+        // збираються за іменем, як раніше, доки звірка (ResolveSourceElementIdsHandler) не визначить ID.
+        builder.Property(x => x.ExternalElementId).HasMaxLength(SourceEntity.MaxExternalElementIdLength);
+        builder.Property(x => x.ElementIdState).HasColumnType("tinyint");
+        builder.ToTable("SourceEntity", "ext", t => t.HasCheckConstraint(
+            "CK_SE_ElementIdState", "[ElementIdState] BETWEEN 0 AND 3"));
         builder.ToTable("SourceEntity", "ext", t => t.HasCheckConstraint(
             "CK_SE_OnMissingInSource", "[OnMissingInSource] IN (0, 1, 2)"));
 
@@ -270,6 +276,29 @@ public sealed class RawDataPointConfiguration : IEntityTypeConfiguration<RawData
                .HasConstraintName("FK_RDP_Entity");
         builder.HasOne<Unit>().WithMany().HasForeignKey(x => x.UnitId)
                .HasConstraintName("FK_RDP_Unit");
+    }
+}
+
+/// <summary>✎ огляд L #1312 MED-2: конфігурація власників адрес збору.</summary>
+public sealed class SourceElementKeyConfiguration : IEntityTypeConfiguration<SourceElementKey>
+{
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<SourceElementKey> builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        builder.ToTable("SourceElementKey", "ext");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.SourcePath).HasMaxLength(SourceElementKey.MaxSourcePathLength).IsRequired();
+        builder.Property(x => x.ElementId).HasMaxLength(SourceEntity.MaxExternalElementIdLength).IsRequired();
+
+        // ⛔ Одна адреса — один власник: запис ідемпотентний (`WHERE NOT EXISTS`), паралельний прогін не переприсвоїть.
+        builder.HasIndex(x => new { x.SourceEntityId, x.SourcePath })
+               .IsUnique().HasDatabaseName("UQ_SourceElementKey");
+
+        // Сутності видаляються лише м'яко (кошик) — FK без каскаду, як у сирих точок (FK_RDP_Entity).
+        builder.HasOne<SourceEntity>().WithMany().HasForeignKey(x => x.SourceEntityId)
+               .HasConstraintName("FK_SEK_Entity");
     }
 }
 

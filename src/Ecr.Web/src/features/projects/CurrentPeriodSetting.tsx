@@ -1,5 +1,5 @@
 import { useState, type JSX } from 'react';
-import { Badge, Button, Group, Modal, Select, Stack, Text, Textarea } from '@mantine/core';
+import { Button, Group, Modal, Select, Stack, Text, Textarea } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
@@ -10,7 +10,7 @@ import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { projectsQuery } from './allProjects';
-import { SettingsAction } from './SettingsAction';
+import { SettingRow } from './SettingRow';
 
 // ⚠ Прямо зі схеми: `api/types.ts` — спільний файл.
 type CurrentPeriodSettingDto = components['schemas']['CurrentPeriodSettingDto'];
@@ -132,61 +132,42 @@ export function CurrentPeriodSetting({
   const pinned = data?.mode === 'Pinned';
 
   return (
-    <Stack gap="xs" data-current-period-mode={data?.mode ?? ''}>
+    <>
       {data !== undefined && (
-        <>
-          <Group gap="xs">
-            <Text size="sm">{t('projectSettings.currentIs', { period: label(data.currentPeriodKey) })}</Text>
-            <Badge
-              variant={pinned ? 'outline' : 'light'}
-              {...(pinned ? { color: 'statusWarning' } : {})}
-              data-current-period-badge=""
-            >
-              {pinned
-                ? t('projectSettings.modePinned', { period: label(data.currentPeriodKey) })
-                : t('projectSettings.modeAuto')}
-            </Badge>
-          </Group>
-          {pinned && data.pinnedReason !== null && (
-            <Text size="xs" c="dimmed">
-              {t('projectSettings.pinnedReason', { reason: data.pinnedReason })}
-            </Text>
-          )}
-          {/*
-           * ✎ UAT project-settings (людина 08.11: «By date it would be January 2026» у листопаді): автоматичний
-           * період — НЕ місяць сьогоднішньої дати, а найраніший відкритий (`PeriodStateCalculator.SelectCurrentPeriod`,
-           * D-77). Текст тепер так і каже, а коли він не збігається з сьогоднішнім місяцем — пояснює чому.
-           */}
-          <Text size="xs" c="dimmed" data-current-period-explain="">
-            {automaticExplanation(data.automaticPeriodKey, calendar?.periodKind, label, new Date())}
-          </Text>
-        </>
-      )}
-
-      {canConfigure && data !== undefined && (
-        <Stack gap="xs" align="flex-start">
-          <SettingsAction id="pin" description={t('projectSettings.pinActionDesc')}>
-            {(describedBy) => (
-              <Button variant="default" onClick={openPin} aria-describedby={describedBy}>
-                {t('projectSettings.pinAction')}
-              </Button>
-            )}
-          </SettingsAction>
-          {pinned && (
-            <Button
-              variant="default"
-              loading={backLoading}
-              disabled={backToAuto.isPending}
-              onClick={() => backToAuto.mutate()}
-            >
-              {t('projectSettings.backToAuto')}
-            </Button>
-          )}
-        </Stack>
+        <SettingRow
+          id="current-period"
+          label={t('projectSettings.currentPeriod')}
+          help={t('projectSettings.pinActionDesc')}
+          value={label(data.currentPeriodKey)}
+          sub={pinned && data.pinnedReason !== null ? t('projectSettings.pinnedReason', { reason: data.pinnedReason }) : null}
+          status={
+            pinned
+              ? t('projectSettings.modePinned', { period: label(data.currentPeriodKey) })
+              : t('projectSettings.modeAuto')
+          }
+          statusColor={pinned ? 'statusWarning' : undefined}
+          statusAttr={{ 'data-current-period-badge': '' }}
+          rowAttr={{ 'data-current-period-mode': data.mode }}
+          action={canConfigure ? { name: t('projectSettings.pinAction'), onClick: openPin } : null}
+        />
       )}
 
       <Modal opened={pinning} onClose={() => setPinning(false)} title={t('periods.pin')}>
         <Stack gap="xs">
+          <Text size="sm" c="dimmed">
+            {t('projectSettings.pinActionDesc')}
+          </Text>
+          {/*
+           * ✎ UAT project-settings (людина 08.11: «By date it would be January 2026» у листопаді): автоматичний
+           * період — НЕ місяць сьогоднішньої дати, а найраніший відкритий (`PeriodStateCalculator.SelectCurrentPeriod`,
+           * D-77). Текст так і каже, а коли він не збігається з сьогоднішнім місяцем — пояснює чому. ✎ 18.12: пояснення
+           * — тут, у діалозі, а не на сторінці.
+           */}
+          {data !== undefined && (
+            <Text size="xs" c="dimmed" data-current-period-explain="">
+              {automaticExplanation(data.automaticPeriodKey, calendar?.periodKind, label, new Date())}
+            </Text>
+          )}
           <Select
             required
             label={t('projectSettings.pinPeriod')}
@@ -207,25 +188,42 @@ export function CurrentPeriodSetting({
             minRows={2}
             autosize
           />
-          <Group justify="flex-end" mt="md">
-            <Button variant="default" onClick={() => setPinning(false)}>
-              {t('common.cancel')}
-            </Button>
-            <Button
-              disabled={pinPeriodId === null || reason.trim().length === 0 || pin.isPending}
-              loading={pinLoading}
-              onClick={() => {
-                // ⛔ B145b: діалог, що закривається (ще ~200 мс у DOM, період і причина ті самі), і запит у
-                // польоті не закріплюють удруге — зонд: другий клік слав другий `PUT` з тим самим тілом.
-                if (!pinning || pin.isPending) return;
-                if (pinPeriodId !== null) pin.mutate({ periodId: Number(pinPeriodId), reason: reason.trim() });
-              }}
-            >
-              {t('periods.pin')}
-            </Button>
+          <Group justify="space-between" mt="md">
+            {pinned ? (
+              <Button
+                variant="default"
+                loading={backLoading}
+                disabled={backToAuto.isPending}
+                onClick={() => {
+                  if (!pinning || backToAuto.isPending) return;
+                  backToAuto.mutate(undefined, { onSuccess: () => setPinning(false) });
+                }}
+              >
+                {t('projectSettings.backToAuto')}
+              </Button>
+            ) : (
+              <span />
+            )}
+            <Group>
+              <Button variant="default" onClick={() => setPinning(false)}>
+                {t('common.cancel')}
+              </Button>
+              <Button
+                disabled={pinPeriodId === null || reason.trim().length === 0 || pin.isPending}
+                loading={pinLoading}
+                onClick={() => {
+                  // ⛔ B145b: діалог, що закривається (ще ~200 мс у DOM, період і причина ті самі), і запит у
+                  // польоті не закріплюють удруге — зонд: другий клік слав другий `PUT` з тим самим тілом.
+                  if (!pinning || pin.isPending) return;
+                  if (pinPeriodId !== null) pin.mutate({ periodId: Number(pinPeriodId), reason: reason.trim() });
+                }}
+              >
+                {t('periods.pin')}
+              </Button>
+            </Group>
           </Group>
         </Stack>
       </Modal>
-    </Stack>
+    </>
   );
 }

@@ -53,8 +53,12 @@ public sealed class HumanOriginSqlLiteralTests
         // ✎ AN-114: свідомий перезапис імпортом — теж правка людини.
         // ✎ D-442: правка погоджувача на поданому аркуші — теж людина (інтеграція її не перезаписує).
         // ✎ D-461: ручне значення замість формули й повернення формули — теж рішення людини.
+        // ✎ D-603: ручне значення замість PI — людина; повернення до PI (SourceRestored) — НІ: число в комірці — PI.
         Assert.Equal(
-            "N'UserEdit', N'Import', N'ImportOverwrite', N'ApproverEdit', N'FormulaOverride', N'FormulaRestored'",
+            "N'UserEdit', N'Import', N'ImportOverwrite', N'ApproverEdit', N'FormulaOverride', N'FormulaRestored', N'SourceOverride'",
             CellChangeOrigins.HumanOriginsSql);
+        Assert.True(CellChangeOrigins.IsHuman(CellChangeOrigins.SourceOverride));
+        Assert.False(CellChangeOrigins.IsHuman(CellChangeOrigins.SourceRestored));
+        Assert.DoesNotContain(CellChangeOrigins.SourceRestored, CellChangeOrigins.HumanOriginsSql, StringComparison.Ordinal);
     }
 }

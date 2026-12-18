@@ -84,6 +84,9 @@ const OriginIcons: Readonly<Record<string, string>> = {
   // повернення формули — знак перерахунку. Назва з каталогу каже решту.
   FormulaOverride: 'M4 20l4-1L19 8l-3-3L5 16z',
   FormulaRestored: 'M18 7V5H6l7 7-7 7h12v-2',
+  // ✎ D-603: ручне значення замість PI — той самий олівець; повернення до PI — знак перерахунку.
+  SourceOverride: 'M4 20l4-1L19 8l-3-3L5 16z',
+  SourceRestored: 'M18 7V5H6l7 7-7 7h12v-2',
   // ✎ C-1 (D-475): помилка розрахунку — трикутник зі знаком оклику; усунення — галочка. Причина — у полі причини.
   CalcError: 'M12 3 2 21h20zM12 10v5M12 18v.5',
   CalcErrorResolved: 'M5 12l5 5 9-9',

@@ -138,6 +138,18 @@ public interface ITemplateVersionStore
     public Task<int> CloneAsync(
         int sourceVersionId, string newVersion, int userId, DateTime utcNow, CancellationToken ct);
 
+    /// <summary>
+    /// ✎ D-603: звірка прив'язок комірок до PI чернетки з версією, з якої її клоновано (<c>ClonedFromVersionId</c>),
+    /// перед публікацією: прив'язки, заведені на джерелі ПІСЛЯ клону, копіюються (за правилами клону), а зняті там після
+    /// клону — знімаються в копії чернетки. Set-based, у транзакції публікації; чернетка без джерела — нічого.
+    /// </summary>
+    /// <param name="draftVersionId">Чернетка, що публікується.</param>
+    /// <param name="userId">Хто публікує (автор доданих копій).</param>
+    /// <param name="utcNow">Коли (UTC).</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Скопійовано й знято разом.</returns>
+    public Task<int> ReconcileCellBindingsAsync(int draftVersionId, int userId, DateTime utcNow, CancellationToken ct);
+
     /// <summary>Версії шаблону зі станом і ревізією.</summary>
     public Task<Common.PagedResult<TemplateVersionSummary>> ListVersionsAsync(
         int templateId, Common.CursorRequest page, CancellationToken ct);

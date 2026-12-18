@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Ecr.Application.Common;
 using Ecr.Application.Ports;
+using Ecr.Application.Sources.CellBindings;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
@@ -38,6 +39,9 @@ internal static class IntegrationConfigAudit
 
     /// <summary>Тип сутності: прив'язка PI за вікном рядка (HSE301 A1).</summary>
     public const string RowWindowMapType = "ext.RowWindowMap";
+
+    /// <summary>Тип сутності: прив'язка комірки місячної колонки до PI (<c>D-603</c>).</summary>
+    public const string CellBindingType = "ext.CellSourceBinding";
 
     // Web = camelCase, як у відповідях API; перелічення — рядками, щоб журнал читався без довідника значень.
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
@@ -77,6 +81,9 @@ internal static class IntegrationConfigAudit
 
     /// <summary>Знімок прив'язки вікна рядка для журналу (той самий вигляд, що й у відповіді API).</summary>
     public static string Snapshot(RowWindowMapDto map) => JsonSerializer.Serialize(map, Options);
+
+    /// <summary>Знімок прив'язки комірки до PI для журналу (той самий вигляд, що й у відповіді API; <c>D-603</c>).</summary>
+    public static string Snapshot(CellBindingDto binding) => JsonSerializer.Serialize(binding, Options);
 
     /// <summary>Знімок сутності збору для журналу.</summary>
     public static string Snapshot(SourceEntity entity) => JsonSerializer.Serialize(SourceEntityDto.From(entity), Options);

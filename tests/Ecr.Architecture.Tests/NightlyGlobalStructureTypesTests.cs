@@ -47,6 +47,7 @@ public sealed partial class NightlyGlobalStructureTypesTests
         ["ext.CollectionSchedule"] = "розклад збору: коли збирати, а не що рахувати",
         ["ext.SourceEventMap"] = "мапінг подій джерела: рядки подій доходять комірками Integration",
         ["ext.RowWindowMap"] = "прив'язка PI за вікном рядка: значення доходять комірками Integration",
+        ["ext.CellSourceBinding"] = "D-603: прив'язка комірки місячної колонки до PI: значення доходять комірками Integration (синк)",
         ["ext.DataSource"] = "з'єднання з джерелом (адреса, транспорт): не дані",
         ["ext.SourceEventLink"] = "видалення рядка синком подій: синк торкається документа — гілка «документ»",
         ["Project"] = "project-window: суворі правила потоків (ChangeStreamEnforcement) — які прив'язки потоків дозволені, чисел не змінює; вікно проєкту (ChangeWindow) і власник (ChangeOwner) — переходи станів періодів ловить гілка doc.Period.StateChangedAt; власник чисел не змінює",

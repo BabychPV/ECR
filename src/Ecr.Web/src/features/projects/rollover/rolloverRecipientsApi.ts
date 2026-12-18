@@ -56,3 +56,8 @@ export function searchUsers(text: string): Promise<UserLookupView[]> {
     `/api/v1/users/search?q=${encodeURIComponent(text)}`,
   );
 }
+
+/** Ключ кешу: перелік проєкту або системні типові (✎ project-general-ui: тут, щоб рядок налаштувань не тягнув редактор). */
+export function rolloverRecipientsKey(projectId?: number): readonly unknown[] {
+  return ["projectRollover", "recipients", projectId ?? "system"];
+}

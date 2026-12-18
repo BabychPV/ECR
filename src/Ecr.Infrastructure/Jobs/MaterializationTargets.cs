@@ -22,6 +22,11 @@ namespace Ecr.Infrastructure.Jobs;
 /// <param name="PeriodEnd">Останній день періоду, включно.</param>
 /// <param name="TimeZoneId">Пояс проєкту.</param>
 /// <param name="State">Стан періоду в мить добору.</param>
+/// <param name="TableDefId">Таблиця екземпляра.</param>
+/// <param name="HasBindings">
+/// ✎ D-603: ця задача згортає прив'язки комірок таблиці для ВСІХ документів проєкту за період
+/// (<see cref="MaterializeTask.CellBindings"/>) — рівно одна на (сутність, проєкт, період, таблиця).
+/// </param>
 internal sealed record MaterializationTarget(
     int SourceEntityId,
     int ProjectId,
@@ -31,7 +36,9 @@ internal sealed record MaterializationTarget(
     DateOnly PeriodStart,
     DateOnly PeriodEnd,
     string? TimeZoneId,
-    Domain.Enums.PeriodState State)
+    Domain.Enums.PeriodState State,
+    int TableDefId = 0,
+    bool HasBindings = false)
 {
     /// <summary>Межі періоду в UTC у поясі проєкту (<c>D-68</c>, <c>D16-03</c>).</summary>
     public Domain.Entities.Documents.Period.UtcRange UtcBounds()
@@ -91,14 +98,26 @@ internal static class MaterializationTargets
             return;
         }
 
+        // ✎ D-603: таблиці, у які пише сутність, — мапінгами (колонка мапінгу) АБО прив'язками комірок (таблиця прив'язки,
+        // якір — будь-який активний мапінг тега, зокрема «сирий»). Без другої гілки екземпляри свіжого документа під
+        // самими прив'язками не заводились би, і значення PI з'являлись би лише після першого відкриття (RC14B P3-2).
+        var writes =
+            (from m in db.EntityFieldMaps.AsNoTracking()
+             from c in db.ColumnDefs.AsNoTracking()
+             where m.IsActive
+                   && m.TargetRowKey != null
+                   && m.TargetColumnDefId != null
+                   && c.Id == m.TargetColumnDefId
+             select new { m.SourceEntityId, c.TableDefId })
+            .Concat(
+                from b in db.CellSourceBindings.AsNoTracking()
+                join m in db.EntityFieldMaps.AsNoTracking() on b.EntityFieldMapId equals m.Id
+                where b.IsActive && m.IsActive
+                select new { m.SourceEntityId, b.TableDefId });
+
         var query =
-            from m in db.EntityFieldMaps.AsNoTracking()
-            from c in db.ColumnDefs.AsNoTracking()
-            where m.IsActive
-                  && m.TargetRowKey != null
-                  && m.TargetColumnDefId != null
-                  && c.Id == m.TargetColumnDefId
-            join td in db.TableDefs.AsNoTracking() on c.TableDefId equals td.Id
+            from m in writes
+            join td in db.TableDefs.AsNoTracking() on m.TableDefId equals td.Id
             join sd in db.SheetDefs.AsNoTracking() on td.SheetDefId equals sd.Id
             join s in db.DocumentSheets.AsNoTracking() on td.SheetDefId equals s.SheetDefId
             join d in db.Documents.AsNoTracking() on s.DocumentId equals d.Id
@@ -275,6 +294,7 @@ internal static class MaterializationTargets
                 d.ProjectId,
                 t.DocumentId,
                 TableInstanceId = t.Id,
+                t.TableDefId,
                 t.PeriodKeyValue,
                 p.PeriodStart,
                 p.PeriodEnd,
@@ -308,6 +328,7 @@ internal static class MaterializationTargets
                 d.ProjectId,
                 t.DocumentId,
                 TableInstanceId = t.Id,
+                t.TableDefId,
                 t.PeriodKeyValue,
                 p.PeriodStart,
                 p.PeriodEnd,
@@ -357,9 +378,137 @@ internal static class MaterializationTargets
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        return [.. rows.Select(x => new MaterializationTarget(
-            x.SourceEntityId, x.ProjectId, x.DocumentId, x.TableInstanceId,
-            x.PeriodKeyValue, x.PeriodStart, x.PeriodEnd, x.TimeZoneId, x.State))];
+        var targets = rows
+            .Select(x => new MaterializationTarget(
+                x.SourceEntityId, x.ProjectId, x.DocumentId, x.TableInstanceId,
+                x.PeriodKeyValue, x.PeriodStart, x.PeriodEnd, x.TimeZoneId, x.State, x.TableDefId))
+            .ToList();
+
+        await AddBindingTargetsAsync(
+                db, targets, sourceEntityId, projectId, periodKeys, periodEndNotBefore, periodStartNotAfter, ct)
+            .ConfigureAwait(false);
+
+        return targets;
+    }
+
+    /// <summary>
+    /// ✎ D-603: адресати прив'язок комірок (<c>ext.CellSourceBinding</c>) — ОДИН на (сутність, проєкт, період, таблиця):
+    /// найменший екземпляр таблиці періоду; його задача згортає прив'язки для всіх документів (<see cref="MaterializeTask.CellBindings"/>).
+    /// </summary>
+    /// <remarks>
+    /// ⚠ Окремим запитом, а не третьою гілкою <c>UNION ALL</c>: гілки мапінгів дають адресата на КОЖЕН екземпляр і
+    /// стелю <c>limit</c> — тисяча документів під прив'язкою з'їла б стелю мапінгів, а прив'язкам і так потрібна одна
+    /// задача на таблицю. Якір прив'язки — будь-який активний мапінг тега, зокрема «сирий» (<c>TargetRowKey NULL</c>,
+    /// D-118), якого гілки мапінгів не бачать. Адресат, що вже є (мапінги в ту саму таблицю), лише отримує позначку.
+    /// </remarks>
+    private static async Task AddBindingTargetsAsync(
+        EcrDbContext db,
+        List<MaterializationTarget> targets,
+        int? sourceEntityId,
+        int? projectId,
+        IReadOnlyCollection<int>? periodKeys,
+        DateOnly? periodEndNotBefore,
+        DateOnly? periodStartNotAfter,
+        CancellationToken ct)
+    {
+        var bound =
+            from b in db.CellSourceBindings.AsNoTracking()
+            join m in db.EntityFieldMaps.AsNoTracking() on b.EntityFieldMapId equals m.Id
+            where b.IsActive && m.IsActive
+            join t in db.TableInstances.AsNoTracking().OriginalOnly() on b.TableDefId equals t.TableDefId
+            join d in db.Documents.AsNoTracking() on t.DocumentId equals d.Id
+            join p in db.Periods.AsNoTracking()
+                on new { d.ProjectId, t.PeriodKeyValue } equals new { p.ProjectId, p.PeriodKeyValue }
+            join project in db.Projects.AsNoTracking() on d.ProjectId equals project.Id
+            select new
+            {
+                m.SourceEntityId,
+                d.ProjectId,
+                TableInstanceId = t.Id,
+                t.TableDefId,
+                t.PeriodKeyValue,
+                p.PeriodStart,
+                p.PeriodEnd,
+                project.TimeZoneId,
+                p.State,
+            };
+
+        if (sourceEntityId is { } entity)
+        {
+            bound = bound.Where(x => x.SourceEntityId == entity);
+        }
+
+        if (projectId is { } projectFilter)
+        {
+            bound = bound.Where(x => x.ProjectId == projectFilter);
+        }
+
+        if (periodKeys is not null)
+        {
+            var keys = periodKeys.ToList();
+            bound = bound.Where(x => keys.Contains(x.PeriodKeyValue));
+        }
+
+        if (periodEndNotBefore is { } endFrom)
+        {
+            bound = bound.Where(x => x.PeriodEnd >= endFrom);
+        }
+
+        if (periodStartNotAfter is { } startTo)
+        {
+            bound = bound.Where(x => x.PeriodStart <= startTo);
+        }
+
+        var groups = await bound
+            .GroupBy(x => new
+            {
+                x.SourceEntityId, x.ProjectId, x.TableDefId, x.PeriodKeyValue, x.PeriodStart, x.PeriodEnd, x.TimeZoneId, x.State,
+            })
+            .Select(g => new
+            {
+                g.Key.SourceEntityId,
+                g.Key.ProjectId,
+                g.Key.TableDefId,
+                g.Key.PeriodKeyValue,
+                g.Key.PeriodStart,
+                g.Key.PeriodEnd,
+                g.Key.TimeZoneId,
+                g.Key.State,
+                TableInstanceId = g.Min(x => x.TableInstanceId),
+            })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        if (groups.Count == 0)
+        {
+            return;
+        }
+
+        var ids = groups.Select(g => g.TableInstanceId).Distinct().ToList();
+        var periods = groups.Select(g => g.PeriodKeyValue).Distinct().ToList();
+        var documents = await db.TableInstances
+            .AsNoTracking()
+            .Where(t => periods.Contains(t.PeriodKeyValue) && ids.Contains(t.Id))
+            .Select(t => new { t.Id, t.DocumentId })
+            .ToDictionaryAsync(t => t.Id, t => t.DocumentId, ct)
+            .ConfigureAwait(false);
+
+        foreach (var g in groups)
+        {
+            var at = targets.FindIndex(t => t.SourceEntityId == g.SourceEntityId && t.TableInstanceId == g.TableInstanceId);
+            if (at >= 0)
+            {
+                targets[at] = targets[at] with { HasBindings = true };
+                continue;
+            }
+
+            if (documents.TryGetValue(g.TableInstanceId, out var documentId))
+            {
+                targets.Add(new MaterializationTarget(
+                    g.SourceEntityId, g.ProjectId, documentId, g.TableInstanceId, g.PeriodKeyValue,
+                    g.PeriodStart, g.PeriodEnd, g.TimeZoneId, g.State, g.TableDefId, HasBindings: true));
+            }
+        }
     }
 
     /// <summary>
@@ -436,6 +585,8 @@ internal static class MaterializationTargets
         // б'є в UQ_RawDataPoint за (SourceEntityId, SourcePath) — раніше діапазон часу без шляху читав
         // усю історію сутності. Точка немапленого шляху матеріалізації не дає, тож для фільтра «є що
         // матеріалізувати» вона й не потрібна.
+        // ✎ D-603: «матеріалізований» — і мапінг-якір чинної прив'язки комірки (значення PI закритого періоду
+        // зберігається, відповідь 11).
         var hits = await db.Database
             .SqlQueryRaw<RawPointHit>("""
                 SELECT b.SourceEntityId, b.ProjectId, b.PeriodKey
@@ -452,8 +603,9 @@ internal static class MaterializationTargets
                                AND r.SourcePath = m.SourceField
                               WHERE m.SourceEntityId = b.SourceEntityId
                                 AND m.IsActive = 1
-                                AND m.TargetRowKey IS NOT NULL
-                                AND m.TargetColumnDefId IS NOT NULL
+                                AND ((m.TargetRowKey IS NOT NULL AND m.TargetColumnDefId IS NOT NULL)
+                                     OR EXISTS (SELECT 1 FROM ext.CellSourceBinding AS cb
+                                                 WHERE cb.EntityFieldMapId = m.Id AND cb.IsActive = 1))
                                 AND r.[Timestamp] >= b.StartUtc
                                 AND r.[Timestamp] < b.EndUtc)
                 """,
@@ -509,7 +661,8 @@ internal static class MaterializationTargets
                         target.TableInstanceId,
                         target.PeriodKey,
                         from,
-                        to),
+                        to,
+                        CellBindings: target.HasBindings),
                     ct)
                 .ConfigureAwait(false);
         }

@@ -21,8 +21,61 @@ namespace Ecr.Infrastructure.Persistence;
 /// watermark — оптимізація, а не стан, і його втрата не має коштувати даних
 /// (ER-I-03).
 /// </remarks>
-public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollectionStore
+public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollectionStore, ISourceElementKeyStore
 {
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, string>> GetElementKeysAsync(int sourceEntityId, CancellationToken ct)
+    {
+        var rows = await db.SourceElementKeys.AsNoTracking()
+            .Where(k => k.SourceEntityId == sourceEntityId)
+            .Select(k => new { k.SourcePath, k.ElementId })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var keys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in rows)
+        {
+            keys.TryAdd(row.SourcePath, row.ElementId);
+        }
+
+        return keys;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// ⛔ <c>WHERE NOT EXISTS</c> + унікальний <c>UQ_SourceElementKey</c>: наявна адреса не перезаписується, повтор і
+    /// паралельний прогін нічого не дублюють (порушення унікальності від гонки — 2601/2627 — ковтається: адресу вже видано).
+    /// </remarks>
+    public async Task AddElementKeysAsync(int sourceEntityId, IReadOnlyCollection<SourceElementAddress> keys, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+
+        var fresh = keys
+            .Where(k => k.ElementId is not null && k.Path.Length <= SourceElementKey.MaxSourcePathLength)
+            .DistinctBy(k => k.Path, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        foreach (var key in fresh)
+        {
+            try
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                        $"""
+                         INSERT INTO ext.SourceElementKey (SourceEntityId, SourcePath, ElementId)
+                         SELECT {sourceEntityId}, {key.Path}, {key.ElementId}
+                          WHERE NOT EXISTS (SELECT 1 FROM ext.SourceElementKey WITH (UPDLOCK, HOLDLOCK)
+                                             WHERE SourceEntityId = {sourceEntityId} AND SourcePath = {key.Path});
+                         """,
+                        ct)
+                    .ConfigureAwait(false);
+            }
+            catch (SqlException ex) when (ex.Number is 2601 or 2627)
+            {
+                // Паралельний прогін видав адресу першим — вона вже має власника.
+            }
+        }
+    }
+
     /// <inheritdoc />
     public Task<SourceEntity?> FindSourceEntityAsync(int sourceEntityId, CancellationToken ct)
         => db.SourceEntities.FirstOrDefaultAsync(e => e.Id == sourceEntityId && e.IsActive && e.DeletedAt == null, ct); // ✎ #1300: кошик — не ціль
@@ -710,6 +763,23 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
     public async Task RemoveFieldMapAsync(EntityFieldMap map, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(map);
+
+        // ⛔ D-603: мапінг — «якір збору» прив'язок комірок до PI (`ext.CellSourceBinding`, FK Restrict). Без цієї
+        // перевірки видалення падало б порушенням FK (500); відмова — та сама 409 стану мапінгу, з числом прив'язок.
+        var bindings = await db.CellSourceBindings.AsNoTracking()
+            .CountAsync(b => b.EntityFieldMapId == map.Id, ct).ConfigureAwait(false);
+        if (bindings > 0)
+        {
+            throw new Ecr.Application.Errors.BusinessRuleException(
+                Ecr.Domain.Errors.ErrorCodes.EntityFieldMapStateConflict,
+                $"Мапінг поля «{map.SourceField}» живить {bindings} прив'язок комірок до PI: спершу зніміть їх.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-INT-0409.mappingHasCellBindings",
+                    ["sourceField"] = map.SourceField,
+                    ["bindings"] = bindings,
+                });
+        }
 
         db.EntityFieldMaps.Remove(map);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);

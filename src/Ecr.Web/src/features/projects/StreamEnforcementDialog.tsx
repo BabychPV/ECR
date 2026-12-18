@@ -151,6 +151,9 @@ export function StreamEnforcementDialog({
       dirty={reasonGiven}
     >
       <Stack gap="sm" data-stream-rules-dialog="">
+        <Text size="sm" c="dimmed" data-dialog-intro="">
+          {t('projects.streamRules.hint')} {enabling ? t('projects.streamRules.enableDesc') : t('projects.streamRules.disableDesc')}
+        </Text>
         {enabling ? (
           <section aria-labelledby="stream-rules-check-title" aria-live="polite" data-stream-rules-check="">
             <Text size="sm" fw={600} id="stream-rules-check-title" mb="xs">

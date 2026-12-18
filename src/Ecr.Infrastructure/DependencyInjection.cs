@@ -138,6 +138,7 @@ public static class DependencyInjection
             sp.GetRequiredService<EcrDbContext>()));
         services.AddScoped<ICellStyleStore, CellStyleStore>();
         services.AddScoped<IFormulaOverrideStore, FormulaOverrideStore>(); // ✎ D-461: ручне значення замість формули
+        services.AddScoped<ICellSourceCatalog, CellSourceCatalog>(); // ✎ D-603: прив'язки комірок до PI і значення PI
         services.AddScoped<IRowStore, RowStore>();
         services.AddScoped<IDocumentHeaderStore, DocumentHeaderStore>();
         services.AddScoped<ITableFillStore, TableFillStore>();
@@ -757,6 +758,7 @@ public static class DependencyInjection
         services.AddScoped<ISourceDryRunStore, SourceDryRunStore>(); // integ-pi-source-wizard lane 4
         services.AddScoped<ISourceEventMapStore, SourceEventMapStore>();
         services.AddScoped<IRowWindowMapStore, RowWindowMapStore>(); // HSE301 A1
+        services.AddScoped<ICellSourceBindingStore, CellSourceBindingStore>(); // D-603
         services.AddScoped<ICollectionScheduleStore, CollectionScheduleStore>();
         services.AddScoped<IDataSourceStore, DataSourceStore>();
         services.AddScoped<ICollectionRunReader, CollectionRunReader>();

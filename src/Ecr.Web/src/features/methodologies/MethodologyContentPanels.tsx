@@ -38,6 +38,7 @@ import {
 } from './api';
 import { ColumnDefPicker, savedColumnLabel } from './ColumnDefPicker';
 import { InputColumnLabel, useInputColumnNames } from './InputColumnLabel';
+import { InputSourceCell, InputStreams, useMethodologyInputSources } from './InputSources';
 import { MethodologySection } from './MethodologySection';
 import { calendarModeLabel, numericModeLabel, traceLevelLabel } from './versionModeLabels';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
@@ -99,10 +100,14 @@ function DerivedInputsTable({ methodologyId, versionId }: { methodologyId: numbe
     queryFn: () => methodologyDerivedInputs(methodologyId, versionId),
   });
 
+  // ✎ all1217-pi-data-flow: «звідки дані» поля скрипту (PI тощо) і потоки розрахунку методології.
+  const sources = useMethodologyInputSources(methodologyId, versionId);
+
   if (derived.data === undefined || derived.data.status === 'notScript') return null;
 
   return (
     <Stack gap="xs" mt="md" data-testid="methodology-derived-inputs">
+      <InputStreams sources={sources.data} />
       <Text fw={600} size="sm">{t('methodologies.derivedInputs')}</Text>
       {derived.data.status !== 'available' ? (
         <Alert color="statusWarning" variant="light" data-testid="methodology-derived-unavailable">
@@ -116,6 +121,7 @@ function DerivedInputsTable({ methodologyId, versionId }: { methodologyId: numbe
               <Table.Tr>
                 <Table.Th>{t('methodologies.derivedField')}</Table.Th>
                 <Table.Th>{t('methodologies.derivedRequirement')}</Table.Th>
+                <Table.Th>{t('piflow2.whereFrom')}</Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -130,6 +136,9 @@ function DerivedInputsTable({ methodologyId, versionId }: { methodologyId: numbe
                       : field.exceptionSeverity === undefined || field.exceptionSeverity === null
                         ? t('methodologies.derivedRequired')
                         : severityLabel(field.exceptionSeverity)}
+                  </Table.Td>
+                  <Table.Td>
+                    <InputSourceCell fieldCode={field.fieldCode} sources={sources.data} />
                   </Table.Td>
                 </Table.Tr>
               ))}

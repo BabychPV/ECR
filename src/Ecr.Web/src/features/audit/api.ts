@@ -25,6 +25,9 @@ export const cellChangeOrigins = [
   'ImportOverwrite',
   'FormulaOverride',
   'FormulaRestored',
+  // ✎ D-603: ручне значення замість PI (людина) і повернення до значення PI (система — число в комірці від PI).
+  'SourceOverride',
+  'SourceRestored',
   'Recalculation',
   // ✎ C-1 (D-475): подія помилки розрахунку й її усунення — значення не змінюють (системні, не людські).
   'CalcError',
@@ -48,6 +51,8 @@ export const humanCellChangeOrigins: readonly string[] = [
   // ✎ D-461: як і на сервері (`IsHuman`), обидва — людські: ручне значення ставить і прибирає людина з правом.
   'FormulaOverride',
   'FormulaRestored',
+  // ✎ D-603: ручне значення замість PI — людина; `SourceRestored` навмисно НІ (як `CellChangeOrigins.IsHuman`).
+  'SourceOverride',
 ];
 
 /** Чи зробила зміну з цим походженням людина (`humanCellChangeOrigins`). */

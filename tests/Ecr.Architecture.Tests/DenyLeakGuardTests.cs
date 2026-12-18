@@ -166,6 +166,10 @@ public sealed partial class DenyLeakGuardTests
             (1, "CELL-STYLE P1A: ключ «рядок:колонка» лише для ВИДИМИХ колонок відповіді (visibleColumnCodeById); причина — enum, не значення"),
         ["src/Ecr.Application/Documents/GetTableSliceHandler.cs | текст | visibleCodeById[cell.ColumnDefId]"] =
             (1, "D-461: комірки формул, що дозволяють ручне значення, — лише видимих колонок відповіді (visibleCodeById)"),
+        ["src/Ecr.Application/Documents/GetTableSliceHandler.cs | текст | visibleCodeById[b.ColumnDefId]"] =
+            (1, "D-603: ключ «рядок:колонка» PI-комірок з «Дозволити ручне значення» — лише видимих колонок і рядків відповіді (visibleBindings)"),
+        ["src/Ecr.Application/Documents/GetTableSliceHandler.cs | текст | visibleCodeById[binding.ColumnDefId]"] =
+            (1, "D-603: ключ «рядок:колонка» sourceCells — лише видимих колонок і рядків відповіді (visibleBindings); не відмова"),
         ["src/Ecr.Application/Documents/PatchCellsHandler.FormulaOverride.cs | деталь columnCode | columnCode"] =
             (1, "D-461: колонку назвав сам запит, і запис у неї рішення доступу вже дозволило (заборона читання забороняє й запис); причину не повертаємо"),
         ["src/Ecr.Application/Documents/GetTableSliceHandler.cs | текст | column.Code"] =

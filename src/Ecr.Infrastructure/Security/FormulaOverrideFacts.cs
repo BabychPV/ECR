@@ -1,3 +1,4 @@
+using Ecr.Application.Documents.CellSources;
 using Ecr.Application.Documents.FormulaOverride;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.ValueObjects;
@@ -12,42 +13,78 @@ namespace Ecr.Infrastructure.Security;
 /// </summary>
 /// <param name="Policy">Формули колонки/комірки таблиці.</param>
 /// <param name="Overridden">Комірки з ручним значенням: <c>(RowKey, ColumnDefId)</c>.</param>
+/// <param name="Sources">
+/// ✎ D-603: діючі прив'язки комірок таблиці до PI: <c>(RowKey, ColumnDefId)</c> → прив'язка; порожньо — немає.
+/// </param>
 internal sealed record FormulaOverrideFacts(
     FormulaOverridePolicy Policy,
-    IReadOnlySet<(string RowKey, int ColumnDefId)> Overridden)
+    IReadOnlySet<(string RowKey, int ColumnDefId)> Overridden,
+    IReadOnlyDictionary<(string RowKey, int ColumnDefId), CellSourceBindingFact> Sources)
 {
     private static readonly IReadOnlySet<(string, int)> NoCells = new HashSet<(string, int)>();
 
-    /// <summary>Таблиця без формул колонки/комірки: замінювати нічого.</summary>
-    public static readonly FormulaOverrideFacts None = new(FormulaOverridePolicy.None, NoCells);
+    private static readonly IReadOnlyDictionary<(string, int), CellSourceBindingFact> NoSources =
+        new Dictionary<(string, int), CellSourceBindingFact>();
+
+    /// <summary>Таблиця без формул колонки/комірки й без прив'язок до PI: замінювати нічого.</summary>
+    public static readonly FormulaOverrideFacts None = new(FormulaOverridePolicy.None, NoCells, NoSources);
+
+    /// <summary>Чи є в таблиці комірочні факти (формули колонки/комірки чи прив'язки до PI) — інакше мемо класу рядка.</summary>
+    public bool HasCellFacts => Policy.HasTargets || Sources.Count > 0;
+
+    /// <summary>✎ D-603: комірку живить діюча прив'язка до PI.</summary>
+    public bool IsSourced(string rowKey, int columnDefId)
+        => Sources.Count > 0 && Sources.ContainsKey((rowKey, columnDefId));
 
     /// <summary>
     /// Формула комірки дозволяє ручне значення, або комірка вже ручна (її можна повернути до формули й після вимкнення
     /// прапорця). Право <c>Document.OverrideFormula</c> тут НЕ перевіряється — це робить <c>EditRules.CanEdit</c>.
     /// </summary>
+    /// <remarks>
+    /// ✎ D-603: для комірки, прив'язаної до PI, — те саме правило за прапорцем ПРИВ'ЯЗКИ («Дозволити ручне значення»).
+    /// </remarks>
     public bool Overridable(string rowKey, ColumnDef column)
-        => Policy.HasTargets
-           && Policy.FormulaOf(rowKey, column) is { } formula
-           && (formula.AllowManualOverride || Overridden.Contains((rowKey, column.Id)));
+    {
+        if (Sources.Count > 0 && Sources.TryGetValue((rowKey, column.Id), out var binding))
+        {
+            return binding.AllowManualOverride || Overridden.Contains((rowKey, column.Id));
+        }
+
+        return Policy.HasTargets
+               && Policy.FormulaOf(rowKey, column) is { } formula
+               && (formula.AllowManualOverride || Overridden.Contains((rowKey, column.Id)));
+    }
 
     /// <summary>
     /// Факти для екземплярів однієї групи «документ × період» — ОДИН запит позначок на групу і лише для таблиць, де є
-    /// формули колонки/комірки.
+    /// формули колонки/комірки або (✎ D-603) діючі прив'язки до PI.
     /// </summary>
+    /// <remarks>
+    /// ⚡ D-603: прив'язки версії — з кешу похідних версії (<paramref name="bindings"/>), не запитом на таблицю; таблиця
+    /// без формул і прив'язок не платить нічого, як і доти.
+    /// </remarks>
     public static async Task<IReadOnlyDictionary<long, FormulaOverrideFacts>> LoadAsync(
         EcrDbContext db,
         TemplateVersionSnapshot snapshot,
         IReadOnlyList<(long InstanceId, int TableDefId)> instances,
         PeriodKey periodKey,
-        CancellationToken ct)
+        CancellationToken ct,
+        CellSourceBindingSet? bindings = null)
     {
-        var policies = new Dictionary<long, FormulaOverridePolicy>();
+        var policies = new Dictionary<long, (FormulaOverridePolicy Policy, IReadOnlyDictionary<(string, int), CellSourceBindingFact> Sources)>();
         foreach (var (instanceId, tableDefId) in instances)
         {
             var table = snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == tableDefId);
-            if (table is not null && FormulaOverridePolicy.For(table) is { HasTargets: true } policy)
+            if (table is null)
             {
-                policies[instanceId] = policy;
+                continue;
+            }
+
+            var policy = FormulaOverridePolicy.For(table);
+            var sources = bindings?.ForTable(tableDefId) ?? NoSources;
+            if (policy.HasTargets || sources.Count > 0)
+            {
+                policies[instanceId] = (policy, sources);
             }
         }
 
@@ -77,9 +114,9 @@ internal sealed record FormulaOverrideFacts(
                 g => g.Key,
                 g => (IReadOnlySet<(string, int)>)g.Select(m => (m.RowKeyValue, m.ColumnDefId)).ToHashSet());
 
-        foreach (var (instanceId, policy) in policies)
+        foreach (var (instanceId, (policy, sources)) in policies)
         {
-            result[instanceId] = new FormulaOverrideFacts(policy, byInstance.GetValueOrDefault(instanceId) ?? NoCells);
+            result[instanceId] = new FormulaOverrideFacts(policy, byInstance.GetValueOrDefault(instanceId) ?? NoCells, sources);
         }
 
         return result;
