@@ -11536,6 +11536,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{id}/required-inputs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ✎ perf-missing-inputs-panel: порожні обов'язкові входи методологій УСІХ видимих таблиць документа за період — один
+         *     запит замість запиту на кожну таблицю; число звернень до бази не залежить від кількості таблиць і рядків. Право
+         *     `Document.View`; невидимий у періоді документ — 404; схованих таблиць у переліку немає, схованих колонок — теж.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Період (той самий, що в `GET …/tables`). */
+                    periodKey?: number;
+                };
+                header?: never;
+                path: {
+                    /** @description Документ. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocumentRequiredInputsDto"];
+                        "text/json": components["schemas"]["DocumentRequiredInputsDto"];
+                        "text/plain": components["schemas"]["DocumentRequiredInputsDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{id}/revalidate": {
         parameters: {
             query?: never;
@@ -46382,6 +46441,16 @@ export interface components {
              * @description Місяць; `Рік*100 + Номер`.
              */
             periodKey: number;
+        };
+        /** @description ✎ perf-missing-inputs-panel: порожні обов'язкові входи всіх видимих таблиць документа за період. */
+        DocumentRequiredInputsDto: {
+            /**
+             * Format: int32
+             * @description Період.
+             */
+            periodKey: number;
+            /** @description Перелік кожної видимої таблиці (і без знахідок — тоді `Cells` порожній). */
+            tables: components["schemas"]["RequiredInputsDto"][];
         };
         /** @description Аркуш складу документа в переліку: код, назва, стан за період. */
         DocumentSheetState: {

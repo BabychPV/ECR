@@ -27,6 +27,7 @@ describe('requestLane', () => {
     expect(laneOf('/api/v1/documents/96/calculation-issues?periodKey=202601&year=true', 'GET')).toBe('deferred');
     expect(laneOf('/api/v1/documents/96/tables/status?periodKey=202601', 'GET')).toBe('deferred');
     expect(laneOf('/api/v1/documents/96/tables/56613/required-inputs', 'GET')).toBe('deferred');
+    expect(laneOf('/api/v1/documents/96/required-inputs?periodKey=202601', 'GET')).toBe('deferred');
     expect(laneOf('/api/v1/documents/96/header', 'GET')).toBe('deferred');
 
     expect(laneOf('/api/v1/documents/96/cells', 'PATCH')).toBe('free');

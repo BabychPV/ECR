@@ -6,6 +6,7 @@ import { EcrApiError } from '@/api/client';
 import type { DocumentTableDto } from '@/api/types';
 import { needsInputCells } from '../needsInput';
 import { allNeedsInput, needsInputSummary, resetNeedsInput } from '../needsInputStore';
+import { getRequiredInputsFromDocument } from '../requiredInputsBatch';
 import { isRequiredInputsRefusal, refreshRequiredInputsAfterSave, requiredInputsKey } from '../requiredInputsServer';
 import { SheetTables } from '../SheetTables';
 
@@ -43,18 +44,23 @@ afterEach(() => {
 
 describe('required-inputs сервера', () => {
   it('незмонтовані таблиці аркуша — їхні порожні обов’язкові входи в обході аркуша (Submit, F8); обрізаний перелік — «не перевірено до кінця»', async () => {
+    // ✎ perf-missing-inputs-panel: ОДИН запит документа за період на всі таблиці (доти — по запиту на таблицю).
+    const fetched: string[] = [];
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
-        if (url.endsWith('/tables/7/required-inputs')) {
-          return json({ tableInstanceId: 7, total: 2, truncated: false, cells: [
-            { rowKey: 'r1', columnCode: 'FUEL', level: 'block', methodologies: ['M1'], message: 'm', derived: false },
-            { rowKey: 'r9', columnCode: 'QTY', level: 'warn', methodologies: ['M2'], message: 'm', derived: false },
+        fetched.push(url);
+        if (url.endsWith('/documents/1/required-inputs?periodKey=202609')) {
+          return json({ periodKey: 202609, tables: [
+            { tableInstanceId: 7, total: 2, truncated: false, cells: [
+              { rowKey: 'r1', columnCode: 'FUEL', level: 'block', methodologies: ['M1'], message: 'm', derived: false },
+              { rowKey: 'r9', columnCode: 'QTY', level: 'warn', methodologies: ['M2'], message: 'm', derived: false },
+            ] },
+            // Стеля відповіді: перелік таблиці 8 обрізано — вона «перевірена не до кінця».
+            { tableInstanceId: 8, total: 900, truncated: true, cells: [] },
           ] });
         }
-        // Стеля відповіді: перелік таблиці 8 обрізано — вона «перевірена не до кінця».
-        if (url.endsWith('/tables/8/required-inputs')) return json({ tableInstanceId: 8, total: 900, truncated: true, cells: [] });
         throw new Error(`unexpected ${url}`);
       }),
     );
@@ -71,6 +77,8 @@ describe('required-inputs сервера', () => {
 
     await waitFor(() => expect(needsInputSummary()).toMatchObject({ count: 2, blocking: 1, unmountedTables: 1 }));
     expect(allNeedsInput().map((entry) => `${String(entry.table.tableInstanceId)}:${entry.cell.rowKey}:${entry.cell.level}`)).toEqual(['7:r1:block', '7:r9:warn']);
+    // Мутація «запит на таблицю назад» — червоне: запит один, і це запит документа, а не таблиці.
+    expect(fetched.filter((url) => url.includes('required-inputs'))).toEqual(['/api/v1/documents/1/required-inputs?periodKey=202609']);
   });
 
   it('модель сітки бере перелік сервера (рядки, яких не правили); набране значення знімає позначку одразу', () => {
@@ -96,6 +104,48 @@ describe('required-inputs сервера', () => {
     expect(client.getQueryState(requiredInputsKey(1, 7))?.isInvalidated).toBe(true);
   });
 
+  it('perf-missing-inputs-panel: таблиці, що питають разом, ділять ОДИН запит документа; таблиці немає в переліку — null («не перевірено»)', async () => {
+    const fetchSpy = vi.fn(async () =>
+      json({ periodKey: 202609, tables: [{ tableInstanceId: 7, total: 0, truncated: false, cells: [] }] }),
+    );
+    vi.stubGlobal('fetch', fetchSpy);
+    const client = new QueryClient();
+    const [seven, missing] = await Promise.all([
+      getRequiredInputsFromDocument(client, 1, 202609, 7),
+      getRequiredInputsFromDocument(client, 1, 202609, 99),
+    ]);
+    expect(seven).toMatchObject({ tableInstanceId: 7, total: 0 });
+    expect(missing).toBeNull();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('perf-missing-inputs-panel: після збереження (інвалідовано лише таблицю) — запит таблиці; «перечитати все» (і документ) — знову один запит документа', async () => {
+    const fetched: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        fetched.push(url);
+        return url.includes('/tables/')
+          ? json({ tableInstanceId: 7, total: 0, truncated: false, cells: [] })
+          : json({ periodKey: 202609, tables: [{ tableInstanceId: 7, total: 1, truncated: false, cells: [] }] });
+      }),
+    );
+    const client = new QueryClient();
+    const options = { queryKey: requiredInputsKey(1, 7), queryFn: () => getRequiredInputsFromDocument(client, 1, 202609, 7) };
+    await client.fetchQuery(options);
+    // Збережено рядок із переліку: `refreshRequiredInputsAfterSave` інвалідує лише таблицю.
+    await client.invalidateQueries({ queryKey: requiredInputsKey(1, 7), exact: true });
+    await client.fetchQuery(options);
+    // Відмова подання: `refreshAllRequiredInputs` інвалідує і документ.
+    await client.invalidateQueries({ queryKey: ['required-inputs', 1] });
+    await client.fetchQuery(options);
+    expect(fetched).toEqual([
+      '/api/v1/documents/1/required-inputs?periodKey=202609',
+      '/api/v1/documents/1/tables/7/required-inputs',
+      '/api/v1/documents/1/required-inputs?periodKey=202609',
+    ]);
+  });
   it('R3 F2 AC-5: збережено колонку статусу (Running ↔ Inactive) — перелік перечитується, навіть якщо рядка в ньому не було', () => {
     const client = new QueryClient();
     client.setQueryData(requiredInputsKey(1, 7), { tableInstanceId: 7, total: 0, truncated: false, cells: [], exclusionColumns: ['Land_Status'] });

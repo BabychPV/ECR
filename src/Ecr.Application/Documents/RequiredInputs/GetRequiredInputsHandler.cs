@@ -65,24 +65,40 @@ public sealed class GetRequiredInputsHandler(
         }
 
         var all = await ScanAsync(tableInstanceId, period, plan, table, snapshot, ct).ConfigureAwait(false);
+        return ToDto(tableInstanceId, all, plan, table, readable);
+    }
 
+    /// <summary>
+    /// Відповідь з переліку сканера: лише колонки цієї таблиці, які читач бачить, до <see cref="MaxCells"/> комірок. Спільне для
+    /// таблиці й документа (<see cref="GetDocumentRequiredInputsHandler"/>).
+    /// </summary>
+    /// <param name="tableInstanceId">Екземпляр.</param>
+    /// <param name="all">Перелік сканера (без фільтра читача).</param>
+    /// <param name="plan">План таблиці.</param>
+    /// <param name="table">Таблиця.</param>
+    /// <param name="readable">Що бачить читач.</param>
+    /// <param name="maxCells">✎ perf-missing-inputs-panel: стеля комірок цієї відповіді (документ ділить свою стелю між таблицями).</param>
+    internal static RequiredInputsDto ToDto(
+        long tableInstanceId, List<Validation.ValidationMessage> all, RequiredInputPlan plan,
+        Domain.Entities.Configuration.TableDef table, DocumentReadScope readable, int maxCells = MaxCells)
+    {
         var columnIds = table.Columns.Where(c => !c.IsDeleted)
             .GroupBy(c => c.Code, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.Ordinal);
         var visible = all
-            .Where(m => m.ColumnCode is not null && columnIds.ContainsKey(m.ColumnCode) && readable.CanReadAt(instance.TableDefId, m.ColumnCode))
+            .Where(m => m.ColumnCode is not null && columnIds.ContainsKey(m.ColumnCode) && readable.CanReadAt(table.Id, m.ColumnCode))
             .ToList();
 
         return new RequiredInputsDto(
             tableInstanceId,
             [
-                .. visible.Take(MaxCells).Select(m => new RequiredInputCellDto(
+                .. visible.Take(maxCells).Select(m => new RequiredInputCellDto(
                     m.RowKey!, m.ColumnCode!, m.Severity == Domain.Enums.ValidationSeverity.Error ? RequiredInputLevels.Block : m.Severity == Domain.Enums.ValidationSeverity.Info ? "info" : RequiredInputLevels.Warn,
                     m.Methodologies ?? [], m.Message,
                     Derived: m.Severity == Domain.Enums.ValidationSeverity.Error && !m.BlocksSave)),
             ],
             visible.Count,
-            Truncated: visible.Count > MaxCells)
+            Truncated: visible.Count > maxCells)
         {
             ExclusionColumns = ExclusionColumnsOf(plan, table),
         };
@@ -111,10 +127,7 @@ public sealed class GetRequiredInputsHandler(
         if (memory is not null)
         {
             var versions = await rowStore.GetRowVersionsAsync(tableInstanceId, period, ct).ConfigureAwait(false);
-            var newest = versions.Values.DefaultIfEmpty(string.Empty).Max(StringComparer.Ordinal);
-            key = string.Create(
-                System.Globalization.CultureInfo.InvariantCulture,
-                $"reqin:{tableInstanceId}:{versions.Count}:{newest}:{currentUser.Language}");
+            key = CacheKey(tableInstanceId, versions.Values, currentUser.Language);
             if (memory.TryGetValue(key, out List<Validation.ValidationMessage>? cached) && cached is not null)
             {
                 return cached;
@@ -126,15 +139,41 @@ public sealed class GetRequiredInputsHandler(
         var scanned = RequiredInputsScanner.Scan(plan, table, snapshot.ColumnsById, cells, rowIds, currentUser.Language);
         if (key is not null)
         {
-            memory!.Set(key, scanned, new Microsoft.Extensions.Caching.Memory.MemoryCacheEntryOptions
-            {
-                AbsoluteExpirationRelativeToNow = CacheLifetime,
-                Size = 1 + (scanned.Count / 100),
-            });
+            Remember(memory!, key, scanned);
         }
 
         return scanned;
     }
+
+    /// <summary>
+    /// ✎ Огляд M2 / perf-missing-inputs-panel: ключ переліку таблиці в пам'яті — (екземпляр, кількість і найновіша версія рядків,
+    /// мова). ОДИН для таблиці й документа (<see cref="GetDocumentRequiredInputsHandler"/>): користувачі того самого документа
+    /// ділять записи, і перечитується лише таблиця, чиї рядки змінились.
+    /// </summary>
+    internal static string CacheKey(long tableInstanceId, IEnumerable<string> rowVersions, string? language)
+    {
+        var count = 0;
+        var newest = string.Empty;
+        foreach (var version in rowVersions)
+        {
+            count++;
+            if (string.CompareOrdinal(version, newest) > 0)
+            {
+                newest = version;
+            }
+        }
+
+        return string.Create(
+            System.Globalization.CultureInfo.InvariantCulture, $"reqin:{tableInstanceId}:{count}:{newest}:{language}");
+    }
+
+    /// <summary>Запам'ятати перелік таблиці (<see cref="CacheLifetime"/>) — спільне для таблиці й документа.</summary>
+    internal static void Remember(IMemoryCache memory, string key, List<Validation.ValidationMessage> scanned)
+        => memory.Set(key, scanned, new MemoryCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow = CacheLifetime,
+            Size = 1 + (scanned.Count / 100),
+        });
 }
 
 /// <summary>✎ D-577 (L6): порожні обов'язкові входи методологій таблиці.</summary>

@@ -12850,6 +12850,28 @@
         ],
         "type": "object"
       },
+      "DocumentRequiredInputsDto": {
+        "description": "✎ perf-missing-inputs-panel: порожні обов'язкові входи всіх видимих таблиць документа за період.",
+        "properties": {
+          "periodKey": {
+            "description": "Період.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "tables": {
+            "description": "Перелік кожної видимої таблиці (і без знахідок — тоді `Cells` порожній).",
+            "items": {
+              "$ref": "#/components/schemas/RequiredInputsDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "periodKey",
+          "tables"
+        ],
+        "type": "object"
+      },
       "DocumentSheetState": {
         "description": "Аркуш складу документа в переліку: код, назва, стан за період.",
         "properties": {
@@ -65524,6 +65546,78 @@
         "summary": "Відкриває поданий документ. Право `Document.Reopen`.",
         "tags": [
           "Documents"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/required-inputs": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Документ.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Період (той самий, що в `GET …/tables`).",
+            "in": "query",
+            "name": "periodKey",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentRequiredInputsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentRequiredInputsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentRequiredInputsDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "✎ perf-missing-inputs-panel: порожні обов'язкові входи методологій УСІХ видимих таблиць документа за період — один\nзапит замість запиту на кожну таблицю; число звернень до бази не залежить від кількості таблиць і рядків. Право\n`Document.View`; невидимий у періоді документ — 404; схованих таблиць у переліку немає, схованих колонок — теж.",
+        "tags": [
+          "RequiredInputs"
         ]
       }
     },

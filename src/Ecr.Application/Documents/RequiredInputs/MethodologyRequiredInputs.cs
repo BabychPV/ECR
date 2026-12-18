@@ -82,7 +82,17 @@ public sealed class MethodologyRequiredInputs(
     /// <param name="methodologyIds">Методології всіх таблиць.</param>
     /// <param name="onDate">Дата вибору версії.</param>
     /// <param name="ct">Токен скасування.</param>
-    internal async Task PrefetchAsync(IReadOnlyCollection<int> methodologyIds, DateOnly onDate, CancellationToken ct)
+    /// <param name="templateVersionId">
+    /// ✎ perf-missing-inputs-panel: версія шаблону таблиць — переклад колонок усіх правил і вимог (C1) одним зверненням; далі
+    /// <see cref="ResolveAsync"/> кожної таблиці цієї версії бере підмножину з пам'яті. <c>null</c> — переклад по таблиці (як доти).
+    /// </param>
+    /// <param name="tableDefIds">
+    /// ✎ perf-missing-inputs-panel: таблиці запиту — прапорці D-425 legacy-версій одним зверненням на всі таблиці
+    /// і тексти скриптів, записи entry() (<see cref="IRowExclusion.PrefetchAsync"/>). <c>null</c> — по таблиці (як доти).
+    /// </param>
+    internal async Task PrefetchAsync(
+        IReadOnlyCollection<int> methodologyIds, DateOnly onDate, CancellationToken ct,
+        int? templateVersionId = null, IReadOnlyCollection<int>? tableDefIds = null)
     {
         if (Memo is null || methodologyIds.Count == 0)
         {
@@ -107,7 +117,38 @@ public sealed class MethodologyRequiredInputs(
         Memo["reads:*"] = new WideAnswer<IReadOnlyList<MethodologyReadFieldInfo>>([.. versionIds], reads);
         var labels = await methodologies.GetVersionLabelsAsync(versionIds, ct).ConfigureAwait(false);
         Memo["labels:*"] = new WideAnswer<IReadOnlyDictionary<int, MethodologyVersionLabel>>([.. versionIds], labels);
+
+        if (templateVersionId is { } target)
+        {
+            _sharedMapper = await PrefetchedColumnMapper
+                .CreateAsync(
+                    columnMapper,
+                    target,
+                    rules.SelectMany(r => MethodologyRuleMatcher.ColumnIds(r.MatchJson)).Concat(inputs.Select(i => i.ColumnDefId)),
+                    ct)
+                .ConfigureAwait(false);
+            _sharedMapperVersion = target;
+        }
+
+        if (rowExclusion is not null && tableDefIds is { Count: > 0 })
+        {
+            var chosen = versionIds.ToHashSet();
+            await rowExclusion
+                .PrefetchAsync(
+                    [.. published.Where(v => chosen.Contains(v.Id)).Select(v => new RowExclusionVersion(v.Id, v.MethodologyId, v.Engine))],
+                    tableDefIds,
+                    ct)
+                .ConfigureAwait(false);
+        }
     }
+
+    // ✎ perf-missing-inputs-panel: переклад колонок, наперед прочитаний PrefetchAsync для версії шаблону _sharedMapperVersion.
+    private IColumnPathMapper? _sharedMapper;
+    private int _sharedMapperVersion;
+
+    /// <summary>Переклад колонок для версії шаблону: наперед прочитаний (<see cref="PrefetchAsync"/>), якщо він для неї; інакше — справжній.</summary>
+    private IColumnPathMapper? MapperFor(int templateVersionId)
+        => _sharedMapper is not null && _sharedMapperVersion == templateVersionId ? _sharedMapper : columnMapper;
 
     /// <summary>Те саме правило вибору, що й <c>MethodologyResolver.ResolveVersionAsync</c>.</summary>
     private static MethodologyVersion? Choose(IEnumerable<MethodologyVersion> published, DateOnly onDate)
@@ -554,7 +595,7 @@ public sealed class MethodologyRequiredInputs(
         // що дав би окремий виклик.
         var mapper = await PrefetchedColumnMapper
             .CreateAsync(
-                columnMapper,
+                MapperFor(templateVersionId),
                 templateVersionId,
                 gated.SelectMany(id => rulesByVersion[id].SelectMany(r => MethodologyRuleMatcher.ColumnIds(r.MatchJson))
                     .Concat(inputsByVersion[id].Select(i => i.ColumnDefId))),

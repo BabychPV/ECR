@@ -106,7 +106,10 @@ public sealed class RequiredInputsScanner(
 
         var resolver = new MethodologyRequiredInputs(methodologies, columnMapper, rowExclusion) { Memo = [] };
         await resolver
-            .PrefetchAsync([.. bound.Values.SelectMany(ids => ids).Distinct()], bounds.PeriodEnd, ct)
+            .PrefetchAsync(
+                [.. bound.Values.SelectMany(ids => ids).Distinct()], bounds.PeriodEnd, ct,
+                // ✎ perf-missing-inputs-panel: переклад колонок і прапорці D-425 — теж одним зверненням на всі таблиці.
+                templateVersionId, [.. tables.Where(t => bound.GetValueOrDefault(t.Id) is { Count: > 0 }).Select(t => t.Id).Distinct()])
             .ConfigureAwait(false);
         foreach (var table in tables)
         {
