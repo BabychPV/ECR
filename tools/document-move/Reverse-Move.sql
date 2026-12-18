@@ -157,6 +157,7 @@ DECLARE @SideNow nvarchar(400) = CONCAT(
     (SELECT COUNT(*) FROM doc.TableDiscussion WHERE DocumentId = @RvDocumentId), N'|',
     (SELECT COUNT(*) FROM ext.SourceEventLink l JOIN doc.TableInstance i ON i.PeriodKey = l.PeriodKey AND i.Id = l.TableInstanceId WHERE i.DocumentId = @RvDocumentId), N'|',
     (SELECT COUNT(*) FROM ext.RowWindowValue w JOIN doc.TableInstance i ON i.PeriodKey = w.PeriodKey AND i.Id = w.TableInstanceId WHERE i.DocumentId = @RvDocumentId), N'|',
+    (SELECT COUNT(*) FROM ext.CellSourceValue v JOIN doc.TableInstance i ON i.PeriodKey = v.PeriodKey AND i.Id = v.TableInstanceId WHERE i.DocumentId = @RvDocumentId), N'|',
     (SELECT COUNT(*) FROM wf.ApprovalState WHERE DocumentId = @RvDocumentId), N'|',
     (SELECT COUNT(*) FROM wf.ApprovalEvent WHERE DocumentId = @RvDocumentId));
 DECLARE @SidePre nvarchar(400);
