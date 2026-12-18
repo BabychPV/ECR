@@ -13,13 +13,13 @@ namespace Ecr.Scripting.Tests;
 /// </remarks>
 public sealed class ScriptBranchGuardsTests
 {
-    private static readonly string[] Columns = ["K", "P", "A", "B", "F", "G"];
+    private static readonly string[] Columns = ["K", "P", "A", "B", "F", "G", "Q"];
 
     private static int Id(string code) => Array.FindIndex(Columns, c => string.Equals(c, code, StringComparison.OrdinalIgnoreCase)) + 1;
 
     private static GuardColumnKind Kind(string code) => code.ToUpperInvariant() switch
     {
-        "P" => GuardColumnKind.Number,
+        "P" or "Q" => GuardColumnKind.Number,
         "F" => GuardColumnKind.Registry,
         _ => GuardColumnKind.Text,
     };
@@ -156,5 +156,19 @@ public sealed class ScriptBranchGuardsTests
         Assert.Equal(BranchGuardOutcome.Executes, row.Evaluate(BranchGuard.ParsePaths(set.Fields["A"])!).Outcome);
         Assert.Equal(BranchGuardOutcome.Executes, row.Evaluate(BranchGuard.ParsePaths(set.Fields["B"])!).Outcome);
         Assert.Equal(1, reads);
+    }
+
+    [Fact]
+    public void Змінна_з_тим_самим_іменем_у_сусідніх_блоках_вбудовується_зі_своєї_області()
+    {
+        // ✎ L-огляд #1315: var t у then/else — дві різні змінні; умова «t > 5» у кожній гілці — своя.
+        var set = Guards(
+            "if (row.K == \"x\") {\n  var t = row.P;\n  if (t > 5) {\n    output O : t = row.A;\n  } else {\n    output O : t = 0;\n  }\n"
+            + "} else {\n  var t = row.Q;\n  if (t > 5) {\n    output O : t = row.B;\n  } else {\n    output O : t = 0;\n  }\n}");
+        Assert.Equal(BranchGuardOutcome.Executes, Eval(set, "A", ("K", "x"), ("P", "6"), ("Q", "1")).Outcome);
+        Assert.Equal(BranchGuardOutcome.Skipped, Eval(set, "A", ("K", "x"), ("P", "3"), ("Q", "9")).Outcome);
+        Assert.Equal(BranchGuardOutcome.Skipped, Eval(set, "A", ("K", "y"), ("P", "9"), ("Q", "9")).Outcome);
+        Assert.Equal(BranchGuardOutcome.Executes, Eval(set, "B", ("K", "y"), ("P", "1"), ("Q", "6")).Outcome);
+        Assert.Equal(BranchGuardOutcome.Skipped, Eval(set, "B", ("K", "y"), ("P", "9"), ("Q", "3")).Outcome);
     }
 }
