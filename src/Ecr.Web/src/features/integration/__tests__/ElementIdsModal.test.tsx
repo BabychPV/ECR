@@ -41,7 +41,7 @@ const dryReport = JSON.stringify({
   ],
 });
 
-let calls: { method: string; url: string; body?: string }[] = [];
+let calls: { method: string; url: string; body?: string | undefined }[] = [];
 
 function stub(): void {
   calls = [];
