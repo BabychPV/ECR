@@ -3,11 +3,11 @@ import type { TableSliceDto } from '@/api/types';
 import {
   compactSlice,
   fetchTableSliceRest,
-  mergeSlicePages,
   PagedFromRows,
   PageRows,
   type TableSliceHead,
 } from './sliceFetch';
+import { mergeSlicePages } from './slicePaging';
 
 /**
  * ✎ perf-open (all1217): зріз сторінками склеюється в ТОЙ САМИЙ `TableSliceDto`, що й зріз цілком: рядки підряд,
