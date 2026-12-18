@@ -84,10 +84,11 @@ public sealed partial class MethodologyReadFieldsBackfill(EcrDbContext db, ILogg
             .Where(v => v.Engine == MethodologyEngine.Script
                         && (v.Status == TemplateVersionStatus.Published || v.Status == TemplateVersionStatus.Deprecated)
                         && (!db.MethodologyReadFields.Any(f => f.MethodologyVersionId == v.Id)
-                            || db.MethodologyReadFields.Any(f => f.MethodologyVersionId == v.Id
+                            || (v.ScriptText != null && v.ScriptText != ""
+                                && db.MethodologyReadFields.Any(f => f.MethodologyVersionId == v.Id
                                                                  && f.IsConditional == null
                                                                  && f.FieldCode != MethodologyReadField.RecordedMarker
-                                                                 && f.FieldCode != MethodologyReadField.AllFields)))
+                                                                 && f.FieldCode != MethodologyReadField.AllFields))))
             .OrderBy(v => v.Id)
             .Select(v => new
             {
@@ -129,10 +130,16 @@ public sealed partial class MethodologyReadFieldsBackfill(EcrDbContext db, ILogg
                 .ConfigureAwait(false);
             if (stale.Count > 0)
             {
-                // Перелік до ознаки IsConditional: скомпільовано — переписується; ні — лишається як був (поля відомі, вимога
-                // за ними попереджає, бо IsConditional null).
+                // Перелік до ознаки IsConditional: скомпільовано — переписується; ні — поля лишаються, позначені «не на кожному
+                // шляху» (вимога за ними попереджає, як і за null), щоб версію не вибирало знову на кожному старті.
+                // Версію без тексту скрипта запит не вибирає зовсім: виводити нема з чого, перелік лишається як записали.
                 if (fields is null)
                 {
+                    foreach (var field in stale.Where(f => f.IsConditional is null))
+                    {
+                        field.WithConditional(true);
+                    }
+
                     continue;
                 }
 

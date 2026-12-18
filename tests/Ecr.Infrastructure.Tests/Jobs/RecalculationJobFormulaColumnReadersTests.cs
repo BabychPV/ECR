@@ -233,6 +233,64 @@ public sealed class RecalculationJobFormulaColumnReadersTests(SqlServerFixture s
     }
 
     [Fact]
+    public async Task MSR01_перелік_до_ознаки_умовності_переписується_збій_лишає_поля_з_ознакою_а_версію_без_скрипта_не_чіпає()
+    {
+        // integ-ms-script-rules: перелік, записаний до IsConditional (null), дозапис старту переписує за скриптом; збій компіляції
+        // лишає поля (ознака «не на кожному шляху» — попередження) і версію наступного старту не вибирає; версію без тексту
+        // скрипта не чіпає зовсім (DataLineageApiTests: перелік, записаний руками, зникав).
+        var stale = await ArrangeAsync(Reader.OwnLegacy);
+        var broken = await ArrangeAsync(Reader.OwnLegacy);
+        var noScript = await ArrangeAsync(Reader.OwnLegacy);
+        await using (var setup = stale.Builder.CreateContext())
+        {
+            foreach (var id in new[] { stale.VersionId, broken.VersionId, noScript.VersionId })
+            {
+                setup.MethodologyReadFields.AddRange(
+                    new MethodologyReadField(id, MethodologyReadField.RecordedMarker, otherMonths: false),
+                    new MethodologyReadField(id, "LegacyField", otherMonths: false));
+            }
+
+            await setup.SaveChangesAsync();
+            await setup.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE calc.MethodologyVersion SET ScriptText = NULL WHERE Id = {noScript.VersionId}");
+        }
+
+        await using var db = stale.Builder.CreateContext();
+        var backfill = new MethodologyReadFieldsBackfill(db)
+        {
+            OnlyVersions = [stale.VersionId, broken.VersionId, noScript.VersionId],
+            BeforeCompileProbe = id =>
+            {
+                if (id == broken.VersionId)
+                {
+                    throw new InvalidOperationException("reflection");
+                }
+            },
+        };
+        await backfill.RunAsync(CancellationToken.None);
+
+        var rows = await db.MethodologyReadFields.AsNoTracking()
+            .Where(f => f.MethodologyVersionId == stale.VersionId || f.MethodologyVersionId == broken.VersionId
+                        || f.MethodologyVersionId == noScript.VersionId)
+            .Select(f => new { f.MethodologyVersionId, f.FieldCode, f.IsConditional })
+            .ToListAsync();
+        Assert.DoesNotContain(rows, r => r.MethodologyVersionId == stale.VersionId && r.FieldCode == "LegacyField");
+        Assert.Contains(rows, r => r.MethodologyVersionId == stale.VersionId
+                                   && string.Equals(r.FieldCode, stale.Field, StringComparison.OrdinalIgnoreCase)
+                                   && r.IsConditional == false);
+        Assert.Contains(rows, r => r.MethodologyVersionId == broken.VersionId && r.FieldCode == "LegacyField" && r.IsConditional == true);
+        Assert.Contains(rows, r => r.MethodologyVersionId == noScript.VersionId && r.FieldCode == "LegacyField" && r.IsConditional == null);
+
+        // Наступний старт: нічого не вибрано.
+        db.ChangeTracker.Clear();
+        Assert.Equal(0, await new MethodologyReadFieldsBackfill(db)
+        {
+            OnlyVersions = [stale.VersionId, broken.VersionId, noScript.VersionId],
+            BeforeCompileProbe = _ => throw new InvalidOperationException("must not compile again"),
+        }.RunAsync(CancellationToken.None));
+    }
+
+    [Fact]
     public async Task D568_стеля_версій_досягнута_кожна_методологія_читає_будь_що()
     {
         // Огляд b9, п. 3: дві методології-скрипти, кожна читає лише свій місяць. Стеля 1 обрізала б версії другої — вона
