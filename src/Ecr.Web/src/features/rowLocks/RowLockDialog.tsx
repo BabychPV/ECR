@@ -105,8 +105,9 @@ export default function RowLockDialog({ documentId, periodKey, table, rows, exis
         </div>
 
         <Group grow align="flex-start">
-          <DateOnlyInput label={t('rowLock.fromLabel')} value={fromDate} onChange={setFromDate} clearable={false} />
-          <DateOnlyInput label={t('rowLock.toLabel')} value={toDate} onChange={setToDate} />
+          {/* ✎ fx-live-b88-meds AC-3: календар відкривається ВГОРУ — знизу він закривав поле «Note». */}
+          <DateOnlyInput label={t('rowLock.fromLabel')} value={fromDate} onChange={setFromDate} clearable={false} popoverPosition="top-start" />
+          <DateOnlyInput label={t('rowLock.toLabel')} value={toDate} onChange={setToDate} popoverPosition="top-end" />
         </Group>
 
         {/* Пояснення під рядом, а не `description` одного поля: інакше «По» нижче за «З». Порожня «По» — спокійна підказка, не помилка. */}

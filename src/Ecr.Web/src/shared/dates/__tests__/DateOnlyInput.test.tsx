@@ -96,3 +96,18 @@ describe('DateOnlyInput (A1-02)', () => {
     expect(input.value).toBe(initial);
   });
 });
+
+// ✎ fx-live-b88-meds AC-3 / AC-U: де відкривається календар — параметр поля, а не лише діалогу блокування рядків.
+describe.each(['top-start', 'top-end', 'bottom-start'] as const)('DateOnlyInput: popoverPosition=%s', (position) => {
+  it('календар відкривається з вказаного боку', async () => {
+    renderWithMantine(<DateOnlyInput label="Until" value="2026-01-15" onChange={() => undefined} popoverPosition={position} />);
+    fireEvent.focus(screen.getByRole('textbox', { name: /Until/ }));
+    const dropdown = await waitFor(() => {
+      const found = document.querySelector('.mantine-Popover-dropdown');
+      if (found === null) throw new Error('календар не відкрився');
+
+      return found;
+    });
+    expect(dropdown.getAttribute('data-position')).toBe(position);
+  });
+});

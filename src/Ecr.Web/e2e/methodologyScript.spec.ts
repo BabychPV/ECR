@@ -475,6 +475,19 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
       await ui.getByRole('tab', { name: 'Required columns' }).click();
       await expect(ui.getByRole('tabpanel', { name: 'Required columns' }).getByRole('table').first()).toContainText('Input A', { timeout: 30_000 });
       await shot(ui, `ms-names-required-${String(width)}`);
+      // ✎ fx-live-b88-meds AC-1: сторінка не прокручується вбік, широка таблиця — у власному контейнері, чипи не обрізані.
+      const geometry = await ui.evaluate(() => {
+        const root = document.documentElement;
+        const clipped = Array.from(document.querySelectorAll<HTMLElement>('[role="tabpanel"] .mantine-Badge-root')).filter((badge) => {
+          const rect = badge.getBoundingClientRect();
+          const box = badge.closest<HTMLElement>('.mantine-TableScrollContainer-scrollContainer')?.getBoundingClientRect();
+          return badge.scrollWidth > badge.clientWidth + 1 || (box !== undefined && (rect.left < box.left - 1 || rect.right > box.right + 1));
+        }).length;
+
+        return { scrollWidth: root.scrollWidth, innerWidth: window.innerWidth, clipped };
+      });
+      expect(geometry.scrollWidth, `при ${String(width)} сторінка прокручується вбік`).toBeLessThanOrEqual(geometry.innerWidth);
+      expect(geometry.clipped, `при ${String(width)} чип обрізано`).toBe(0);
     }
     await ui.unroute(namedRoute);
     await ui.setViewportSize({ width: 1440, height: 900 });

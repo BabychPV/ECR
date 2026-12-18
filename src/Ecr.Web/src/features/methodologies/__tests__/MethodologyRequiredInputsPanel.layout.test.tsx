@@ -92,7 +92,7 @@ describe.each([
     const tables = document.querySelectorAll('table');
     expect(tables.length).toBe(2);
     for (const table of Array.from(tables)) {
-      expect(table.closest('.mantine-Table-scrollContainer'), 'таблиця без власного контейнера прокрутки').not.toBeNull();
+      expect(table.closest('.mantine-TableScrollContainer-scrollContainer'), 'таблиця без власного контейнера прокрутки').not.toBeNull();
     }
   });
 

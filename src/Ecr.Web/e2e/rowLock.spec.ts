@@ -188,6 +188,20 @@ test.describe('rowLock: блокування рядків документа н�
       await expect(dialog.locator('[data-row-lock-hint="required"]'), 'немає підказки про дату «по»').toBeVisible();
       const fromTop = (await dialog.getByRole('textbox', { name: /^From/ }).boundingBox())?.y;
       expect((await until.boundingBox())?.y, '«To» не на одній висоті з «From»').toBe(fromTop);
+      // ✎ fx-live-b88-meds AC-3: відкритий календар «To» не закриває поле «Note».
+      await until.click();
+      const calendar = page.locator('.mantine-Popover-dropdown').first();
+      await expect(calendar, 'календар «To» не відкрився').toBeVisible({ timeout: 15_000 });
+      const calendarBox = await calendar.boundingBox();
+      const noteBox = await dialog.locator('[data-row-lock-note]').boundingBox();
+      expect(calendarBox, 'немає геометрії календаря').not.toBeNull();
+      expect(noteBox, 'немає геометрії «Note»').not.toBeNull();
+      if (calendarBox !== null && noteBox !== null) {
+        const overlaps =
+          calendarBox.x < noteBox.x + noteBox.width && calendarBox.x + calendarBox.width > noteBox.x &&
+          calendarBox.y < noteBox.y + noteBox.height && calendarBox.y + calendarBox.height > noteBox.y;
+        expect(overlaps, 'календар «To» закриває поле «Note»').toBe(false);
+      }
       await until.fill(dayFromNow(7));
       await until.press('Tab');
       await expect(save).toBeEnabled({ timeout: 15_000 });

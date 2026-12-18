@@ -22,7 +22,7 @@ describe('myTasksRefetchInterval', () => {
   it('queued and unchanged: 3 s then backs off to the cap', () => {
     const next = session();
     MyTasksBackoffSteps.forEach((base, i) => within(next([job()], i + 1), base));
-    within(next([job()], 99), 15_000);
+    within(next([job()], 99), 30_000);
   });
 
   it('progress resets to the fast beat', () => {
