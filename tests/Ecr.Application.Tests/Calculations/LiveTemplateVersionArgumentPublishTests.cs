@@ -169,6 +169,27 @@ public sealed class LiveTemplateVersionArgumentPublishTests
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    public async Task Правило_категорії_на_збереженні_теж_звіряється_лише_з_живою_версією()
+    {
+        // MethodologyCategoryRuleHandlers.RequireReferencesAsync: окремий виклик ListColumnCodesAsync.
+        LiveIs(LiveTable);
+        Formulas("@Fuel * 2");
+        var drafts = Substitute.For<IMethodologyDraftStore>();
+        drafts.FindVersionAsync(VersionId, Arg.Any<CancellationToken>()).Returns(_version);
+        var handler = new SaveMethodologyCategoryRuleHandler(
+            drafts, _store, _bindings, _formulas, _uow, _access, _user, _clock);
+
+        await handler.HandleAsync(VersionId, "@X", CancellationToken.None);
+
+        drafts.Received().Add(Arg.Any<MethodologyCategoryRule>());
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => handler.HandleAsync(VersionId, "@Ghost", CancellationToken.None));
+        Assert.Equal("ECR-CALC-0422", error.ErrorCode);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
     public async Task Рівень_Module_не_звіряє_аргументи_з_колонками_прив_язаної_таблиці()
     {
         // HSE400 (AN-175): модуль місячних колонок бере GCV_… з РЯДКІВ таблиці, колонок з такими кодами немає.
@@ -257,7 +278,7 @@ public sealed class LiveTemplateVersionArgumentPublishTests
         Permissions = new HashSet<string>(StringComparer.Ordinal)
         {
             "Calculation.Publish",
-            "Calculation.EditRule",
+            SaveMethodologyCategoryRuleHandler.Permission,
         },
         Grants = new Dictionary<string, GrantLevel>(),
         Denies = new HashSet<string>(),

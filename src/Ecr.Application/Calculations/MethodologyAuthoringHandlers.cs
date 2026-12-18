@@ -124,6 +124,225 @@ public sealed class CreateMethodologyHandler(
     }
 }
 
+/// <summary>Константи версії методології (ФВ-16.1).</summary>
+public sealed class ListMethodologyConstantsHandler(
+    IMethodologyStore methodologies,
+    IAccessDecisionService access,
+    ICurrentUser currentUser)
+{
+    /// <summary>Право на читання (`02-contracts.md` §9).</summary>
+    public const string Permission = "Calculation.View";
+
+    /// <summary>Читає константи версії — усі, включно з мітками категорій.</summary>
+    /// <param name="methodologyVersionId">Версія методології.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Константи в порядку коду.</returns>
+    public Task<IReadOnlyList<MethodologyConstantDto>> HandleAsync(
+        int methodologyVersionId, CancellationToken ct)
+        => HandleAsync(methodologyVersionId, MethodologyConstantsQuery.All, ct);
+
+    /// <summary>Читає константи версії з фільтром і сортуванням на сервері (план CONST-CATEGORY).</summary>
+    /// <param name="methodologyVersionId">Версія методології.</param>
+    /// <param name="query">Фільтр і сортування.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Відфільтровані константи в заданому порядку.</returns>
+    /// <remarks>
+    /// ⚠ Фільтр і сортування — у пам'яті над тим самим ОДНИМ читанням констант версії (до ~900 рядків на Land):
+    /// жодного додаткового звернення до бази.
+    /// </remarks>
+    public async Task<IReadOnlyList<MethodologyConstantDto>> HandleAsync(
+        int methodologyVersionId, MethodologyConstantsQuery query, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+
+        await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+
+        var constants = await methodologies
+            .GetConstantsAsync(methodologyVersionId, ct)
+            .ConfigureAwait(false);
+
+        return [.. query.Apply(constants).Select(MethodologyAuthoringMap.Constant)];
+    }
+}
+
+/// <summary>
+/// Заводить або змінює константу **чернетки** (ФВ-16.1, поправка 2-біс).
+/// </summary>
+/// <remarks>
+/// ⛔ Доти константи потрапляли у версію рівно одним шляхом — копіюванням із
+/// іншої версії при клонуванні. Первісну завести не було чим, тож методологія,
+/// створена з нуля, рахувала виразами по порожніх коефіцієнтах: публікація її
+/// не спиняла, бо зелений тест перевіряє результат, а результат теж
+/// рахувався — просто інший.
+///
+/// ⚠ <c>PUT</c> за КОДОМ, як і формула: код — те, що стоїть у виразі після
+/// <c>CST.</c>, і задає його викликач, тож створення й зміна — одна дія.
+/// </remarks>
+public sealed class SaveMethodologyConstantHandler(
+    IMethodologyDraftStore drafts,
+    IRegistryStore registries,
+    IUnitCatalog units,
+    IUnitOfWork uow,
+    IAccessDecisionService access,
+    ICurrentUser currentUser)
+{
+    /// <summary>Право на редагування констант (`02-contracts.md` §9).</summary>
+    /// <remarks>
+    /// ⚠ Саме <c>EditConstant</c>, а не <c>EditFormula</c>. Це різні люди:
+    /// коефіцієнт емісії заводить той, хто відповідає за паспорт установки, а
+    /// вираз — той, хто відповідає за методику. Право існувало в каталозі
+    /// (`09-seed.sql`) і не перевірялося ніде — бо жодна дія його не вимагала.
+    /// </remarks>
+    public const string Permission = "Calculation.EditConstant";
+
+    /// <summary>Записує константу; створює її, якщо коду ще немає.</summary>
+    /// <param name="methodologyVersionId">Версія-чернетка.</param>
+    /// <param name="code">Код константи.</param>
+    /// <param name="request">Значення, одиниця, вид, вікно чинності, джерело.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Записану константу.</returns>
+    /// <exception cref="NotFoundException">Версії немає.</exception>
+    /// <exception cref="BusinessRuleException">
+    /// Версія опублікована, число без одиниці або текст порожній.
+    /// </exception>
+    public async Task<MethodologyConstantDto> HandleAsync(
+        int methodologyVersionId,
+        string code,
+        SaveMethodologyConstant request,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+
+        var constantCode = EcrCode.Create(code);
+
+        var version = await drafts.FindVersionAsync(methodologyVersionId, ct).ConfigureAwait(false)
+            ?? throw new NotFoundException(
+                "ECR-CALC-0404",
+                $"Версії методології {methodologyVersionId} не існує.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-CALC-0404.version",
+                    ["methodologyVersionId"] = methodologyVersionId.ToString(CultureInfo.InvariantCulture),
+                });
+
+        // ⛔ MS: версія-скрипт не редагується вручну — і тоді, коли обробник кличуть повз контролер.
+        MethodologyVersionScope.RequireHandEditable(version);
+
+        // ⛔ V-17(b): неіснуюча речовина доходила до бази і падала на
+        // `FK_MC_Substance` — 500 «зверніться до адміністратора» на описку в
+        // номері. Видалений логічно запис — теж «немає»: звужувати константу
+        // записом поза обігом означає звузити її до нічого.
+        if (request.SubstanceEntryId is { } substanceEntryId)
+        {
+            var substance = await registries.FindEntryAsync(substanceEntryId, ct).ConfigureAwait(false);
+            if (substance is null || substance.IsDeleted)
+            {
+                throw new BusinessRuleException(
+                    "ECR-CALC-0422",
+                    $"Константа «{constantCode.Value}»: речовини (запису довідника) {substanceEntryId} не існує.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-CALC-0422.constantSubstanceNotFound",
+                        ["constantCode"] = constantCode.Value,
+                        ["substanceEntryId"] = substanceEntryId.ToString(CultureInfo.InvariantCulture),
+                    });
+            }
+        }
+
+        // ⛔ B-01: неіснуюча одиниця — 422 з ключем, а не 500 на `FK_MC_Unit`.
+        await MethodologyUnitChecks.RequireKnownAsync(units, request.UnitId, constantCode.Value, ct)
+            .ConfigureAwait(false);
+
+        var candidates = await drafts
+            .GetConstantsByCodeAsync(methodologyVersionId, constantCode.Value, ct)
+            .ConfigureAwait(false);
+
+        // ⛔ Кілька варіантів одного коду — ВІДМОВА, а не «беремо перший».
+        // Константа звужується за категорією і речовиною (ФВ-16.5), і адреса
+        // цього запиту — самий КОД: на кілька варіантів вона не вказує. «Перший
+        // ліпший» означав би, що запис базового значення мовчки переписує
+        // коефіцієнт, заведений для однієї установки, і побачити це можна було б
+        // лише за числом у звіті. Такий стан приходить із імпорту корпусу;
+        // редактора варіантів ще немає.
+        if (candidates.Count > 1)
+        {
+            throw new BusinessRuleException(
+                "ECR-CALC-0409",
+                $"Константа «{constantCode.Value}» має {candidates.Count} варіантів звуження у версії "
+                + $"{methodologyVersionId}: за самим кодом неоднозначно, який із них правити.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-CALC-0409.constantVariantsAmbiguous",
+                    ["constantCode"] = constantCode.Value,
+                    ["methodologyVersionId"] = methodologyVersionId.ToString(CultureInfo.InvariantCulture),
+                    ["variantCount"] = candidates.Count.ToString(CultureInfo.InvariantCulture),
+                });
+        }
+
+        var existing = candidates.Count == 1 ? candidates[0] : null;
+
+        // ✎ План CONST-CATEGORY: категорія — з переліку версії (або порожня = спільна). Описка в категорії доти
+        // тихо означала «ніколи не збігається»: константа мертва, рахує спільна.
+        var category = string.IsNullOrWhiteSpace(request.Category) ? null : request.Category;
+        var categories = await drafts.GetCategoriesTrackedAsync(methodologyVersionId, ct).ConfigureAwait(false);
+        MethodologyCategoryChecks.RequireListed(constantCode.Value, category, existing?.Category, categories);
+
+        MethodologyConstant constant;
+
+        if (existing is null)
+        {
+            constant = request.Kind == ConstantKind.Numeric
+                ? version.AddNumericConstant(constantCode, Number(request), Unit(request))
+                : version.AddTextConstant(constantCode, request.TextValue ?? string.Empty, request.Kind);
+
+            drafts.Add(constant);
+        }
+        else
+        {
+            version.EditConstant(
+                existing, request.Value, request.UnitId, request.TextValue, request.Kind);
+            constant = existing;
+        }
+
+        // ⚠ Звуження і вікно чинності ставляться ЗАВЖДИ, зокрема в `null`:
+        // повторний `PUT` без категорії має прибрати ту, що стояла, — інакше
+        // «зняти звуження» неможливо взагалі, і константа лишається чинною
+        // лише для однієї установки без жодного сліду в запиті.
+        constant.SetScope(category, request.SubstanceEntryId);
+        constant.SetValidity(request.ValidFrom, request.ValidTo);
+        constant.SetSource(request.Source);
+
+        await uow.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        return MethodologyAuthoringMap.Constant(constant);
+    }
+
+    /// <summary>Число з запиту або відмова з названою причиною.</summary>
+    /// <param name="request">Запит на запис константи.</param>
+    /// <returns>Значення числової константи.</returns>
+    /// <exception cref="BusinessRuleException">Число не подано.</exception>
+    private static decimal Number(SaveMethodologyConstant request)
+        => request.Value
+           ?? throw new BusinessRuleException(
+               "ECR-CALC-0422",
+               "Числова константа без значення: порожнє число — не «нуль за замовчуванням», "
+               + "а рішення, якого ніхто не ухвалив (поправка 2-біс директиви ПК-1 №05).",
+               new Dictionary<string, object?> { ["messageKey"] = "err.ECR-CALC-0422.constantNoValue" });
+
+    /// <summary>Одиниця з запиту або відмова з названою причиною.</summary>
+    /// <param name="request">Запит на запис константи.</param>
+    /// <returns>Одиницю числової константи.</returns>
+    /// <exception cref="BusinessRuleException">Одиниця не подана.</exception>
+    private static int Unit(SaveMethodologyConstant request)
+        => request.UnitId
+           ?? throw new BusinessRuleException(
+               "ECR-CALC-0422",
+               "Числова константа без одиниці: перевірка розмірностей без неї неможлива (ФВ-16.1).",
+               new Dictionary<string, object?> { ["messageKey"] = "err.ECR-CALC-0422.constantNoUnit" });
+}
+
 /// <summary>Правила відбору рядків версії (ФВ-13.3).</summary>
 public sealed class ListMethodologyRulesHandler(
     IMethodologyDraftStore drafts,
@@ -162,8 +381,7 @@ public sealed class SaveMethodologyRuleHandler(
     IMethodologyDraftStore drafts,
     IUnitOfWork uow,
     IAccessDecisionService access,
-    ICurrentUser currentUser,
-    FormulaEngineAuthoring? formulaAuthoring = null)
+    ICurrentUser currentUser)
 {
     /// <summary>Право на редагування правил (`02-contracts.md` §9).</summary>
     public const string Permission = "Calculation.EditRule";
@@ -219,13 +437,6 @@ public sealed class SaveMethodologyRuleHandler(
             version.EditRule(retired!, retired!.MatchJson, retired.Priority, isActive: false);
             await uow.SaveChangesAsync(ct).ConfigureAwait(false);
             return MethodologyAuthoringMap.Rule(retired);
-        }
-
-        // ✎ integ-ms-formulas-api-retire (17.12): правило рядків — частина формульного авторингу; формульна чернетка
-        // нових правил не отримує (версії-скрипти рядки відбирають текстом, гілка вище).
-        if (!FormulaEngineAuthoring.Allows(formulaAuthoring))
-        {
-            throw FormulaEngineAuthoring.Retired("rule", version.Version);
         }
 
         // ⛔ V-18: предикат і узгодженість набору перевіряються ДО зміни
@@ -496,6 +707,120 @@ public sealed class DeleteMethodologyRequiredInputHandler(
         drafts.Remove(existing);
 
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
+    }
+}
+
+/// <summary>Оголошені виходи версії (ФВ-16.6).</summary>
+public sealed class ListMethodologyOutputsHandler(
+    IMethodologyStore methodologies,
+    IAccessDecisionService access,
+    ICurrentUser currentUser)
+{
+    /// <summary>Право на читання (`02-contracts.md` §9).</summary>
+    public const string Permission = "Calculation.View";
+
+    /// <summary>Читає виходи версії.</summary>
+    /// <param name="methodologyVersionId">Версія методології.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Виходи в порядку <c>Ordinal</c>.</returns>
+    public async Task<IReadOnlyList<MethodologyOutputDto>> HandleAsync(
+        int methodologyVersionId, CancellationToken ct)
+    {
+        await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+
+        var outputs = await methodologies
+            .GetOutputsAsync(methodologyVersionId, ct)
+            .ConfigureAwait(false);
+
+        return [.. outputs.Select(MethodologyAuthoringMap.Output)];
+    }
+}
+
+/// <summary>
+/// Оголошує вихід версії — те, що методологія віддає назовні (ФВ-16.6).
+/// </summary>
+/// <remarks>
+/// ⛔ Без жодного виходу <c>GenericCalculationModule</c> рахує всі формули і не
+/// записує НІЧОГО: цикл запису йде по <c>MethodologyOutput</c>, а не по
+/// формулах. Методологія з правильними виразами при цьому дає порожній
+/// результат, і жодна перевірка публікації цього не називає — вона перевіряє
+/// вирази, а не те, чи оголошено бодай один вихід.
+///
+/// ⚠ Одиниця обов'язкова (<c>MethodologyOutput</c> її не має нульовною): на ній
+/// тримається перевірка розмірностей при публікації.
+/// </remarks>
+public sealed class SaveMethodologyOutputHandler(
+    IMethodologyDraftStore drafts,
+    IUnitCatalog units,
+    IUnitOfWork uow,
+    IAccessDecisionService access,
+    ICurrentUser currentUser)
+{
+    /// <summary>Право на редагування формул (`02-contracts.md` §9).</summary>
+    /// <remarks>
+    /// ⚠ <c>EditFormula</c>, а не <c>EditConstant</c>: вихід зв'язується з
+    /// формулою за кодом і є частиною того, ЩО методологія обчислює, а не тим,
+    /// ЯКИМИ числами вона це робить.
+    /// </remarks>
+    public const string Permission = "Calculation.EditFormula";
+
+    /// <summary>Записує вихід; створює його, якщо коду ще немає.</summary>
+    /// <param name="methodologyVersionId">Версія-чернетка.</param>
+    /// <param name="code">Код виходу.</param>
+    /// <param name="unitId">Одиниця результату.</param>
+    /// <param name="ordinal">Порядок у переліку.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Записаний вихід.</returns>
+    /// <exception cref="NotFoundException">Версії немає.</exception>
+    /// <exception cref="BusinessRuleException">Версія опублікована.</exception>
+    public async Task<MethodologyOutputDto> HandleAsync(
+        int methodologyVersionId,
+        string code,
+        int unitId,
+        int ordinal,
+        CancellationToken ct)
+    {
+        await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+
+        var outputCode = EcrCode.Create(code);
+
+        var version = await drafts.FindVersionAsync(methodologyVersionId, ct).ConfigureAwait(false)
+            ?? throw new NotFoundException(
+                "ECR-CALC-0404",
+                $"Версії методології {methodologyVersionId} не існує.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-CALC-0404.version",
+                    ["methodologyVersionId"] = methodologyVersionId.ToString(CultureInfo.InvariantCulture),
+                });
+
+        // ⛔ MS: версія-скрипт не редагується вручну — і тоді, коли обробник кличуть повз контролер.
+        MethodologyVersionScope.RequireHandEditable(version);
+
+        // ⛔ B-01: неіснуюча одиниця — 422 з ключем, а не 500 на `FK_MO_Unit`.
+        await MethodologyUnitChecks.RequireKnownAsync(units, unitId, outputCode.Value, ct)
+            .ConfigureAwait(false);
+
+        var existing = await drafts
+            .FindOutputAsync(methodologyVersionId, outputCode.Value, ct)
+            .ConfigureAwait(false);
+
+        MethodologyOutput output;
+
+        if (existing is null)
+        {
+            output = version.AddOutput(outputCode, unitId, ordinal);
+            drafts.Add(output);
+        }
+        else
+        {
+            version.EditOutput(existing, unitId, ordinal);
+            output = existing;
+        }
+
+        await uow.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        return MethodologyAuthoringMap.Output(output);
     }
 }
 
@@ -1281,6 +1606,28 @@ public sealed class SaveCalculationBindingHandler(
 /// </remarks>
 public static class MethodologyAuthoringMap
 {
+    /// <summary>Складає DTO константи.</summary>
+    /// <param name="constant">Константа версії.</param>
+    /// <returns>Константа для конфігуратора.</returns>
+    public static MethodologyConstantDto Constant(MethodologyConstant constant)
+    {
+        ArgumentNullException.ThrowIfNull(constant);
+
+        return new MethodologyConstantDto(
+            constant.Id,
+            constant.Code,
+            constant.Kind,
+            constant.Value,
+            constant.TextValue,
+            constant.UnitId,
+            constant.ValidFrom,
+            constant.ValidTo,
+            constant.Category,
+            constant.Source,
+            constant.IsResolved,
+            constant.SubstanceEntryId);
+    }
+
     /// <summary>Складає DTO правила.</summary>
     /// <param name="rule">Правило версії.</param>
     /// <returns>Правило для конфігуратора.</returns>
@@ -1307,6 +1654,16 @@ public static class MethodologyAuthoringMap
         return new MethodologyRequiredInputDto(
             requiredInput.Id, requiredInput.ColumnDefId, requiredInput.Severity,
             requiredInput.HintL10n?.Values, hasActiveBinding);
+    }
+
+    /// <summary>Складає DTO виходу.</summary>
+    /// <param name="output">Вихід версії.</param>
+    /// <returns>Вихід для конфігуратора.</returns>
+    public static MethodologyOutputDto Output(MethodologyOutput output)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+
+        return new MethodologyOutputDto(output.Id, output.Code, output.UnitId, output.Ordinal);
     }
 
     /// <summary>Складає DTO тесту золотого набору.</summary>
@@ -1337,6 +1694,115 @@ public static class MethodologyAuthoringMap
             binding.IsActive);
     }
 }
+
+/// <summary>Порядок переліку констант версії.</summary>
+public enum MethodologyConstantSort : byte
+{
+    /// <summary>Код, далі категорія (спільна — першою), далі початок дії.</summary>
+    Code = 0,
+
+    /// <summary>Категорія (спільна — першою), далі код, далі початок дії.</summary>
+    Category = 1,
+
+    /// <summary>Початок дії (без межі — першим), далі код, далі категорія.</summary>
+    ValidFrom = 2,
+}
+
+/// <summary>Фільтр і сортування переліку констант версії (план CONST-CATEGORY).</summary>
+/// <param name="Categories">Точні коди категорій (з регістром); порожньо — без фільтра за категорією.</param>
+/// <param name="Shared">
+/// <c>true</c> — спільні (без категорії) теж/лише: разом із <paramref name="Categories"/> додає спільні, без них —
+/// лише спільні; <c>false</c> — без спільних; <c>null</c> — без фільтра.
+/// </param>
+/// <param name="Code">Частина коду константи без регістру; <c>null</c> — без фільтра.</param>
+/// <param name="SubstanceEntryId">Речовина звуження; <c>null</c> — без фільтра.</param>
+/// <param name="Sort">Порядок.</param>
+/// <param name="Descending">Зворотний порядок першого ключа.</param>
+public sealed record MethodologyConstantsQuery(
+    IReadOnlyList<string>? Categories = null,
+    bool? Shared = null,
+    string? Code = null,
+    long? SubstanceEntryId = null,
+    MethodologyConstantSort Sort = MethodologyConstantSort.Code,
+    bool Descending = false)
+{
+    /// <summary>Без фільтра, за кодом.</summary>
+    public static MethodologyConstantsQuery All { get; } = new();
+
+    /// <summary>Застосовує фільтр і сортування.</summary>
+    /// <param name="constants">Константи версії.</param>
+    /// <returns>Відібрані константи в заданому порядку.</returns>
+    public IEnumerable<MethodologyConstant> Apply(IEnumerable<MethodologyConstant> constants)
+    {
+        ArgumentNullException.ThrowIfNull(constants);
+
+        var categories = (Categories ?? [])
+            .Where(c => !string.IsNullOrEmpty(c))
+            .ToHashSet(StringComparer.Ordinal);
+        var code = string.IsNullOrWhiteSpace(Code) ? null : Code.Trim();
+
+        var filtered = constants.Where(c =>
+            (c.Category is null
+                ? Shared != false && (categories.Count == 0 || Shared == true)
+                : (categories.Count == 0 ? Shared != true : categories.Contains(c.Category)))
+            && (code is null || c.Code.Contains(code, StringComparison.OrdinalIgnoreCase))
+            && (SubstanceEntryId is null || c.SubstanceEntryId == SubstanceEntryId));
+
+        static string CategoryKey(MethodologyConstant c) => c.Category ?? string.Empty;
+        static DateOnly FromKey(MethodologyConstant c) => c.ValidFrom ?? DateOnly.MinValue;
+
+        IOrderedEnumerable<MethodologyConstant> ordered = (Sort, Descending) switch
+        {
+            (MethodologyConstantSort.Category, false) => filtered.OrderBy(CategoryKey, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(c => c.Code, StringComparer.OrdinalIgnoreCase),
+            (MethodologyConstantSort.Category, true) => filtered.OrderByDescending(CategoryKey, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(c => c.Code, StringComparer.OrdinalIgnoreCase),
+            (MethodologyConstantSort.ValidFrom, false) => filtered.OrderBy(FromKey)
+                .ThenBy(c => c.Code, StringComparer.OrdinalIgnoreCase).ThenBy(CategoryKey, StringComparer.OrdinalIgnoreCase),
+            (MethodologyConstantSort.ValidFrom, true) => filtered.OrderByDescending(FromKey)
+                .ThenBy(c => c.Code, StringComparer.OrdinalIgnoreCase).ThenBy(CategoryKey, StringComparer.OrdinalIgnoreCase),
+            (_, true) => filtered.OrderByDescending(c => c.Code, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(CategoryKey, StringComparer.OrdinalIgnoreCase),
+            _ => filtered.OrderBy(c => c.Code, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(CategoryKey, StringComparer.OrdinalIgnoreCase),
+        };
+
+        return ordered.ThenBy(FromKey).ThenBy(c => c.Id);
+    }
+}
+
+/// <summary>
+/// Значення константи, яке записує <see cref="SaveMethodologyConstantHandler"/>.
+/// </summary>
+/// <remarks>
+/// ⛔ Один тип на число і на текст, а не два обробники. Вид константи —
+/// властивість, яка МІНЯЄТЬСЯ (<c>'-'</c>, яке методолог виправляє на число, —
+/// один із трьох відомих дефектів корпусу), і два маршрути означали б, що
+/// виправлення робиться видаленням і створенням, тобто зміною <c>Id</c>, на
+/// який посилається аудит.
+/// </remarks>
+/// <param name="Kind">Число, текст або мітка категорії.</param>
+/// <param name="Value">Число; обов'язкове для <see cref="ConstantKind.Numeric"/>.</param>
+/// <param name="UnitId">Одиниця; обов'язкова для числа, знімається для тексту (ФВ-16.1).</param>
+/// <param name="TextValue">Текст; обов'язковий для нечислових видів.</param>
+/// <param name="ValidFrom">Перший чинний день; <c>null</c> — від початку.</param>
+/// <param name="ValidTo">
+/// Перший НЕчинний день, **виключно** (директива ПК-1 №05 §7, пастка 5):
+/// коефіцієнт, чинний увесь 2024 рік, має тут <c>2025-01-01</c>.
+/// </param>
+/// <param name="Category">Категорія звуження; <c>null</c> — константа спільна.</param>
+/// <param name="SubstanceEntryId">Речовина звуження; <c>null</c> — спільна.</param>
+/// <param name="Source">Звідки взято значення: наказ, паспорт установки, вимірювання.</param>
+public sealed record SaveMethodologyConstant(
+    ConstantKind Kind,
+    decimal? Value,
+    int? UnitId,
+    string? TextValue,
+    DateOnly? ValidFrom,
+    DateOnly? ValidTo,
+    string? Category,
+    long? SubstanceEntryId,
+    string? Source);
 
 /// <summary>Перевірка JSON тесту золотого набору при записі (P2, walk-reg 2026-10-01).</summary>
 /// <remarks>

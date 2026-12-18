@@ -210,6 +210,7 @@ async function arrange(request: APIRequestContext, editor: APIRequestContext): P
 
   // Дві методології над таблицею (вихід → OUT, правило «усі рядки», золотий тест) з однаковими вимогами Warn до KIND і
   // A: сервер мусить звести їх в один рядок на колонку. Форма — як `calculationIssues.spec.ts`.
+  const outUnit = unitId ?? 0;
   const methodologies: string[] = [];
   for (const suffix of ['A', 'B']) {
     const code = `E2ERQ_${suffix}_${Stamp}`;
@@ -219,18 +220,20 @@ async function arrange(request: APIRequestContext, editor: APIRequestContext): P
     );
     const draft = await ok<{ id: number }>(
       await editor.post(`/api/v1/methodologies/${String(methodology.id)}/versions`, {
-        data: { versionNumber: '1.0', copyFromVersionId: null, level: 'Configuration', engine: 'Script' },
+        data: { versionNumber: '1.0', copyFromVersionId: null, level: 'Configuration' },
       }),
       `версія ${suffix}`,
     );
     const methodologyUrl = `/api/v1/methodologies/${String(methodology.id)}`;
     const versionUrl = `${methodologyUrl}/versions/${String(draft.id)}`;
-    // ✎ 17.12 (integ-ms-formulas-api-retire): методологія — скриптом (формульного авторингу немає), усі рядки таблиці.
-    const script = await ok<{ diagnostics: unknown[] }>(
-      await editor.put(`${versionUrl}/script`, { data: { text: `rows from ${TableCode};\noutput EMISSION : t = row.A * 2;` } }),
-      `скрипт ${suffix}`,
+    await ok(await editor.put(`${versionUrl}/outputs/EMISSION`, { data: { unitId: outUnit, ordinal: 1 } }), `вихід ${suffix}`);
+    await ok(
+      await editor.put(`${versionUrl}/formulas/EMISSION`, {
+        data: { expression: '@A * 2', resultType: 'Number', outputUnitId: outUnit, argumentsCsv: 'A' },
+      }),
+      `формула ${suffix}`,
     );
-    expect(script.diagnostics, `діагностики скрипта ${suffix}`).toEqual([]);
+    await ok(await editor.put(`${versionUrl}/rules/ALL`, { data: { matchJson: '{}', priority: 1, isActive: true } }), `правило ${suffix}`);
     await ok(
       await editor.put(`${versionUrl}/tests/GOLDEN`, {
         data: {

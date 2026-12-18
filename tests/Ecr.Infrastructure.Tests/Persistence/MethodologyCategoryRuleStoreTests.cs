@@ -72,14 +72,14 @@ public sealed class MethodologyCategoryRuleStoreTests(SqlServerFixture sql)
         var draft = new MethodologyVersion(source.MethodologyId, "2.0", CalculationLevel.Configuration, 1, Now);
         var draftId = await drafts.SaveDraftAsync(draft, source.Id, CancellationToken.None);
 
-        var cloned = await db.MethodologyCategoryRules.AsNoTracking().SingleOrDefaultAsync(r => r.MethodologyVersionId == draftId);
+        var cloned = await drafts.FindCategoryRuleAsync(draftId, CancellationToken.None);
 
         Assert.NotNull(cloned);
         Assert.Equal("if(@Fuel = 'D', 'Diesel', 'Gas')", cloned!.Expression);
         Assert.Equal(draftId, cloned.MethodologyVersionId);
 
         // Джерело не зачеплене: правило лишилось його власним.
-        var original = await db.MethodologyCategoryRules.AsNoTracking().SingleOrDefaultAsync(r => r.MethodologyVersionId == source.Id);
+        var original = await drafts.FindCategoryRuleAsync(source.Id, CancellationToken.None);
         Assert.NotNull(original);
         Assert.NotEqual(cloned.Id, original!.Id);
     }

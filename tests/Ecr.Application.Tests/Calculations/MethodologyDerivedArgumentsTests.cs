@@ -109,4 +109,18 @@ public sealed class MethodologyDerivedArgumentsTests
         Assert.All(second.Formulas, f => Assert.False(f.ExpressionChanged || f.ArgumentsChanged));
         Assert.Empty(second.Formulas.SelectMany(f => f.DroppedDeclared));
     }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    public void Застаріле_поле_запиту_переносить_лише_маркери()
+    {
+        // `tools/land` (етап OptionalArguments) шле `argumentsCsv` із `?` і незмінний вираз — маркер іде у вираз.
+        Assert.Equal(
+            "@Land_Measure_RunningHours? * CST.K",
+            SaveMethodologyFormulaHandler.LegacyMarkers("@Land_Measure_RunningHours * CST.K", "@Land_Measure_RunningHours?;@Density20;"));
+
+        // Без маркерів — вираз як є; `null` — теж.
+        Assert.Equal("@A + 1", SaveMethodologyFormulaHandler.LegacyMarkers("@A + 1", "A;B"));
+        Assert.Equal("@A + 1", SaveMethodologyFormulaHandler.LegacyMarkers("@A + 1", null));
+    }
 }

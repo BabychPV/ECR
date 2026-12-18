@@ -74,6 +74,30 @@ public interface IMethodologyDraftStore
     /// <returns>Версія або <c>null</c>.</returns>
     public Task<MethodologyVersion?> FindVersionAsync(int methodologyVersionId, CancellationToken ct);
 
+    /// <summary>Формула версії за кодом — відстежувана; <c>null</c>, якщо її немає.</summary>
+    /// <param name="methodologyVersionId">Версія.</param>
+    /// <param name="code">Код формули.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Формула або <c>null</c>.</returns>
+    public Task<MethodologyFormula?> FindFormulaAsync(
+        int methodologyVersionId, string code, CancellationToken ct);
+
+    /// <summary>Константи версії з цим кодом — відстежувані; порожньо, якщо їх немає.</summary>
+    /// <param name="methodologyVersionId">Версія.</param>
+    /// <param name="code">Код константи.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Усі варіанти константи з цим кодом.</returns>
+    /// <remarks>
+    /// ⛔ Повертається ПЕРЕЛІК, а не «перша». Кандидатів на один код у версії
+    /// буває кілька — звуження за категорією і речовиною (ФВ-16.5), — і «перша
+    /// з кількох» означала б, що запис базового значення мовчки править варіант,
+    /// заведений для однієї установки. Вибір із кількох робить викликач, і
+    /// сьогодні він єдино чесний: відмовляє, бо адреса запиту (код) на кілька
+    /// варіантів не вказує.
+    /// </remarks>
+    public Task<IReadOnlyList<MethodologyConstant>> GetConstantsByCodeAsync(
+        int methodologyVersionId, string code, CancellationToken ct);
+
     /// <summary>Правило версії за кодом — відстежуване; <c>null</c>, якщо його немає.</summary>
     /// <param name="methodologyVersionId">Версія.</param>
     /// <param name="code">Код правила.</param>
@@ -81,6 +105,20 @@ public interface IMethodologyDraftStore
     /// <returns>Правило або <c>null</c>.</returns>
     public Task<MethodologyRule?> FindRuleAsync(
         int methodologyVersionId, string code, CancellationToken ct);
+
+    /// <summary>Правило категорії версії (L-2) — відстежуване; <c>null</c>, якщо його немає.</summary>
+    /// <param name="methodologyVersionId">Версія.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Правило або <c>null</c>: на версію воно одне.</returns>
+    public Task<MethodologyCategoryRule?> FindCategoryRuleAsync(int methodologyVersionId, CancellationToken ct);
+
+    /// <summary>Ставить правило категорії в чергу на вставку; зберігає <c>IUnitOfWork</c>.</summary>
+    /// <param name="rule">Правило, створене <c>MethodologyVersion.SetCategoryRule</c>.</param>
+    public void Add(MethodologyCategoryRule rule);
+
+    /// <summary>Ставить правило категорії в чергу на видалення; зберігає <c>IUnitOfWork</c>.</summary>
+    /// <param name="rule">Правило, дозволене <c>MethodologyVersion.RemoveCategoryRule</c>.</param>
+    public void Remove(MethodologyCategoryRule rule);
 
     /// <summary>Склад речовин версії — відстежувані записи, за порядком.</summary>
     /// <param name="methodologyVersionId">Версія.</param>
@@ -104,6 +142,28 @@ public interface IMethodologyDraftStore
     /// <param name="substance">Запис, дозволений <c>MethodologyVersion.RemoveSubstance</c>.</param>
     public void Remove(MethodologySubstance substance);
 
+    /// <summary>Перелік категорій констант версії — відстежувані записи, за порядком.</summary>
+    /// <param name="methodologyVersionId">Версія.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Категорії в порядку <c>Ordinal</c>, далі <c>Id</c>.</returns>
+    public Task<IReadOnlyList<MethodologyCategory>> GetCategoriesTrackedAsync(
+        int methodologyVersionId, CancellationToken ct);
+
+    /// <summary>Скільки констант версії стоїть під кожною категорією (одним запитом).</summary>
+    /// <param name="methodologyVersionId">Версія.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Категорія → кількість рядків констант; спільні (без категорії) не входять.</returns>
+    public Task<IReadOnlyDictionary<string, int>> CountConstantsByCategoryAsync(
+        int methodologyVersionId, CancellationToken ct);
+
+    /// <summary>Ставить категорію в чергу на вставку; зберігає <c>IUnitOfWork</c>.</summary>
+    /// <param name="category">Запис, створений <c>MethodologyVersion.AddCategory</c>.</param>
+    public void Add(MethodologyCategory category);
+
+    /// <summary>Ставить категорію в чергу на видалення; зберігає <c>IUnitOfWork</c>.</summary>
+    /// <param name="category">Запис, дозволений <c>MethodologyVersion.RemoveCategory</c>.</param>
+    public void Remove(MethodologyCategory category);
+
     /// <summary>Вимога версії за колонкою — відстежувана; <c>null</c>, якщо її немає.</summary>
     /// <param name="methodologyVersionId">Версія.</param>
     /// <param name="columnDefId">Колонка документа.</param>
@@ -116,6 +176,14 @@ public interface IMethodologyDraftStore
     /// </remarks>
     public Task<MethodologyRequiredInput?> FindRequiredInputAsync(
         int methodologyVersionId, int columnDefId, CancellationToken ct);
+
+    /// <summary>Вихід версії за кодом — відстежуваний; <c>null</c>, якщо його немає.</summary>
+    /// <param name="methodologyVersionId">Версія.</param>
+    /// <param name="code">Код виходу.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Вихід або <c>null</c>.</returns>
+    public Task<MethodologyOutput?> FindOutputAsync(
+        int methodologyVersionId, string code, CancellationToken ct);
 
     /// <summary>Тест версії за кодом — відстежуваний; <c>null</c>, якщо його немає.</summary>
     /// <param name="methodologyVersionId">Версія.</param>
@@ -152,6 +220,14 @@ public interface IMethodologyDraftStore
     public Task<IReadOnlyList<MethodologyTestCaseEntity>> GetTestCaseEntitiesAsync(
         int methodologyVersionId, CancellationToken ct);
 
+    /// <summary>Ставить формулу в чергу на вставку; зберігає <c>IUnitOfWork</c>.</summary>
+    /// <param name="formula">Формула, створена <c>MethodologyVersion.AddFormula</c>.</param>
+    public void Add(MethodologyFormula formula);
+
+    /// <summary>Ставить константу в чергу на вставку; зберігає <c>IUnitOfWork</c>.</summary>
+    /// <param name="constant">Константа версії-чернетки.</param>
+    public void Add(MethodologyConstant constant);
+
     /// <summary>Ставить правило в чергу на вставку; зберігає <c>IUnitOfWork</c>.</summary>
     /// <param name="rule">Правило версії-чернетки.</param>
     public void Add(MethodologyRule rule);
@@ -160,13 +236,32 @@ public interface IMethodologyDraftStore
     /// <param name="requiredInput">Обов'язкова вхідна колонка версії-чернетки.</param>
     public void Add(MethodologyRequiredInput requiredInput);
 
+    /// <summary>Ставить вихід у чергу на вставку; зберігає <c>IUnitOfWork</c>.</summary>
+    /// <param name="output">Оголошений вихід версії-чернетки.</param>
+    public void Add(MethodologyOutput output);
+
     /// <summary>Ставить тест у чергу на вставку; зберігає <c>IUnitOfWork</c>.</summary>
     /// <param name="testCase">Тест золотого набору версії-чернетки.</param>
     public void Add(MethodologyTestCaseEntity testCase);
 
+    /// <summary>Ставить формулу в чергу на видалення; зберігає <c>IUnitOfWork</c>.</summary>
+    /// <param name="formula">Формула, дозволена <c>MethodologyVersion.RemoveFormula</c>.</param>
+    public void Remove(MethodologyFormula formula);
+
     /// <summary>Ставить вимогу в чергу на видалення; зберігає <c>IUnitOfWork</c>.</summary>
     /// <param name="requiredInput">Вимога, дозволена <c>MethodologyVersion.RemoveRequiredInput</c>.</param>
     public void Remove(MethodologyRequiredInput requiredInput);
+
+    /// <summary>Ставить у чергу оголошення імпорту; зберігає <c>IUnitOfWork</c>.</summary>
+    /// <param name="import">Імпорт версії-чернетки (імпорт пакета методологій).</param>
+    public void Add(MethodologyImport import);
+
+    /// <summary>Коди методологій, чиї формули видно версії через <c>!Name</c>.</summary>
+    /// <param name="methodologyVersionId">Версія.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Коди в порядку коду.</returns>
+    public Task<IReadOnlyList<string>> GetImportedMethodologyCodesAsync(
+        int methodologyVersionId, CancellationToken ct);
 
     /// <summary>
     /// Зберігає нову чернетку і переносить у неї **весь** вміст версії-джерела.

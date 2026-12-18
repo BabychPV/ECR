@@ -53,7 +53,7 @@ public sealed class RouteOwnershipNotFoundTests(SqlServerFixture sql)
         var missing = $"/api/v1/methodologies/{Missing}/versions/{stand.DraftId}";
 
         // Контроль: за СВОЄЮ адресою читання працює — інакше 404 нижче нічого не доводив би.
-        foreach (var part in new[] { "formulas", "rules", "required-inputs", "tests" })
+        foreach (var part in new[] { "formulas", "constants", "rules", "required-inputs", "outputs", "tests" })
         {
             using var ok = await client.GetAsync(new Uri($"{own}/{part}", UriKind.Relative)).ConfigureAwait(true);
             Assert.True(ok.StatusCode == HttpStatusCode.OK, $"{own}/{part}: {ok.StatusCode} {app.ErrorsText}");
@@ -64,9 +64,21 @@ public sealed class RouteOwnershipNotFoundTests(SqlServerFixture sql)
 
         // Запис через чужу адресу — 404, і вміст версії не змінився.
         await AssertNotFoundAsync(client.PutAsJsonAsync(
+            new Uri($"{foreign}/formulas/tons", UriKind.Relative),
+            new { expression = "@Fuel * 100", resultType = 0, outputUnitId = stand.UnitId, argumentsCsv = (string?)null }),
+            "PUT formula", app);
+        await AssertNotFoundAsync(client.PutAsJsonAsync(
+            new Uri($"{foreign}/constants/k1", UriKind.Relative),
+            new { kind = 0, value = 42m, unitId = stand.UnitId }),
+            "PUT constant", app);
+        await AssertNotFoundAsync(client.PutAsJsonAsync(
             new Uri($"{foreign}/rules/r1", UriKind.Relative),
             new { matchJson = "{}", priority = 1, isActive = true }),
             "PUT rule", app);
+        await AssertNotFoundAsync(client.PutAsJsonAsync(
+            new Uri($"{foreign}/outputs/extra", UriKind.Relative),
+            new { unitId = stand.UnitId, ordinal = 2 }),
+            "PUT output", app);
         await AssertNotFoundAsync(client.PutAsJsonAsync(
             new Uri($"{foreign}/tests/case2", UriKind.Relative),
             new { inputJson = """{"periodKey":{"value":0},"arguments":[]}""", expectedJson = """{"tons":1}""", tolerance = 0m }),
@@ -79,6 +91,9 @@ public sealed class RouteOwnershipNotFoundTests(SqlServerFixture sql)
             new Uri($"{foreign}/required-inputs/{stand.ColumnId}", UriKind.Relative),
             new { severity = 0, hintL10n = (object?)null }),
             "PUT required input", app);
+        await AssertNotFoundAsync(client.DeleteAsync(
+            new Uri($"{foreign}/formulas/tons", UriKind.Relative)),
+            "DELETE formula", app);
         await AssertNotFoundAsync(client.PostAsJsonAsync(
             new Uri($"{foreign}/publish", UriKind.Relative),
             new { changeReason = "через чужу адресу", effectiveFrom = "2026-01-01" }),

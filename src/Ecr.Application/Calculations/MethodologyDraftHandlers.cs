@@ -308,3 +308,210 @@ public sealed class ListMethodologyFormulasHandler(
     }
 }
 
+/// <summary>
+/// Заводить або змінює формулу **чернетки** (ФВ-9.15).
+/// </summary>
+/// <remarks>
+/// ⛔ Обробник не перевіряє стану версії сам. Перевіряє домен —
+/// <c>MethodologyVersion.AddFormula</c> і <c>EditFormula</c>, — і це не
+/// формальність: другий обробник, який колись з'явиться (константи, правила),
+/// не зобов'язаний пам'ятати про правило, а викликати домен зобов'язаний.
+///
+/// ⚠ Синтаксис виразу тут НЕ перевіряється, і це рішення, а не пропуск.
+/// Чернетка — робоче місце: вираз у ній буває недописаний, і відмовляти в
+/// збереженні означало б змусити людину тримати недописане в голові.
+/// Розбирає й відхиляє його публікація (ФВ-9.14, <c>FORMULA_NOT_FOUND</c> і
+/// сусіди), а показує при введенні редактор виразів (ФВ-9.15a).
+/// </remarks>
+public sealed class SaveMethodologyFormulaHandler(
+    IMethodologyDraftStore drafts,
+    IUnitCatalog units,
+    IUnitOfWork uow,
+    IAccessDecisionService access,
+    ICurrentUser currentUser)
+{
+    /// <summary>Право на редагування формул (`02-contracts.md` §9).</summary>
+    public const string Permission = "Calculation.EditFormula";
+
+    /// <summary>Записує формулу; створює її, якщо коду ще немає.</summary>
+    /// <param name="methodologyVersionId">Версія-чернетка.</param>
+    /// <param name="code">Код формули.</param>
+    /// <param name="expression">Вираз діалекту методологій.</param>
+    /// <param name="resultType">Число чи текст.</param>
+    /// <param name="outputUnitId">Одиниця результату; <c>null</c> — зняти.</param>
+    /// <param name="argumentsCsv">
+    /// ⚠ ЗАСТАРІЛЕ поле (похідні аргументи, 2026-11-02; приймається один реліз). Список більше не вводиться:
+    /// з нього беруться ЛИШЕ маркери <c>Name?</c> і переносяться у вираз (<c>@Name?</c>) — так скрипти
+    /// <c>tools/land</c> (етап <c>OptionalArguments</c>) і старий клієнт працюють без змін. Решта ігнорується;
+    /// <c>null</c> — нічого не переносити.
+    /// </param>
+    /// <param name="scope">
+    /// Область (L2-1): <c>Row</c> - раз на рядок (її бачить правило категорії), <c>Substance</c> - на кожну
+    /// речовину; <c>null</c> - не змінювати (нова формула - <c>Substance</c>).
+    /// </param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Записану формулу.</returns>
+    /// <exception cref="NotFoundException">Версії немає.</exception>
+    /// <exception cref="BusinessRuleException">
+    /// Версія опублікована, вираз порожній або одиниця стоїть на тексті.
+    /// </exception>
+    /// <remarks>
+    /// ✎ 2026-11-02 (похідні аргументи): <c>ArgumentsCsv</c> більше НЕ вводиться — він ПОХІДНИЙ від виразу
+    /// (<see cref="Ecr.Expressions.Binding.ArgumentDeclarationChecker.DeriveCsv"/>) і перераховується на кожному
+    /// записі. Необов'язковість — маркер у самому виразі (<c>@Land_Measure_RunningHours?</c>). Колонка лишається,
+    /// бо рантайм (<c>OptionalArguments</c>) і публікація читають маркери звідти — їхня семантика (об'єднання по
+    /// версії) не змінюється. Звірка «токени == список» (<c>ECR-CALC-0432</c>) тепер завжди істинна і
+    /// лишається твердженням публікації, а не перевіркою вводу.
+    /// </remarks>
+    public async Task<MethodologyFormulaDto> HandleAsync(
+        int methodologyVersionId,
+        string code,
+        string expression,
+        FormulaResultType resultType,
+        int? outputUnitId,
+        string? argumentsCsv,
+        MethodologyFormulaScope? scope,
+        CancellationToken ct)
+    {
+        await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+
+        var formulaCode = EcrCode.Create(code);
+
+        // L2-1: значення поза переліком (JSON-число, якого немає) - 422 з ключем каталогу, а не 500 з домену.
+        if (scope is { } requested && !Enum.IsDefined(requested))
+        {
+            throw new BusinessRuleException(
+                "ECR-CALC-0422",
+                $"Область формули «{formulaCode.Value}» невідома: {(byte)requested}. Допустимі: Substance, Row.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-CALC-0422.formulaScopeInvalid",
+                    ["code"] = formulaCode.Value,
+                    ["scope"] = ((byte)requested).ToString(CultureInfo.InvariantCulture),
+                });
+        }
+
+        var version = await drafts.FindVersionAsync(methodologyVersionId, ct).ConfigureAwait(false)
+            ?? throw new NotFoundException(
+                "ECR-CALC-0404",
+                $"Версії методології {methodologyVersionId} не існує.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-CALC-0404.version",
+                    ["methodologyVersionId"] = methodologyVersionId.ToString(CultureInfo.InvariantCulture),
+                });
+
+        // ⛔ MS: версія-скрипт не редагується вручну — і тоді, коли обробник кличуть повз контролер.
+        MethodologyVersionScope.RequireHandEditable(version);
+
+        // ⛔ B-01: неіснуюча одиниця — 422 з ключем, а не 500 на `FK_MF_Unit`.
+        await MethodologyUnitChecks.RequireKnownAsync(units, outputUnitId, formulaCode.Value, ct)
+            .ConfigureAwait(false);
+
+        var existing = await drafts
+            .FindFormulaAsync(methodologyVersionId, formulaCode.Value, ct)
+            .ConfigureAwait(false);
+
+        // ⚠ Застаріле поле: лише його маркери `Name?` переходять у вираз (один реліз сумісності).
+        var text = LegacyMarkers(expression, argumentsCsv);
+
+        MethodologyFormula formula;
+
+        if (existing is null)
+        {
+            formula = version.AddFormula(formulaCode, text, resultType, outputUnitId);
+            drafts.Add(formula);
+        }
+        else
+        {
+            version.EditFormula(existing, text, resultType, outputUnitId);
+            formula = existing;
+        }
+
+        // ⚠ Список аргументів — ПОХІДНИЙ від записаного виразу, ставиться після нього й поза `EditFormula`:
+        // інваріантів домену він не має, а рантайм читає з нього маркери `?`.
+        formula.SetArguments(Ecr.Expressions.Binding.ArgumentDeclarationChecker.DeriveCsv(formula.Expression));
+
+        // L2-1: `null` - «не змінювати» (нова формула лишається Substance, наявна зберігає область).
+        if (scope is { } chosen)
+        {
+            formula.SetScope(chosen);
+        }
+
+        await uow.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        return MethodologyFormulaDto.Of(formula);
+    }
+
+    /// <summary>Переносить маркери <c>Name?</c> застарілого списку у вираз; <c>null</c>/порожній — вираз як є.</summary>
+    /// <param name="expression">Вираз із запиту.</param>
+    /// <param name="legacyArgumentsCsv">Застаріле поле <c>argumentsCsv</c>.</param>
+    /// <returns>Вираз із маркерами.</returns>
+    internal static string LegacyMarkers(string expression, string? legacyArgumentsCsv)
+    {
+        if (string.IsNullOrEmpty(expression))
+        {
+            return expression;
+        }
+
+        var optional = Ecr.Expressions.Binding.ArgumentDeclarationChecker.OptionalNamesFromCsv(legacyArgumentsCsv);
+        return Ecr.Expressions.Binding.ArgumentDeclarationChecker.ApplyOptionalMarkers(expression, optional);
+    }
+}
+
+/// <summary>Прибирає формулу з версії-чернетки (ФВ-9.15).</summary>
+public sealed class DeleteMethodologyFormulaHandler(
+    IMethodologyDraftStore drafts,
+    IUnitOfWork uow,
+    IAccessDecisionService access,
+    ICurrentUser currentUser)
+{
+    /// <summary>Право на редагування формул (`02-contracts.md` §9).</summary>
+    public const string Permission = "Calculation.EditFormula";
+
+    /// <summary>Видаляє формулу.</summary>
+    /// <param name="methodologyVersionId">Версія-чернетка.</param>
+    /// <param name="code">Код формули.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <exception cref="NotFoundException">Версії або формули немає.</exception>
+    /// <exception cref="BusinessRuleException">Версія опублікована.</exception>
+    /// <remarks>
+    /// ⚠ Видалення формули з ОПУБЛІКОВАНОЇ версії не буває навіть теоретично:
+    /// на її результат посилаються вже пораховані числа, і рядок
+    /// <c>calc.CalculationResult</c> без формули неможливо ні пояснити, ні
+    /// відтворити (ФВ-9.13).
+    /// </remarks>
+    public async Task HandleAsync(int methodologyVersionId, string code, CancellationToken ct)
+    {
+        await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+
+        var version = await drafts.FindVersionAsync(methodologyVersionId, ct).ConfigureAwait(false)
+            ?? throw new NotFoundException(
+                "ECR-CALC-0404",
+                $"Версії методології {methodologyVersionId} не існує.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-CALC-0404.version",
+                    ["methodologyVersionId"] = methodologyVersionId.ToString(CultureInfo.InvariantCulture),
+                });
+
+        // ⛔ MS: версія-скрипт не редагується вручну — і тоді, коли обробник кличуть повз контролер.
+        MethodologyVersionScope.RequireHandEditable(version);
+
+        var formula = await drafts.FindFormulaAsync(methodologyVersionId, code, ct).ConfigureAwait(false)
+            ?? throw new NotFoundException(
+                "ECR-CALC-0404",
+                $"Формули «{code}» у версії {methodologyVersionId} немає.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-CALC-0404.formula",
+                    ["formulaCode"] = code,
+                    ["methodologyVersionId"] = methodologyVersionId.ToString(CultureInfo.InvariantCulture),
+                });
+
+        version.RemoveFormula(formula);
+        drafts.Remove(formula);
+
+        await uow.SaveChangesAsync(ct).ConfigureAwait(false);
+    }
+}

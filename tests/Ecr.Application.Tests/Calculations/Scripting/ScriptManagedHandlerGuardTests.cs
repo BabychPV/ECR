@@ -19,7 +19,7 @@ namespace Ecr.Application.Tests.Calculations.Scripting;
 /// обробник кличуть повз контролер; формульна версія — як і було.
 /// </summary>
 /// <remarks>
-/// Мутаційний доказ: прибрати <c>MethodologyVersionScope.RequireHandEditable</c> з будь-якого з двох обробників (✎ 17.12: решту ручних правок формульного авторингу прибрано з сервера) —
+/// Мутаційний доказ: прибрати <c>MethodologyVersionScope.RequireHandEditable</c> з будь-якого з десяти обробників —
 /// червоніє рядок цього обробника в <see cref="Кожен_обробник_ручної_правки_відмовляє_на_версії_скрипті"/>.
 /// </remarks>
 public sealed class ScriptManagedHandlerGuardTests
@@ -35,8 +35,16 @@ public sealed class ScriptManagedHandlerGuardTests
 
     private static readonly string[] Permissions =
     [
+        SaveMethodologyFormulaHandler.Permission,
+        DeleteMethodologyFormulaHandler.Permission,
+        SaveMethodologyConstantHandler.Permission,
+        SaveMethodologyCategoryHandler.Permission,
+        DeleteMethodologyCategoryHandler.Permission,
+        SaveMethodologyCategoryRuleHandler.Permission,
+        DeleteMethodologyCategoryRuleHandler.Permission,
         SaveMethodologyRuleHandler.Permission,
         SaveMethodologySubstancesHandler.Permission,
+        SaveMethodologyOutputHandler.Permission,
     ];
 
     public ScriptManagedHandlerGuardTests()
@@ -60,16 +68,36 @@ public sealed class ScriptManagedHandlerGuardTests
 
     private IReadOnlyList<(string Name, Func<Task> Call)> Calls()
     {
+        var units = Substitute.For<IUnitCatalog>();
         var methodologies = Substitute.For<IMethodologyStore>();
         var registries = Substitute.For<IRegistryStore>();
         var ct = CancellationToken.None;
 
         return
         [
+            ("formula save", () => new SaveMethodologyFormulaHandler(_drafts, units, _uow, _access, _user)
+                .HandleAsync(VersionId, "F1", "1 + 1", FormulaResultType.Number, null, null, null, ct)),
+            ("formula delete", () => new DeleteMethodologyFormulaHandler(_drafts, _uow, _access, _user)
+                .HandleAsync(VersionId, "F1", ct)),
+            ("constant save", () => new SaveMethodologyConstantHandler(_drafts, registries, units, _uow, _access, _user)
+                .HandleAsync(
+                    VersionId, "EF_1", new SaveMethodologyConstant(ConstantKind.Numeric, 1.5m, 5, null, null, null, null, null, null), ct)),
+            ("category save", () => new SaveMethodologyCategoryHandler(_drafts, _uow, _access, _user)
+                .HandleAsync(VersionId, "Cat1", null, null, null, ct)),
+            ("category delete", () => new DeleteMethodologyCategoryHandler(_drafts, _uow, _access, _user)
+                .HandleAsync(VersionId, "Cat1", ct)),
+            ("category rule save", () => new SaveMethodologyCategoryRuleHandler(
+                    _drafts, methodologies, Substitute.For<ICalculationBindingStore>(), Substitute.For<IFormulaEngine>(),
+                    _uow, _access, _user, Substitute.For<IClock>())
+                .HandleAsync(VersionId, "'A'", ct)),
+            ("category rule delete", () => new DeleteMethodologyCategoryRuleHandler(_drafts, _uow, _access, _user)
+                .HandleAsync(VersionId, ct)),
             ("rule save", () => new SaveMethodologyRuleHandler(_drafts, _uow, _access, _user)
                 .HandleAsync(VersionId, "R1", "{}", 1, true, ct)),
             ("substances save", () => new SaveMethodologySubstancesHandler(_drafts, methodologies, registries, _uow, _access, _user)
                 .HandleAsync(VersionId, [1L], ct)),
+            ("output save", () => new SaveMethodologyOutputHandler(_drafts, units, _uow, _access, _user)
+                .HandleAsync(VersionId, "OUT_A", 1, 1, ct)),
         ];
     }
 

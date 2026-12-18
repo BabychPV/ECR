@@ -197,8 +197,38 @@ test.describe('Methodology page UI: script versions only, new version is a scrip
     await expect(page.getByTestId('script-editor')).toBeVisible({ timeout: 60_000 });
   });
 
-  // ✎ 17.12 (integ-ms-formulas-api-retire): «формульна версія — «переноситься»» — лише vitest
-  // (MethodologyVersionsPage.scriptOnly.test.tsx): формульну версію API більше не заводить.
+  test('a methodology with only a formula-engine version shows "being moved", no editor and no version row', async ({ page, browser }) => {
+    // ⚠ Формульну версію заводить API лише з увімкненим формульним авторингом — стенд e2e його вмикає
+    // (`tools/e2e-stand.ps1`, P-1124-1); у продукті — вимкнено, і така методологія буває лише до вікна P-1124-2.
+    const admin = await signedIn(browser);
+    let methodologyId = 0;
+    let versionId = 0;
+    try {
+      const stamp = String(Date.now());
+      const created = await admin.request.post('/api/v1/methodologies', {
+        data: { code: `E2E_MUF_${stamp}`, group: null, kind: 'DataDriven', nameL10n: { en: `E2E formulas only ${stamp}` } },
+      });
+      expect(created.ok(), `методологія: ${await created.text()}`).toBe(true);
+      methodologyId = ((await created.json()) as { id: number }).id;
+      const draft = await admin.request.post(`/api/v1/methodologies/${String(methodologyId)}/versions`, {
+        data: { versionNumber: 'F1', copyFromVersionId: null, level: 'Configuration', engine: 'Formulas' },
+      });
+      expect(draft.ok(), `формульна чернетка: ${await draft.text()}`).toBe(true);
+      versionId = ((await draft.json()) as { id: number }).id;
+
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await signIn(page, 'light');
+      await page.goto(pageUrl({ methodologyId, versionId }));
+      await expect(page.getByTestId('methodology-converting')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId('current-script-version')).toHaveCount(0);
+      await expect(page.getByTestId('script-versions')).toHaveCount(0);
+      await expect(page.getByText('F1', { exact: true })).toHaveCount(0);
+      await expect(page.locator('.monaco-editor')).toHaveCount(0);
+    } finally {
+      if (versionId !== 0) await admin.request.delete(`/api/v1/methodologies/${String(methodologyId)}/versions/${String(versionId)}`);
+      await admin.close();
+    }
+  });
 
   test('sections collapse with mouse and keyboard; aria-expanded and the choice survive a reload', async ({ page }) => {
     const data = seed!;
