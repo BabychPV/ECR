@@ -721,6 +721,23 @@ Set-ItemProperty $key -Name Environment -Type MultiString -Value ([string[]]($en
 Restart-Service EcrWorker
 ```
 
+**Масові хвилі перерахунку (1000 документів разом) — необов'язкові ключі** (✎ 2026-12-18, CALC-ENGINE-PERF, крок 3).
+Без них поведінка та сама, що й раніше: стеля важких перерахунків `Jobs:Recalculation:MaxConcurrent` = **5**.
+
+| Ключ (змінна служби `EcrWorker`; при `InProcess` — `EcrApi`) | Типово | Що робить |
+|---|---|---|
+| `ECR_Jobs__Recalculation__MaxConcurrent` | — (5) | Явна стеля; завжди перемагає режим нижче. |
+| `ECR_Jobs__Recalculation__MaxConcurrentPerSqlCores` | — (вимкнено) | Дільник `N`: коли явну стелю не задано, стеля = max(2, ядра SQL Server ÷ `N`) на старті (`sys.dm_os_sys_info.cpu_count`; потрібне право `VIEW SERVER PERFORMANCE STATE` для облікового запису служби — без нього лишається 5). Рекомендовано `4`: 20 ядер → 5, 64 ядра → 16. |
+| `ECR_Jobs__Recalculation__MaxConcurrentFromCoresCap` | — (16) | Верхня межа стелі, виведеної від ядер (не менше 2). |
+
+Узгодження з рештою (лише рекомендації, нічого не змінюється само):
+- `ECR_Jobs__Workers__Count` (режим `Worker`) — **не менше стелі**: у дочірнього процесу одне місце, тож при меншій кількості
+  процесів стеля просто не досягається. При стелі > 10 зважте пам'ять: `Workers__Count × Workers__MemoryLimitMb` ≤ `JobMemoryLimitMb`.
+- Resource Governor (`Sql/16-resource-governor.sql`, якщо ввімкнено): `GROUP_MAX_REQUESTS` групи `ecr_background` —
+  **не менше стелі × `Calculations:MaxParallelism`** (стеля 16 × 4 = 64), інакше запити гілок стоятимуть у черзі групи.
+- На SQL Server: MAXDOP 4 і cost threshold for parallelism 50 (розділ про SQL); під навантаженням дивіться очікування
+  `THREADPOOL` і `RESOURCE_SEMAPHORE` — їх поява означає, що стелю треба зменшити.
+
 **Профіль «малий SQL Server»** (✎ 2026-11-20, `D-561`): якщо SQL Server спільний або має менше ~16 ядер і 32 ГБ,
 а під час річного перерахунку сторінки документів відкриваються повільно (очікування `RESOURCE_SEMAPHORE` на
 сервері), зменшіть навантаження пулу: `ECR_Jobs__Workers__Count=4`, `ECR_Calculations__MaxParallelism=2`,

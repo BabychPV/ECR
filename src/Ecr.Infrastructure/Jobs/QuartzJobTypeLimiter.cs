@@ -80,6 +80,23 @@ public sealed class QuartzJobTypeLimiter(
     /// <summary>Глобальна стеля, коли ключ не задано: 5 — max(2, 20 ядер SQL ÷ 4) профілю замовника (аудит PERF1000 §2.4).</summary>
     public const int DefaultRecalcMaxConcurrent = 5;
 
+    /// <summary>
+    /// ✎ CALC-ENGINE-PERF 18.12 (крок 3, лише конфігурація): необов'язковий режим «стеля від ядер SQL». Значення — дільник
+    /// <c>N</c>: коли <see cref="RecalcMaxConcurrentKey"/> НЕ задано, стеля = max(2, ядра SQL Server ÷ N) (ядра — з
+    /// <c>sys.dm_os_sys_info.cpu_count</c> на старті). Не задано або 0 — як було: <see cref="DefaultRecalcMaxConcurrent"/>.
+    /// Явний <see cref="RecalcMaxConcurrentKey"/> завжди перемагає.
+    /// </summary>
+    public const string RecalcMaxConcurrentPerSqlCoresKey = "Jobs:Recalculation:MaxConcurrentPerSqlCores";
+
+    /// <summary>
+    /// ✎ CALC-ENGINE-PERF (крок 3): верхня межа стелі, виведеної від ядер SQL (<see cref="RecalcMaxConcurrentPerSqlCoresKey"/>);
+    /// не задано — <see cref="DefaultRecalcMaxConcurrentFromCoresCap"/>.
+    /// </summary>
+    public const string RecalcMaxConcurrentFromCoresCapKey = "Jobs:Recalculation:MaxConcurrentFromCoresCap";
+
+    /// <summary>Верхня межа стелі від ядер SQL, коли ключ не задано (аудит: на 16 місцях уже видно <c>THREADPOOL</c>).</summary>
+    public const int DefaultRecalcMaxConcurrentFromCoresCap = 16;
+
     /// <summary>Ключ кількості потоків пулу Quartz.</summary>
     public const string ThreadCountKey = "Jobs:Quartz:ThreadCount";
 
@@ -276,6 +293,42 @@ public sealed class QuartzJobTypeLimiter(
                && value >= 1
             ? value
             : DefaultRecalcMaxConcurrent;
+    }
+
+    /// <summary>
+    /// ✎ CALC-ENGINE-PERF (крок 3): глобальна стеля з урахуванням необов'язкового режиму «від ядер SQL». Явний
+    /// <see cref="RecalcMaxConcurrentKey"/> — як є; інакше, якщо задано <see cref="RecalcMaxConcurrentPerSqlCoresKey"/> ≥ 1 і
+    /// ядра відомі, — max(2, ядра ÷ дільник), не більше <see cref="RecalcMaxConcurrentFromCoresCapKey"/>; інакше —
+    /// <see cref="DefaultRecalcMaxConcurrent"/> (типова поведінка не змінилась).
+    /// </summary>
+    /// <param name="configuration">Конфігурація.</param>
+    /// <param name="sqlCores">Ядра SQL Server; викликається лише в режимі «від ядер»; <c>null</c> — невідомо (немає права, збій).</param>
+    public static int ResolveRecalcMaxConcurrent(IConfiguration configuration, Func<int?> sqlCores)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(sqlCores);
+
+        if (int.TryParse(configuration[RecalcMaxConcurrentKey], NumberStyles.Integer, CultureInfo.InvariantCulture, out var explicitCap)
+            && explicitCap >= 1)
+        {
+            return explicitCap;
+        }
+
+        if (!int.TryParse(
+                configuration[RecalcMaxConcurrentPerSqlCoresKey], NumberStyles.Integer, CultureInfo.InvariantCulture, out var divisor)
+            || divisor < 1
+            || sqlCores() is not { } cores
+            || cores < 1)
+        {
+            return DefaultRecalcMaxConcurrent;
+        }
+
+        var top = int.TryParse(
+                      configuration[RecalcMaxConcurrentFromCoresCapKey], NumberStyles.Integer, CultureInfo.InvariantCulture, out var cap)
+                  && cap >= 2
+            ? cap
+            : DefaultRecalcMaxConcurrentFromCoresCap;
+        return Math.Min(top, Math.Max(2, cores / divisor));
     }
 
     /// <summary>
