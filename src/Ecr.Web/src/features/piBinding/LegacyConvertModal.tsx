@@ -1,6 +1,7 @@
 import { useState, type JSX } from 'react';
 import { Alert, Badge, Button, Checkbox, Group, SegmentedControl, Skeleton, Stack, Table, Text } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { FormModal } from '@/shared/ui/FormModal';
@@ -64,6 +65,7 @@ export function LegacyConvertModal({ scope, wider = null, opened, onClose, onDon
       void trial.refetch();
     },
   });
+  const applyLoading = usePendingLoading(apply.isPending);
 
   const toggle = (id: number, on: boolean): void =>
     setExcluded((prev) => {
@@ -142,7 +144,7 @@ export function LegacyConvertModal({ scope, wider = null, opened, onClose, onDon
           </Button>
           <Button
             onClick={() => apply.mutate()}
-            loading={apply.isPending}
+            loading={applyLoading}
             disabled={picked.length === 0 || trial.isFetching}
             data-testid="legacy-convert-apply"
           >
