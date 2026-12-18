@@ -1,0 +1,76 @@
+/* ✎ project-general-ui (макет docs/design/hybrid/project-settings): вкладка General — групи рядків «налаштування». */
+.ecr-sgroup {
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+  background: var(--mantine-color-body);
+  overflow: hidden;
+  max-width: 880px;
+  margin-bottom: var(--mantine-spacing-xs);
+}
+
+.ecr-sgroup-head {
+  margin: 0;
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-md);
+  background: var(--mantine-color-default-hover);
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  font-size: calc(11px * var(--ecr-fs, 1));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--mantine-color-dimmed);
+}
+
+.ecr-srow {
+  display: grid;
+  grid-template-columns: 14rem minmax(0, 1fr) 9.5rem 6.5rem;
+  align-items: center;
+  gap: var(--mantine-spacing-sm);
+  min-height: calc(var(--ecr-ctl-height, 28px) + 12px);
+  padding: 4px var(--mantine-spacing-md);
+}
+
+.ecr-srow + .ecr-srow {
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.ecr-srow-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 500;
+}
+
+.ecr-srow-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ecr-srow-sub {
+  display: block;
+  font-size: calc(11px * var(--ecr-fs, 1));
+  color: var(--mantine-color-dimmed);
+}
+
+.ecr-srow-act {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.ecr-srow-act > * {
+  width: 100%;
+}
+
+@media (max-width: 900px) {
+  .ecr-srow {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .ecr-srow-value {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+
+  .ecr-srow-status {
+    display: none;
+  }
+}

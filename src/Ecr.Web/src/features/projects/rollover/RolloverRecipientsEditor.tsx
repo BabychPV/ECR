@@ -22,6 +22,7 @@ import { ErrorAlert } from "@/shared/ui/ErrorAlert";
 import { showApiError, showDone } from "@/shared/ui/notify";
 import {
   fetchRolloverRecipients,
+  rolloverRecipientsKey,
   saveRolloverRecipients,
   searchUsers,
   type ProjectRolloverRecipientInput,
@@ -40,10 +41,7 @@ interface DraftRow {
   readonly hasEmail: boolean | null;
 }
 
-/** Ключ кешу: перелік проєкту або системні типові. */
-export function rolloverRecipientsKey(projectId?: number): readonly unknown[] {
-  return ["projectRollover", "recipients", projectId ?? "system"];
-}
+export { rolloverRecipientsKey };
 
 const keyOf = (row: Pick<DraftRow, "userId" | "roleId">): string =>
   row.userId !== null ? `u${String(row.userId)}` : `r${String(row.roleId)}`;

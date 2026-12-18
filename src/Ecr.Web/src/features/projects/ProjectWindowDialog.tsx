@@ -194,6 +194,9 @@ export function ProjectWindowDialog({
       dirty={changed || reasonGiven}
     >
       <Stack gap="sm" data-project-window-dialog="">
+        <Text size="sm" c="dimmed" data-dialog-intro="">
+          {t('projects.window.changeDesc')}
+        </Text>
         <Radio.Group
           label={t('projects.window.offset')}
           description={t('projects.window.offsetHint')}

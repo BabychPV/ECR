@@ -81,6 +81,9 @@ export function ArchiveSettingsDialog({
   return (
     <FormModal opened={opened} onClose={onClose} title={t('projects.archiveSettings.title')} dirty={changed}>
       <Stack gap="sm" data-archive-settings-dialog="">
+        <Text size="sm" c="dimmed" data-dialog-intro="">
+          {t('projects.archiveSettings.actionDesc')}
+        </Text>
         <Alert color="statusWarning" variant="light" data-archive-settings-warning="">
           {t('projects.archiveSettings.allProjects')}
         </Alert>

@@ -126,7 +126,8 @@ async function show(props: Partial<Parameters<typeof ProjectWindowSection>[0]> =
   );
 }
 
-const section = (): HTMLElement => document.querySelector('[data-project-window]') as HTMLElement;
+// ✎ project-general-ui: розділ тепер — рядки вкладки (без власного кореня), тож дивимось на всю сторінку тесту.
+const section = (): HTMLElement => document.body;
 const save = (dialog: HTMLElement): HTMLButtonElement => within(dialog).getByRole('button', { name: 'Save' }) as HTMLButtonElement;
 
 afterEach(() => {

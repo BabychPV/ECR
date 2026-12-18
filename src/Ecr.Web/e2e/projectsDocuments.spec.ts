@@ -164,8 +164,8 @@ test.describe('Projects 08.11', () => {
     const { card } = await ownProject(page);
 
     await page.goto(`/projects/${String(card.projectId)}/general`);
-    for (const section of ['current-period', 'policy', 'time-zone']) {
-      await expect(page.locator(`[data-project-section="${section}"]`)).toBeVisible({ timeout: 60_000 });
+    for (const section of ['current-period', 'policies', 'time-zone']) {
+      await expect(page.locator(`[data-setting-row="${section}"]`)).toBeVisible({ timeout: 60_000 });
     }
     await expect(page.getByRole('button', { name: /^Pin current period…$/ })).toBeVisible();
     await expect(page.locator('[data-project-section="templates"]')).toHaveCount(0);

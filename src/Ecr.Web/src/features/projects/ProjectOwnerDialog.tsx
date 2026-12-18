@@ -71,6 +71,9 @@ export function ProjectOwnerDialog({
   return (
     <FormModal opened={opened} onClose={onClose} title={t('projects.owner.changeTitle', { project: project.code })} dirty={changed}>
       <Stack gap="sm" data-project-owner-dialog="">
+        <Text size="sm" c="dimmed" data-dialog-intro="">
+          {t('projects.owner.changeDesc')}
+        </Text>
         <Text size="sm" c="dimmed">
           {t('projects.owner.hint')}
         </Text>

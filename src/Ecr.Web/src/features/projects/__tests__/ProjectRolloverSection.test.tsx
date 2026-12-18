@@ -169,21 +169,27 @@ describe('розділ «Next-year project» налаштувань проєкт
     expect(screen.queryByRole('button', { name: 'Change year rollover…' })).toBeNull();
     expect(reads.filter((path) => path.endsWith('/rollover'))).toEqual([]);
     // Отримувачів проєкту без права в проєкті немає (і не читаються).
-    expect(section()?.querySelector('[data-project-rollover-recipients]')).toBeNull();
+    expect(document.querySelector('[data-project-rollover-recipients-row]')).toBeNull();
     expect(recipientsReads(reads)).toEqual([]);
   });
 
-  it('отримувачі проєкту: редактор у розділі читає перелік проєкту і показує, хто отримає зараз', async () => {
+  it('отримувачі проєкту: рядок читає перелік проєкту і показує, хто отримає зараз; редактор — у діалозі', async () => {
     const { reads } = serve(View);
     await show();
 
     await waitFor(() =>
-      expect(section()?.querySelector('[data-project-rollover-recipients] [data-rollover-effective="Owner"]')?.textContent).toContain(
+      expect(document.querySelector('[data-project-rollover-recipients-row]')?.textContent).toContain('Owner Person'),
+    );
+    expect(recipientsReads(reads)).toEqual(['/api/v1/projects/7/rollover/recipients']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit rollover recipients…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Rollover recipients' });
+    await waitFor(() =>
+      expect(dialog.querySelector('[data-project-rollover-recipients] [data-rollover-effective="Owner"]')?.textContent).toContain(
         'Owner Person',
       ),
     );
-    expect(screen.getByRole('heading', { name: 'Year rollover notifications' })).toBeTruthy();
-    expect(recipientsReads(reads)).toEqual(['/api/v1/projects/7/rollover/recipients']);
+    expect(within(dialog).getByRole('heading', { name: 'Year rollover notifications' })).toBeTruthy();
   });
 
   it('архівний проєкт — значення видно, дії зміни і редактора отримувачів немає', async () => {
@@ -192,7 +198,7 @@ describe('розділ «Next-year project» налаштувань проєкт
 
     await waitFor(() => expect(section()?.textContent).toContain('As in the system: 60 days'));
     expect(screen.queryByRole('button', { name: 'Change year rollover…' })).toBeNull();
-    expect(section()?.querySelector('[data-project-rollover-recipients]')).toBeNull();
+    expect(document.querySelector('[data-project-rollover-recipients-row]')).toBeNull();
     expect(recipientsReads(reads)).toEqual([]);
   });
 

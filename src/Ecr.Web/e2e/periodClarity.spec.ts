@@ -106,7 +106,7 @@ test.describe('Period clarity', () => {
     const { card } = await partlySubmittedDocument(page);
 
     await page.goto(`/projects/${String(card.projectId)}/general`);
-    const section = page.locator('[data-project-section="current-period"]');
+    const section = page.locator('[data-setting-row="current-period"]');
     await expect(section.locator('[data-current-period-mode="Auto"]')).toBeVisible({ timeout: 60_000 });
     await expect(section.locator('[data-current-period-badge]')).toHaveText(/Automatic by date/);
 
