@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useMemo, type JSX } from 'react';
+import { Fragment, lazy, Suspense, useMemo, useState, type JSX } from 'react';
 import { Anchor, Box, Button, Group, Paper, Skeleton, Stack, Table, Tabs, Text, Title } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -26,6 +26,9 @@ import { sourceEntityKind, sourceEntityLabel } from './sourceEntityKind';
  * для вимкненої. Окремий лінивий чанк (`D-132`).
  */
 const PiEventsPanel = lazy(() => import('@/features/piData/PiEventsPanel'));
+
+/** Вкладки сторінки сутності. */
+type EntityTab = 'events' | 'reads';
 
 /** Блок ланцюга «звідки → куди». */
 interface ChainNode {
@@ -76,6 +79,8 @@ export function SourceEntityPage({
   // Вікно подій — останні 30 днів (як типовий діапазон «Дані PI»); фіксується на час показу сторінки.
   const eventsWindow = useMemo(() => presetWindow('30d', new Date()), []);
   const streams = useStreamsBySourceEntity(canManage);
+  // Вибір людини; `null` — типова вкладка (залежить від того, куди пише сутність, — див. `showEvents` нижче).
+  const [pickedTab, setPickedTab] = useState<EntityTab | null>(null);
 
   if (entities.isError) return <ErrorAlert error={entities.error} onRetry={() => void entities.refetch()} />;
   if (entities.isPending) return <Skeleton h={240} />;
@@ -98,6 +103,12 @@ export function SourceEntityPage({
   const kind = sourceEntityKind(entity);
   const target = writesTo(entity, streams, registries.data ?? []);
   const schedule = schedules.data?.find((candidate) => candidate.sourceEntityId === entity.id);
+  // ⛔ Людина (Live): сутність зовнішнього розрахунку чи реєстру завжди відкривалась на «Подіях» з порожнім «немає
+  // зіставлень подій» — зіставлення подій пишуть у таблицю документа, а такі сутності пишуть у розрахунок/реєстр.
+  // «Події» — лише для сутностей, що не йдуть у розрахунок чи реєстр; решта відкривається на «Читаннях».
+  // ⚠ Потоки розрахунків вантажаться окремо: поки їх немає, ціль — `None`; вкладка, якої вже немає, падає на «Читання».
+  const showEvents = target.kind !== 'Calc' && target.kind !== 'Registry';
+  const activeTab: EntityTab = pickedTab === 'events' && !showEvents ? 'reads' : (pickedTab ?? (showEvents ? 'events' : 'reads'));
 
   const chain: ChainNode[] = [
     {
@@ -218,66 +229,91 @@ export function SourceEntityPage({
         ))}
       </Group>
 
-      <Tabs defaultValue="events" keepMounted={false}>
+      <Tabs
+        value={activeTab}
+        onChange={(value) => setPickedTab(value === 'events' || value === 'reads' ? value : null)}
+        keepMounted={false}
+      >
         <Tabs.List>
-          <Tabs.Tab value="events">{t('sources.entityPage.tabEvents')}</Tabs.Tab>
-          <Tabs.Tab value="reads">{t('sources.entityPage.tabReads')}</Tabs.Tab>
+          {showEvents && (
+            <Tabs.Tab value="events" data-source-entity-tab="events">
+              {t('sources.entityPage.tabEvents')}
+            </Tabs.Tab>
+          )}
+          <Tabs.Tab value="reads" data-source-entity-tab="reads">
+            {t('sources.entityPage.tabReads')}
+          </Tabs.Tab>
         </Tabs.List>
-        <Tabs.Panel value="events" pt="sm">
-          <Box data-source-entity-events="">
-            <Suspense fallback={<Skeleton h={320} />}>
-              <PiEventsPanel entityId={entity.id} window={eventsWindow} />
-            </Suspense>
-          </Box>
-        </Tabs.Panel>
+        {showEvents && (
+          <Tabs.Panel value="events" pt="sm">
+            <Box data-source-entity-events="">
+              <Suspense fallback={<Skeleton h={320} />}>
+                <PiEventsPanel entityId={entity.id} window={eventsWindow} />
+              </Suspense>
+            </Box>
+          </Tabs.Panel>
+        )}
         <Tabs.Panel value="reads" pt="sm">
-          <Table variant="vertical" withRowBorders={false} layout="fixed" maw={640} data-source-entity-reads="">
-            <Table.Tbody>
-              <Table.Tr>
-                <Table.Th w={200} bg="transparent">
-                  <Text size="sm" c="dimmed">
-                    {t('sources.cards.colSchedule')}
-                  </Text>
-                </Table.Th>
-                <Table.Td>
-                  <Text size="sm">{canSchedule ? scheduleText(schedule) : '—'}</Text>
-                </Table.Td>
-              </Table.Tr>
-              <Table.Tr>
-                <Table.Th bg="transparent">
-                  <Text size="sm" c="dimmed">
-                    {t('sources.cards.colLastRead')}
-                  </Text>
-                </Table.Th>
-                <Table.Td>
-                  {entity.lastRun === null ? (
+          <Stack gap="sm">
+            <Table variant="vertical" withRowBorders={false} layout="fixed" maw={640} data-source-entity-reads="">
+              <Table.Tbody>
+                <Table.Tr>
+                  <Table.Th w={200} bg="transparent">
                     <Text size="sm" c="dimmed">
-                      {t('sources.never')}
+                      {t('sources.cards.colSchedule')}
                     </Text>
-                  ) : (
-                    <Group gap="xs">
-                      <StatusBadge kind="collectionRun" state={entity.lastRun.status} />
-                      <Text size="sm">
-                        <Timestamp value={entity.lastRun.finishedAt} />
-                        {` · ${String(entity.lastRun.pointsRetrieved)}`}
+                  </Table.Th>
+                  <Table.Td>
+                    <Text size="sm">{canSchedule ? scheduleText(schedule) : '—'}</Text>
+                  </Table.Td>
+                </Table.Tr>
+                <Table.Tr>
+                  <Table.Th bg="transparent">
+                    <Text size="sm" c="dimmed">
+                      {t('sources.cards.colLastRead')}
+                    </Text>
+                  </Table.Th>
+                  <Table.Td>
+                    {entity.lastRun === null ? (
+                      <Text size="sm" c="dimmed">
+                        {t('sources.never')}
                       </Text>
-                    </Group>
-                  )}
-                </Table.Td>
-              </Table.Tr>
-              <Table.Tr>
-                <Table.Th bg="transparent">
-                  <Text size="sm" c="dimmed">
-                    {t('sources.gap')}
-                  </Text>
-                </Table.Th>
-                <Table.Td>
-                  {/* Вимкнена сутність не збирається — її прогалина не дефект (як і в здоров'ї джерел). */}
-                  {entity.oldestGap === null || !entity.isActive ? <Text size="sm">—</Text> : <Timestamp value={entity.oldestGap} />}
-                </Table.Td>
-              </Table.Tr>
-            </Table.Tbody>
-          </Table>
+                    ) : (
+                      <Group gap="xs">
+                        <StatusBadge kind="collectionRun" state={entity.lastRun.status} />
+                        <Text size="sm">
+                          <Timestamp value={entity.lastRun.finishedAt} />
+                          {` · ${String(entity.lastRun.pointsRetrieved)}`}
+                        </Text>
+                      </Group>
+                    )}
+                  </Table.Td>
+                </Table.Tr>
+                <Table.Tr>
+                  <Table.Th bg="transparent">
+                    <Text size="sm" c="dimmed">
+                      {t('sources.gap')}
+                    </Text>
+                  </Table.Th>
+                  <Table.Td>
+                    {/* Вимкнена сутність не збирається — її прогалина не дефект (як і в здоров'ї джерел). */}
+                    {entity.oldestGap === null || !entity.isActive ? <Text size="sm">—</Text> : <Timestamp value={entity.oldestGap} />}
+                  </Table.Td>
+                </Table.Tr>
+              </Table.Tbody>
+            </Table>
+            {/* Прочитані точки сутності — на сторінці «Дані PI» (`?entity=` — той самий параметр, що читає PiDataPage). */}
+            <Text size="sm">
+              <Anchor
+                component={Link}
+                to={`/admin/pi-data?entity=${String(entity.id)}`}
+                size="sm"
+                data-source-entity-pi-data=""
+              >
+                {t('sources.entityPage.openPiData')}
+              </Anchor>
+            </Text>
+          </Stack>
         </Tabs.Panel>
       </Tabs>
     </Stack>
