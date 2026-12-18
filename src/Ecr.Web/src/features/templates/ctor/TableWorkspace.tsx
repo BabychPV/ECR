@@ -305,7 +305,11 @@ export function TableWorkspace(props: TableWorkspaceProps): JSX.Element {
           {piTab && (
             <Tabs.Panel value="pi">
               <Suspense fallback={<Skeleton height={160} radius="sm" />}>
-                <TableBindingsPanel table={table} canManage={props.canManagePiBindings === true} />
+                <TableBindingsPanel
+                  table={table}
+                  canManage={props.canManagePiBindings === true}
+                  templateVersionId={templateVersionId}
+                />
               </Suspense>
             </Tabs.Panel>
           )}

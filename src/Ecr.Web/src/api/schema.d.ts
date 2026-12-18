@@ -3522,6 +3522,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cell-bindings/convert-legacy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * ✎ D-603 крок 10: «Перевести на прив'язку» — мапінги поля на одну комірку в межах сутності джерела, таблиці або
+         *     версії шаблону (рівно одне) стають прив'язками з тим самим тегом, згорткою й календарним місяцем; значення комірок
+         *     не змінюються, значення людини лишаються ручними. `dryRun` — підсумок кожного мапінгу без запису. Право
+         *     `Integration.Manage` і грант `Manage` на проєкти кожної таблиці (без гранта — відмова рядка).
+         * @description `200` і в пробному запуску, і після застосування (повтор — порожній перелік); `404` — меж немає;
+         *     `409 legacyMapChanged` — мапінг змінили між пробним запуском і записом; `422 ECR-REQ-0422`
+         *     (`legacyConversionScope`, `legacyConversionTooMany`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Скасування. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["ConvertLegacyMapsCommand"];
+                    "application/json": components["schemas"]["ConvertLegacyMapsCommand"];
+                    "text/json": components["schemas"]["ConvertLegacyMapsCommand"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ConvertLegacyMapsResult"];
+                        "text/json": components["schemas"]["ConvertLegacyMapsResult"];
+                        "text/plain": components["schemas"]["ConvertLegacyMapsResult"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cell-bindings/window-preview": {
         parameters: {
             query?: never;
@@ -44710,6 +44807,53 @@ export interface components {
              */
             warnings: number;
         };
+        /**
+         * @description ✎ D-603 крок 10: «Перевести на прив'язку» — мапінги поля на одну комірку в межах сутності, таблиці або версії шаблону
+         *     (рівно одне з трьох).
+         */
+        ConvertLegacyMapsCommand: {
+            /** @description `true` — лише показати, що вийшло б, нічого не записуючи. */
+            dryRun: boolean;
+            /** @description Лише ці мапінги з меж (людина зняла позначку з частини рядків пробного запуску); `null` чи порожньо — усі. */
+            fieldMapIds: null | number[];
+            /**
+             * Format: int32
+             * @description Усі мапінги сутності джерела.
+             */
+            sourceEntityId: null | number;
+            /**
+             * Format: int32
+             * @description Усі мапінги на колонки таблиці шаблону.
+             */
+            tableDefId: null | number;
+            /**
+             * Format: int32
+             * @description Усі мапінги на колонки таблиць версії шаблону.
+             */
+            templateVersionId: null | number;
+        };
+        /** @description Підсумок переводу. */
+        ConvertLegacyMapsResult: {
+            /**
+             * Format: int32
+             * @description Скільки переведено (у пробному запуску — `0`).
+             */
+            converted: number;
+            /**
+             * Format: int32
+             * @description Скільки мапінгів проходять (у пробному запуску — переведуться).
+             */
+            convertible: number;
+            /** @description Пробний запуск: нічого не записано. */
+            dryRun: boolean;
+            /**
+             * Format: int32
+             * @description Скільки комірок лишилися (лишаться) ручними значеннями замість PI.
+             */
+            manualCellsKept: number;
+            /** @description Кожен мапінг меж, і ті, що пройшли, і відмовлені; повтор після переводу — порожньо. */
+            rows: components["schemas"]["FieldMapConversionRowDto"][];
+        };
         /** @description Запит на конверсію. */
         ConvertUnitRequest: {
             /** @description Код вихідної одиниці. */
@@ -47671,6 +47815,67 @@ export interface components {
              * @description Скільки дочірніх задач позначено цим батьком.
              */
             total: number;
+        };
+        /** @description Підсумок одного мапінгу: його прив'язка або відмова з ключем каталогу. */
+        FieldMapConversionRowDto: {
+            aggregation: null | components["schemas"]["AggregationKind"];
+            /**
+             * Format: int32
+             * @description Заведена прив'язка (після застосування); у пробному запуску — `null`.
+             */
+            bindingId: null | number;
+            /** @description Код колонки. */
+            columnCode: string;
+            /**
+             * Format: int32
+             * @description Колонка-ціль.
+             */
+            columnDefId: number;
+            /** @description Код відмови; пройшов — `null`. */
+            errorCode: null | string;
+            /**
+             * Format: int32
+             * @description Мапінг.
+             */
+            fieldMapId: number;
+            /** @description Чи мапінг збирає (на паузі — прив'язка теж чекатиме відновлення). */
+            fieldMapIsActive: boolean;
+            /** @description Ряд ступінчастий. */
+            isStep: boolean;
+            /**
+             * Format: int32
+             * @description Скільки комірок документів зараз несуть значення людини: вони лишаться як «ручне значення замість PI».
+             */
+            manualCells: number;
+            /** @description Ключ каталогу відмови; пройшов — `null`. */
+            messageKey: null | string;
+            /**
+             * Format: int32
+             * @description Місяць колонки (1…12); не місячна — `null`.
+             */
+            monthNumber: null | number;
+            /** @description `true` — мапінг переводиться (у пробному запуску — переведеться). */
+            ok: boolean;
+            /** @description Параметри тексту відмови; пройшов — `null`. */
+            params: null | {
+                [key: string]: string;
+            };
+            /** @description Ключ рядка-адресата. */
+            rowKey: string;
+            /**
+             * Format: int32
+             * @description Сутність джерела.
+             */
+            sourceEntityId: number;
+            /** @description Поле (тег/атрибут). */
+            sourceField: string;
+            /** @description Код таблиці. */
+            tableCode: string;
+            /**
+             * Format: int32
+             * @description Таблиця шаблону.
+             */
+            tableDefId: number;
         };
         /**
          * @description Куди лягає поле джерела.

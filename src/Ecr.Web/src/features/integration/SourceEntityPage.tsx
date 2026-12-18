@@ -15,6 +15,7 @@ import { Timestamp } from '@/shared/ui/Timestamp';
 import { scheduleText, useStreamsBySourceEntity, writesTo } from './ConnectionCards';
 import { listDataSources } from './dataSourceApi';
 import { DataSourcesQueryKey } from './dataSourcesKey';
+import { useLegacyConvertModal } from '@/features/piBinding/useLegacyConvertModal';
 import { KindBadge } from './piWizard/KindBadge';
 import { listCollectionSchedules } from './scheduleApi';
 import { SourceEntitiesQueryKey } from './sourceEntityApi';
@@ -86,6 +87,8 @@ export function SourceEntityPage({
     queryKey: piEventMapsKey(entityId, eventsWindow),
     queryFn: () => fetchPiEventMaps(entityId, eventsWindow),
   });
+  // ✎ D-603 крок 10: «Перевести на прив'язку…» — мапінги цієї сутності на одну комірку стають прив'язками комірок до PI.
+  const legacy = useLegacyConvertModal();
   // Вибір людини; `null` — типова вкладка (залежить від того, куди пише сутність, — див. `showEvents` нижче).
   const [pickedTab, setPickedTab] = useState<EntityTab | null>(null);
 
@@ -322,6 +325,19 @@ export function SourceEntityPage({
                 {t('sources.entityPage.openPiData')}
               </Anchor>
             </Text>
+            {canManage && (
+              <Group>
+                <Button
+                  size="xs"
+                  variant="default"
+                  onClick={() => legacy.open({ scope: { sourceEntityId: entity.id } })}
+                  data-source-entity-convert-legacy=""
+                >
+                  {t('piBinding.legacy.open')}
+                </Button>
+              </Group>
+            )}
+            {legacy.modal}
           </Stack>
         </Tabs.Panel>
       </Tabs>

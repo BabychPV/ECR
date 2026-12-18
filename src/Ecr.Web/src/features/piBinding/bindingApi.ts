@@ -71,3 +71,21 @@ export function previewCellWindow(request: CellWindowPreviewRequest): Promise<Ce
     body: JSON.stringify(request),
   });
 }
+
+/** ✎ D-603 крок 10: межі «Перевести на прив'язку» (рівно одне), вибрані мапінги й пробний запуск. */
+export type ConvertLegacyMapsRequest = components['schemas']['ConvertLegacyMapsCommand'];
+
+/** Підсумок переводу: рядок на мапінг (прив'язка або відмова з ключем каталогу). */
+export type ConvertLegacyMapsResult = components['schemas']['ConvertLegacyMapsResult'];
+
+/** Підсумок одного мапінгу поля на комірку. */
+export type LegacyMapConversionRow = components['schemas']['FieldMapConversionRowDto'];
+
+/** Переводить мапінги поля на одну комірку на прив'язки (`dryRun` — лише показує, що вийшло б). */
+export function convertLegacyMaps(request: ConvertLegacyMapsRequest): Promise<ConvertLegacyMapsResult> {
+  return apiFetch<ConvertLegacyMapsResult>('/api/v1/cell-bindings/convert-legacy', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+}

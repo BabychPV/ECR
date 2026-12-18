@@ -4543,6 +4543,14 @@ public interface ISourceEventMapStore
 | `PUT row-window-maps/{id}` | те саме | повна заміна вікна, селектора, згортки, порогів, `isActive` (пауза) і джерел; таблиця й колонка-ціль — ключ і не змінюються; `rowVersion` не збігається — `409 err.ECR-INT-0409.rowWindowConcurrency` |
 | `DELETE row-window-maps/{id}` | те саме | `204`; із записами провенансу (`ext.RowWindowValue`) — `409 err.ECR-INT-0409.rowWindowMapHasValues`, вихід — пауза |
 
+#### `IFieldMapConversionStore` — перевід legacy-мапінгів комірки на прив'язки (D-603, крок 10)
+
+Кандидати (мапінги з `TargetRowKey` у межах сутності, таблиці чи версії шаблону, ≤ 2000 + 1) з колонкою, таблицею, ознаками
+«комірку ділять кілька мапінгів», «комірка вже має прив'язку», «рядок є в шаблоні»; таблиці з незакритими періодами
+старої версії, куди мапінг досягає через `MappingTargetResolver.Correspondences`; підрахунок і позначення людських
+значень комірок (лише оригінали, `SheetCopyId IS NULL`; походження — `CellChangeOrigins.HumanOriginsSql`). Запис
+позначок — у транзакції обробника, без змін значень.
+
 #### `ICellSourceBindingStore` — прив'язки комірки місячної колонки до PI (D-603, крок 3)
 
 Налаштування «тег PI → комірка (колонка місяця, рядок) шаблону з власним вікном» (`ext.CellSourceBinding`). Один
@@ -4559,6 +4567,7 @@ public interface ISourceEventMapStore
 | `PUT cell-bindings/{id}` | те саме | `{aggregation, isStep, window, allowManualOverride, rowVersion}`; комірка й тег — ключ і не змінюються; знята чи відсутня — `404 err.ECR-INT-0404.cellBinding`; `rowVersion` не збігається — `409 err.ECR-INT-0409.cellBindingConcurrency` |
 | `DELETE cell-bindings/{id}` | те саме | `204`; знімає (`IsActive = 0`), значення PI й позначки ручного значення лишаються |
 | `POST cell-bindings/window-preview` | `Integration.View`/`Manage` | `{year (2000..2100), window, tableDefId?}` → межі 12 місяців (`localFrom`/`localTo` без зони, `fromUtc`/`toUtc`) у поясі проєкту таблиці (найменший Id; без таблиці чи її проєкту — пояс майданчика за `RoleValidityCalendar.SiteZoneOf`; немає й його — `SourceDryRunHandler.DefaultTimeZoneId`) тим самим `CellWindowRule.Resolve`, що й синк; `422 err.ECR-REQ-0422.cellWindowPreviewYear` |
+| `POST cell-bindings/convert-legacy` | `Integration.Manage`; грант `Manage` на проєкти таблиці — інакше відмова рядка (`err.ECR-AUTH-0403.*`), без назв прихованих проєктів | крок 10, «Перевести на прив'язку»: `{sourceEntityId \| tableDefId \| templateVersionId — рівно одне, fieldMapIds?, dryRun}` → `200 {dryRun, convertible, converted, manualCellsKept, rows[]}` — рядок на legacy-мапінг на одну комірку (`TargetRowKey` задано): `ok` або `errorCode` + `messageKey` + `params` (`legacyMapTargetDeleted`, `legacyAggregationUnsupported`, `bindingNotMonthColumn`, `bindingTargetIsFormula`, `bindingTargetNotNumeric`, `bindingRoutedTable`, `bindingRowNotFound`, `legacyMapCellShared`, `bindingCellTaken`, `legacyMapVersionSplit` — є незакриті періоди старої версії, куди мапінг досягає через перенесення «з місяця»). Застосування — одна транзакція: адресат мапінгу знято (мапінг лишається якорем збору, журнал `ConvertFieldMapToCellBinding`), прив'язка тієї самої комірки, згортки й `isStep` календарним місяцем, людські значення комірок (останнє походження в `aud.CellChange` — людське) — позначки PI (`doc.CellFormulaOverride`, `SourceKind = 1`); значення й журнал комірок не змінюються, перерахунку немає; повтор нічого не пише. `422 err.ECR-REQ-0422.legacyConversionScope` / `legacyConversionTooMany` (понад 2000), `404` (`sourceEntity`, `table`, `templateVersion`), `409 err.ECR-INT-0409.legacyMapChanged` (мапінг змінено між плануванням і записом) |
 
 Слід кожної зміни — у `aud.StructureChange` (`ext.RowWindowMap`, `ФВ-12.10`).
 
@@ -5869,6 +5878,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/cell-bindings/{id}` | `Integration.Manage` | 7 |
 | `DELETE` | `/api/v1/cell-bindings/{id}` | `Integration.Manage` | 7 |
 | `POST` | `/api/v1/cell-bindings/window-preview` | `Integration.View` | 7 |
+| `POST` | `/api/v1/cell-bindings/convert-legacy` | `Integration.Manage` | 7 |
 | `GET` | `/api/v1/campaign/documents` | `Report.ViewCampaign` | 5 |
 | — | ~~`/api/v1/reports*`~~ (описи звітів, зрізи: перелік, побудова, перевірка, рядки, XLSX) | ✎ 2026-11-24, `D-NEW` (P-1124-3): прибрано разом із конструктором звітів; звітність — SSRS над сирим шаром `rpt.*` | — |
 | `GET` | `/api/v1/languages` | — (будь-який автентифікований) | 3 |
