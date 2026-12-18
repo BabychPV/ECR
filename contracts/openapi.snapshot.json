@@ -8478,6 +8478,14 @@
         ],
         "type": "object"
       },
+      "ConstantKind": {
+        "description": "Природа значення константи методології (директива ПК-1 №05, поправка 2-біс).",
+        "enum": [
+          "Numeric",
+          "Text",
+          "CategoryLabel"
+        ]
+      },
       "ConvertUnitRequest": {
         "description": "Запит на конверсію.",
         "properties": {
@@ -8842,7 +8850,7 @@
               },
               {
                 "$ref": "#/components/schemas/MethodologyEngine",
-                "description": "Рушій ПОРОЖНЬОЇ чернетки (MS): `Script` — текст методології із заготовкою. Не вказано — `Script`.\n`Formulas` відхиляється (`err.ECR-CALC-0422.formulaEngineRetired`): формульний авторинг виведено (P-1124-1,\n17.12). Клон рушія не змінює: бере його разом зі скриптом із джерела; клон формульної версії відхиляється."
+                "description": "Рушій ПОРОЖНЬОЇ чернетки (MS): `Script` — текст методології із заготовкою, `Formulas` — формули й\nконстанти. Не вказано — `Formulas` (поведінка до MS). Клон рушія не змінює: бере його разом зі скриптом із джерела."
               }
             ]
           },
@@ -18698,6 +18706,180 @@
         ],
         "type": "object"
       },
+      "MethodologyCategoryDto": {
+        "description": "Категорія констант версії (план CONST-CATEGORY).",
+        "properties": {
+          "code": {
+            "description": "Код — значення `category` константи і ключ, який повертає правило категорії.",
+            "type": "string"
+          },
+          "constantCount": {
+            "description": "Скільки рядків констант версії стоїть під цією категорією.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "description": {
+            "description": "Опис; `null` — немає.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "description": "Ідентифікатор.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "isRetired": {
+            "description": "Виведена з ужитку: нова константа її не вибирає.",
+            "type": "boolean"
+          },
+          "ordinal": {
+            "description": "Порядок у переліку.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "description",
+          "ordinal",
+          "isRetired",
+          "constantCount"
+        ],
+        "type": "object"
+      },
+      "MethodologyCategoryRuleDto": {
+        "description": "Правило категорії константи версії (L-2, `calc.CategoryRule`): вираз «рядок → ключ категорії».",
+        "properties": {
+          "expression": {
+            "description": "Вираз діалекту Methodology (`!ECW_Location`, `if(@Land_TypeFuel = …, 'Diesel', …)`);\n`null` — у версії правила немає, і константи резолвляться без категорії.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "updatedAt": {
+            "description": "Коли правило востаннє змінювали (UTC); `null` — правила немає.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "expression",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "MethodologyConstantDto": {
+        "description": "Константа версії методології (ФВ-16.1, ФВ-16.5).",
+        "properties": {
+          "category": {
+            "description": "Категорія звуження; `null` — спільна.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "code": {
+            "description": "Код — те, що стоїть після `CST.`.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Ідентифікатор константи.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "isResolved": {
+            "description": "Чи придатна константа до підстановки у вираз.",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ConstantKind",
+            "description": "Число, текст або мітка категорії."
+          },
+          "source": {
+            "description": "Звідки взято значення.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "substanceEntryId": {
+            "description": "Речовина звуження (запис довідника); `null` — спільна. Код речовини — з `GET …/substances` версії.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "textValue": {
+            "description": "Текст або сирий рядок джерела.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitId": {
+            "description": "Одиниця; `null` — нечислова.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "validFrom": {
+            "description": "Перший чинний день; `null` — від початку.",
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "validTo": {
+            "description": "Перший НЕчинний день (виключно); `null` — без межі.",
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "description": "Число; `null` — нечислова або нерозібрана.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "kind",
+          "value",
+          "textValue",
+          "unitId",
+          "validFrom",
+          "validTo",
+          "category",
+          "source",
+          "isResolved"
+        ],
+        "type": "object"
+      },
+      "MethodologyConstantSort": {
+        "enum": [
+          "Code",
+          "Category",
+          "ValidFrom",
+          null
+        ]
+      },
       "MethodologyCoverageDto": {
         "description": "Покриття версії: які виходи куди лягають і які колонки чекають на вихід (`BE-25`).",
         "properties": {
@@ -19035,6 +19217,255 @@
           "Row"
         ]
       },
+      "MethodologyImportIssueDto": {
+        "description": "Рядок звіту: блокер, конфлікт або попередження.",
+        "properties": {
+          "detail": {
+            "description": "Посилання, значення або пояснення.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "description": "Вид (стабільний ключ, напр. `unresolvedFormula`).",
+            "type": "string"
+          },
+          "methodology": {
+            "description": "Методологія; `null` — пакет цілком.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "subject": {
+            "description": "Формула чи константа, де знайдено.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "description": "Версія методології.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "methodology",
+          "version",
+          "subject",
+          "detail"
+        ],
+        "type": "object"
+      },
+      "MethodologyImportMethodologyDto": {
+        "description": "Методологія у звіті імпорту.",
+        "properties": {
+          "action": {
+            "description": "`create` або `existing`.",
+            "type": "string"
+          },
+          "code": {
+            "description": "Код.",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MethodologyKind",
+            "description": "Природа методології."
+          },
+          "methodologyId": {
+            "description": "Ідентифікатор; `null` — ще не створено.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "versions": {
+            "description": "Версії.",
+            "items": {
+              "$ref": "#/components/schemas/MethodologyImportVersionDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "kind",
+          "action",
+          "methodologyId",
+          "versions"
+        ],
+        "type": "object"
+      },
+      "MethodologyImportReportDto": {
+        "description": "Звіт імпорту пакета методологій — однаковий для сухого прогону й запису.",
+        "properties": {
+          "applied": {
+            "description": "Чи записано хоч щось.",
+            "type": "boolean"
+          },
+          "blockers": {
+            "description": "Блокери: нерезолвні посилання, недопустимі коди, блокери експортера.",
+            "items": {
+              "$ref": "#/components/schemas/MethodologyImportIssueDto"
+            },
+            "type": "array"
+          },
+          "conflicts": {
+            "description": "Версії, які вже є з іншим вмістом.",
+            "items": {
+              "$ref": "#/components/schemas/MethodologyImportIssueDto"
+            },
+            "type": "array"
+          },
+          "dryRun": {
+            "description": "Чи був це сухий прогін.",
+            "type": "boolean"
+          },
+          "methodologies": {
+            "description": "План по методологіях.",
+            "items": {
+              "$ref": "#/components/schemas/MethodologyImportMethodologyDto"
+            },
+            "type": "array"
+          },
+          "outcome": {
+            "description": "`created` — є що створити (або створено); `unchanged` — усе вже є, без змін;\n        `blocked` — блокери; `conflict` — розбіжність із наявними версіями.",
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/MethodologyImportTotalsDto",
+            "description": "Підсумки."
+          },
+          "warnings": {
+            "description": "Попередження, що не зупиняють імпорт.",
+            "items": {
+              "$ref": "#/components/schemas/MethodologyImportIssueDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "dryRun",
+          "applied",
+          "outcome",
+          "methodologies",
+          "blockers",
+          "conflicts",
+          "warnings",
+          "totals"
+        ],
+        "type": "object"
+      },
+      "MethodologyImportTotalsDto": {
+        "description": "Підсумки імпорту.",
+        "properties": {
+          "constants": {
+            "description": "Рядків констант у нових версіях.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "formulas": {
+            "description": "Формул у нових версіях.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "imports": {
+            "description": "Імпортів між методологіями в нових версіях.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "methodologiesToCreate": {
+            "description": "Нових методологій.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "versionsToCreate": {
+            "description": "Нових версій-чернеток.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "versionsUnchanged": {
+            "description": "Версій, що вже є з тим самим вмістом.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "methodologiesToCreate",
+          "versionsToCreate",
+          "versionsUnchanged",
+          "formulas",
+          "constants",
+          "imports"
+        ],
+        "type": "object"
+      },
+      "MethodologyImportVersionDto": {
+        "description": "Версія у звіті імпорту.",
+        "properties": {
+          "action": {
+            "description": "`create`, `unchanged` або `conflict`.",
+            "type": "string"
+          },
+          "categoryRule": {
+            "description": "L-2: що пакет робить із правилом категорії версії — `added` (створюється разом з чернеткою),\n`unchanged` (версія вже є з тим самим правилом), `conflict` (версія є з іншим вмістом);\n`null` — вузла `categoryRule` у пакеті немає.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "constants": {
+            "description": "Скільки рядків констант (значень).",
+            "format": "int32",
+            "type": "integer"
+          },
+          "constantsFromLibrary": {
+            "description": "Скільки рядків констант скопійовано з бібліотеки.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "formulas": {
+            "description": "Скільки формул.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "imports": {
+            "description": "Методології, чиї формули версія імпортує (`!`).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "version": {
+            "description": "Номер версії.",
+            "type": "string"
+          },
+          "versionId": {
+            "description": "Ідентифікатор; `null` — ще не створено.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "version",
+          "action",
+          "versionId",
+          "formulas",
+          "constants",
+          "constantsFromLibrary",
+          "imports"
+        ],
+        "type": "object"
+      },
       "MethodologyKind": {
         "description": "Природа методології (директива ПК-1 №05, поправка 6).",
         "enum": [
@@ -19110,6 +19541,181 @@
         ],
         "type": "object"
       },
+      "MethodologyOutputDto": {
+        "description": "Оголошений вихід версії — те, що методологія повертає (ФВ-16.6).",
+        "properties": {
+          "code": {
+            "description": "Код виходу — адреса, на яку посилається прив'язка.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Ідентифікатор виходу.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "ordinal": {
+            "description": "Порядок у переліку.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "unitId": {
+            "description": "Одиниця результату; обов'язкова.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "unitId",
+          "ordinal"
+        ],
+        "type": "object"
+      },
+      "MethodologyPackageCategoryRuleDto": {
+        "description": "Правило категорії константи версії пакета (L-2).",
+        "properties": {
+          "expression": {
+            "description": "Вираз діалекту Methodology над рядком документа, що дає ключ категорії (текст):\n`!ECW_Category`, `if(@Land_TypeFuel = 'Diesel - Дизель', 'Diesel', …)`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "expression"
+        ],
+        "type": "object"
+      },
+      "MethodologyPackageConstantDto": {
+        "description": "Константа пакета.",
+        "properties": {
+          "name": {
+            "description": "Ім'я — те, що стоїть після `CST.`.",
+            "type": "string"
+          },
+          "parameter": {
+            "description": "Параметр AF (опис).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unit": {
+            "description": "Одиниця AF; шукається в каталозі за кодом.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "values": {
+            "description": "Значення за категоріями й версіями.",
+            "items": {
+              "$ref": "#/components/schemas/MethodologyPackageConstantValueDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "parameter",
+          "unit",
+          "values"
+        ],
+        "type": "object"
+      },
+      "MethodologyPackageConstantValueDto": {
+        "description": "Значення константи пакета.",
+        "properties": {
+          "category": {
+            "description": "Категорія (Location/набір); порожня — спільна.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "endDate": {
+            "description": "Кінець чинності (рядок AF).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startDate": {
+            "description": "Початок чинності (рядок AF).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "description": "Сирий рядок `CInfo_Value`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "description": "Версія значення AF.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "category",
+          "version",
+          "value",
+          "startDate",
+          "endDate"
+        ],
+        "type": "object"
+      },
+      "MethodologyPackageDto": {
+        "description": "Пакет `ecr-methodology-package` v1 — вихід `tools/Ecr.MethodologyImport export`\n(FEATURE-HSE301-VIEW §11.6), вхід `POST /api/v1/methodologies/import`.",
+        "properties": {
+          "blockers": {
+            "description": "Блокери, знайдені експортером; непорожній — імпорт відмовляє.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "format": {
+            "description": "Має бути `ecr-methodology-package`.",
+            "type": "string"
+          },
+          "library": {
+            "description": "Методологія-бібліотека, куди резолвляться чужі посилання (`Common`).",
+            "type": "string"
+          },
+          "methodologies": {
+            "description": "Методології з версіями.",
+            "items": {
+              "$ref": "#/components/schemas/MethodologyPackageMethodologyDto"
+            },
+            "type": "array"
+          },
+          "version": {
+            "description": "Версія формату; приймається лише 1.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "format",
+          "version",
+          "library",
+          "methodologies",
+          "blockers"
+        ],
+        "type": "object"
+      },
       "MethodologyPackageExportRequest": {
         "additionalProperties": false,
         "description": "Запит експорту пакета методологій.",
@@ -19136,6 +19742,83 @@
         "required": [
           "versionIds",
           "includeLibraries"
+        ],
+        "type": "object"
+      },
+      "MethodologyPackageFormulaDto": {
+        "description": "Формула пакета — одна версія формули AF.",
+        "properties": {
+          "arguments": {
+            "description": "`;`-список `FInfo_Arguments`, як є.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "endDate": {
+            "description": "Кінець дії (рядок AF).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isAvailable": {
+            "description": "Прапорець AF.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Ім'я — стає кодом формули.",
+            "type": "string"
+          },
+          "report": {
+            "description": "Позначка звіту AF.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "resultType": {
+            "description": "Тип результату, який вивів експортер із тексту: `Text` або `Number`; порожній — `Number`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "scope": {
+            "description": "Область формули (L2-1): `Row` (раз на рядок, до циклу речовин) або `Substance` (на кожну речовину);\nбез регістру. Порожнє або відсутнє - `Substance`, як до появи поля. Інше значення - блокер\n`invalidFormulaScope`. ⚠ Експортер AF мусить виставити `Row` для формул, на які посилається\nправило категорії (`!Name`) - разом із їхніми `!`-залежностями: Row-формула не може посилатись\nна формулу речовини.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startDate": {
+            "description": "Початок дії (рядок AF).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "text": {
+            "description": "Вираз.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "description": "Версія формули AF.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "arguments",
+          "text",
+          "startDate",
+          "endDate",
+          "isAvailable",
+          "report"
         ],
         "type": "object"
       },
@@ -19403,6 +20086,81 @@
           "code",
           "params",
           "detail"
+        ],
+        "type": "object"
+      },
+      "MethodologyPackageMethodologyDto": {
+        "description": "Методологія пакета.",
+        "properties": {
+          "kind": {
+            "description": "✎ no-hardcode PR6c: природа нової методології з маніфесту — `DataDriven` або `Bespoke` (модуль із\nвласною процедурою), без регістру. Порожнє або відсутнє — `DataDriven`; методологія-бібліотека пакета —\nзавжди `Library`; наявна методологія природи не змінює. Інше значення — блокер `invalidMethodologyKind`.\nКод методології більше нічого не вирішує: природу знає лише маніфест.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "description": "Ім'я в AF — стає кодом методології.",
+            "type": "string"
+          },
+          "versions": {
+            "description": "Версії методології.",
+            "items": {
+              "$ref": "#/components/schemas/MethodologyPackageVersionDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "versions"
+        ],
+        "type": "object"
+      },
+      "MethodologyPackageVersionDto": {
+        "description": "Версія методології пакета.",
+        "properties": {
+          "categoryRule": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MethodologyPackageCategoryRuleDto",
+                "description": "✎ L-2: правило категорії константи версії (`calc.CategoryRule`). Необов'язкове: пакет без вузла\nчитається як і раніше (формат v1 зворотно сумісний). Експортер AF правило сам НЕ виводить — у AF\nкатегорію вибирає C#-клас методології, а не дані, — тож вузол дописує людина чи хмарна лінія."
+              }
+            ]
+          },
+          "constants": {
+            "description": "Константи зі значеннями.",
+            "items": {
+              "$ref": "#/components/schemas/MethodologyPackageConstantDto"
+            },
+            "type": "array"
+          },
+          "formulas": {
+            "description": "Формули (усі версії формул AF).",
+            "items": {
+              "$ref": "#/components/schemas/MethodologyPackageFormulaDto"
+            },
+            "type": "array"
+          },
+          "level": {
+            "description": "Рівень версії: `Configuration` (за замовчуванням) або `Module` (методологія-модуль HSE400, яку рахує\n`MonthColumnArgumentsModule`). Необов'язкове: пакет без поля читається як і раніше.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "description": "Номер версії в AF.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "formulas",
+          "constants"
         ],
         "type": "object"
       },
@@ -34558,6 +35316,199 @@
         "required": [
           "value",
           "reason"
+        ],
+        "type": "object"
+      },
+      "SaveMethodologyCategoryRequest": {
+        "description": "Запит на запис категорії переліку версії-чернетки (план CONST-CATEGORY).",
+        "properties": {
+          "description": {
+            "description": "Опис для методолога; `null` — зняти. До 400 символів.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "isRetired": {
+            "description": "Вивести з ужитку; `null` — не змінювати. Категорію з константами — 409.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "ordinal": {
+            "description": "Порядок у переліку; `null` — нова в кінець, наявна не зсувається.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "description",
+          "ordinal",
+          "isRetired"
+        ],
+        "type": "object"
+      },
+      "SaveMethodologyCategoryRuleRequest": {
+        "description": "Правило категорії константи версії (L-2): вираз діалекту Methodology.",
+        "properties": {
+          "expression": {
+            "description": "Вираз, що з рядка документа дає ключ категорії (текст).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expression"
+        ],
+        "type": "object"
+      },
+      "SaveMethodologyConstantRequest": {
+        "description": "Запит на запис константи версії-чернетки.",
+        "properties": {
+          "category": {
+            "description": "Категорія звуження; `null` — константа спільна.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ConstantKind",
+            "description": "Число, текст або мітка категорії. ⛔ Константа не завжди число: з 6507\nконстант корпусу 108 нечислові, і ~90 із них ужиті у виразах операндом\nпорівняння (поправка 2-біс директиви ПК-1 №05)."
+          },
+          "source": {
+            "description": "Звідки взято значення: наказ, паспорт установки, вимірювання.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "substanceEntryId": {
+            "description": "Речовина звуження; `null` — спільна.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "textValue": {
+            "description": "Текст; обов'язковий для нечислових видів.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitId": {
+            "description": "Одиниця; для числа обов'язкова, для тексту знімається (ФВ-16.1).",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "validFrom": {
+            "description": "Перший чинний день; `null` — від початку.",
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "validTo": {
+            "description": "Перший НЕчинний день, **виключно**: коефіцієнт, чинний увесь 2024 рік, має\nтут `2025-01-01`.",
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "description": "Число; обов'язкове для `Numeric`.",
+            "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "value",
+          "unitId",
+          "textValue",
+          "validFrom",
+          "validTo",
+          "category",
+          "substanceEntryId",
+          "source"
+        ],
+        "type": "object"
+      },
+      "SaveMethodologyFormulaRequest": {
+        "description": "Запит на запис формули версії-чернетки.",
+        "properties": {
+          "argumentsCsv": {
+            "description": "⚠ ЗАСТАРІЛЕ (похідні аргументи, 2026-11-02; приймається ОДИН реліз, далі — прибрати з запиту). Список\nаргументів більше не вводиться: відповідь несе ПОХІДНИЙ від виразу `argumentsCsv`/`arguments`.\nІз цього поля беруться лише маркери `Name?` і переносяться у вираз як `@Name?`; решта ігнорується.\nНеобов'язковий аргумент пишеться прямо у виразі: `@Land_Measure_RunningHours?`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expression": {
+            "description": "Вираз діалекту методологій.",
+            "type": "string"
+          },
+          "outputUnitId": {
+            "description": "Одиниця результату; `null` — зняти. На текстовому результаті одиниця\nвідхиляється: вимір — властивість числа (ФВ-16.6).",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "resultType": {
+            "$ref": "#/components/schemas/FormulaResultType",
+            "description": "Що формула повертає: число чи текст. Оголошується явно — у корпусі формула\nповертає `'Сверхнорматив'` як ЗНАЧЕННЯ, і без типу воно пішло б у\nчислову колонку результату."
+          },
+          "scope": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MethodologyFormulaScope",
+                "description": "Область формули (L2-1): `Row` - раз на рядок, до циклу речовин (саме такі формули бачить правило\nкатегорії, `!Name`); `Substance` - на кожну речовину. ⚠ Необов'язкове: пропуск = «не змінювати»\n(нова формула лишається `Substance`, наявна зберігає область). Значення поза переліком - 422."
+              }
+            ]
+          }
+        },
+        "required": [
+          "expression",
+          "resultType",
+          "outputUnitId"
+        ],
+        "type": "object"
+      },
+      "SaveMethodologyOutputRequest": {
+        "description": "Запит на оголошення виходу версії.",
+        "properties": {
+          "ordinal": {
+            "description": "Порядок у переліку виходів.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "unitId": {
+            "description": "Одиниця результату; обов'язкова — на ній тримається перевірка розмірностей.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unitId",
+          "ordinal"
         ],
         "type": "object"
       },
@@ -69289,6 +70240,116 @@
         ]
       }
     },
+    "/api/v1/methodologies/import": {
+      "post": {
+        "description": "⛔ Лише чернетки: публікує носій `Calculation.Publish` звичайною дією публікації (золотий\nнабір). Блокери — `422`, розбіжність із наявною версією — `409`; обидва зі\nзвітом у `report` і без жодного запису. Повторний імпорт того самого пакета —\n`200` з `outcome = unchanged`.",
+        "parameters": [
+          {
+            "description": "`true` — нічого не писати, лише звіт (зокрема з блокерами).",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Пояс майданчика (IANA) для дат AF; за замовчуванням `Asia/Atyrau`.",
+            "in": "query",
+            "name": "timeZone",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/MethodologyPackageDto"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MethodologyPackageDto"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MethodologyPackageDto"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyImportReportDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyImportReportDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyImportReportDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Імпортує пакет `ecr-methodology-package` v1: методології, версії-чернетки,\nформули, константи, імпорти між методологіями. Права `Calculation.EditFormula` і\n`Calculation.EditConstant`.",
+        "tags": [
+          "MethodologyImport"
+        ]
+      }
+    },
     "/api/v1/methodologies/package/export": {
       "post": {
         "requestBody": {
@@ -70883,6 +71944,884 @@
         ]
       }
     },
+    "/api/v1/methodologies/{id}/versions/{vid}/categories": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Методологія.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Версія.",
+            "in": "path",
+            "name": "vid",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MethodologyCategoryDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MethodologyCategoryDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MethodologyCategoryDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Перелік категорій констант версії з кількістю констант під кожною. Право `Calculation.View`.",
+        "tags": [
+          "Methodologies"
+        ]
+      }
+    },
+    "/api/v1/methodologies/{id}/versions/{vid}/categories/{code}": {
+      "delete": {
+        "description": "⛔ Категорію, під якою є константи, не прибирають: `409 categoryInUse` з кількістю.",
+        "parameters": [
+          {
+            "description": "Методологія.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Версія-чернетка.",
+            "in": "path",
+            "name": "vid",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Код категорії.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Прибирає категорію з переліку версії-чернетки. Право `Calculation.EditConstant`.",
+        "tags": [
+          "Methodologies"
+        ]
+      },
+      "put": {
+        "description": "⛔ Перейменування немає: код — адреса. Той самий код в іншому регістрі — `409 categoryRename`; вивести з\nужитку категорію з константами — `409 categoryInUse`.",
+        "parameters": [
+          {
+            "description": "Методологія.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Версія-чернетка.",
+            "in": "path",
+            "name": "vid",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Код категорії — ключ зіставлення, точно як його повертає правило категорії.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMethodologyCategoryRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMethodologyCategoryRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMethodologyCategoryRequest"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyCategoryDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyCategoryDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyCategoryDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Заводить категорію в переліку версії-чернетки або змінює її опис, порядок, стан. Право\n`Calculation.EditConstant`.",
+        "tags": [
+          "Methodologies"
+        ]
+      }
+    },
+    "/api/v1/methodologies/{id}/versions/{vid}/category-rule": {
+      "delete": {
+        "parameters": [
+          {
+            "description": "Методологія.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Версія-чернетка.",
+            "in": "path",
+            "name": "vid",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Прибирає правило категорії константи версії-чернетки. Право `Calculation.EditRule`.",
+        "tags": [
+          "Methodologies"
+        ]
+      },
+      "get": {
+        "description": "⚠ Правила може не бути — тоді `200` з `expression = null` (версія без категорій),\nа `404` лишається для версії, якої немає.",
+        "parameters": [
+          {
+            "description": "Методологія.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Версія.",
+            "in": "path",
+            "name": "vid",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyCategoryRuleDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyCategoryRuleDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyCategoryRuleDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Правило категорії константи версії (L-2). Право `Calculation.View`.",
+        "tags": [
+          "Methodologies"
+        ]
+      },
+      "put": {
+        "description": "⛔ Одне правило на версію (B13): вираз над РЯДКОМ документа, що дає текст — ключ категорії\n(`Diesel`, `Loc_BeforeMR_B`). Рушій рахує його раз на рядок, після Row-формул і до\nциклу речовин; рядок, для якого правило не дало ключа, не рахується.",
+        "parameters": [
+          {
+            "description": "Методологія.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Версія-чернетка.",
+            "in": "path",
+            "name": "vid",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMethodologyCategoryRuleRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMethodologyCategoryRuleRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMethodologyCategoryRuleRequest"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyCategoryRuleDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyCategoryRuleDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyCategoryRuleDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Ставить правило категорії константи версії-чернетки. Право `Calculation.EditRule`.",
+        "tags": [
+          "Methodologies"
+        ]
+      }
+    },
+    "/api/v1/methodologies/{id}/versions/{vid}/constants": {
+      "get": {
+        "description": "✎ План CONST-CATEGORY: фільтр і сортування — на сервері; без параметрів відповідь — уся версія за кодом,\nдалі категорією і початком дії. Рядок несе `category` і `substanceEntryId`.",
+        "parameters": [
+          {
+            "description": "Методологія.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Версія.",
+            "in": "path",
+            "name": "vid",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Точні коди категорій (повторюваний параметр); порожньо — без фільтра.",
+            "in": "query",
+            "name": "category",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "`true` — спільні (без категорії) теж (з category) або лише вони (без нього);\n`false` — без спільних.",
+            "in": "query",
+            "name": "shared",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Частина коду константи, без регістру.",
+            "in": "query",
+            "name": "code",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Речовина звуження.",
+            "in": "query",
+            "name": "substanceEntryId",
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "`Code` (типово), `Category`, `ValidFrom`.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "$ref": "#/components/schemas/MethodologyConstantSort"
+            }
+          },
+          {
+            "description": "Зворотний порядок першого ключа.",
+            "in": "query",
+            "name": "desc",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MethodologyConstantDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MethodologyConstantDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MethodologyConstantDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Константи версії. Право `Calculation.View`.",
+        "tags": [
+          "Methodologies"
+        ]
+      }
+    },
+    "/api/v1/methodologies/{id}/versions/{vid}/constants/{code}": {
+      "put": {
+        "description": "⛔ Доти константа потрапляла у версію рівно одним шляхом — копіюванням при\nклонуванні. Первісну завести не було чим, тобто методологія, створена з\nнуля, рахувала правильними виразами по порожніх коефіцієнтах.\n\n⚠ `ValidTo` — перший НЕчинний день (виключна межа): коефіцієнт,\nчинний увесь 2024 рік, має тут `2025-01-01`.",
+        "parameters": [
+          {
+            "description": "Методологія.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Версія-чернетка.",
+            "in": "path",
+            "name": "vid",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Код константи — те, що стоїть після `CST.`.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMethodologyConstantRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMethodologyConstantRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMethodologyConstantRequest"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyConstantDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyConstantDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyConstantDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Записує константу версії-чернетки. Право `Calculation.EditConstant`.",
+        "tags": [
+          "Methodologies"
+        ]
+      }
+    },
     "/api/v1/methodologies/{id}/versions/{vid}/coverage": {
       "get": {
         "parameters": [
@@ -71197,6 +73136,235 @@
         ]
       }
     },
+    "/api/v1/methodologies/{id}/versions/{vid}/formulas/{code}": {
+      "delete": {
+        "parameters": [
+          {
+            "description": "Методологія.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Версія-чернетка.",
+            "in": "path",
+            "name": "vid",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Код формули.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Прибирає формулу з версії-чернетки. Право `Calculation.EditFormula`.",
+        "tags": [
+          "Methodologies"
+        ]
+      },
+      "put": {
+        "description": "⚠ `PUT`, а не `POST`: адресою формули є її **код** у межах\nверсії, і повторний запит із тим самим тілом має дати той самий стан.\nСтворення й зміна — та сама дія рівно тому, що код задає викликач.\n\n⛔ Стан версії перевіряє домен, а не ця дія: опублікована версія\nвідхиляє правку сама (`ECR-CALC-0409`, ФВ-13.2).",
+        "parameters": [
+          {
+            "description": "Методологія.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Версія-чернетка.",
+            "in": "path",
+            "name": "vid",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Код формули.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMethodologyFormulaRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMethodologyFormulaRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMethodologyFormulaRequest"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyFormulaDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyFormulaDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyFormulaDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Записує формулу версії-чернетки. Право `Calculation.EditFormula`.",
+        "tags": [
+          "Methodologies"
+        ]
+      }
+    },
     "/api/v1/methodologies/{id}/versions/{vid}/modes": {
       "put": {
         "description": "⛔ Доти `SetModes` кликав лише `CloneAsDraft`, який ПЕРЕНОСИТЬ\nрежими джерела: конструктор ставить `Legacy`/`Actual`, клон\nпереносить, третього шляху не було. Тобто `NumericMode.Strict`\nувімкнути було неможливо в принципі — при тому, що саме він відрізняє\n`null` від тихого нуля при діленні на нуль (ФВ-9.14).\n\n⚠ Обидва перші режими тихо змінюють УСІ числа версії, не змінивши жодної\nформули. Тому вони обов'язкові в diff публікації (`D-78`), а сама\nзміна — окрема дія, а не поле у створенні версії.",
@@ -71308,6 +73476,234 @@
           }
         },
         "summary": "Задає режими обчислення версії-чернетки. Право `Calculation.EditFormula`.",
+        "tags": [
+          "Methodologies"
+        ]
+      }
+    },
+    "/api/v1/methodologies/{id}/versions/{vid}/outputs": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Методологія.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Версія.",
+            "in": "path",
+            "name": "vid",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MethodologyOutputDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MethodologyOutputDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MethodologyOutputDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Оголошені виходи версії. Право `Calculation.View`.",
+        "tags": [
+          "Methodologies"
+        ]
+      }
+    },
+    "/api/v1/methodologies/{id}/versions/{vid}/outputs/{code}": {
+      "put": {
+        "description": "⛔ Без жодного виходу модуль рахує всі формули і не записує НІЧОГО: цикл\nзапису йде по оголошених виходах, а не по формулах. Методологія з\nправильними виразами дає при цьому порожній результат, і жодна перевірка\nпублікації цього не називає.",
+        "parameters": [
+          {
+            "description": "Методологія.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Версія-чернетка.",
+            "in": "path",
+            "name": "vid",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Код виходу — адреса, на яку посилається прив'язка.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMethodologyOutputRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMethodologyOutputRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMethodologyOutputRequest"
+              }
+            }
+          },
+          "description": "Токен скасування.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyOutputDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyOutputDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/MethodologyOutputDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Оголошує вихід версії. Право `Calculation.EditFormula`.",
         "tags": [
           "Methodologies"
         ]
@@ -103514,6 +105910,9 @@
     },
     {
       "name": "Methodologies"
+    },
+    {
+      "name": "MethodologyImport"
     },
     {
       "name": "MethodologyPackage"

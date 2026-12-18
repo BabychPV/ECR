@@ -294,6 +294,8 @@ export type MethodologyFormulaDto = Schemas['MethodologyFormulaDto'];
 /** Створення версії-чернетки: порожньої або як клон наявної. */
 export type CreateMethodologyVersionRequest = Schemas['CreateMethodologyVersionRequest'];
 
+/** Запис формули версії-чернетки. */
+export type SaveMethodologyFormulaRequest = Schemas['SaveMethodologyFormulaRequest'];
 
 /**
  * Методологія-контейнер у конфігураторі — **без** версій.
@@ -310,7 +312,11 @@ export type CreateMethodologyRequest = Schemas['CreateMethodologyRequest'];
 /** Природа методології: обирається правилом, зашита в модуль або бібліотека. */
 export type MethodologyKind = Schemas['MethodologyKind'];
 
+/** Константа версії методології. */
+export type MethodologyConstantDto = Schemas['MethodologyConstantDto'];
 
+/** Запис константи версії-чернетки. */
+export type SaveMethodologyConstantRequest = Schemas['SaveMethodologyConstantRequest'];
 
 /** Правило відбору рядків документа (`ФВ-13.3`). */
 export type MethodologyRuleDto = Schemas['MethodologyRuleDto'];
@@ -318,7 +324,11 @@ export type MethodologyRuleDto = Schemas['MethodologyRuleDto'];
 /** Запис правила відбору рядків. */
 export type SaveMethodologyRuleRequest = Schemas['SaveMethodologyRuleRequest'];
 
+/** Правило категорії константи версії (L-2): вираз «рядок → ключ категорії»; `expression = null` — правила немає. */
+export type MethodologyCategoryRuleDto = Schemas['MethodologyCategoryRuleDto'];
 
+/** Запис правила категорії константи версії (L-2). */
+export type SaveMethodologyCategoryRuleRequest = Schemas['SaveMethodologyCategoryRuleRequest'];
 
 /** Критичність незаповненої обов'язкової вхідної колонки: блокує чи попереджає. */
 export type RequiredInputSeverity = Schemas['RequiredInputSeverity'];
@@ -332,7 +342,11 @@ export type DerivedRequiredInputsDto = Schemas['DerivedRequiredInputsDto'];
 /** Запис обов'язкової вхідної колонки. */
 export type SaveMethodologyRequiredInputRequest = Schemas['SaveMethodologyRequiredInputRequest'];
 
+/** Оголошений вихід версії — те, що методологія повертає. */
+export type MethodologyOutputDto = Schemas['MethodologyOutputDto'];
 
+/** Оголошення виходу версії. */
+export type SaveMethodologyOutputRequest = Schemas['SaveMethodologyOutputRequest'];
 
 /** Тест золотого набору версії (`ФВ-13.7`). */
 export type MethodologyTestCaseDto = Schemas['MethodologyTestCaseDto'];
