@@ -455,6 +455,8 @@ IF @@ROWCOUNT = 0
 | `Jobs:Interactive:ReservedConcurrency` | ні | — | Ціле число, не менше 1. |
 | `Jobs:NightlyRecalculation:Enabled` | ні | `true` | `true` або `false`. |
 | `Jobs:NightlyRecalculation:SkipUnchanged` | ні | `true` | `true` або `false`. |
+| `Jobs:OutboxRetry:IntervalMinutes` | ні | `1` | Ціле число, не менше 0. fx-notify-outbox-retry: 0 — повторну відправку листів вимкнено |
+| `Jobs:OutboxRetry:PendingExpiryDays` | ні | `7` | Ціле число, не менше 1. менше доби — листи гаснуть раніше, ніж адмін налаштує пошту |
 | `Jobs:Quartz:ThreadCount` | ні | `16` | Ціле число, не менше 1. |
 | `Jobs:Queue:Mode` | ні | `Quartz` | Одне з: Quartz, Database. |
 | `Jobs:QueueDepth:RefreshSeconds` | ні | `15` | Ціле число, не менше 5. |

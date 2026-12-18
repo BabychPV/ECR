@@ -83,12 +83,19 @@ namespace Ecr.Infrastructure.Integration;
 /// дорозі, замість цілої партії.
 /// </remarks>
 public sealed partial class OutboxDispatcher(
-    EcrDbContext db, IClock clock, INotificationSender sender, ILogger<OutboxDispatcher>? logger = null)
+    EcrDbContext db, IClock clock, INotificationSender sender, ILogger<OutboxDispatcher>? logger = null,
+    TimeSpan? pendingExpiry = null)
 {
     [LoggerMessage(
         Level = LogLevel.Warning,
         Message = "OutboxDispatcher: відправка події {EventId} не вдалася; кореляція {CorrelationId}.")]
     private static partial void LogSendFailed(ILogger logger, long eventId, string correlationId, Exception exception);
+
+    /// <summary>fx-notify-outbox-retry: скільки лист може чекати в <c>Pending</c>, перш ніж стати <c>Failed</c> (типово 7 діб).</summary>
+    public static readonly TimeSpan DefaultPendingExpiry = TimeSpan.FromDays(7);
+
+    /// <summary>Скільки лист може чекати в <c>Pending</c> (з налаштувань; типово <see cref="DefaultPendingExpiry"/>).</summary>
+    public TimeSpan PendingExpiry { get; } = pendingExpiry ?? DefaultPendingExpiry;
 
     /// <summary>Скільки подій відправляти за один прогін.</summary>
     /// <remarks>
@@ -174,6 +181,10 @@ public sealed partial class OutboxDispatcher(
         // відправки. Повертаємо в чергу ДО спроби взяти нову партію: інакше
         // зависла подія лишається невидимою до наступного виклику.
         await ReclaimStaleAsync(now, ct).ConfigureAwait(false);
+
+        // fx-notify-outbox-retry: лист, що не доставлений за PendingExpiry (транспорт не налаштовано, адресатів нема),
+        // стає Failed з кодом причини, а не висить Pending вічно; видно в Health/журналі як Failed.
+        await ExpireStaleAsync(now, ct).ConfigureAwait(false);
 
         if (!sender.IsConfigured)
         {
@@ -446,6 +457,20 @@ public sealed partial class OutboxDispatcher(
                     .SetProperty(n => n.ClaimToken, (Guid?)null),
                 ct)
             .ConfigureAwait(false);
+    }
+
+    private Task<int> ExpireStaleAsync(DateTime now, CancellationToken ct)
+    {
+        var threshold = now - PendingExpiry;
+        var error = StoredMessage.Encode("notify.delivery.expired");
+        return db.NotificationOutbox
+            .Where(n => n.State == "Pending" && n.CreatedAt < threshold)
+            .ExecuteUpdateAsync(
+                s => s
+                    .SetProperty(n => n.State, "Failed")
+                    .SetProperty(n => n.Error, error)
+                    .SetProperty(n => n.NextAttemptAt, (DateTime?)null),
+                ct);
     }
 
     private Task<int> PendingCountAsync(CancellationToken ct)

@@ -629,7 +629,13 @@ public static class DependencyInjection
         // за розкладом і негайний алерт про відмову джерела в автентифікації
         // (`H-20`). Дві копії логіки «кому і як пішов лист» розійшлися б у
         // тому, що найважче помітити, — у тому, кому лист НЕ пішов.
-        services.AddScoped<Integration.OutboxDispatcher>();
+        services.AddScoped(sp => new Integration.OutboxDispatcher(
+            sp.GetRequiredService<EcrDbContext>(),
+            sp.GetRequiredService<IClock>(),
+            sp.GetRequiredService<INotificationSender>(),
+            sp.GetService<Microsoft.Extensions.Logging.ILogger<Integration.OutboxDispatcher>>(),
+            Jobs.OutboxRetryJob.ExpiryFrom(configuration)));
+        services.AddScoped<Jobs.OutboxRetryJob>(); // fx-notify-outbox-retry: періодичний прохід черги
 
         // ✎ D-451: разове «відправити зараз» листів аркуша — за маркером, як решта задач черги.
         services.AddScoped<IOutboxFlushJob, Jobs.OutboxFlushJob>();
