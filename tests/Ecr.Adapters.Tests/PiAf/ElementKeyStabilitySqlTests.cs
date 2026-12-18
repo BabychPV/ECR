@@ -56,13 +56,13 @@ public sealed class ElementKeyStabilitySqlTests(SqlServerFixture sql)
             await using var check = sql.CreateContext();
             var points = await check.RawDataPoints.AsNoTracking()
                 .Where(p => p.SourceEntityId == entityId)
-                .OrderBy(p => p.SourcePath).ThenBy(p => p.Timestamp)
-                .Select(p => new { p.SourcePath, p.ValueNumeric })
+                .Select(p => new { p.SourcePath, p.Timestamp, p.ValueNumeric })
                 .ToListAsync(CancellationToken.None);
 
             Assert.Equal(
                 [($"{Name}|Flow", 1m), ($"{Name}|Flow", 1m), ($"{Name}{{{IdB}}}|Flow", 2m)],
-                points.Select(p => (p.SourcePath, p.ValueNumeric ?? -1m)));
+                points.OrderBy(p => p.SourcePath.Contains('{', StringComparison.Ordinal)).ThenBy(p => p.Timestamp)
+                    .Select(p => (p.SourcePath, p.ValueNumeric ?? -1m)));
 
             // 3. Пам'ять ключів: кожна адреса — свого елемента.
             var keys = await new CollectionStore(check, new TestClock(Now)).GetElementKeysAsync(entityId, CancellationToken.None);

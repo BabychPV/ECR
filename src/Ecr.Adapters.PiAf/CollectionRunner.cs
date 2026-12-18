@@ -168,7 +168,8 @@ public sealed partial class CollectionRunner(
         IReadOnlyDictionary<string, string> elementIds;
         try
         {
-            (paths, elementIds) = await AddressesAsync(adapter, entity, maps, ct).ConfigureAwait(false);
+            (paths, elementIds) = await AddressesAsync(adapter, entity, maps, ct, store as ISourceElementKeyStore, sourceEntityId)
+                .ConfigureAwait(false);
 
             // ✎ all1217-pi-data-flow: елементи за ID — одним запитом на прогін, до читання значень.
             if (elementIds.Count > 0 && adapter is IElementIdPrimingSource priming)
@@ -1522,8 +1523,17 @@ public sealed partial class CollectionRunner(
     /// <c>ім'я{ID}|атрибут</c> (<c>{}</c> заборонені в іменах AF — збігу зі справжнім ім'ям немає), а не зливаються в одну.</item>
     /// </list>
     /// </remarks>
+    /// <param name="adapter">Адаптер джерела.</param>
+    /// <param name="entity">Сутність збору.</param>
+    /// <param name="maps">Мапінги сутності.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <param name="keyStore">
+    /// ✎ огляд L #1312 MED-2: пам'ять виданих адрес; <c>null</c> — без пам'яті (однойменні — усі <c>ім'я{ID}</c>).
+    /// </param>
+    /// <param name="sourceEntityId">Сутність, чиї адреси памʼятаються.</param>
     internal static async Task<(List<string> Paths, IReadOnlyDictionary<string, string> ElementIds)> AddressesAsync(
-        IExternalDataSource adapter, SourceEntity entity, IReadOnlyList<EntityFieldMap> maps, CancellationToken ct)
+        IExternalDataSource adapter, SourceEntity entity, IReadOnlyList<EntityFieldMap> maps, CancellationToken ct,
+        ISourceElementKeyStore? keyStore = null, int sourceEntityId = 0)
     {
         var paths = Paths(entity, maps);
         var ids = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -1554,13 +1564,22 @@ public sealed partial class CollectionRunner(
             return (paths, ids);
         }
 
+        // ✎ огляд L #1312 MED-2: видані адреси (адреса → ID елемента) — ключ точки не переїжджає, коли в AF зʼявляється
+        // однойменний елемент; нові видачі запамʼятовуються до читання значень.
+        IReadOnlyDictionary<string, string> owners = keyStore is null
+            ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            : await keyStore.GetElementKeysAsync(sourceEntityId, ct).ConfigureAwait(false);
+        var issued = new List<SourceElementAddress>();
+
         var expanded = new List<string>();
         foreach (var path in paths)
         {
             var addresses = adapter is ITemplateElementExpansionSource withIds
-                ? await withIds.ExpandTemplateAttributeElementsAsync(entity.DataSourceId, path, ct).ConfigureAwait(false)
+                ? await withIds.ExpandTemplateAttributeElementsAsync(entity.DataSourceId, path, owners, ct).ConfigureAwait(false)
                 : [.. (await adapter.ExpandTemplateAttributeAsync(entity.DataSourceId, path, ct).ConfigureAwait(false))
                     .Select(p => new SourceElementAddress(p, null))];
+
+            issued.AddRange(addresses.Where(a => a.ElementId is not null && !owners.ContainsKey(a.Path)));
 
             foreach (var address in addresses)
             {
@@ -1577,6 +1596,11 @@ public sealed partial class CollectionRunner(
             }
         }
 
+        if (keyStore is not null && issued.Count > 0)
+        {
+            await keyStore.AddElementKeysAsync(sourceEntityId, issued, ct).ConfigureAwait(false);
+        }
+
         return (expanded, ids);
     }
 
@@ -1584,6 +1608,11 @@ public sealed partial class CollectionRunner(
     public const string ElementAmbiguousKey = "err.ECR-INT-0422.elementAmbiguous";
 
     /// <summary>Елемент адреси <c>елемент|атрибут</c> (або вся адреса без <c>|</c>).</summary>
+    /// <remarks>
+    /// ✎ огляд L #1312 MED-2 (аудит споживачів): суфікс <c>{ID}</c> тут НАВМИСНО не зрізається — адреса <c>ім'я{ID}|атрибут</c>
+    /// несе власний ID (<c>PiSqlClientElementIds.RequestElementId</c>), і ID сутності не має його перекрити. Читання імені —
+    /// <c>PiSqlClientDataSource.Split</c> / <c>ElementNameOf</c>.
+    /// </remarks>
     private static string ElementOf(string path)
     {
         var split = path.IndexOf('|', StringComparison.Ordinal);

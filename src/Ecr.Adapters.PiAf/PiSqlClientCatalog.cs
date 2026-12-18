@@ -337,9 +337,10 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
     /// раніше (сирі точки наявних адрес не переїжджають).
     /// </summary>
     public async Task<IReadOnlyList<SourceElementAddress>> ExpandTemplateAttributeElementsAsync(
-        int dataSourceId, string templateAttribute, CancellationToken ct)
+        int dataSourceId, string templateAttribute, IReadOnlyDictionary<string, string> keyOwners, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(templateAttribute);
+        ArgumentNullException.ThrowIfNull(keyOwners);
 
         var split = templateAttribute.IndexOf('|', StringComparison.Ordinal);
         if (split <= 0 || split == templateAttribute.Length - 1)
@@ -360,24 +361,59 @@ public sealed partial class PiSqlClientDataSource : ISearchableCatalogSource, IT
                 ct)
             .ConfigureAwait(false);
 
-        return ElementAddresses(elements, attribute);
+        return ElementAddresses(elements, attribute, keyOwners);
     }
 
-    /// <summary>Адреси збору елементів шаблону: однойменні (з ID) — <c>ім'я{ID}|атрибут</c>, решта — <c>ім'я|атрибут</c>.</summary>
-    internal static List<SourceElementAddress> ElementAddresses(IReadOnlyList<TemplateElement> elements, string attribute)
+    /// <summary>
+    /// Адреси збору елементів шаблону. ✎ огляд L #1312 MED-2: адреса — частина природного ключа сирої точки й НІКОЛИ не
+    /// переїжджає:
+    /// <list type="number">
+    /// <item>елемент, якому адресу вже видано (<paramref name="owners"/>: адреса → ID), лишає її — і після появи двійника, і
+    /// після перейменування, і після зникнення двійника;</item>
+    /// <item>інакше <c>ім'я|атрибут</c> — лише якщо ім'я в шаблоні унікальне і цю адресу ще нікому не видано;</item>
+    /// <item>інакше (однойменні, або <c>ім'я|атрибут</c> належить іншому, зокрема зниклому елементу) — <c>ім'я{ID}|атрибут</c>.</item>
+    /// </list>
+    /// Елемент без ID — <c>ім'я|атрибут</c>, як до ID. <c>{}</c> заборонені в іменах AF — збігу зі справжнім ім'ям немає.
+    /// </summary>
+    internal static List<SourceElementAddress> ElementAddresses(
+        IReadOnlyList<TemplateElement> elements, string attribute, IReadOnlyDictionary<string, string>? owners = null)
     {
+        owners ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var suffix = "|" + attribute;
+        var owned = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (path, id) in owners)
+        {
+            if (path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            {
+                owned.TryAdd(id, path);
+            }
+        }
+
         var duplicated = elements
             .GroupBy(e => e.Name, StringComparer.OrdinalIgnoreCase)
             .Where(g => g.Count() > 1)
             .Select(g => g.Key)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        return
-        [
-            .. elements.Select(e => e.Id is { } id && duplicated.Contains(e.Name)
-                ? new SourceElementAddress($"{e.Name}{{{id}}}|{attribute}", id)
-                : new SourceElementAddress($"{e.Name}|{attribute}", e.Id)),
-        ];
+        return [.. elements.Select(Address)];
+
+        SourceElementAddress Address(TemplateElement e)
+        {
+            var plain = $"{e.Name}{suffix}";
+            if (e.Id is not { } id)
+            {
+                return new SourceElementAddress(plain, null);
+            }
+
+            if (owned.TryGetValue(id, out var kept))
+            {
+                return new SourceElementAddress(kept, id);
+            }
+
+            return !duplicated.Contains(e.Name) && !owners.ContainsKey(plain)
+                ? new SourceElementAddress(plain, id)
+                : new SourceElementAddress($"{e.Name}{{{id}}}{suffix}", id);
+        }
     }
 
     /// <summary>Параметр команди каталогу.</summary>

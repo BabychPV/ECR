@@ -664,9 +664,13 @@ public interface ITemplateElementExpansionSource
     /// <summary>Адреси <c>елемент|атрибут</c> кожного елемента шаблону з ID (однойменні — <c>ім'я{ID}|атрибут</c>).</summary>
     /// <param name="dataSourceId">Джерело.</param>
     /// <param name="templateAttribute">Код атрибута шаблону <c>шаблон|атрибут</c>.</param>
+    /// <param name="keyOwners">
+    /// ✎ огляд L #1312 MED-2: уже видані адреси сутності (адреса → ID елемента, <see cref="ISourceElementKeyStore"/>):
+    /// елемент із виданою адресою лишає її, нові однойменні отримують <c>ім'я{ID}</c> — ключ точки не переїжджає.
+    /// </param>
     /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<SourceElementAddress>> ExpandTemplateAttributeElementsAsync(
-        int dataSourceId, string templateAttribute, CancellationToken ct);
+        int dataSourceId, string templateAttribute, IReadOnlyDictionary<string, string> keyOwners, CancellationToken ct);
 }
 
 /// <summary>

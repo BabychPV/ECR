@@ -310,6 +310,9 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     public DbSet<EntityFieldMap> EntityFieldMaps => Set<EntityFieldMap>();
     public DbSet<CollectionSchedule> CollectionSchedules => Set<CollectionSchedule>();
     public DbSet<RawDataPoint> RawDataPoints => Set<RawDataPoint>();
+
+    /// <summary>✎ огляд L #1312 MED-2: власники адрес збору (адреса → ID елемента AF).</summary>
+    public DbSet<SourceElementKey> SourceElementKeys => Set<SourceElementKey>();
     public DbSet<LegacySheetMapping> LegacySheetMappings => Set<LegacySheetMapping>();
     public DbSet<LegacyTableMapping> LegacyTableMappings => Set<LegacyTableMapping>();
     public DbSet<LegacyRowMapping> LegacyRowMappings => Set<LegacyRowMapping>();

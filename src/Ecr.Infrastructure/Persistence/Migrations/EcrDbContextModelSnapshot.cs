@@ -6294,6 +6294,36 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Ecr.Domain.Entities.External.SourceElementKey", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("ElementId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<int>("SourceEntityId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SourcePath")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SourceEntityId", "SourcePath")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_SourceElementKey");
+
+                    b.ToTable("SourceElementKey", "ext");
+                });
+
             modelBuilder.Entity("Ecr.Domain.Entities.External.SourceEntity", b =>
                 {
                     b.Property<int>("Id")
@@ -10421,6 +10451,16 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("FK_RWV_Unit");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.External.SourceElementKey", b =>
+                {
+                    b.HasOne("Ecr.Domain.Entities.External.SourceEntity", null)
+                        .WithMany()
+                        .HasForeignKey("SourceEntityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_SEK_Entity");
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.External.SourceEntity", b =>

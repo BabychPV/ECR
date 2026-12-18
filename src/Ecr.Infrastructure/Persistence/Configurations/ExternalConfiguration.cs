@@ -279,6 +279,29 @@ public sealed class RawDataPointConfiguration : IEntityTypeConfiguration<RawData
     }
 }
 
+/// <summary>✎ огляд L #1312 MED-2: конфігурація власників адрес збору.</summary>
+public sealed class SourceElementKeyConfiguration : IEntityTypeConfiguration<SourceElementKey>
+{
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<SourceElementKey> builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        builder.ToTable("SourceElementKey", "ext");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.SourcePath).HasMaxLength(SourceElementKey.MaxSourcePathLength).IsRequired();
+        builder.Property(x => x.ElementId).HasMaxLength(SourceEntity.MaxExternalElementIdLength).IsRequired();
+
+        // ⛔ Одна адреса — один власник: запис ідемпотентний (`WHERE NOT EXISTS`), паралельний прогін не переприсвоїть.
+        builder.HasIndex(x => new { x.SourceEntityId, x.SourcePath })
+               .IsUnique().HasDatabaseName("UQ_SourceElementKey");
+
+        // Сутності видаляються лише м'яко (кошик) — FK без каскаду, як у сирих точок (FK_RDP_Entity).
+        builder.HasOne<SourceEntity>().WithMany().HasForeignKey(x => x.SourceEntityId)
+               .HasConstraintName("FK_SEK_Entity");
+    }
+}
+
 /// <summary>Конфігурація legacy-мапінгу аркушів.</summary>
 public sealed class LegacySheetMappingConfiguration : IEntityTypeConfiguration<LegacySheetMapping>
 {
