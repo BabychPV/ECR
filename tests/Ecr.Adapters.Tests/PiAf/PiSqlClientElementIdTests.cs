@@ -48,6 +48,81 @@ public sealed class PiSqlClientElementIdTests
             addresses);
     }
 
+    // ✎ огляд L #1312 MED-2: природний ключ точки НІКОЛИ не переїжджає. Елемент, що вже має ключ, лишає його; лише НОВИЙ
+    // однойменний елемент отримує `ім'я{ID}`. Власники ключів (адреса → ID) — пам'ять збору (`ext.SourceElementKey`).
+    // ⛔ Доказ: ігнорувати `owners` (правило до фіксу: однойменні → усі `{ID}`) — три тести нижче червоні.
+    [Fact]
+    [Trait("Requirement", Requirement)]
+    public void MED2_однойменний_зʼявився_після_збору_наявний_ключ_не_переїжджає()
+    {
+        var owners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [$"{Duplicate}|Flow"] = "id-a" };
+
+        var addresses = PiSqlClientDataSource.ElementAddresses(
+            [new(Duplicate, "id-b"), new(Duplicate, "id-a")], "Flow", owners);
+
+        Assert.Equal(
+            [
+                new SourceElementAddress($"{Duplicate}{{id-b}}|Flow", "id-b"),
+                new SourceElementAddress($"{Duplicate}|Flow", "id-a"),
+            ],
+            addresses);
+    }
+
+    [Fact]
+    [Trait("Requirement", Requirement)]
+    public void MED2_ключ_з_ID_лишається_після_зникнення_двійника_а_ключ_зниклого_нікому_не_передається()
+    {
+        var owners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [$"{Duplicate}|Flow"] = "id-a",
+            [$"{Duplicate}{{id-b}}|Flow"] = "id-b",
+        };
+
+        // id-a зник з AF: id-b лишає свій ключ `{id-b}`, а новий однойменний id-c не займає чужу історію `ім'я|атрибут`.
+        var addresses = PiSqlClientDataSource.ElementAddresses([new(Duplicate, "ID-B"), new(Duplicate, "id-c")], "Flow", owners);
+
+        Assert.Equal([$"{Duplicate}{{id-b}}|Flow", $"{Duplicate}{{id-c}}|Flow"], addresses.Select(a => a.Path));
+    }
+
+    [Fact]
+    [Trait("Requirement", Requirement)]
+    public void MED2_перейменований_елемент_лишає_свій_ключ()
+    {
+        var owners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["0001|Flow"] = "g1" };
+
+        var addresses = PiSqlClientDataSource.ElementAddresses([new("0001-renamed", "g1"), new("0001", "g2")], "Flow", owners);
+
+        Assert.Equal(["0001|Flow", "0001{g2}|Flow"], addresses.Select(a => a.Path));
+    }
+
+    [Fact]
+    [Trait("Requirement", Requirement)]
+    public async Task MED2_збір_передає_адаптеру_власників_ключів_і_запамʼятовує_нові()
+    {
+        var world = new World(new SourceEntity(5, "FlareTemplate|Flow", RegistrySourceKind.External, SourceEntityKind.TemplateAttribute));
+        var keys = (ISourceElementKeyStore)world.Store;
+        var known = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [$"{Duplicate}|Flow"] = "id-a" };
+        keys.GetElementKeysAsync(42, Arg.Any<CancellationToken>()).Returns(known);
+        ((ITemplateElementExpansionSource)world.Source)
+            .ExpandTemplateAttributeElementsAsync(5, "FlareTemplate|Flow", Arg.Any<IReadOnlyDictionary<string, string>>(), Arg.Any<CancellationToken>())
+            .Returns(
+            [
+                new SourceElementAddress($"{Duplicate}|Flow", "id-a"),
+                new SourceElementAddress($"{Duplicate}{{id-b}}|Flow", "id-b"),
+                new SourceElementAddress("0001|Flow", null),
+            ]);
+
+        await world.RunAsync();
+
+        await ((ITemplateElementExpansionSource)world.Source).Received(1).ExpandTemplateAttributeElementsAsync(
+            5, "FlareTemplate|Flow", Arg.Is<IReadOnlyDictionary<string, string>>(o => o.Count == 1 && o[$"{Duplicate}|Flow"] == "id-a"),
+            Arg.Any<CancellationToken>());
+        await keys.Received(1).AddElementKeysAsync(
+            42,
+            Arg.Is<IReadOnlyCollection<SourceElementAddress>>(k => k.Count == 1 && k.Single() == new SourceElementAddress($"{Duplicate}{{id-b}}|Flow", "id-b")),
+            Arg.Any<CancellationToken>());
+    }
+
     [Theory]
     [Trait("Requirement", Requirement)]
     [InlineData("1300-EDV-001{id-a}|Flow", "1300-EDV-001", "Flow")]
@@ -73,7 +148,7 @@ public sealed class PiSqlClientElementIdTests
     {
         var world = new World(new SourceEntity(5, "FlareTemplate|Flow", RegistrySourceKind.External, SourceEntityKind.TemplateAttribute));
         ((ITemplateElementExpansionSource)world.Source)
-            .ExpandTemplateAttributeElementsAsync(5, "FlareTemplate|Flow", Arg.Any<CancellationToken>())
+            .ExpandTemplateAttributeElementsAsync(5, "FlareTemplate|Flow", Arg.Any<IReadOnlyDictionary<string, string>>(), Arg.Any<CancellationToken>())
             .Returns(
             [
                 new SourceElementAddress($"{Duplicate}{{id-a}}|Flow", "id-a"),
@@ -205,7 +280,7 @@ public sealed class PiSqlClientElementIdTests
     {
         var world = new World(new SourceEntity(5, "FlareTemplate|Flow", RegistrySourceKind.External, SourceEntityKind.TemplateAttribute));
         ((ITemplateElementExpansionSource)world.Source)
-            .ExpandTemplateAttributeElementsAsync(5, "FlareTemplate|Flow", Arg.Any<CancellationToken>())
+            .ExpandTemplateAttributeElementsAsync(5, "FlareTemplate|Flow", Arg.Any<IReadOnlyDictionary<string, string>>(), Arg.Any<CancellationToken>())
             .Returns(
             [
                 new SourceElementAddress($"{Duplicate}{{id-a}}|Flow", "id-a"),
@@ -363,7 +438,7 @@ public sealed class PiSqlClientElementIdTests
                 .Returns(new CollectionResult([], [], null));
         }
 
-        public ICollectionStore Store { get; } = Substitute.For<ICollectionStore>();
+        public ICollectionStore Store { get; } = Substitute.For<ICollectionStore, ISourceElementKeyStore>();
 
         public IExternalDataSource Source { get; } = Substitute.For<IExternalDataSource, ITemplateElementExpansionSource, IElementIdPrimingSource>();
 
