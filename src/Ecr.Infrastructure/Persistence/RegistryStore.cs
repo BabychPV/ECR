@@ -144,7 +144,7 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ БЕЗ <c>AsNoTracking</c> навмисно — дзеркально до
+    /// ⚠ БЕЗ <c>AsNoTracking</c> навмисно (поза задачею перерахунку, див. нижче) — дзеркально до
     /// <see cref="FindDefinitionAsync"/>, який цей метод і замінює в циклі.
     /// Єдиний споживач змінює знайдене (<c>SwitchSource</c>) і зберігає;
     /// невідстежуваний результат зробив би перемикання порожньою операцією.
@@ -164,7 +164,10 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
         // `FindDefinitionAsync` (`d.Code == code`) — тобто регістронезалежною.
         var wanted = codes.ToList();
 
-        return await db.RegistryDefs
+        // ✎ CALC-ENGINE-PERF 18.12 (крок 6): у задачі перерахунку (кеш задачі відкрито) описи лише читаються — без
+        // відстеження (перемикання джерела, якому потрібне відстеження, у задачі перерахунку не буває); поза нею — як було.
+        var source = Application.Ports.CalculationJobCache.Current is null ? db.RegistryDefs : db.RegistryDefs.AsNoTracking();
+        return await source
                        .Include(d => d.Fields)
                        .Where(d => wanted.Contains(d.Code))
                        .OrderBy(d => d.Code)

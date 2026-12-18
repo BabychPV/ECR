@@ -438,7 +438,7 @@ public sealed class ScriptCalculationModule(
             }
         }
 
-        var own = await rows.ResolveTableInstanceAsync(tableInstanceId, ct).ConfigureAwait(false);
+        var own = await InstanceOfAsync(tableInstanceId, ct).ConfigureAwait(false);
         var wanted = new HashSet<(int TableDefId, int ColumnDefId, long InstanceId)>();
 
         async Task AddAsync(TableInstanceRef instance, IEnumerable<string> columnNames)
@@ -461,8 +461,10 @@ public sealed class ScriptCalculationModule(
         var aliasScripts = ScriptRuntime.AllScripts(program).Where(s => s.Tables.Count > 0).ToList();
         if (aliasScripts.Count > 0)
         {
-            var instances = await rows
-                .GetTableInstancesAsync(own.DocumentId, new PeriodKey(own.PeriodKey), ct)
+            // ✎ CALC-ENGINE-PERF (крок 6): екземпляри документа за період — раз на задачу, не на кожну скриптову прив'язку.
+            var instances = await JobCachedAsync(
+                    Key("instances", own.DocumentId, own.PeriodKey),
+                    () => rows.GetTableInstancesAsync(own.DocumentId, new PeriodKey(own.PeriodKey), ct))
                 .ConfigureAwait(false);
             foreach (var instance in instances)
             {
@@ -508,7 +510,7 @@ public sealed class ScriptCalculationModule(
     /// <param name="ct">Токен скасування.</param>
     public async Task<string> TableCodeOfInstanceAsync(long tableInstanceId, CancellationToken ct)
     {
-        var instance = await rows.ResolveTableInstanceAsync(tableInstanceId, ct).ConfigureAwait(false);
+        var instance = await InstanceOfAsync(tableInstanceId, ct).ConfigureAwait(false);
         var snapshot = await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
         return ScriptRuntime.TableCodeOf(snapshot, instance.TableDefId);
     }
@@ -521,7 +523,7 @@ public sealed class ScriptCalculationModule(
     /// <param name="ct">Токен скасування.</param>
     public async Task<string> SheetNameOfInstanceAsync(long tableInstanceId, CancellationToken ct)
     {
-        var instance = await rows.ResolveTableInstanceAsync(tableInstanceId, ct).ConfigureAwait(false);
+        var instance = await InstanceOfAsync(tableInstanceId, ct).ConfigureAwait(false);
         var snapshot = await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
         var sheet = snapshot.Sheets.FirstOrDefault(s => s.Tables.Any(t => t.Id == instance.TableDefId));
         if (sheet is null)
@@ -595,6 +597,13 @@ public sealed class ScriptCalculationModule(
                 "units",
                 async () => UnitCatalogTables.Build(await unitCatalog.GetAsync(ct).ConfigureAwait(false)))
             .ConfigureAwait(false);
+
+    /// <summary>
+    /// ✎ CALC-ENGINE-PERF 18.12 (крок 6): екземпляр таблиці (документ, період, таблиця, версія шаблону — незмінні для Id) — у
+    /// задачі раз на екземпляр, а не на кожну прив'язку; поза задачею — як було.
+    /// </summary>
+    private Task<TableInstanceRef> InstanceOfAsync(long tableInstanceId, CancellationToken ct)
+        => JobCachedAsync(Key("instance", tableInstanceId), () => rows.ResolveTableInstanceAsync(tableInstanceId, ct));
 
     /// <summary>✎ DESIGN-calc-speedup P4: значення з кешу задачі перерахунку; поза задачею — прочитане щоразу, як до кроку.</summary>
     private static Task<T> JobCachedAsync<T>(string key, Func<Task<T>> load)
