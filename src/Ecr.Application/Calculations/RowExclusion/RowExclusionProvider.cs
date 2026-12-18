@@ -172,25 +172,60 @@ public sealed class RowExclusionProvider(
 
     /// <inheritdoc />
     /// <remarks>
-    /// Розв'язок прапорця несе колонки статусу ВСІХ запитаних таблиць; правило таблиці бере лише свої
-    /// (<see cref="RowActivityFilterResolution.ColumnsOf"/>), тож він той самий, що й поштучний виклик з однією таблицею.
+    /// Три читання на запит, а не на таблицю: тексти скриптів невідомих версій — одним зверненням (<c>GetScriptsAsync</c>; версія
+    /// без тексту — <c>null</c>, як і поштучно), записи <c>entry()</c> усіх речень <c>rows from</c> цих скриптів — пакетом на
+    /// довідник, прапорці D-425 legacy-версій — одним зверненням на всі таблиці. Розв'язок прапорця несе колонки статусу ВСІХ
+    /// запитаних таблиць; правило таблиці бере лише свої (<see cref="RowActivityFilterResolution.ColumnsOf"/>), тож воно те саме,
+    /// що й поштучний виклик з однією таблицею.
     /// </remarks>
-    public async Task PrefetchLegacyAsync(
-        IReadOnlyCollection<int> methodologyIds, IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
+    public async Task PrefetchAsync(
+        IReadOnlyCollection<RowExclusionVersion> versions, IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(methodologyIds);
+        ArgumentNullException.ThrowIfNull(versions);
         ArgumentNullException.ThrowIfNull(tableDefIds);
-        var missing = methodologyIds
-            .Distinct()
-            .Where(m => tableDefIds.Any(t => !_legacyFlags.ContainsKey((m, t))))
-            .ToList();
-        if (legacy is null || missing.Count == 0 || tableDefIds.Count == 0)
+        if (versions.Count == 0 || tableDefIds.Count == 0)
         {
             return;
         }
 
-        var resolved = await legacy.ResolveForMethodologiesAsync(missing, tableDefIds, ct).ConfigureAwait(false);
-        foreach (var methodologyId in missing)
+        var unknown = versions
+            .Where(v => v.Engine != MethodologyEngine.Formulas && !_scripts.ContainsKey(v.MethodologyVersionId))
+            .Select(v => v.MethodologyVersionId)
+            .Distinct()
+            .ToList();
+        if (unknown.Count > 0)
+        {
+            var loaded = await methodologies.GetScriptsAsync(unknown, ct).ConfigureAwait(false)
+                         ?? new Dictionary<int, MethodologyScript>();
+            foreach (var id in unknown)
+            {
+                _scripts[id] = loaded.GetValueOrDefault(id);
+            }
+        }
+
+        if (metadata is not null)
+        {
+            var wanted = versions
+                .Select(v => (v.MethodologyVersionId, Script: _scripts.GetValueOrDefault(v.MethodologyVersionId)))
+                .Where(v => v.Script is { Engine: MethodologyEngine.Script })
+                .SelectMany(v => ScriptRowActivity.EntriesOf(Parse(v.MethodologyVersionId, v.Script!)))
+                .ToList();
+            await ResolveEntriesAsync(wanted, ct).ConfigureAwait(false);
+        }
+
+        var legacyIds = versions
+            .Where(v => v.MethodologyId > 0 && v.Engine == MethodologyEngine.Formulas)
+            .Select(v => v.MethodologyId)
+            .Distinct()
+            .Where(m => tableDefIds.Any(t => !_legacyFlags.ContainsKey((m, t))))
+            .ToList();
+        if (legacy is null || legacyIds.Count == 0)
+        {
+            return;
+        }
+
+        var resolved = await legacy.ResolveForMethodologiesAsync(legacyIds, tableDefIds, ct).ConfigureAwait(false);
+        foreach (var methodologyId in legacyIds)
         {
             var resolution = resolved.GetValueOrDefault(methodologyId);
             foreach (var tableDefId in tableDefIds)
@@ -199,7 +234,6 @@ public sealed class RowExclusionProvider(
             }
         }
     }
-
     private async Task ContainerFilterRulesAsync(
         int templateVersionId, int tableDefId, List<RowExclusionVersion> versions, Dictionary<int, RowExclusionRule> result,
         Recalculation.ColumnDefaultSet defaults, TableRowExclusionRule? tableRule, CancellationToken ct)
@@ -225,7 +259,7 @@ public sealed class RowExclusionProvider(
         }
 
         // Методологію знаємо — прапорці одним читанням (як доти в обов'язкових входах); ні — за версією (як доти в прогоні).
-        // ✎ perf-missing-inputs-panel: наперед прочитані для кількох таблиць (PrefetchLegacyAsync) — з пам'яті області.
+        // ✎ perf-missing-inputs-panel: наперед прочитані для кількох таблиць (PrefetchAsync) — з пам'яті області.
         var byMethodology = new List<RowExclusionVersion>();
         foreach (var version in versions.Where(v => v.MethodologyId > 0))
         {

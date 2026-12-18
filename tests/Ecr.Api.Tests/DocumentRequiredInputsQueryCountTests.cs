@@ -118,7 +118,8 @@ public sealed class DocumentRequiredInputsQueryCountTests(SqlServerFixture sql, 
     }
 
     /// <summary>
-    /// Документ НОВОГО шаблону з <paramref name="tables"/> таблицями; кожна — своя опублікована методологія з Block-входом, рядок
+    /// Документ НОВОГО шаблону з <paramref name="tables"/> таблицями; кожна — своя опублікована методологія з Block-входом (рушії
+    /// навпереміну legacy/скрипт), рядок
     /// розпочато (вхід), обов'язкове поле порожнє.
     /// </summary>
     private async Task<Scenario> ArrangeAsync(int tables)
@@ -135,7 +136,7 @@ public sealed class DocumentRequiredInputsQueryCountTests(SqlServerFixture sql, 
         await using (var db = builder.CreateContext())
         {
             var at = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-            foreach (var table in all)
+            foreach (var (table, index) in all.Select((t, i) => (t, i)))
             {
                 var requiredColumn = table.ColumnDefIds[2];
                 required[table.TableInstanceId] = (await db.ColumnDefs.AsNoTracking().SingleAsync(c => c.Id == requiredColumn)).Code;
@@ -144,7 +145,9 @@ public sealed class DocumentRequiredInputsQueryCountTests(SqlServerFixture sql, 
                     EcrCode.Create($"DQ_{Guid.NewGuid():N}"[..20]), new LocalizedText(new Dictionary<string, string> { ["en"] = "m" }));
                 db.Methodologies.Add(methodology);
                 await db.SaveChangesAsync();
-                var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, at);
+                // Рушії навпереміну: legacy (прапорці D-425) і скрипт (тексти версій) — обидва шляхи читання правил рядків.
+                var engine = index % 2 == 0 ? MethodologyEngine.Formulas : MethodologyEngine.Script;
+                var version = new MethodologyVersion(methodology.Id, "1.0", CalculationLevel.Configuration, 1, at, engine);
                 version.Publish(2, "dq", new DateOnly(2026, 1, 1), testsPassed: true, at);
                 db.MethodologyVersions.Add(version);
                 await db.SaveChangesAsync();

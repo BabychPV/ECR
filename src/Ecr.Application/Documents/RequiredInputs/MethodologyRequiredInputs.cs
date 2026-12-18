@@ -88,7 +88,7 @@ public sealed class MethodologyRequiredInputs(
     /// </param>
     /// <param name="tableDefIds">
     /// ✎ perf-missing-inputs-panel: таблиці запиту — прапорці D-425 legacy-версій одним зверненням на всі таблиці
-    /// (<see cref="IRowExclusion.PrefetchLegacyAsync"/>). <c>null</c> — по таблиці (як доти).
+    /// і тексти скриптів, записи entry() (<see cref="IRowExclusion.PrefetchAsync"/>). <c>null</c> — по таблиці (як доти).
     /// </param>
     internal async Task PrefetchAsync(
         IReadOnlyCollection<int> methodologyIds, DateOnly onDate, CancellationToken ct,
@@ -130,15 +130,15 @@ public sealed class MethodologyRequiredInputs(
             _sharedMapperVersion = target;
         }
 
-        var chosen = versionIds.ToHashSet();
-        var legacyMethodologies = published
-            .Where(v => chosen.Contains(v.Id) && v.Engine == MethodologyEngine.Formulas)
-            .Select(v => v.MethodologyId)
-            .Distinct()
-            .ToList();
-        if (rowExclusion is not null && tableDefIds is { Count: > 0 } && legacyMethodologies.Count > 0)
+        if (rowExclusion is not null && tableDefIds is { Count: > 0 })
         {
-            await rowExclusion.PrefetchLegacyAsync(legacyMethodologies, tableDefIds, ct).ConfigureAwait(false);
+            var chosen = versionIds.ToHashSet();
+            await rowExclusion
+                .PrefetchAsync(
+                    [.. published.Where(v => chosen.Contains(v.Id)).Select(v => new RowExclusionVersion(v.Id, v.MethodologyId, v.Engine))],
+                    tableDefIds,
+                    ct)
+                .ConfigureAwait(false);
         }
     }
 
