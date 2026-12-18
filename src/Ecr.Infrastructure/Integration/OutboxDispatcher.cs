@@ -83,12 +83,19 @@ namespace Ecr.Infrastructure.Integration;
 /// дорозі, замість цілої партії.
 /// </remarks>
 public sealed partial class OutboxDispatcher(
-    EcrDbContext db, IClock clock, INotificationSender sender, ILogger<OutboxDispatcher>? logger = null)
+    EcrDbContext db, IClock clock, INotificationSender sender, ILogger<OutboxDispatcher>? logger = null,
+    TimeSpan? pendingExpiry = null)
 {
     [LoggerMessage(
         Level = LogLevel.Warning,
         Message = "OutboxDispatcher: відправка події {EventId} не вдалася; кореляція {CorrelationId}.")]
     private static partial void LogSendFailed(ILogger logger, long eventId, string correlationId, Exception exception);
+
+    /// <summary>fx-notify-outbox-retry: скільки лист може чекати в <c>Pending</c>, перш ніж стати <c>Failed</c> (типово 7 діб).</summary>
+    public static readonly TimeSpan DefaultPendingExpiry = TimeSpan.FromDays(7);
+
+    /// <summary>Скільки лист може чекати в <c>Pending</c> (з налаштувань; типово <see cref="DefaultPendingExpiry"/>).</summary>
+    public TimeSpan PendingExpiry { get; } = pendingExpiry ?? DefaultPendingExpiry;
 
     /// <summary>Скільки подій відправляти за один прогін.</summary>
     /// <remarks>
