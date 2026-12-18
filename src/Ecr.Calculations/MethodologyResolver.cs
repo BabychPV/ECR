@@ -94,6 +94,50 @@ public sealed class MethodologyResolver(
         int methodologyId, DateOnly onDate, CancellationToken ct)
     {
         var versions = await store.GetPublishedVersionsAsync(methodologyId, ct).ConfigureAwait(false);
+        return Resolve(methodologyId, versions, onDate);
+    }
+
+    /// <summary>
+    /// ✎ CALC-ENGINE-PERF 18.12 (крок 5): <see cref="ResolveBindingVersionAsync"/> для всіх методологій прогону — опубліковані
+    /// версії одним запитом (<see cref="IMethodologyStore.GetPublishedVersionsOfAsync"/>), а не запитом на кожну прив'язку.
+    /// Правило вибору те саме. Методологію, якої в пакетній відповіді немає, ще раз питають поштучно — відповідь «публікацій
+    /// немає» (G14) тоді та сама, що й доти.
+    /// </summary>
+    /// <param name="methodologyIds">Методології прив'язок (повтори допустимі).</param>
+    /// <param name="onDate">Дата періоду.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Методологія → результат вибору версії.</returns>
+    public async Task<IReadOnlyDictionary<int, VersionResolution>> ResolveBindingVersionsAsync(
+        IReadOnlyCollection<int> methodologyIds, DateOnly onDate, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(methodologyIds);
+        var ids = methodologyIds.Distinct().ToList();
+        var result = new Dictionary<int, VersionResolution>(ids.Count);
+        if (ids.Count == 0)
+        {
+            return result;
+        }
+
+        var batch = ids.Count == 1
+            ? []
+            : await store.GetPublishedVersionsOfAsync(ids, ct).ConfigureAwait(false) ?? [];
+        var byMethodology = batch
+            .GroupBy(v => v.MethodologyId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<MethodologyVersion>)[.. g]);
+        foreach (var id in ids)
+        {
+            var versions = byMethodology.TryGetValue(id, out var found)
+                ? found
+                : await store.GetPublishedVersionsAsync(id, ct).ConfigureAwait(false);
+            result[id] = Resolve(id, versions, onDate);
+        }
+
+        return result;
+    }
+
+    /// <summary>Чинна на дату версія серед опублікованих (спільне правило поштучного й пакетного шляху).</summary>
+    private static VersionResolution Resolve(int methodologyId, IReadOnlyList<MethodologyVersion> versions, DateOnly onDate)
+    {
 
         // ⛔ Правило вибору береться з домену
         // (`MethodologyVersionKey.Currency`), а не повторюється тут. Тут
@@ -391,7 +435,12 @@ public sealed class MethodologyResolver(
     public async Task<RowMatchOutcome> MatchRowsDetailedAsync(
         int methodologyVersionId, long tableInstanceId, CancellationToken ct)
     {
-        var rules = await store.GetRulesAsync(methodologyVersionId, ct).ConfigureAwait(false);
+        // ✎ CALC-ENGINE-PERF (крок 5): правила опублікованої версії незмінні — у задачі перерахунку раз на версію.
+        var rules = CalculationJobCache.Current is { } job
+            ? await job.GetOrAddAsync("resolver|rules|" + methodologyVersionId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    () => store.GetRulesAsync(methodologyVersionId, ct), ct)
+                .ConfigureAwait(false)
+            : await store.GetRulesAsync(methodologyVersionId, ct).ConfigureAwait(false);
         if (rules.Count == 0)
         {
             return new RowMatchOutcome([], null);

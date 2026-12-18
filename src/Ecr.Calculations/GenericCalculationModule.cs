@@ -90,19 +90,22 @@ public sealed class GenericCalculationModule(
     {
         ArgumentNullException.ThrowIfNull(methodology);
 
-        var formulas = await methodologies
-            .GetFormulasAsync(methodology.MethodologyVersionId, ct).ConfigureAwait(false);
-        var substances = await methodologies
-            .GetSubstancesAsync(methodology.MethodologyVersionId, ct).ConfigureAwait(false);
-        var outputs = await methodologies
-            .GetOutputsAsync(methodology.MethodologyVersionId, ct).ConfigureAwait(false);
+        // ✎ CALC-ENGINE-PERF 18.12 (крок 5): склад опублікованої версії незмінний — у задачі перерахунку раз на версію
+        // (JobCachedAsync, як у скриптового модуля), а не на кожну прив'язку × документ × період. Поза задачею — як було.
+        var versionId = methodology.MethodologyVersionId;
+        var formulas = await JobCachedAsync("formulas", versionId, () => methodologies.GetFormulasAsync(versionId, ct), ct)
+            .ConfigureAwait(false);
+        var substances = await JobCachedAsync("substances", versionId, () => methodologies.GetSubstancesAsync(versionId, ct), ct)
+            .ConfigureAwait(false);
+        var outputs = await JobCachedAsync("outputs", versionId, () => methodologies.GetOutputsAsync(versionId, ct), ct)
+            .ConfigureAwait(false);
 
         // ⛔ Константи версії — ОДНИМ запитом тут, а не запитом на рядок ×
         // речовину × код у `ExecuteAsync` (аудит P1). Вибір кандидата лишається
         // тим самим правилом `ConstantResolver`, лише в пам'яті. Регістр коду —
         // без різниці, як і в запиті за кодом, що стояв тут раніше (колація БД).
-        var constants = await methodologies
-            .GetConstantsAsync(methodology.MethodologyVersionId, ct).ConfigureAwait(false);
+        var constants = await JobCachedAsync("constants", versionId, () => methodologies.GetConstantsAsync(versionId, ct), ct)
+            .ConfigureAwait(false);
         var constantsByCode = constants
             .GroupBy(c => c.Code, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(
@@ -124,8 +127,8 @@ public sealed class GenericCalculationModule(
 
         // ✎ L-2: правило категорії константи — раз на прив'язку, тим самим проходом, що й константи.
         // Порожній рядок = правила немає (так само відповідає і підставна заглушка сховища).
-        var categoryRule = await methodologies
-            .GetCategoryRuleAsync(methodology.MethodologyVersionId, ct).ConfigureAwait(false);
+        var categoryRule = await JobCachedAsync("categoryRule", versionId, () => methodologies.GetCategoryRuleAsync(versionId, ct), ct)
+            .ConfigureAwait(false);
 
 
         var period = await CalculationSteps.PeriodAsync(periods, calendar, methodology, documentId, periodKey, ct).ConfigureAwait(false);
@@ -147,7 +150,8 @@ public sealed class GenericCalculationModule(
         var substanceCodes = substances.Count > 0
             && (!string.IsNullOrWhiteSpace(categoryRule)
                 || UsesCurrentSubstance([.. ordered, .. libraries?.Versions.SelectMany(v => v.Formulas) ?? []]))
-            ? await methodologies.GetSubstanceCodesAsync(methodology.MethodologyVersionId, ct).ConfigureAwait(false)
+            ? await JobCachedAsync("substanceCodes", versionId, () => methodologies.GetSubstanceCodesAsync(versionId, ct), ct)
+                .ConfigureAwait(false)
             : null;
         // ⚠ Масштаб колонок-приймачів читається ТУТ, разом зі складом версії:
         // він однаковий для всієї прив'язки, а `ExecuteAsync` кличуть на кожен
@@ -193,6 +197,15 @@ public sealed class GenericCalculationModule(
             string.IsNullOrWhiteSpace(categoryRule) ? null : KnownCategoriesOf(constants, libraries),
             SourceDocuments: sourceValues);
     }
+
+    /// <summary>
+    /// ✎ CALC-ENGINE-PERF (крок 5): значення версії з кешу задачі перерахунку; поза задачею — прочитане щоразу, як до кроку.
+    /// </summary>
+    private static Task<T> JobCachedAsync<T>(string kind, int versionId, Func<Task<T>> load, CancellationToken ct)
+        => CalculationJobCache.Current is { } job
+            ? job.GetOrAddAsync(
+                "generic|" + kind + "|" + versionId.ToString(System.Globalization.CultureInfo.InvariantCulture), load, ct)
+            : load();
 
     /// <summary>
     /// ✎ F13 RC #806 (doc 95): категорії констант версії й бібліотек — без <c>Common</c> і пробілів; <c>null</c> — таких

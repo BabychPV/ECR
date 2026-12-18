@@ -815,13 +815,15 @@ public sealed class CalculationOrchestrator(
         var onDate = await PeriodDateAsync(documentId, periodKey, ct).ConfigureAwait(false);
 
         // 1. Версія методології — за ДАТОЮ ПЕРІОДУ, не за «поточною» (ФВ-9.3).
+        // ✎ CALC-ENGINE-PERF 18.12 (крок 5): версії всіх методологій прогону — одним пакетним читанням, не запитом на прив'язку.
         var resolved = new List<ResolvedBinding>(bindings.Count);
         var skippedUnpublished = new SortedSet<int>();
+        var resolutions = await resolver
+            .ResolveBindingVersionsAsync([.. bindings.Select(b => b.MethodologyId)], onDate, ct)
+            .ConfigureAwait(false);
         foreach (var binding in bindings)
         {
-            var resolution = await resolver
-                .ResolveBindingVersionAsync(binding.MethodologyId, onDate, ct)
-                .ConfigureAwait(false);
+            var resolution = resolutions[binding.MethodologyId];
 
             // ⛔ G14: привʼязана методологія без опублікованої версії пропускається з попередженням,
             // а не валить увесь прогін (раніше — ECR-CALC-0422 на весь документ).

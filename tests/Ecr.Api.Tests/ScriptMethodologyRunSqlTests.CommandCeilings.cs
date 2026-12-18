@@ -97,7 +97,7 @@ public sealed partial class ScriptMethodologyRunSqlTests
     }
 
     /// <summary>Стеля храповика: заміряне значення другого прогону +10 % (CALC-1000.md).</summary>
-    private const int SmallRunCommandCeiling = 163;
+    private const int SmallRunCommandCeiling = 161;
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
