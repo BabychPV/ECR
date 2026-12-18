@@ -469,6 +469,19 @@ public sealed class CellBindingScalePerfTests(ITestOutputHelper output)
         public Task<IntegrationWriteResult> ApplyIntegrationRowsAsync(
             long documentId, long tableInstanceId, PeriodKey periodKey, IReadOnlyList<IntegrationRowUpsert> rows, CancellationToken ct)
             => inner.ApplyIntegrationRowsAsync(documentId, tableInstanceId, periodKey, rows, ct);
+
+        // ✎ D-603: пакетний режим — до справжнього пакета (інакше тіло за замовчуванням писало б поштучно); лічильник — на екземпляр.
+        public async Task<IReadOnlyList<IntegrationBatchOutcome>> ApplyIntegrationBatchAsync(
+            IReadOnlyList<IntegrationInstanceWrite> writes, CancellationToken ct)
+        {
+            var outcomes = await inner.ApplyIntegrationBatchAsync(writes, ct);
+            foreach (var outcome in outcomes)
+            {
+                tally.Add(outcome.Written?.Applied ?? 0);
+            }
+
+            return outcomes;
+        }
     }
 
     /// <summary><c>Ecr.Api.Auth.CurrentUser</c> поза HTTP-запитом.</summary>

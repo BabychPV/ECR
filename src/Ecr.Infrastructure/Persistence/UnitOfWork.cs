@@ -43,6 +43,9 @@ public sealed class UnitOfWork(
     public bool BypassedClosedPeriod(int periodKey) => bypass?.Journal.BypassedClosedPeriod(periodKey) == true;
 
     /// <inheritdoc />
+    public void DiscardTracked() => db.ChangeTracker.Clear();
+
+    /// <inheritdoc />
     public void ReleaseSavedRegistryRows()
     {
         foreach (var entry in db.ChangeTracker.Entries().ToList())

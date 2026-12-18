@@ -68,7 +68,55 @@ public interface ICellPatcher
         IReadOnlyList<IntegrationRowUpsert> rows,
         CancellationToken ct)
         => throw new NotSupportedException($"{GetType().Name} не пише рядків від інтеграції.");
+
+    /// <summary>
+    /// ✎ D-118 / D-603 (рішення власника 18.12): пакетний режим того самого запису — багато екземплярів одним викликом.
+    /// Кожен екземпляр дає рівно той наслідок, що й <see cref="ApplyIntegrationAsync"/> на ньому.
+    /// </summary>
+    /// <param name="writes">Екземпляри (різні) та їхні значення.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Наслідок кожного екземпляра — у порядку <paramref name="writes"/>.</returns>
+    /// <remarks>
+    /// ⚠ Відмова екземпляра (виняток, який поштучний виклик кинув би) — у <see cref="IntegrationBatchOutcome.Refusal"/>,
+    /// а не виняток пакета. Тіло за замовчуванням — поштучні виклики (підробки порту в тестах).
+    /// </remarks>
+    public async Task<IReadOnlyList<IntegrationBatchOutcome>> ApplyIntegrationBatchAsync(
+        IReadOnlyList<IntegrationInstanceWrite> writes, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(writes);
+
+        var outcomes = new List<IntegrationBatchOutcome>(writes.Count);
+        foreach (var write in writes)
+        {
+            try
+            {
+                outcomes.Add(new IntegrationBatchOutcome(
+                    await ApplyIntegrationAsync(write.DocumentId, write.TableInstanceId, write.PeriodKey, write.Cells, ct)
+                        .ConfigureAwait(false),
+                    null));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                outcomes.Add(new IntegrationBatchOutcome(null, ex));
+            }
+        }
+
+        return outcomes;
+    }
 }
+
+/// <summary>Значення одного екземпляра в пакетному записі (<see cref="ICellPatcher.ApplyIntegrationBatchAsync"/>).</summary>
+/// <param name="DocumentId">Документ.</param>
+/// <param name="TableInstanceId">Екземпляр таблиці.</param>
+/// <param name="PeriodKey">Період екземпляра.</param>
+/// <param name="Cells">Значення.</param>
+public sealed record IntegrationInstanceWrite(
+    long DocumentId, long TableInstanceId, PeriodKey PeriodKey, IReadOnlyList<IntegrationCellValue> Cells);
+
+/// <summary>Наслідок одного екземпляра пакетного запису.</summary>
+/// <param name="Written">Наслідок запису; <c>null</c> — відмова.</param>
+/// <param name="Refusal">Виняток, який кинув би поштучний виклик; <c>null</c> — записано.</param>
+public sealed record IntegrationBatchOutcome(IntegrationWriteResult? Written, Exception? Refusal);
 
 /// <summary>Одне згорнуте значення для запису.</summary>
 /// <param name="RowKey">Рядок-адресат із мапінгу.</param>

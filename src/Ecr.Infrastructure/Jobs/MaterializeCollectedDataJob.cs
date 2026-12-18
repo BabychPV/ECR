@@ -501,18 +501,31 @@ public sealed partial class MaterializeCollectedDataJob(
                 .ConfigureAwait(false);
             return (whole, []);
         }
-        catch (Exception ex) when (IsCellVerdict(ex))
+        catch (Exception ex) when (IsRefusalOfCells(ex))
         {
-            // Розводимо по одній нижче.
+            return await AfterRefusalAsync(task, periodKey, cells, ex, ct).ConfigureAwait(false);
         }
-        catch (AccessDeniedException ex) when (IsSheetLocked(ex))
+    }
+
+    /// <summary>Відмова запису, яку задача розбирає сама (вердикт про дані або поданий аркуш), а не збій.</summary>
+    private static bool IsRefusalOfCells(Exception ex)
+        => IsCellVerdict(ex) || (ex is AccessDeniedException denied && IsSheetLocked(denied));
+
+    /// <summary>
+    /// Наслідок відмови запису екземпляра (<see cref="IsRefusalOfCells"/>): поданий аркуш — усі комірки відхилено;
+    /// вердикт про дані — комірки по одній. Спільне для поштучного й пакетного запису (D-603).
+    /// </summary>
+    private async Task<(IntegrationWriteResult Written, List<RejectedCell> Rejected)> AfterRefusalAsync(
+        MaterializeTask task, PeriodKey periodKey, IReadOnlyList<IntegrationCellValue> cells, Exception refusal, CancellationToken ct)
+    {
+        if (!IsCellVerdict(refusal) && refusal is AccessDeniedException locked)
         {
             // ⛔ D-462: аркуш подано / затверджено — запис інтеграції відхиляється ЦІЛКОМ, і це не збій задачі (доти
             // задача падала й повторювалась із листом JobFailed на кожен збір). Кожна комірка — подія
             // `cellRejected` із кодом; комірки наздоженуть сирий шар, коли аркуш повернуть у роботу
             // (`SheetMaterializationTrigger`). Перерахунку немає: нічого не записано.
             return (new IntegrationWriteResult(0, []), [.. cells.Select(c => new RejectedCell(
-                $"{c.RowKey}:{c.ColumnDefId.ToString(CultureInfo.InvariantCulture)}", ex.ErrorCode))]);
+                $"{c.RowKey}:{c.ColumnDefId.ToString(CultureInfo.InvariantCulture)}", locked.ErrorCode))]);
         }
 
         var applied = 0;

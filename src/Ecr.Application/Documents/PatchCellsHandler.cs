@@ -131,6 +131,11 @@ public sealed partial class PatchCellsHandler(
     /// Орієнтир — тільки послідовність кроків: увесь контекст рішень,
     /// порядок і межі транзакції описані в коментарях відповідних
     /// приватних методів нижче, а не тут.
+    /// <para>
+    /// ✎ D-118 / D-603 (рішення власника 18.12, «один шлях запису, пакетний»): поштучний запис — це
+    /// <see cref="HandleItemsAsync"/> з ОДНИМ екземпляром. З одним екземпляром кожен крок кличе рівно ті самі
+    /// поштучні методи портів, що й доти (кількість звернень не змінилася), а відмова, як і доти, — виняток.
+    /// </para>
     /// </remarks>
     public async Task<PatchCellsResponse> HandleAsync(
         PatchCellsRequest request,
@@ -139,29 +144,73 @@ public sealed partial class PatchCellsHandler(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // ⛔ `WR-11`: стеля батчу — ПЕРШОЮ, до будь-якого читання бази.
-        // Контролер перевіряє те саме ще раніше; тут — для викликачів поза HTTP.
-        request.EnsureWithinCellLimit();
+        var item = new PatchItem(request, resolvedInstance);
+        await HandleItemsAsync([item], isolate: false, ct).ConfigureAwait(false);
+        return item.Response!;
+    }
 
-        // ⛔ L6-10: дубль RowKey чи колонки в рядку — 422 тут, а не 500 у
-        // ToDictionary/MERGE/первинному ключі нижче.
-        try
+    /// <summary>
+    /// ✎ D-118 / D-603 (рішення власника 18.12): пакетний режим ЄДИНОГО шляху запису — зміни багатьох екземплярів
+    /// таблиць (різних документів і періодів) одним викликом. Кожен екземпляр проходить рівно ті самі правила й дає ті
+    /// самі наслідки, що й поштучний <see cref="HandleAsync"/>; відрізняється лише те, ЯК дістаються дані (пакетом на
+    /// виклик, а не запитом на екземпляр) і що транзакція запису одна на пакет.
+    /// </summary>
+    /// <param name="requests">Батчі; екземпляри не повторюються. Автор — поточний користувач, один на пакет.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Наслідок кожного батча — у порядку <paramref name="requests"/>.</returns>
+    /// <remarks>
+    /// <para>
+    /// ⛔ Відмова одного екземпляра — його наслідок (<see cref="PatchCellsOutcome.Refusal"/>, той самий виняток, що кинув
+    /// би поштучний виклик), а не відмова пакета: решта пишеться. Відмова під блокуванням (стан аркуша, блокування
+    /// рядків, передача зрізу) знімає екземпляр із запису в ТІЙ САМІЙ транзакції; відмова самого запису (застаріла
+    /// версія рядка, рядок, створений між читанням і вставкою) відкочує транзакцію, і вона повторюється без винного.
+    /// Збій, який не належить жодному екземпляру (з'єднання, скасування), — виняток усього пакета, як і доти.
+    /// </para>
+    /// <para>
+    /// ⚠ Блокування аркушів пакета — у порядку документа (далі період, екземпляр): той самий порядок усередині
+    /// документа, що й поштучний (структура → аркуші за зростанням періоду), тож циклу з поштучними записами немає.
+    /// Перерахунок ставиться на КОЖЕН записаний екземпляр, як і поштучно; хук вікон рядків — після коміту.
+    /// Відповіді (версії рядків, перегляд формул) пакет не будує — його викликачеві (запис інтеграції) вони не потрібні.
+    /// </para>
+    /// </remarks>
+    public async Task<IReadOnlyList<PatchCellsOutcome>> HandleManyAsync(
+        IReadOnlyList<PatchCellsRequest> requests, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(requests);
+
+        if (requests.Select(r => r.TableInstanceId).Distinct().Count() != requests.Count)
         {
-            request.EnsureNoDuplicates();
+            throw new ArgumentException("Пакет: екземпляри таблиць мусять бути різними.", nameof(requests));
         }
-        catch (BusinessRuleException refusal)
+
+        var items = requests.Select(r => new PatchItem(r, resolved: null)).ToList();
+        if (items.Count > 0)
         {
-            // ✎ integ-row-label-messages: рядок названо номером і підписом, не службовим ключем.
-            var named = await NameRowsOfRequestRefusalAsync(refusal, request, resolvedInstance, ct).ConfigureAwait(false);
-            if (ReferenceEquals(named, refusal))
-            {
-                throw;
-            }
-
-            throw named;
+            await HandleItemsAsync(items, isolate: true, ct).ConfigureAwait(false);
         }
 
-        var context = await LoadContextAsync(request, resolvedInstance, ct).ConfigureAwait(false);
+        return [.. items.Select(i => new PatchCellsOutcome(
+            i.Request.TableInstanceId, i.Failure is null ? i.AppliedCells : 0, i.Failure))];
+    }
+
+    /// <summary>
+    /// Кроки запису над переліком екземплярів — однаково для одного (<see cref="HandleAsync"/>) і для пакета
+    /// (<see cref="HandleManyAsync"/>).
+    /// </summary>
+    /// <param name="items">Екземпляри.</param>
+    /// <param name="isolate">
+    /// <c>false</c> — відмова кидається (поштучний виклик, рівно один екземпляр); <c>true</c> — відмова екземпляра
+    /// стає його наслідком, решта йде далі.
+    /// </param>
+    /// <param name="ct">Скасування.</param>
+    private async Task HandleItemsAsync(List<PatchItem> items, bool isolate, CancellationToken ct)
+    {
+        foreach (var item in items)
+        {
+            await StepAsync(item, isolate, () => EnsureRequestShapeAsync(item, ct)).ConfigureAwait(false);
+        }
+
+        await LoadContextsAsync(items, isolate, ct).ConfigureAwait(false);
 
         // ⛔ Порожній пакет — no-op (V-02, третій раунд UX-проходу). До цього
         // `PATCH` з `rows: []` не мав жодної адреси для перевірки прав, тож
@@ -169,152 +218,506 @@ public sealed partial class PatchCellsHandler(
         // документа (`ModifiedAt/By`) і віддавав версії ВСІХ рядків таблиці.
         // Видимість документа вже перевірена в `LoadContextAsync`; писати тут
         // нема чого — тож і відповідати нема чим, крім нуля.
-        if (context.Creations.Count == 0 && context.Updates.Count == 0)
+        foreach (var item in Active(items))
         {
-            return new PatchCellsResponse(
-                AppliedCells: 0,
-                RowVersions: new Dictionary<string, string>(StringComparer.Ordinal),
-                Validation: [],
-                RecalculationJobId: null);
+            if (item.Context.Creations.Count == 0 && item.Context.Updates.Count == 0)
+            {
+                item.Done = true;
+                item.Response = new PatchCellsResponse(
+                    AppliedCells: 0,
+                    RowVersions: new Dictionary<string, string>(StringComparer.Ordinal),
+                    Validation: [],
+                    RecalculationJobId: null);
+            }
         }
 
-        EnforceRowCreationRules(context);
-        await EnsureNoVersionConflictsAsync(context, ct).ConfigureAwait(false);
-        await EnsureAccessAsync(request, context, ct).ConfigureAwait(false);
-        await EnsurePermitRowKeysUntouchedAsync(context, ct).ConfigureAwait(false);
+        foreach (var item in Active(items))
+        {
+            await StepAsync(item, isolate, async () =>
+            {
+                EnforceRowCreationRules(item.Context);
+                await EnsureNoVersionConflictsAsync(item.Context, ct).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+        }
 
-        // ⛔ `DAT-04` п. 1: нові рядки тут ЩЕ НЕ створюються — їхні комірки
-        // адресуються тимчасовими від'ємними ідентифікаторами
-        // (<see cref="PlaceholderRowId"/>), і вся валідація нижче йде по них.
-        // Справжні `TableRow.Id` з'являються лише всередині транзакції запису
-        // (<see cref="MaterializeNewRowsAsync"/>).
-        var changes = BuildCellChanges(context, Localization.NumberCulture.ForLanguage(currentUser.Language));
+        await EnsureAccessOfItemsAsync(items, isolate, ct).ConfigureAwait(false);
 
-        // ✎ D-461: комірки формул — «ручне значення» (з причиною) чи «повернути формулу».
-        changes = await PlanFormulaOverridesAsync(request, context, changes, ct).ConfigureAwait(false);
-        var requiredInputMessages = await EnforceRequiredInputsAsync(context, changes, request.Origin, ct)
-            .ConfigureAwait(false);
+        var numberCulture = Localization.NumberCulture.ForLanguage(currentUser.Language);
+        var memo = new BatchMemo();
+        foreach (var item in Active(items))
+        {
+            await StepAsync(item, isolate, async () =>
+            {
+                await EnsurePermitRowKeysUntouchedAsync(item.Context, ct).ConfigureAwait(false);
 
-        // ⛔ Шапка документа читається РЕАЛЬНО (раніше HDR.X у правилах
-        // валідації завжди давав Null, той самий дефект, що й у
-        // ValidateDocumentHandler — і саме тому «Перевірити» й запис комірок
-        // мали дати ОДНАКОВИЙ результат, TableValidation.cs, R-B3).
-        var headerValues = await headers.GetExpressionValuesAsync(context.Instance.DocumentId, ct)
-            .ConfigureAwait(false);
+                // ⛔ `DAT-04` п. 1: нові рядки тут ЩЕ НЕ створюються — їхні комірки
+                // адресуються тимчасовими від'ємними ідентифікаторами
+                // (<see cref="PlaceholderRowId"/>), і вся валідація нижче йде по них.
+                // Справжні `TableRow.Id` з'являються лише всередині транзакції запису
+                // (<see cref="MaterializeNewRowsAsync"/>).
+                var changes = BuildCellChanges(item.Context, numberCulture);
 
-        // ⛔ D16-04: знімок полів довідника для `REGFIELD` у правилах — той
-        // самий код, що на «Перевірити» й поданні (`TableValidation`). Без
-        // нього правило давало `#REF`, деградувало у Warning `ECR-VAL-RULE`, і
-        // коміркове `Error`-правило не блокувало збереження. Шаблон без
-        // `REGFIELD` у правилах — нуль звернень до довідника.
-        var registryFields = await Validation.TableValidation
-            .LoadRegistryFieldsAsync(validation, registries, context.Snapshot, context.Table, changes.Upserts, ct)
-            .ConfigureAwait(false);
-        var messages = await EnsureValidationPassesAsync(
-            context, request, changes, requiredInputMessages, headerValues, registryFields, ct).ConfigureAwait(false);
+                // ✎ D-461: комірки формул — «ручне значення» (з причиною) чи «повернути формулу».
+                item.Changes = await PlanFormulaOverridesAsync(item.Request, item.Context, changes, ct).ConfigureAwait(false);
+                item.RequiredInputMessages = await EnforceRequiredInputsAsync(
+                        item.Context, item.Changes, item.Request.Origin, ct, memo)
+                    .ConfigureAwait(false);
+
+                // ⛔ Шапка документа читається РЕАЛЬНО (раніше HDR.X у правилах
+                // валідації завжди давав Null, той самий дефект, що й у
+                // ValidateDocumentHandler — і саме тому «Перевірити» й запис комірок
+                // мали дати ОДНАКОВИЙ результат, TableValidation.cs, R-B3).
+                // ✎ D-603 (пакет): шапка — раз на документ пакета.
+                var headerValues = await memo.HeaderValuesAsync(headers, item.Context.Instance.DocumentId, ct)
+                    .ConfigureAwait(false);
+
+                // ⛔ D16-04: знімок полів довідника для `REGFIELD` у правилах — той
+                // самий код, що на «Перевірити» й поданні (`TableValidation`). Без
+                // нього правило давало `#REF`, деградувало у Warning `ECR-VAL-RULE`, і
+                // коміркове `Error`-правило не блокувало збереження. Шаблон без
+                // `REGFIELD` у правилах — нуль звернень до довідника.
+                var registryFields = await Validation.TableValidation
+                    .LoadRegistryFieldsAsync(validation, registries, item.Context.Snapshot, item.Context.Table, item.Changes.Upserts, ct)
+                    .ConfigureAwait(false);
+                item.Messages = await EnsureValidationPassesAsync(
+                        item.Context, item.Request, item.Changes, item.RequiredInputMessages, headerValues, registryFields, ct)
+                    .ConfigureAwait(false);
+            }).ConfigureAwait(false);
+        }
 
         // ⚠ `C7`: старі значення читаються ДО перевірки посилань, а не після:
         // «те саме значення, що вже стоїть» пропускається без відмови, і
         // питати про це сховище вдруге, по комірці, немає потреби.
-        var previous = await ReadPreviousValuesAsync([(context, changes)], ct).ConfigureAwait(false);
-        await EnsureManualTextMatchesFormulaAsync(context, changes, previous, ct).ConfigureAwait(false);
-        await EnsureRegistryReferencesExistAsync(context, changes, previous, ct).ConfigureAwait(false);
-        await EnsurePermitValidityCoversDataAsync(context, changes, previous, ct).ConfigureAwait(false);
-        await EnsureSharedMonthsAreSplitAsync(context, changes, previous, request.Origin, ct).ConfigureAwait(false);
-        await EnsureUnitReferencesExistAsync(context, changes, ct).ConfigureAwait(false);
+        // ✎ D-603 (пакет): одним читанням на весь пакет.
+        var previous = Active(items).Any()
+            ? await ReadPreviousValuesAsync([.. Active(items).Select(i => (i.Context, i.Changes))], ct).ConfigureAwait(false)
+            : new Dictionary<CellAddress, CellValueData>();
+
+        foreach (var item in Active(items))
+        {
+            await StepAsync(item, isolate, async () =>
+            {
+                await EnsureManualTextMatchesFormulaAsync(item.Context, item.Changes, previous, ct).ConfigureAwait(false);
+                await EnsureRegistryReferencesExistAsync(item.Context, item.Changes, previous, ct).ConfigureAwait(false);
+                await EnsurePermitValidityCoversDataAsync(item.Context, item.Changes, previous, ct).ConfigureAwait(false);
+                await EnsureSharedMonthsAreSplitAsync(item.Context, item.Changes, previous, item.Request.Origin, ct)
+                    .ConfigureAwait(false);
+                await EnsureUnitReferencesExistAsync(item.Context, item.Changes, ct).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+        }
 
         var now = clock.UtcNow;
-        var isLateEdit = await DetermineIsLateEditAsync(
-                context.Instance.DocumentId, [context.Table.SheetDefId], request.PeriodKey, ct,
-                context.ColumnPeriods, context.InstancePeriodGoverns, context.AnnualPeriods,
-                includesOriginal: context.Instance.SheetCopyId is null,
-                sheetCopyIds: context.Instance.SheetCopyId is { } copy ? [copy] : null,
-                profile: context.Profile)
-            .ConfigureAwait(false);
-
-        // ⚠ `BE-05`: ідентифікатор поставленої задачі їде клієнтові у відповіді.
-        string? recalculationJobId = null;
-
-        // ⚠ Насіння — лише зі `changes` зі СПРАВЖНІМИ ідентифікаторами нових
-        // рядків: тимчасові від'ємні адреси вказували б у нікуди.
-        // ✎ D-442: правка погоджувача (позначка виставлена під блокуванням аркуша, тут уже відома) несе аркуш
-        // у насінні — інакше каскад пропустив би поданий аркуш, і формули оновилися б лише на затвердженні.
-        async Task EnqueueAsync(CellChangeLists applied, CancellationToken token)
-        {
-            // ✎ Q-17: запис у стовпці з іншим власником — насіння ГРУПУЄТЬСЯ за фізичним періодом (екземпляром):
-            // адреса (рядок власника, колонка) осмислена лише разом з екземпляром власника.
-            if (applied.Routed is { Count: > 0 } groups)
-            {
-                foreach (var group in groups)
-                {
-                    // AN-142: правка лише тексту якоря перерахунку не ставить.
-                    var groupSeeds = WithoutAnnualText(context, group.Seeds);
-                    if (groupSeeds.Count == 0)
-                    {
-                        continue;
-                    }
-
-                    var id = await EnqueueRecalculationAsync(
-                            request, context.Instance.DocumentId, groupSeeds, context.UserId, token,
-                            group.TableInstanceId, group.PeriodKey)
-                        .ConfigureAwait(false);
-
-                    // Ідентифікатор для клієнта — задача періоду екземпляра запиту (інакше перша).
-                    if (group.TableInstanceId == request.TableInstanceId || recalculationJobId is null)
-                    {
-                        recalculationJobId = id;
-                    }
-                }
-
-                return;
-            }
-
-            // PM-PASS-A-P3 п.10а: комірки з тим самим значенням, що вже стояло, насіння не дають - PATCH без змін не
-            // ставить зайвого перерахунку. Ручні значення формул (D-461) відсіву не мають: їхня позначка міняється й
-            // без зміни числа.
-            var seeds = WithoutAnnualText(
-                context,
-                BuildRecalculationSeeds(
-                    SeedSource(request, applied, previous), Recalculation.ColumnDefaultValues.SeedColumns(context.Table)));
-            if (seeds.Count == 0)
-            {
-                return; // AN-142: лише текст якоря - задачі немає, recalculationJobId лишається null
-            }
-
-            recalculationJobId = await EnqueueRecalculationAsync(
-                    request,
-                    context.Instance.DocumentId,
-                    seeds,
-                    context.UserId,
-                    token)
-                .ConfigureAwait(false);
-        }
+        await DetermineLateEditOfItemsAsync(items, isolate, ct).ConfigureAwait(false);
 
         // ⛔ MI-02 (в): черга в базі — постановка ВСЕРЕДИНІ транзакції запису,
         // останнім оператором (відкат запису відкочує й задачу, воркер бачить
         // її лише з комітом); Quartz у пам'яті — ПІСЛЯ коміту, як і досі.
         var enlist = jobs.EnlistsInCallerTransaction;
-        changes = await PersistChangesAsync(
-                request, context, changes, now, isLateEdit, previous, enlist ? EnqueueAsync : null, ct)
-            .ConfigureAwait(false);
+        await PersistItemsAsync([.. Active(items)], now, previous, enlist, isolate, ct).ConfigureAwait(false);
 
-        if (!enlist)
+        // Після коміту: відкат не ставить ні перерахунку, ні підтягування. ⚠ Пакет: збій постановки одного екземпляра
+        // не лишає решту записаних без перерахунку — постановка йде для всіх, перший збій кидається наприкінці.
+        List<Exception>? afterCommit = null;
+        foreach (var item in Active(items))
         {
-            await EnqueueAsync(changes, ct).ConfigureAwait(false);
+            try
+            {
+                if (!enlist)
+                {
+                    await EnqueueAsync(item, item.Changes, previous, ct).ConfigureAwait(false);
+                }
+
+                // ⛔ HSE301 A1 (єдина точка): змінені колонки — порту; він сам відсіює все, що не Початок/Кінець/селектор
+                // вікна рядка, без звернень до бази. Після запису: відкат не ставить підтягування.
+                if (rowWindows is not null)
+                {
+                    await rowWindows.RowsChangedAsync(ChangedColumns(item.Context.Instance, item.Changes), ct).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex) when (isolate && ex is not OperationCanceledException)
+            {
+                (afterCommit ??= []).Add(ex);
+            }
+
+            item.AppliedCells = item.Changes.Upserts.Count + item.Changes.Deletes.Count;
+
+            if (!isolate)
+            {
+                var response = await BuildResponseAsync(
+                        item.Request, item.Context, item.Changes, item.Messages, item.RecalculationJobId, ct)
+                    .ConfigureAwait(false);
+
+                var computed = await PreviewComputedAsync(item.Context, item.Changes, ct).ConfigureAwait(false);
+                item.Response = computed is null ? response : response with { ComputedCells = computed };
+            }
         }
 
-        // ⛔ HSE301 A1 (єдина точка): змінені колонки — порту; він сам відсіює все, що не Початок/Кінець/селектор
-        // вікна рядка, без звернень до бази. Після запису: відкат не ставить підтягування.
-        if (rowWindows is not null)
+        if (afterCommit is { Count: > 0 })
         {
-            await rowWindows.RowsChangedAsync(ChangedColumns(context.Instance, changes), ct).ConfigureAwait(false);
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(afterCommit[0]);
+        }
+    }
+
+    /// <summary>Стеля батчу й дублі — до будь-якого читання бази.</summary>
+    private async Task EnsureRequestShapeAsync(PatchItem item, CancellationToken ct)
+    {
+        // ⛔ `WR-11`: стеля батчу — ПЕРШОЮ, до будь-якого читання бази.
+        // Контролер перевіряє те саме ще раніше; тут — для викликачів поза HTTP.
+        item.Request.EnsureWithinCellLimit();
+
+        // ⛔ L6-10: дубль RowKey чи колонки в рядку — 422 тут, а не 500 у
+        // ToDictionary/MERGE/первинному ключі нижче.
+        try
+        {
+            item.Request.EnsureNoDuplicates();
+        }
+        catch (BusinessRuleException refusal)
+        {
+            // ✎ integ-row-label-messages: рядок названо номером і підписом, не службовим ключем.
+            var named = await NameRowsOfRequestRefusalAsync(refusal, item.Request, item.Resolved, ct).ConfigureAwait(false);
+            if (ReferenceEquals(named, refusal))
+            {
+                throw;
+            }
+
+            throw named;
+        }
+    }
+
+    /// <summary>
+    /// Постановка перерахунку екземпляра (насіння, правила Q-17 / AN-142 / п.10а).
+    /// </summary>
+    /// <remarks>
+    /// ⚠ Насіння — лише зі `changes` зі СПРАВЖНІМИ ідентифікаторами нових
+    /// рядків: тимчасові від'ємні адреси вказували б у нікуди.
+    /// ✎ D-442: правка погоджувача (позначка виставлена під блокуванням аркуша, тут уже відома) несе аркуш
+    /// у насінні — інакше каскад пропустив би поданий аркуш, і формули оновилися б лише на затвердженні.
+    /// </remarks>
+    private async Task EnqueueAsync(
+        PatchItem item,
+        CellChangeLists applied,
+        IReadOnlyDictionary<CellAddress, CellValueData> previous,
+        CancellationToken ct)
+    {
+        var request = item.Request;
+        var context = item.Context;
+
+        // ✎ Q-17: запис у стовпці з іншим власником — насіння ГРУПУЄТЬСЯ за фізичним періодом (екземпляром):
+        // адреса (рядок власника, колонка) осмислена лише разом з екземпляром власника.
+        if (applied.Routed is { Count: > 0 } groups)
+        {
+            foreach (var group in groups)
+            {
+                // AN-142: правка лише тексту якоря перерахунку не ставить.
+                var groupSeeds = WithoutAnnualText(context, group.Seeds);
+                if (groupSeeds.Count == 0)
+                {
+                    continue;
+                }
+
+                var id = await EnqueueRecalculationAsync(
+                        request, context.Instance.DocumentId, groupSeeds, context.UserId, ct,
+                        group.TableInstanceId, group.PeriodKey)
+                    .ConfigureAwait(false);
+
+                // Ідентифікатор для клієнта — задача періоду екземпляра запиту (інакше перша).
+                if (group.TableInstanceId == request.TableInstanceId || item.RecalculationJobId is null)
+                {
+                    item.RecalculationJobId = id;
+                }
+            }
+
+            return;
         }
 
-        var response = await BuildResponseAsync(request, context, changes, messages, recalculationJobId, ct)
+        // PM-PASS-A-P3 п.10а: комірки з тим самим значенням, що вже стояло, насіння не дають - PATCH без змін не
+        // ставить зайвого перерахунку. Ручні значення формул (D-461) відсіву не мають: їхня позначка міняється й
+        // без зміни числа.
+        var seeds = WithoutAnnualText(
+            context,
+            BuildRecalculationSeeds(
+                SeedSource(request, applied, previous), Recalculation.ColumnDefaultValues.SeedColumns(context.Table)));
+        if (seeds.Count == 0)
+        {
+            return; // AN-142: лише текст якоря - задачі немає, recalculationJobId лишається null
+        }
+
+        item.RecalculationJobId = await EnqueueRecalculationAsync(
+                request,
+                context.Instance.DocumentId,
+                seeds,
+                context.UserId,
+                ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Екземпляри, що ще йдуть далі: без відмови й не no-op.</summary>
+    private static IEnumerable<PatchItem> Active(List<PatchItem> items) => items.Where(i => i.Active);
+
+    /// <summary>
+    /// Крок одного екземпляра: поштучно — як є (відмова кидається); у пакеті — відмова стає наслідком екземпляра.
+    /// </summary>
+    /// <remarks>
+    /// ⚠ Скасування — не відмова екземпляра: воно зупиняє пакет цілком.
+    /// </remarks>
+    private static async Task StepAsync(PatchItem item, bool isolate, Func<Task> step)
+    {
+        if (!isolate)
+        {
+            await step().ConfigureAwait(false);
+            return;
+        }
+
+        try
+        {
+            await step().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            item.Failure = ex;
+        }
+    }
+
+    /// <summary>
+    /// Контексти екземплярів: один — <see cref="LoadContextAsync"/> як є; кілька — екземпляри, рядки й профіль
+    /// одним читанням на пакет (рядки — на період), видимість документа — раз на документ.
+    /// </summary>
+    private async Task LoadContextsAsync(List<PatchItem> items, bool isolate, CancellationToken ct)
+    {
+        var active = Active(items).ToList();
+        if (active.Count == 0)
+        {
+            return;
+        }
+
+        if (active.Count == 1)
+        {
+            var only = active[0];
+            await StepAsync(only, isolate, async () =>
+                only.Context = await LoadContextAsync(only.Request, only.Resolved, ct).ConfigureAwait(false))
+                .ConfigureAwait(false);
+            return;
+        }
+
+        var userId = ResolveUserId();
+        var instances = await rowStore
+            .ResolveTableInstancesAsync([.. active.Select(i => i.Request.TableInstanceId)], ct)
             .ConfigureAwait(false);
 
-        var computed = await PreviewComputedAsync(context, changes, ct).ConfigureAwait(false);
-        return computed is null ? response : response with { ComputedCells = computed };
+        // Екземпляр, якого пакетне читання не знайшло, — та сама відмова, що й у поштучного.
+        var instanceOf = new Dictionary<long, TableInstanceRef>();
+        foreach (var item in active)
+        {
+            await StepAsync(item, isolate, async () =>
+                instanceOf[item.Request.TableInstanceId] = instances.TryGetValue(item.Request.TableInstanceId, out var found)
+                    ? found
+                    : await rowStore.ResolveTableInstanceAsync(item.Request.TableInstanceId, ct).ConfigureAwait(false))
+                .ConfigureAwait(false);
+        }
+
+        var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
+
+        // Видимість документа — раз на документ (відмова — для всіх його екземплярів).
+        foreach (var document in Active(items).GroupBy(i => instanceOf[i.Request.TableInstanceId].DocumentId))
+        {
+            try
+            {
+                await RequireDocumentReadableAsync(profile, document.Key, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                foreach (var item in document)
+                {
+                    item.Failure = ex;
+                }
+            }
+        }
+
+        var snapshots = new Dictionary<int, TemplateVersionSnapshot>();
+        foreach (var item in Active(items))
+        {
+            var instance = instanceOf[item.Request.TableInstanceId];
+            await StepAsync(item, isolate, async () =>
+            {
+                // ⛔ D-6: схована від читача таблиця для нього НЕ ІСНУЄ — 404 ДО будь-якої відмови, що називає її.
+                await DocumentVisibility.RequireTableVisibleAsync(access, profile, instance, ct).ConfigureAwait(false);
+                EnsurePeriodMatches(item.Request, instance);
+
+                if (!snapshots.ContainsKey(instance.TemplateVersionId))
+                {
+                    snapshots[instance.TemplateVersionId] = await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
+                }
+            }).ConfigureAwait(false);
+        }
+
+        // Рядки — одним читанням на період (ключ партиції).
+        foreach (var byPeriod in Active(items).GroupBy(i => instanceOf[i.Request.TableInstanceId].PeriodKey))
+        {
+            var rows = await rowStore
+                .GetRowsBatchAsync([.. byPeriod.Select(i => i.Request.TableInstanceId)], new PeriodKey(byPeriod.Key), ct)
+                .ConfigureAwait(false);
+
+            foreach (var item in byPeriod)
+            {
+                var instance = instanceOf[item.Request.TableInstanceId];
+                await StepAsync(item, isolate, () =>
+                {
+                    item.Context = BuildContext(
+                        item.Request, userId, profile, instance, snapshots[instance.TemplateVersionId],
+                        rows.GetValueOrDefault(item.Request.TableInstanceId, Array.Empty<RowState>()));
+                    return Task.CompletedTask;
+                }).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Права на комірки й нові рядки: один екземпляр — <see cref="EnsureAccessAsync"/> як є; кілька — двома пакетними
+    /// рішеннями служби доступу (той самий <c>CheckAccess</c> на кожен екземпляр).
+    /// </summary>
+    private async Task EnsureAccessOfItemsAsync(List<PatchItem> items, bool isolate, CancellationToken ct)
+    {
+        var active = Active(items).ToList();
+        if (active.Count <= 1)
+        {
+            foreach (var item in active)
+            {
+                await StepAsync(item, isolate, () => EnsureAccessAsync(item.Request, item.Context, ct)).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
+        var addresses = active.ToDictionary(i => i.Request.TableInstanceId, i => AccessAddresses(i.Context));
+        var profile = active[0].Context.Profile;
+
+        var cellRequests = active
+            .Where(i => addresses[i.Request.TableInstanceId].Count > 0)
+            .Select(i => new CellsAccessRequest(i.Request.TableInstanceId, i.Context.PeriodKey, addresses[i.Request.TableInstanceId]))
+            .ToList();
+        var decisions = cellRequests.Count == 0
+            ? new Dictionary<long, IReadOnlyDictionary<CellAddress, EditDecision>>()
+            : await access.CanEditCellsBatchAsync(profile, cellRequests, ct).ConfigureAwait(false);
+
+        var rowKeys = active
+            .Where(i => i.Context.Creations.Count > 0)
+            .ToDictionary(
+                i => i.Request.TableInstanceId,
+                IReadOnlyCollection<string> (i) => [.. i.Context.Creations.Select(r => r.RowKey)]);
+        var newRows = rowKeys.Count == 0
+            ? new Dictionary<long, IReadOnlyDictionary<string, NewRowAccess>>()
+            : await access.CanCreateRowsBatchAsync(profile, rowKeys, ct).ConfigureAwait(false);
+
+        foreach (var item in active)
+        {
+            var id = item.Request.TableInstanceId;
+            await StepAsync(item, isolate, () =>
+            {
+                // ⛔ Рішення, якого служба не повернула, — відмова (`CheckAccess`), як і в поштучного.
+                CheckAccess(
+                    item.Request, item.Context, addresses[id],
+                    addresses[id].Count == 0 ? null : decisions.GetValueOrDefault(id),
+                    item.Context.Creations.Count == 0 ? null : newRows.GetValueOrDefault(id));
+                return Task.CompletedTask;
+            }).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Ознака пізньої правки кожного екземпляра (<see cref="DetermineIsLateEditAsync"/>).</summary>
+    private async Task DetermineLateEditOfItemsAsync(List<PatchItem> items, bool isolate, CancellationToken ct)
+    {
+        foreach (var item in Active(items))
+        {
+            var context = item.Context;
+            await StepAsync(item, isolate, async () =>
+                item.IsLateEdit = await DetermineIsLateEditAsync(
+                        context.Instance.DocumentId, [context.Table.SheetDefId], item.Request.PeriodKey, ct,
+                        context.ColumnPeriods, context.InstancePeriodGoverns, context.AnnualPeriods,
+                        includesOriginal: context.Instance.SheetCopyId is null,
+                        sheetCopyIds: context.Instance.SheetCopyId is { } copy ? [copy] : null,
+                        profile: context.Profile)
+                    .ConfigureAwait(false))
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Батч одного екземпляра і те, що про нього вже з'ясовано (поштучний виклик — один такий).</summary>
+    private sealed class PatchItem(PatchCellsRequest request, TableInstanceRef? resolved)
+    {
+        public PatchCellsRequest Request { get; } = request;
+
+        /// <summary>Екземпляр, розв'язаний викликачем (`WR-04` п. 2); <c>null</c> — розв'язати тут.</summary>
+        public TableInstanceRef? Resolved { get; } = resolved;
+
+        public RequestContext Context { get; set; } = null!;
+
+        /// <summary>Заплановані зміни; після запису — застосовані (зі справжніми Id нових рядків і версіями).</summary>
+        public CellChangeLists Changes { get; set; } = null!;
+
+        public List<Validation.ValidationMessage> RequiredInputMessages { get; set; } = [];
+
+        public List<Validation.ValidationMessage> Messages { get; set; } = [];
+
+        public bool IsLateEdit { get; set; }
+
+        public string? RecalculationJobId { get; set; }
+
+        /// <summary>Відмова екземпляра (пакет); <c>null</c> — немає.</summary>
+        public Exception? Failure { get; set; }
+
+        /// <summary>Порожній батч (V-02): відповідь уже є, писати нічого.</summary>
+        public bool Done { get; set; }
+
+        public PatchCellsResponse? Response { get; set; }
+
+        public int AppliedCells { get; set; }
+
+        // --- стан ОДНІЄЇ спроби транзакції запису (стратегія повторів може виконати тіло вдруге) ---
+
+        /// <summary>Відмова під блокуванням у поточній спробі транзакції: екземпляр не пишеться.</summary>
+        public Exception? TxFailure { get; set; }
+
+        /// <summary>Зміни зі справжніми Id нових рядків (поточна спроба).</summary>
+        public CellChangeLists? Applied { get; set; }
+
+        /// <summary>Q-17: запис у колонки з іншим власником (поточна спроба); <c>null</c> — без маршрутизації.</summary>
+        public RoutedWrite? Routed { get; set; }
+
+        public bool Active => Failure is null && !Done;
+    }
+
+    /// <summary>
+    /// ✎ D-603 (пакет): те, що в межах ОДНОГО виклику однакове для багатьох екземплярів, — читається раз: шапка
+    /// документа, методології таблиці. Поштучний виклик читає рівно те саме й стільки ж разів (по одному).
+    /// </summary>
+    private sealed class BatchMemo
+    {
+        private readonly Dictionary<long, IReadOnlyDictionary<string, Ecr.Expressions.Evaluation.ExpressionValue>> _headers = [];
+        private readonly Dictionary<int, IReadOnlyList<int>> _methodologies = [];
+
+        public async Task<IReadOnlyDictionary<string, Ecr.Expressions.Evaluation.ExpressionValue>> HeaderValuesAsync(
+            IDocumentHeaderStore store, long documentId, CancellationToken ct)
+        {
+            if (!_headers.TryGetValue(documentId, out var values))
+            {
+                values = await store.GetExpressionValuesAsync(documentId, ct).ConfigureAwait(false);
+                _headers[documentId] = values;
+            }
+
+            return values;
+        }
+
+        public async Task<IReadOnlyList<int>> MethodologyIdsAsync(
+            IMethodologyStore store, int tableDefId, CancellationToken ct)
+        {
+            if (!_methodologies.TryGetValue(tableDefId, out var ids))
+            {
+                ids = await store.GetMethodologyIdsBoundToTableAsync(tableDefId, ct).ConfigureAwait(false);
+                _methodologies[tableDefId] = ids;
+            }
+
+            return ids;
+        }
     }
 
     /// <summary>
@@ -716,7 +1119,16 @@ public sealed partial class PatchCellsHandler(
         // а не 403. Різниця між «заборонено» і «не знайдено» сама була б
         // відомістю про те, що документ існує.
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
+        await RequireDocumentReadableAsync(profile, documentId, ct).ConfigureAwait(false);
+        return profile;
+    }
 
+    /// <summary>
+    /// Видимість документа для вже побудованого профілю (<see cref="EnsureDocumentReadableAsync"/>; пакет — раз на
+    /// документ).
+    /// </summary>
+    private async Task RequireDocumentReadableAsync(AccessProfile profile, long documentId, CancellationToken ct)
+    {
         // ⛔ PT-8: той самий вхід, що й на читанні зрізу (`GetTableSliceHandler`): видимість документа
         // (невидимий — 404) І право Document.View у його проєкті (видимий без права — 403). Без права
         // запис проходив за самим грантом, а відмови `ECR-ROW-0409`/`ECR-CELL-0409` нижче віддавали
@@ -727,14 +1139,12 @@ public sealed partial class PatchCellsHandler(
         if (profile.IsIntegrationWriter)
         {
             await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, ct).ConfigureAwait(false);
-            return profile;
+            return;
         }
 
         await DocumentVisibility
             .RequireVisibleAsync(access, profile, documentId, "Document.View", ct)
             .ConfigureAwait(false);
-
-        return profile;
     }
 
     /// <summary>Період тіла запиту мусить бути періодом екземпляра.</summary>
@@ -1804,8 +2214,9 @@ public sealed partial class PatchCellsHandler(
     /// (<see cref="CellChangeOrigins.IsHuman"/>); для інтеграції вимога лишається попередженням.
     /// </param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="memo">✎ D-603: спільне на виклик (пакет) — прив'язки таблиці раз на таблицю; <c>null</c> — без нього.</param>
     private async Task<List<Validation.ValidationMessage>> EnforceRequiredInputsAsync(
-        RequestContext context, CellChangeLists changes, string? origin, CancellationToken ct)
+        RequestContext context, CellChangeLists changes, string? origin, CancellationToken ct, BatchMemo? memo = null)
     {
         var messages = new List<Validation.ValidationMessage>();
 
@@ -1814,9 +2225,10 @@ public sealed partial class PatchCellsHandler(
             return messages;
         }
 
-        var methodologyIds = await methodologies
-            .GetMethodologyIdsBoundToTableAsync(context.Instance.TableDefId, ct)
-            .ConfigureAwait(false);
+        // ✎ D-603 (пакет): прив'язки таблиці — раз на таблицю пакета.
+        var methodologyIds = memo is null
+            ? await methodologies.GetMethodologyIdsBoundToTableAsync(context.Instance.TableDefId, ct).ConfigureAwait(false)
+            : await memo.MethodologyIdsAsync(methodologies, context.Instance.TableDefId, ct).ConfigureAwait(false);
 
         // ✎ R3 F2 (AC-6/AC-5): правило таблиці з обов'язковим статусом — відповідь PATCH несе позначку «Required» статусу
         // рядка з даними одразу (без Refresh); подання блокує, збереження — ні.
@@ -2749,21 +3161,81 @@ public sealed partial class PatchCellsHandler(
     /// <c>Ecr.Api</c>. Звідси <c>ExecuteInTransactionAsync</c> замість пари
     /// Begin/Commit — див. коментар порту в <c>IUnitOfWork.cs</c>.
     /// </remarks>
-    private async Task<CellChangeLists> PersistChangesAsync(
-        PatchCellsRequest request,
-        RequestContext context,
-        CellChangeLists changes,
+    private async Task PersistItemsAsync(
+        List<PatchItem> items,
         DateTime now,
-        bool isLateEdit,
         IReadOnlyDictionary<CellAddress, CellValueData> previous,
-        Func<CellChangeLists, CancellationToken, Task>? enqueueInTransaction,
+        bool enlist,
+        bool isolate,
+        CancellationToken ct)
+    {
+        if (items.Count == 0)
+        {
+            return;
+        }
+
+        if (!isolate)
+        {
+            await PersistChangesAsync(items[0], now, previous, enlist, ct).ConfigureAwait(false);
+            return;
+        }
+
+        // ✎ D-603 (пакет): відмова САМОГО запису (застаріла версія рядка, рядок, створений між читанням і вставкою)
+        // відкочує транзакцію пакета — винний стає наслідком свого екземпляра, транзакція повторюється без нього.
+        // Не названий сховищем збій (з'єднання, дедлок) — виняток усього пакета, як і доти.
+        var pending = items;
+        while (pending.Count > 0)
+        {
+            var writing = new WriteCursor();
+            try
+            {
+                await PersistCoreAsync(pending, now, previous, enlist, isolate: true, writing, ct).ConfigureAwait(false);
+                return;
+            }
+            catch (EcrException ex) when (Culprit(ex, pending, writing) is { } culprit)
+            {
+                culprit.Failure = ex;
+                pending = [.. pending.Where(i => i.Active)];
+
+                // ⚠ Відкочена спроба могла лишити в контексті невставлені сутності (рядки винного) — не в наступну.
+                uow.DiscardTracked();
+            }
+        }
+    }
+
+    /// <summary>Екземпляр, якому належить відмова запису: названий сховищем (<c>tableInstanceId</c>) або той, що писався.</summary>
+    private static PatchItem? Culprit(EcrException error, List<PatchItem> pending, WriteCursor writing)
+    {
+        if (error.Details?.GetValueOrDefault("tableInstanceId") is string named
+            && long.TryParse(named, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var id)
+            && pending.Find(i => i.Request.TableInstanceId == id) is { } found)
+        {
+            return found;
+        }
+
+        return writing.Item;
+    }
+
+    /// <summary>Екземпляр, чий крок запису виконується зараз (<c>null</c> — крок одразу для кількох).</summary>
+    private sealed class WriteCursor
+    {
+        public PatchItem? Item { get; set; }
+    }
+
+    /// <summary>
+    /// Поштучний запис (<see cref="PersistItemsAsync"/> з одним екземпляром): транзакція й розбір конфлікту версій
+    /// сховища (D1-01) — як і доти.
+    /// </summary>
+    private async Task PersistChangesAsync(
+        PatchItem item,
+        DateTime now,
+        IReadOnlyDictionary<CellAddress, CellValueData> previous,
+        bool enlist,
         CancellationToken ct)
     {
         try
         {
-            return await PersistCoreAsync(
-                    request, context, changes, now, isLateEdit, previous, enqueueInTransaction, ct)
-                .ConfigureAwait(false);
+            await PersistCoreAsync([item], now, previous, enlist, isolate: false, new WriteCursor(), ct).ConfigureAwait(false);
         }
         catch (ConcurrencyConflictException ex) when (StaleRowIds(ex) is { Count: > 0 } staleRowIds)
         {
@@ -2778,6 +3250,8 @@ public sealed partial class PatchCellsHandler(
             // ⚠ Порожня версія лишається лише там, де рядка справді немає
             // (видалено між перевіркою й захопленням) — та сама семантика, що в
             // <see cref="EnsureNoVersionConflictsAsync"/>.
+            var request = item.Request;
+            var context = item.Context;
             var fresh = await rowStore
                 .GetRowsAsync(request.TableInstanceId, context.PeriodKey, ct)
                 .ConfigureAwait(false);
@@ -2791,7 +3265,7 @@ public sealed partial class PatchCellsHandler(
 
             // Запасний: на момент дочитування версії знову збіглися — подробиць
             // назвати нема з чого, лишається адресна відмова сховища.
-            throw StaleRowsConflict(changes, staleRowIds);
+            throw StaleRowsConflict(item.Changes, staleRowIds);
         }
     }
 
@@ -2857,87 +3331,157 @@ public sealed partial class PatchCellsHandler(
 
     /// <summary>
     /// Сама транзакція: нові рядки, значення, «дотик» рядків, «дотик» документа
-    /// й аудит. Повертає зміни зі справжніми ідентифікаторами нових рядків.
+    /// й аудит — для одного екземпляра або пакета. Записані зміни (зі справжніми
+    /// ідентифікаторами нових рядків) лягають у <see cref="PatchItem.Changes"/>.
     /// </summary>
-    private async Task<CellChangeLists> PersistCoreAsync(
-        PatchCellsRequest request,
-        RequestContext context,
-        CellChangeLists planned,
+    /// <remarks>
+    /// ✎ D-603 (пакет): кроки — ті самі й у тому самому порядку, що й поштучно; кожен крок, що пише, — один на пакет
+    /// (значення — <see cref="ICellStore.ApplyBatchAsync"/>, аудит, збереження), блокування й перевірки під ними — на
+    /// екземпляр. Відмова під блокуванням у пакеті знімає лише свій екземпляр (<see cref="PatchItem.TxFailure"/>).
+    /// </remarks>
+    private async Task PersistCoreAsync(
+        List<PatchItem> items,
         DateTime now,
-        bool isLateEdit,
         IReadOnlyDictionary<CellAddress, CellValueData> previous,
-        Func<CellChangeLists, CancellationToken, Task>? enqueueInTransaction,
+        bool enlist,
+        bool isolate,
+        WriteCursor writing,
         CancellationToken ct)
     {
-        var applied = planned;
+        // ⚠ Блокування пакета — у порядку документа (далі період, екземпляр): усередині документа порядок той самий, що
+        // й у поштучного, тож циклу з поштучними записами (і з іншим пакетом) немає.
+        var ordered = items.Count == 1
+            ? items
+            : [.. items
+                .OrderBy(i => i.Context.Instance.DocumentId)
+                .ThenBy(i => i.Context.PeriodKey.Value)
+                .ThenBy(i => i.Request.TableInstanceId)];
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
-            await EnsureSheetStillEditableAsync(context, planned, innerCt).ConfigureAwait(false);
+            // ⚠ Стратегія повторів може виконати тіло вдруге: стан спроби — з чистого аркуша.
+            foreach (var item in ordered)
+            {
+                item.TxFailure = null;
+                item.Applied = null;
+                item.Routed = null;
+            }
+
+            foreach (var item in ordered)
+            {
+                await TxStepAsync(item, isolate, () => EnsureSheetStillEditableAsync(item.Context, item.Changes, innerCt))
+                    .ConfigureAwait(false);
+            }
 
             // ⛔ AN-106 (P1-01): ліміт очікування блокувань — до стелі рядків і вставки нових рядків,
             // а не лише перед записом значень: під ескальованим блокуванням переносу версії вставка в
             // `doc.TableRow` чекала весь `CommandTimeout` і закінчувалась 500. Той самий єдиний `SET`.
             await cellStore.LimitLockWaitAsync(innerCt).ConfigureAwait(false);
 
-            // ⛔ EA-B: передача зрізу повторно — під блокуванням аркуша, ПІСЛЯ ліміту очікування
-            // блокувань (інакше спільні блокування передач чекали б без стелі й дедлок 1205 ішов би
-            // 500, а не ECR-DOC-4091).
-            await EnsureAssignmentsHoldAsync(context, planned, innerCt).ConfigureAwait(false);
-
-            // ✎ B75: блокування рядка, створене між рішенням і цим замком, — та сама відмова RowLocked.
-            await EnsureRowsNotLockedAsync(context, planned, innerCt).ConfigureAwait(false);
-
-            await EnsureRowLimitUnderLockAsync(request, context, innerCt).ConfigureAwait(false);
-
-            // ⛔ `DAT-04` п. 1: рядки — ПІСЛЯ блокування аркуша й усіх відмов,
-            // у цій самій транзакції. Див. <see cref="MaterializeNewRowsAsync"/>.
-            var changes = await MaterializeNewRowsAsync(request, context, planned, now, innerCt).ConfigureAwait(false);
-
-            // ✎ D-461: позначки ручних значень — тією самою транзакцією, і ПЕРЕД значеннями: перерахунок бере
-            // блокування позначок (`IFormulaOverrideStore.LockKeysAsync`) до свого MERGE, тож або він чекає на коміт
-            // цієї правки й бачить позначку, або правка чекає на нього й пише ручне значення ПІСЛЯ — ручне не
-            // перезаписується ніколи. Порядок «позначки → рядки → комірки» однаковий у обох — без циклу (AN-139).
-            await ApplyFormulaOverrideMarksAsync(context, changes, now, innerCt).ConfigureAwait(false);
-
-            // ✎ Q-17: комірки колонок з іншим власником (місячний m / якір року) йдуть в екземпляр власника, решта
-            // — як і раніше. `null` — прапор вимкнено або чужих комірок у батчі немає: старий шлях БЕЗ змін.
-            var routed = await RouteForeignOwnersAsync(context, changes, isLateEdit, previous, innerCt).ConfigureAwait(false);
-
-            IReadOnlyDictionary<long, string> newVersions;
-            var auditChanges = changes;
-            var auditPrevious = previous;
-            if (routed is null)
+            foreach (var item in TxActive(ordered))
             {
-                var (touchedRows, claimedVersions) = WithoutNoOpRows(changes, previous, context.Creations.Select(c => c.RowKey).ToHashSet(StringComparer.Ordinal));
-                newVersions = await cellStore.ApplyAsync(
-                    new CellChangeSet(
-                        request.TableInstanceId, changes.Upserts, changes.Deletes, touchedRows,
-                        context.UserId, isLateEdit, claimedVersions),
-                    innerCt).ConfigureAwait(false);
+                await TxStepAsync(item, isolate, async () =>
+                {
+                    // ⛔ EA-B: передача зрізу повторно — під блокуванням аркуша, ПІСЛЯ ліміту очікування
+                    // блокувань (інакше спільні блокування передач чекали б без стелі й дедлок 1205 ішов би
+                    // 500, а не ECR-DOC-4091).
+                    await EnsureAssignmentsHoldAsync(item.Context, item.Changes, innerCt).ConfigureAwait(false);
+
+                    // ✎ B75: блокування рядка, створене між рішенням і цим замком, — та сама відмова RowLocked.
+                    await EnsureRowsNotLockedAsync(item.Context, item.Changes, innerCt).ConfigureAwait(false);
+
+                    await EnsureRowLimitUnderLockAsync(item.Request, item.Context, innerCt).ConfigureAwait(false);
+                }).ConfigureAwait(false);
             }
-            else
+
+            var writers = TxActive(ordered).ToList();
+            foreach (var item in writers)
+            {
+                writing.Item = item;
+
+                // ⛔ `DAT-04` п. 1: рядки — ПІСЛЯ блокування аркуша й усіх відмов,
+                // у цій самій транзакції. Див. <see cref="MaterializeNewRowsAsync"/>.
+                var changes = await MaterializeNewRowsAsync(item.Request, item.Context, item.Changes, now, innerCt)
+                    .ConfigureAwait(false);
+
+                // ✎ D-461: позначки ручних значень — тією самою транзакцією, і ПЕРЕД значеннями: перерахунок бере
+                // блокування позначок (`IFormulaOverrideStore.LockKeysAsync`) до свого MERGE, тож або він чекає на коміт
+                // цієї правки й бачить позначку, або правка чекає на нього й пише ручне значення ПІСЛЯ — ручне не
+                // перезаписується ніколи. Порядок «позначки → рядки → комірки» однаковий у обох — без циклу (AN-139).
+                await ApplyFormulaOverrideMarksAsync(item.Context, changes, now, innerCt).ConfigureAwait(false);
+
+                // ✎ Q-17: комірки колонок з іншим власником (місячний m / якір року) йдуть в екземпляр власника, решта
+                // — як і раніше. `null` — прапор вимкнено або чужих комірок у батчі немає: старий шлях БЕЗ змін.
+                item.Routed = await RouteForeignOwnersAsync(item.Context, changes, item.IsLateEdit, previous, innerCt)
+                    .ConfigureAwait(false);
+                item.Applied = changes;
+            }
+
+            // Значення: екземпляри без маршрутизації — одним записом сховища на пакет (поштучно — `ApplyAsync`).
+            var plain = writers.Where(i => i.Routed is null).ToList();
+            var sets = plain
+                .Select(i =>
+                {
+                    var (touchedRows, claimedVersions) = WithoutNoOpRows(
+                        i.Applied!, previous, i.Context.Creations.Select(c => c.RowKey).ToHashSet(StringComparer.Ordinal));
+                    return new CellChangeSet(
+                        i.Request.TableInstanceId, i.Applied!.Upserts, i.Applied.Deletes, touchedRows,
+                        i.Context.UserId, i.IsLateEdit, claimedVersions);
+                })
+                .ToList();
+
+            if (sets.Count == 1)
+            {
+                writing.Item = plain[0];
+                var newVersions = await cellStore.ApplyAsync(sets[0], innerCt).ConfigureAwait(false);
+                plain[0].Applied = plain[0].Applied! with { NewRowVersions = newVersions };
+            }
+            else if (sets.Count > 1)
+            {
+                writing.Item = null;
+                var written = await cellStore.ApplyBatchAsync(sets, innerCt).ConfigureAwait(false);
+                foreach (var item in plain)
+                {
+                    item.Applied = item.Applied! with
+                    {
+                        NewRowVersions = written.TryGetValue(item.Request.TableInstanceId, out var own)
+                            ? own
+                            : new Dictionary<long, string>(),
+                    };
+                }
+            }
+
+            foreach (var item in writers.Where(i => i.Routed is not null))
             {
                 // Одноперіодні набори (екземпляр не повторюється): власний — із claim версій рядків запиту, чужі —
                 // «дотик» рядків власників БЕЗ очікуваних версій (їх захищає замок аркуша × період і сам «дотик»).
+                writing.Item = item;
+                var routed = item.Routed!;
                 var batch = await cellStore.ApplyBatchAsync([routed.ViewSet, .. routed.OwnerSets], innerCt).ConfigureAwait(false);
-                newVersions = batch.TryGetValue(request.TableInstanceId, out var own)
-                    ? own
-                    : new Dictionary<long, string>();
-                auditChanges = routed.Physical;
-                auditPrevious = routed.PreviousPhysical;
-                context.OutOfWindow.UnionWith(routed.OutOfWindowPhysical);
+                item.Applied = item.Applied! with
+                {
+                    NewRowVersions = batch.TryGetValue(item.Request.TableInstanceId, out var own)
+                        ? own
+                        : new Dictionary<long, string>(),
+                };
+                item.Context.OutOfWindow.UnionWith(routed.OutOfWindowPhysical);
             }
 
-            // ⚠ `WR-04` п. 4: нові версії «торкнутих» рядків — із самого запису
-            // (див. <see cref="BuildResponseAsync"/>). Версії лише рядків ЕКЗЕМПЛЯРА ЗАПИТУ: рядки власників клієнт
-            // не тримає.
-            changes = changes with { NewRowVersions = newVersions, Routed = routed?.Groups };
-            applied = changes;
+            foreach (var item in writers)
+            {
+                writing.Item = item;
 
-            // ✎ Feature (j) P2: a cleared month cell of a row with permit history takes its split parts with it — the
-            // same transaction (no parts without the value they split).
-            await ClearPartsOfClearedCellsAsync(context, changes, innerCt).ConfigureAwait(false);
+                // ⚠ `WR-04` п. 4: нові версії «торкнутих» рядків — із самого запису
+                // (див. <see cref="BuildResponseAsync"/>). Версії лише рядків ЕКЗЕМПЛЯРА ЗАПИТУ: рядки власників клієнт
+                // не тримає.
+                item.Applied = item.Applied! with { Routed = item.Routed?.Groups };
+
+                // ✎ Feature (j) P2: a cleared month cell of a row with permit history takes its split parts with it — the
+                // same transaction (no parts without the value they split).
+                await ClearPartsOfClearedCellsAsync(item.Context, item.Applied, innerCt).ConfigureAwait(false);
+            }
+
+            writing.Item = null;
 
             // ⚠ `WR-04` п. 1: окремого `rowStore.TouchRowsAsync` тут більше
             // НЕМАЄ. `ApplyAsync` уже «торкнувся» ВСІХ рядків `changes.Touched`
@@ -2953,11 +3497,28 @@ public sealed partial class PatchCellsHandler(
             // сусідні — правдиві.
             //
             // ⚠ Тією ж транзакцією, що й значення: дата зміни без самої зміни
-            // гірша за відсутність дати.
-            await documents.TouchAsync(context.Instance.DocumentId, context.UserId, now, innerCt).ConfigureAwait(false);
+            // гірша за відсутність дати. ✎ D-603 (пакет): один раз на документ.
+            var touched = writers.GroupBy(i => i.Context.Instance.DocumentId).ToList();
+            if (touched.Count == 1)
+            {
+                var first = touched[0].First();
+                await documents.TouchAsync(first.Context.Instance.DocumentId, first.Context.UserId, now, innerCt).ConfigureAwait(false);
+            }
+            else if (touched.Count > 1)
+            {
+                await documents
+                    .TouchManyAsync([.. touched.Select(g => g.Key)], writers[0].Context.UserId, now, innerCt)
+                    .ConfigureAwait(false);
+            }
 
             // ✎ Q-17: аудит — на ФІЗИЧНИХ адресах (період і рядок власника); без маршрутизації це ті самі `changes`.
-            await WriteAuditAsync(request, context, auditChanges, now, isLateEdit, auditPrevious, innerCt).ConfigureAwait(false);
+            // ✎ D-603 (пакет): записи всіх екземплярів — одним викликом журналу.
+            if (writers.Count > 0)
+            {
+                await audit.WriteCellChangesAsync(
+                    [.. writers.SelectMany(i => AuditRecordsOf(i, now, previous))],
+                    innerCt).ConfigureAwait(false);
+            }
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
 
@@ -2965,13 +3526,66 @@ public sealed partial class PatchCellsHandler(
             // всього запису (<c>null</c> — черга поза базою, ставить викликач
             // після коміту). Повтор тіла стратегією EF поставить заново — рядок
             // першої спроби відкотився разом із нею.
-            if (enqueueInTransaction is not null)
+            if (enlist)
             {
-                await enqueueInTransaction(changes, innerCt).ConfigureAwait(false);
+                foreach (var item in writers)
+                {
+                    await EnqueueAsync(item, item.Applied!, previous, innerCt).ConfigureAwait(false);
+                }
             }
         }, ct).ConfigureAwait(false);
 
-        return applied;
+        foreach (var item in ordered)
+        {
+            if (item.TxFailure is { } refused)
+            {
+                item.Failure = refused;
+                continue;
+            }
+
+            item.Changes = item.Applied!;
+        }
+    }
+
+    /// <summary>Записи аудиту екземпляра (Q-17 — на фізичних адресах власників).</summary>
+    private List<CellChangeRecord> AuditRecordsOf(
+        PatchItem item, DateTime now, IReadOnlyDictionary<CellAddress, CellValueData> previous)
+    {
+        var changes = item.Routed is { } routed ? routed.Physical : item.Applied!;
+        var auditPrevious = item.Routed is { } physical ? physical.PreviousPhysical : previous;
+        var (overrideReasons, restored, sourced) = AuditOverrides(item.Context, changes);
+        return BuildAuditRecords(
+            item.Request, changes.Upserts, changes.Deletes, item.Context.UserId, now, item.Context.Instance.DocumentId,
+            changes.RowKeyById, auditPrevious, item.IsLateEdit, AuditCorrelationId(), item.Context.OutOfWindow,
+            overrideReasons: overrideReasons, restored: restored, sourced: sourced);
+    }
+
+    /// <summary>Екземпляри поточної спроби транзакції без відмови під блокуванням.</summary>
+    private static IEnumerable<PatchItem> TxActive(List<PatchItem> items) => items.Where(i => i.TxFailure is null);
+
+    /// <summary>
+    /// Перевірка під блокуванням: поштучно — кидає (транзакція відкочується); у пакеті — знімає екземпляр із запису.
+    /// </summary>
+    /// <remarks>
+    /// ⚠ У пакеті ловиться лише відмова (<see cref="EcrException"/>): вона не псує транзакцію (перевірки лише читають і
+    /// беруть блокування). Збій бази — виняток усього пакета.
+    /// </remarks>
+    private static async Task TxStepAsync(PatchItem item, bool isolate, Func<Task> step)
+    {
+        if (!isolate)
+        {
+            await step().ConfigureAwait(false);
+            return;
+        }
+
+        try
+        {
+            await step().ConfigureAwait(false);
+        }
+        catch (EcrException ex)
+        {
+            item.TxFailure = ex;
+        }
     }
 
     /// <summary>
@@ -3398,25 +4012,6 @@ public sealed partial class PatchCellsHandler(
         => context.Creations.Count > 0
            && context.Table.AllowsDynamicRows
            && context.Table.MaxDynamicRows is not null;
-
-    /// <summary>Записує аудит батчу — усередині тієї ж транзакції, ДО коміту.</summary>
-    private async Task WriteAuditAsync(
-        PatchCellsRequest request,
-        RequestContext context,
-        CellChangeLists changes,
-        DateTime now,
-        bool isLateEdit,
-        IReadOnlyDictionary<CellAddress, CellValueData> previous,
-        CancellationToken ct)
-    {
-        var (overrideReasons, restored, sourced) = AuditOverrides(context, changes);
-        await audit.WriteCellChangesAsync(
-            BuildAuditRecords(
-                request, changes.Upserts, changes.Deletes, context.UserId, now, context.Instance.DocumentId,
-                changes.RowKeyById, previous, isLateEdit, AuditCorrelationId(), context.OutOfWindow,
-                overrideReasons: overrideReasons, restored: restored, sourced: sourced),
-            ct).ConfigureAwait(false);
-    }
 
     /// <summary>
     /// Кореляція запиту для <c>aud.CellChange.CorrelationId</c> (L6-14); <c>null</c> —
@@ -4087,3 +4682,12 @@ public sealed record RecalculationSeed(
 
 
 
+
+/// <summary>Наслідок батча одного екземпляра в пакеті (<see cref="PatchCellsHandler.HandleManyAsync"/>).</summary>
+/// <param name="TableInstanceId">Екземпляр.</param>
+/// <param name="AppliedCells">Скільки комірок записано й стерто (як <see cref="PatchCellsResponse.AppliedCells"/>).</param>
+/// <param name="Refusal">
+/// Відмова екземпляра — той самий виняток, що кинув би поштучний <see cref="PatchCellsHandler.HandleAsync"/>; <c>null</c> —
+/// записано.
+/// </param>
+public sealed record PatchCellsOutcome(long TableInstanceId, int AppliedCells, Exception? Refusal);

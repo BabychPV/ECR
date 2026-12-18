@@ -365,6 +365,22 @@ public sealed class MaterializeCellBindingTests(SqlServerFixture sql)
                 Arg.Any<long>(), Arg.Any<long>(), Arg.Any<PeriodKey>(),
                 Arg.Any<IReadOnlyList<IntegrationCellValue>>(), Arg.Any<CancellationToken>())
             .Returns(call => new IntegrationWriteResult(((IReadOnlyList<IntegrationCellValue>)call[3]).Count, []));
+
+        // ✎ D-603: пакетний режим підробки — поштучні виклики (як тіло порту за замовчуванням), щоб `Calls` бачив кожен екземпляр.
+        patcher
+            .ApplyIntegrationBatchAsync(Arg.Any<IReadOnlyList<IntegrationInstanceWrite>>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                var outcomes = new List<IntegrationBatchOutcome>();
+                foreach (var write in (IReadOnlyList<IntegrationInstanceWrite>)call[0])
+                {
+                    outcomes.Add(new IntegrationBatchOutcome(
+                        await patcher.ApplyIntegrationAsync(write.DocumentId, write.TableInstanceId, write.PeriodKey, write.Cells, default),
+                        null));
+                }
+
+                return (IReadOnlyList<IntegrationBatchOutcome>)outcomes;
+            });
         return patcher;
     }
 

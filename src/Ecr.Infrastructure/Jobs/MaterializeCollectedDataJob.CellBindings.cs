@@ -691,40 +691,82 @@ public sealed partial class MaterializeCollectedDataJob
             toWrite.Add((instance, new IntegrationCellValue(cell.Binding.RowKey, cell.Binding.ColumnDefId, fold.Value, Governed: true)));
         }
 
+        // ✎ D-118 / D-603 (рішення власника 18.12): екземпляри — пакетами через ПАКЕТНИЙ РЕЖИМ того самого шляху запису
+        // (`ICellPatcher.ApplyIntegrationBatchAsync` → `PatchCellsHandler.HandleManyAsync`): наслідок кожного екземпляра
+        // той самий, що й поштучно; відмова екземпляра — його наслідок (розбір — той самий `AfterRefusalAsync`).
         var applied = 0;
-        foreach (var group in toWrite.GroupBy(w => w.Instance))
+        Exception? failure = null;
+        foreach (var chunk in toWrite.GroupBy(w => w.Instance).Chunk(WriteBatchSize))
         {
-            var instance = group.Key;
-            var periodKey = new PeriodKey(instance.PeriodKey);
-            var (written, rejected) = await WriteAsync(
-                    task with { DocumentId = instance.DocumentId, TableInstanceId = instance.Id },
-                    periodKey,
-                    [.. group.Select(w => w.Cell)],
+            var outcomes = await patcher
+                .ApplyIntegrationBatchAsync(
+                    [.. chunk.Select(g => new IntegrationInstanceWrite(
+                        g.Key.DocumentId, g.Key.Id, new PeriodKey(g.Key.PeriodKey), [.. g.Select(w => w.Cell)]))],
                     ct)
                 .ConfigureAwait(false);
 
-            events.AddRange(written.KeptManual.Select(kept => new CoverageEvent(
-                task.SourceEntityId, periodKey, CollectionCoverage.ConflictKeptManual, CoverageDetails.KeptManual(kept))));
-            events.AddRange((written.WriteConflicts ?? []).Select(cell => new CoverageEvent(
-                task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.WriteConflict(cell))));
-            events.AddRange((written.AwaitingConfirmation ?? []).Select(cell => new CoverageEvent(
-                task.SourceEntityId, periodKey, CollectionCoverage.SkippedNeedsConfirmation, CoverageDetails.NeedsConfirmation(cell))));
-            events.AddRange((written.SkippedClosedPeriod ?? []).Select(cell => new CoverageEvent(
-                task.SourceEntityId, periodKey, CollectionCoverage.SkippedPeriodClosed, CoverageDetails.OwnerPeriodClosed(cell))));
-            events.AddRange(rejected.Select(cell => new CoverageEvent(
-                task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.CellRejected(cell.Cell, cell.Code))));
-
-            applied += written.Applied;
-
-            // ⛔ HSE301 A4: нові числа — перерахунок документа за період; черга зливає дублікати (ICalculationTrigger).
-            if (written.Applied > 0 && recalculation is not null)
+            for (var i = 0; i < chunk.Length; i++)
             {
-                await recalculation.RequestAsync(instance.DocumentId, periodKey, ct).ConfigureAwait(false);
+                var instance = chunk[i].Key;
+                var periodKey = new PeriodKey(instance.PeriodKey);
+                var outcome = outcomes[i];
+
+                IntegrationWriteResult written;
+                List<RejectedCell> rejected;
+                if (outcome.Refusal is null)
+                {
+                    (written, rejected) = (outcome.Written!, []);
+                }
+                else if (IsRefusalOfCells(outcome.Refusal))
+                {
+                    (written, rejected) = await AfterRefusalAsync(
+                            task with { DocumentId = instance.DocumentId, TableInstanceId = instance.Id },
+                            periodKey,
+                            [.. chunk[i].Select(w => w.Cell)],
+                            outcome.Refusal,
+                            ct)
+                        .ConfigureAwait(false);
+                }
+                else
+                {
+                    // Збій (не вердикт) — як і поштучно, задача падає; але записаним екземплярам пакета — їхній перерахунок.
+                    failure ??= outcome.Refusal;
+                    continue;
+                }
+
+                events.AddRange(written.KeptManual.Select(kept => new CoverageEvent(
+                    task.SourceEntityId, periodKey, CollectionCoverage.ConflictKeptManual, CoverageDetails.KeptManual(kept))));
+                events.AddRange((written.WriteConflicts ?? []).Select(cell => new CoverageEvent(
+                    task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.WriteConflict(cell))));
+                events.AddRange((written.AwaitingConfirmation ?? []).Select(cell => new CoverageEvent(
+                    task.SourceEntityId, periodKey, CollectionCoverage.SkippedNeedsConfirmation, CoverageDetails.NeedsConfirmation(cell))));
+                events.AddRange((written.SkippedClosedPeriod ?? []).Select(cell => new CoverageEvent(
+                    task.SourceEntityId, periodKey, CollectionCoverage.SkippedPeriodClosed, CoverageDetails.OwnerPeriodClosed(cell))));
+                events.AddRange(rejected.Select(cell => new CoverageEvent(
+                    task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.CellRejected(cell.Cell, cell.Code))));
+
+                applied += written.Applied;
+
+                // ⛔ HSE301 A4: нові числа — перерахунок документа за період; черга зливає дублікати (ICalculationTrigger).
+                if (written.Applied > 0 && recalculation is not null)
+                {
+                    await recalculation.RequestAsync(instance.DocumentId, periodKey, ct).ConfigureAwait(false);
+                }
             }
+        }
+
+        if (failure is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
         }
 
         return applied;
     }
+
+    /// <summary>
+    /// ✎ D-603: екземплярів на один пакетний запис — одна транзакція запису на пакет (D-29: не довга).
+    /// </summary>
+    private const int WriteBatchSize = 1000;
 
     /// <summary>Мітка часу для <c>OPENJSON … datetime2</c>: ISO без суфікса зони (межі й так UTC).</summary>
     private static string Iso(DateTime utc) => utc.ToString("yyyy-MM-ddTHH:mm:ss.fffffff", CultureInfo.InvariantCulture);

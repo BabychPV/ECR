@@ -878,6 +878,25 @@ public interface IDocumentStore
     /// поза нею — автокоміт.
     /// </remarks>
     public Task TouchAsync(long documentId, int userId, DateTime utcNow, CancellationToken ct);
+
+    /// <summary>
+    /// ✎ D-118 / D-603 (пакетний запис комірок): <see cref="TouchAsync"/> для кількох документів — одним оператором.
+    /// </summary>
+    /// <param name="documentIds">Документи; повтори не мають значення.</param>
+    /// <param name="userId">Хто змінив.</param>
+    /// <param name="utcNow">Мить зміни.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Завершення.</returns>
+    /// <remarks>Тіло за замовчуванням — <see cref="TouchAsync"/> на кожен (тестові двійники).</remarks>
+    public async Task TouchManyAsync(IReadOnlyCollection<long> documentIds, int userId, DateTime utcNow, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+
+        foreach (var documentId in documentIds.Distinct())
+        {
+            await TouchAsync(documentId, userId, utcNow, ct).ConfigureAwait(false);
+        }
+    }
 }
 
 /// <summary>Період, за який показувати стан аркушів; <c>null</c> — не показувати.</summary>

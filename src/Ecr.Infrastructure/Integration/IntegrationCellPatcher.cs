@@ -77,6 +77,10 @@ public sealed class IntegrationCellPatcher(
     public const int MaxAttempts = 3;
 
     /// <inheritdoc />
+    /// <remarks>
+    /// ✎ D-118 / D-603 (рішення власника 18.12): поштучний запис — це <see cref="ApplyIntegrationBatchAsync"/> з одним
+    /// екземпляром (з одним — рівно поштучні читання, що й доти); відмова, як і доти, — виняток.
+    /// </remarks>
     public async Task<IntegrationWriteResult> ApplyIntegrationAsync(
         long documentId,
         long tableInstanceId,
@@ -91,13 +95,51 @@ public sealed class IntegrationCellPatcher(
             return new IntegrationWriteResult(0, []);
         }
 
-        return await WriteAsync(
-                tableInstanceId,
-                periodKey,
-                [.. cells.Select(c => new PlannedCell(c.RowKey, c.ColumnDefId, c.Value) { Governed = c.Governed })],
-                rowsOf: null,
-                ct)
-            .ConfigureAwait(false);
+        var outcome = (await ApplyIntegrationBatchAsync(
+                [new IntegrationInstanceWrite(documentId, tableInstanceId, periodKey, cells)], ct)
+            .ConfigureAwait(false))[0];
+
+        if (outcome.Refusal is { } refusal)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(refusal);
+        }
+
+        return outcome.Written!;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// ⛔ Той самий план (<see cref="PlanAsync"/>), той самий відсів правок людини, той самий обробник
+    /// (<see cref="PatchCellsHandler.HandleManyAsync"/> — пакетний режим ЄДИНОГО шляху запису) і той самий обмежений
+    /// повтор на гонці за рядок — лише на багато екземплярів за раз: читання плану — пакетом на виклик (рядки, позначки,
+    /// чинні значення, рішення доступу), запис — одна транзакція обробника на пакет.
+    /// </remarks>
+    public async Task<IReadOnlyList<IntegrationBatchOutcome>> ApplyIntegrationBatchAsync(
+        IReadOnlyList<IntegrationInstanceWrite> writes, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(writes);
+
+        if (writes.Select(w => w.TableInstanceId).Distinct().Count() != writes.Count)
+        {
+            throw new ArgumentException("Пакет запису інтеграції: екземпляри мусять бути різними.", nameof(writes));
+        }
+
+        var targets = writes
+            .Select(w => new Target(
+                w.TableInstanceId,
+                w.PeriodKey,
+                [.. w.Cells.Select(c => new PlannedCell(c.RowKey, c.ColumnDefId, c.Value) { Governed = c.Governed })],
+                rowsOf: null))
+            .ToList();
+
+        foreach (var target in targets.Where(t => t.Cells.Count == 0))
+        {
+            target.Written = new IntegrationWriteResult(0, []);
+        }
+
+        await WriteAsync([.. targets.Where(t => t.Pending)], ct).ConfigureAwait(false);
+
+        return [.. targets.Select(t => new IntegrationBatchOutcome(t.Written, t.Failure))];
     }
 
     /// <inheritdoc />
@@ -144,7 +186,15 @@ public sealed class IntegrationCellPatcher(
             return new IntegrationWriteResult(0, []);
         }
 
-        return await WriteAsync(tableInstanceId, periodKey, cells, new RowsOf(documentId), ct).ConfigureAwait(false);
+        var target = new Target(tableInstanceId, periodKey, cells, new RowsOf(documentId));
+        await WriteAsync([target], ct).ConfigureAwait(false);
+
+        if (target.Failure is { } refusal)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(refusal);
+        }
+
+        return target.Written!;
     }
 
     /// <summary>Одне значення для запису — спільна форма обох методів порту.</summary>
@@ -162,94 +212,217 @@ public sealed class IntegrationCellPatcher(
     /// <param name="DocumentId">Документ — для меж періоду в перевірці чинності запису довідника.</param>
     private sealed record RowsOf(long DocumentId);
 
-    /// <summary>
-    /// Спільне ядро запису: план за поточним станом, обробник, обмежений повтор.
-    /// </summary>
-    /// <param name="tableInstanceId">Екземпляр таблиці.</param>
-    /// <param name="periodKey">Період.</param>
-    /// <param name="cells">Заплановані значення.</param>
-    /// <param name="rowsOf">Рядки документа (<see cref="ApplyIntegrationRowsAsync"/>); <c>null</c> — комірки збору.</param>
-    /// <param name="ct">Токен скасування.</param>
-    private async Task<IntegrationWriteResult> WriteAsync(
-        long tableInstanceId,
-        PeriodKey periodKey,
-        IReadOnlyList<PlannedCell> cells,
-        RowsOf? rowsOf,
-        CancellationToken ct)
+    /// <summary>Екземпляр, у який пише виклик, і все, що про нього з'ясовано.</summary>
+    private sealed class Target(long tableInstanceId, PeriodKey periodKey, IReadOnlyList<PlannedCell> cells, RowsOf? rowsOf)
     {
-        // ⚠ Коди колонок беруться з опису таблиці, а не з мапінгу: мапінг
-        // зберігає `ColumnDefId`, а шлях запису адресує КОДОМ. Переклад робимо
-        // тут і в межах ЦІЄЇ таблиці — саме звуження до таблиці й було
-        // виправленням `A7-27`.
-        var instance = await db.TableInstances
-            .AsNoTracking()
-            .Where(t => t.Id == tableInstanceId && t.PeriodKeyValue == periodKey.Value)
-            .Select(t => new { t.TableDefId, t.DocumentId, t.SheetCopyId })
-            .FirstOrDefaultAsync(ct)
-            .ConfigureAwait(false)
-            ?? throw new InvalidOperationException(
-                $"Екземпляра таблиці {tableInstanceId} за період {periodKey.Value} не існує.");
+        public long TableInstanceId { get; } = tableInstanceId;
 
-        // ⛔ RS (Q5): інтеграція пише лише в оригінал аркуша. Адресати (MaterializationTargets, SourceEventSyncJob)
-        // копій не містять; екземпляр копії тут — помилка викликача, і мовчки писати в копію не можна.
-        if (instance.SheetCopyId is not null)
+        public PeriodKey PeriodKey { get; } = periodKey;
+
+        public IReadOnlyList<PlannedCell> Cells { get; } = cells;
+
+        /// <summary>Рядки документа (<see cref="ApplyIntegrationRowsAsync"/>); <c>null</c> — комірки збору.</summary>
+        public RowsOf? RowsOf { get; } = rowsOf;
+
+        public long DocumentId { get; set; }
+
+        public int TableDefId { get; set; }
+
+        public Dictionary<int, ColumnDef> ColumnById { get; set; } = [];
+
+        public Routing? Routing { get; set; }
+
+        /// <summary>Рядки екземпляра за ПОТОЧНОЮ спробою.</summary>
+        public Dictionary<string, RowState> Existing { get; set; } = [];
+
+        public WritePlan? Plan { get; set; }
+
+        public IntegrationWriteResult? Written { get; set; }
+
+        public Exception? Failure { get; set; }
+
+        public bool Pending => Written is null && Failure is null;
+    }
+
+    /// <summary>
+    /// Спільне ядро запису: план за поточним станом, обробник, обмежений повтор — для одного екземпляра або пакета.
+    /// </summary>
+    /// <param name="targets">Екземпляри з непорожніми значеннями.</param>
+    /// <param name="ct">Токен скасування.</param>
+    private async Task WriteAsync(List<Target> targets, CancellationToken ct)
+    {
+        if (targets.Count == 0)
         {
-            throw new InvalidOperationException(
-                $"Екземпляр таблиці {tableInstanceId} належить копії аркуша {instance.SheetCopyId}: інтеграція пише лише в оригінал.");
+            return;
         }
 
-        var columns = await db.ColumnDefs
-            .AsNoTracking()
-            .Where(c => c.TableDefId == instance.TableDefId && !c.IsDeleted)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+        await ResolveTargetsAsync(targets, ct).ConfigureAwait(false);
 
-        var columnById = columns.ToDictionary(c => c.Id);
-        var routing = await RoutingAsync(instance.DocumentId, instance.TableDefId, ct).ConfigureAwait(false);
-
-        for (var attempt = 1; ; attempt++)
+        var pending = targets.Where(t => t.Pending).ToList();
+        for (var attempt = 1; pending.Count > 0; attempt++)
         {
-            var plan = await PlanAsync(
-                    instance.DocumentId, tableInstanceId, periodKey, cells, columnById, rowsOf, ct, routing)
+            await PlanAsync(pending, ct).ConfigureAwait(false);
+
+            var writing = new List<Target>();
+            foreach (var target in pending.Where(t => t.Pending))
+            {
+                var plan = target.Plan!;
+                if (plan.Rows.Count == 0)
+                {
+                    target.Written = new IntegrationWriteResult(
+                        0, plan.Kept, plan.AwaitingConfirmation, Rejected: RejectedOf(plan), SkippedClosedPeriod: ClosedOf(plan));
+                    continue;
+                }
+
+                writing.Add(target);
+            }
+
+            if (writing.Count == 0)
+            {
+                return;
+            }
+
+            var outcomes = await patch
+                .HandleManyAsync(
+                    [.. writing.Select(t => new PatchCellsRequest(
+                        t.TableInstanceId, t.PeriodKey.Value, Ecr.Application.Documents.CellChangeOrigins.Integration, t.Plan!.Rows))],
+                    ct)
                 .ConfigureAwait(false);
-            var rejected = plan.Rejected.Count == 0 ? null : plan.Rejected;
-            var closed = plan.SkippedClosed.Count == 0 ? null : plan.SkippedClosed;
 
-            if (plan.Rows.Count == 0)
+            var raced = new List<Target>();
+            var anyRace = false;
+            for (var i = 0; i < writing.Count; i++)
             {
-                return new IntegrationWriteResult(
-                    0, plan.Kept, plan.AwaitingConfirmation, Rejected: rejected, SkippedClosedPeriod: closed);
+                var target = writing[i];
+                var plan = target.Plan!;
+
+                if (outcomes[i].Refusal is not { } refusal)
+                {
+                    target.Written = new IntegrationWriteResult(
+                        plan.Applied, plan.Kept, plan.AwaitingConfirmation, Rejected: RejectedOf(plan), SkippedClosedPeriod: ClosedOf(plan));
+                    continue;
+                }
+
+                if (refusal is EcrException ex && (IsRowRace(ex) || IsCreatedMeanwhile(ex)))
+                {
+                    anyRace = true;
+                    if (attempt >= MaxAttempts)
+                    {
+                        target.Written = new IntegrationWriteResult(
+                            0,
+                            plan.Kept,
+                            plan.AwaitingConfirmation,
+                            [.. plan.Rows.SelectMany(r => r.Cells.Select(c => $"{r.RowKey}:{c.ColumnCode}"))],
+                            RejectedOf(plan),
+                            ClosedOf(plan));
+                        continue;
+                    }
+
+                    raced.Add(target);
+                    continue;
+                }
+
+                target.Failure = refusal;
             }
 
-            try
-            {
-                await patch
-                    .HandleAsync(
-                        new PatchCellsRequest(tableInstanceId, periodKey.Value, Ecr.Application.Documents.CellChangeOrigins.Integration, plan.Rows),
-                        ct)
-                    .ConfigureAwait(false);
-
-                return new IntegrationWriteResult(
-                    plan.Applied, plan.Kept, plan.AwaitingConfirmation, Rejected: rejected, SkippedClosedPeriod: closed);
-            }
-            catch (EcrException ex) when (IsRowRace(ex) || IsCreatedMeanwhile(ex))
+            if (anyRace)
             {
                 // ⚠ Відкинутий батч міг лишити в трекері контексту зміни, яких
                 // у базі вже немає (транзакцію запису відкочено), — наступна
                 // спроба не має їх дописувати.
                 db.ChangeTracker.Clear();
-
-                if (attempt >= MaxAttempts)
-                {
-                    return new IntegrationWriteResult(
-                        0,
-                        plan.Kept,
-                        plan.AwaitingConfirmation,
-                        [.. plan.Rows.SelectMany(r => r.Cells.Select(c => $"{r.RowKey}:{c.ColumnCode}"))],
-                        rejected,
-                        closed);
-                }
             }
+
+            pending = raced;
+        }
+    }
+
+    private static List<string>? RejectedOf(WritePlan plan) => plan.Rejected.Count == 0 ? null : plan.Rejected;
+
+    private static List<string>? ClosedOf(WritePlan plan) => plan.SkippedClosed.Count == 0 ? null : plan.SkippedClosed;
+
+    /// <summary>
+    /// Екземпляр, його живі колонки й маршрутизація Q-17. Один екземпляр — ті самі два запити, що й доти; пакет —
+    /// по одному на пакет.
+    /// </summary>
+    /// <remarks>
+    /// ⚠ Коди колонок беруться з опису таблиці, а не з мапінгу: мапінг
+    /// зберігає `ColumnDefId`, а шлях запису адресує КОДОМ. Переклад робимо
+    /// тут і в межах ЦІЄЇ таблиці — саме звуження до таблиці й було
+    /// виправленням `A7-27`.
+    /// </remarks>
+    private async Task ResolveTargetsAsync(List<Target> targets, CancellationToken ct)
+    {
+        Dictionary<long, (int TableDefId, long DocumentId, long? SheetCopyId, int PeriodKey)> found;
+        if (targets.Count == 1)
+        {
+            var only = targets[0];
+            var one = await db.TableInstances
+                .AsNoTracking()
+                .Where(t => t.Id == only.TableInstanceId && t.PeriodKeyValue == only.PeriodKey.Value)
+                .Select(t => new { t.Id, t.TableDefId, t.DocumentId, t.SheetCopyId, t.PeriodKeyValue })
+                .FirstOrDefaultAsync(ct)
+                .ConfigureAwait(false);
+            found = one is null ? [] : new() { [one.Id] = (one.TableDefId, one.DocumentId, one.SheetCopyId, one.PeriodKeyValue) };
+        }
+        else
+        {
+            var ids = targets.Select(t => t.TableInstanceId).ToList();
+            var periods = targets.Select(t => t.PeriodKey.Value).Distinct().ToList();
+            found = await db.TableInstances
+                .AsNoTracking()
+                .Where(t => periods.Contains(t.PeriodKeyValue) && ids.Contains(t.Id))
+                .Select(t => new { t.Id, t.TableDefId, t.DocumentId, t.SheetCopyId, t.PeriodKeyValue })
+                .ToDictionaryAsync(t => t.Id, t => (t.TableDefId, t.DocumentId, t.SheetCopyId, t.PeriodKeyValue), ct)
+                .ConfigureAwait(false);
+        }
+
+        foreach (var target in targets)
+        {
+            if (!found.TryGetValue(target.TableInstanceId, out var instance) || instance.PeriodKey != target.PeriodKey.Value)
+            {
+                target.Failure = new InvalidOperationException(
+                    $"Екземпляра таблиці {target.TableInstanceId} за період {target.PeriodKey.Value} не існує.");
+                continue;
+            }
+
+            // ⛔ RS (Q5): інтеграція пише лише в оригінал аркуша. Адресати (MaterializationTargets, SourceEventSyncJob)
+            // копій не містять; екземпляр копії тут — помилка викликача, і мовчки писати в копію не можна.
+            if (instance.SheetCopyId is not null)
+            {
+                target.Failure = new InvalidOperationException(
+                    $"Екземпляр таблиці {target.TableInstanceId} належить копії аркуша {instance.SheetCopyId}: інтеграція пише лише в оригінал.");
+                continue;
+            }
+
+            target.TableDefId = instance.TableDefId;
+            target.DocumentId = instance.DocumentId;
+        }
+
+        var live = targets.Where(t => t.Pending).ToList();
+        var tableIds = live.Select(t => t.TableDefId).Distinct().ToList();
+        if (tableIds.Count == 0)
+        {
+            return;
+        }
+
+        var columns = tableIds.Count == 1
+            ? await db.ColumnDefs
+                .AsNoTracking()
+                .Where(c => c.TableDefId == tableIds[0] && !c.IsDeleted)
+                .ToListAsync(ct)
+                .ConfigureAwait(false)
+            : await db.ColumnDefs
+                .AsNoTracking()
+                .Where(c => tableIds.Contains(c.TableDefId) && !c.IsDeleted)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+
+        var byTable = columns.GroupBy(c => c.TableDefId).ToDictionary(g => g.Key, g => g.ToDictionary(c => c.Id));
+        foreach (var target in live)
+        {
+            target.ColumnById = byTable.GetValueOrDefault(target.TableDefId) ?? [];
+            target.Routing = await RoutingAsync(target.DocumentId, target.TableDefId, ct).ConfigureAwait(false);
         }
     }
 
@@ -289,7 +462,7 @@ public sealed class IntegrationCellPatcher(
            || (string.Equals(ex.ErrorCode, ErrorCodes.RowDuplicate, StringComparison.Ordinal)
                && ex.Details?.GetValueOrDefault("messageKey") is "err.ECR-ROW-0409.rowKeysExist");
 
-    /// <summary>Будує батч за ПОТОЧНИМ станом таблиці.</summary>
+    /// <summary>Будує батч кожного екземпляра за ПОТОЧНИМ станом таблиці.</summary>
     /// <remarks>
     /// ⛔ Порядок читань — частина правила <c>D-118</c>, а не стиль. Спершу
     /// ВЕРСІЇ рядків, потім правки людини, потім значення. Людина, що встигла
@@ -297,96 +470,165 @@ public sealed class IntegrationCellPatcher(
     /// версію рядка, і обробник відхилить батч (<c>ECR-CELL-0409</c>) — а
     /// повтор уже побачить її правку. Навпаки (журнал, потім версії) лишало б
     /// вікно, у якому правку людини мовчки затирає інтеграція.
+    /// <para>
+    /// ✎ D-603 (пакет): той самий порядок для всього пакета — кожне читання (рядки, позначки, значення, рішення доступу)
+    /// одне на пакет; відмова плану одного екземпляра — його наслідок, а не пакета.
+    /// </para>
     /// </remarks>
-    private async Task<WritePlan> PlanAsync(
-        long documentId,
-        long tableInstanceId,
-        PeriodKey periodKey,
-        IReadOnlyList<PlannedCell> cells,
-        Dictionary<int, ColumnDef> columnById,
-        RowsOf? rowsOf,
-        CancellationToken ct,
-        Routing? routing = null)
+    private async Task PlanAsync(List<Target> targets, CancellationToken ct)
     {
-        var existing = (await rowStore.GetRowsAsync(tableInstanceId, periodKey, ct).ConfigureAwait(false))
-            .ToDictionary(r => r.RowKey, StringComparer.Ordinal);
+        // 1. Версії рядків.
+        if (targets.Count == 1)
+        {
+            var only = targets[0];
+            only.Existing = (await rowStore.GetRowsAsync(only.TableInstanceId, only.PeriodKey, ct).ConfigureAwait(false))
+                .ToDictionary(r => r.RowKey, StringComparer.Ordinal);
+        }
+        else
+        {
+            foreach (var byPeriod in targets.GroupBy(t => t.PeriodKey))
+            {
+                var rows = await rowStore
+                    .GetRowsBatchAsync([.. byPeriod.Select(t => t.TableInstanceId)], byPeriod.Key, ct)
+                    .ConfigureAwait(false);
+                foreach (var target in byPeriod)
+                {
+                    target.Existing = rows.GetValueOrDefault(target.TableInstanceId, Array.Empty<RowState>())
+                        .ToDictionary(r => r.RowKey, StringComparer.Ordinal);
+                }
+            }
+        }
 
+        // 2. Правки людини (журнал) — лише екземплярам, де є комірки не під прив'язкою PI.
         // ✎ D-603: батч лише з комірок під прив'язкою PI журнал правок не читає зовсім — він їм не суддя.
-        var manual = cells.All(c => c.Governed)
-            ? new HashSet<string>(StringComparer.Ordinal)
-            : routing is not null
-                ? await ManualCellsRoutedAsync(documentId, routing.Table.Id, periodKey, ct).ConfigureAwait(false)
-                : await ManualCellsAsync(documentId, tableInstanceId, periodKey, ct).ConfigureAwait(false);
-
-        var overridden = await OverriddenCellsAsync(cells, columnById, existing, periodKey, ct).ConfigureAwait(false);
-
-        var kept = new List<string>();
-        var candidates = KeepManual(cells, columnById, manual, kept, overridden);
-
-        var current = routing is null
-            ? await CurrentValuesAsync(periodKey, candidates, existing, ct).ConfigureAwait(false)
-            : await LogicalValuesAsync(tableInstanceId, periodKey, ct).ConfigureAwait(false);
-
-        // ⚠ D-462: очищення (Value = null) рядка, якого ще немає, — не запис: створювати рядок заради порожнечі не можна.
-        var changed = candidates
-            .Where(c => existing.TryGetValue(c.Cell.RowKey, out var row)
-                ? !Unchanged(c.Cell, c.Column, row.Id, periodKey, current)
-                : c.Cell.Value is not null)
-            .ToList();
-
-        var skippedClosed = routing is null
-            ? []
-            : await ClosedOwnersAsync(routing, periodKey, changed, ct).ConfigureAwait(false);
-
-        if (skippedClosed.Count > 0)
+        var manual = new Dictionary<Target, HashSet<string>>();
+        foreach (var target in targets)
         {
-            var skipped = skippedClosed.Select(c => c[..c.LastIndexOf('@')]).ToHashSet(StringComparer.Ordinal);
-            changed = [.. changed.Where(c => !skipped.Contains($"{c.Cell.RowKey}:{c.Column.Code}"))];
+            await PlanStepAsync(target, async () =>
+                manual[target] = target.Cells.All(c => c.Governed)
+                    ? new HashSet<string>(StringComparer.Ordinal)
+                    : target.Routing is not null
+                        ? await ManualCellsRoutedAsync(target.DocumentId, target.Routing.Table.Id, target.PeriodKey, ct).ConfigureAwait(false)
+                        : await ManualCellsAsync(target.DocumentId, target.TableInstanceId, target.PeriodKey, ct).ConfigureAwait(false))
+                .ConfigureAwait(false);
         }
 
-        var rejected = rowsOf is null
-            ? new HashSet<string>(StringComparer.Ordinal)
-            : await RejectedValuesAsync(rowsOf.DocumentId, periodKey, changed, ct).ConfigureAwait(false);
+        // 3. Позначки ручного значення (D-603) — один запит на період пакета.
+        var overridden = await OverriddenCellsAsync([.. targets.Where(t => t.Pending)], ct).ConfigureAwait(false);
 
-        if (rejected.Count > 0)
+        var candidates = new Dictionary<Target, List<(PlannedCell Cell, ColumnDef Column)>>();
+        var kept = new Dictionary<Target, List<string>>();
+        foreach (var target in targets.Where(t => t.Pending))
         {
-            changed = [.. changed.Where(c => !rejected.Contains($"{c.Cell.RowKey}:{c.Column.Code}"))];
+            var keptOfTarget = new List<string>();
+            candidates[target] = KeepManual(
+                target.Cells, target.ColumnById, manual[target], keptOfTarget, overridden.GetValueOrDefault(target) ?? []);
+            kept[target] = keptOfTarget;
         }
 
-        var awaiting = await AwaitingConfirmationAsync(tableInstanceId, periodKey, changed, existing, ct)
+        // 4. Чинні значення: без маршрутизації — одним читанням на пакет; з нею — логічний зріз екземпляра.
+        var current = await CurrentValuesAsync([.. targets.Where(t => t.Pending && t.Routing is null)], candidates, ct)
             .ConfigureAwait(false);
 
-        var rows = new List<PatchRow>();
-        var applied = 0;
-
-        foreach (var group in changed.GroupBy(c => c.Cell.RowKey, StringComparer.Ordinal))
+        var changedOf = new Dictionary<Target, List<(PlannedCell Cell, ColumnDef Column)>>();
+        var closedOf = new Dictionary<Target, List<string>>();
+        var rejectedOf = new Dictionary<Target, HashSet<string>>();
+        foreach (var target in targets.Where(t => t.Pending))
         {
-            existing.TryGetValue(group.Key, out var row);
-
-            var patchCells = group
-                .Where(c => !awaiting.Contains($"{c.Cell.RowKey}:{c.Column.Code}"))
-                .Select(c => new PatchCell(c.Column.Code, c.Cell.Value))
-                .ToList();
-
-            if (patchCells.Count == 0)
+            await PlanStepAsync(target, async () =>
             {
-                continue;
-            }
+                var values = target.Routing is null
+                    ? current
+                    : await LogicalValuesAsync(target.TableInstanceId, target.PeriodKey, ct).ConfigureAwait(false);
 
-            // ⚠ Наявний рядок — з його версією (оновлення), відсутній — `null`
-            // (створення, R-B2): рядок-адресат описаний у шаблоні, і його
-            // поява — не конфлікт.
-            rows.Add(new PatchRow(group.Key, BaseVersion: row?.RowVersion, patchCells));
-            applied += patchCells.Count;
+                // ⚠ D-462: очищення (Value = null) рядка, якого ще немає, — не запис: створювати рядок заради порожнечі не можна.
+                var changed = candidates[target]
+                    .Where(c => target.Existing.TryGetValue(c.Cell.RowKey, out var row)
+                        ? !Unchanged(c.Cell, c.Column, row.Id, target.PeriodKey, values)
+                        : c.Cell.Value is not null)
+                    .ToList();
+
+                var skippedClosed = target.Routing is null
+                    ? []
+                    : await ClosedOwnersAsync(target.Routing, target.PeriodKey, changed, ct).ConfigureAwait(false);
+
+                if (skippedClosed.Count > 0)
+                {
+                    var skipped = skippedClosed.Select(c => c[..c.LastIndexOf('@')]).ToHashSet(StringComparer.Ordinal);
+                    changed = [.. changed.Where(c => !skipped.Contains($"{c.Cell.RowKey}:{c.Column.Code}"))];
+                }
+
+                var rejected = target.RowsOf is null
+                    ? new HashSet<string>(StringComparer.Ordinal)
+                    : await RejectedValuesAsync(target.RowsOf.DocumentId, target.PeriodKey, changed, ct).ConfigureAwait(false);
+
+                if (rejected.Count > 0)
+                {
+                    changed = [.. changed.Where(c => !rejected.Contains($"{c.Cell.RowKey}:{c.Column.Code}"))];
+                }
+
+                changedOf[target] = changed;
+                closedOf[target] = skippedClosed;
+                rejectedOf[target] = rejected;
+            }).ConfigureAwait(false);
         }
 
-        return new WritePlan(
-            rows,
-            kept,
-            applied,
-            [.. awaiting.Order(StringComparer.Ordinal)],
-            [.. rejected.Order(StringComparer.Ordinal)],
-            skippedClosed);
+        // 5. Підтвердження людини (ФВ-2.16) — двома пакетними рішеннями служби доступу.
+        var awaitingOf = await AwaitingConfirmationAsync([.. targets.Where(t => t.Pending)], changedOf, ct).ConfigureAwait(false);
+
+        foreach (var target in targets.Where(t => t.Pending))
+        {
+            var awaiting = awaitingOf.GetValueOrDefault(target) ?? [];
+            var rows = new List<PatchRow>();
+            var applied = 0;
+
+            foreach (var group in changedOf[target].GroupBy(c => c.Cell.RowKey, StringComparer.Ordinal))
+            {
+                target.Existing.TryGetValue(group.Key, out var row);
+
+                var patchCells = group
+                    .Where(c => !awaiting.Contains($"{c.Cell.RowKey}:{c.Column.Code}"))
+                    .Select(c => new PatchCell(c.Column.Code, c.Cell.Value))
+                    .ToList();
+
+                if (patchCells.Count == 0)
+                {
+                    continue;
+                }
+
+                // ⚠ Наявний рядок — з його версією (оновлення), відсутній — `null`
+                // (створення, R-B2): рядок-адресат описаний у шаблоні, і його
+                // поява — не конфлікт.
+                rows.Add(new PatchRow(group.Key, BaseVersion: row?.RowVersion, patchCells));
+                applied += patchCells.Count;
+            }
+
+            target.Plan = new WritePlan(
+                rows,
+                kept[target],
+                applied,
+                [.. awaiting.Order(StringComparer.Ordinal)],
+                [.. rejectedOf[target].Order(StringComparer.Ordinal)],
+                closedOf[target]);
+        }
+    }
+
+    /// <summary>Крок плану одного екземпляра: відмова — наслідок екземпляра (поштучний виклик її кидає далі).</summary>
+    private static async Task PlanStepAsync(Target target, Func<Task> step)
+    {
+        if (!target.Pending)
+        {
+            return;
+        }
+
+        try
+        {
+            await step().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            target.Failure = ex;
+        }
     }
 
     /// <summary>
@@ -611,56 +853,59 @@ public sealed class IntegrationCellPatcher(
 
     /// <summary>
     /// ✎ D-603: комірки під прив'язкою PI (<see cref="PlannedCell.Governed"/>) з позначкою ручного значення
-    /// (<c>doc.CellFormulaOverride</c>, будь-якого виду): <c>rowKey:columnCode</c>.
+    /// (<c>doc.CellFormulaOverride</c>, будь-якого виду): <c>rowKey:columnCode</c> кожного екземпляра.
     /// </summary>
     /// <remarks>
     /// ⚠ Читається ПІСЛЯ версій рядків (порядок <see cref="PlanAsync"/>): позначку, поставлену після читання, супроводжує
     /// запис людини в рядок — версія змінилася, обробник відхилить батч, повтор побачить позначку. Нуль запитів, якщо
     /// керованих комірок немає або їхніх рядків ще немає (позначка без рядка неможлива). Пошук — за PK
-    /// <c>(PeriodKey, TableRowId, ColumnDefId)</c>.
+    /// <c>(PeriodKey, TableRowId, ColumnDefId)</c>; пакет — один запит на період.
     /// </remarks>
-    private async Task<HashSet<string>> OverriddenCellsAsync(
-        IReadOnlyList<PlannedCell> cells,
-        Dictionary<int, ColumnDef> columnById,
-        Dictionary<string, RowState> existing,
-        PeriodKey periodKey,
-        CancellationToken ct)
+    private async Task<Dictionary<Target, HashSet<string>>> OverriddenCellsAsync(List<Target> targets, CancellationToken ct)
     {
-        var overridden = new HashSet<string>(StringComparer.Ordinal);
+        var result = targets.ToDictionary(t => t, _ => new HashSet<string>(StringComparer.Ordinal));
 
-        var rowIds = cells
-            .Where(c => c.Governed && existing.ContainsKey(c.RowKey))
-            .Select(c => existing[c.RowKey].Id)
-            .Distinct()
-            .ToList();
-
-        if (rowIds.Count == 0)
+        foreach (var byPeriod in targets.GroupBy(t => t.PeriodKey))
         {
-            return overridden;
-        }
+            var rowIds = byPeriod
+                .SelectMany(t => t.Cells
+                    .Where(c => c.Governed && t.Existing.ContainsKey(c.RowKey))
+                    .Select(c => t.Existing[c.RowKey].Id))
+                .Distinct()
+                .ToList();
 
-        var marks = await db.CellFormulaOverrides
-            .AsNoTracking()
-            .Where(o => o.PeriodKeyValue == periodKey.Value && rowIds.Contains(o.TableRowId))
-            .Select(o => new { o.TableRowId, o.ColumnDefId })
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-
-        var keyOfRow = existing.Values.ToDictionary(r => r.Id, r => r.RowKey);
-        foreach (var mark in marks)
-        {
-            if (keyOfRow.TryGetValue(mark.TableRowId, out var rowKey) && columnById.TryGetValue(mark.ColumnDefId, out var column))
+            if (rowIds.Count == 0)
             {
-                overridden.Add($"{rowKey}:{column.Code}");
+                continue;
+            }
+
+            var periodValue = byPeriod.Key.Value;
+            var marks = await db.CellFormulaOverrides
+                .AsNoTracking()
+                .Where(o => o.PeriodKeyValue == periodValue && rowIds.Contains(o.TableRowId))
+                .Select(o => new { o.TableRowId, o.ColumnDefId })
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+
+            var ownerOfRow = byPeriod
+                .SelectMany(t => t.Existing.Values.Select(r => (r.Id, Target: t, r.RowKey)))
+                .ToDictionary(r => r.Id, r => (r.Target, r.RowKey));
+            foreach (var mark in marks)
+            {
+                if (ownerOfRow.TryGetValue(mark.TableRowId, out var owner)
+                    && owner.Target.ColumnById.TryGetValue(mark.ColumnDefId, out var column))
+                {
+                    result[owner.Target].Add($"{owner.RowKey}:{column.Code}");
+                }
             }
         }
 
-        return overridden;
+        return result;
     }
 
     /// <summary>
     /// Комірки, запис у які правило періоду дозволяє лише з підтвердженням
-    /// людини (<c>ФВ-2.16</c>, <c>AllowWithConfirmation</c>): <c>rowKey:columnCode</c>.
+    /// людини (<c>ФВ-2.16</c>, <c>AllowWithConfirmation</c>): <c>rowKey:columnCode</c> кожного екземпляра.
     /// </summary>
     /// <remarks>
     /// ⛔ Підтвердження — дія людини, а інтеграція підтверджувати не може і не
@@ -677,19 +922,19 @@ public sealed class IntegrationCellPatcher(
     ///
     /// ⚠ Нуль запитів, коли писати нічого: сторож області мапінгів
     /// (<c>MaterializeMappingScopeTests</c>) ганяє патчер без служб доступу.
+    /// ✎ D-603 (пакет): один екземпляр — поштучні рішення, як і доти; кілька — два пакетні рішення на виклик.
     /// </remarks>
-    private async Task<HashSet<string>> AwaitingConfirmationAsync(
-        long tableInstanceId,
-        PeriodKey periodKey,
-        List<(PlannedCell Cell, ColumnDef Column)> changed,
-        Dictionary<string, RowState> existing,
+    private async Task<Dictionary<Target, HashSet<string>>> AwaitingConfirmationAsync(
+        List<Target> targets,
+        Dictionary<Target, List<(PlannedCell Cell, ColumnDef Column)>> changedOf,
         CancellationToken ct)
     {
-        var awaiting = new HashSet<string>(StringComparer.Ordinal);
+        var result = new Dictionary<Target, HashSet<string>>();
+        var asking = targets.Where(t => changedOf.TryGetValue(t, out var changed) && changed.Count > 0).ToList();
 
-        if (changed.Count == 0)
+        if (asking.Count == 0)
         {
-            return awaiting;
+            return result;
         }
 
         var userId = currentUser.UserId
@@ -698,59 +943,110 @@ public sealed class IntegrationCellPatcher(
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
 
-        var inExisting = changed
-            .Where(c => existing.ContainsKey(c.Cell.RowKey))
-            .Select(c => (c.Cell.RowKey, c.Column.Code, Address: new CellAddress(periodKey, existing[c.Cell.RowKey].Id, c.Column.Id)))
-            .ToList();
+        var inExistingOf = asking.ToDictionary(
+            t => t,
+            t => changedOf[t]
+                .Where(c => t.Existing.ContainsKey(c.Cell.RowKey))
+                .Select(c => (c.Cell.RowKey, c.Column.Code, Address: new CellAddress(t.PeriodKey, t.Existing[c.Cell.RowKey].Id, c.Column.Id)))
+                .ToList());
+        var inNewOf = asking.ToDictionary(
+            t => t, t => changedOf[t].Where(c => !t.Existing.ContainsKey(c.Cell.RowKey)).ToList());
 
-        if (inExisting.Count > 0)
+        Dictionary<long, IReadOnlyDictionary<CellAddress, EditDecision>> cellDecisions = [];
+        Dictionary<long, IReadOnlyDictionary<string, NewRowAccess>> rowDecisions = [];
+
+        if (asking.Count == 1)
         {
-            var decisions = await access
-                .CanEditCellsAsync(profile, tableInstanceId, periodKey, [.. inExisting.Select(c => c.Address).Distinct()], ct)
-                .ConfigureAwait(false);
-
-            foreach (var (rowKey, code, address) in inExisting)
+            var only = asking[0];
+            if (inExistingOf[only].Count > 0)
             {
-                if (decisions.TryGetValue(address, out var decision) && decision.RequiresConfirmation)
+                cellDecisions[only.TableInstanceId] = await access
+                    .CanEditCellsAsync(
+                        profile, only.TableInstanceId, only.PeriodKey, [.. inExistingOf[only].Select(c => c.Address).Distinct()], ct)
+                    .ConfigureAwait(false);
+            }
+
+            if (inNewOf[only].Count > 0)
+            {
+                rowDecisions[only.TableInstanceId] = await access
+                    .CanCreateRowsAsync(
+                        profile, only.TableInstanceId, [.. inNewOf[only].Select(c => c.Cell.RowKey).Distinct(StringComparer.Ordinal)], ct)
+                    .ConfigureAwait(false);
+            }
+        }
+        else
+        {
+            var cellRequests = asking
+                .Where(t => inExistingOf[t].Count > 0)
+                .Select(t => new CellsAccessRequest(
+                    t.TableInstanceId, t.PeriodKey, [.. inExistingOf[t].Select(c => c.Address).Distinct()]))
+                .ToList();
+            if (cellRequests.Count > 0)
+            {
+                foreach (var (id, decisions) in await access.CanEditCellsBatchAsync(profile, cellRequests, ct).ConfigureAwait(false))
                 {
-                    awaiting.Add($"{rowKey}:{code}");
+                    cellDecisions[id] = decisions;
+                }
+            }
+
+            var rowRequests = asking
+                .Where(t => inNewOf[t].Count > 0)
+                .ToDictionary(
+                    t => t.TableInstanceId,
+                    IReadOnlyCollection<string> (t) => [.. inNewOf[t].Select(c => c.Cell.RowKey).Distinct(StringComparer.Ordinal)]);
+            if (rowRequests.Count > 0)
+            {
+                foreach (var (id, decisions) in await access.CanCreateRowsBatchAsync(profile, rowRequests, ct).ConfigureAwait(false))
+                {
+                    rowDecisions[id] = decisions;
                 }
             }
         }
 
-        var inNew = changed.Where(c => !existing.ContainsKey(c.Cell.RowKey)).ToList();
-
-        if (inNew.Count > 0)
+        foreach (var target in asking)
         {
-            var decisions = await access
-                .CanCreateRowsAsync(
-                    profile, tableInstanceId, [.. inNew.Select(c => c.Cell.RowKey).Distinct(StringComparer.Ordinal)], ct)
-                .ConfigureAwait(false);
+            var awaiting = new HashSet<string>(StringComparer.Ordinal);
 
-            foreach (var (cell, column) in inNew)
+            if (cellDecisions.TryGetValue(target.TableInstanceId, out var decisions))
             {
-                if (decisions.TryGetValue(cell.RowKey, out var row)
-                    && row.Columns.TryGetValue(column.Id, out var decision)
-                    && decision.RequiresConfirmation)
+                foreach (var (rowKey, code, address) in inExistingOf[target])
                 {
-                    awaiting.Add($"{cell.RowKey}:{column.Code}");
+                    if (decisions.TryGetValue(address, out var decision) && decision.RequiresConfirmation)
+                    {
+                        awaiting.Add($"{rowKey}:{code}");
+                    }
                 }
             }
+
+            if (rowDecisions.TryGetValue(target.TableInstanceId, out var rows))
+            {
+                foreach (var (cell, column) in inNewOf[target])
+                {
+                    if (rows.TryGetValue(cell.RowKey, out var row)
+                        && row.Columns.TryGetValue(column.Id, out var decision)
+                        && decision.RequiresConfirmation)
+                    {
+                        awaiting.Add($"{cell.RowKey}:{column.Code}");
+                    }
+                }
+            }
+
+            result[target] = awaiting;
         }
 
-        return awaiting;
+        return result;
     }
 
-    /// <summary>Чинні значення комірок-кандидатів у наявних рядках.</summary>
+    /// <summary>Чинні значення комірок-кандидатів у наявних рядках — одним читанням на виклик.</summary>
     private async Task<IReadOnlyDictionary<CellAddress, CellValueData>> CurrentValuesAsync(
-        PeriodKey periodKey,
-        List<(PlannedCell Cell, ColumnDef Column)> candidates,
-        Dictionary<string, RowState> existing,
+        List<Target> targets,
+        Dictionary<Target, List<(PlannedCell Cell, ColumnDef Column)>> candidates,
         CancellationToken ct)
     {
-        var addresses = candidates
-            .Where(c => existing.ContainsKey(c.Cell.RowKey))
-            .Select(c => new CellAddress(periodKey, existing[c.Cell.RowKey].Id, c.Column.Id))
+        var addresses = targets
+            .SelectMany(t => candidates[t]
+                .Where(c => t.Existing.ContainsKey(c.Cell.RowKey))
+                .Select(c => new CellAddress(t.PeriodKey, t.Existing[c.Cell.RowKey].Id, c.Column.Id)))
             .Distinct()
             .ToList();
 

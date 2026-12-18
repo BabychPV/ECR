@@ -1911,6 +1911,32 @@ public sealed class DocumentStore(
                 ct);
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// ⚠ Те саме правило, що й <see cref="TouchAsync"/> (без читання, без предиката версії, вікно
+    /// <see cref="TouchWindowSeconds"/>), лише одним оператором на всі документи пакета (D-603).
+    /// </remarks>
+    public Task TouchManyAsync(IReadOnlyCollection<long> documentIds, int userId, DateTime utcNow, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+
+        var ids = documentIds.Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return Task.CompletedTask;
+        }
+
+        var threshold = utcNow.AddSeconds(-TouchWindowSeconds);
+
+        return db.Documents
+            .Where(d => ids.Contains(d.Id) && d.ModifiedAt < threshold)
+            .ExecuteUpdateAsync(
+                s => s
+                    .SetProperty(d => d.ModifiedAt, utcNow)
+                    .SetProperty(d => d.ModifiedByUserId, userId),
+                ct);
+    }
+
     /// <summary>
     /// Стан КОЖНОГО аркуша складу за період: рядок <c>wf.ApprovalState</c>, а
     /// де його немає — <c>Draft</c>. ЄДИНЕ місце, звідки стан аркуша беруть і
