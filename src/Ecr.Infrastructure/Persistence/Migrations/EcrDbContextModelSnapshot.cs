@@ -1375,6 +1375,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("nvarchar(128)");
 
+                    b.Property<string>("Guard")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<bool?>("IsConditional")
                         .HasColumnType("bit");
 

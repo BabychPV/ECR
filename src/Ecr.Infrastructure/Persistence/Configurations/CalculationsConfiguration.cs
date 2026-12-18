@@ -473,6 +473,7 @@ public sealed class MethodologyReadFieldConfiguration : IEntityTypeConfiguration
         builder.HasKey(x => x.Id);
         builder.Property(x => x.FieldCode).HasMaxLength(MethodologyReadField.MaxFieldCodeLength).IsRequired();
         builder.Property(x => x.IsConditional);
+        builder.Property(x => x.Guard);
 
         builder.HasIndex(x => new { x.MethodologyVersionId, x.FieldCode })
                .IsUnique().HasDatabaseName("UQ_MethodologyReadField");

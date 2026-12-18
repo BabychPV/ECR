@@ -191,7 +191,7 @@ public interface IMethodologyStore
     /// разом зі службовим рядком «перелік записано».
     /// </summary>
     /// <param name="versionId">Версія методології.</param>
-    /// <param name="fields">Поля (<see cref="Calculations.Scripting.ScriptReadFields.Of"/>); дублікати без регістру зливаються.</param>
+    /// <param name="fields">Поля (<see cref="Calculations.Scripting.ScriptReadFields"/>); дублікати без регістру зливаються.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <returns>Задача заміни; збереження робить <c>IUnitOfWork</c> — у транзакції матеріалізації.</returns>
     public Task ReplaceScriptReadFieldsAsync(
@@ -790,7 +790,8 @@ public sealed record ColumnBindingInfo(
 /// <param name="IsConditional">
 /// ✎ integ-ms-script-rules: поле не обов'язкове на кожному шляху до виходу; <c>null</c> — не визначено (до дозапису).
 /// </param>
-public sealed record MethodologyReadFieldInfo(int MethodologyVersionId, string FieldCode, bool OtherMonths, bool? IsConditional = null);
+/// <param name="Guard">✎ integ-ms-script-rules: умова гілок (<c>MethodologyReadField.Guard</c>).</param>
+public sealed record MethodologyReadFieldInfo(int MethodologyVersionId, string FieldCode, bool OtherMonths, bool? IsConditional = null, string? Guard = null);
 
 /// <summary>✎ integ-ms-script-rules: текст версії-скрипта для дозапису виведених правил.</summary>
 /// <param name="VersionId">Версія.</param>

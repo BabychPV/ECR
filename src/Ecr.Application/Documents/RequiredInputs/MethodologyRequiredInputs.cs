@@ -127,6 +127,7 @@ public sealed class MethodologyRequiredInputs(
             .SelectMany(a => a.RequiredInputs.Where(r => r.IsMapped).Select(r => r.ColumnDefId))
             .Concat(applicable.SelectMany(a => a.Rules.SelectMany(r => MethodologyRuleMatcher.ColumnIds(r.MatchJson))))
             .Concat(applicable.SelectMany(a => a.Exclusion?.ColumnIds ?? []))
+            .Concat(applicable.SelectMany(a => a.RequiredInputs.SelectMany(r => r.Guard?.Table.ColumnIds ?? [])))
             .Distinct()
             .ToList();
 
@@ -154,16 +155,17 @@ public sealed class MethodologyRequiredInputs(
         string? rowKey = null,
         Func<int, bool>? isStored = null)
     {
-        var matchValues = neededColumnIds.ToDictionary(
-            columnId => columnId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            valueOf,
-            StringComparer.Ordinal);
+        // ✎ integ-ms-script-rules (людина: «максимально продуктивним»): значення колонок рядка — ліниво, лише ті, що справді
+        // питають правила/статус (колонки умов гілок у пакетному читанні є, але рядок не платить за них, поки поля вистачає).
+        ArgumentNullException.ThrowIfNull(neededColumnIds);
+        var matchValues = new LazyRowValues(valueOf);
 
         // ✎ 25.11 (живий прохід, банер «2 required column(s)» із 10 рядками й повторами): вимоги рядка зводяться
         // ПО КОЛОНЦІ — одне повідомлення на (рядок, колонку) з переліком методологій, а не на кожну методологію;
         // повтор тієї самої методології (дві прив'язки, обидві гілки) — один код.
         var missing = new RequiredInputCollector();
         var anyMatched = false;
+        Dictionary<Ecr.Scripting.BranchGuard.BoundBranchGuard, Ecr.Scripting.BranchGuard.BoundBranchGuard.RowGuards>? rowGuards = null;
         List<(ApplicableMethodology Applied, LocalizedRequiredInput Required)>? ruleKeys = null;
 
         foreach (var applied in applicable)
@@ -266,7 +268,43 @@ public sealed class MethodologyRequiredInputs(
                     continue;
                 }
 
-                missing.Add(applied, required, humanBatch);
+                // ✎ integ-ms-script-rules (людина: «блокувати лише тоді, коли гілка справді виконується для рядка, а інакше нічого
+                // не вимагати»): поле лише з гілки — умова гілки над значеннями ЦЬОГО рядка (уже прочитаними, без звернень до бази;
+                // кожна умова — раз на рядок і лише коли поля бракує). Гілка не виконується — нічого; умову не обчислити через
+                // порожнє поле умови — вимога до НЬОГО (рушій прочитав би його й не порахував рядок); умову не розпізнано —
+                // попередження.
+                var effective = required;
+                if (required.Guard is { } guard)
+                {
+                    rowGuards ??= new Dictionary<Ecr.Scripting.BranchGuard.BoundBranchGuard, Ecr.Scripting.BranchGuard.BoundBranchGuard.RowGuards>(
+                        ReferenceEqualityComparer.Instance);
+                    if (!rowGuards.TryGetValue(guard.Table, out var row))
+                    {
+                        rowGuards[guard.Table] = row = guard.Table.ForRow(isFilled, valueOf);
+                    }
+
+                    var verdict = row.Evaluate(guard.Paths);
+                    if (verdict.Outcome == Ecr.Scripting.BranchGuardOutcome.Skipped)
+                    {
+                        continue;
+                    }
+
+                    if (verdict.Outcome == Ecr.Scripting.BranchGuardOutcome.ConditionMissing)
+                    {
+                        foreach (var column in verdict.MissingColumns)
+                        {
+                            missing.Add(applied, new LocalizedRequiredInput(column, column, true, required.Severity, null, Derived: true), humanBatch);
+                        }
+
+                        continue;
+                    }
+
+                    effective = verdict.Outcome == Ecr.Scripting.BranchGuardOutcome.Unrecognized
+                        ? required with { Severity = RequiredInputSeverity.Warn, Guard = null }
+                        : required;
+                }
+
+                missing.Add(applied, effective, humanBatch);
             }
         }
 
@@ -489,12 +527,14 @@ public sealed class MethodologyRequiredInputs(
         // таблицю: перелік при відкритті, «Перевірити», подання; ворота PATCH їх не мають — збереження комірки не блокується).
         var monthResolved = new HashSet<(int Version, int Column)>();
         var unconditional = new HashSet<(int Version, int Column)>();
+        var guards = new Dictionary<(int Version, int Column), RequiredInputGuard>();
+        var undetermined = new HashSet<(int Version, int Column)>();
         var derived = derivedFor is null
             ? new Dictionary<int, IReadOnlyList<int>>()
-            : await DerivedColumnsAsync(withRules, derivedFor, ct, derivedMonth, snapshot, monthResolved, unconditional).ConfigureAwait(false);
+            : await DerivedColumnsAsync(withRules, derivedFor, ct, derivedMonth, snapshot, monthResolved, unconditional, guards, undetermined).ConfigureAwait(false);
 
-        // ✎ integ-ms-script-rules: «лише в гілці — попередження» діє для версій із правилами, ВИВЕДЕНИМИ з умови скрипта;
-        // мігровані версії з правилами людини лишаються як були (Block на кожне прочитане поле) — їх не послаблюємо мовчки.
+        // ✎ integ-ms-script-rules: поле, чию ознаку/умову ще не дозаписано (до старту), — як доти: версія з правилами, ВИВЕДЕНИМИ з
+        // умови скрипта, лише попереджає, мігрована з правилами людини — Block (не послаблюємо мовчки).
         var derivedRuleVersions = withRules
             .Where(id => rulesByVersion[id].Any() && rulesByVersion[id].All(r => r.IsDerived))
             .ToHashSet();
@@ -561,13 +601,17 @@ public sealed class MethodologyRequiredInputs(
                     // скрипт читає лише в гілці (`if gas: row.GasFactor`), не потрібне рядкам, де гілка не виконується. Пер-рядкового
                     // обліку прочитаних полів немає (трасування вимкнене, D-565), а поле запису читання гілки не знає — тож для таких
                     // версій виведена вимога лише ПОПЕРЕДЖАЄ; Block — коли застосовність рядка задають правила.
+                    // ✎ integ-ms-script-rules: поле на кожному шляху — як було; поле лише з гілки з умовою — той самий рівень, але для
+                    // рядка, де гілка виконується (Guard, EvaluateRow); без умови (не розпізнано чи ще не дозаписано) — попередження.
                     .Select(c => new LocalizedRequiredInput(
                         c, c, true,
                         DerivedSeverity(
                             scriptWithoutRules.Contains(version.Id),
                             monthResolved.Contains((version.Id, c)),
-                            derivedRuleVersions.Contains(version.Id) && !unconditional.Contains((version.Id, c))),
-                        null, Derived: true, ByMonth: monthResolved.Contains((version.Id, c)))),
+                            !unconditional.Contains((version.Id, c)) && !guards.ContainsKey((version.Id, c))
+                            && (!undetermined.Contains((version.Id, c)) || derivedRuleVersions.Contains(version.Id))),
+                        null, Derived: true, ByMonth: monthResolved.Contains((version.Id, c)),
+                        Guard: unconditional.Contains((version.Id, c)) ? null : guards.GetValueOrDefault((version.Id, c)))),
             ];
 
             result.Add(new ApplicableMethodology(
@@ -611,10 +655,17 @@ public sealed class MethodologyRequiredInputs(
     /// <param name="monthResolved">✎ P-1129-MONTHWARN: сюди додаються (версія, колонка), знайдені ЛИШЕ через місячний розв'язувач (точне
     /// читання тієї самої колонки тією самою версією — не місячне).</param>
     /// <param name="unconditional">✎ integ-ms-script-rules: сюди додаються (версія, колонка), які скрипт читає на кожному шляху до виходу.</param>
+    /// <param name="undetermined">✎ integ-ms-script-rules: сюди додаються поля, чию ознаку чи умову гілок ще не дозаписано.</param>
+    /// <param name="guards">
+    /// ✎ integ-ms-script-rules: сюди додаються умови гілок полів «лише в гілці» (таблиця умов версії прив'язується до колонок
+    /// таблиці РАЗ на версію; розбір — кеш процесу за текстом). Нерозпізнане поле сюди не потрапляє.
+    /// </param>
     internal async Task<Dictionary<int, IReadOnlyList<int>>> DerivedColumnsAsync(
         IReadOnlyCollection<int> versionIds, TableDef table, CancellationToken ct,
         int? month = null, TemplateVersionSnapshot? snapshot = null, ISet<(int Version, int Column)>? monthResolved = null,
-        ISet<(int Version, int Column)>? unconditional = null)
+        ISet<(int Version, int Column)>? unconditional = null,
+        IDictionary<(int Version, int Column), RequiredInputGuard>? guards = null,
+        ISet<(int Version, int Column)>? undetermined = null)
     {
         var result = new Dictionary<int, IReadOnlyList<int>>();
         if (versionIds.Count == 0)
@@ -646,9 +697,27 @@ public sealed class MethodologyRequiredInputs(
 
             var found = version
                 .Where(f => f.FieldCode.Length > 0 && !f.OtherMonths)
-                .Select(f => (Column: ColumnOf(f.FieldCode), Required: f.IsConditional == false))
+                .Select(f => (Column: ColumnOf(f.FieldCode), Required: f.IsConditional == false, f.Guard,
+                    Undetermined: f.IsConditional is null || (f.IsConditional == true && f.Guard is null)))
                 .Where(f => f.Column.Id is not null)
                 .ToList();
+            foreach (var field in found.Where(f => f.Undetermined))
+            {
+                undetermined?.Add((version.Key, field.Column.Id!.Value));
+            }
+
+            if (guards is not null
+                && Ecr.Scripting.BranchGuard.Parse(version.FirstOrDefault(f => f.FieldCode.Length == 0)?.Guard) is { } conditions)
+            {
+                var bound = conditions.Bind(code => ColumnOf(code) is { Id: { } id } ? (id, KindOf(table.Columns.FirstOrDefault(c => c.Id == id))) : null);
+                foreach (var field in found.Where(f => !f.Required && f.Guard is not null))
+                {
+                    if (Ecr.Scripting.BranchGuard.ParsePaths(field.Guard) is { } paths)
+                    {
+                        guards[(version.Key, field.Column.Id!.Value)] = new RequiredInputGuard(bound, paths);
+                    }
+                }
+            }
 
             // ✎ integ-ms-script-rules: поле, обов'язкове на КОЖНОМУ шляху до виходу (ScriptRequiredReads, IsConditional = false), —
             // кандидат на Block; null (до дозапису) і «лише в гілці» — попередження.
@@ -671,6 +740,61 @@ public sealed class MethodologyRequiredInputs(
         return result;
     }
 
+
+    /// <summary>
+    /// ✎ integ-ms-script-rules: значення колонок рядка за ключем-Id (текст) — обчислюються при першому запиті й запам'ятовуються
+    /// на рядок; ключ не число — колонки немає (як у словнику колонок зіставлення).
+    /// </summary>
+    private sealed class LazyRowValues(Func<int, string?> valueOf) : IReadOnlyDictionary<string, string?>
+    {
+        private Dictionary<string, string?>? seen;
+
+        public int Count => seen?.Count ?? 0;
+
+        public IEnumerable<string> Keys => seen?.Keys ?? Enumerable.Empty<string>();
+
+        public IEnumerable<string?> Values => seen?.Values ?? Enumerable.Empty<string?>();
+
+        public string? this[string key] => TryGetValue(key, out var value) ? value : throw new KeyNotFoundException(key);
+
+        public bool ContainsKey(string key) => TryGetValue(key, out _);
+
+        public bool TryGetValue(string key, out string? value)
+        {
+            if (seen is not null && seen.TryGetValue(key, out value))
+            {
+                return true;
+            }
+
+            if (!int.TryParse(key, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var columnId))
+            {
+                value = null;
+                return false;
+            }
+
+            value = valueOf(columnId);
+            (seen ??= new Dictionary<string, string?>(StringComparer.Ordinal))[key] = value;
+            return true;
+        }
+
+        public IEnumerator<KeyValuePair<string, string?>> GetEnumerator()
+            => (seen ?? []).GetEnumerator();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    /// <summary>✎ integ-ms-script-rules: як рантайм скрипта подає значення колонки (для умов гілок).</summary>
+    private static Ecr.Scripting.GuardColumnKind KindOf(ColumnDef? column)
+        => column is not null
+            ? column.DataType switch
+            {
+                CellDataType.Int or CellDataType.Decimal => Ecr.Scripting.GuardColumnKind.Number,
+                CellDataType.String => Ecr.Scripting.GuardColumnKind.Text,
+                CellDataType.Lookup => Ecr.Scripting.GuardColumnKind.Registry,
+                CellDataType.Bool => Ecr.Scripting.GuardColumnKind.Bool,
+                _ => Ecr.Scripting.GuardColumnKind.Other,
+            }
+            : Ecr.Scripting.GuardColumnKind.Other;
 
     /// <summary>Значення комірки як текст — та сама умова «заповнено», що й у зіставленні правил.</summary>
     /// <remarks>

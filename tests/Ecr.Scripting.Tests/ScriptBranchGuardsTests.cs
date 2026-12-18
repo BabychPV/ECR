@@ -130,6 +130,15 @@ public sealed class ScriptBranchGuardsTests
     }
 
     [Fact]
+    public void Поле_через_key_має_умову_не_розпізнано_як_доти()
+    {
+        var set = Guards("output O : t = key(row.F) == \"x\" ? 1 : 0;");
+        Assert.True(set.Fields.TryGetValue("F", out var guard));
+        var paths = BranchGuard.ParsePaths(guard);
+        Assert.True(paths is null || paths.All(p => p is null), guard);
+    }
+
+    [Fact]
     public void Розбір_кешується_за_текстом()
     {
         var set = Guards("reject when row.K == \"x\";\noutput O : t = row.A;");

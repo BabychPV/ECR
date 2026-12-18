@@ -126,7 +126,17 @@ public sealed record LocalizedRule(string Code, int Priority, string MatchJson, 
 /// методологом. Блокує подання (і «Перевірити» показує), але НЕ збереження комірки (люди заповнюють рядки поступово).
 /// </param>
 /// <param name="ByMonth">✎ integ-missing-inputs-optional: колонку знайдено місячним розв'язувачем (<c>_Mnn</c> / псевдонім) - місячні дані.</param>
+/// <param name="Guard">
+/// ✎ integ-ms-script-rules (людина: «блокувати лише тоді, коли гілка справді виконується для рядка»): поле скрипт читає лише в
+/// гілці — вимога діє для рядка, лише коли умова гілки для нього істинна (<see cref="RequiredInputGuard"/>); <c>null</c> — завжди.
+/// </param>
 public sealed record LocalizedRequiredInput(
     int ColumnDefId, int SourceColumnDefId, bool IsMapped, RequiredInputSeverity Severity, LocalizedText? HintL10n,
     bool Derived = false,
-    bool ByMonth = false);
+    bool ByMonth = false,
+    RequiredInputGuard? Guard = null);
+
+/// <summary>✎ integ-ms-script-rules: умова гілок виведеної вимоги — таблиця умов версії, прив'язана до колонок, і шляхи поля.</summary>
+/// <param name="Table">Таблиця умов версії (одна на версію й таблицю; умова обчислюється раз на рядок).</param>
+/// <param name="Paths">Шляхи поля (<see cref="Ecr.Scripting.BranchGuard.ParsePaths"/>).</param>
+public sealed record RequiredInputGuard(Ecr.Scripting.BranchGuard.BoundBranchGuard Table, int[]?[] Paths);

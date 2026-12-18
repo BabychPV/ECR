@@ -10,7 +10,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// <summary>
 /// ✎ D-568: одноразовий дозапис <c>calc.MethodologyReadField</c> для версій-скриптів, опублікованих до D-568 (у них переліку
 /// немає): скрипт компілюється, і поля власної таблиці записуються тим самим правилом, що й при публікації
-/// (<see cref="ScriptReadFields.Of"/>).
+/// (<see cref="ScriptReadFields"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -86,7 +86,7 @@ public sealed partial class MethodologyReadFieldsBackfill(EcrDbContext db, ILogg
                         && (!db.MethodologyReadFields.Any(f => f.MethodologyVersionId == v.Id)
                             || (v.ScriptText != null && v.ScriptText != ""
                                 && db.MethodologyReadFields.Any(f => f.MethodologyVersionId == v.Id
-                                                                 && f.IsConditional == null
+                                                                 && (f.IsConditional == null || (f.IsConditional == true && f.Guard == null))
                                                                  && f.FieldCode != MethodologyReadField.RecordedMarker
                                                                  && f.FieldCode != MethodologyReadField.AllFields))))
             .OrderBy(v => v.Id)
@@ -117,7 +117,11 @@ public sealed partial class MethodologyReadFieldsBackfill(EcrDbContext db, ILogg
                 var compiled = Ecr.Scripting.ScriptCompiler
                     .Compile(version.ScriptText ?? string.Empty, new Ecr.Scripting.ScriptCompileOptions(version.NumericMode, version.Library))
                     .Script;
-                fields = compiled is null ? null : ScriptReadFields.Of(compiled);
+                fields = compiled is null
+                    ? null
+                    : ScriptReadFields.Of(
+                        compiled,
+                        Ecr.Scripting.ScriptBranchGuards.Of(compiled, await EntryIdsAsync(compiled, ct).ConfigureAwait(false)));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -135,9 +139,9 @@ public sealed partial class MethodologyReadFieldsBackfill(EcrDbContext db, ILogg
                 // Версію без тексту скрипта запит не вибирає зовсім: виводити нема з чого, перелік лишається як записали.
                 if (fields is null)
                 {
-                    foreach (var field in stale.Where(f => f.IsConditional is null))
+                    foreach (var field in stale.Where(f => f.IsConditional is null || (f.IsConditional == true && f.Guard is null)))
                     {
-                        field.WithConditional(true);
+                        field.WithConditional(true).WithGuard(Ecr.Scripting.ScriptBranchGuards.Unrecognized);
                     }
 
                     continue;
@@ -146,7 +150,8 @@ public sealed partial class MethodologyReadFieldsBackfill(EcrDbContext db, ILogg
                 db.MethodologyReadFields.RemoveRange(stale);
             }
 
-            db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, MethodologyReadField.RecordedMarker, otherMonths: false));
+            db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, MethodologyReadField.RecordedMarker, otherMonths: false)
+                .WithGuard(fields?.FirstOrDefault(f => f.FieldCode.Length == 0)?.Guard));
             if (fields is null)
             {
                 unknown++;
@@ -157,7 +162,9 @@ public sealed partial class MethodologyReadFieldsBackfill(EcrDbContext db, ILogg
             foreach (var field in fields
                          .Where(f => f.FieldCode.Length is > 0 and <= MethodologyReadField.MaxFieldCodeLength))
             {
-                db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, field.FieldCode, field.OtherMonths).WithConditional(field.IsConditional));
+                db.MethodologyReadFields.Add(new MethodologyReadField(version.Id, field.FieldCode, field.OtherMonths)
+                    .WithConditional(field.IsConditional)
+                    .WithGuard(field.Guard));
             }
         }
 
@@ -173,6 +180,58 @@ public sealed partial class MethodologyReadFieldsBackfill(EcrDbContext db, ILogg
         }
 
         return versions.Count;
+    }
+
+    /// <summary>
+    /// ✎ integ-ms-script-rules: Id записів <c>entry()</c> скрипта (для умов гілок) — одним запитом на всі записи версії; код без
+    /// регістру, як <c>ScriptRuntime.EntryKey</c>.
+    /// </summary>
+    private readonly Dictionary<string, int?> definitionsByCode = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<int, Dictionary<string, long>> entriesByDefinition = [];
+
+    private async Task<Func<string, string, long?>> EntryIdsAsync(Ecr.Scripting.CompiledScript script, CancellationToken ct)
+    {
+        if (script.RegistryEntries.Count == 0)
+        {
+            return static (_, _) => null;
+        }
+
+        // Записи довідника — раз на прогін дозапису (кеш за довідником), не на кожну версію.
+        var found = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        foreach (var registry in script.RegistryEntries.Select(e => e.RegistryCode).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!definitionsByCode.TryGetValue(registry, out var definitionId))
+            {
+                definitionsByCode[registry] = definitionId = await db.RegistryDefs.AsNoTracking()
+                    .Where(d => d.Code == registry)
+                    .Select(d => (int?)d.Id)
+                    .FirstOrDefaultAsync(ct)
+                    .ConfigureAwait(false);
+            }
+
+            if (definitionId is not { } defId)
+            {
+                continue;
+            }
+
+            if (!entriesByDefinition.TryGetValue(defId, out var codes))
+            {
+                entriesByDefinition[defId] = codes = (await db.RegistryEntries.AsNoTracking()
+                        .Where(e => e.RegistryDefId == defId)
+                        .Select(e => new { e.Id, Code = e.Code.ToString() })
+                        .ToListAsync(ct)
+                        .ConfigureAwait(false))
+                    .GroupBy(e => e.Code, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
+            }
+
+            foreach (var (code, id) in codes)
+            {
+                found.TryAdd(registry + "\u0001" + code, id);
+            }
+        }
+
+        return (registry, code) => found.TryGetValue(registry + "\u0001" + code, out var id) ? id : null;
     }
 
     [LoggerMessage(Level = LogLevel.Warning,

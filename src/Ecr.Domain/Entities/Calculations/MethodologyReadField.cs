@@ -68,4 +68,20 @@ public sealed class MethodologyReadField : Entity<int>
         IsConditional = isConditional;
         return this;
     }
+
+    /// <summary>
+    /// ✎ integ-ms-script-rules (людина: «блокувати лише тоді, коли гілка справді виконується для рядка»): у рядку-маркері
+    /// (<see cref="RecordedMarker"/>) — таблиця умов гілок версії; у рядку поля «лише в гілці» — шляхи до читання посиланнями на
+    /// умови (<c>ScriptBranchGuards</c>), <c>"?"</c> — не розпізнано. <c>null</c> — не визначено (запис до ознаки) або поле
+    /// читається на кожному шляху.
+    /// </summary>
+    public string? Guard { get; private set; }
+
+    /// <summary>Записує умову гілок.</summary>
+    /// <param name="guard">Умова (див. <see cref="Guard"/>).</param>
+    public MethodologyReadField WithGuard(string? guard)
+    {
+        Guard = guard;
+        return this;
+    }
 }

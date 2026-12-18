@@ -483,8 +483,10 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         var wanted = fields
             .Where(f => !string.IsNullOrWhiteSpace(f.FieldCode))
             .GroupBy(f => f.FieldCode.Trim(), StringComparer.OrdinalIgnoreCase)
-            .Select(g => (Code: g.Key, OtherMonths: g.Any(f => f.OtherMonths), Conditional: g.All(f => f.IsConditional)))
-            .Prepend((Code: MethodologyReadField.RecordedMarker, OtherMonths: false, Conditional: true))
+            .Select(g => (Code: g.Key, OtherMonths: g.Any(f => f.OtherMonths), Conditional: g.All(f => f.IsConditional),
+                Guard: g.All(f => f.IsConditional) ? g.Select(f => f.Guard).FirstOrDefault(x => x is not null) : null))
+            .Prepend((Code: MethodologyReadField.RecordedMarker, OtherMonths: false, Conditional: true,
+                Guard: fields.FirstOrDefault(f => f.FieldCode.Length == 0)?.Guard))
             .ToList();
 
         // ✎ Огляд b9, п. 4: рядків понад стелю — частковий перелік дав би вставку поля, що вже лежить за стелею
@@ -500,9 +502,9 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                 .Where(f => f.MethodologyVersionId == versionId)
                 .ExecuteDeleteAsync(ct)
                 .ConfigureAwait(false);
-            foreach (var (code, otherMonths, conditional) in wanted)
+            foreach (var (code, otherMonths, conditional, guard) in wanted)
             {
-                db.MethodologyReadFields.Add(new MethodologyReadField(versionId, code, otherMonths).WithConditional(conditional));
+                db.MethodologyReadFields.Add(new MethodologyReadField(versionId, code, otherMonths).WithConditional(conditional).WithGuard(guard));
             }
 
             return;
@@ -519,12 +521,17 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             {
                 row.WithConditional(match.Conditional);
             }
+
+            if (match.Code is not null && !string.Equals(row.Guard, match.Guard, StringComparison.Ordinal))
+            {
+                row.WithGuard(match.Guard);
+            }
         }
 
-        foreach (var (code, otherMonths, conditional) in wanted.Where(w => !existing.Exists(
+        foreach (var (code, otherMonths, conditional, guard) in wanted.Where(w => !existing.Exists(
                      e => string.Equals(e.FieldCode, w.Code, StringComparison.OrdinalIgnoreCase) && e.OtherMonths == w.OtherMonths)))
         {
-            db.MethodologyReadFields.Add(new MethodologyReadField(versionId, code, otherMonths).WithConditional(conditional));
+            db.MethodologyReadFields.Add(new MethodologyReadField(versionId, code, otherMonths).WithConditional(conditional).WithGuard(guard));
         }
     }
 
@@ -1153,7 +1160,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
             .Where(f => ids.Contains(f.MethodologyVersionId))
             .OrderBy(f => f.MethodologyVersionId)
             .ThenBy(f => f.FieldCode)
-            .Select(f => new MethodologyReadFieldInfo(f.MethodologyVersionId, f.FieldCode, f.OtherMonths, f.IsConditional))
+            .Select(f => new MethodologyReadFieldInfo(f.MethodologyVersionId, f.FieldCode, f.OtherMonths, f.IsConditional, f.Guard))
             .Take(MaxReadFields)
             .ToListAsync(ct)
             .ConfigureAwait(false);

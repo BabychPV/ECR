@@ -111,7 +111,7 @@ public sealed class ScriptMaterializer(
         await methodologies.ReplaceDependenciesAsync(methodologyId, dependencies, ct).ConfigureAwait(false);
 
         // ✎ D-568: поля власної таблиці, які читає скрипт (прохід читача — RecalculationJob.ReaderPeriodsOfOwnersAsync).
-        await methodologies.ReplaceScriptReadFieldsAsync(versionId, ScriptReadFields.Of(script), ct).ConfigureAwait(false);
+        await methodologies.ReplaceScriptReadFieldsAsync(versionId, await ReadFieldsAsync(script, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
         await ReplaceRegistryUsesAsync(versionId, script, ct).ConfigureAwait(false);
         await ReplaceDerivedRulesAsync(versionId, script, environment.RowTables, ct).ConfigureAwait(false);
 
@@ -228,8 +228,29 @@ public sealed class ScriptMaterializer(
         await ReplaceRegistryUsesAsync(versionId, script, ct).ConfigureAwait(false);
 
         // ✎ D-568: поля власної таблиці, які читає скрипт.
-        await methodologies.ReplaceScriptReadFieldsAsync(versionId, ScriptReadFields.Of(script), ct).ConfigureAwait(false);
+        await methodologies.ReplaceScriptReadFieldsAsync(versionId, await ReadFieldsAsync(script, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
         await ReplaceDerivedRulesAsync(versionId, script, environment.RowTables, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// ✎ integ-ms-script-rules: поля читання з умовами гілок (<see cref="ScriptBranchGuards"/>) — записи <c>entry()</c> розв'язуються
+    /// тут, раз на збереження версії, щоб умову рядка обчислювали без звернень до бази.
+    /// </summary>
+    private async Task<IReadOnlyList<ScriptReadField>> ReadFieldsAsync(CompiledScript script, CancellationToken ct)
+    {
+        var entries = new Dictionary<(string, string), long?>();
+        foreach (var entry in script.RegistryEntries)
+        {
+            var key = (entry.RegistryCode.ToUpperInvariant(), entry.EntryCode.ToUpperInvariant());
+            if (!entries.ContainsKey(key))
+            {
+                entries[key] = await EntryIdAsync(entry.RegistryCode, entry.EntryCode, ct).ConfigureAwait(false);
+            }
+        }
+
+        return ScriptReadFields.Of(
+            script,
+            ScriptBranchGuards.Of(script, (registry, code) => entries.GetValueOrDefault((registry.ToUpperInvariant(), code.ToUpperInvariant()))));
     }
 
     /// <summary>
