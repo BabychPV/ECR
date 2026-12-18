@@ -65,6 +65,18 @@ public static class FormulaOverrideMigration
                 policies[table.Id] = policy = FormulaOverridePolicy.For(table);
             }
 
+            // ✎ D-603: ручне значення замість PI переїжджає з видом і прив'язкою як є (рядок позначки лише міняє колонку):
+            // дозвіл — властивість прив'язки, а не формули. Втрачається лише там, де ціль рахує формула.
+            if (mark.SourceKind == Domain.Entities.Documents.CellOverrideSourceKind.Pi)
+            {
+                if (policy.FormulaOf(mark.RowKey, column) is not null || column.IsComputed)
+                {
+                    lost.Add(mark);
+                }
+
+                continue;
+            }
+
             // ✎ Аудит 31.10 (F2): комірку в цільовій версії не рахує жодна формула — це не втрата ручного значення, а
             // звичайне введене значення (<see cref="Unformulated"/>); повертати їй <c>IsCalculated = 1</c> не можна.
             if (policy.FormulaOf(mark.RowKey, column) is null && !column.IsComputed)
@@ -104,7 +116,9 @@ public static class FormulaOverrideMigration
 
         foreach (var mark in marks)
         {
-            if (targetColumnOf(mark.Address.ColumnDefId) is not { } columnId
+            // ✎ D-603: позначка PI — не «формула, якої вже немає»: її значення не стає звичайним введеним.
+            if (mark.SourceKind == Domain.Entities.Documents.CellOverrideSourceKind.Pi
+                || targetColumnOf(mark.Address.ColumnDefId) is not { } columnId
                 || !target.ColumnsById.TryGetValue(columnId, out var column)
                 || column.IsComputed
                 || !tables.TryGetValue(column.TableDefId, out var table))

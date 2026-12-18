@@ -308,11 +308,13 @@ public sealed class ImportDiffBuilder
                 // ✎ D-461: комірка формули, що ЗАРАЗ дозволяє ручне значення, і рішення доступу дозволило запис саме як
                 // ручне значення (право `Document.OverrideFormula`, решта правил) — значення з книги стає ручним
                 // значенням замість формули («буде замінено формулу» в перегляді), а не відмовою.
+                // ✎ D-603: комірка, прив'язана до PI, — так само (`ViaSourceOverride`): значення з книги стає ручним значенням
+                // замість PI з причиною «Excel import»; дозвіл прив'язки ще раз перевіряє запис під замком її рядка.
                 var replacesFormula = rowIds.TryGetValue(row.RowKey, out var overrideRowId)
                     && decisions.TryGetValue(new CellAddress(period, overrideRowId, column.ColumnDefId), out var overrideDecision)
                     && overrideDecision.IsAllowed
                     && overrideDecision.ViaFormulaOverride
-                    && (incoming is null || overridePolicy.Allows(row.RowKey, definition));
+                    && (incoming is null || overrideDecision.ViaSourceOverride || overridePolicy.Allows(row.RowKey, definition));
 
                 // ✎ P1 12.11 (рішення координатора): запис у перелік лишається (людина бачить, що значення з книги не
                 // ляже), але це ПОПЕРЕДЖЕННЯ — `ExcelImporter.EnsureAllOrNothing` і клієнт (`ImportPanel.isCalculatedSkip`)
