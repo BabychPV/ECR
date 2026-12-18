@@ -131,8 +131,9 @@ describe('Сід покриває ВЕСЬ каталог прав (U-11)', () =
   // seed/features/PROJECTS-unarchive.sql).
   // ✎ 2026-12-17: 63-тє — `System.ManageJobSchedules` (огляд #1307: зміна часу фонових задач і вікон викладки окремо від
   // `System.RunJob`; назви ru/kz/en — seed/features/JOBS-schedule-rights.sql).
-  it('у каталозі 63 права — рівно стільки колонок і має матриця', () => {
-    expect(codes.size).toBe(63);
+  // ✎ 2026-12-18: −1 — `Calculation.EditConstant` прибрано (integ-ms-script-rules, людина «право прибрати»).
+  it('у каталозі 62 права — рівно стільки колонок і має матриця', () => {
+    expect(codes.size).toBe(62);
   });
 
   it('кожне право має назву в каталозі рядків', () => {
