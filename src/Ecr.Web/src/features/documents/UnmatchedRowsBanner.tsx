@@ -427,6 +427,16 @@ function AllowedValues({ hint }: { readonly hint: UnmatchedTableHint }): JSX.Ele
   const rest = hint.options.length - shown.length;
   const methodology = hint.methodologies.join(', ');
 
+  // ✎ integ-ms-script-rules: умову скрипта не розкладено на значення — чесно так і сказати, з її текстом.
+  if (hint.unrecognizedCondition !== null) {
+    return (
+      <Text size="sm" data-testid="document-unmatched-rows-unrecognized">
+        {t('document.unmatchedRows.conditionUnrecognized', { condition: hint.unrecognizedCondition })}
+        {methodology.length > 0 && ` · ${t('document.unmatchedRows.methodology', { name: methodology })}`}
+      </Text>
+    );
+  }
+
   return (
     <Text size="sm" data-testid="document-unmatched-rows-allowed">
       {t('document.unmatchedRows.allowed', { column: hint.columns.join(', '), values: shown.join(', ') })}

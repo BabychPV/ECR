@@ -9,7 +9,7 @@ import { arrange, createEditor, Editor, editorContext, ok, recalculate, TableCal
  * невдалих кроків, 0 проблем (живий doc 96, LTD-A41). Тепер після перерахунку:
  *   (а) сервер віддає проблему `MissingInputs` з правилом, що закрило рядок, і колонкою, яку треба заповнити;
  *   (б) банер над сіткою — окрема група «… — 1 row: input data missing», підказка «формулам бракує вихідних даних»,
- *       рядок «Row 2 · rule ONLY_GAS: fill «A»»; клік відкриває таблицю й підсвічує комірку рядка.
+ *       рядок «Row 2 · rule row.KIND == "Gas": fill «A»»; клік відкриває таблицю й підсвічує комірку рядка.
  *
  * Фікстура — повністю через публічний API (прийом `calculationIssues.spec.ts`): шаблон з аркушем S1 і таблицею TCALC
  * (A Decimal, KIND String, OUT Calculated) -> проєкт -> документ -> два рядки «Gas» (A = 4 і A порожня) -> методологія з
@@ -46,7 +46,7 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
   }
   await recalculate(page, arranged);
 
-  // 1. Сервер: рівно одна проблема — рядок № 2 без A, вид MissingInputs, правило ONLY_GAS, колонка A.
+  // 1. Сервер: рівно одна проблема — рядок № 2 без A, вид MissingInputs, правило-умова row.KIND == "Gas", колонка A.
   const issuesUrl = `/api/v1/documents/${String(arranged.documentId)}/calculation-issues?periodKey=${String(arranged.periodKey)}`;
   await expect
     .poll(async () => (await ok<IssuesResponse>(await page.request.get(issuesUrl), 'проблеми розрахунку')).items.length, {
@@ -61,7 +61,7 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
     rowKey: arranged.emptyRowKey,
     kind: 'MissingInputs',
     methodologyCode: arranged.methodologyCode,
-    ruleCode: 'ONLY_GAS',
+    ruleCode: 'row.KIND == "Gas"',
   });
   expect((issues.items[0]?.columns ?? []).map((c) => c.code)).toEqual(['A']);
   // AN-164b: колонка таблиці приходить ІЗ заголовком (порожній заголовок означає «вхід поза колонками» — інший підпис).
@@ -102,7 +102,7 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
 
   // 3. Рядок — правило й колонка до заповнення; клік відкриває таблицю й підсвічує комірку рядка.
   const link = group.getByTestId('document-rejected-row-link');
-  await expect(link).toHaveText('Row 2 · rule ONLY_GAS: fill «A»');
+  await expect(link).toHaveText('Row 2 · rule row.KIND == "Gas": fill «A»');
   await expect(link).toHaveAttribute('data-row-key', arranged.emptyRowKey);
   await link.click();
   const calcItem = page.locator(`[role="treeitem"][data-tree-table]`, { hasText: 'Calculated table' });

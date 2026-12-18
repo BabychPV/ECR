@@ -113,6 +113,11 @@ export interface UnmatchedTableHint {
   readonly options: readonly string[];
   /** Назви методологій (код — лише коли назви немає). */
   readonly methodologies: readonly string[];
+  /**
+   * ✎ integ-ms-script-rules: текст умови скрипта, з якої правил не виведено (не рівності), — чесне «умову не розпізнано»
+   * замість переліку значень; `null` — перелік з правил.
+   */
+  readonly unrecognizedCondition: string | null;
 }
 
 /** Рядки без правила однієї таблиці документа (D14 + AN-69, UAT 08.11 b1). */
@@ -324,7 +329,7 @@ function hintTextOf(hint: CalculationIssueTableHint): UnmatchedTableHint {
 
   const methodologies = hint.methodologies.map((m) => localized(m.nameL10n ?? null) || m.code);
 
-  return { columns, options: [...new Set(options)], methodologies };
+  return { columns, options: [...new Set(options)], methodologies, unrecognizedCondition: hint.unrecognizedCondition ?? null };
 }
 
 function groupKey(tableCode: string, sheetCopyId: number | null): string {

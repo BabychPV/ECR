@@ -80,7 +80,7 @@ async function runScenario(page: Page, arranged: Arranged, state: { submitted: b
       message: 'сервер не записав проблему MissingInputs після перерахунку (тихий нуль)',
     })
     .toBe(1);
-  expect((await issuesOf(page, arranged))[0]).toMatchObject({ tableCode: TableCalc, rowNumber: 2, kind: 'MissingInputs', ruleCode: 'ONLY_GAS' });
+  expect((await issuesOf(page, arranged))[0]).toMatchObject({ tableCode: TableCalc, rowNumber: 2, kind: 'MissingInputs', ruleCode: 'row.KIND == "Gas"' });
   await page.goto(documentUrl);
   await revealCalcPanels(page);
   await expect(page.locator('[data-testid="document-calc-issue"][data-kind="missingInputs"]')).toHaveCount(1, { timeout: 60_000 });
