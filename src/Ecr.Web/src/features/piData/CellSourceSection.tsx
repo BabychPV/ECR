@@ -12,6 +12,7 @@ import { formatProjectTime, formatUtcMoment, piValueText, type CellEventSourceIt
 import { ComparisonCell } from './PiEventAttributes';
 import { lastCollectionItems } from './lastCollectionItems';
 import { exactDecimal } from './RawPointsTable';
+import { CellBindingBlock } from './CellBindingBlock';
 
 /** Вікно з графіком і точками — окремий лінивий чанк: відкривають його рідко, а секцію бачать у кожній комірці. */
 const CellSourceModal = lazy(async () => ({ default: (await import('./CellSourceModal')).CellSourceModal }));
@@ -140,6 +141,12 @@ function Sources({ cell, view }: { readonly cell: CellRef; readonly view: CellSo
       <Text size="xs" c="dimmed" mb="xs">
         {t('cellSource.hint')}
       </Text>
+      {/* ✎ D-603: прив'язана комірка — проміжок вікна, значення PI проти комірки, ручне значення. */}
+      {view.binding != null && (
+        <Box mb="md">
+          <CellBindingBlock binding={view.binding} unit={view.sources[view.sources.length - 1]?.targetUnitCode} />
+        </Box>
+      )}
       <Stack gap="md">
         {view.sources.map((source) => (
           <Stack key={source.mapId} gap="xs">

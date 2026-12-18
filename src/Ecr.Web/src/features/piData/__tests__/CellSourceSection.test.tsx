@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import { CellSourceSection } from '../CellSourceSection';
 import { testTheme } from '@/test/render';
-import type { CellSourceView } from '../api';
+import type { CellBindingView, CellSourceView } from '../api';
+import { piDataHref, rangeOfDates, windowText } from '../cellSourceRange';
 
 /**
  * D-463 «Звідки це значення»: секція комірки в інспекторі. Комірка без мапінгу — секції немає (порожній перелік
@@ -55,6 +57,29 @@ const Fed: CellSourceView = {
 
 const requested: string[] = [];
 
+/** Права `/me`: без права інтеграції — ні вибору діапазону, ні посилання на «Дані з PI». */
+let permissions: string[] = [];
+
+/** D-603: прив'язка M1 «з 26-го попереднього місяця по 25-те» з ручним значенням замість PI. */
+const Binding: CellBindingView = {
+  bindingId: 31,
+  aggregation: 'Sum',
+  isStep: false,
+  window: { kind: 'Custom', startMonthOffset: -1, startDay: 26, startHour: 0, endMonthOffset: 0, endDay: 26, endHour: 0 },
+  localFrom: '2026-12-26T00:00',
+  localTo: '2027-01-26T00:00',
+  fromUtc: '2026-12-25T19:00:00Z',
+  toUtc: '2027-01-25T19:00:00Z',
+  timeZoneId: 'Asia/Atyrau',
+  allowManualOverride: true,
+  piValue: '650.5000',
+  percentGood: '98.5',
+  pointCount: 31,
+  foldedAt: '2027-01-26T01:00:00Z',
+  cellValue: '700',
+  override: { value: '700', reason: 'Лічильник замінено', setBy: 'Operator', setAt: '2027-01-27T08:00:00Z' },
+};
+
 const EmptySeries = {
   fromUtc: Fed.periodFromUtc,
   toUtc: Fed.periodToUtc,
@@ -70,7 +95,9 @@ function serve(status: number, body: unknown): void {
     'fetch',
     vi.fn(async (url: string) => {
       requested.push(url);
-      const payload = url.includes('/cell-source/series')
+      const payload = url.startsWith('/api/v1/me')
+        ? { userId: 1, userName: 'u', permissions }
+        : url.includes('/cell-source/series')
         ? EmptySeries
         : url.includes('/cell-source/points')
           ? { items: [], nextCursor: null, totalCount: null }
@@ -83,17 +110,20 @@ function serve(status: number, body: unknown): void {
 function show(): void {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <MantineProvider theme={testTheme}>
-      <QueryClientProvider client={client}>
-        <CellSourceSection cell={Cell} />
-      </QueryClientProvider>
-    </MantineProvider>,
+    <MemoryRouter>
+      <MantineProvider theme={testTheme}>
+        <QueryClientProvider client={client}>
+          <CellSourceSection cell={Cell} />
+        </QueryClientProvider>
+      </MantineProvider>
+    </MemoryRouter>,
   );
 }
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  permissions = [];
 });
 
 describe('CellSourceSection', () => {
@@ -209,5 +239,100 @@ describe('CellSourceSection', () => {
       expect(requested.some((url) => url.startsWith('/api/v1/documents/7/tables/70/cell-source/series?') && url.includes('mapId=11'))).toBe(true),
     );
     expect(requested.some((url) => url.startsWith('/api/v1/documents/7/tables/70/cell-source/points?'))).toBe(true);
+  });
+
+  it('D-603: прив\'язана комірка — проміжок вікна, згортка, значення PI проти комірки і ручне значення з причиною', async () => {
+    serve(200, { ...Fed, binding: Binding });
+    show();
+
+    expect(await screen.findByText('⟦cellSource.binding⟧')).toBeTruthy();
+    expect(document.querySelector('[data-cell-binding="31"]')).not.toBeNull();
+    // Кінець вікна виключний: 26.01 00:00 → останній день 25.01.
+    expect(document.querySelector('[data-cell-binding-window]')?.textContent).toBe(
+      '⟦cellSource.bindingWindow (from=26.12.2026, to=25.01.2027)⟧',
+    );
+    expect(document.querySelector('[data-cell-binding-pi]')?.textContent).toBe('650.5 t');
+    expect(document.querySelector('[data-cell-binding-cell]')?.textContent).toBe('700 t');
+    expect(document.querySelector('[data-cell-binding-override]')?.textContent).toBe('⟦cellSource.manualOverride⟧');
+    expect(screen.getByText('Лічильник замінено')).toBeTruthy();
+    expect(screen.getByText(/Operator/)).toBeTruthy();
+  });
+
+  it('D-603: без прив\'язки блоку немає', async () => {
+    serve(200, Fed);
+    show();
+
+    await screen.findByText('\\\\AF\\Plant\\Stack01|CO');
+    expect(document.querySelector('[data-cell-binding]')).toBeNull();
+  });
+
+  it('D-603: без права інтеграції у вікні точок немає ні вибору діапазону, ні посилання на «Дані з PI»', async () => {
+    serve(200, Fed);
+    show();
+
+    fireEvent.click(await screen.findByRole('button', { name: /cellSource\.showPoints/ }));
+    await waitFor(() => expect(requested.some((url) => url.startsWith('/api/v1/me'))).toBe(true));
+    await waitFor(() => expect(document.querySelector('[data-cell-source-modal]')).not.toBeNull());
+
+    expect(document.querySelector('[data-cell-source-range]')).toBeNull();
+    expect(document.querySelector('[data-cell-source-pi-data]')).toBeNull();
+    expect(requested.some((url) => url.includes('from=') || url.includes('to='))).toBe(false);
+  });
+
+  it('D-603: з Integration.View — діапазон перезапитує точки з from/to, посилання веде в «Дані з PI» сутності й тега', async () => {
+    permissions = ['Integration.View'];
+    serve(200, Fed);
+    show();
+
+    fireEvent.click(await screen.findByRole('button', { name: /cellSource\.showPoints/ }));
+    const link = await screen.findByText('⟦cellSource.openInPiData⟧');
+    expect(link.closest('a')?.getAttribute('href')).toBe(
+      `/admin/pi-data?entity=3&tag=${encodeURIComponent('\\\\AF\\Plant\\Stack01|CO').replace(/%20/g, '+')}`,
+    );
+
+    // Поля дат заповнено вікном комірки (кінець виключний → останній день 31.03 включно → межа 01.04 00:00Z).
+    expect(await screen.findByText('⟦cellSource.rangeFrom⟧')).toBeTruthy();
+    expect(requested.some((url) => url.includes('from='))).toBe(false);
+    fireEvent.click(await screen.findByRole('button', { name: '⟦cellSource.rangeApply⟧' }));
+
+    await waitFor(() =>
+      expect(
+        requested.some(
+          (url) =>
+            url.startsWith('/api/v1/documents/7/tables/70/cell-source/series?') &&
+            url.includes('from=2026-02-28T00%3A00%3A00.000Z') &&
+            url.includes('to=2026-04-01T00%3A00%3A00.000Z'),
+        ),
+      ).toBe(true),
+    );
+    await waitFor(() =>
+      expect(
+        requested.some((url) => url.startsWith('/api/v1/documents/7/tables/70/cell-source/points?') && url.includes('from=')),
+      ).toBe(true),
+    );
+  });
+});
+
+describe('cellSourceRange', () => {
+  it('підпис проміжку: опівнічний кінець — попередній день, інакше з годинами', () => {
+    expect(windowText('2026-12-26T00:00', '2027-01-26T00:00')).toEqual({ from: '26.12.2026', to: '25.01.2027' });
+    expect(windowText('2026-12-26T06:00', '2027-01-26T06:00')).toEqual({ from: '26.12.2026 06:00', to: '26.01.2027 06:00' });
+    expect(windowText(null, '2027-01-26T00:00')).toBeNull();
+  });
+
+  it('діапазон із дат: кінець включно, не довше 366 діб, не обернений', () => {
+    expect(rangeOfDates('2026-01-01', '2026-01-10')).toEqual({
+      fromUtc: '2026-01-01T00:00:00.000Z',
+      toUtc: '2026-01-11T00:00:00.000Z',
+    });
+    expect(rangeOfDates('2026-01-01', '2027-01-01')).not.toBeNull();
+    expect(rangeOfDates('2026-01-01', '2027-01-02')).toBeNull();
+    expect(rangeOfDates('2026-01-01', '2026-12-31')).not.toBeNull();
+    expect(rangeOfDates('2026-01-10', '2026-01-01')).toBeNull();
+    expect(rangeOfDates('', '2026-01-01')).toBeNull();
+  });
+
+  it('посилання на «Дані з PI» — лише параметри, які читає сторінка', () => {
+    expect(piDataHref({ sourceEntityId: 5, sourcePath: 'A|B C' })).toBe('/admin/pi-data?entity=5&tag=A%7CB+C');
   });
 });

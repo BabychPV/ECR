@@ -9136,6 +9136,13 @@ export interface paths {
                     rowKey?: string;
                     /** @description Колонка (`ColumnDto.id` зрізу). */
                     columnDefId?: number;
+                    /**
+                     * @description ✎ D-603: початок довільного діапазону точок (UTC) — лише з `Integration.View`/`Integration.Manage`;
+                     *     без права — `404`, як невидима комірка. Разом із to, не довше 366 діб.
+                     */
+                    from?: string;
+                    /** @description ✎ D-603: кінець діапазону (UTC, виключно). */
+                    to?: string;
                 };
                 header?: never;
                 path: {
@@ -9181,6 +9188,17 @@ export interface paths {
                         "text/plain": components["schemas"]["ProblemDetails"];
                     };
                 };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
             };
         };
         put?: never;
@@ -9212,6 +9230,10 @@ export interface paths {
                     cursor?: string;
                     /** @description Розмір сторінки 1..500; `0` — 100. */
                     limit?: number;
+                    /** @description ✎ D-603: початок довільного діапазону (UTC) — лише з правом інтеграції. */
+                    from?: string;
+                    /** @description ✎ D-603: кінець діапазону (UTC, виключно). */
+                    to?: string;
                 };
                 header?: never;
                 path: {
@@ -9297,6 +9319,10 @@ export interface paths {
                     mapId?: number;
                     /** @description Кількість кошиків 1..2000; `0` — 500. */
                     buckets?: number;
+                    /** @description ✎ D-603: початок довільного діапазону (UTC) — лише з правом інтеграції. */
+                    from?: string;
+                    /** @description ✎ D-603: кінець діапазону (UTC, виключно). */
+                    to?: string;
                 };
                 header?: never;
                 path: {
@@ -43899,6 +43925,64 @@ export interface components {
             /** @description Поле в джерелі. */
             sourceField: string;
         };
+        /** @description ✎ D-603: прив'язка комірки до PI у «Звідки це значення». */
+        CellBindingView: {
+            /** @description Згортка вікна. */
+            aggregation: components["schemas"]["AggregationKind"];
+            /** @description Чи можна замінити значення PI ручним. */
+            allowManualOverride: boolean;
+            /**
+             * Format: int32
+             * @description Прив'язка (`ext.CellSourceBinding`).
+             */
+            bindingId: number;
+            /**
+             * Format: decimal
+             * @description Число в комірці.
+             */
+            cellValue: null | string;
+            /**
+             * Format: date-time
+             * @description Коли згорнуто (UTC).
+             */
+            foldedAt: null | string;
+            /**
+             * Format: date-time
+             * @description Початок вікна, UTC; `null` — місяць колонки поза періодом.
+             */
+            fromUtc: null | string;
+            /** @description Ряд ступінчастий. */
+            isStep: boolean;
+            /** @description Початок вікна цієї комірки в поясі проєкту (`yyyy-MM-ddTHH:mm`), включно. */
+            localFrom: null | string;
+            /** @description Кінець вікна в поясі проєкту, виключно. */
+            localTo: null | string;
+            override: null | components["schemas"]["CellPiOverrideView"];
+            /**
+             * Format: decimal
+             * @description Покриття вікна, %.
+             */
+            percentGood: null | string;
+            /**
+             * Format: decimal
+             * @description Останнє значення PI (`ext.CellSourceValue`); `null` — немає придатних точок або ще не згорнуто.
+             */
+            piValue: null | string;
+            /**
+             * Format: int32
+             * @description Точок у згортці; `null` — синк ще не згортав.
+             */
+            pointCount: null | number;
+            /** @description Пояс проєкту. */
+            timeZoneId: string;
+            /**
+             * Format: date-time
+             * @description Кінець вікна, UTC (виключно).
+             */
+            toUtc: null | string;
+            /** @description Вікно прив'язки (вид і межі). */
+            window: components["schemas"]["CellWindowDto"];
+        };
         /** @description ✎ C-1 (D-475): стан помилки формули комірки зрізу. */
         CellCalcErrorDto: {
             /** @description Код (`#DIV/0`, `#REF`, `#VALUE`, `#UNIT`, `#BUDGET`, `#N/A`, `#MULTI`…). */
@@ -44198,6 +44282,23 @@ export interface components {
              */
             pattern?: null | string;
         };
+        /** @description ✎ D-603: позначка ручного значення замість PI (`doc.CellFormulaOverride`, вид PI). */
+        CellPiOverrideView: {
+            /** @description Чинна причина. */
+            reason: string;
+            /**
+             * Format: date-time
+             * @description Коли (UTC).
+             */
+            setAt: string;
+            /** @description Хто поставив (ім'я); `null` — користувача немає. */
+            setBy: null | string;
+            /**
+             * Format: decimal
+             * @description Ручне значення (число в комірці).
+             */
+            value: null | string;
+        };
         /** @description Подія журналу покриття. */
         CellSourceEvent: {
             /**
@@ -44295,6 +44396,7 @@ export interface components {
         };
         /** @description Звідки комірка отримує значення з PI. */
         CellSourceView: {
+            binding?: null | components["schemas"]["CellBindingView"];
             /** @description D-465: події PI, що ведуть рядок комірки (рядок `EF-…`); порожньо — не рядок події. */
             eventSources: components["schemas"]["CellEventSourceItem"][];
             /**
@@ -44312,6 +44414,18 @@ export interface components {
              * @description Кінець вікна згортки (UTC, виключно).
              */
             periodToUtc: null | string;
+            /**
+             * Format: date-time
+             * @description ✎ D-603: початок діапазону, за яким пораховано точки (`pointCount`), UTC; без параметрів — вікно комірки.
+             */
+            rangeFromUtc?: null | string;
+            /** @description ✎ D-603: діапазон названо запитом (`from`/`to`, лише з правом інтеграції). */
+            rangeIsCustom?: boolean;
+            /**
+             * Format: date-time
+             * @description ✎ D-603: кінець діапазону точок (UTC, виключно).
+             */
+            rangeToUtc?: null | string;
             /** @description Мапінги, що живлять комірку; порожньо — значення не з PI. */
             sources: components["schemas"]["CellSourceItem"][];
             /**
