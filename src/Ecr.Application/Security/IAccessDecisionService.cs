@@ -80,6 +80,49 @@ public interface IAccessDecisionService
     /// <param name="ct">Токен скасування.</param>
     public Task<EditDecision> CanReadDocumentAsync(AccessProfile profile, long documentId, int? periodKey, CancellationToken ct);
 
+    /// <summary>
+    /// ✎ D-603/D-118 (пакетний запис): <see cref="CanReadDocumentAsync(AccessProfile, long, CancellationToken)"/> для
+    /// багатьох документів. Документа, якого немає, у словнику немає — викликач питає поштучно й отримує ту саму відмову.
+    /// </summary>
+    /// <param name="profile">Профіль прав.</param>
+    /// <param name="documentIds">Документи.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Документ → рішення, рівне поштучному.</returns>
+    public async Task<IReadOnlyDictionary<long, EditDecision>> CanReadDocumentsAsync(
+        AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+        var result = new Dictionary<long, EditDecision>();
+        foreach (var documentId in documentIds.Distinct())
+        {
+            result[documentId] = await CanReadDocumentAsync(profile, documentId, ct).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// ✎ D-603/D-118 (пакетний запис інтеграції): поки межа відкрита, умови зрізів (<c>CanEditCells*</c>,
+    /// <c>CanCreateRows*</c>), уже зібрані для того самого користувача, не читаються вдруге — план патчера й рішення
+    /// обробника про той самий пакет платять за них раз.
+    /// </summary>
+    /// <returns>Межа; <see cref="IDisposable.Dispose"/> — кінець повторного використання.</returns>
+    /// <remarks>
+    /// ⚠ Лише для рішень ПОЗА транзакцією запису (вони й так читають останній зафіксований стан): усе, що вирішується
+    /// під блокуванням аркуша, обробник читає під ним заново. Реалізація без такого кешу — межа без дії.
+    /// </remarks>
+    public IDisposable ReuseSliceContexts() => NoSliceReuse.Instance;
+
+    /// <summary>Межа без дії (<see cref="ReuseSliceContexts"/> за замовчуванням).</summary>
+    private sealed class NoSliceReuse : IDisposable
+    {
+        public static readonly NoSliceReuse Instance = new();
+
+        public void Dispose()
+        {
+        }
+    }
+
     /// <summary>Проєкт документа; <c>null</c> — документа немає.</summary>
     /// <remarks>
     /// Потрібен для проєктного функціонального права (ФВ-6.14,

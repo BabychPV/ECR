@@ -45,6 +45,25 @@ public interface IDocumentHeaderStore
         long documentId, CancellationToken ct);
 
     /// <summary>
+    /// ✎ D-603/D-118 (пакетний запис): <see cref="GetExpressionValuesAsync"/> для багатьох документів. Кожен запитаний
+    /// документ є в результаті (без значень — порожній словник, як і поштучно).
+    /// </summary>
+    /// <param name="documentIds">Документи.</param>
+    /// <param name="ct">Токен скасування.</param>
+    public async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<string, ExpressionValue>>> GetExpressionValuesManyAsync(
+        IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+        var result = new Dictionary<long, IReadOnlyDictionary<string, ExpressionValue>>();
+        foreach (var documentId in documentIds.Distinct())
+        {
+            result[documentId] = await GetExpressionValuesAsync(documentId, ct).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// Записує (створює або оновлює) значення полів шапки. Хто і коли —
     /// відповідальність викликача (аудит пишеться окремо, той самий поділ,
     /// що й у <c>ICellStore.ApplyAsync</c>/<c>IAuditWriter</c>).

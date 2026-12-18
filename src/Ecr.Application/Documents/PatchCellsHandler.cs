@@ -244,6 +244,13 @@ public sealed partial class PatchCellsHandler(
 
         var numberCulture = Localization.NumberCulture.ForLanguage(currentUser.Language);
         var memo = new BatchMemo();
+        if (Active(items).Skip(1).Any())
+        {
+            await memo.PrefetchHeadersAsync(
+                    headers, [.. Active(items).Select(i => i.Context.Instance.DocumentId).Distinct()], ct)
+                .ConfigureAwait(false);
+        }
+
         foreach (var item in Active(items))
         {
             await StepAsync(item, isolate, async () =>
@@ -518,11 +525,19 @@ public sealed partial class PatchCellsHandler(
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
 
         // Видимість документа — раз на документ (відмова — для всіх його екземплярів).
-        foreach (var document in Active(items).GroupBy(i => instanceOf[i.Request.TableInstanceId].DocumentId))
+        // ✎ D-603/D-118: рішення про читання — одним пакетним питанням на всі документи пакета.
+        var documentsOfBatch = Active(items).GroupBy(i => instanceOf[i.Request.TableInstanceId].DocumentId).ToList();
+        var readable = await access
+            .CanReadDocumentsAsync(profile, [.. documentsOfBatch.Select(d => d.Key)], ct)
+            .ConfigureAwait(false);
+        foreach (var document in documentsOfBatch)
         {
             try
             {
-                await RequireDocumentReadableAsync(profile, document.Key, ct).ConfigureAwait(false);
+                // Документа, якого пакет не знайшов, у словнику немає — поштучне питання з тією самою відмовою.
+                await RequireDocumentReadableAsync(
+                        profile, document.Key, ct, readable.TryGetValue(document.Key, out var decided) ? decided : null)
+                    .ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -626,7 +641,80 @@ public sealed partial class PatchCellsHandler(
     /// <summary>Ознака пізньої правки кожного екземпляра (<see cref="DetermineIsLateEditAsync"/>).</summary>
     private async Task DetermineLateEditOfItemsAsync(List<PatchItem> items, bool isolate, CancellationToken ct)
     {
-        foreach (var item in Active(items))
+        // ✎ D-603/D-118 (пакет): екземпляри, у яких пізню правку вирішує лише власний період оригіналу аркуша (без місячних
+        // колонок інших періодів і річного агрегату), — стан періоду й «перевідкритий аркуш» одним читанням на період.
+        // Правило те саме, що в IsLateEditInPeriodAsync; решта — поштучно, як і доти.
+        var simple = Active(items).Skip(1).Any()
+            ? Active(items)
+                .Where(i => i.Context.InstancePeriodGoverns
+                            && i.Context.AnnualPeriods.Count == 0
+                            && i.Context.ColumnPeriods.Count == 0
+                            && i.Context.Instance.SheetCopyId is null)
+                .ToList()
+            : [];
+
+        foreach (var byPeriod in simple.GroupBy(i => i.Request.PeriodKey))
+        {
+            var period = byPeriod.Key;
+            var states = await periods
+                .FindPeriodStatesOfDocumentsAsync([.. byPeriod.Select(i => i.Context.Instance.DocumentId).Distinct()], period, ct)
+                .ConfigureAwait(false);
+
+            var undecided = new List<PatchItem>();
+            foreach (var item in byPeriod)
+            {
+                var state = states.GetValueOrDefault(item.Context.Instance.DocumentId);
+                if (state == PeriodState.Grace
+                    || (state == PeriodState.Closed
+                        && item.Context.Profile.BypassJournal?.Pending.Any(n => n.Kind == AdminBypassKind.ClosedPeriod && n.PeriodKey == period) == true))
+                {
+                    item.IsLateEdit = true;
+                }
+                else
+                {
+                    undecided.Add(item);
+                }
+            }
+
+            if (undecided.Count == 0)
+            {
+                continue;
+            }
+
+            var sheets = new Dictionary<long, IReadOnlyCollection<int>>();
+            foreach (var byDocument in undecided.GroupBy(i => i.Context.Instance.DocumentId))
+            {
+                sheets[byDocument.Key] = [.. byDocument.Select(i => i.Context.Table.SheetDefId).Distinct()];
+            }
+
+            var reopened = await periods.DocumentsWithReopenedSheetAsync(sheets, period, ct).ConfigureAwait(false);
+
+            // ⚠ Відповідь — на документ за всіма його аркушами пакета; поштучно — за аркушем екземпляра. Документ з
+            // кількома аркушами в пакеті — перепитується поштучно (той самий запит, що й доти).
+            foreach (var item in undecided)
+            {
+                if (!reopened.Contains(item.Context.Instance.DocumentId))
+                {
+                    item.IsLateEdit = false;
+                }
+                else if (sheets[item.Context.Instance.DocumentId].Count == 1)
+                {
+                    item.IsLateEdit = true;
+                }
+                else
+                {
+                    var context = item.Context;
+                    await StepAsync(item, isolate, async () =>
+                        item.IsLateEdit = await periods
+                            .HasReopenedSheetAsync(context.Instance.DocumentId, [context.Table.SheetDefId], period, ct)
+                            .ConfigureAwait(false))
+                        .ConfigureAwait(false);
+                }
+            }
+        }
+
+        var decided = simple.ToHashSet();
+        foreach (var item in Active(items).Where(i => !decided.Contains(i)))
         {
             var context = item.Context;
             await StepAsync(item, isolate, async () =>
@@ -694,6 +782,15 @@ public sealed partial class PatchCellsHandler(
     {
         private readonly Dictionary<long, IReadOnlyDictionary<string, Ecr.Expressions.Evaluation.ExpressionValue>> _headers = [];
         private readonly Dictionary<int, IReadOnlyList<int>> _methodologies = [];
+
+        /// <summary>✎ D-603/D-118: шапки всіх документів пакета — одним читанням (поштучно не кличеться).</summary>
+        public async Task PrefetchHeadersAsync(IDocumentHeaderStore store, IReadOnlyCollection<long> documentIds, CancellationToken ct)
+        {
+            foreach (var (documentId, values) in await store.GetExpressionValuesManyAsync(documentIds, ct).ConfigureAwait(false))
+            {
+                _headers[documentId] = values;
+            }
+        }
 
         public async Task<IReadOnlyDictionary<string, Ecr.Expressions.Evaluation.ExpressionValue>> HeaderValuesAsync(
             IDocumentHeaderStore store, long documentId, CancellationToken ct)
@@ -1127,8 +1224,33 @@ public sealed partial class PatchCellsHandler(
     /// Видимість документа для вже побудованого профілю (<see cref="EnsureDocumentReadableAsync"/>; пакет — раз на
     /// документ).
     /// </summary>
-    private async Task RequireDocumentReadableAsync(AccessProfile profile, long documentId, CancellationToken ct)
+    /// <param name="profile">Профіль автора.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <param name="known">
+    /// ✎ D-603 (пакет): рішення про читання, уже отримане пакетом (<see cref="IAccessDecisionService.CanReadDocumentsAsync"/>);
+    /// <c>null</c> — спитати тут.
+    /// </param>
+    private async Task RequireDocumentReadableAsync(
+        AccessProfile profile, long documentId, CancellationToken ct, EditDecision? known = null)
     {
+        if (known is { } decision)
+        {
+            // Та сама відмова, що й у DocumentVisibility.RequireVisibleAsync: невидимий — 404.
+            if (!decision.IsAllowed)
+            {
+                throw DocumentVisibility.NotFound(documentId);
+            }
+
+            if (!profile.IsIntegrationWriter)
+            {
+                await DocumentVisibility.RequirePermissionAsync(access, profile, documentId, "Document.View", ct)
+                    .ConfigureAwait(false);
+            }
+
+            return;
+        }
+
         // ⛔ PT-8: той самий вхід, що й на читанні зрізу (`GetTableSliceHandler`): видимість документа
         // (невидимий — 404) І право Document.View у його проєкті (видимий без права — 403). Без права
         // запис проходив за самим грантом, а відмови `ECR-ROW-0409`/`ECR-CELL-0409` нижче віддавали
@@ -3367,10 +3489,40 @@ public sealed partial class PatchCellsHandler(
                 item.Routed = null;
             }
 
-            foreach (var item in ordered)
+            // ✎ D-603/D-118 (пакет): поспіль ідучі екземпляри з одним блокуванням аркуша (лише власний період, без нових
+            // рядків, місячних колонок інших періодів, річного агрегату й аркушів-читачів) — одним пакетом блокувань
+            // (ISheetEditGate.EnterEditsAsync: ті самі кроки в тому самому порядку); решта — поштучно на своєму місці
+            // порядку. Поштучний запис — як і доти.
+            for (var at = 0; at < ordered.Count;)
             {
-                await TxStepAsync(item, isolate, () => EnsureSheetStillEditableAsync(item.Context, item.Changes, innerCt))
+                var run = ordered.Count > 1
+                    ? ordered.Skip(at).TakeWhile(i => LocksOnlyOwnSheet(i.Context)).ToList()
+                    : [];
+                if (run.Count > 1)
+                {
+                    var entries = await sheetGate
+                        .EnterEditsAsync(
+                            [.. run.Select(i => new SheetEditTarget(
+                                i.Context.Instance.DocumentId, i.Context.PeriodKey.Value, i.Context.Table.SheetDefId,
+                                i.Context.Instance.SheetCopyId, i.Context.Instance.TemplateVersionId))],
+                            innerCt)
+                        .ConfigureAwait(false);
+                    for (var k = 0; k < run.Count; k++)
+                    {
+                        var item = run[k];
+                        var entry = entries[k];
+                        await TxStepAsync(item, isolate, () => EnsureSheetStillEditableAsync(item.Context, item.Changes, innerCt, entry))
+                            .ConfigureAwait(false);
+                    }
+
+                    at += run.Count;
+                    continue;
+                }
+
+                var single = ordered[at];
+                await TxStepAsync(single, isolate, () => EnsureSheetStillEditableAsync(single.Context, single.Changes, innerCt))
                     .ConfigureAwait(false);
+                at++;
             }
 
             // ⛔ AN-106 (P1-01): ліміт очікування блокувань — до стелі рядків і вставки нових рядків,
@@ -3622,8 +3774,38 @@ public sealed partial class PatchCellsHandler(
     /// правки без нових рядків, як і раніше, між собою не чекають.
     /// </remarks>
     private async Task EnsureSheetStillEditableAsync(
-        RequestContext context, CellChangeLists changes, CancellationToken ct)
+        RequestContext context, CellChangeLists changes, CancellationToken ct, SheetEditEntry? entered = null)
     {
+        if (entered is not null)
+        {
+            // ✎ D-603/D-118 (пакет): блокування вже взято пакетом (ISheetEditGate.EnterEditsAsync) — ті самі відмови в тому
+            // самому порядку: структура, версія під нею, (дзеркала немає — нових рядків немає), аркуш, стан під ним.
+            if (entered.StructureRefusal is { } structure)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(structure);
+            }
+
+            DocumentStructure.EnsureUnchanged(entered.Version, context.Instance.TemplateVersionId, context.Instance.DocumentId);
+            await PrepareRowMirrorAsync(context, ct).ConfigureAwait(false);
+
+            if (entered.SheetRefusal is { } sheet)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(sheet);
+            }
+
+            var lockedStatus = entered.Status
+                               ?? throw new InvalidOperationException("Пакет блокувань: стан аркуша не прочитано.");
+            if (context.InstancePeriodGoverns)
+            {
+                CheckSheetStatus(lockedStatus, changes);
+            }
+
+            CheckLockedColumnPeriods(
+                new Dictionary<int, DocumentStatus> { [context.PeriodKey.Value] = lockedStatus },
+                context.ColumnPeriods, context.AnnualPeriods, changes, context.AnnualTextOnly, context.DependentInputWritten);
+            return;
+        }
+
         // ⛔ L6-02: структура документа — ПЕРШОЮ, до блокування аркуша. Перенос
         // версії тримає її винятково, тож запис або йде до переносу цілком, або
         // бачить нову версію і відмовляє, а не пише під старим `ColumnDefId`.
@@ -3693,6 +3875,18 @@ public sealed partial class PatchCellsHandler(
             context.DependentReaderSheets, context.AnnualPeriods, readerStatuses,
             changes.Upserts.Count + changes.Deletes.Count);
     }
+
+    /// <summary>
+    /// ✎ D-603/D-118: план блокувань екземпляра — рівно структура й аркуш власного періоду (див.
+    /// <see cref="EnsureSheetStillEditableAsync"/>): без нових рядків (стеля, дзеркала), місячних колонок інших періодів,
+    /// річного агрегату й аркушів-читачів. Такі екземпляри пакета беруть блокування одним пакетом.
+    /// </summary>
+    private static bool LocksOnlyOwnSheet(RequestContext context)
+        => context.Creations.Count == 0
+           && context.ColumnPeriods.Count == 0
+           && context.AnnualPeriods.Count == 0
+           && context.DependentReaderSheets.Count == 0
+           && context.Instance.PeriodKey == context.PeriodKey.Value;
 
     /// <summary>Q-17: власний період + періоди колонок + річні періоди — без повторів, за зростанням ключа.</summary>
     private static SortedSet<int> AllInvolvedPeriods(RequestContext context)

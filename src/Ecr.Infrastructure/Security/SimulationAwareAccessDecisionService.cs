@@ -117,6 +117,14 @@ public sealed class SimulationAwareAccessDecisionService(
         => inner.CanReadDocumentAsync(profile, documentId, periodKey, ct);
 
     /// <inheritdoc />
+    public Task<IReadOnlyDictionary<long, EditDecision>> CanReadDocumentsAsync(
+        AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct)
+        => inner.CanReadDocumentsAsync(profile, documentIds, ct);
+
+    /// <inheritdoc />
+    public IDisposable ReuseSliceContexts() => inner.ReuseSliceContexts();
+
+    /// <inheritdoc />
     public Task<int?> DocumentProjectIdAsync(long documentId, CancellationToken ct)
         => inner.DocumentProjectIdAsync(documentId, ct);
 

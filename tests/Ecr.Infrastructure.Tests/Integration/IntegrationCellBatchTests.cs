@@ -32,7 +32,10 @@ namespace Ecr.Infrastructure.Tests.Integration;
 /// самий стан комірок і той самий журнал <c>aud.CellChange</c> (походження <c>Integration</c>), що й N поштучних викликів
 /// на двійниках; відмова одного екземпляра не зупиняє решту. (2) Запис пакета — множинний: значення (MERGE), журнал,
 /// «дотик» документів, захоплення рядків, читання рядків і чинних значень — по ОДНІЙ команді на пакет незалежно від N.
-/// Усе справжнє й зібране контейнером, як у <c>IntegrationRowUpsertTests</c>.
+/// Усе справжнє й зібране контейнером, як у <c>IntegrationRowUpsertTests</c>. (3) ✎ D-603/D-118 (пакетні контексти доступу,
+/// замки й читання документа): серед екземплярів пакета — таблиця «місяці в колонках» з маршрутизацією Q-17 (запис у
+/// місячний стовпець іншого власника; і власник у закритому періоді) — ті самі наслідки й стан усіх екземплярів документа;
+/// звернень на документ — стала частина поза перерахунком.
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -52,12 +55,27 @@ public sealed class IntegrationCellBatchTests(SqlServerFixture sql)
         SubmittedSheet,
         InvalidValue,
         OpenSecond,
+
+        /// <summary>Q-17: «місяці в колонках», запис у стовпець травня з перегляду березня — значення в екземплярі травня.</summary>
+        Routed,
+
+        /// <summary>Q-17: те саме, але травень закрито — стовпець пропущено (SkippedClosedPeriod), решта пишеться.</summary>
+        RoutedOwnerClosed,
     }
+
+    /// <summary>Q-17: місяць перегляду (екземпляр запиту) і місяць-власник стовпця, у який пише інтеграція.</summary>
+    private const int ViewPeriod = 202603;
+
+    private const int OwnerPeriod = 202605;
 
     [Fact]
     public async Task Пакет_змішаних_екземплярів_дає_ті_самі_наслідки_й_стан_що_й_поштучні_виклики()
     {
-        Case[] cases = [Case.Open, Case.ClosedPeriod, Case.ManualEdit, Case.SubmittedSheet, Case.InvalidValue, Case.OpenSecond];
+        Case[] cases =
+        [
+            Case.Open, Case.ClosedPeriod, Case.ManualEdit, Case.SubmittedSheet, Case.InvalidValue, Case.OpenSecond,
+            Case.Routed, Case.RoutedOwnerClosed,
+        ];
 
         var singles = await ArrangeAsync(cases);
         var batched = await ArrangeAsync(cases);
@@ -106,11 +124,19 @@ public sealed class IntegrationCellBatchTests(SqlServerFixture sql)
             Assert.True(many[3].Refusal is not null, seen);
             Assert.True(many[4].Refusal is not null, seen);
             Assert.True(many[5].Applied == 2, seen);
+            Assert.True(many[6] is { Applied: 2, Refusal: null }, seen);
+            Assert.True(many[7] is { Applied: 1, Kept: "0;closed 1", Refusal: null }, seen);
 
             for (var i = 0; i < cases.Length; i++)
             {
                 Assert.Equal(await StateAsync(singles.Stands[i]), await StateAsync(batched.Stands[i]));
             }
+
+            // Q-17: значення стовпця травня — в екземплярі травня (не в березневому); закритий травень — нічого.
+            var routedState = await StateAsync(batched.Stands[6]);
+            Assert.True(routedState.Contains($"{OwnerPeriod}@", StringComparison.Ordinal), routedState);
+            var closedState = await StateAsync(batched.Stands[7]);
+            Assert.False(closedState.Contains($"{OwnerPeriod}@", StringComparison.Ordinal), closedState);
         }
         finally
         {
@@ -138,10 +164,28 @@ public sealed class IntegrationCellBatchTests(SqlServerFixture sql)
             Assert.True(small[category] == large[category], $"{category}: {small[category]} / {large[category]}\n{large.Format()}");
         }
 
-        // Решта — сталий внесок документа: контексти прав, замки аркуша, видимість, стан пізньої правки; тут кожен документ
-        // ще й зі СВОЇМ шаблоном (метадані версії — 8 читань), у синку PI шаблон один.
+        // ✎ D-603/D-118: контексти прав (знімок, умови й стан аркуша, позначки, видимість), замки аркуша, шапка й стан
+        // пізньої правки — теж пакетом: звернення до даних документів (doc.*, wf.*, замки) однакові на будь-якому N.
+        // Виняток — журнал правок людини (IntegrationCellPatcher.ManualCellsSql, «SELECT doc.TableRow»): по одному на
+        // екземпляр із комірками НЕ під прив'язкою PI (тут усі такі; синк PI його не читає зовсім).
+        Assert.True(
+            large["SELECT doc.TableRow"] - small["SELECT doc.TableRow"] == 4,
+            $"SELECT doc.TableRow: {small["SELECT doc.TableRow"]} / {large["SELECT doc.TableRow"]}\n{large.Format()}");
+        foreach (var category in large.Categories
+                     .Select(c => c.Category)
+                     .Where(c => (c.StartsWith("SELECT doc.", StringComparison.Ordinal)
+                                  || c.StartsWith("SELECT wf.", StringComparison.Ordinal)
+                                  || c.StartsWith("EXEC", StringComparison.Ordinal)
+                                  || c.StartsWith("INSERT @t", StringComparison.Ordinal))
+                                 && c != "SELECT doc.TableRow"))
+        {
+            Assert.True(small[category] == large[category], $"{category}: {small[category]} / {large[category]}\n{large.Format()}");
+        }
+
+        // Решта — метадані: тут кожен документ зі СВОЇМ шаблоном (знімок версії — ≈ 12 читань, правила періоду версії — 1);
+        // у синку PI шаблон один, і вони теж сталі.
         var perInstance = (large.Total - small.Total) / 4.0;
-        Assert.True(perInstance <= 26, $"на екземпляр {perInstance}:\n{large.Format()}");
+        Assert.True(perInstance <= 14, $"на екземпляр {perInstance}:\n{large.Format()}");
     }
 
     private async Task<CommandTallySnapshot> MeasureAsync(int documents)
@@ -183,15 +227,26 @@ public sealed class IntegrationCellBatchTests(SqlServerFixture sql)
 
     private static (int Applied, string Kept, string? Refusal) Outcome(IntegrationWriteResult? written, Exception? refusal)
         => (written?.Applied ?? -1,
-            (written?.KeptManual.Count ?? -1).ToString(CultureInfo.InvariantCulture),
+            (written?.KeptManual.Count ?? -1).ToString(CultureInfo.InvariantCulture)
+            + (written?.SkippedClosedPeriod is { Count: > 0 } closed
+                ? string.Create(CultureInfo.InvariantCulture, $";closed {closed.Count}")
+                : string.Empty),
             refusal is null ? null : $"{refusal.GetType().Name}:{(refusal as Ecr.Application.Errors.EcrException)?.ErrorCode}");
 
-    /// <summary>Два значення в перший рядок (у випадку відмови перше не вміщається в колонку).</summary>
+    /// <summary>
+    /// Два значення в перший рядок (у випадку відмови перше не вміщається в колонку); Q-17 — звичайний стовпець і
+    /// стовпець місяця-власника.
+    /// </summary>
     private static IReadOnlyList<IntegrationCellValue> Cells(Stand stand)
-        => [
-            new(stand.RowKey, stand.Chain.ColumnDefIds[0], 11m),
-            new(stand.RowKey, stand.Chain.ColumnDefIds[1], stand.Case == Case.InvalidValue ? 1234m : 12m),
-        ];
+        => stand.Case is Case.Routed or Case.RoutedOwnerClosed
+            ? [
+                new(stand.RowKey, stand.Chain.ColumnDefIds[1], 11m),
+                new(stand.RowKey, stand.Chain.MonthColumnDefIds[(OwnerPeriod % 100) - 1], 12m),
+            ]
+            : [
+                new(stand.RowKey, stand.Chain.ColumnDefIds[0], 11m),
+                new(stand.RowKey, stand.Chain.ColumnDefIds[1], stand.Case == Case.InvalidValue ? 1234m : 12m),
+            ];
 
     private sealed record Stand(Case Case, TestDocument Chain, string RowKey);
 
@@ -218,11 +273,33 @@ public sealed class IntegrationCellBatchTests(SqlServerFixture sql)
         var stands = new List<Stand>();
         foreach (var @case in cases)
         {
-            var chain = await builder.BuildAsync(columnCount: 2, rowCount: 2);
+            var routed = @case is Case.Routed or Case.RoutedOwnerClosed;
+            var chain = routed
+                ? await builder.BuildAsync(
+                    periodKey: ViewPeriod, columnCount: 2, rowCount: 2, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12)
+                : await builder.BuildAsync(columnCount: 2, rowCount: 2);
             var period = await db.Periods.SingleAsync(p => p.ProjectId == chain.ProjectId && p.PeriodKeyValue == chain.PeriodKey.Value);
             period.TransitionTo(PeriodState.Open, Now);
             db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, chain.ProjectId, GrantLevel.Write));
             await db.SaveChangesAsync(CancellationToken.None);
+
+            if (routed)
+            {
+                // Q-17: екземпляри січня (якір року) і травня (власник стовпця M5), періоди відкриті; травень — закритий
+                // для RoutedOwnerClosed.
+                foreach (var month in new[] { 202601, OwnerPeriod })
+                {
+                    await builder.AddPeriodInstanceAsync(chain, new PeriodKey(month));
+                    var other = await db.Periods.SingleAsync(p => p.ProjectId == chain.ProjectId && p.PeriodKeyValue == month);
+                    other.TransitionTo(PeriodState.Open, Now);
+                    if (@case == Case.RoutedOwnerClosed && month == OwnerPeriod)
+                    {
+                        other.TransitionTo(PeriodState.Closed, Now);
+                    }
+                }
+
+                await db.SaveChangesAsync(CancellationToken.None);
+            }
 
             var rowKey = (await db.TableRows
                 .Where(r => r.PeriodKeyValue == chain.PeriodKey.Value && r.Id == chain.RowIds[0])
@@ -277,15 +354,19 @@ public sealed class IntegrationCellBatchTests(SqlServerFixture sql)
             CancellationToken.None);
     }
 
-    /// <summary>Значення комірок екземпляра й журнал документа (без часу й ідентифікаторів).</summary>
+    /// <summary>
+    /// Значення комірок усіх екземплярів документа (Q-17: і екземпляра-власника) і журнал документа (без часу й
+    /// ідентифікаторів).
+    /// </summary>
     private async Task<string> StateAsync(Stand stand)
     {
         var cells = await ScalarAsync(
-            "SELECT STRING_AGG(CONCAT(r.RowDefId, N':', c.Ordinal, N'=', v.ValueNumeric, N'/', v.ValueString), N';') "
-            + "WITHIN GROUP (ORDER BY r.RowDefId, c.Ordinal) "
+            "SELECT STRING_AGG(CONCAT(r.PeriodKey, N'@', r.RowDefId, N':', c.Ordinal, N'=', v.ValueNumeric, N'/', v.ValueString), N';') "
+            + "WITHIN GROUP (ORDER BY r.PeriodKey, r.RowDefId, c.Ordinal) "
             + "FROM doc.CellValue v JOIN doc.TableRow r ON r.PeriodKey = v.PeriodKey AND r.Id = v.TableRowId "
             + "JOIN cfg.ColumnDef c ON c.Id = v.ColumnDefId "
-            + $"WHERE r.PeriodKey = {stand.Chain.PeriodKey.Value} AND r.TableInstanceId = {stand.Chain.TableInstanceId}");
+            + "WHERE r.TableInstanceId IN (SELECT t.Id FROM doc.TableInstance t "
+            + $"WHERE t.DocumentId = {stand.Chain.DocumentId})");
         var audit = await ScalarAsync(
             "SELECT STRING_AGG(CONCAT(Origin, N':', NewValue), N';') WITHIN GROUP (ORDER BY Id) "
             + $"FROM aud.CellChange WHERE DocumentId = {stand.Chain.DocumentId}");
@@ -299,6 +380,9 @@ public sealed class IntegrationCellBatchTests(SqlServerFixture sql)
     {
         var configuration = Substitute.For<IConfiguration>();
         configuration[Arg.Any<string>()].Returns((string?)null);
+
+        // Q-17: маршрутизація місячних стовпців (вимкнена — поведінка до Q-17; на інші випадки пакета не впливає).
+        configuration["Collection:MonthColumnRouting"].Returns("true");
         var connectionStrings = Substitute.For<IConfigurationSection>();
         connectionStrings["Ecr"].Returns(sql.ConnectionString);
         configuration.GetSection("ConnectionStrings").Returns(connectionStrings);
