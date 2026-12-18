@@ -88,4 +88,18 @@ describe('selectionStats', () => {
     expect(stats?.sum).toBe('3');
     expect(stats?.count).toBe(2);
   });
+  it('Ctrl+A по великій таблиці (1 000 000 чисел) — без RangeError від розгортання аргументів', () => {
+    const count = 1_000_000;
+    const big = Array.from({ length: count }, (_, index) => ({ A: index === 0 ? '0.5' : '1' }));
+    const bigSlice = { ...slice, rows: big.map((_, index) => ({ rowKey: `R${String(index)}` })) } as unknown as TableSliceDto;
+    const stats = selectionStats({
+      slice: bigSlice,
+      columns: [{ prop: 'A' }],
+      rows: big,
+      range: { fromRow: 0, toRow: count - 1, fromColumn: 0, toColumn: 0 },
+    });
+
+    expect(stats?.count).toBe(count);
+    expect(stats?.sum).toBe('999999.5');
+  });
 });

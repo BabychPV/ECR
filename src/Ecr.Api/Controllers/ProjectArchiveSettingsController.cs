@@ -1,7 +1,9 @@
 // src/Ecr.Api/Controllers/ProjectArchiveSettingsController.cs
+using Ecr.Api.Security;
 using Ecr.Application.Projects.Archive;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Ecr.Api.Controllers;
 
@@ -38,8 +40,10 @@ public sealed class ProjectArchiveSettingsController(
     /// </summary>
     /// <param name="ct">Скасування.</param>
     [HttpGet("transfer-preview")]
+    // ⛔ S-9 (аудит 17.12): важкий запит без межі частоти — та сама межа, що в пошуку (30 за 10 с на користувача).
+    [EnableRateLimiting(SearchRateLimitPolicy.PolicyName)]
     [ProducesResponseType<ArchiveTransferPreviewView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> TransferPreview(CancellationToken ct)
-        => Ok(ArchiveTransferPreviewView.Of(await preview.GetAsync(ct).ConfigureAwait(false)));
+        => Ok(await preview.GetAsync(ct).ConfigureAwait(false));
 }

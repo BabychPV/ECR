@@ -156,7 +156,7 @@ public sealed class NotificationRulesControllerTests(SqlServerFixture sql)
         var secret = await client
             .PutAsJsonAsync(
                 new Uri($"/api/v1/notifications/channels/{id}/secret", UriKind.Relative),
-                new { secret = $"https://prod.logic.azure.com/workflows/x?sig={Marker}" })
+                new { secret = $"https://contoso.webhook.office.com/webhookb2/abc/IncomingWebhook/xyz?sig={Marker}" })
             .ConfigureAwait(true);
         Assert.True(secret.StatusCode == HttpStatusCode.OK, $"{secret.StatusCode}: {app.ErrorsText}");
 

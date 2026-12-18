@@ -4,6 +4,7 @@ using Ecr.Application.ReportDatasets;
 using Ecr.Domain.Entities.ReportDatasets;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Ecr.Api.Controllers;
 
@@ -223,6 +224,8 @@ public sealed class ReportDatasetsController(
     /// <param name="request">Джерело й псевдонім приєднання.</param>
     /// <param name="ct">Скасування.</param>
     [HttpPost("{id:int}/draft/check-join")]
+    // ⛔ S-9 (аудит 17.12): важкий запит без межі частоти — та сама межа, що в пошуку (30 за 10 с на користувача).
+    [EnableRateLimiting(SearchRateLimitPolicy.PolicyName)]
     [ProducesResponseType<DatasetJoinCardinality>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]

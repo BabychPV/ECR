@@ -272,7 +272,7 @@ public sealed class ArchiveTransferPlannerTests
             .Returns(new AccessBuilder { UserId = 9 }.Permission(ArchiveTransferPreviewHandler.Permission).Build());
         var plan = await handler.GetAsync(CancellationToken.None);
 
-        Assert.False(plan.Enabled);
+        Assert.False(plan.TransferEnabled);
         Assert.Empty(plan.Years);
         await settings.DidNotReceive().WriteSettingAsync(
             Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());

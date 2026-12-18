@@ -1,3 +1,4 @@
+import { neutralizeFormula, unescapeFormula } from '../grid/formulaGuard';
 import { joinsOf, mapOf, mapText, type CellRef, type DatasetMapSpec, type DatasetSpec } from './draftModel';
 
 /** Зміна однієї клітинки матриці: нова відповідність або `null` — очистити. */
@@ -87,7 +88,7 @@ export function copyText(spec: DatasetSpec, cells: readonly CellRef[]): string {
     const line: string[] = [];
     for (let source = bounds.left; source <= bounds.right; source += 1) {
       const cell: CellRef = { column: column?.code ?? '', source };
-      line.push(cells.some((item) => sameCell(item, cell)) ? mapText(mapOf(spec, cell)) : '');
+      line.push(cells.some((item) => sameCell(item, cell)) ? neutralizeFormula(mapText(mapOf(spec, cell))) : '');
     }
 
     lines.push(line.join('\t'));
@@ -190,7 +191,7 @@ export function pasteResult(spec: DatasetSpec, text: string, selection: readonly
   const changes: MapChange[] = [];
   let skipped = 0;
   const take = (cell: CellRef, value: string): void => {
-    const map = parseMapText(value, aliases(cell.source));
+    const map = parseMapText(unescapeFormula(value), aliases(cell.source));
     if (map !== null) {
       changes.push({ cell, map });
     } else if (value.trim().length > 0) {

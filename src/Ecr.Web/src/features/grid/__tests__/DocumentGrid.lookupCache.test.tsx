@@ -7,7 +7,7 @@ import type { TableSliceDto } from '@/api/types';
 import { queryKeys } from '@/api/queryKeys';
 import { cancelAutosave } from '../autosave';
 import { resetPending } from '../pendingStore';
-import { DocumentGrid } from '../DocumentGrid';
+import { DocumentGridView } from '../DocumentGrid';
 
 /**
  * Перф сітки: записи Lookup-довідників (`GET …/registries/{code}/entries`, до
@@ -109,12 +109,15 @@ function appLikeClient(): QueryClient {
   });
 }
 
-/** Щоразу новий елемент — `rerender` проводить `DocumentGrid` через повний рендер. */
+/**
+ * Щоразу новий елемент — `rerender` проводить сітку через повний рендер. Без `memo` (`DocumentGridView`):
+ * `memo` пропустив би рендер за тих самих пропсів, а тест перевіряє стабільність `columns` саме при повному рендері.
+ */
 function grid(client: QueryClient): ReactElement {
   return (
     <MantineProvider>
       <QueryClientProvider client={client}>
-        <DocumentGrid
+        <DocumentGridView
           key="grid"
           documentId={1}
           tableInstanceId={1}

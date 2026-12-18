@@ -111,7 +111,8 @@ public sealed class GetSubmissionTargetHandler(
         var userId = EditAssignmentAccess.RequireUser(currentUser);
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
-        await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, Permission, ct).ConfigureAwait(false);
+        // ⛔ S-3 (аудит 17.12): документ видимий у ПЕРІОДІ запиту (роль, звужена місяцями) — інакше 404, як картка.
+        await DocumentVisibility.RequireVisibleInPeriodAsync(access, profile, documentId, periodKey, Permission, ct).ConfigureAwait(false);
 
         return await ForSheetAsync(profile, userId, documentId, sheetDefId, key, sheetCopyId, new SharedReads(), ct).ConfigureAwait(false);
     }
@@ -147,7 +148,8 @@ public sealed class GetSubmissionTargetHandler(
         var userId = EditAssignmentAccess.RequireUser(currentUser);
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
-        await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, Permission, ct).ConfigureAwait(false);
+        // ⛔ S-3 (аудит 17.12): документ видимий у ПЕРІОДІ запиту (роль, звужена місяцями) — інакше 404 на весь пакет.
+        await DocumentVisibility.RequireVisibleInPeriodAsync(access, profile, documentId, periodKey, Permission, ct).ConfigureAwait(false);
 
         // ✎ perf-doc93: склад документа і проблеми джерела — раз на пакет, не на аркуш (doc 96, 20 аркушів: ~0,8–1,1 с на
         // ~150 звернень; склад і проблеми джерела від аркуша не залежать).
@@ -292,8 +294,29 @@ public sealed class GetSubmissionTargetHandler(
             .ApplyAsync(shared.SourceIssues ?? sourceIssues, documentId, choice.Periods, months, anchorSubmitted, ct)
             .ConfigureAwait(false);
 
+        // ⛔ S-3 (аудит 17.12): періоди й місячні колонки поза областю ролі, звуженої місяцями, не віддаються (стан аркуша,
+        // ціль подання) — роль бачить лише свої місяці. Профіль без такої ролі — без жодного звернення (усе видно).
+        int?[] candidates = [choice.TargetPeriodKey, choice.NextPeriodKey];
+        IReadOnlyList<int> keys =
+        [
+            .. gated.Periods.Select(p => p.PeriodKey).Concat(gated.Months.Select(m => m.PeriodKey))
+                .Concat(candidates.OfType<int>()).Distinct(),
+        ];
+        var visible = await DocumentVisibility.VisiblePeriodsAsync(access, profile, documentId, keys, ct).ConfigureAwait(false);
+        if (visible.Count == keys.Count)
+        {
+            return new SubmissionTargetDto(
+                choice.TargetPeriodKey, choice.NextPeriodKey, gated.Periods, gated.Months, gated.AnchorUnapprovedSourcePeriodKey, codes);
+        }
+
+        var seen = visible.ToHashSet();
         return new SubmissionTargetDto(
-            choice.TargetPeriodKey, choice.NextPeriodKey, gated.Periods, gated.Months, gated.AnchorUnapprovedSourcePeriodKey, codes);
+            choice.TargetPeriodKey is { } target && seen.Contains(target) ? target : null,
+            choice.NextPeriodKey is { } next && seen.Contains(next) ? next : null,
+            [.. gated.Periods.Where(p => seen.Contains(p.PeriodKey))],
+            [.. gated.Months.Where(m => seen.Contains(m.PeriodKey))],
+            gated.AnchorUnapprovedSourcePeriodKey,
+            codes);
     }
 }
 

@@ -17,7 +17,7 @@ describe('Тіло запиту на створення користувача',
     // Значення-заповнювач: тест перевіряє, що поле ДОЇЖДЖАЄ до сервера, а не
     // якийсь конкретний пароль.
     oneTimePassword: 'one-time-placeholder',
-    email: ' ivanov@ncoc.kz ',
+    email: ' ivanov@example.com ',
     roleCodes: ['DataEntry'],
   };
 
@@ -44,7 +44,7 @@ describe('Тіло запиту на створення користувача',
 
   it('A7-62: адреса йде в запиті й обрізається від пробілів', () => {
     // ⛔ Без адреси `NotificationJob` не має кому надсилати.
-    expect(createUserBody(local).email).toBe('ivanov@ncoc.kz');
+    expect(createUserBody(local).email).toBe('ivanov@example.com');
   });
 
   it('порожні поля стають null, а не порожніми рядками', () => {

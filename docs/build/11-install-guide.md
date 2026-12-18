@@ -495,9 +495,16 @@ $svcPass = Read-Host -AsSecureString -Prompt 'Пароль облікового 
 й відновленні, ідемпотентно: роль `ecr_service` у базі ECR (рівно права нижче), логін служби (`CREATE LOGIN … FROM
 WINDOWS`, якщо його немає), користувач і членство в ролі; плюс роль `ecr_legacy_reader` у базі старої системи (п. 2.9).
 Члени обох ролей — **усі облікові записи служб MSI**: `SERVICE_ACCOUNT` і фактичні облікові записи служб `EcrApi`/`EcrWorker`
-(для локального SQL Server — ще й їх віртуальні `NT SERVICE\EcrApi`/`NT SERVICE\EcrWorker`; для віддаленого
-LocalSystem/NetworkService/`NT SERVICE\*` — обліковий запис комп'ютера `ДОМЕН\ІМ'Я$`). Наявний користувач служби з прямими
+(для локального SQL Server — ще й їх віртуальні `NT SERVICE\EcrApi`/`NT SERVICE\EcrWorker`). Наявний користувач служби з прямими
 правами (напр. ручні `GRANT SELECT` 14.12) лишається тим самим користувачем і просто стає членом ролі.
+
+⛔ ✎ 2026-12-17 (аудит C-3): **віддалений SQL Server і служби під LocalSystem/NetworkService/`NT SERVICE\*`** — до SQL
+вони йдуть як обліковий запис комп'ютера `ДОМЕН\ІМ'Я$`, а логін на нього дав би доступ до даних ECR **кожному** процесу
+цього сервера (іншим службам, запланованим задачам). Тому MSI типово такого логіна **не** створює: без `-ServiceAccount`
+установка зупиняється рядком `ECR-DB-ROLES: FAILED - SQL Server is remote …`. Рекомендовано `-ServiceAccount` — gMSA
+(`DOMAIN\ecr-svc$`) або окремий доменний обліковий запис. Лише якщо це свідомо прийнято — `deploy-ecr.ps1
+-AllowComputerAccountDbLogin` (MSI: `DB_ALLOW_HOST_LOGIN=1`): тоді роль отримає `ДОМЕН\ІМ'Я$`, а журнал MSI — рядок
+`ECR-DB-ROLES: WARNING:`.
 Скрипт MSI — `installer/Ecr.Installer/DbRoles/ecr-db-roles.sql`, згенерований з того самого переліку, що й блок нижче.
 Іде **від імені того, хто встановлює** (Windows-автентифікація; `deploy-ecr.ps1` передає `DB_SERVER`/`DB_NAME`): йому
 потрібен `db_owner` у базі ECR (і в базі старої системи) та `ALTER ANY LOGIN`, якщо логіну служби ще немає. Бракує
@@ -513,7 +520,7 @@ WINDOWS` — DBA), а в базі ECR — користувачем рівно з
 на чистій базі — виконати одразу після кроку 2 і до старту служб; якщо служба вже стартувала й упала на правах
 («The EXECUTE permission was denied…»), — після скрипту стартувати `EcrApi` і `EcrWorker` повторно. Повторне
 виконання безпечне. `[<DB>]` — база ECR, `[<SERVICE_ACCOUNT>]` — логін служби. Під `LocalSystem` (стенд) —
-логін комп'ютера `DOMAIN\<ім'я>$` або `NT AUTHORITY\SYSTEM`.
+`NT AUTHORITY\SYSTEM` для локального SQL; логін комп'ютера `DOMAIN\<ім'я>$` для віддаленого — лише свідомо (див. ⛔ вище).
 
 ⛔ Блок **генерується** з переліку `ServiceAccountGrants` (`powershell -File tools\gen-install-docs.ps1`) — руками не
 правити; той самий скрипт — у `docs/admin/operations-runbook.md` (абзац «Права облікового запису служби»).
@@ -622,7 +629,7 @@ N'<JOB_OWNER>';` для обох.
 (`D-206`). `deploy-ecr.ps1` на кроці 1 друкує, що знайшов, наприклад:
 
 ```
-  SQL Server: Enterprise, версія 15.0.4480.2 (ProductMajorVersion 15, EngineEdition 3, «Enterprise Edition: Core-based Licensing (64-bit)»).
+  SQL Server: Enterprise, версія 15.0.xxxx.x (ProductMajorVersion 15, EngineEdition 3, «Enterprise Edition: Core-based Licensing (64-bit)»).
 ...
 Database:EditionMode = Enterprise (визначено за редакцією SQL Server).
 ```

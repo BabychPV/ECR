@@ -1,3 +1,6 @@
+import { neutralizeFormula, unescapeFormula } from './formulaGuard';
+
+export { neutralizeFormula, unescapeFormula };
 /**
  * Розбір і складання TSV-буфера Excel (RFC-4180 для комірок з переносом, табом, лапкою).
  *
@@ -40,7 +43,7 @@ export function parseClipboard(text: string): ClipboardMatrix {
     else break;
   }
 
-  return rows;
+  return rows.map((row) => row.map(unescapeFormula));
 }
 
 /**
@@ -115,7 +118,8 @@ function parseQuoted(text: string): string[][] {
 }
 
 /** Поле, яке Excel бере в лапки: таб, перенос або лапка всередині. */
-function quoteField(field: string): string {
+function quoteField(raw: string): string {
+  const field = neutralizeFormula(raw);
   return /[\t\n\r"]/.test(field) ? `"${field.replace(/"/g, '""')}"` : field;
 }
 

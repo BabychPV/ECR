@@ -11,6 +11,11 @@
     AF_Air_HSE_Thermaloxidizer; обліковий запис служби (SERVICE_ACCOUNT) — член обох. Немає бази старої
     системи чи її таблиці — пропуск із рядком у журналі MSI.
 
+    ⛔ Аудит 17.12 (C-3): віддалений SQL Server і служба під LocalSystem/NetworkService/NT SERVICE\* — до SQL вона йде
+    як обліковий запис комп'ютера ДОМЕН\ІМ'Я$, а логін на нього дав би доступ до даних ECR КОЖНОМУ процесу цього
+    комп'ютера. Типово такий логін НЕ створюється: без іншого члена (SERVICE_ACCOUNT — gMSA чи окремий доменний запис)
+    дія падає з поясненням. Лише явне DB_ALLOW_HOST_LOGIN=1 видає його — з рядком WARNING у журналі MSI.
+
     ⛔ Impersonate="yes": скрипт іде від імені ТОГО, ХТО ВСТАНОВЛЮЄ (Windows-автентифікація), а не SYSTEM. Немає в нього
     db_owner у базі (чи ALTER ANY LOGIN, коли логіну служби ще немає) — дія падає з назвою права в журналі
     (рядки «ECR-DB-ROLES: …», WixQuietExec), і установка відкочується. Паролів тут немає взагалі.
@@ -34,9 +39,9 @@
     </ComponentGroup>
 
     <!-- Positional arguments: CustomAction.Target holds at most 255 characters (ICE03); the formatted text is
-         checked by InstallerSecurityTests. Order: server, database, service account, legacy database, trust. -->
+         checked by InstallerSecurityTests. Order: server, database, service account, legacy database, trust, allow computer account (C-3). -->
     <SetProperty Id="EcrDbRoles" Sequence="execute" Before="EcrDbRoles"
-                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[#EcrDbRolesPs1]&quot; &quot;=[DB_SERVER]&quot; &quot;=[DB_NAME]&quot; &quot;=[SERVICE_ACCOUNT]&quot; &quot;=[LEGACY_DB]&quot; &quot;=[DB_TRUST_SERVER_CERTIFICATE]&quot;" />
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[#EcrDbRolesPs1]&quot; &quot;=[DB_SERVER]&quot; &quot;=[DB_NAME]&quot; &quot;=[SERVICE_ACCOUNT]&quot; &quot;=[LEGACY_DB]&quot; &quot;=[DB_TRUST_SERVER_CERTIFICATE]&quot; &quot;=[DB_ALLOW_HOST_LOGIN]&quot;" />
     <CustomAction Id="EcrDbRoles" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec"
                   Execute="deferred" Impersonate="yes" Return="check" />
     <InstallExecuteSequence>

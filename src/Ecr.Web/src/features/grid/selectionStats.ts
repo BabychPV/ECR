@@ -71,7 +71,10 @@ export function selectionStats(input: SelectionStatsInput): SelectionStats | nul
 
   if (addends.length < 2) return null;
 
-  const scale = Math.max(...addends.map(scaleOf));
+  // ⛔ Не `Math.max(...addends)`: розгортання сотень тисяч аргументів (Ctrl+A по
+  // великій таблиці) кидає RangeError — стек викликів має межу.
+  let scale = 0;
+  for (const addend of addends) scale = Math.max(scale, scaleOf(addend));
   const total = addends.reduce((sum, addend) => sum + scaledOf(addend, scale), 0n);
 
   const averageScale = scale + AverageExtraDigits;

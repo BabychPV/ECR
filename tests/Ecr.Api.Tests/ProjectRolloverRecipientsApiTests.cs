@@ -31,6 +31,8 @@ public sealed class ProjectRolloverRecipientsApiTests(SqlServerFixture sql)
     public async Task Перелік_проєкту_зберігається_замінюється_і_показує_хто_отримає_зараз()
     {
         var s = await ArrangeAsync(["Project.Manage", "Document.View"], GrantLevel.Manage);
+        // ⛔ S-4 (аудит 17.12): чинні отримувачі — лише ті, хто проєкт бачить; отримувач переліку тут бачить (грант Read).
+        await GrantReadAsync(s.OtherUserId, s.ProjectId);
         using var app = new EcrApiFactory(sql);
         var client = await SignInAsync(app, s.UserName);
 
@@ -288,6 +290,20 @@ public sealed class ProjectRolloverRecipientsApiTests(SqlServerFixture sql)
         await db.SaveChangesAsync();
 
         return new Scenario(doc.ProjectId, other.ProjectId, user.Id, userName, otherUser.Id, role.Id, tag);
+    }
+
+    /// <summary>Окрема роль із грантом <c>Read</c> на проєкт — користувач проєкт бачить.</summary>
+    private async Task GrantReadAsync(int userId, int projectId)
+    {
+        await using var db = Context();
+        var role = new Role(
+            EcrCode.Create($"RRR_{Guid.NewGuid():N}"[..20].ToUpperInvariant()),
+            new LocalizedText(new Dictionary<string, string> { ["en"] = "Recipients reader" }));
+        db.Roles.Add(role);
+        await db.SaveChangesAsync();
+        db.RoleAssignments.Add(new RoleAssignment(role.Id, userId, null));
+        db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, projectId, GrantLevel.Read));
+        await db.SaveChangesAsync();
     }
 
     private EcrDbContext Context()

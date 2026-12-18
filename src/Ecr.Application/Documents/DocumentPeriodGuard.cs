@@ -1,3 +1,5 @@
+using System.Globalization;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 
 namespace Ecr.Application.Documents;
@@ -24,4 +26,35 @@ public static class DocumentPeriodGuard
     public static async Task<bool> ExistsAsync(IPeriodStore? periods, long documentId, int periodKey, CancellationToken ct)
         => periods is null
            || await periods.FindPeriodBoundsAsync(documentId, periodKey, ct).ConfigureAwait(false) is not null;
+
+    /// <summary>
+    /// ⛔ S-2 (аудит 17.12): вимагає період у проєкті документа — інакше та сама відмова «періоду немає», що в імпорті
+    /// (<c>404 ECR-DOC-0404 periodEmpty</c>), і ДО будь-якого запису (екземплярів, рядків дозволів, перерахунку).
+    /// </summary>
+    /// <param name="periods">Сховище періодів; <c>null</c> — лише в ручних конструкціях тестів (перевірки немає).</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Ключ періоду з запиту чи завдання.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <exception cref="NotFoundException"><c>ECR-DOC-0404</c> — періоду немає в проєкті документа.</exception>
+    public static async Task RequireAsync(IPeriodStore? periods, long documentId, int periodKey, CancellationToken ct)
+    {
+        if (!await ExistsAsync(periods, documentId, periodKey, ct).ConfigureAwait(false))
+        {
+            throw PeriodMissing(documentId, periodKey);
+        }
+    }
+
+    /// <summary>Відмова «документа за період не існує» — та сама, що в імпорті книги (CNT-4).</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Період.</param>
+    public static NotFoundException PeriodMissing(long documentId, int periodKey)
+        => new(
+            "ECR-DOC-0404",
+            $"Документа {documentId} за період {periodKey} не існує або він порожній.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-DOC-0404.periodEmpty",
+                ["documentId"] = documentId.ToString(CultureInfo.InvariantCulture),
+                ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+            });
 }

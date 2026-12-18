@@ -132,10 +132,12 @@ public sealed class ProjectArchiveSettingsApiTests(SqlServerFixture sql)
     public async Task Попередній_перегляд_перенесення_лише_кандидати_з_проєктами_й_право()
     {
         var ready = await ReadyProjectAsync(2084, archived: true);
+        var readyHidden = await ReadyProjectAsync(2084, archived: true);
         var blockedArchived = await ReadyProjectAsync(2083, archived: true);
         var blockedActive = await ReadyProjectAsync(2083, archived: false);
-        int[] ids = [ready.Id, blockedArchived.Id, blockedActive.Id];
+        int[] ids = [ready.Id, readyHidden.Id, blockedArchived.Id, blockedActive.Id];
         var manager = await ArrangeUserAsync("Project.Manage", "Document.View");
+        await GrantReadAsync(manager.UserId, ready.Id);
         var plain = await ArrangeUserAsync("Security.ManageUsers", "Document.View");
         using var baseApp = new EcrApiFactory(sql);
         using var app = baseApp.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
@@ -150,9 +152,11 @@ public sealed class ProjectArchiveSettingsApiTests(SqlServerFixture sql)
         Assert.True(preview.GetProperty("transferEnabled").ValueKind is JsonValueKind.True or JsonValueKind.False);
         var year = Assert.Single(preview.GetProperty("years").EnumerateArray());
         Assert.Equal(2084, year.GetProperty("year").GetInt32());
-        var project = Assert.Single(year.GetProperty("projects").EnumerateArray());
-        Assert.Equal(ready.Id, project.GetProperty("projectId").GetInt32());
-        Assert.Equal(ready.Code, project.GetProperty("code").GetString());
+        // ⛔ S-1 (аудит 17.12): проєкт без гранта — лише лічильником «+1» (id 0), без ідентифікатора й коду.
+        var projects = year.GetProperty("projects").EnumerateArray().ToList();
+        Assert.Equal([ready.Id, 0], projects.Select(p => p.GetProperty("projectId").GetInt32()));
+        Assert.Equal([ready.Code, "+1"], projects.Select(p => p.GetProperty("code").GetString()));
+        Assert.DoesNotContain(readyHidden.Code, year.GetRawText(), StringComparison.Ordinal);
         // ✎ restore-tails: роки з чекаючим поверненням — окремий список (тут таких немає).
         Assert.Empty(preview.GetProperty("blocked").EnumerateArray());
 
@@ -201,6 +205,15 @@ public sealed class ProjectArchiveSettingsApiTests(SqlServerFixture sql)
         var login = await client.PostAsJsonAsync(new Uri("/api/v1/login/local", UriKind.Relative), new { userName, password = Password });
         Assert.True(login.IsSuccessStatusCode, $"Вхід: {login.StatusCode}: {baseApp.ErrorsText}");
         return client;
+    }
+
+    /// <summary>Грант <c>Read</c> на проєкт ролі користувача (проєкт видимий).</summary>
+    private async Task GrantReadAsync(int userId, int projectId)
+    {
+        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+        var roleId = await db.RoleAssignments.Where(a => a.UserId == userId).Select(a => a.RoleId).FirstAsync();
+        db.ResourceGrants.Add(new ResourceGrant(roleId, ResourceKind.Project, projectId, GrantLevel.Read));
+        await db.SaveChangesAsync();
     }
 
     /// <summary>Користувач із роллю без області й переліченими правами (проєкт не потрібен — налаштування системне).</summary>

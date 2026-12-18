@@ -43,7 +43,11 @@ public sealed class ProjectWindowSettingsTests
         _uow.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
             .Returns(call => call.ArgAt<Func<CancellationToken, Task>>(0)(call.ArgAt<CancellationToken>(1)));
         _access.BuildProfileAsync(9, Arg.Any<CancellationToken>())
-            .Returns(new AccessBuilder { UserId = 9 }.Permission(ProjectWindowSettingsHandlers.Permission).Build());
+            .Returns(new AccessBuilder { UserId = 9 }
+                .Permission(ProjectWindowSettingsHandlers.Permission)
+                .Grant(ResourceKind.Project, 10, GrantLevel.Read)
+                .Grant(ResourceKind.Project, 11, GrantLevel.Read)
+                .Build());
 
         // Рядків налаштувань немає: чинне типове — вбудовані 90 днів, перемикач увімкнено.
         _store.ReadSettingAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((string?)null);
@@ -183,5 +187,41 @@ public sealed class ProjectWindowSettingsTests
         Assert.Empty(saved.Blocking);
         Assert.False(saved.Current.YearEndAutoReopen);
         await _audit.DidNotReceive().WriteStructureChangeAsync(Arg.Any<StructureChangeRecord>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// ⛔ S-1 (аудит 17.12): глобальне <c>Project.Manage</c> без гранта на проєкт 12 — перегляд, відповідь збереження й 409 не
+    /// називають ні ідентифікатора, ні коду проєкту 12: лише рядок-лічильник <c>+1</c>. Блокування лишається: збереження
+    /// так само відмовляє. Мутація (локально): без <c>Redact</c> — червоний (у переліку 12 і його код).
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    public async Task Невидимі_проєкти_у_перегляді_й_409_лише_лічильником()
+    {
+        var visible = Arrange(10);
+        Arrange(12);
+        _templates.Add(new ProjectTemplateWindowRow(12, 5, 7, "T_WIDE", 40));
+
+        var preview = await Handler().PreviewAsync(new ProjectWindowSettingsInput(30), CancellationToken.None);
+
+        Assert.Equal([10, 0], preview.Moving.Select(m => m.ProjectId));
+        Assert.Equal([visible.Code, "+1"], preview.Moving.Select(m => m.Code));
+        var blocking = Assert.Single(preview.Blocking);
+        Assert.Equal((0, "+1", 0, 0), (blocking.ProjectId, blocking.ProjectCode, blocking.ProjectTemplateId, blocking.TemplateId));
+
+        var error = await Assert.ThrowsAsync<ConcurrencyConflictException>(
+            () => Handler().SaveAsync(new SaveProjectWindowSettingsRequest(30, null, "Наказ 9"), CancellationToken.None));
+        Assert.Equal("err.ECR-PRD-0409.templateWindowWider", error.Details!["messageKey"]);
+        Assert.Equal("+1: +1", error.Details["templates"]); // проєкт 10 не блокує — коду PLANT_A немає
+        var wider = Assert.IsAssignableFrom<IEnumerable<ProjectWindowSettingsBlockingTemplate>>(error.Details["widerTemplates"]);
+        Assert.DoesNotContain(wider, w => w.ProjectId == 12);
+        await _store.DidNotReceive().WriteSettingAsync(
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
+
+        // Без шаблону-блокувальника збереження проходить, а відповідь так само без проєкту 12.
+        _templates.Clear();
+        var saved = await Handler().SaveAsync(new SaveProjectWindowSettingsRequest(30, null, "Наказ 9"), CancellationToken.None);
+        Assert.Equal([10, 0], saved.Moving.Select(m => m.ProjectId));
+        Assert.Equal([visible.Code, "+1"], saved.Moving.Select(m => m.Code));
     }
 }

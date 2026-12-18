@@ -80,7 +80,10 @@ public sealed class DocumentDataExporter(
     IFormulaEngine? formulaEngine = null,
     Microsoft.Extensions.Logging.ILogger<Calculations.CalculatedCellOverlay>? overlayLog = null,
     Permits.Groups.IPermitGroupResolver? groups = null,
-    IArchivedCalculationSnapshot? archivedCalculations = null)
+    IArchivedCalculationSnapshot? archivedCalculations = null,
+    // ⛔ S-2 (аудит 17.12): період має бути в проєкті документа ДО створення екземплярів. Необов'язковий лише заради
+    // тестів, що конструюють експортер вручну; у контейнері розв'язується завжди.
+    IPeriodStore? periods = null)
 {
     private const string RowKeyHeader = "rowKey";
 
@@ -124,6 +127,8 @@ public sealed class DocumentDataExporter(
         // (`GetDocumentTablesHandler`) вже відмовляють на невірному
         // `periodKey`, а вивантаження CSV/JSON мовчки приймало його.
         var key = PeriodKey.Parse(periodKey);
+        // ⛔ S-2 (аудит 17.12, CNT-4): періоду немає в проєкті документа — відмова ДО `EnsureTableInstancesAsync`.
+        await DocumentPeriodGuard.RequireAsync(periods, documentId, periodKey, ct).ConfigureAwait(false);
         // ⛔ Екземпляри таблиць створюються при ПЕРШОМУ відкритті документа
         // (`GetDocumentTablesHandler`, `A7-30`). Документ, створений і ще не
         // відкритий, їх не має, і вивантаження CSV/JSON відмовляв «документа не існує або він

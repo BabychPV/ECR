@@ -278,6 +278,41 @@ public sealed class ArchiveReadinessMailNotifierTests
     }
 
     /// <summary>
+    /// ⛔ S-4 (аудит 17.12): лист перенесення року — кожному адресату лише коди проєктів, які ВІН бачить; власник, що проєкту
+    /// не бачить (призначений довільно), листа не отримує зовсім.
+    /// </summary>
+    /// <remarks>Мутація (червоніє): без фільтра видимості в резолвері й нотифікаторі — один лист «P70, P72, P73» усім трьом.</remarks>
+    [Fact]
+    [Trait("Requirement", "project-window")]
+    [Trait("Finding", "S-4")]
+    public async Task Лист_перенесення_лише_з_проєктами_які_бачить_адресат()
+    {
+        _projects.OwnerAsync(72, Arg.Any<CancellationToken>()).Returns((int?)6);
+        _projects.OwnerAsync(73, Arg.Any<CancellationToken>()).Returns((int?)8); // 8 без грантів, але явний власник P73 — бачить лише P73
+        var access = Substitute.For<Ecr.Application.Security.IAccessDecisionService>();
+        access.BuildProfileAsync(Owner, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = Owner }.Grant(Ecr.Domain.Enums.ResourceKind.Project, ProjectId, Ecr.Domain.Enums.GrantLevel.Read).Build());
+        access.BuildProfileAsync(6, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = 6 }.Grant(Ecr.Domain.Enums.ResourceKind.Project, 72, Ecr.Domain.Enums.GrantLevel.Manage).Build());
+        access.BuildProfileAsync(8, Arg.Any<CancellationToken>()).Returns(new AccessBuilder { UserId = 8 }.Build());
+        _catalog.Add("en", ArchiveReadinessMailNotifier.TransferSubjectKey(ArchiveTransferMail.Done), "Year {year} archived")
+            .Add("en", ArchiveReadinessMailNotifier.TransferBodyKey(ArchiveTransferMail.Done), "{projects}: {rowsMoved} rows")
+            .Add("ru", ArchiveReadinessMailNotifier.TransferSubjectKey(ArchiveTransferMail.Done), "Год {year} в архиве")
+            .Add("ru", ArchiveReadinessMailNotifier.TransferBodyKey(ArchiveTransferMail.Done), "{projects}: {rowsMoved} строк");
+        var notifier = new ArchiveReadinessMailNotifier(
+            new ProjectRolloverRecipientResolver(_projects, access), _projects, _mailboxes, _catalog, _outbox, _notices, _clock);
+
+        await notifier.TransferAsync(
+            ArchiveTransferMail.Done, [ProjectId, 72, 73],
+            new Dictionary<string, string> { ["year"] = "2060", ["projects"] = "P70, P72, P73", ["rowsMoved"] = "12" },
+            CancellationToken.None);
+
+        Assert.Equal(
+            [("u5@example.test", "P70: 12 rows"), ("u6@example.test", "P72: 12 строк"), ("u8@example.test", "P73: 12 строк")],
+            _queued.Select(m => (m.To!, m.Body)).OrderBy(m => m.Item1));
+    }
+
+    /// <summary>
     /// ✎ restore-tails: лист ночі повернення — тому, хто просив (навіть без керування проєктом), і власнику; кожному його
     /// мовою; той, хто просив, і є власником — один лист.
     /// </summary>

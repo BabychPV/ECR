@@ -62,13 +62,20 @@ describe('matrixSelection', () => {
 
   it('копія — написи матриці через табуляцію; клітинка поза виділенням порожня', () => {
     const all = rectangle(spec(), { column: 'Source', source: 1 }, { column: 'Note', source: 2 });
-    expect(copyText(spec(), all)).toBe('Src\t\nFact ▸ Plan\t\n= n/a\t');
+    expect(copyText(spec(), all)).toBe("Src\t\nFact ▸ Plan\t\n'= n/a\t");
     expect(
       copyText(spec(), [
         { column: 'Source', source: 1 },
         { column: 'Note', source: 1 },
       ]),
-    ).toBe('Src\n\n= n/a');
+    ).toBe("Src\n\n'= n/a");
+  });
+
+  it('C-1: копія матриці не віддає Excel живу формулу, а вставка в ECR знімає апостроф', () => {
+    const start = spec();
+    const text = copyText(start, [{ column: 'Note', source: 1 }]);
+    expect(text).toBe("'= n/a");
+    expect(pasteChanges(start, text, [{ column: 'Note', source: 2 }])[0]?.map).toEqual({ kind: 'Constant', value: 'n/a' });
   });
 
   it('напис розбирається назад у відповідність', () => {

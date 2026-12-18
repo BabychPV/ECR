@@ -195,6 +195,9 @@ public sealed class ProjectPermissionCheckTests
                 // ✎ project-window (екран «рік → проєкт-джерело»): записи років — налаштування самого суб'єкта (він поза
                 // doc.Project); проєкт запису, якого викликач не бачить, віддається без Id і коду (ProjectVisibility).
                 "Ecr.Application.Calculations.Subjects.CalcSubjectService::ListSourceYearsAsync",
+                // ⛔ S-8 (аудит 17.12): сторож кошика потоків відповідає «у кошику» лише тому, хто бачить потоки — тим самим
+                // правом без області, що й обробники потоків (CalcSubjectService), інакше 404/403 були б оракулом кошика.
+                "Ecr.Api.Security.RejectTrashedSourceAttribute::MayKnowTrashAsync",
             ]),
         (
             "Calculation.Recalculate",

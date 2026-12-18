@@ -92,6 +92,12 @@
     -->
     <Property Id="DB_SERVER" Secure="yes" />
     <Property Id="DB_NAME" Secure="yes" />
+    <!--
+      C-3 (аудит 17.12): DB_ALLOW_HOST_LOGIN=1 — свідома згода видати ролі обліковому запису КОМП'ЮТЕРА (ДОМЕН\ІМ'Я$),
+      коли SQL Server віддалений, а служби працюють під LocalSystem/NetworkService/NT SERVICE\*. Без неї й без
+      SERVICE_ACCOUNT дія EcrDbRoles падає з поясненням. Не запам'ятовується між установками.
+    -->
+    <Property Id="DB_ALLOW_HOST_LOGIN" Secure="yes" />
     <Property Id="LEGACY_DB" Value="ECR" Secure="yes" />
     <Property Id="DB_TRUST_SERVER_CERTIFICATE" Secure="yes" />
 

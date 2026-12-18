@@ -373,7 +373,10 @@ Bundle» перетворює установку на переговори з а
    не перезаписує при оновленнях.
 6a. ✎ 2026-12-14 (`D-602`): за `DB_SERVER`/`DB_NAME` (їх передає `deploy-ecr.ps1`) — ролі БД: `ecr_service` у базі
    ECR (рівно перелік прав служби) і `ecr_legacy_reader` у базі старої системи (`LEGACY_DB`, типово `ECR`; лише
-   `SELECT` на чотири таблиці); члени — `SERVICE_ACCOUNT` і облікові записи служб `EcrApi`/`EcrWorker` (локальний SQL — і `NT SERVICE\…`). Відкладена дія `EcrDbRoles` (`DbRoles.wxs`) від імені
+   `SELECT` на чотири таблиці); члени — `SERVICE_ACCOUNT` і облікові записи служб `EcrApi`/`EcrWorker` (локальний SQL — і `NT SERVICE\…`).
+   ⛔ C-3 (аудит 17.12): віддалений SQL і служби під LocalSystem/NetworkService/`NT SERVICE\*` — логін комп'ютера
+   `ДОМЕН\ІМ'Я$` типово НЕ видається (без `SERVICE_ACCOUNT` — відмова з поясненням); лише явне `DB_ALLOW_HOST_LOGIN=1`
+   (`deploy-ecr.ps1 -AllowComputerAccountDbLogin`) — з рядком `ECR-DB-ROLES: WARNING:` у журналі. Відкладена дія `EcrDbRoles` (`DbRoles.wxs`) від імені
    того, хто встановлює, на кожній установці й оновленні; повтор — 0 змін; бракує права — відкат із назвою права.
 7. Прибирає за собою при видаленні: службу, файли, правило брандмауера,
    джерело журналу.
