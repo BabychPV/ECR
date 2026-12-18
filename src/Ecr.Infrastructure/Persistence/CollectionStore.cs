@@ -711,6 +711,23 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
     {
         ArgumentNullException.ThrowIfNull(map);
 
+        // ⛔ D-603: мапінг — «якір збору» прив'язок комірок до PI (`ext.CellSourceBinding`, FK Restrict). Без цієї
+        // перевірки видалення падало б порушенням FK (500); відмова — та сама 409 стану мапінгу, з числом прив'язок.
+        var bindings = await db.CellSourceBindings.AsNoTracking()
+            .CountAsync(b => b.EntityFieldMapId == map.Id, ct).ConfigureAwait(false);
+        if (bindings > 0)
+        {
+            throw new Ecr.Application.Errors.BusinessRuleException(
+                Ecr.Domain.Errors.ErrorCodes.EntityFieldMapStateConflict,
+                $"Мапінг поля «{map.SourceField}» живить {bindings} прив'язок комірок до PI: спершу зніміть їх.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-INT-0409.mappingHasCellBindings",
+                    ["sourceField"] = map.SourceField,
+                    ["bindings"] = bindings,
+                });
+        }
+
         db.EntityFieldMaps.Remove(map);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }

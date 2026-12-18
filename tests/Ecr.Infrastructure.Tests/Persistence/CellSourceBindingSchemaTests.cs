@@ -291,6 +291,43 @@ public sealed class CellSourceBindingSchemaTests(SqlServerFixture sql)
         Assert.Contains("CK_CSV_Window", error.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// D-603: мапінг — якір прив'язки (FK Restrict). Видалення мапінгу з прив'язкою — 409 стану мапінгу з числом
+    /// прив'язок, а не порушення FK (500); мапінг і прив'язка лишаються.
+    /// </summary>
+    /// <remarks>Мутація: без перевірки в <c>CollectionStore.RemoveFieldMapAsync</c> — <c>DbUpdateException</c> замість 409.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-603")]
+    public async Task Видалення_мапінгу_з_прив_язкою_відмовляє_409_а_не_FK()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(columnCount: 2, rowCount: 2);
+        int mapId;
+        await using (var db = builder.CreateContext())
+        {
+            var rowKey = await CellSourceBindingTestKit.RowKeyAsync(db, doc, 0);
+            mapId = (await CellSourceBindingTestKit.BindAsync(db, doc, doc.ColumnDefIds[1], rowKey, CellWindowSpec.CalendarMonth)).EntityFieldMapId;
+        }
+
+        await using (var db = builder.CreateContext())
+        {
+            var map = await db.EntityFieldMaps.SingleAsync(m => m.Id == mapId);
+            var store = new CollectionStore(db, new TestClock(At));
+
+            var refused = await Assert.ThrowsAsync<Ecr.Application.Errors.BusinessRuleException>(
+                () => store.RemoveFieldMapAsync(map, CancellationToken.None));
+
+            Assert.Equal(Ecr.Domain.Errors.ErrorCodes.EntityFieldMapStateConflict, refused.ErrorCode);
+            Assert.Equal("err.ECR-INT-0409.mappingHasCellBindings", refused.Details!["messageKey"]);
+            Assert.Equal(1, refused.Details["bindings"]);
+        }
+
+        await using var check = builder.CreateContext();
+        Assert.True(await check.EntityFieldMaps.AnyAsync(m => m.Id == mapId));
+    }
+
     private async Task ExecuteAsync(string sqlText)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
