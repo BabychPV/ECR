@@ -76,7 +76,12 @@ public interface ICellPatcher
 /// <param name="Value">
 /// Згорнуте значення; <c>null</c> — ОЧИСТИТИ комірку (D-462: усі точки періоду видалено в джерелі; порожньо, не 0).
 /// </param>
-public sealed record IntegrationCellValue(string RowKey, int ColumnDefId, decimal? Value);
+/// <param name="Governed">
+/// ✎ D-603: комірка під прив'язкою PI (<c>ext.CellSourceBinding</c>) — «ручне» вирішує ЛИШЕ позначка
+/// <c>doc.CellFormulaOverride</c>, а не походження останнього запису <c>aud.CellChange</c>. Людина, що стерла ручне значення
+/// (зняла позначку), повертає комірку PI; за журналом остання зміна людська, і PI не повернувся б ніколи.
+/// </param>
+public sealed record IntegrationCellValue(string RowKey, int ColumnDefId, decimal? Value, bool Governed = false);
 
 /// <summary>Рядок від інтеграції: ключ і типізовані значення колонок (HSE301 A5a).</summary>
 /// <param name="RowKey">Ключ рядка; для події — <see cref="EventRowKey"/>.</param>

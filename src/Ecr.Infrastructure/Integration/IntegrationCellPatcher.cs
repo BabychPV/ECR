@@ -94,7 +94,7 @@ public sealed class IntegrationCellPatcher(
         return await WriteAsync(
                 tableInstanceId,
                 periodKey,
-                [.. cells.Select(c => new PlannedCell(c.RowKey, c.ColumnDefId, c.Value))],
+                [.. cells.Select(c => new PlannedCell(c.RowKey, c.ColumnDefId, c.Value) { Governed = c.Governed })],
                 rowsOf: null,
                 ct)
             .ConfigureAwait(false);
@@ -152,7 +152,11 @@ public sealed class IntegrationCellPatcher(
     /// <param name="ColumnDefId">Колонка-адресат.</param>
     /// <param name="Value">Значення так, як його прийме <see cref="CellValueReader.Read"/>.</param>
     /// <param name="Kind">Вид значення — лише для рядків (<see cref="ApplyIntegrationRowsAsync"/>).</param>
-    private sealed record PlannedCell(string RowKey, int ColumnDefId, object? Value, IntegrationValueKind? Kind = null);
+    private sealed record PlannedCell(string RowKey, int ColumnDefId, object? Value, IntegrationValueKind? Kind = null)
+    {
+        /// <summary>✎ D-603: «ручне» вирішує лише позначка заміни, не журнал (<see cref="IntegrationCellValue.Governed"/>).</summary>
+        public bool Governed { get; init; }
+    }
 
     /// <summary>Запис рядків документа (<see cref="ApplyIntegrationRowsAsync"/>), а не комірок збору.</summary>
     /// <param name="DocumentId">Документ — для меж періоду в перевірці чинності запису довідника.</param>
@@ -307,12 +311,17 @@ public sealed class IntegrationCellPatcher(
         var existing = (await rowStore.GetRowsAsync(tableInstanceId, periodKey, ct).ConfigureAwait(false))
             .ToDictionary(r => r.RowKey, StringComparer.Ordinal);
 
-        var manual = routing is not null
-            ? await ManualCellsRoutedAsync(documentId, routing.Table.Id, periodKey, ct).ConfigureAwait(false)
-            : await ManualCellsAsync(documentId, tableInstanceId, periodKey, ct).ConfigureAwait(false);
+        // ✎ D-603: батч лише з комірок під прив'язкою PI журнал правок не читає зовсім — він їм не суддя.
+        var manual = cells.All(c => c.Governed)
+            ? new HashSet<string>(StringComparer.Ordinal)
+            : routing is not null
+                ? await ManualCellsRoutedAsync(documentId, routing.Table.Id, periodKey, ct).ConfigureAwait(false)
+                : await ManualCellsAsync(documentId, tableInstanceId, periodKey, ct).ConfigureAwait(false);
+
+        var overridden = await OverriddenCellsAsync(cells, columnById, existing, periodKey, ct).ConfigureAwait(false);
 
         var kept = new List<string>();
-        var candidates = KeepManual(cells, columnById, manual, kept);
+        var candidates = KeepManual(cells, columnById, manual, kept, overridden);
 
         var current = routing is null
             ? await CurrentValuesAsync(periodKey, candidates, existing, ct).ConfigureAwait(false)
@@ -547,6 +556,7 @@ public sealed class IntegrationCellPatcher(
     /// <param name="columnById">Живі колонки таблиці.</param>
     /// <param name="manual">Комірки з останньою правкою людини (<see cref="ManualCellsAsync"/>).</param>
     /// <param name="kept">Лишене за людиною.</param>
+    /// <param name="overridden">✎ D-603: комірки з позначкою ручного значення (<see cref="OverriddenCellsAsync"/>).</param>
     /// <remarks>
     /// ⛔ Один помічник на обидва методи порту — і комірки збору, і рядки
     /// подій. Два відсіви одного правила розійшлися б так само, як розійшлася
@@ -556,7 +566,8 @@ public sealed class IntegrationCellPatcher(
         IReadOnlyList<PlannedCell> cells,
         Dictionary<int, ColumnDef> columnById,
         HashSet<string> manual,
-        List<string> kept)
+        List<string> kept,
+        HashSet<string> overridden)
     {
         var candidates = new List<(PlannedCell Cell, ColumnDef Column)>();
 
@@ -577,9 +588,14 @@ public sealed class IntegrationCellPatcher(
             // походження останньої зміни в журналі комірок: `UserEdit` (сітка)
             // і `Import` (книга Excel, D2-01) означають свідоме рішення, і
             // інтеграція не має права його стерти.
-            if (manual.Contains($"{cell.RowKey}:{column.Code}"))
+            //
+            // ✎ D-603: комірку під прив'язкою PI (`Governed`) судить ЛИШЕ позначка ручного значення
+            // (`doc.CellFormulaOverride`): журнал тут бреше — людина, що стерла ручне значення, лишає останній
+            // запис людським, і PI не повернувся б ніколи.
+            var address = $"{cell.RowKey}:{column.Code}";
+            if (cell.Governed ? overridden.Contains(address) : manual.Contains(address))
             {
-                kept.Add($"{cell.RowKey}:{column.Code}");
+                kept.Add(address);
                 continue;
             }
 
@@ -591,6 +607,55 @@ public sealed class IntegrationCellPatcher(
         }
 
         return candidates;
+    }
+
+    /// <summary>
+    /// ✎ D-603: комірки під прив'язкою PI (<see cref="PlannedCell.Governed"/>) з позначкою ручного значення
+    /// (<c>doc.CellFormulaOverride</c>, будь-якого виду): <c>rowKey:columnCode</c>.
+    /// </summary>
+    /// <remarks>
+    /// ⚠ Читається ПІСЛЯ версій рядків (порядок <see cref="PlanAsync"/>): позначку, поставлену після читання, супроводжує
+    /// запис людини в рядок — версія змінилася, обробник відхилить батч, повтор побачить позначку. Нуль запитів, якщо
+    /// керованих комірок немає або їхніх рядків ще немає (позначка без рядка неможлива). Пошук — за PK
+    /// <c>(PeriodKey, TableRowId, ColumnDefId)</c>.
+    /// </remarks>
+    private async Task<HashSet<string>> OverriddenCellsAsync(
+        IReadOnlyList<PlannedCell> cells,
+        Dictionary<int, ColumnDef> columnById,
+        Dictionary<string, RowState> existing,
+        PeriodKey periodKey,
+        CancellationToken ct)
+    {
+        var overridden = new HashSet<string>(StringComparer.Ordinal);
+
+        var rowIds = cells
+            .Where(c => c.Governed && existing.ContainsKey(c.RowKey))
+            .Select(c => existing[c.RowKey].Id)
+            .Distinct()
+            .ToList();
+
+        if (rowIds.Count == 0)
+        {
+            return overridden;
+        }
+
+        var marks = await db.CellFormulaOverrides
+            .AsNoTracking()
+            .Where(o => o.PeriodKeyValue == periodKey.Value && rowIds.Contains(o.TableRowId))
+            .Select(o => new { o.TableRowId, o.ColumnDefId })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var keyOfRow = existing.Values.ToDictionary(r => r.Id, r => r.RowKey);
+        foreach (var mark in marks)
+        {
+            if (keyOfRow.TryGetValue(mark.TableRowId, out var rowKey) && columnById.TryGetValue(mark.ColumnDefId, out var column))
+            {
+                overridden.Add($"{rowKey}:{column.Code}");
+            }
+        }
+
+        return overridden;
     }
 
     /// <summary>
