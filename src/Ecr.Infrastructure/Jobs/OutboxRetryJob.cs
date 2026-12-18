@@ -17,7 +17,6 @@ namespace Ecr.Infrastructure.Jobs;
 /// <c>DisallowConcurrentExecution</c>). Крім того, <c>Pending</c> старший за <see cref="ExpiryDaysKey"/> стає
 /// <c>Failed</c> з кодом <c>notify.delivery.expired</c> (транспорт так і не налаштовано / лист не доставити).
 /// </remarks>
-[RunsDuringMaintenance]
 public sealed class OutboxRetryJob(OutboxDispatcher dispatcher) : IBackgroundJob
 {
     /// <summary>Ключ конфігурації: інтервал у хвилинах (1–59); 0 — вимкнено.</summary>

@@ -77,6 +77,8 @@ public static partial class EcrConfigurationValidation
         (Ecr.Api.Security.ImportPreviewRateLimitPolicy.PermitKey, 1),
         (Ecr.Api.Security.ImportPreviewRateLimitPolicy.QueueLimitKey, 0),
         ("Jobs:ShutdownTimeoutSeconds", 1),
+        (Ecr.Infrastructure.Jobs.OutboxRetryJob.IntervalMinutesKey, 0), // fx-notify-outbox-retry: 0 — повторну відправку листів вимкнено
+        (Ecr.Infrastructure.Jobs.OutboxRetryJob.ExpiryDaysKey, 1), // менше доби — листи гаснуть раніше, ніж адмін налаштує пошту
 
         // D-430: частіше за 10 с повний запит карти лише навантажує SQL.
         (Ecr.Api.Startup.StaleMapWarmService.IntervalKey, Ecr.Api.Startup.StaleMapWarmService.MinIntervalSeconds),
