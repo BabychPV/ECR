@@ -10,7 +10,7 @@ namespace Ecr.Application.Ports;
 /// залежать ні від періоду, ні від рядка, читаються з бази раз на задачу, а не на кожну прив'язку × період.
 /// </summary>
 /// <remarks>
-/// ⛔ Ніколи не на процес: кеш живе рівно стільки, скільки виконання задачі (<see cref="Begin"/> … <c>Dispose</c>), і
+/// ⛔ Ніколи не на процес: кеш живе рівно стільки, скільки виконання задачі (<see cref="Begin()"/> … <c>Dispose</c>), і
 /// бачить його лише потік цього виконання (<see cref="AsyncLocal{T}"/> тече в паралельні гілки оркестратора, бо
 /// <c>Parallel.ForEachAsync</c> переносить контекст виконання). Поза задачею (<see cref="Current"/> = <c>null</c>) модулі
 /// йдуть старим шляхом — побітно як до цього кроку.
@@ -37,6 +37,16 @@ public sealed class CalculationJobCache : IDisposable
     private int _scaleBatches;
     private int _sourceLoads;
 
+    private long? _writesDocument;
+
+    /// <summary>
+    /// ✎ integ-recalc-stamp: чи може ЦЯ задача змінити рядки документа <paramref name="documentId"/>. Невідомо, що пише задача
+    /// (<see cref="Begin()"/>), — так: дані такого документа читаються щоразу, як доти.
+    /// </summary>
+    /// <param name="documentId">Документ.</param>
+    /// <returns><c>false</c> — лише для документа, відмінного від єдиного документа задачі.</returns>
+    public bool MayWrite(long documentId) => _writesDocument is not { } own || own == documentId;
+
     /// <summary>Кеш поточного виконання задачі; <c>null</c> — поза задачею (старий шлях).</summary>
     public static CalculationJobCache? Current => Ambient.Value;
 
@@ -51,9 +61,17 @@ public sealed class CalculationJobCache : IDisposable
 
     /// <summary>Відкриває кеш задачі для поточного потоку виконання.</summary>
     /// <returns>Область: <c>Dispose</c> повертає попередній кеш (вкладені задачі — кожна зі своїм).</returns>
-    public static Scope Begin()
+    public static Scope Begin() => Begin(writesDocument: null);
+
+    /// <summary>
+    /// ✎ integ-recalc-stamp: відкриває кеш задачі, що пише лише документ <paramref name="writesDocument"/> (документна задача
+    /// перерахунку); <c>null</c> — будь-які документи (задача проєкту, суб'єкти).
+    /// </summary>
+    /// <param name="writesDocument">Єдиний документ, рядки якого задача може змінити.</param>
+    /// <returns>Область кешу.</returns>
+    public static Scope Begin(long? writesDocument)
     {
-        var cache = new CalculationJobCache();
+        var cache = new CalculationJobCache { _writesDocument = writesDocument };
         var previous = Ambient.Value;
         Ambient.Value = cache;
         return new Scope(cache, previous);
