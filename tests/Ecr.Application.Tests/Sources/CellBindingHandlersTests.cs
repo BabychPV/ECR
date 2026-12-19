@@ -294,6 +294,51 @@ public sealed class CellBindingHandlersTests
         await ExpectRefusalAsync<BusinessRuleException>(Command(AllMonths()), "ECR-INT-0409", "err.ECR-INT-0409.bindingRoutedTable");
     }
 
+    /// <summary>
+    /// ✎ integ-pi-binding-next AC-1/AC-U: підтримку прив'язки вирішує те саме правило, що й відмова запису (роутер за
+    /// розкладкою) — для «місяці в колонках» і для «екземпляр на період» річної версії; таблиця поза маршрутизацією —
+    /// прив'язується. Мутація: <c>IsRouted</c> → <c>false</c> — червоніють обидві річні таблиці.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Decision", "D-603")]
+    [InlineData(TableLayoutKind.MonthsInColumns, true)]
+    [InlineData(TableLayoutKind.PerPeriodInstance, true)]
+    [InlineData(TableLayoutKind.PerPeriodInstance, false)]
+    public async Task Підтримка_прив_язки_за_рішенням_роутера(TableLayoutKind layout, bool routed)
+    {
+        _table = Table(layout);
+        _router.Enabled.Returns(true);
+        _router.AppliesToTable(Arg.Is<TableDef>(t => t.Id == TableId)).Returns(routed);
+        _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = UserId }.Permission("Integration.Manage").Build());
+
+        var support = await new CellBindingSupportHandler(_store, _router, _access, _user).GetAsync(TableId, CancellationToken.None);
+
+        Assert.Equal((!routed, routed ? "piBinding.routedTable" : null, "EMISSIONS"), (support.Bindable, support.ReasonKey, support.Table));
+        if (routed)
+        {
+            // Той самий висновок, що й у запису: Q-17 — відмова, не прив'язка.
+            await ExpectRefusalAsync<BusinessRuleException>(Command(AllMonths()), "ECR-INT-0409", "err.ECR-INT-0409.bindingRoutedTable");
+        }
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Decision", "D-603")]
+    public async Task Підтримка_прив_язки_без_права_403_і_відсутня_таблиця_404()
+    {
+        _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = UserId }.Build());
+        var handler = new CellBindingSupportHandler(_store, _router, _access, _user);
+        await Assert.ThrowsAsync<AccessDeniedException>(() => handler.GetAsync(TableId, CancellationToken.None));
+
+        _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
+            .Returns(new AccessBuilder { UserId = UserId }.Permission("Integration.View").Build());
+        var missing = await Assert.ThrowsAsync<NotFoundException>(() => handler.GetAsync(999, CancellationToken.None));
+        Assert.Equal("err.ECR-INT-0405.table", missing.Details!["messageKey"]);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait("Decision", "D-603")]

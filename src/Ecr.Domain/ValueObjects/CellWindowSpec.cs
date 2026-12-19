@@ -102,10 +102,10 @@ public sealed record CellWindowSpec
         int endMonthOffset, int endDay, int endHour)
     {
         RequireRange(startMonthOffset, -MaxMonthOffset, MaxMonthOffset, "startMonthOffset");
-        RequireRange(startDay, MinDay, MaxDay, "startDay");
+        RequireDay(startDay, "startDay");
         RequireRange(startHour, 0, 23, "startHour");
         RequireRange(endMonthOffset, -MaxMonthOffset, MaxMonthOffset, "endMonthOffset");
-        RequireRange(endDay, MinDay, MaxDay, "endDay");
+        RequireDay(endDay, "endDay");
         RequireRange(endHour, 0, 23, "endHour");
 
         var spec = new CellWindowSpec(
@@ -156,6 +156,29 @@ public sealed record CellWindowSpec
         var daysInMonth = DateTime.DaysInMonth(first.Year, first.Month);
         var actualDay = day <= 0 ? daysInMonth + day : Math.Min(day, daysInMonth);
         return new DateTime(first.Year, first.Month, actualDay, hour, 0, 0, DateTimeKind.Unspecified);
+    }
+
+    /// <summary>
+    /// ✎ integ-pi-binding-next AC-4 (тестер b89): день межі нижче <see cref="MinDay"/> — це «N днів до кінця місяця» з N
+    /// понад <c>MaxDaysBeforeLast + 1</c>; відмова називає саме N і межу 1…28, а не технічний день «−44».
+    /// </summary>
+    private static void RequireDay(int value, string field)
+    {
+        if (value < MinDay)
+        {
+            throw new DomainException(
+                ErrorCodes.SourceUnitChanged,
+                $"Межа вікна комірки «{field}»: {1 - value} днів до кінця місяця, дозволено 1…{MaxDaysBeforeLast + 1}.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-INT-0422.cellWindow.daysBeforeEndOutOfRange",
+                    ["field"] = field,
+                    ["days"] = 1 - value,
+                    ["max"] = MaxDaysBeforeLast + 1,
+                });
+        }
+
+        RequireRange(value, MinDay, MaxDay, field);
     }
 
     private static void RequireRange(int value, int min, int max, string field)

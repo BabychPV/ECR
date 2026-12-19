@@ -13,6 +13,7 @@ vi.mock('@/features/piBinding/bindingApi', () => ({
   updateCellBinding: (id: number, request: unknown) => updateCellBinding(id, request),
   deactivateCellBinding: (id: number) => deactivateCellBinding(id),
   previewCellWindow: async () => ({ year: 2026, timeZoneId: 'UTC', months: [] }),
+  fetchCellBindingSupport: async () => ({ bindable: true, reasonKey: null, table: 'T' }),
 }));
 vi.mock('@/features/piData/api', () => ({ fetchRawTags: async () => ({ tags: [] }) }));
 vi.mock('@/api/client', async (importOriginal) => ({
