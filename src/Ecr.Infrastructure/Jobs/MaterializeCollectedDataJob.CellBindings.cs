@@ -706,6 +706,7 @@ public sealed partial class MaterializeCollectedDataJob
                 .ConfigureAwait(false);
 
             var recalculate = new List<CalculationTarget>();
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo? thrown = null;
             try
             {
                 for (var i = 0; i < chunk.Length; i++)
@@ -757,16 +758,36 @@ public sealed partial class MaterializeCollectedDataJob
                     }
                 }
             }
-            finally
+            catch (Exception ex)
             {
-                // ✎ integ-calc-trigger-batch (D-118): постановка — ОДНИМ пакетним викликом на пакет запису, не на екземпляр: ті
-                // самі пари й те саме правило (B79/B83), читання рішення — сталою кількістю звернень на пакет. У finally: збій
-                // розбору пізнішого екземпляра не лишає вже записані без перерахунку (поштучно вони стали б у чергу раніше).
-                if (recalculate.Count > 0 && recalculation is not null)
+                thrown = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
+            }
+
+            // ✎ integ-calc-trigger-batch (D-118): постановка — ОДНИМ пакетним викликом на пакет запису, не на екземпляр: ті
+            // самі пари й те саме правило (B79/B83), читання рішення — сталою кількістю звернень на пакет. Після збою розбору
+            // пізнішого екземпляра вже записані однаково ставляться на перерахунок (поштучно вони стали б у чергу раніше).
+            // ⛔ Огляд #1352 (MED): збій постановки ПІСЛЯ збою розбору не підміняє первинний — постановка без скасування
+            // (скасування й було тим збоєм), її збій лише в журнал, далі кидається первинний.
+            if (recalculate.Count > 0 && recalculation is not null)
+            {
+                if (thrown is null)
                 {
                     await recalculation.RequestManyAsync(recalculate, ct).ConfigureAwait(false);
                 }
+                else
+                {
+                    try
+                    {
+                        await recalculation.RequestManyAsync(recalculate, CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception enqueueFailure)
+                    {
+                        LogRecalculationAfterFailure(_logger, enqueueFailure, recalculate.Count);
+                    }
+                }
             }
+
+            thrown?.Throw();
         }
 
         if (failure is not null)

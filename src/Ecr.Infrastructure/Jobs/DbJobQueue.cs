@@ -80,6 +80,11 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     /// <param name="laneCount">Скільки лейнів у claim (1…<see cref="JobLanes.All"/>).</param>
     /// <param name="exceptFanOut">Без дітей розкладу (<see cref="ClaimExceptFanOutAsync"/>).</param>
     /// <returns>Текст запиту з параметрами <c>@lane0</c>…<c>@lane{n-1}</c>.</returns>
+    /// <remarks>
+    /// Різних текстів (і планів у кеші) — не більше <c>2 × JobLanes.All.Count</c>: текст залежить лише від кількості
+    /// лейнів і <paramref name="exceptFanOut"/>, а самі лейни й їхній порядок — параметри; множина обмежена складом
+    /// лейнів worker'а, не навантаженням.
+    /// </remarks>
     internal static string ReclaimSqlFor(int laneCount, bool exceptFanOut)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(laneCount, 1);
@@ -847,11 +852,16 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             {{body}}
                 END TRY
                 BEGIN CATCH
-                    -- Як поштучно: після помилки оператора COMMIT рядка однаково виконується (приречену — відкат).
-                    IF XACT_STATE() = -1 ROLLBACK TRANSACTION;
-                    ELSE IF @@TRANCOUNT > @tranAtStart COMMIT TRANSACTION;
+                    -- ⛔ Огляд #1352: приречена транзакція — лише кинути (відкат зробить викликач). Відкат тут і продовження
+                    -- поставили б решту пакета в autocommit, тобто задачі для PATCH, який уже відкочено.
+                    IF XACT_STATE() = -1 THROW;
+                    -- Як поштучно: після помилки оператора COMMIT рядка однаково виконується.
+                    IF @@TRANCOUNT > @tranAtStart COMMIT TRANSACTION;
                     IF ERROR_NUMBER() NOT IN (2601, 2627) THROW;
+                    -- Дубль ключа: пакет зупиняється на цьому рядку — викликач ставить його поштучно (повтор EnqueueAsync)
+                    -- і шле решту наступним пакетом, тож порядок постановки (EnqueueSeq, FIFO) — як у поштучного шляху.
                     INSERT INTO @out (Ord, JobId, Outcome) VALUES (@ord, NULL, -1);
+                    BREAK;
                 END CATCH
             END
             SELECT Ord, JobId, Outcome FROM @out ORDER BY Ord;
@@ -950,8 +960,11 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         }).ToList();
 
         var results = new JobEnqueueResult?[requests.Count];
-        foreach (var chunk in rows.Chunk(EnqueueBatchSize))
+        var start = 0;
+        while (start < rows.Count)
         {
+            var chunk = rows.Skip(start).Take(EnqueueBatchSize).ToList();
+            var duplicateAt = -1;
             await RunAsync(EnqueueBatchSql, p =>
             {
                 p.Add("@batch", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(chunk);
@@ -967,15 +980,24 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                         results[r.GetInt32(0)] = new JobEnqueueResult(
                             r.GetString(1), r.GetInt32(2) == 1 ? JobEnqueueOutcome.CoalescedIntoQueued : JobEnqueueOutcome.Created);
                     }
+                    else
+                    {
+                        duplicateAt = r.GetInt32(0);
+                    }
                 }
 
                 return 0;
             }, ct).ConfigureAwait(false);
-        }
 
-        for (var ord = 0; ord < results.Length; ord++)
-        {
-            results[ord] ??= await EnqueueAsync(requests[ord], ct).ConfigureAwait(false);
+            if (duplicateAt < 0)
+            {
+                start += chunk.Count;
+                continue;
+            }
+
+            // Дубль ключа на рядку duplicateAt: він — поштучно (з повтором), решта — наступним пакетом, у вихідному порядку.
+            results[duplicateAt] = await EnqueueAsync(requests[duplicateAt], ct).ConfigureAwait(false);
+            start = duplicateAt + 1;
         }
 
         return [.. results.Select(r => r!)];

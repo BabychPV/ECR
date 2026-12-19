@@ -70,6 +70,11 @@ public sealed partial class MaterializeCollectedDataJob(
         Message = "MaterializeCollectedDataJob: сутність {SourceEntityId}, екземпляр {TableInstanceId}, період {PeriodKey}: проєкт в архіві або період перенесено в архів — запис пропущено (P6b).")]
     private static partial void LogArchivedPeriodSkipped(ILogger logger, int sourceEntityId, long tableInstanceId, int periodKey);
 
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "MaterializeCollectedDataJob: після збою пакета запису постановка перерахунку {Count} записаних документо-періодів теж не вдалась; кидається первинний збій.")]
+    private static partial void LogRecalculationAfterFailure(ILogger logger, Exception exception, int count);
+
     private void LogArchivedPeriodSkipped(int sourceEntityId, long tableInstanceId, int periodKey)
         => LogArchivedPeriodSkipped(_logger, sourceEntityId, tableInstanceId, periodKey);
 
