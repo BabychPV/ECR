@@ -446,6 +446,66 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         await ExecuteAsync($"DELETE FROM ext.EntityFieldMap WHERE SourceEntityId = {stand.EntityId}");
     }
 
+    /// <summary>
+    /// AC-1 / AC-U: a yearly template (<c>YearWithMonthColumns</c> layout) — both "months in columns" and "instance per period"
+    /// cannot be bound, and the server says so BEFORE the form (<c>cell-binding-support</c>) with the same router that refuses
+    /// the write; the refusal title is its own, not "mapping is not in that state". A regular template's table can be bound.
+    /// </summary>
+    /// <remarks>The layout registry is pinned to the test's version: the real one reads the shared database (B121).</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-603")]
+    public async Task Yearly_layout_does_not_offer_binding_regular_one_does()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var year = await builder.BuildAsync(
+            periodKey: 202601, columnCount: 2, rowCount: 0, rowMode: TableRowMode.Dynamic, monthColumns: 12,
+            layoutKind: TableLayoutKind.MonthsInColumns, ct: CancellationToken.None);
+        var perPeriod = await builder.AddTableAsync(year, TableLayoutKind.PerPeriodInstance, monthColumns: 12, rowCount: 1);
+        var plain = await ArrangeAsync();
+
+        using var app = new EcrApiFactory(sql) { LayoutRegistry = new PinnedYearRegistry(year.TemplateVersionId, year.SheetDefId) };
+        using var admin = await SystemHealthControllerTests.SignedInAsync(sql, app, Admin);
+
+        foreach (var tableId in new[] { year.TableDefId, perPeriod.TableDefId })
+        {
+            using var support = await admin.GetAsync(new Uri($"/api/v1/tables/{tableId}/cell-binding-support", UriKind.Relative));
+            Assert.True(support.StatusCode == HttpStatusCode.OK, $"{support.StatusCode}: {app.ErrorsText}");
+            var body = await JsonAsync(support);
+            Assert.False(body.GetProperty("bindable").GetBoolean());
+            Assert.Equal("piBinding.routedTable", body.GetProperty("reasonKey").GetString());
+        }
+
+        using var refused = await admin.PostAsJsonAsync(
+            new Uri("/api/v1/cell-bindings", UriKind.Relative),
+            Body(plain with { DraftId = 0, TableDefId = year.TableDefId, Months = [.. year.MonthColumnDefIds] }) );
+        var refusal = await JsonAsync(refused);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal("err.ECR-INT-0409.bindingRoutedTable", refusal.GetProperty("messageKey").GetString());
+        Assert.NotEqual("The mapping is not in that state", refusal.GetProperty("title").GetString());
+
+        using var ok = await admin.GetAsync(new Uri($"/api/v1/tables/{plain.TableDefId}/cell-binding-support", UriKind.Relative));
+        var okBody = await JsonAsync(ok);
+        Assert.True(okBody.GetProperty("bindable").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, okBody.GetProperty("reasonKey").ValueKind);
+
+        using var missing = await admin.GetAsync(new Uri("/api/v1/tables/999999999/cell-binding-support", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    /// <summary>A layout registry with one yearly version (and its sheet) — for this test only.</summary>
+    private sealed class PinnedYearRegistry(int versionId, int sheetId) : Ecr.Application.Ports.ITemplateLayoutRegistry
+    {
+        public bool HasAny => true;
+
+        public bool IsYearVersion(int templateVersionId) => templateVersionId == versionId;
+
+        public bool IsYearSheet(int sheetDefId) => sheetDefId == sheetId;
+
+        public Task RefreshAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
     private async Task<int> BindAndRemoveAllAsync(EcrApiFactory app, HttpClient admin, Stand stand)
     {
         using var created = await admin.PostAsJsonAsync(new Uri("/api/v1/cell-bindings", UriKind.Relative), Body(stand));
