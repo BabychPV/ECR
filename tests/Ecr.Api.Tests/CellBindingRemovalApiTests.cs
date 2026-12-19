@@ -48,6 +48,12 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM cfg.TemplateVersion WHERE Id = {stand.DraftId}"));
         Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM ext.EntityFieldMap WHERE Id = {mapId}"));
         Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM ext.CellSourceBinding WHERE EntityFieldMapId = {mapId}"));
+
+        // Огляд LOW: успішне відкидання пише MappingDeleted — один запис на зниклий мапінг, зі старим станом і без нового.
+        var journal = await StructureChangeProbe.ReadAsync(sql.ConnectionString, "ext.EntityFieldMap", mapId);
+        var deleted = Assert.Single(journal, j => j.Operation == "MappingDeleted");
+        Assert.Contains(stand.Field, deleted.OldJson, StringComparison.Ordinal);
+        Assert.True(string.IsNullOrEmpty(deleted.NewJson), deleted.NewJson);
     }
 
     [Fact]
