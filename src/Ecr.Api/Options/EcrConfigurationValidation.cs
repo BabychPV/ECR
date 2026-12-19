@@ -122,8 +122,8 @@ public static partial class EcrConfigurationValidation
         // S1 review (MED): clock skew bound of the step's "written after the previous run" check (default 3600 = D-562).
         ("Jobs:Recalculation:CellChangeSkewSeconds", 60),
 
-        // PR4b (W6): entry ceiling of the methodology read cache of calculation jobs.
-        (Infrastructure.Persistence.MethodologyReadCache.MaxEntriesKey, 1),
+        // PR4b (W6): size bound of the methodology read cache of calculation jobs, in bytes.
+        (Infrastructure.Persistence.MethodologyReadCache.MaxBytesKey, 1),
 
         // ✎ integ-recalc-source-skew (#1353): source-state fingerprint cache - zero entries is not "no cache" but a cache that holds nothing.
         ("Jobs:Recalculation:SourceStateCacheLimit", 1),

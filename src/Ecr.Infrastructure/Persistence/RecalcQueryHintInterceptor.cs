@@ -45,8 +45,9 @@ public sealed partial class RecalcQueryHintInterceptor(int maxDop) : DbCommandIn
             return false;
         }
 
-        // #1358 review: control flow or a procedure call makes it a batch even without ';' — no hint. Bracketed identifiers
-        // ([End], [If]) are column names, not keywords.
+        // #1358 review: a statement-level IF/BEGIN/WHILE/GOTO/EXEC (at the start of a line) makes it a batch even without ';'
+        // — no hint. CASE ... END is an expression and keeps the hint (END is not a keyword here). Bracketed identifiers
+        // ([If], [Exec]) are column names, not keywords.
         var bare = BracketedIdentifier().Replace(commandText, string.Empty);
         return !ControlFlowKeyword().IsMatch(bare);
     }
@@ -55,7 +56,8 @@ public sealed partial class RecalcQueryHintInterceptor(int maxDop) : DbCommandIn
     private static partial System.Text.RegularExpressions.Regex BracketedIdentifier();
 
     [System.Text.RegularExpressions.GeneratedRegex(
-        @"\b(BEGIN|END|IF|EXEC|EXECUTE|GOTO|WHILE)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+        @"^\s*(BEGIN|IF|EXEC|EXECUTE|GOTO|WHILE)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Multiline)]
     private static partial System.Text.RegularExpressions.Regex ControlFlowKeyword();
 
     /// <summary>Appends the hint when the command is a candidate and the effective DOP is positive.</summary>

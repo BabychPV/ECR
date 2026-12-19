@@ -27,7 +27,7 @@ public sealed class MethodologyReadCacheTests(SqlServerFixture sql)
     [Fact]
     public async Task Дозапис_виведених_правил_після_публікації_скидає_кеш()
     {
-        using var cache = new MethodologyReadCache(100);
+        using var cache = new MethodologyReadCache(1_000_000);
         var versionId = await VersionAsync();
 
         var first = await InJobAsync(cache, s => s.GetOutputsAsync(versionId, CancellationToken.None));
@@ -50,7 +50,7 @@ public sealed class MethodologyReadCacheTests(SqlServerFixture sql)
     [Fact]
     public async Task Міграція_тексту_скрипта_повертає_новий_текст()
     {
-        using var cache = new MethodologyReadCache(100);
+        using var cache = new MethodologyReadCache(1_000_000);
         var versionId = await VersionAsync();
 
         var before = await InJobAsync(cache, s => s.GetScriptAsync(versionId, CancellationToken.None));
@@ -69,7 +69,7 @@ public sealed class MethodologyReadCacheTests(SqlServerFixture sql)
     [Fact]
     public async Task Поза_задачею_кешу_немає()
     {
-        using var cache = new MethodologyReadCache(100);
+        using var cache = new MethodologyReadCache(1_000_000);
         var versionId = await VersionAsync();
 
         await using var db = sql.CreateContext();
@@ -81,13 +81,61 @@ public sealed class MethodologyReadCacheTests(SqlServerFixture sql)
         Assert.Equal(0, cache.Loads);
     }
 
+    /// <summary>
+    /// #1359 review: a two-field edit that a row checksum cannot see. (Code 'AB', Expression 'aa') → ('AC', 'aq') leaves
+    /// <c>BINARY_CHECKSUM(*)</c> of the row unchanged (asserted below), yet the revision (serialized rows) changes.
+    /// MUTATION: hash <c>BINARY_CHECKSUM(*)</c> of the formula rows instead of their JSON — red.
+    /// </summary>
+    [Fact]
+    public async Task Правка_двох_полів_що_гасить_контрольну_суму_рядка_все_одно_скидає_кеш()
+    {
+        using var cache = new MethodologyReadCache(1_000_000);
+        var versionId = await VersionAsync();
+        int formulaId;
+        await using (var db = sql.CreateContext())
+        {
+            formulaId = (await db.Database.SqlQuery<int>(
+                    $"""
+                    INSERT INTO calc.MethodologyFormula (MethodologyVersionId, Code, Expression, EvaluationOrder, ResultType, IsVisible, Scope)
+                    OUTPUT INSERTED.Id AS [Value] VALUES ({versionId}, N'AB', N'aa', 1, 1, 1, 0)
+                    """)
+                .ToListAsync()).Single();
+        }
+
+        await InJobAsync(cache, s => s.GetOutputsAsync(versionId, CancellationToken.None));
+        int Checksum(EcrDbContext db) => db.Database
+            .SqlQuery<int>($"SELECT BINARY_CHECKSUM(*) AS [Value] FROM calc.MethodologyFormula WHERE Id = {formulaId}")
+            .ToList()
+            .Single();
+
+        await using (var db = sql.CreateContext())
+        {
+            var before = Checksum(db);
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE calc.MethodologyFormula SET Code = N'AC', Expression = N'aq' WHERE Id = {formulaId}");
+            Assert.Equal(before, Checksum(db)); // the old row checksum would not have noticed
+        }
+
+        await InJobAsync(cache, s => s.GetOutputsAsync(versionId, CancellationToken.None));
+        Assert.Equal(2, cache.Loads);
+    }
+
+    [Fact]
+    public void Вага_запису_росте_з_довжиною_скрипта()
+    {
+        var small = MethodologyReadCache.EstimateBytes(new MethodologyScript("x", null, MethodologyEngine.Script, false, NumericMode.Legacy));
+        var large = MethodologyReadCache.EstimateBytes(new MethodologyScript(new string('x', 10_000), null, MethodologyEngine.Script, false, NumericMode.Legacy));
+
+        Assert.True(large - small >= 19_998);
+    }
+
     [Fact]
     public void Стеля_у_коді_дорівнює_appsettings()
     {
         using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(AppSettingsPath()));
-        var shipped = json.RootElement.GetProperty("Jobs").GetProperty("Recalculation").GetProperty("MethodologyCacheEntries").GetInt32();
+        var shipped = json.RootElement.GetProperty("Jobs").GetProperty("Recalculation").GetProperty("MethodologyCacheMaxBytes").GetInt64();
 
-        Assert.Equal(MethodologyReadCache.DefaultMaxEntries, shipped);
+        Assert.Equal(MethodologyReadCache.DefaultMaxBytes, shipped);
     }
 
     private async Task<T> InJobAsync<T>(MethodologyReadCache cache, Func<MethodologyStore, Task<T>> read)

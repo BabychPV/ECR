@@ -38,8 +38,8 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     /// </summary>
     public MethodologyReadCache? ReadCache { get; init; }
 
-    private Task<T> CachedAsync<T>(string key, Func<Task<T>> load, CancellationToken ct)
-        => ReadCache is { } cache ? cache.GetAsync(db, key, load, ct) : load();
+    private Task<T> CachedAsync<T>(int versionId, string key, Func<Task<T>> load, CancellationToken ct)
+        => ReadCache is { } cache ? cache.GetAsync(db, versionId, key, load, ct) : load();
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<MethodologyVersion>> GetPublishedVersionsAsync(
@@ -210,6 +210,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     public Task<IReadOnlyList<MethodologyLibrary>> ResolveImportsAsync(
         int methodologyVersionId, DateOnly onDate, CancellationToken ct)
         => CachedAsync(
+            methodologyVersionId,
             FormattableString.Invariant($"imports|{methodologyVersionId}|{onDate:yyyy-MM-dd}"),
             () => ReadImportsAsync(methodologyVersionId, onDate, ct),
             ct);
@@ -334,6 +335,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     public Task<IReadOnlyList<MethodologySubstance>> GetSubstancesAsync(
         int methodologyVersionId, CancellationToken ct)
         => CachedAsync(
+            methodologyVersionId,
             FormattableString.Invariant($"substances|{methodologyVersionId}"), () => ReadSubstancesAsync(methodologyVersionId, ct), ct);
 
     private async Task<IReadOnlyList<MethodologySubstance>> ReadSubstancesAsync(
@@ -405,7 +407,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
 
     /// <inheritdoc />
     public Task<MethodologyScript?> GetScriptAsync(int methodologyVersionId, CancellationToken ct)
-        => CachedAsync(FormattableString.Invariant($"script|{methodologyVersionId}"), () => ReadScriptAsync(methodologyVersionId, ct), ct);
+        => CachedAsync(methodologyVersionId, FormattableString.Invariant($"script|{methodologyVersionId}"), () => ReadScriptAsync(methodologyVersionId, ct), ct);
 
     private async Task<MethodologyScript?> ReadScriptAsync(int methodologyVersionId, CancellationToken ct)
     {
@@ -1023,6 +1025,7 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     public Task<IReadOnlyList<MethodologyOutput>> GetOutputsAsync(
         int methodologyVersionId, CancellationToken ct)
         => CachedAsync(
+            methodologyVersionId,
             FormattableString.Invariant($"outputs|{methodologyVersionId}"), () => ReadOutputsAsync(methodologyVersionId, ct), ct);
 
     private async Task<IReadOnlyList<MethodologyOutput>> ReadOutputsAsync(
