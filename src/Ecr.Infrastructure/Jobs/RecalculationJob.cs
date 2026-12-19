@@ -3455,6 +3455,32 @@ public sealed partial class RecalculationJob(
         }
     }
 
+    /// <summary>Configuration key of <see cref="CellChangeSkewSeconds"/>.</summary>
+    public const string CellChangeSkewSecondsKey = "Jobs:Recalculation:CellChangeSkewSeconds";
+
+    /// <summary>Fallback of <see cref="CellChangeSkewSeconds"/> when the key is absent (equal to appsettings.json).</summary>
+    public const int DefaultCellChangeSkewSeconds = 300;
+
+    /// <summary>
+    /// S1 review (MED): clock skew allowance between the hosts that stamp <c>aud.CellChange.ChangedAt</c> and the job, used as
+    /// the lower <c>ChangedAt</c> bound of the "written after the previous run" check. Set once at startup.
+    /// </summary>
+    public static int CellChangeSkewSeconds { get; private set; } = DefaultCellChangeSkewSeconds;
+
+    /// <summary>Applies <see cref="CellChangeSkewSecondsKey"/> (absent — <see cref="DefaultCellChangeSkewSeconds"/>).</summary>
+    /// <param name="configuration">Application configuration.</param>
+    public static void ConfigureCellChangeSkew(Microsoft.Extensions.Configuration.IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var seconds = int.TryParse(
+            configuration[CellChangeSkewSecondsKey], System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out var value)
+            ? value
+            : DefaultCellChangeSkewSeconds;
+        ArgumentOutOfRangeException.ThrowIfNegative(seconds);
+        CellChangeSkewSeconds = seconds;
+    }
+
     /// <summary>
     /// ✎ S1: the step reproduced the numbers of the previous current run of the document and period — record the run whose
     /// numbers they are (its own <c>NumbersChangedRunId</c>, else its Id). No previous document run — stays NULL (this run).
@@ -3464,6 +3490,12 @@ public sealed partial class RecalculationJob(
     /// incremental formula recalculation after an edit may already have rewritten the period. So the previous run counts only
     /// if no cell of the document × period was written after it (<c>aud.CellChange.Id</c> above its
     /// <c>CellChangeWatermark</c>, any origin); unknown watermark — not marked (the run is its own numbers).
+    /// <para>
+    /// S1 review (MED): <c>Id &gt; watermark</c> is the real condition, but on its own it is a residual filter over the whole
+    /// audit history of the document × period. The <c>ChangedAt</c> lower bound (the previous run's end minus
+    /// <see cref="CellChangeSkewSeconds"/>) makes it a range seek with partition elimination; any write after the run
+    /// (its Id is above the watermark) is stamped no earlier than that bound, up to the clock skew between hosts.
+    /// </para>
     /// </remarks>
     private Task<int> MarkNumbersUnchangedAsync(long runId, long documentId, int period, CancellationToken ct)
         => db.Database.ExecuteSqlAsync(
@@ -3471,7 +3503,8 @@ public sealed partial class RecalculationJob(
             UPDATE calc.CalculationRun
                SET NumbersChangedRunId = prev.Numbers
               FROM calc.CalculationRun
-             CROSS APPLY (SELECT TOP (1) COALESCE(p.NumbersChangedRunId, p.Id) AS Numbers, p.CellChangeWatermark
+             CROSS APPLY (SELECT TOP (1) COALESCE(p.NumbersChangedRunId, p.Id) AS Numbers, p.CellChangeWatermark,
+                                     COALESCE(p.FinishedAt, p.StartedAt) AS Ended
                             FROM calc.CalculationRun AS p
                            WHERE p.DocumentId = {documentId} AND p.PeriodKey = {period}
                              AND p.Status = {Domain.Entities.Calculations.CalculationRun.CurrentStatus} AND p.Id <> {runId}
@@ -3480,6 +3513,7 @@ public sealed partial class RecalculationJob(
                AND prev.CellChangeWatermark IS NOT NULL
                AND NOT EXISTS (SELECT 1 FROM aud.CellChange AS c
                                 WHERE c.DocumentId = {documentId} AND c.PeriodKey = {period}
+                                  AND c.ChangedAt >= DATEADD(second, -{CellChangeSkewSeconds}, prev.Ended)
                                   AND c.Id > prev.CellChangeWatermark)
             """,
             ct);

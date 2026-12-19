@@ -75,18 +75,26 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     /// after March, and the next press must still wake April.
     /// </summary>
     /// <remarks>
-    /// MUTATION: drop the "no cell written after the previous run" condition in <c>MarkNumbersUnchangedAsync</c> — red (the
-    /// step points at the old run, and the owner-newer rule never sees March as newer than April).
+    /// MUTATION: drop the "no cell written after the previous run" condition in <c>MarkNumbersUnchangedAsync</c> — both rows
+    /// red (the step points at the old run, and the owner-newer rule never sees March as newer than April). MED: drop the clock
+    /// skew from the <c>ChangedAt</c> bound (<c>DATEADD(second, 0, …)</c>) — the "-2" row is red.
     /// </remarks>
-    [Fact]
-    public async Task Інкрементний_перерахунок_до_кроку_не_робить_місяць_незміненим()
+    /// <param name="minutes">
+    /// When the writes are stamped relative to the baseline run's end: after it, or 2 minutes before it (the clock of another
+    /// host lags) while still written after the run (Id above its watermark) — inside the skew window.
+    /// </param>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-2)]
+    public async Task Інкрементний_перерахунок_до_кроку_не_робить_місяць_незміненим(int minutes)
     {
         var (builder, document) = await ArrangeAsync();
         await CrossReadAsync(document, kind: 5, offset: 3);
 
-        // The edit and its incremental formula recalculation, both after the baseline March run.
-        await CellChangeAsync(document, 202603, MonthColumn(document, 3), CellChangeOrigins.UserEdit, Baseline.AddMinutes(1));
-        await CellChangeAsync(document, 202603, document.ColumnDefIds[2], CellChangeOrigins.Recalculation, Baseline.AddMinutes(1));
+        // The edit and its incremental formula recalculation, both written after the baseline March run.
+        await CellChangeAsync(document, 202603, MonthColumn(document, 3), CellChangeOrigins.UserEdit, Baseline.AddMinutes(minutes));
+        await CellChangeAsync(
+            document, 202603, document.ColumnDefIds[2], CellChangeOrigins.Recalculation, Baseline.AddMinutes(minutes));
 
         await using (var host = NewHost())
         {

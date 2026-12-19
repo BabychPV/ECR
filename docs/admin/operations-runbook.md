@@ -462,6 +462,7 @@ IF @@ROWCOUNT = 0
 | `Jobs:Queue:Mode` | ні | `Quartz` | Одне з: Quartz, Database. |
 | `Jobs:Queue:PollIntervalMs` | ні | — | Ціле число, не менше 1. |
 | `Jobs:QueueDepth:RefreshSeconds` | ні | `15` | Ціле число, не менше 5. |
+| `Jobs:Recalculation:CellChangeSkewSeconds` | ні | `300` | Ціле число, не менше 0. |
 | `Jobs:Recalculation:Executor` | ні | `InProcess` | Одне з: InProcess, Worker. |
 | `Jobs:Recalculation:FanOutMaxConcurrency` | ні | — | Ціле число, не менше 1. |
 | `Jobs:Recalculation:InteractiveReserved` | ні | — | Ціле число, не менше 0. |

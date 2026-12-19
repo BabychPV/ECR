@@ -483,6 +483,9 @@ public static class DependencyInjection
             InteractiveReserved = Jobs.QuartzJobTypeLimiter.ReadInteractiveReserved(configuration),
         });
 
+        // S1 review (MED): clock skew bound of the "written after the previous run" check (Jobs:Recalculation:CellChangeSkewSeconds).
+        Jobs.RecalculationJob.ConfigureCellChangeSkew(configuration);
+
         services.AddQuartzHostedService(options =>
         {
             // ⚠ Дочекатися завершення задач при зупинці. Убитий посеред
