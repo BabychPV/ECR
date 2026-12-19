@@ -341,6 +341,75 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
         Assert.True(outside.StructureReads >= 3, $"Поза задачею опис читається щоразу: {outside.StructureReads}.");
     }
 
+    /// <summary>
+    /// ✎ integ-recalc-stamp: a job for ANOTHER document (the consumer) reads the source stamp ONCE - doc 96 read it 18 times per
+    /// press. The source's own job sees its edit in the middle of the job (the stamp every time).
+    /// </summary>
+    /// <remarks>
+    /// Mutations: (1) <c>MayWrite</c> always <c>false</c> - the "source job" row goes red (the cache returns stale data); (2) the stamp always
+    /// every time - the "consumer job" row goes red (the second read reads the stamp again).
+    /// </remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Штамп_джерела_раз_на_задачу_споживача_і_щоразу_в_задачі_джерела(bool sourceJob)
+    {
+        var s = await ArrangeAsync();
+        await WriteAsync(s, 0.51m);
+        var cache = new Hse400CompositionCache();
+
+        using (CalculationJobCache.Begin(sourceJob ? s.DocumentId : s.DocumentId + 1_000_000))
+        {
+            var first = new CellQueryCounter();
+            Assert.Contains((await ReadAsync(s, cache, first)).Rows, r => r.Value == 0.51m);
+            Assert.Equal(1, first.StampReads);
+
+            await WriteAsync(s, 0.52m);
+
+            var second = new CellQueryCounter();
+            var read = await ReadAsync(s, cache, second);
+            if (sourceJob)
+            {
+                Assert.Equal(1, second.StampReads);
+                Assert.Contains(read.Rows, r => r.Value == 0.52m);
+            }
+            else
+            {
+                Assert.Equal(0, second.StampReads);
+                Assert.Equal(0, second.CellValueReads);
+            }
+        }
+
+        // The consumer's next job sees the edit.
+        using (CalculationJobCache.Begin(s.DocumentId + 1_000_000))
+        {
+            Assert.Contains((await ReadAsync(s, cache, counter: null)).Rows, r => r.Value == 0.52m);
+        }
+    }
+    /// <summary>
+    /// ✎ Review L #1354 (HIGH): the consumer job parked a covered job (its reason - a new source write) - the source stamp
+    /// cached by the job no longer applies: the next read of the same job sees the edit (B79).
+    /// </summary>
+    /// <remarks>Mutation: remove the generation from the stamp key - red (the cache returns 0.51).</remarks>
+    [Fact]
+    public async Task Паркування_покритої_задачі_скидає_штамп_джерела_задачі()
+    {
+        var s = await ArrangeAsync();
+        await WriteAsync(s, 0.51m);
+        var cache = new Hse400CompositionCache();
+
+        using (CalculationJobCache.Begin(s.DocumentId + 1_000_000))
+        {
+            Assert.Contains((await ReadAsync(s, cache, counter: null)).Rows, r => r.Value == 0.51m);
+
+            await WriteAsync(s, 0.52m);
+            CalculationJobCache.Current!.ForgetForeignData();
+
+            var after = new CellQueryCounter();
+            Assert.Contains((await ReadAsync(s, cache, after)).Rows, r => r.Value == 0.52m);
+            Assert.Equal(1, after.StampReads);
+        }
+    }
     /// <summary>✎ debts-1216-perf: наступна задача не бачить опису попередньої — правка шаблону між задачами видна.</summary>
     [Fact]
     public async Task Нова_задача_бачить_правку_шаблону_між_задачами()
@@ -468,6 +537,9 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
         /// <summary>Читання опису шаблону: таблиці, місячні колонки, рядки, формули.</summary>
         public int StructureReads { get; private set; }
 
+        /// <summary>✎ integ-recalc-stamp: the source row stamp (count, largest and sum of RowVersion).</summary>
+        public int StampReads { get; private set; }
+
         public override System.Threading.Tasks.ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>>
             ReaderExecutingAsync(
                 System.Data.Common.DbCommand command,
@@ -483,6 +555,11 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
             if (StructureTables.Any(t => command.CommandText.Contains(t, StringComparison.Ordinal)))
             {
                 StructureReads++;
+            }
+
+            if (command.CommandText.Contains("SUM(CAST(CAST(r.RowVersion", StringComparison.Ordinal))
+            {
+                StampReads++;
             }
 
             return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);

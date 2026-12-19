@@ -82,6 +82,15 @@
   border-radius: 6px;
 }
 
+/*
+ * fx-docnopagescroll-after-1347: the grid minimum height equals GridMinHeight (12rem, gridFitHeight.ts). RevoGrid's own
+ * `min-height: 300px` was taller, so on a short window (1366x768) the fit (--ecr-grid-h) could not shrink the grid below
+ * 300 px and any header growth (8 px after #1347) made the page scroll.
+ */
+.ecr-sheet-panel revo-grid {
+  min-height: 12rem;
+}
+
 /* ⚠ Відступи — на панелі, не на слотах таблиць: висота слота (TableSlotMinHeight) — умова лінивого монтування. */
 .ecr-sheet-panel {
   padding: 8px 10px 0;

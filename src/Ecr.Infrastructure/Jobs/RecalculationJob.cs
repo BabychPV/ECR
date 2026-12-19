@@ -484,7 +484,9 @@ public sealed partial class RecalculationJob(
 
         // ✎ DESIGN-calc-speedup (Lane 1): метадані й константи розрахунку (lookup-довідники, масштаби, джерела знімків
         // довідників, програми версій) — раз на ЦЕ виконання задачі, а не на кожну прив'язку × період. Не на процес.
-        using var jobCache = CalculationJobCache.Begin();
+        // ✎ integ-recalc-stamp: a document job writes only its own document - data of OTHER documents (the HSE400 source stamp) is within its bounds
+        // read once.
+        using var jobCache = CalculationJobCache.Begin(request.DocumentId > 0 ? request.DocumentId : null);
 
         // ✎ P6b (project-window §7a #5): архівований проєкт / перенесений в архів період — відмова ДО першого запису прогону
         // (названий період нижче створює `calc.CalculationRun` одразу); гейт стану періодів нижче цей запит не повторює.
@@ -1480,6 +1482,14 @@ public sealed partial class RecalculationJob(
             }
 
             var parked = await queue.ParkCoveredAsync(claim, covered, ct).ConfigureAwait(false);
+
+            // ✎ integ-recalc-stamp (review L #1354, HIGH): a parked job is closed by THIS run - it must see its reason (a new source
+            // write): data of other documents cached by the job (the HSE400 source stamp) is read again.
+            if (parked.Count > 0)
+            {
+                CalculationJobCache.Current?.ForgetForeignData();
+            }
+
             if (parked.Count > 0 && logger is not null && logger.IsEnabled(LogLevel.Information))
             {
                 var shownPeriods = string.Join(", ", periods);
