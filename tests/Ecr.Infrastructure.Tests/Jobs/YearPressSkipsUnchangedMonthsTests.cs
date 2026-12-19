@@ -8,6 +8,7 @@ using Ecr.Application.Recalculation;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Expressions.Evaluation;
@@ -70,6 +71,9 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
 
     private int _unitId;
 
+    /// <summary>Методологія → версія, яку пише фейк оркестратора; <c>null</c> — лише базова версія.</summary>
+    private Dictionary<int, int>? _versionsByMethodology;
+
     /// <summary>✎ PERF-06b: справжній граф залежностей (обсяг ребра зв'язки для помісячної гілки джерел).</summary>
     private bool _withGraph;
 
@@ -118,6 +122,71 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
         var run = await PressAsync(builder, document, screen: 202601, Press);
 
         Assert.Equal([202601, 202604], run.Steps);
+    }
+
+    /// <summary>
+    /// ✎ integ-recalc-chain (AC-1, рішення людини B79 «перерахунок усіх, крім погоджених»): перенесення результатів (затверджений
+    /// аркуш, область аркуша) знижує <c>InputsAsOfUtc</c> прогону лютого на добу назад, а правка загальних даних якоря лягла між
+    /// цим моментом і стартом прогону. Прогін, що перерахував усе, що перерахує й натискання (документний — для будь-якого;
+    /// область того самого аркуша — для натискання аркуша), її вже бачив: лютий не рахується, лише місяць на екрані. Натискання
+    /// документа після прогону ІНШОЇ області чи старий прогін без ключа — лютий рахується, як доти (перенесене поза областю
+    /// натискання перерахує).
+    /// </summary>
+    /// <remarks>
+    /// Копія live b88, doc 96: лютий із затвердженим аркушем щоразу тягнув 11 кроків. МУТАЦІЯ: <c>PlanningInputsAsync</c>
+    /// завжди <c>COALESCE(InputsAsOfUtc, StartedAt)</c> — червоні «doc» і «sheet-same»; завжди старт прогону — червоні
+    /// «sheet-other» і «legacy»; без коду 7 (<c>wf.ApprovalEvent</c>) у <c>FirstChangeAsync</c> — червоний «doc-reopened».
+    /// </remarks>
+    [Theory]
+    [InlineData("doc", false)]
+    [InlineData("sheet-same", false)]
+    [InlineData("sheet-other", true)]
+    [InlineData("legacy", true)]
+    [InlineData("doc-reopened", true)]
+    public async Task Перенесення_не_робить_місяць_зміненим_якщо_натискання_перенесе_те_саме(string runScope, bool flagged)
+    {
+        var (builder, document) = await ArrangeAsync();
+        await using (var db = Sql.CreateContext())
+        {
+            // Базовий ланцюжок — документний (ForceFull): ключ «doc» записав сам прогін; решта — підмінена область.
+            var profile = runScope switch
+            {
+                "sheet-same" or "sheet-other" => $$"""{"modules":[],"inputsScope":"sheet:{{document.SheetDefId}}"}""",
+                "legacy" => """{"modules":[]}""",
+                _ => null,
+            };
+            var lowered = Baseline.AddDays(-1);
+            Assert.Equal(1, await db.Database.ExecuteSqlAsync($"""
+                UPDATE calc.CalculationRun SET InputsAsOfUtc = {lowered}, ModulesProfileJson = COALESCE({profile}, ModulesProfileJson)
+                WHERE DocumentId = {document.DocumentId} AND PeriodKey = 202602 AND Status = N'Current'
+                  AND JSON_VALUE(ModulesProfileJson, '$.inputsScope') = N'doc';
+                """));
+
+            // ✎ Огляд L #1342 (HIGH): аркуш лютого повернули з «погоджено» ПІСЛЯ документного прогону — перенесені числа вже не
+            // захищені B79: лютий рахується попри межу «старт прогону».
+            if (runScope == "doc-reopened")
+            {
+                db.ApprovalEvents.Add(new ApprovalEvent(
+                    document.DocumentId, document.SheetDefId, 202602, DocumentStatus.Approved, DocumentStatus.Draft,
+                    ApprovalAction.Reopen, 1, Baseline.AddHours(1), "test"));
+                await db.SaveChangesAsync();
+            }
+        }
+
+        await CellChangeAsync(document, 202601, document.ColumnDefIds[1], CellChangeOrigins.UserEdit, Baseline.AddHours(-6));
+
+        var run = await PressAsync(
+            builder, document, screen: 202605, Press, sheet: runScope == "sheet-same" ? document.SheetDefId : null);
+
+        if (runScope == "doc-reopened")
+        {
+            // Повернення — документний вхід D-562: будить кожен місяць із межею до нього, зокрема лютий.
+            Assert.Contains(202602, run.Steps);
+        }
+        else
+        {
+            Assert.Equal(flagged ? [202602, 202605] : [202605], run.Steps);
+        }
     }
 
     [Fact]
@@ -652,10 +721,11 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
         await db.SaveChangesAsync();
     }
 
-    private static object PressPayload(TestDocument document, int screen, bool full, int user = Presser)
+    private static object PressPayload(TestDocument document, int screen, bool full, int user = Presser, int? sheet = null)
         => new
         {
             document.DocumentId,
+            SheetDefId = sheet,
             PeriodKey = (int?)null,
             Year,
             TriggeredByUserId = user,
@@ -665,13 +735,13 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
         };
 
     private async Task<PressRun> PressAsync(
-        TestDocumentBuilder builder, TestDocument document, int screen, DateTime at, bool full = false)
+        TestDocumentBuilder builder, TestDocument document, int screen, DateTime at, bool full = false, int? sheet = null)
     {
         await using var host = NewHost();
         var scheduler = Scheduler(host);
         var jobId = await scheduler.EnqueueCoalescedAsync<IRecalculationJob>(
             RecalculateDocumentHandler.YearScopedTargetOf(document.DocumentId, Year, null),
-            PressPayload(document, screen, full), CancellationToken.None, Presser);
+            PressPayload(document, screen, full, sheet: sheet), CancellationToken.None, Presser);
 
         var steps = new List<int>();
         var messages = new List<string?>();
@@ -748,7 +818,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
         var clock = new TestClock(at);
         return new RecalculationJob(
             db,
-            new WritingRunner(builder, _methodologyVersionId, _unitId, at, _failPeriod),
+            new WritingRunner(builder, _methodologyVersionId, _unitId, at, _failPeriod, _versionsByMethodology),
             RunHandler(db, clock),
             FormulaService(),
             clock,
@@ -915,7 +985,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
 
     /// <summary>Фейк оркестратора: пише вихід через справжнє сховище.</summary>
     private sealed class WritingRunner(
-        TestDocumentBuilder builder, int methodologyVersionId, int unitId, DateTime at, int? failPeriod = null)
+        TestDocumentBuilder builder, int methodologyVersionId, int unitId, DateTime at, int? failPeriod = null,
+        IReadOnlyDictionary<int, int>? versionsByMethodology = null)
         : ICalculationRunner
     {
         public async Task<ModuleProfile> RunAsync(
@@ -935,11 +1006,15 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
 
             await using var db = builder.CreateContext();
             var store = new CalculationResultStore(db, new TestClock(at));
+            // Версія кожної методології прив'язок (✎ огляд L #1342: другий аркуш зі своєю методологією); типово — одна.
+            int[] versions = versionsByMethodology is null
+                ? [methodologyVersionId]
+                : [.. bindings.Select(b => versionsByMethodology.GetValueOrDefault(b.MethodologyId, methodologyVersionId)).Distinct()];
             await store.WriteResultsAsync(
                 calculationRunId,
                 [
                     new CalculationOutput(documentId, "R-1",
-                        [new CalculationOutputValue(methodologyVersionId, null, "tons", periodKey.Sequence, unitId)], []),
+                        [.. versions.Select(v => new CalculationOutputValue(v, null, "tons", periodKey.Sequence, unitId))], []),
                 ],
                 ct);
             await db.SaveChangesAsync(ct);

@@ -1,5 +1,6 @@
 // src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs
 using System.Globalization;
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
@@ -313,7 +314,10 @@ public sealed partial class RecalculationJob
             return flagged;
         }
 
-        DateTime Since(int month) => DateTime.SpecifyKind(current[month].Inputs, DateTimeKind.Utc) - NightlyInputsSkew;
+        var planningInputs = await PlanningInputsAsync(
+                request, [.. open.Select(m => (current[m].Id, current[m].StartedAt, current[m].Inputs))], ct)
+            .ConfigureAwait(false);
+        DateTime Since(int month) => DateTime.SpecifyKind(planningInputs[current[month].Id], DateTimeKind.Utc) - NightlyInputsSkew;
 
         // (2)+(3) Входи місяця і похідні, переписані після прогону.
         var year = request.Year ?? open[0] / 100;
@@ -421,6 +425,65 @@ public sealed partial class RecalculationJob
         }
 
         return flagged;
+    }
+
+    /// <summary>
+    /// ✎ integ-recalc-chain (AC-1, рішення людини B79 «перерахунок усіх, крім погоджених»): межа входів місяця для плану — від
+    /// чого міряти «вхід змінився після прогону».
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>InputsAsOfUtc</c> знижує перенесення (D-324, N2-03): числа затвердженого аркуша й аркушів поза областю лишаються на
+    /// даних прогону-джерела. Для позначки свіжості це правильно, а для плану — ні: затверджений аркуш B79 не перераховує
+    /// ніколи, тож його давній момент щоразу показував місяць «зміненим» (копія live b88, doc 96: лютий із затвердженим аркушем
+    /// тягнув 11 кроків на кожне натискання; так само область аркуша — кожен місяць після натискання «цей аркуш»).
+    /// </para>
+    /// <para>
+    /// Тому межа — старт прогону, якщо він перерахував усе, що перерахує й це натискання: документний прогін
+    /// (<see cref="ModuleProfile.DocumentInputsScope"/>) — для будь-якого натискання; прогін області аркуша — для натискання того
+    /// самого аркуша. Інакше (натискання документа після прогону аркуша, прохід читача, старий прогін без ключа) — як доти,
+    /// <c>COALESCE(InputsAsOfUtc, StartedAt)</c>: перенесене поза областю те натискання перерахує.
+    /// </para>
+    /// <para>
+    /// Профіль читається лише для прогонів зі зниженою межею (переносом) — зазвичай жодного.
+    /// </para>
+    /// <para>
+    /// ⚠ Огляд L #1342: перенесений затверджений аркуш, який ПІСЛЯ старту прогону повернули з «погоджено» (повернення лише
+    /// матеріалізує), окремої перевірки тут не потребує: повернення — документний вхід D-562 (<c>wf.ApprovalEvent.FromStatus =
+    /// Approved</c>, код 7 <c>NightlyInputChangeQuery.FirstChangeAsync</c>; перевідкриття періоду — код 6), а подія пізніша за
+    /// старт прогону, тож і за цю межу — місяць рахується (наскрізний тест <c>Затверджений_аркуш_повернули_після_прогону…</c>).
+    /// </para>
+    /// </remarks>
+    /// <param name="request">Натискання.</param>
+    /// <param name="runs">Актуальні прогони місяців: Id, старт, <c>COALESCE(InputsAsOfUtc, StartedAt)</c>.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Id прогону → межа входів (UTC без запасу).</returns>
+    internal async Task<Dictionary<long, DateTime>> PlanningInputsAsync(
+        RecalculationRequest request, IReadOnlyList<(long Id, DateTime StartedAt, DateTime Inputs)> runs, CancellationToken ct)
+    {
+        var result = runs.DistinctBy(r => r.Id).ToDictionary(r => r.Id, r => r.Inputs);
+        var lowered = runs.Where(r => r.Inputs < r.StartedAt).Select(r => r.Id).Distinct().ToList();
+        if (lowered.Count == 0)
+        {
+            return result;
+        }
+
+        var sameSheet = request.SheetDefId is { } sheet ? ModuleProfile.SheetInputsScope(sheet) : null;
+        foreach (var run in await db.CalculationRuns
+                     .AsNoTracking()
+                     .Where(r => lowered.Contains(r.Id))
+                     .Select(r => new { r.Id, r.StartedAt, r.ModulesProfileJson })
+                     .ToListAsync(ct)
+                     .ConfigureAwait(false))
+        {
+            var scope = ModuleProfile.ReadInputsScope(run.ModulesProfileJson);
+            if (scope == ModuleProfile.DocumentInputsScope || (sameSheet is not null && scope == sameSheet))
+            {
+                result[run.Id] = run.StartedAt;
+            }
+        }
+
+        return result;
     }
 
     /// <summary>Кеш «скрипт читає місячні колонки» за версією методології і її текстом (процес).</summary>
@@ -955,7 +1018,7 @@ public sealed partial class RecalculationJob
     private readonly Dictionary<int, Dictionary<int, int>> _yearAnchors = [];
 
     /// <summary>Міжмісячна залежність формули (див. <see cref="CrossReadsAsync"/>).</summary>
-    private sealed record CrossReadDependency(
+    internal sealed record CrossReadDependency(
         byte Kind, short? Offset, int? Column, bool MonthColumn, byte? Month, bool TableHasComputedMonths, bool AnnualOfRoutedTable);
 
     /// <summary>
@@ -1053,7 +1116,7 @@ public sealed partial class RecalculationJob
     }
 
     /// <summary>Залежності формул набору версій (кеш на екземпляр, <see cref="_crossReadRules"/>); <c>null</c> — понад стелю.</summary>
-    private async Task<IReadOnlyList<CrossReadDependency>?> CrossReadRulesAsync(IReadOnlyCollection<int> versionIds, CancellationToken ct)
+    internal async Task<IReadOnlyList<CrossReadDependency>?> CrossReadRulesAsync(IReadOnlyCollection<int> versionIds, CancellationToken ct)
     {
         var ids = versionIds.Order().ToList();
         var key = string.Join(',', ids);
@@ -1061,6 +1124,18 @@ public sealed partial class RecalculationJob
         {
             const Domain.Enums.CellDataType formula = Domain.Enums.CellDataType.Formula;
             const Domain.Enums.CellDataType calculated = Domain.Enums.CellDataType.Calculated;
+            // ✎ integ-recalc-chain (AC-2): таблиці з місячними колонками — ОДИН згрупований підзапит, з'єднаний двічі, а не
+            // корельований EXISTS на кожен рядок залежності: на копії live b88 (doc 96, 28,6 тис. залежностей версії) EXISTS
+            // давав спули — 771 тис. читань і ~0,85–1 с на кожне натискання; так — ~30 тис. читань, ~0,1 с, ті самі рядки.
+            var routedTables =
+                from x in db.ColumnDefs.AsNoTracking()
+                where !x.IsDeleted && x.IsMonthColumn
+                group x by x.TableDefId into g
+                select new
+                {
+                    TableDefId = (int?)g.Key,
+                    HasComputed = g.Max(x => x.DataType == formula || x.DataType == calculated ? 1 : 0),
+                };
             var found = await (
                     from d in db.FormulaDependencies.AsNoTracking()
                     join f in db.FormulaDefs.AsNoTracking() on d.FormulaDefId equals f.Id
@@ -1069,6 +1144,10 @@ public sealed partial class RecalculationJob
                     where ids.Contains(sh.TemplateVersionId) && !f.IsDeleted
                     join c in db.ColumnDefs.AsNoTracking() on d.ColumnDefId equals (int?)c.Id into cs
                     from c in cs.DefaultIfEmpty()
+                    join rf in routedTables on d.TableDefId equals rf.TableDefId into rfs
+                    from rf in rfs.DefaultIfEmpty()
+                    join rc in routedTables on (int?)c.TableDefId equals rc.TableDefId into rcs
+                    from rc in rcs.DefaultIfEmpty()
                     select new
                     {
                         Kind = d.DependsOnKind,
@@ -1077,11 +1156,8 @@ public sealed partial class RecalculationJob
                         Computed = c == null || c.DataType == formula || c.DataType == calculated,
                         MonthColumn = c != null && c.IsMonthColumn,
                         Month = c == null ? null : c.MonthNumber,
-                        TableHasComputedMonths = d.TableDefId != null
-                            && db.ColumnDefs.Any(x => x.TableDefId == d.TableDefId && !x.IsDeleted && x.IsMonthColumn
-                                                      && (x.DataType == formula || x.DataType == calculated)),
-                        AnnualOfRoutedTable = c != null && !c.IsMonthColumn
-                            && db.ColumnDefs.Any(x => x.TableDefId == c.TableDefId && !x.IsDeleted && x.IsMonthColumn),
+                        TableHasComputedMonths = d.TableDefId != null && rf.TableDefId != null && rf.HasComputed == 1,
+                        AnnualOfRoutedTable = c != null && !c.IsMonthColumn && rc.TableDefId != null,
                     })
                 .Where(x => x.Computed && ((x.Offset != null && x.Offset != 0) || x.MonthColumn || x.AnnualOfRoutedTable
                                            || (x.Column == null && x.TableHasComputedMonths)))

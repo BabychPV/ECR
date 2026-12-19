@@ -39,4 +39,32 @@ public sealed class AuditDocPeriodIndexTests
             sql,
             StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// ✎ Огляд #1337 (AC-R1): запит входів місяця (<c>NightlyInputChangeQuery.MonthCellChangesAsync</c>, план кнопки року) кладе
+    /// <c>FORCESEEK</c> на кожен <c>EXISTS</c> по <c>aud.CellChange</c> — і кожен має рівність <c>DocumentId</c> і
+    /// <c>PeriodKey</c>: саме ключ цього індексу (перевірений тестом вище в обох скриптах). Без нього підказка шукала б інший
+    /// індекс чи давала Msg 8622, а без підказки — скан усього журналу (копія live b88: 1,02 млн читань, 12–16 с).
+    /// </summary>
+    /// <remarks>Мутація: прибрати <c>WITH (FORCESEEK)</c> з одного псевдоніма — червоний (5 замість 6).</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    public void FORCESEEK_входів_місяця_стоїть_на_ключі_цього_індексу()
+    {
+        var path = Path.Combine(SourceTree.Root, "src", "Ecr.Infrastructure", "Jobs", "NightlyInputChangeQuery.cs");
+        var source = Regex.Replace(File.ReadAllText(path), @"\s+", " ");
+
+        foreach (var alias in new[] { "c", "a", "y", "d", "ad", "sm" })
+        {
+            var at = source.IndexOf($"FROM aud.CellChange AS {alias} WITH (FORCESEEK) ", StringComparison.Ordinal);
+            Assert.True(at >= 0, $"aud.CellChange AS {alias}: немає FORCESEEK");
+            var end = source.IndexOf("EXISTS", at, StringComparison.Ordinal);
+            var predicate = source[at..(end < 0 ? source.Length : end)];
+            Assert.Contains($"{alias}.DocumentId = ", predicate, StringComparison.Ordinal);
+            Assert.Contains($"{alias}.PeriodKey ", predicate, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(6, Regex.Count(source, @"aud\.CellChange AS \w+ WITH \(FORCESEEK\)"));
+    }
 }

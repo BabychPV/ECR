@@ -131,6 +131,35 @@ public sealed class ModuleProfile
     private readonly SortedSet<int> _stepsRecorded = [];
     private readonly SortedSet<int> _stepsNotRecorded = [];
     private bool _traceFactKnown;
+    private string? _inputsScope;
+
+    /// <summary>Ключ <c>inputsScope</c> профілю: прогін перерахував усі не затверджені прив'язки періоду документа.</summary>
+    public const string DocumentInputsScope = "doc";
+
+    /// <summary>Ключ <c>inputsScope</c> профілю для прогону області одного аркуша.</summary>
+    /// <param name="sheetDefId">Аркуш області.</param>
+    /// <returns>Значення ключа.</returns>
+    public static string SheetInputsScope(int sheetDefId)
+        => "sheet:" + sheetDefId.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// ✎ integ-recalc-chain (AC-1, B79): що прогін ПЕРЕРАХУВАВ у періоді документа — <see cref="DocumentInputsScope"/> (усе, крім
+    /// затверджених аркушів, які B79 не перераховує ніколи) чи <see cref="SheetInputsScope"/> (область аркуша). План кнопки року
+    /// міряє входи від старту такого прогону, а не від <c>InputsAsOfUtc</c>, зниженого перенесенням: перенесене (затверджене чи
+    /// поза областю) те саме натискання перенесе знову. Колонки для цього немає (міграція), тож — ключ профілю, як
+    /// <c>missingInputs</c> і <c>traceSteps</c>. Немає ключа (старий прогін, прохід читача, кілька документів) — обережно,
+    /// від <c>InputsAsOfUtc</c>.
+    /// </summary>
+    /// <param name="scope">Значення ключа.</param>
+    public void RecordInputsScope(string scope)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(scope);
+
+        _inputsScope = scope;
+    }
+
+    /// <summary>✎ integ-recalc-chain: записана область входів (<see cref="RecordInputsScope"/>); <c>null</c> — немає.</summary>
+    public string? InputsScope => _inputsScope;
 
     /// <summary>Записує виконання одного модуля.</summary>
     /// <param name="moduleCode">Код модуля.</param>
@@ -505,7 +534,37 @@ public sealed class ModuleProfile
             root["traceSteps"] = new { recorded = _stepsRecorded.ToList(), notRecorded = _stepsNotRecorded.ToList() };
         }
 
+        if (_inputsScope is not null)
+        {
+            root["inputsScope"] = _inputsScope;
+        }
+
         return JsonSerializer.Serialize(root);
+    }
+
+    /// <summary>✎ integ-recalc-chain: ключ <c>inputsScope</c> збереженого профілю (<see cref="RecordInputsScope"/>).</summary>
+    /// <param name="profileJson">Збережений профіль.</param>
+    /// <returns><c>null</c> — ключа немає, старий формат чи зіпсований JSON.</returns>
+    public static string? ReadInputsScope(string? profileJson)
+    {
+        if (string.IsNullOrWhiteSpace(profileJson))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(profileJson);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                   && doc.RootElement.TryGetProperty("inputsScope", out var scope)
+                   && scope.ValueKind == JsonValueKind.String
+                ? scope.GetString()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

@@ -814,6 +814,15 @@ public sealed partial class RecalculationJob(
                         fullPeriods.Add(period);
                     }
 
+                    // ✎ integ-recalc-chain (AC-1, B79): що прогін перерахував у періоді — межа входів плану кнопки року
+                    // (`PlanningInputsAsync`). Лише документний прогін; прохід читача (ForeignOwnerPass) — без ключа.
+                    if (request.DocumentId > 0 && periods.Contains(period) && !request.ForeignOwnerPass)
+                    {
+                        runProfile.RecordInputsScope(request.SheetDefId is { } scopeSheet
+                            ? ModuleProfile.SheetInputsScope(scopeSheet)
+                            : ModuleProfile.DocumentInputsScope);
+                    }
+
                     if (!completionGuards.TryGetValue(period, out var periodGuards))
                     {
                         completionGuards[period] = periodGuards = [];
@@ -1961,7 +1970,7 @@ public sealed partial class RecalculationJob(
     /// ✎ B2 L4: <see cref="ReaderPeriodsOfOwnersAsync"/> рік за роком — кожен рік скоупу зі своїм маршрутом
     /// (<see cref="ComputedRoutingOfYearAsync"/>); рік, чия версія не маршрутизує обчислювані, нічого не дає.
     /// </summary>
-    private async Task<IReadOnlyList<int>> ReaderPeriodsByYearAsync(
+    internal async Task<IReadOnlyList<int>> ReaderPeriodsByYearAsync(
         long documentId, IReadOnlyCollection<int> scope, CancellationToken ct)
     {
         var result = new List<int>();
@@ -1997,7 +2006,7 @@ public sealed partial class RecalculationJob(
         foreach (var year in scope.Select(p => new PeriodKey(p).Year).Distinct())
         {
             candidates.AddRange(
-                (await monthRouter!.YearPeriodKeysAsync(routing.ProjectId, year, ct).ConfigureAwait(false))
+                (await OwnerYearKeysAsync(routing.ProjectId, year, ct).ConfigureAwait(false))
                 .Where(key => !scope.Contains(key)));
         }
 
@@ -2007,6 +2016,25 @@ public sealed partial class RecalculationJob(
         }
 
         var instances = await OwnerReaderInstancesAsync(routing, meta, candidates, ct).ConfigureAwait(false);
+
+        // ✎ integ-recalc-chain (AC-2): методології таблиці — без повторів (прив'язка є на КОЖНУ колонку, тож та сама методологія
+        // траплялась сотні разів), «чи читає скрипт чуже поле» — раз на (методологію, колонку) за виклик: відповідь не залежить
+        // від періоду. На копії live (doc 96) ця перевірка в циклі періоди × таблиці × прив'язки × колонки була ~3,5 с CPU
+        // з ~6,7 с натискання.
+        var methodologiesOfTable = bound
+            .GroupBy(b => b.TableDefId)
+            .ToDictionary(g => g.Key, g => g.Select(b => b.MethodologyId).Distinct().ToArray());
+        var readsForeign = new Dictionary<(int Methodology, int Column), bool>();
+        bool ReadsForeignOf(int methodologyId, ScriptFieldReads reads, ForeignColumn f)
+        {
+            if (!readsForeign.TryGetValue((methodologyId, f.Column.Id), out var value))
+            {
+                value = reads.ReadsForeign(f.Column, aliasesByColumn.GetValueOrDefault(f.Column.Id));
+                readsForeign[(methodologyId, f.Column.Id)] = value;
+            }
+
+            return value;
+        }
 
         var result = new List<int>();
         foreach (var inPeriod in instances.GroupBy(i => i.PeriodKeyValue))
@@ -2042,11 +2070,10 @@ public sealed partial class RecalculationJob(
                     .Where(b => b.TableDefId == table.Id && foreign.Contains(b.ColumnDefId))
                     .Select(b => b.MethodologyId)
                     .ToHashSet();
-                var ownReader = bound
-                    .Where(b => b.TableDefId == table.Id)
-                    .Any(b => edges.Any(e => e.FromMethodologyId == b.MethodologyId && sources.Contains(e.ToMethodologyId))
-                              || (fieldReads.TryGetValue(b.MethodologyId, out var reads)
-                                  && owned.Exists(f => reads.ReadsForeign(f.Column, aliasesByColumn.GetValueOrDefault(f.Column.Id)))));
+                var ownReader = methodologiesOfTable.GetValueOrDefault(table.Id, [])
+                    .Any(m => edges.Any(e => e.FromMethodologyId == m && sources.Contains(e.ToMethodologyId))
+                              || (fieldReads.TryGetValue(m, out var reads)
+                                  && owned.Exists(f => ReadsForeignOf(m, reads, f))));
                 if (ownReader || readCodes.Contains(table.Code))
                 {
                     result.Add(inPeriod.Key);
@@ -2113,7 +2140,7 @@ public sealed partial class RecalculationJob(
             var key = (routing.DocumentId, year);
             if (!_ownerReaderInstances.TryGetValue(key, out var ofYear))
             {
-                var yearKeys = (await monthRouter!.YearPeriodKeysAsync(routing.ProjectId, year, ct).ConfigureAwait(false)).ToList();
+                var yearKeys = await OwnerYearKeysAsync(routing.ProjectId, year, ct).ConfigureAwait(false);
                 var boundTableDefIds = meta.Bound.Select(b => b.TableDefId).Distinct().ToList();
                 ofYear = [.. (await db.TableInstances
                         .AsNoTracking()
@@ -2125,7 +2152,6 @@ public sealed partial class RecalculationJob(
                         .Distinct()
                         .OrderBy(i => i.PeriodKeyValue)
                         .ThenBy(i => i.TableDefId)
-                        .Take(MaxBindings)
                         .ToListAsync(ct)
                         .ConfigureAwait(false))
                     .Select(i => (i.PeriodKeyValue, i.TableDefId))];
@@ -2135,7 +2161,23 @@ public sealed partial class RecalculationJob(
             result.AddRange(ofYear.Where(i => candidates.Contains(i.PeriodKeyValue)));
         }
 
-        return result;
+        // ✎ Огляд #1337 (AC-R2): стеля — після фільтра кандидатів, як доти (запит року без стелі: пар «період × таблиця»
+        // не більше 12 × таблиць шаблону), інакше стеля на весь рік обрізала б пізні місяці.
+        return [.. result.Take(MaxBindings)];
+    }
+
+    /// <summary>✎ Огляд #1337 (AC-R2): ключі періодів року проєкту — один запит маршрутизатора на (проєкт, рік) за виконання.</summary>
+    private readonly Dictionary<(int ProjectId, int Year), List<int>> _ownerYearKeys = [];
+
+    private async Task<List<int>> OwnerYearKeysAsync(int projectId, int year, CancellationToken ct)
+    {
+        if (!_ownerYearKeys.TryGetValue((projectId, year), out var keys))
+        {
+            keys = [.. await monthRouter!.YearPeriodKeysAsync(projectId, year, ct).ConfigureAwait(false)];
+            _ownerYearKeys[(projectId, year)] = keys;
+        }
+
+        return keys;
     }
 
     private async Task<OwnerReaderMetadata?> LoadOwnerReaderMetadataAsync(int templateVersionId, CancellationToken ct)

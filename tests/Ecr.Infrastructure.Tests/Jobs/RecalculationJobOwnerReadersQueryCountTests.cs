@@ -71,6 +71,39 @@ public sealed class RecalculationJobOwnerReadersQueryCountTests(SqlServerFixture
         Assert.Equal(1, many.MetadataLoads);
     }
 
+    /// <summary>
+    /// ✎ Огляд #1337 (AC-R1): кеш метаданих не змінює ВІДПОВІДІ — періоди-читачі кожного власника на одній задачі (кеш спільний
+    /// для всіх власників, як у гілці 5 плану) ті самі, що на свіжій задачі для кожного власника (старий шлях: повне завантаження
+    /// на виклик).
+    /// </summary>
+    /// <remarks>Мутація: у <c>OwnerReaderInstancesAsync</c> кешувати кандидатів першого власника — червоний.</remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Читачі_кожного_власника_ті_самі_що_без_кешу(bool aliasReader)
+    {
+        const int months = 6;
+        var world = await ArrangeAsync(months, rows: 2, aliasReader);
+
+        await using var shared = world.Builder.CreateContext();
+        var cachedJob = Job(shared);
+        var any = false;
+        for (var owner = 1; owner <= months; owner++)
+        {
+            var cached = await cachedJob.ReaderPeriodsByYearAsync(world.Doc.DocumentId, [Period(owner)], CancellationToken.None);
+
+            await using var fresh = world.Builder.CreateContext();
+            var uncached = await Job(fresh).ReaderPeriodsByYearAsync(world.Doc.DocumentId, [Period(owner)], CancellationToken.None);
+
+            Assert.Equal(uncached.Order(), cached.Order());
+            Assert.DoesNotContain(Period(owner), cached);
+            any |= cached.Count > 0;
+        }
+
+        Assert.True(any);
+        Assert.Equal(1, cachedJob.OwnerReaderMetadataLoads);
+    }
+
     private async Task<(int Queries, IReadOnlyList<int> Flagged, int MetadataLoads)> PlanQueriesAsync(
         int months, int rows, bool aliasReader)
     {
