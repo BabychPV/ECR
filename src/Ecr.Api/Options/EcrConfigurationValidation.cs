@@ -97,6 +97,9 @@ public static partial class EcrConfigurationValidation
         // ✎ CALC-ENGINE-PERF (крок 1): запасна пауза повтору задачі понад межу — від 1 мс.
         (Infrastructure.Jobs.QuartzJobTypeLimiter.RetryDelayMsKey, 1),
 
+        // ✎ CALC-ENGINE-PERF (черга в БД): запасне опитування черги — від 1 мс.
+        ("Jobs:Queue:PollIntervalMs", 1),
+
         // F1 (WW-02): нуль дочірніх задач розкладу перерахунку — не «без межі», а документи, яких не бере ніхто.
         (Infrastructure.Jobs.QuartzJobTypeLimiter.RecalcFanOutMaxConcurrencyKey, 1),
 
@@ -108,7 +111,7 @@ public static partial class EcrConfigurationValidation
         ("Jobs:Recalculation:MaxConcurrentFromCoresCap", 2),
 
         // ✎ CALC-ENGINE-PERF (крок 4): резерв місць стелі для натискань і автоперерахунку після правки (0 — як було, D-564c).
-        (Infrastructure.Jobs.QuartzJobTypeLimiter.InteractiveReservedKey, 0),
+        ("Jobs:Recalculation:InteractiveReserved", 0),
 
         // ✎ PERF-04 (D-564d): місця воркера Api — від одного.
         (Infrastructure.Jobs.JobWorkerOptions.ApiMaxConcurrencyKey, 1),

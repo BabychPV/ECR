@@ -141,6 +141,16 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
               AND ISNULL(CASE WHEN ISJSON(q.Payload) = 1 THEN JSON_VALUE(q.Payload, '$.foreignOwnerPass') END, N'false') <> N'true'
         """;
 
+    /// <summary>
+    /// ✎ CALC-ENGINE-PERF 18.12 (крок 4, лише з <see cref="QuartzJobTypeLimiter.InteractiveReservedKey"/> ≥ 1): прохід
+    /// автоперерахунку після правки людини — системна задача (без автора) з ціллю <c>…-auto</c> / <c>…-auto-s{аркуш}</c>
+    /// (<see cref="QuartzJobTypeLimiter.IsAfterEditTarget"/>).
+    /// </summary>
+    internal const string AfterEditFilter = """
+              AND q.CreatedByUserId IS NULL AND q.FanOutParentJobId IS NULL
+              AND (q.TargetKey LIKE N'%-auto' OR q.TargetKey LIKE N'%-auto-s%')
+        """;
+
     /// <summary>Момент «запарковано» в <c>AvailableAt</c>: claim такий рядок не бере ніколи (PSS-06).</summary>
     internal const string ParkedAt = "CAST(N'9999-12-31T00:00:00' AS datetime2(3))";
 
@@ -295,14 +305,16 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     /// <param name="manualOnly">Прохід «спершу ручні» (<see cref="ManualFilter"/>).</param>
     /// <param name="heavyCap">✎ PERF-05: глобальна стеля важких перерахунків діє (<see cref="HeavyCapFilter"/>).</param>
     /// <param name="preferred">✎ PERF-10: лише рядок <c>@preferred</c> — кандидат «черги людей» (<see cref="FairPickSql"/>).</param>
+    /// <param name="afterEditOnly">✎ CALC-ENGINE-PERF (крок 4): лише автоперерахунок після правки (<see cref="AfterEditFilter"/>).</param>
     internal static string ClaimQueuedSqlFor(
         bool documentExclusive, bool fanOutCap, bool priority, bool recalcLane = false, bool manualOnly = false,
-        bool heavyCap = false, bool preferred = false)
+        bool heavyCap = false, bool preferred = false, bool afterEditOnly = false)
     {
         var sql = priority ? ClaimPriorityQueuedSql : ClaimQueuedSql;
         var extra = (documentExclusive ? DocumentExclusion : string.Empty)
                     + (recalcLane ? EditFirstExclusion : string.Empty)
                     + (manualOnly ? ManualFilter : string.Empty)
+                    + (afterEditOnly ? AfterEditFilter : string.Empty)
                     + (fanOutCap ? FanOutCapFilter : string.Empty)
                     + (heavyCap ? HeavyCapFilter : string.Empty)
                     + (preferred ? "\n              AND q.JobId = @preferred\n" : string.Empty);
@@ -883,7 +895,11 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
 
         // ✎ PERF-05: глобальна стеля важких перерахунків — ручному проходу вся, решті — без останнього місця (якщо стеля ≥ 2).
         var heavyCap = limits?.RecalcMaxConcurrent ?? 0;
-        var heavySystem = heavyCap >= 2 ? heavyCap - 1 : heavyCap;
+
+        // ✎ CALC-ENGINE-PERF (крок 4): резерв N ≥ 1 місць інтерактиву — масовій роботі «стеля − N» і окремий прохід автоперерахунку
+        // після правки; 0 — як було («стеля − 1», автоперерахунок у загальному FIFO).
+        var interactiveReserved = heavyCap > 0 ? limits?.InteractiveReserved ?? 0 : 0;
+        var heavySystem = heavyCap >= 2 ? Math.Max(1, heavyCap - Math.Max(1, interactiveReserved)) : heavyCap;
 
         void Bind(SqlParameterCollection p, string lane)
         {
@@ -899,17 +915,18 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             AddShown(p);
         }
 
-        string QueuedSqlOf(string lane, bool priority, bool manualOnly = false, bool preferred = false)
+        string QueuedSqlOf(string lane, bool priority, bool manualOnly = false, bool preferred = false, bool afterEditOnly = false)
         {
             var recalc = string.Equals(lane, JobLanes.Recalc, StringComparison.Ordinal);
             return ClaimQueuedSqlFor(
                 documentExclusive: IsDocumentExclusiveLane(lane),
-                fanOutCap: (fanOutCap > 0 || exceptFanOut) && recalc && !manualOnly,
+                fanOutCap: (fanOutCap > 0 || exceptFanOut) && recalc && !manualOnly && !afterEditOnly,
                 priority,
                 recalcLane: recalc,
                 manualOnly: manualOnly,
                 heavyCap: heavyCap > 0 && recalc,
-                preferred: preferred);
+                preferred: preferred,
+                afterEditOnly: afterEditOnly);
         }
 
         async Task<ClaimedJob?> Read(SqlDataReader r, bool reclaimed)
@@ -925,6 +942,10 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                     reclaimed || r.IsDBNull(11) ? null : Math.Max(0L, r.GetInt64(11)))
                 : null;
 
+        // ✎ CALC-ENGINE-PERF (черга в БД, крок 3): одне з'єднання й один пакет опцій сесії на ВЕСЬ claim, а не на кожен його
+        // крок (переклейм по лейнах, «черга людей», ручні, FIFO). Доти кожен крок відкривав з'єднання з пулу (скидання сесії) і
+        // слав окремий пакет SET — два звернення на крок; замір (24 виконавці, стеля 8) — у DbJobQueueClaimStressTests.
+        await PinSessionAsync(ct).ConfigureAwait(false);
         try
         {
             // Прострочені Running першими — по всіх лейнах, далі Queued.
@@ -977,7 +998,10 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                         ClaimedJob? manual = null;
 
                         // Кандидати за рангом (null — останнім: звичайний FIFO ручних).
-                        foreach (var preferred in picks.Cast<string?>().Append(null))
+                        // ✎ CALC-ENGINE-PERF (крок 3): вибір порожній — доступних ручних задач у лейні немає (кожна людина з такою
+                        // задачею дає вибору щонайменше один рядок), і прохід ручних FIFO нічого б не взяв: його не шлемо — один
+                        // запит з applock стелі менше на кожен claim системної задачі. Гонка з постановкою в цю мить — наступний claim.
+                        foreach (var preferred in picks.Count == 0 ? Enumerable.Empty<string?>() : picks.Cast<string?>().Append(null))
                         {
                             manual = await RunAsync(
                                     QueuedSqlOf(lane, priority: false, manualOnly: true, preferred: preferred is not null),
@@ -1002,6 +1026,26 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                         if (manual is not null)
                         {
                             return manual;
+                        }
+
+                        // ✎ CALC-ENGINE-PERF (крок 4): з резервом інтерактиву — автоперерахунок після правки перед масовою чергою,
+                        // у межах усієї стелі (масова робота — «стеля − N»).
+                        if (interactiveReserved > 0)
+                        {
+                            var afterEdit = await RunAsync(
+                                    QueuedSqlOf(lane, priority: false, afterEditOnly: true),
+                                    p =>
+                                    {
+                                        Bind(p, lane);
+                                        p.Add("@heavyLimit", SqlDbType.Int).Value = heavyCap;
+                                    },
+                                    r => Read(r, false),
+                                    ct)
+                                .ConfigureAwait(false);
+                            if (afterEdit is not null)
+                            {
+                                return afterEdit;
+                            }
                         }
                     }
 
@@ -1030,6 +1074,10 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             // Правка А: гонку, яку NOT EXISTS не побачив, відбив UX_JobProgress_Target_Running —
             // це «нічого не взяв», а не помилка.
             return null;
+        }
+        finally
+        {
+            await UnpinSessionAsync().ConfigureAwait(false);
         }
     }
 
@@ -1908,6 +1956,50 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         p.Add("@parkKey", SqlDbType.NVarChar, 100).Value = IJobQueue.ParkedMessageKey;
     }
 
+    /// <summary>✎ CALC-ENGINE-PERF (крок 3): скільки claim тримають з'єднання відкритим з уже виставленими опціями сесії.</summary>
+    private int sessionPins;
+
+    /// <summary>
+    /// ✎ CALC-ENGINE-PERF (крок 3): відкриває з'єднання контексту на кілька запитів поспіль і раз шле опції сесії. EF рахує
+    /// відкриття, тож <see cref="RunAsync{T}"/> усередині не закриває з'єднання; опції живуть, доки воно відкрите.
+    /// </summary>
+    private async Task PinSessionAsync(CancellationToken ct)
+    {
+        await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (sessionPins == 0)
+            {
+                await SetSessionOptionsAsync(
+                        (SqlConnection)db.Database.GetDbConnection(),
+                        (SqlTransaction?)db.Database.CurrentTransaction?.GetDbTransaction(),
+                        ct)
+                    .ConfigureAwait(false);
+            }
+
+            sessionPins++;
+        }
+        catch
+        {
+            await db.Database.CloseConnectionAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async Task UnpinSessionAsync()
+    {
+        sessionPins--;
+        await db.Database.CloseConnectionAsync().ConfigureAwait(false);
+    }
+
+    private static async Task SetSessionOptionsAsync(SqlConnection connection, SqlTransaction? transaction, CancellationToken ct)
+    {
+        await using var options = connection.CreateCommand();
+        options.Transaction = transaction;
+        options.CommandText = SessionOptions;
+        await options.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
     /// <summary>Виконує пакет на з'єднанні контексту в його поточній транзакції.</summary>
     private async Task<T> RunAsync<T>(
         string sql, Action<SqlParameterCollection> bind, Func<SqlDataReader, Task<T>> read, CancellationToken ct)
@@ -1923,11 +2015,10 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             // параметрами йде через sp_executesql, і SET ANSI_NULLS усередині
             // нього не діє на вже скомпільований DML (перевірено: 1934 на UPDATE).
             // Пакет без параметрів ставить опції сесії до кінця з'єднання.
-            await using (var options = connection.CreateCommand())
+            // ✎ CALC-ENGINE-PERF (крок 3): у claim з'єднання тримається відкритим, і пакет уже пішов (PinSessionAsync).
+            if (sessionPins == 0)
             {
-                options.Transaction = transaction;
-                options.CommandText = SessionOptions;
-                await options.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                await SetSessionOptionsAsync(connection, transaction, ct).ConfigureAwait(false);
             }
 
             await using var command = connection.CreateCommand();

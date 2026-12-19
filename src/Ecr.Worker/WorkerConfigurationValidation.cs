@@ -41,6 +41,12 @@ internal static class WorkerConfigurationValidation
         // ✎ CALC-ENGINE-PERF (крок 3): необов'язкова стеля від ядер SQL — дільник (0 — вимкнено) і верхня межа.
         ("Jobs:Recalculation:MaxConcurrentPerSqlCores", 0),
         ("Jobs:Recalculation:MaxConcurrentFromCoresCap", 2),
+
+        // ✎ CALC-ENGINE-PERF (черга в БД): запасне опитування черги дочірнього воркера — від 1 мс.
+        ("Jobs:Queue:PollIntervalMs", 1),
+
+        // ✎ CALC-ENGINE-PERF (крок 4): резерв місць стелі для інтерактиву (0 — як було).
+        ("Jobs:Recalculation:InteractiveReserved", 0),
     ];
 
     /// <summary>Ключі з переліком допустимих значень (без урахування регістру).</summary>

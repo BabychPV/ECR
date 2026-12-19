@@ -460,6 +460,7 @@ IF @@ROWCOUNT = 0
 | `Jobs:Quartz:LimitRetryDelayMs` | ні | — | Ціле число, не менше 1. |
 | `Jobs:Quartz:ThreadCount` | ні | `16` | Ціле число, не менше 1. |
 | `Jobs:Queue:Mode` | ні | `Quartz` | Одне з: Quartz, Database. |
+| `Jobs:Queue:PollIntervalMs` | ні | — | Ціле число, не менше 1. |
 | `Jobs:QueueDepth:RefreshSeconds` | ні | `15` | Ціле число, не менше 5. |
 | `Jobs:Recalculation:Executor` | ні | `InProcess` | Одне з: InProcess, Worker. |
 | `Jobs:Recalculation:FanOutMaxConcurrency` | ні | — | Ціле число, не менше 1. |

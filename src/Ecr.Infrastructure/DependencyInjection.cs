@@ -544,6 +544,9 @@ public static class DependencyInjection
 
                 // AN-13 D4: стеля відкладень — з конфігурації, не лише константа.
                 MaxDeferral = Jobs.JobDeferral.ReadMaxDeferral(configuration),
+
+                // ✎ CALC-ENGINE-PERF (черга в БД): запасне опитування — налаштовуване (Jobs:Queue:PollIntervalMs, типово 1 с).
+                PollInterval = Jobs.JobWorkerOptions.ReadPollInterval(configuration),
             });
             services.AddHostedService<Jobs.JobWorker>();
 
