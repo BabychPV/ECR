@@ -966,7 +966,8 @@ public sealed partial class RecalculationJob
                     var own = periods.GetValueOrDefault(sourceDocument) ?? [];
                     var anchor = own.Where(p => p.PeriodKeyValue / 100 == month / 100).Select(p => (int?)p.PeriodKeyValue).Min();
                     var prefix = string.Create(
-                        System.Globalization.CultureInfo.InvariantCulture, $"t{-source.EdgeKey}:{sourceDocument}:");
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        $"{Persistence.SourceLink.StatePrefixOfEdge(source.EdgeKey)}:{sourceDocument}:");
                     foreach (var covering in own.Where(p => p.PeriodKeyValue / 100 == month / 100
                                                            && Persistence.DocumentSourceGate.OwnedMonths(p.PeriodKind, p.PeriodKeyValue % 100).Any(read.Contains)))
                     {

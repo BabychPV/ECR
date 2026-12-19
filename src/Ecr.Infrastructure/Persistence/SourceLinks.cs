@@ -40,7 +40,21 @@ public sealed record SourceLink(
     /// Префікс ключа записаного стану джерела в прогоні споживача (<c>CalculationRun.SourceStateJson</c>): <c>t{шаблон}</c>
     /// (стани, записані під id зв'язки, переписала міграція P4).
     /// </summary>
-    public string StatePrefix => string.Create(CultureInfo.InvariantCulture, $"t{SourceTemplateId}");
+    public string StatePrefix => StatePrefixOf(SourceTemplateId);
+
+    /// <summary>
+    /// ✎ integ-recalc-source-skew (огляд L, LOW): ЄДИНЕ правило префікса стану джерела — і для зв'язки (<see cref="StatePrefix"/>),
+    /// і для ребра графа (шаблон-джерело = <c>-EdgeKey</c>, детектор кнопки року).
+    /// </summary>
+    /// <param name="sourceTemplateId">Шаблон-джерело.</param>
+    /// <returns><c>t{шаблон}</c>.</returns>
+    public static string StatePrefixOf(int sourceTemplateId)
+        => string.Create(CultureInfo.InvariantCulture, $"t{sourceTemplateId}");
+
+    /// <summary>Префікс стану джерела за ключем ребра графа (<see cref="EdgeKey"/> = <c>-шаблон</c>).</summary>
+    /// <param name="edgeKey">Ключ ребра.</param>
+    /// <returns><c>t{шаблон}</c>.</returns>
+    public static string StatePrefixOfEdge(int edgeKey) => StatePrefixOf(-edgeKey);
 
     /// <summary>Ціль злитої задачі впливу джерела (<see cref="RegistryImpactRecalculationTarget"/>).</summary>
     /// <param name="year">Рік.</param>
