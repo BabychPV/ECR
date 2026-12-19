@@ -341,6 +341,51 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
         Assert.True(outside.StructureReads >= 3, $"Поза задачею опис читається щоразу: {outside.StructureReads}.");
     }
 
+    /// <summary>
+    /// ✎ integ-recalc-stamp: задача ІНШОГО документа (споживача) читає штамп джерела РАЗ — doc 96 читав його 18 разів за
+    /// натискання. Задача самого джерела бачить свою правку посеред задачі (штамп щоразу).
+    /// </summary>
+    /// <remarks>
+    /// Мутації: (1) <c>MayWrite</c> завжди <c>false</c> — червоний рядок «задача джерела» (кеш віддає старе); (2) штамп завжди
+    /// щоразу — червоний рядок «задача споживача» (друге читання знову читає штамп).
+    /// </remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Штамп_джерела_раз_на_задачу_споживача_і_щоразу_в_задачі_джерела(bool sourceJob)
+    {
+        var s = await ArrangeAsync();
+        await WriteAsync(s, 0.51m);
+        var cache = new Hse400CompositionCache();
+
+        using (CalculationJobCache.Begin(sourceJob ? s.DocumentId : s.DocumentId + 1_000_000))
+        {
+            var first = new CellQueryCounter();
+            Assert.Contains((await ReadAsync(s, cache, first)).Rows, r => r.Value == 0.51m);
+            Assert.Equal(1, first.StampReads);
+
+            await WriteAsync(s, 0.52m);
+
+            var second = new CellQueryCounter();
+            var read = await ReadAsync(s, cache, second);
+            if (sourceJob)
+            {
+                Assert.Equal(1, second.StampReads);
+                Assert.Contains(read.Rows, r => r.Value == 0.52m);
+            }
+            else
+            {
+                Assert.Equal(0, second.StampReads);
+                Assert.Equal(0, second.CellValueReads);
+            }
+        }
+
+        // Наступна задача споживача бачить правку.
+        using (CalculationJobCache.Begin(s.DocumentId + 1_000_000))
+        {
+            Assert.Contains((await ReadAsync(s, cache, counter: null)).Rows, r => r.Value == 0.52m);
+        }
+    }
     /// <summary>✎ debts-1216-perf: наступна задача не бачить опису попередньої — правка шаблону між задачами видна.</summary>
     [Fact]
     public async Task Нова_задача_бачить_правку_шаблону_між_задачами()
@@ -468,6 +513,9 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
         /// <summary>Читання опису шаблону: таблиці, місячні колонки, рядки, формули.</summary>
         public int StructureReads { get; private set; }
 
+        /// <summary>✎ integ-recalc-stamp: штамп рядків джерела (кількість, найбільша і сума RowVersion).</summary>
+        public int StampReads { get; private set; }
+
         public override System.Threading.Tasks.ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>>
             ReaderExecutingAsync(
                 System.Data.Common.DbCommand command,
@@ -483,6 +531,11 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
             if (StructureTables.Any(t => command.CommandText.Contains(t, StringComparison.Ordinal)))
             {
                 StructureReads++;
+            }
+
+            if (command.CommandText.Contains("SUM(CAST(CAST(r.RowVersion", StringComparison.Ordinal))
+            {
+                StampReads++;
             }
 
             return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);

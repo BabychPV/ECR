@@ -477,7 +477,9 @@ public sealed partial class RecalculationJob(
 
         // ✎ DESIGN-calc-speedup (Lane 1): метадані й константи розрахунку (lookup-довідники, масштаби, джерела знімків
         // довідників, програми версій) — раз на ЦЕ виконання задачі, а не на кожну прив'язку × період. Не на процес.
-        using var jobCache = CalculationJobCache.Begin();
+        // ✎ integ-recalc-stamp: документна задача пише лише свій документ — дані ІНШИХ документів (штамп джерела HSE400) у її межах
+        // читаються раз.
+        using var jobCache = CalculationJobCache.Begin(request.DocumentId > 0 ? request.DocumentId : null);
 
         // ✎ P6b (project-window §7a #5): архівований проєкт / перенесений в архів період — відмова ДО першого запису прогону
         // (названий період нижче створює `calc.CalculationRun` одразу); гейт стану періодів нижче цей запит не повторює.
