@@ -38,6 +38,7 @@ public sealed class CalculationJobCache : IDisposable
     private int _sourceLoads;
 
     private long? _writesDocument;
+    private long _foreignGeneration;
 
     /// <summary>
     /// ✎ integ-recalc-stamp: чи може ЦЯ задача змінити рядки документа <paramref name="documentId"/>. Невідомо, що пише задача
@@ -46,6 +47,18 @@ public sealed class CalculationJobCache : IDisposable
     /// <param name="documentId">Документ.</param>
     /// <returns><c>false</c> — лише для документа, відмінного від єдиного документа задачі.</returns>
     public bool MayWrite(long documentId) => _writesDocument is not { } own || own == documentId;
+
+    /// <summary>
+    /// ✎ integ-recalc-stamp (огляд L #1354): покоління даних ІНШИХ документів (<see cref="MayWrite"/> = <c>false</c>), закешованих
+    /// задачею; входить у ключ такого кешу. Росте, коли задача паркує покриту (<see cref="ForgetForeignData"/>).
+    /// </summary>
+    public long ForeignGeneration => Interlocked.Read(ref _foreignGeneration);
+
+    /// <summary>
+    /// Забуває дані інших документів, прочитані задачею раніше: задача щойно взяла на себе роботу запаркованої (її причина —
+    /// новий запис джерела), тож наступне читання бере їх заново.
+    /// </summary>
+    public void ForgetForeignData() => Interlocked.Increment(ref _foreignGeneration);
 
     /// <summary>Кеш поточного виконання задачі; <c>null</c> — поза задачею (старий шлях).</summary>
     public static CalculationJobCache? Current => Ambient.Value;

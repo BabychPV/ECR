@@ -1451,6 +1451,14 @@ public sealed partial class RecalculationJob(
             }
 
             var parked = await queue.ParkCoveredAsync(claim, covered, ct).ConfigureAwait(false);
+
+            // ✎ integ-recalc-stamp (огляд L #1354, HIGH): запарковану задачу закриває ЦЕЙ прогін — її причину (новий запис
+            // джерела) він мусить побачити: дані інших документів, закешовані задачею (штамп джерела HSE400), читаються заново.
+            if (parked.Count > 0)
+            {
+                CalculationJobCache.Current?.ForgetForeignData();
+            }
+
             if (parked.Count > 0 && logger is not null && logger.IsEnabled(LogLevel.Information))
             {
                 var shownPeriods = string.Join(", ", periods);

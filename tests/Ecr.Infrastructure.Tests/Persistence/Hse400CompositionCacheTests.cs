@@ -386,6 +386,30 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
             Assert.Contains((await ReadAsync(s, cache, counter: null)).Rows, r => r.Value == 0.52m);
         }
     }
+    /// <summary>
+    /// ✎ Огляд L #1354 (HIGH): задача споживача запаркувала покриту задачу (її причина — новий запис джерела) — штамп джерела,
+    /// закешований задачею, більше не діє: наступне читання тієї ж задачі бачить правку (B79).
+    /// </summary>
+    /// <remarks>Мутація: прибрати покоління з ключа штампа — червоний (кеш віддає 0,51).</remarks>
+    [Fact]
+    public async Task Паркування_покритої_задачі_скидає_штамп_джерела_задачі()
+    {
+        var s = await ArrangeAsync();
+        await WriteAsync(s, 0.51m);
+        var cache = new Hse400CompositionCache();
+
+        using (CalculationJobCache.Begin(s.DocumentId + 1_000_000))
+        {
+            Assert.Contains((await ReadAsync(s, cache, counter: null)).Rows, r => r.Value == 0.51m);
+
+            await WriteAsync(s, 0.52m);
+            CalculationJobCache.Current!.ForgetForeignData();
+
+            var after = new CellQueryCounter();
+            Assert.Contains((await ReadAsync(s, cache, after)).Rows, r => r.Value == 0.52m);
+            Assert.Equal(1, after.StampReads);
+        }
+    }
     /// <summary>✎ debts-1216-perf: наступна задача не бачить опису попередньої — правка шаблону між задачами видна.</summary>
     [Fact]
     public async Task Нова_задача_бачить_правку_шаблону_між_задачами()

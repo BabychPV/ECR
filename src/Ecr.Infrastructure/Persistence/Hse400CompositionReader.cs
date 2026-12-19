@@ -217,7 +217,7 @@ public sealed class Hse400CompositionReader(
             var job = CalculationJobCache.Current;
             var (stamp, currentRuns) = job is not null && !documentPeriods.Exists(d => job.MayWrite(d.DocumentId))
                 ? await job.GetOrAddAsync(
-                        $"{CacheScope(projectId)}|hse400-composition:stamp:{approvedOnly}|{periodsJson}|{instancesJson}", StampAsync, ct)
+                        $"{CacheScope(projectId)}|hse400-composition:stamp:g{job.ForeignGeneration}:{approvedOnly}|{periodsJson}|{instancesJson}", StampAsync, ct)
                     .ConfigureAwait(false)
                 : await StampAsync().ConfigureAwait(false);
             var rowCount = stamp.Cnt;
