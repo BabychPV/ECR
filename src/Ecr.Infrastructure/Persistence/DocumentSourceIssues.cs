@@ -235,27 +235,38 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
         {
             var bindingsByPeriod = await DocumentSourceMonthGate
                 .ConsumerBindingsByPeriodAsync(db, graph, documentId, periodKeys, ct, includeAny: true).ConfigureAwait(false);
-            var done = new HashSet<(int Source, int Year)>();
-            foreach (var (periodKey, bindings) in bindingsByPeriod)
+            // ✎ Огляд L #1353 (MED 1): усі зв'язки натискання — одним набором запитів (обрані документи, токени, відбитки),
+            // а не по запиту на зв'язку: кількість звернень до БД не росте з кількістю зв'язок.
+            var keys = bindingsByPeriod
+                .SelectMany(p => p.Value
+                    .Where(b => b.State == DocumentSourceState.Any)
+                    .Select(b => (Prefix: b.Link.StatePrefix, Key: (Template: b.Link.SourceTemplateId, Year: p.Key / 100, Project: b.SourceProjectId))))
+                .Distinct()
+                .ToList();
+            var chosen = await ResolveSourcesAsync([.. keys.Select(k => k.Key).Distinct()], ct).ConfigureAwait(false);
+            var wanted = new List<(string Prefix, StateSource Source)>();
+            foreach (var (prefix, key) in keys)
             {
-                foreach (var binding in bindings.Where(b => b.State == DocumentSourceState.Any))
+                if (chosen.TryGetValue(key, out var source))
                 {
-                    var year = periodKey / 100;
-                    if (!done.Add((binding.Id, year)) || await SourceYearAsync(binding, year, ct).ConfigureAwait(false) is not { } source)
-                    {
-                        continue;
-                    }
+                    var owners = Enumerable.Range(1, 12).Select(m => OwnerPeriod(source.Kind, key.Year, m)).Distinct().ToList();
+                    wanted.Add((prefix, new StateSource(source.DocumentId, source.Tables, owners)));
+                }
+            }
 
-                    var owners = Enumerable.Range(1, 12).Select(m => OwnerPeriod(source.PeriodKind, year, m)).Distinct().ToList();
-                    var current = await CurrentStatesAsync([new StateSource(source.DocumentId, source.TableIds, owners)], legacy: false, ct)
-                        .ConfigureAwait(false);
-                    foreach (var ((_, owner), state) in current)
+            var current = await CurrentStatesAsync([.. wanted.Select(w => w.Source)], legacy: false, ct).ConfigureAwait(false);
+            foreach (var (prefix, source) in wanted)
+            {
+                foreach (var owner in source.Periods)
+                {
+                    if (current.TryGetValue((source.DocumentId, owner), out var state))
                     {
-                        states[StateKey(binding.Link.StatePrefix, source.DocumentId, owner)] = state;
+                        states[StateKey(prefix, source.DocumentId, owner)] = state;
                     }
                 }
             }
         }
+
         return System.Text.Json.JsonSerializer.Serialize(states);
     }
 

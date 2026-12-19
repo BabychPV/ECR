@@ -55,6 +55,55 @@ internal sealed partial class DocumentSourceIssues
     private sealed record StateSource(long DocumentId, List<int> TableIds, IReadOnlyCollection<int> Periods);
 
     /// <summary>
+    /// Обрані документи-джерела для ключів (шаблон-джерело, рік, проєкт вибору) — один запит таблиць і один запит екземплярів
+    /// на всі ключі (те саме правило, що <see cref="DocumentSourceStore.ChosenSourceDocumentAsync"/>: найбільший Id документа
+    /// з оригіналом таблиці джерела в році, без проєктів, виключених із джерел). Рік лише в архіві — правило сховища (рідко).
+    /// </summary>
+    private async Task<Dictionary<(int Template, int Year, int? Project), (long DocumentId, PeriodKind Kind, List<int> Tables)>> ResolveSourcesAsync(
+        IReadOnlyCollection<(int Template, int Year, int? Project)> keys, CancellationToken ct)
+    {
+        var result = new Dictionary<(int Template, int Year, int? Project), (long DocumentId, PeriodKind Kind, List<int> Tables)>();
+        if (keys.Count == 0)
+        {
+            return result;
+        }
+
+        var tables = await SourceLinks.TableIdsByTemplateAsync(db, [.. keys.Select(k => k.Template)], ct).ConfigureAwait(false);
+        var all = tables.Values.SelectMany(t => t).Distinct().ToList();
+        var (fromKey, toKey) = (keys.Min(k => k.Year) * 100, (keys.Max(k => k.Year) + 1) * 100);
+        var rows = all.Count == 0
+            ? []
+            : await (
+                    from i in db.TableInstances.AsNoTracking()
+                    where all.Contains(i.TableDefId) && i.SheetCopyId == null && i.PeriodKeyValue >= fromKey && i.PeriodKeyValue < toKey
+                    join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
+                    join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
+                    where !p.ExcludeFromSources
+                    group i.DocumentId by new { i.TableDefId, i.PeriodKeyValue, d.ProjectId, p.PeriodKind } into g
+                    select new { g.Key.TableDefId, Period = g.Key.PeriodKeyValue, g.Key.ProjectId, g.Key.PeriodKind, Document = g.Max() })
+                .ToListAsync(ct).ConfigureAwait(false);
+
+        foreach (var key in keys.Distinct())
+        {
+            var own = tables.GetValueOrDefault(key.Template) ?? [];
+            var best = rows
+                .Where(r => own.Contains(r.TableDefId) && r.Period / 100 == key.Year && (key.Project is null || r.ProjectId == key.Project))
+                .MaxBy(r => r.Document);
+            if (best is not null)
+            {
+                result[key] = (best.Document, best.PeriodKind, own);
+            }
+            else if (own.Count > 0
+                     && await new DocumentSourceStore(db, graph).ChosenSourceDocumentAsync(own, key.Year, ct, key.Project).ConfigureAwait(false) is { } archived)
+            {
+                result[key] = (archived.DocumentId, archived.PeriodKind, own);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// Відбитки «зараз» кожного документа-джерела за його періодами: токени чинності — одним запитом на всі джерела; відбитки
     /// джерел, чий токен змінився (чи яких немає в кеші), — одним запитом на всі такі джерела. У транзакції — без кешу (читач
     /// бачить власні незакомічені записи).

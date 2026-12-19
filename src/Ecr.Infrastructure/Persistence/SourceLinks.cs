@@ -235,4 +235,41 @@ public static class SourceLinks
                where readable.Contains(d.Id)
                select d.Id;
     }
+
+    /// <summary>
+    /// ✎ integ-recalc-source-skew (огляд L, MED 1): <see cref="TableIdsAsync"/> для кількох шаблонів-джерел одним запитом.
+    /// </summary>
+    /// <param name="db">Контекст.</param>
+    /// <param name="sourceTemplateIds">Шаблони-джерела.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Таблиці за шаблоном (шаблон без таблиць — порожній список).</returns>
+    public static async Task<Dictionary<int, List<int>>> TableIdsByTemplateAsync(
+        EcrDbContext db, IReadOnlyCollection<int> sourceTemplateIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(sourceTemplateIds);
+        var result = sourceTemplateIds.Distinct().ToDictionary(t => t, _ => new List<int>());
+        if (result.Count == 0)
+        {
+            return result;
+        }
+
+        var ids = result.Keys.ToList();
+        var readable = ReadableTableIds(db);
+        var rows = await (
+                from v in db.TemplateVersions.AsNoTracking()
+                where ids.Contains(v.TemplateId)
+                join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
+                where !s.IsDeleted
+                join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
+                where readable.Contains(d.Id)
+                select new { v.TemplateId, d.Id })
+            .ToListAsync(ct).ConfigureAwait(false);
+        foreach (var row in rows)
+        {
+            result[row.TemplateId].Add(row.Id);
+        }
+
+        return result;
+    }
 }
