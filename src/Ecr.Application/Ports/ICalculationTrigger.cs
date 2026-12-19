@@ -54,6 +54,32 @@ public interface ICalculationTrigger
     public Task<string?> RequestAsync(long documentId, PeriodKey periodKey, CancellationToken ct);
 
     /// <summary>
+    /// ✎ integ-calc-trigger-batch (D-118, пакет): <see cref="RequestAsync(long, PeriodKey, CancellationToken)"/> для багатьох
+    /// пар «документ × період» одним викликом — пакет синку PI, відкриття періоду проєкту. Які пари ставляться і з чим —
+    /// те саме, що поштучно (B79/B83: лише затверджені не перераховуються); відрізняється лише ЯК читаються дані рішення:
+    /// сталою кількістю звернень на пакет, а не на документ.
+    /// </summary>
+    /// <param name="targets">Пари; повтори зливаються (черга однаково злила б їх в одну задачу).</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Поставлені задачі за парою; пари без задачі — відсутні.</returns>
+    /// <remarks>Типова реалізація — поштучно (фейки тестів); справжня — <c>CalculationTrigger</c>.</remarks>
+    public async Task<IReadOnlyDictionary<CalculationTarget, string>> RequestManyAsync(
+        IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+        var queued = new Dictionary<CalculationTarget, string>();
+        foreach (var target in targets.Distinct())
+        {
+            if (await RequestAsync(target.DocumentId, target.PeriodKey, ct).ConfigureAwait(false) is { } jobId)
+            {
+                queued[target] = jobId;
+            }
+        }
+
+        return queued;
+    }
+
+    /// <summary>
     /// ✎ D-577 (Q2, рішення людини 26.11: «автоперерахунок методологій після правок — так, тихо»): те саме, що
     /// <see cref="RequestAsync(long, PeriodKey, CancellationToken)"/>, після ПРАВКИ людини, з відкладенням (вікно злиття
     /// сплеску правок). Ціль — та сама <c>-auto</c>: одна задача в черзі на документ і період, хоч би скільки правок.
@@ -216,6 +242,11 @@ public interface ICalculationTrigger
         return new SourceCascadeEnqueued(last, queued);
     }
 }
+
+/// <summary>✎ integ-calc-trigger-batch: пара «документ × період» пакетної постановки (<see cref="ICalculationTrigger.RequestManyAsync"/>).</summary>
+/// <param name="DocumentId">Документ.</param>
+/// <param name="PeriodKey">Період.</param>
+public readonly record struct CalculationTarget(long DocumentId, PeriodKey PeriodKey);
 
 /// <summary>✎ PERF-06 (<c>D-566</c>): результат постановки каскаду від правки документа-джерела.</summary>
 /// <param name="JobId">Задача; <c>null</c> — не поставлено (жоден період не дозволяє запису).</param>

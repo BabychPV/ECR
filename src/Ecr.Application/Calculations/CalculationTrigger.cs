@@ -75,6 +75,124 @@ public sealed class CalculationTrigger(
 
     /// <inheritdoc />
     /// <remarks>
+    /// ⛔ Те саме правило, що <see cref="RequestAsync(long, PeriodKey, CancellationToken)"/> (<see cref="WritableAsync"/> над
+    /// тими самими даними, B79/B83: пропускається лише документ, де затверджено КОЖЕН аркуш складу), і та сама постановка
+    /// (ціль <see cref="AutoTargetOf"/>, payload <see cref="EnqueueSubmittedAsync"/>). Різниця — лише читання: стан періоду
+    /// й аркуші — одним зверненням на ПЕРІОД пакета, архів, склад і копії — одним на пакет; вікно проєкту сховище пам'ятає
+    /// з рядка стану. Наступне читання — лише для пар, що пройшли попереднє (як поштучно: закритий період далі не читається).
+    /// Сторож рівності зі старим поштучним шляхом — <c>CalculationTriggerBatchTests</c>.
+    /// </remarks>
+    public async Task<IReadOnlyDictionary<CalculationTarget, string>> RequestManyAsync(
+        IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(targets);
+        var queued = new Dictionary<CalculationTarget, string>();
+        var distinct = targets.Distinct().ToList();
+
+        var states = new Dictionary<CalculationTarget, PeriodState?>();
+        foreach (var byPeriod in distinct.GroupBy(t => t.PeriodKey))
+        {
+            var found = await periods
+                .FindPeriodStatesOfDocumentsAsync([.. byPeriod.Select(t => t.DocumentId).Distinct()], byPeriod.Key.Value, ct)
+                .ConfigureAwait(false);
+            foreach (var target in byPeriod)
+            {
+                states[target] = found.GetValueOrDefault(target.DocumentId);
+            }
+        }
+
+        var windows = new Dictionary<long, RecalculationWindowState>();
+        var open = new List<CalculationTarget>();
+        foreach (var target in distinct)
+        {
+            if (states[target] is not { } state || state == PeriodState.Scheduled)
+            {
+                continue;
+            }
+
+            if (!windows.TryGetValue(target.DocumentId, out var window))
+            {
+                window = windows[target.DocumentId] = await periods
+                    .FindRecalculationWindowAsync(target.DocumentId, ct).ConfigureAwait(false);
+            }
+
+            if (RecalculationWritePolicy.Check(window, state, hasSubmittedSheets: false) == RecalculationWriteDenial.None)
+            {
+                open.Add(target);
+            }
+        }
+
+        if (open.Count > 0)
+        {
+            var archived = await periods
+                .DocumentsWithArchivedProjectAsync([.. open.Select(t => t.DocumentId).Distinct()], ct).ConfigureAwait(false);
+            open.RemoveAll(t => archived.Contains(t.DocumentId));
+        }
+
+        if (open.Count == 0)
+        {
+            return queued;
+        }
+
+        var documentIds = open.Select(t => t.DocumentId).Distinct().ToList();
+        var included = await documents.GetIncludedSheetIdsOfDocumentsAsync(documentIds, ct).ConfigureAwait(false);
+        var composed = documentIds.Where(id => included.GetValueOrDefault(id) is { Count: > 0 }).ToList();
+        IReadOnlyDictionary<long, IReadOnlyList<SheetCopyGroupInfo>> copies = composed.Count == 0
+            ? new Dictionary<long, IReadOnlyList<SheetCopyGroupInfo>>()
+            : await sheetCopies.ListGroupsOfDocumentsAsync(composed, ct).ConfigureAwait(false);
+
+        var sheets = new Dictionary<CalculationTarget, IReadOnlyList<Domain.Entities.Workflow.ApprovalState>>();
+        foreach (var byPeriod in open.GroupBy(t => t.PeriodKey))
+        {
+            var found = await workflow
+                .GetSheetsOfDocumentsAsync([.. byPeriod.Select(t => t.DocumentId).Distinct()], byPeriod.Key, ct)
+                .ConfigureAwait(false);
+            foreach (var target in byPeriod)
+            {
+                sheets[target] = found.GetValueOrDefault(target.DocumentId) ?? [];
+            }
+        }
+
+        var pending = new List<CalculationTarget>();
+        foreach (var target in open)
+        {
+            var composition = included.GetValueOrDefault(target.DocumentId) ?? [];
+            IReadOnlyDictionary<int, IReadOnlyList<SheetCopyOrdinal>> copiesBySheet = composition.Count == 0
+                ? NoCopies
+                : (copies.GetValueOrDefault(target.DocumentId) ?? []).ToDictionary(g => g.SheetDefId, g => g.Copies);
+            if (!AllApproved(sheets[target], composition, copiesBySheet))
+            {
+                pending.Add(target);
+            }
+        }
+
+        // ✎ Черга в базі — одним зверненням на пакет (ті самі ціль і payload); Quartz і фейки — поштучно, як доти.
+        if (jobs.EnqueuesInBatch && pending.Count > 0)
+        {
+            var jobIds = await jobs.EnqueueCoalescedManyAsync<IRecalculationJob>(
+                    [.. pending.Select(t => (AutoTargetOf(t.DocumentId, t.PeriodKey), SubmittedPayload(t.DocumentId, t.PeriodKey)))],
+                    ct, createdByUserId: null)
+                .ConfigureAwait(false);
+            for (var i = 0; i < pending.Count; i++)
+            {
+                queued[pending[i]] = jobIds[i];
+            }
+
+            return queued;
+        }
+
+        foreach (var target in pending)
+        {
+            queued[target] = await EnqueueSubmittedAsync(
+                    AutoTargetOf(target.DocumentId, target.PeriodKey), target.DocumentId, target.PeriodKey, ct)
+                .ConfigureAwait(false);
+        }
+
+        return queued;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
     /// ⛔ Без шторму (D-577): відкладення <see cref="EditDebounce"/> від ПЕРШОЇ правки (злиття лишає раніший момент
     /// доступності — вікно не подовжується), ціль <see cref="AutoTargetOf"/> спільна зі збором PI і власним перерахунком
     /// документа-джерела (B179 L2b): масова вставка чи імпорт — одна задача на документ і період; правки під час прогону —
@@ -566,9 +684,6 @@ public sealed class CalculationTrigger(
         long documentId, IReadOnlyList<Domain.Entities.Workflow.ApprovalState> sheets, CancellationToken ct,
         DocumentWritability? document = null)
     {
-        bool Approved(int sheetId, long? copyId) => sheets.Any(s =>
-            s.SheetDefId == sheetId && s.SheetCopyId == copyId && s.Status == DocumentStatus.Approved);
-
         var included = document?.Included ?? await documents.GetIncludedSheetIdsAsync(documentId, ct).ConfigureAwait(false);
         if (document is not null)
         {
@@ -577,7 +692,7 @@ public sealed class CalculationTrigger(
 
         if (included.Count == 0)
         {
-            return sheets.Count > 0 && sheets.All(s => s.Status == DocumentStatus.Approved);
+            return AllApproved(sheets, included, NoCopies);
         }
 
         var copiesBySheet = document?.CopiesBySheet
@@ -586,6 +701,29 @@ public sealed class CalculationTrigger(
         if (document is not null)
         {
             document.CopiesBySheet = copiesBySheet;
+        }
+
+        return AllApproved(sheets, included, copiesBySheet);
+    }
+
+    private static readonly IReadOnlyDictionary<int, IReadOnlyList<SheetCopyOrdinal>> NoCopies =
+        new Dictionary<int, IReadOnlyList<SheetCopyOrdinal>>();
+
+    /// <summary>
+    /// Правило «рахувати нічого» над прочитаними даними — одне для поштучного (<see cref="AllApprovedAsync"/>) і пакетного
+    /// (<see cref="RequestManyAsync"/>) шляху.
+    /// </summary>
+    private static bool AllApproved(
+        IReadOnlyList<Domain.Entities.Workflow.ApprovalState> sheets,
+        IReadOnlyList<int> included,
+        IReadOnlyDictionary<int, IReadOnlyList<SheetCopyOrdinal>> copiesBySheet)
+    {
+        bool Approved(int sheetId, long? copyId) => sheets.Any(s =>
+            s.SheetDefId == sheetId && s.SheetCopyId == copyId && s.Status == DocumentStatus.Approved);
+
+        if (included.Count == 0)
+        {
+            return sheets.Count > 0 && sheets.All(s => s.Status == DocumentStatus.Approved);
         }
 
         return included.All(sheetId => Approved(sheetId, null)
@@ -641,7 +779,19 @@ public sealed class CalculationTrigger(
         string target, long documentId, PeriodKey periodKey, CancellationToken ct, int sourceHop = 0,
         ApprovedRecalculationOverride? approvedOverride = null, TimeSpan delay = default, int[]? sourceMonths = null)
     {
-        var payload =
+        var payload = SubmittedPayload(documentId, periodKey, sourceHop, approvedOverride, sourceMonths);
+
+        // Без відкладення — та сама постановка, що доти (PSS-07 відкладає лише каскад).
+        return delay > TimeSpan.Zero
+            ? jobs.EnqueueCoalescedDelayedAsync<IRecalculationJob>(target, payload, delay, ct, createdByUserId: null)
+            : jobs.EnqueueCoalescedAsync<IRecalculationJob>(target, payload, ct, createdByUserId: null);
+    }
+
+    /// <summary>Payload системного перерахунку (<see cref="EnqueueSubmittedAsync"/>) — один для поштучної й пакетної постановки.</summary>
+    private static object SubmittedPayload(
+        long documentId, PeriodKey periodKey, int sourceHop = 0, ApprovedRecalculationOverride? approvedOverride = null,
+        int[]? sourceMonths = null)
+        =>
             // ✎ PERF-06b (D-572): власний перерахунок річного/квартального джерела з місяцями правки.
             sourceMonths is not null
                 ? (object)new
@@ -688,10 +838,4 @@ public sealed class CalculationTrigger(
                     SheetDefId = (int?)null,
                     RecalculateSubmitted = true,
                 };
-
-        // Без відкладення — та сама постановка, що доти (PSS-07 відкладає лише каскад).
-        return delay > TimeSpan.Zero
-            ? jobs.EnqueueCoalescedDelayedAsync<IRecalculationJob>(target, payload, delay, ct, createdByUserId: null)
-            : jobs.EnqueueCoalescedAsync<IRecalculationJob>(target, payload, ct, createdByUserId: null);
-    }
 }

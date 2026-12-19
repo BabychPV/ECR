@@ -604,6 +604,29 @@ public sealed class WorkflowStore(
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// ✎ integ-calc-trigger-batch: той самий відбір (B138), що <c>GetSheetsAsync</c>, — одним запитом на документи пакета; без
+    /// відстеження (рішення лише читає стани, а пакет на тисячі документів не має роздувати трекер контексту).
+    /// </remarks>
+    public async Task<IReadOnlyDictionary<long, IReadOnlyList<ApprovalState>>> GetSheetsOfDocumentsAsync(
+        IReadOnlyCollection<long> documentIds, PeriodKey periodKey, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+        var ids = documentIds.Distinct().ToList();
+        var rows = ids.Count == 0
+            ? []
+            : await db.ApprovalStates
+                .AsNoTracking()
+                .ExceptWorkflowNone(db)
+                .Where(s => ids.Contains(s.DocumentId) && s.PeriodKey == periodKey.Value)
+                .OrderBy(s => s.SheetDefId)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+        var byDocument = rows.ToLookup(s => s.DocumentId);
+        return ids.ToDictionary(id => id, id => (IReadOnlyList<ApprovalState>)[.. byDocument[id]]);
+    }
+
+    /// <inheritdoc />
     public async Task<SubmissionCalendar?> GetSubmissionCalendarAsync(
         long documentId, int sheetDefId, DateTime utcNow, CancellationToken ct, long? sheetCopyId = null)
     {

@@ -53,6 +53,28 @@ public interface IWorkflowStore
     }
 
     /// <summary>
+    /// ✎ integ-calc-trigger-batch (D-118, пакет): те саме, що <see cref="GetSheetsAsync(long, PeriodKey, CancellationToken)"/>,
+    /// для багатьох документів одного періоду одним зверненням. Ключ є для кожного запитаного документа.
+    /// </summary>
+    /// <param name="documentIds">Документи.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Стани аркушів за документом.</returns>
+    /// <remarks>Типова реалізація — по одному (тестові заглушки); справжня — <c>WorkflowStore</c>, один запит.</remarks>
+    public async Task<IReadOnlyDictionary<long, IReadOnlyList<ApprovalState>>> GetSheetsOfDocumentsAsync(
+        IReadOnlyCollection<long> documentIds, PeriodKey periodKey, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+        var sheets = new Dictionary<long, IReadOnlyList<ApprovalState>>();
+        foreach (var documentId in documentIds.Distinct())
+        {
+            sheets[documentId] = await GetSheetsAsync(documentId, periodKey, ct).ConfigureAwait(false);
+        }
+
+        return sheets;
+    }
+
+    /// <summary>
     /// Календар подання аркуша (D-441): усі періоди проєкту документа з ЕФЕКТИВНИМ станом на
     /// <paramref name="utcNow"/> і станом аркуша в кожному; <c>null</c> — документа немає.
     /// </summary>

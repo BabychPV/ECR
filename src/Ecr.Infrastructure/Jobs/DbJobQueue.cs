@@ -2,6 +2,7 @@
 using System.Collections.Concurrent;
 using System.Data;
 using System.Globalization;
+using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Integration;
@@ -70,21 +71,44 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                     THEN NULL ELSE DATEDIFF_BIG(millisecond, inserted.AvailableAt, SYSUTCDATETIME()) END
         """;
 
-    /// <summary>Переклейм простроченої <c>Running</c>: Attempt не чіпає, ReclaimCount + 1 (правка Б).</summary>
-    internal const string ReclaimSql = """
-        /* ecr:jobqueue-reclaim */
-        WITH candidate AS (
-            SELECT TOP (1) q.*
-            FROM itg.JobProgress AS q WITH (ROWLOCK, READPAST, UPDLOCK)
-            WHERE q.Lane = @lane AND q.Lane IS NOT NULL
-              AND q.[State] = 'Running' AND q.LeaseUntil < CAST(SYSUTCDATETIME() AS datetime2(3))
-              AND q.CancelRequestedAt IS NULL
-              AND ISNULL(q.ReclaimCount, 0) < @maxReclaims
-            ORDER BY q.AvailableAt, q.EnqueueSeq, q.JobId)
-        UPDATE candidate SET
-        """ + "\n" + ClaimSet + "\n" + """
-            , ReclaimCount = ISNULL(ReclaimCount, 0) + 1
-        """ + "\n" + ClaimOutput + ";";
+    /// <summary>
+    /// Переклейм простроченої <c>Running</c>: Attempt не чіпає, ReclaimCount + 1 (правка Б). ✎ integ-calc-trigger-batch (AC-5):
+    /// ОДИН запит на всі лейни claim (<c>@lane0</c>…), а не запит на лейн: порядок — лейн у порядку викликача
+    /// (<c>JobWorker.Rotate</c>, J1-04), далі FIFO лейна — той самий вибір, що давав прохід по лейнах (перший лейн із
+    /// простроченою задачею, у ньому — найраніша). Задачі під чужим локом пропускає READPAST, як і доти.
+    /// </summary>
+    /// <param name="laneCount">Скільки лейнів у claim (1…<see cref="JobLanes.All"/>).</param>
+    /// <param name="exceptFanOut">Без дітей розкладу (<see cref="ClaimExceptFanOutAsync"/>).</param>
+    /// <returns>Текст запиту з параметрами <c>@lane0</c>…<c>@lane{n-1}</c>.</returns>
+    /// <remarks>
+    /// Різних текстів (і планів у кеші) — не більше <c>2 × JobLanes.All.Count</c>: текст залежить лише від кількості
+    /// лейнів і <paramref name="exceptFanOut"/>, а самі лейни й їхній порядок — параметри; множина обмежена складом
+    /// лейнів worker'а, не навантаженням.
+    /// </remarks>
+    internal static string ReclaimSqlFor(int laneCount, bool exceptFanOut)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(laneCount, 1);
+        var lanes = string.Join(", ", Enumerable.Range(0, laneCount).Select(i => $"@lane{i}"));
+        var rank = laneCount == 1
+            ? string.Empty
+            : "CASE q.Lane " + string.Concat(Enumerable.Range(0, laneCount - 1).Select(i => $"WHEN @lane{i} THEN {i} "))
+              + $"ELSE {laneCount - 1} END, ";
+        return """
+            /* ecr:jobqueue-reclaim */
+            WITH candidate AS (
+                SELECT TOP (1) q.*
+                FROM itg.JobProgress AS q WITH (ROWLOCK, READPAST, UPDLOCK)
+            """ + "\n" + $"    WHERE q.Lane IN ({lanes}) AND q.Lane IS NOT NULL" + "\n" + """
+                  AND q.[State] = 'Running' AND q.LeaseUntil < CAST(SYSUTCDATETIME() AS datetime2(3))
+                  AND q.CancelRequestedAt IS NULL
+                  AND ISNULL(q.ReclaimCount, 0) < @maxReclaims
+            """ + "\n" + (exceptFanOut ? "      AND q.FanOutParentJobId IS NULL\n" : string.Empty)
+            + $"    ORDER BY {rank}q.AvailableAt, q.EnqueueSeq, q.JobId)" + "\n" + """
+            UPDATE candidate SET
+            """ + "\n" + ClaimSet + "\n" + """
+                , ReclaimCount = ISNULL(ReclaimCount, 0) + 1
+            """ + "\n" + ClaimOutput + ";";
+    }
 
     /// <summary>
     /// Захоплення <c>Queued</c>: один UPDATE по CTE TOP(1). NOT EXISTS — БЕЗ
@@ -776,6 +800,74 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         SELECT @jobId, @outcome;
         """;
 
+    /// <summary>
+    /// ✎ integ-calc-trigger-batch: пакет постановок ОДНИМ зверненням — рядки з <c>@batch</c> (JSON) у табличну змінну, далі
+    /// для кожного рядка (у порядку <c>Ord</c>) — ДОСЛІВНО тіло <see cref="EnqueueSql"/> зі своєю вкладеною транзакцією, тим
+    /// самим UPDLOCK+HOLDLOCK цілі, злиттям і витісненням. Відрізняється лише одним: дубль ключа (2601/2627 — HOLDLOCK не
+    /// спрацював) не перериває пакет — рядок позначається <c>Outcome = -1</c>, і викликач ставить його поштучно (той самий
+    /// повтор, що в <see cref="EnqueueAsync"/>). Інша помилка — <c>THROW</c>, як і поштучно.
+    /// </summary>
+    internal static readonly string EnqueueBatchSql = BuildEnqueueBatchSql();
+
+    /// <summary>Рядків в одному зверненні <see cref="EnqueueBatchSql"/> (більше — кілька звернень).</summary>
+    internal const int EnqueueBatchSize = 500;
+
+    private static string BuildEnqueueBatchSql()
+    {
+        const string Marker = "/* ecr:jobqueue-enqueue */";
+        const string Result = "SELECT @jobId, @outcome;";
+        if (EnqueueSql.Split(Marker).Length != 2 || EnqueueSql.Split(Result).Length != 2)
+        {
+            // ⛔ Текст постановки змінили — гучна відмова, а не пакет, що тихо розійшовся з поштучним.
+            throw new InvalidOperationException("Пакет постановки: у EnqueueSql немає рівно одного маркера й одного SELECT результату.");
+        }
+
+        var body = EnqueueSql
+            .Replace(Marker, string.Empty, StringComparison.Ordinal)
+            .Replace(Result, "INSERT INTO @out (Ord, JobId, Outcome) VALUES (@ord, @jobId, @outcome);", StringComparison.Ordinal);
+        return $$"""
+            /* ecr:jobqueue-enqueue-batch */
+            DECLARE @rows TABLE (Ord int NOT NULL PRIMARY KEY, NewId nvarchar(100) NOT NULL, Code nvarchar(64) NOT NULL,
+                Lane varchar({{JobLanes.MaxLength}}) NOT NULL, Payload nvarchar(max) NOT NULL, Target nvarchar({{JobProgress.MaxTargetKeyLength}}) NULL,
+                UserId int NULL, Correlation nvarchar({{JobProgress.MaxCorrelationIdLength}}) NULL, Document bigint NULL,
+                DelayMs bigint NOT NULL, Supersede bit NOT NULL, MergePath nvarchar(100) NULL);
+            INSERT INTO @rows
+            SELECT r.o, r.i, r.c, r.l, r.p, r.t, r.u, r.r, r.d, r.w, r.s, r.m
+            FROM OPENJSON(@batch) WITH (o int, i nvarchar(100), c nvarchar(64), l varchar({{JobLanes.MaxLength}}),
+                p nvarchar(max), t nvarchar({{JobProgress.MaxTargetKeyLength}}), u int, r nvarchar({{JobProgress.MaxCorrelationIdLength}}),
+                d bigint, w bigint, s bit, m nvarchar(100)) AS r;
+            DECLARE @out TABLE (Ord int NOT NULL PRIMARY KEY, JobId nvarchar(100) NULL, Outcome int NOT NULL);
+            DECLARE @ord int = -1, @tranAtStart int = @@TRANCOUNT, @newId nvarchar(100), @code nvarchar(64),
+                @lane varchar({{JobLanes.MaxLength}}), @payload nvarchar(max), @target nvarchar({{JobProgress.MaxTargetKeyLength}}), @user int,
+                @correlation nvarchar({{JobProgress.MaxCorrelationIdLength}}), @document bigint, @delayMs bigint, @supersede bit,
+                @mergePath nvarchar(100);
+            WHILE 1 = 1
+            BEGIN
+                SELECT TOP (1) @ord = Ord, @newId = NewId, @code = Code, @lane = Lane, @payload = Payload, @target = Target,
+                    @user = UserId, @correlation = Correlation, @document = Document, @delayMs = DelayMs,
+                    @supersede = Supersede, @mergePath = MergePath
+                FROM @rows WHERE Ord > @ord ORDER BY Ord;
+                IF @@ROWCOUNT = 0 BREAK;
+                BEGIN TRY
+            {{body}}
+                END TRY
+                BEGIN CATCH
+                    -- ⛔ Огляд #1352: приречена транзакція — лише кинути (відкат зробить викликач). Відкат тут і продовження
+                    -- поставили б решту пакета в autocommit, тобто задачі для PATCH, який уже відкочено.
+                    IF XACT_STATE() = -1 THROW;
+                    -- Як поштучно: після помилки оператора COMMIT рядка однаково виконується.
+                    IF @@TRANCOUNT > @tranAtStart COMMIT TRANSACTION;
+                    IF ERROR_NUMBER() NOT IN (2601, 2627) THROW;
+                    -- Дубль ключа: пакет зупиняється на цьому рядку — викликач ставить його поштучно (повтор EnqueueAsync)
+                    -- і шле решту наступним пакетом, тож порядок постановки (EnqueueSeq, FIFO) — як у поштучного шляху.
+                    INSERT INTO @out (Ord, JobId, Outcome) VALUES (@ord, NULL, -1);
+                    BREAK;
+                END CATCH
+            END
+            SELECT Ord, JobId, Outcome FROM @out ORDER BY Ord;
+            """;
+    }
+
     // Умова «оренда за цим токеном жива» — спільна для всіх дій власника.
     private const string OwnedBy = "WHERE JobId = @id AND ClaimToken = @token AND [State] = 'Running'";
 
@@ -784,8 +876,8 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     // Бази, для яких RCSI уже підтверджено: «сервер|база» → 0. Лише ON (див. EnsureRcsiAsync).
     private static readonly ConcurrentDictionary<string, byte> RcsiConfirmed = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <inheritdoc />
-    public async Task<JobEnqueueResult> EnqueueAsync(JobEnqueueRequest request, CancellationToken ct)
+    /// <summary>Перевірка запиту постановки (одна на поштучну й пакетну) → затримка в мілісекундах.</summary>
+    private static long Validated(JobEnqueueRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.JobCode);
@@ -805,8 +897,13 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         ArgumentOutOfRangeException.ThrowIfGreaterThan(
             request.CorrelationId?.Length ?? 0, JobProgress.MaxCorrelationIdLength, nameof(request));
         var delay = request.Delay ?? TimeSpan.Zero;
-        var delayMs = DelayMsOf(delay, nameof(request));
+        return DelayMsOf(delay, nameof(request));
+    }
 
+    /// <inheritdoc />
+    public async Task<JobEnqueueResult> EnqueueAsync(JobEnqueueRequest request, CancellationToken ct)
+    {
+        var delayMs = Validated(request);
         var newId = $"{ShortCode(request.JobCode)}-{Guid.NewGuid():N}";
 
         // ⚠ 2601/2627 можливі лише якщо HOLDLOCK не спрацював (інший план):
@@ -846,6 +943,67 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// ✎ integ-calc-trigger-batch: <see cref="EnqueueBatchSql"/> — звернення на <see cref="EnqueueBatchSize"/> рядків замість
+    /// звернення на постановку; кожен рядок — той самий текст, що <see cref="EnqueueAsync"/>. Рядок із дублем ключа — поштучно.
+    /// </remarks>
+    public async Task<IReadOnlyList<JobEnqueueResult>> EnqueueManyAsync(
+        IReadOnlyList<JobEnqueueRequest> requests, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(requests);
+        var rows = requests.Select((request, ord) => new
+        {
+            o = ord, i = $"{ShortCode(request.JobCode)}-{Guid.NewGuid():N}", c = request.JobCode, l = request.Lane,
+            p = request.PayloadJson, t = request.TargetKey, u = request.CreatedByUserId, r = request.CorrelationId,
+            d = request.DocumentId, w = Validated(request), s = request.SupersedeRunning,
+            m = JobPayloadMerge.ArrayPathOf(request.JobCode),
+        }).ToList();
+
+        var results = new JobEnqueueResult?[requests.Count];
+        var start = 0;
+        while (start < rows.Count)
+        {
+            var chunk = rows.Skip(start).Take(EnqueueBatchSize).ToList();
+            var duplicateAt = -1;
+            await RunAsync(EnqueueBatchSql, p =>
+            {
+                p.Add("@batch", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(chunk);
+                p.Add("@maxPayload", SqlDbType.Int).Value = JobQueueLimits.MaxPayloadLength;
+                BindDeferral(p);
+                AddShown(p);
+            }, async r =>
+            {
+                while (await r.ReadAsync(ct).ConfigureAwait(false))
+                {
+                    if (r.GetInt32(2) >= 0)
+                    {
+                        results[r.GetInt32(0)] = new JobEnqueueResult(
+                            r.GetString(1), r.GetInt32(2) == 1 ? JobEnqueueOutcome.CoalescedIntoQueued : JobEnqueueOutcome.Created);
+                    }
+                    else
+                    {
+                        duplicateAt = r.GetInt32(0);
+                    }
+                }
+
+                return 0;
+            }, ct).ConfigureAwait(false);
+
+            if (duplicateAt < 0)
+            {
+                start += chunk.Count;
+                continue;
+            }
+
+            // Дубль ключа на рядку duplicateAt: він — поштучно (з повтором), решта — наступним пакетом, у вихідному порядку.
+            results[duplicateAt] = await EnqueueAsync(requests[duplicateAt], ct).ConfigureAwait(false);
+            start = duplicateAt + 1;
+        }
+
+        return [.. results.Select(r => r!)];
+    }
+
+    /// <inheritdoc />
     public Task<ClaimedJob?> ClaimAsync(
         IReadOnlyCollection<string> lanes, string owner, TimeSpan lease, CancellationToken ct)
         => ClaimCoreAsync(lanes, owner, lease, exceptFanOut: false, ct);
@@ -859,10 +1017,6 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     public Task<ClaimedJob?> ClaimExceptFanOutAsync(
         IReadOnlyCollection<string> lanes, string owner, TimeSpan lease, CancellationToken ct)
         => ClaimCoreAsync(lanes, owner, lease, exceptFanOut: true, ct);
-
-    /// <summary>Переклейм без дітей розкладу (<see cref="ClaimExceptFanOutAsync"/>).</summary>
-    internal static readonly string ReclaimExceptFanOutSql = ReclaimSql.Replace(
-        "ORDER BY q.AvailableAt, q.EnqueueSeq, q.JobId)", "AND q.FanOutParentJobId IS NULL\n    ORDER BY q.AvailableAt, q.EnqueueSeq, q.JobId)", StringComparison.Ordinal);
 
     private async Task<ClaimedJob?> ClaimCoreAsync(
         IReadOnlyCollection<string> lanes, string owner, TimeSpan lease, bool exceptFanOut, CancellationToken ct)
@@ -949,9 +1103,10 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         try
         {
             // Прострочені Running першими — по всіх лейнах, далі Queued.
-            foreach (var (sql, reclaimed) in new[] { (exceptFanOut ? ReclaimExceptFanOutSql : ReclaimSql, true), (ClaimQueuedSql, false) })
+            // ✎ integ-calc-trigger-batch (AC-5): переклейм — ОДНИМ запитом на всі лейни (порядок лейнів — викликача), Queued — по лейнах.
+            foreach (var (sql, reclaimed) in new[] { (ReclaimSqlFor(ordered.Length, exceptFanOut), true), (ClaimQueuedSql, false) })
             {
-                foreach (var lane in ordered)
+                foreach (var lane in reclaimed ? ordered.Take(1) : ordered)
                 {
                     // ⛔ AN-123 (L1-04): у лейні з пріоритетом спершу його задачі (імпорт Excel
                     // перед експортами), далі — звичайний FIFO.
@@ -1055,6 +1210,10 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                             {
                                 Bind(p, lane);
                                 p.Add("@heavyLimit", SqlDbType.Int).Value = heavySystem;
+                                for (var i = 0; reclaimed && i < ordered.Length; i++)
+                                {
+                                    p.Add($"@lane{i}", SqlDbType.VarChar, JobLanes.MaxLength).Value = ordered[i];
+                                }
                             },
                             r => Read(r, reclaimed),
                             ct)

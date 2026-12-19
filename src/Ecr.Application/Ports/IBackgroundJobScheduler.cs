@@ -42,6 +42,15 @@ public interface IBackgroundJobScheduler
     /// </remarks>
     public bool MergesSourceMonths => MergesCascadePeriods;
 
+    /// <summary>
+    /// ✎ integ-calc-trigger-batch: чи <see cref="EnqueueCoalescedManyAsync{TJob}"/> ставить пакет ОДНИМ зверненням до черги.
+    /// </summary>
+    /// <remarks>
+    /// <c>true</c> — черга в базі (<c>DbJobQueue.EnqueueBatchSql</c>: та сама постановка з тим самим злиттям для кожного рядка).
+    /// <c>false</c> (типово; Quartz у пам'яті, фейки тестів) — викликачі ставлять поштучно, як доти.
+    /// </remarks>
+    public bool EnqueuesInBatch => false;
+
     /// <summary>Ставить задачу в чергу негайно.</summary>
     /// <param name="payload">Завдання.</param>
     /// <param name="ct">Токен скасування.</param>
@@ -130,6 +139,29 @@ public interface IBackgroundJobScheduler
     public Task<string> EnqueueCoalescedAsync<TJob>(
         string targetKey, object? payload, CancellationToken ct, int? createdByUserId = null)
         where TJob : IBackgroundJob;
+
+    /// <summary>
+    /// ✎ integ-calc-trigger-batch: <see cref="EnqueueCoalescedAsync{TJob}"/> для кожної цілі пакета, у порядку пакета.
+    /// </summary>
+    /// <typeparam name="TJob">Маркер задачі.</typeparam>
+    /// <param name="items">Ціль і payload кожної постановки.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <param name="createdByUserId">Автор усіх постановок; <c>null</c> — системні.</param>
+    /// <returns><c>JobId</c> кожної постановки в порядку <paramref name="items"/>.</returns>
+    /// <remarks>Типово — поштучно; черга в базі — одним зверненням (<see cref="EnqueuesInBatch"/>).</remarks>
+    public async Task<IReadOnlyList<string>> EnqueueCoalescedManyAsync<TJob>(
+        IReadOnlyList<(string TargetKey, object? Payload)> items, CancellationToken ct, int? createdByUserId = null)
+        where TJob : IBackgroundJob
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        var jobIds = new List<string>(items.Count);
+        foreach (var (targetKey, payload) in items)
+        {
+            jobIds.Add(await EnqueueCoalescedAsync<TJob>(targetKey, payload, ct, createdByUserId).ConfigureAwait(false));
+        }
+
+        return jobIds;
+    }
 
     /// <summary>
     /// ✎ PSS-07 (<c>D-561</c>): те саме, що <see cref="EnqueueCoalescedAsync{TJob}(string, object?, CancellationToken, int?)"/>,

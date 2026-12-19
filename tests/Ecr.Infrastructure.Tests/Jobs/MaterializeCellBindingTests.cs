@@ -1,6 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/MaterializeCellBindingTests.cs
 using Ecr.Application;
 using Ecr.Application.Common;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.External;
@@ -257,6 +258,58 @@ public sealed class MaterializeCellBindingTests(SqlServerFixture sql)
         Assert.Equal(6, large.PatcherCalls);
         Assert.Equal(6 * 12, large.SourceValues);
         Assert.Equal(1, large.BindingTargets);
+    }
+
+    /// <summary>
+    /// ✎ Огляд #1352 (MED): збій розбору пізнішого екземпляра пакета — первинний виняток задачі; збій постановки
+    /// перерахунку вже записаних після нього (тут — скасування) його не підміняє, а постановка однаково викликається.
+    /// </summary>
+    /// <remarks>⛔ ДОКАЗ: повернути постановку в <c>finally</c> з <c>ct</c> — задача кидає OCE замість первинного, червоний.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-603")]
+    public async Task Збій_постановки_після_збою_пакета_не_підміняє_первинний_виняток()
+    {
+        var stand = await YearlyStandAsync(documents: 2);
+        await using var _ = stand;
+        await stand.BindAsync(1, AggregationKind.Sum, CellWindowSpec.CalendarMonth);
+        await stand.PointsAsync(new DateTime(2025, 12, 31, 19, 0, 0, DateTimeKind.Utc), 24 * 40, _ => 1m);
+
+        // Перший екземпляр записано; другий — вердикт про дані, а розбір по комірці падає збоєм (не вердиктом).
+        var patcher = Substitute.For<ICellPatcher>();
+        patcher
+            .ApplyIntegrationBatchAsync(Arg.Any<IReadOnlyList<IntegrationInstanceWrite>>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult<IReadOnlyList<IntegrationBatchOutcome>>(
+                [.. ((IReadOnlyList<IntegrationInstanceWrite>)call[0]).Select((w, i) => i == 0
+                    ? new IntegrationBatchOutcome(new IntegrationWriteResult(w.Cells.Count, []), null)
+                    : new IntegrationBatchOutcome(null, new BusinessRuleException("ECR-CELL-0422", "batch refused")))]));
+        patcher
+            .ApplyIntegrationAsync(
+                Arg.Any<long>(), Arg.Any<long>(), Arg.Any<PeriodKey>(),
+                Arg.Any<IReadOnlyList<IntegrationCellValue>>(), Arg.Any<CancellationToken>())
+            .Returns<Task<IntegrationWriteResult>>(_ => throw new InvalidOperationException("розбір упав"));
+        var trigger = Substitute.For<ICalculationTrigger>();
+        trigger
+            .RequestManyAsync(Arg.Any<IReadOnlyCollection<CalculationTarget>>(), Arg.Any<CancellationToken>())
+            .Returns<Task<IReadOnlyDictionary<CalculationTarget, string>>>(_ => throw new OperationCanceledException());
+
+        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+        var job = new MaterializeCollectedDataJob(
+            db, patcher, Substitute.For<ICoverageJournal>(), new IntegrationActor(db, new JobActorScope()),
+            recalculation: trigger, clock: new TestClock(AfterAll));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => job.ExecuteAsync(
+            new MaterializeTask(
+                stand.EntityId, stand.Chain.ProjectId, stand.Chain.DocumentId, stand.Chain.TableInstanceId,
+                stand.Chain.PeriodKey.Value, Local2026, Local2026.AddYears(1), true),
+            Substitute.For<IJobProgress>(),
+            CancellationToken.None));
+        Assert.Equal("розбір упав", error.Message);
+
+        // Записаний перший екземпляр однаково поставлено на перерахунок — одним викликом, без скасування.
+        await trigger.Received(1).RequestManyAsync(
+            Arg.Is<IReadOnlyCollection<CalculationTarget>>(t => t.Count == 1), CancellationToken.None);
     }
 
     private async Task<(CommandTallySnapshot Seen, int PatcherCalls, int SourceValues, int BindingTargets)> MeasureAsync(int documents)

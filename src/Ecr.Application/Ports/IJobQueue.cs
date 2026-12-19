@@ -42,6 +42,26 @@ public interface IJobQueue
     public Task<JobEnqueueResult> EnqueueAsync(JobEnqueueRequest request, CancellationToken ct);
 
     /// <summary>
+    /// ✎ integ-calc-trigger-batch: <see cref="EnqueueAsync"/> для кожного запиту, у порядку <paramref name="requests"/>.
+    /// </summary>
+    /// <param name="requests">Запити постановки.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Результат кожної постановки в порядку запитів.</returns>
+    /// <remarks>Типово — поштучно; <c>DbJobQueue</c> — одним пакетом SQL з тим самим текстом постановки на рядок.</remarks>
+    public async Task<IReadOnlyList<JobEnqueueResult>> EnqueueManyAsync(
+        IReadOnlyList<JobEnqueueRequest> requests, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(requests);
+        var results = new List<JobEnqueueResult>(requests.Count);
+        foreach (var request in requests)
+        {
+            results.Add(await EnqueueAsync(request, ct).ConfigureAwait(false));
+        }
+
+        return results;
+    }
+
+    /// <summary>
     /// Бере одну задачу з лейнів: спершу прострочені <c>Running</c>
     /// (переклейм), далі <c>Queued</c>, лише якщо на ціль немає <c>Running</c>.
     /// </summary>

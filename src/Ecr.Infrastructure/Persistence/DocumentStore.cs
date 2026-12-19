@@ -1629,6 +1629,26 @@ public sealed class DocumentStore(
             .ConfigureAwait(false);
 
     /// <inheritdoc />
+    /// <remarks>✎ integ-calc-trigger-batch: той самий відбір, що <see cref="GetIncludedSheetIdsAsync"/>, — одним запитом.</remarks>
+    public async Task<IReadOnlyDictionary<long, IReadOnlyList<int>>> GetIncludedSheetIdsOfDocumentsAsync(
+        IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+        var ids = documentIds.Distinct().ToList();
+        var rows = ids.Count == 0
+            ? []
+            : await db.DocumentSheets
+                .AsNoTracking()
+                .Where(s => ids.Contains(s.DocumentId) && s.IsIncluded)
+                .Select(s => new { s.DocumentId, s.SheetDefId })
+                .Distinct()   // RS: копії діляться SheetDefId з оригіналом
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+        var byDocument = rows.ToLookup(r => r.DocumentId, r => r.SheetDefId);
+        return ids.ToDictionary(id => id, id => (IReadOnlyList<int>)[.. byDocument[id].Order()]);
+    }
+
+    /// <inheritdoc />
     public async Task<int?> FindProjectIdAsync(long documentId, CancellationToken ct)
         => await db.Documents
             .AsNoTracking()
