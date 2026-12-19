@@ -31,7 +31,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 /// <param name="db">Контекст.</param>
 /// <param name="graph">Граф залежностей документів: споживачі зв'язки (B179 L6; ручний перелік не читається).</param>
-internal sealed class DocumentSourceIssues(EcrDbContext db, IDependencyGraphProvider graph)
+internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyGraphProvider graph)
 {
     /// <summary>Причина <c>SourceChangedAfterApproval</c>: місяць джерела зараз не затверджено.</summary>
     public const string ReasonNotApproved = "notApproved";
@@ -44,7 +44,7 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, IDependencyGraphProv
     private readonly Dictionary<long, (string ProjectCode, string DocumentKey)> sources = [];
     private readonly Dictionary<(long DocumentId, int PeriodKey, DateTime Since, long ConsumerId, int ConsumerPeriod), DateTime?> changes = [];
     private readonly Dictionary<(long DocumentId, int PeriodKey), RecordedState> seen = [];
-    private readonly Dictionary<(long DocumentId, int PeriodKey), string> now = [];
+    private readonly Dictionary<(long DocumentId, int PeriodKey, bool Legacy), string> now = [];
     private (bool ApprovedOnly, bool Any)? kindsCache;
 
     /// <summary>✎ F5-R (D-570): причина <c>SourceChangedAfterApproval</c> за <c>Any</c> — дані місяця джерела змінено після затвердження.</summary>
@@ -214,7 +214,7 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, IDependencyGraphProv
     /// <summary>
     /// ✎ P-1123-20: стан джерел документа-споживача <paramref name="documentId"/> за роки <paramref name="years"/> — те, що
     /// записує прогін споживача на старті (<c>CalculationRun.SourceStateJson</c>): для кожної зв'язки <c>Any</c> з читанням із
-    /// документа — обраний документ-джерело року і відбиток кожного його періоду-власника місяця (<see cref="SourceStatesAsync(SourceYear, IReadOnlyCollection{int}, CancellationToken)"/>).
+    /// документа — обраний документ-джерело року і відбиток кожного його періоду-власника місяця (<see cref="CurrentStatesAsync"/>).
     /// </summary>
     /// <param name="documentId">Документ-споживач.</param>
     /// <param name="years">Роки.</param>
@@ -235,21 +235,33 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, IDependencyGraphProv
         {
             var bindingsByPeriod = await DocumentSourceMonthGate
                 .ConsumerBindingsByPeriodAsync(db, graph, documentId, periodKeys, ct, includeAny: true).ConfigureAwait(false);
-            var done = new HashSet<(int Source, int Year)>();
-            foreach (var (periodKey, bindings) in bindingsByPeriod)
+            // ✎ Огляд L #1353 (MED 1): усі зв'язки натискання — одним набором запитів (обрані документи, токени, відбитки),
+            // а не по запиту на зв'язку: кількість звернень до БД не росте з кількістю зв'язок.
+            var keys = bindingsByPeriod
+                .SelectMany(p => p.Value
+                    .Where(b => b.State == DocumentSourceState.Any)
+                    .Select(b => (Prefix: b.Link.StatePrefix, Key: (Template: b.Link.SourceTemplateId, Year: p.Key / 100, Project: b.SourceProjectId))))
+                .Distinct()
+                .ToList();
+            var chosen = await ResolveSourcesAsync([.. keys.Select(k => k.Key).Distinct()], ct).ConfigureAwait(false);
+            var wanted = new List<(string Prefix, StateSource Source)>();
+            foreach (var (prefix, key) in keys)
             {
-                foreach (var binding in bindings.Where(b => b.State == DocumentSourceState.Any))
+                if (chosen.TryGetValue(key, out var source))
                 {
-                    var year = periodKey / 100;
-                    if (!done.Add((binding.Id, year)) || await SourceYearAsync(binding, year, ct).ConfigureAwait(false) is not { } source)
-                    {
-                        continue;
-                    }
+                    var owners = Enumerable.Range(1, 12).Select(m => OwnerPeriod(source.Kind, key.Year, m)).Distinct().ToList();
+                    wanted.Add((prefix, new StateSource(source.DocumentId, source.Tables, owners)));
+                }
+            }
 
-                    var owners = Enumerable.Range(1, 12).Select(m => OwnerPeriod(source.PeriodKind, year, m)).Distinct().ToList();
-                    foreach (var (owner, state) in await SourceStatesAsync(source, owners, ct).ConfigureAwait(false))
+            var current = await CurrentStatesAsync([.. wanted.Select(w => w.Source)], legacy: false, ct).ConfigureAwait(false);
+            foreach (var (prefix, source) in wanted)
+            {
+                foreach (var owner in source.Periods)
+                {
+                    if (current.TryGetValue((source.DocumentId, owner), out var state))
                     {
-                        states[StateKey(binding.Link.StatePrefix, source.DocumentId, owner)] = state;
+                        states[StateKey(prefix, source.DocumentId, owner)] = state;
                     }
                 }
             }
@@ -367,176 +379,30 @@ internal sealed class DocumentSourceIssues(EcrDbContext db, IDependencyGraphProv
             return !recorded.Legacy || LegacyStateMeansChanged;
         }
 
-        // ✎ Огляд b11 №5 (LOW 2): усі періоди-власники джерела за рік — одним запитом на документ-джерело.
         var owner = OwnerPeriod(source.PeriodKind, year, month);
-        if (!now.TryGetValue((source.DocumentId, owner), out var current))
+        if (!recorded.Known.TryGetValue(StateKey(sourceKey, source.DocumentId, owner), out var was))
+        {
+            return true;
+        }
+
+        // ✎ Огляд b11 №5 (LOW 2): усі періоди-власники джерела за рік — одним запитом на документ-джерело. ✎ Огляд L #1353:
+        // «зараз» — у форматі запису (записи v1 лишаються в затверджених періодах; порівнюються лише однакові формати).
+        var legacy = !IsV2(was);
+        if (!now.TryGetValue((source.DocumentId, owner, legacy), out var current))
         {
             var owners = Enumerable.Range(1, 12).Select(m => OwnerPeriod(source.PeriodKind, year, m)).Distinct().ToList();
-            var states = await SourceStatesAsync(source, owners, ct).ConfigureAwait(false);
+            var states = await CurrentStatesAsync([new StateSource(source.DocumentId, source.TableIds, owners)], legacy, ct)
+                .ConfigureAwait(false);
             foreach (var each in owners)
             {
-                now[(source.DocumentId, each)] = states.GetValueOrDefault(each) ?? string.Empty;
+                now[(source.DocumentId, each, legacy)] = states.GetValueOrDefault((source.DocumentId, each)) ?? string.Empty;
             }
 
-            current = now[(source.DocumentId, owner)];
+            current = now[(source.DocumentId, owner, legacy)];
         }
 
-        return !recorded.Known.TryGetValue(StateKey(sourceKey, source.DocumentId, owner), out var was)
-               || !string.Equals(was, current, StringComparison.Ordinal);
+        return !string.Equals(was, current, StringComparison.Ordinal);
     }
-
-    /// <summary>
-    /// ✎ P-1123-20: відбиток кожного періоду <paramref name="periodKeys"/> документа-джерела — одним запитом: рядки
-    /// оригіналів таблиць зв'язки (кількість і сума <c>RowVersion</c> невидалених: видалення рядка, вставка, будь-який
-    /// запис) і хеш розрахункових <c>F_&lt;X&gt;</c> (екземпляр, рядок, код, значення) актуальних прогонів документа за
-    /// період (правило <see cref="CurrentRunSelection"/>: власний документний, інакше прогін усього проєкту). Порожній
-    /// перерахунок з тими самими числами хеша не міняє.
-    /// </summary>
-    private async Task<Dictionary<int, string>> SourceStatesAsync(SourceYear source, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
-    {
-        // ⚡ b32 docopen-followup: submission-target читає це на КОЖЕН аркуш (×20 на відкритті річного документа), а відбиток
-        // рахується ≈ 85 мс. Відбиток джерела — один на документ × періоди × таблиці, поки не змінився його ТОКЕН (нижче): тому
-        // читач без транзакції бере готовий, а чужий запис (рядки, результати, прогони) токен змінює й відбиток рахується знову.
-        var cacheKey = (source.DocumentId, string.Join(',', periodKeys), string.Join(',', source.TableIds));
-        string? token = null;
-        if (db.Database.CurrentTransaction is null)
-        {
-            // ✎ perf-live-doc96: у пакеті цілей подання (20 аркушів річного документа) токен — один на пакет, а не на аркуш
-            // (≈ 22 мс × 20); поза пакетом — як і раніше, на кожен виклик.
-            var memo = Ecr.Application.Ports.ReadBatchMemo.Current;
-            token = memo is null
-                ? await StateTokenAsync(source, periodKeys, ct).ConfigureAwait(false)
-                : await memo.GetOrAddAsync(
-                        $"source-state-token|{cacheKey.DocumentId}|{cacheKey.Item2}|{cacheKey.Item3}",
-                        () => StateTokenAsync(source, periodKeys, ct))
-                    .ConfigureAwait(false);
-            if (StateCache.TryGetValue(cacheKey, out var hit) && string.Equals(hit.Token, token, StringComparison.Ordinal))
-            {
-                return hit.States;
-            }
-        }
-
-        Interlocked.Increment(ref stateComputations);
-
-        // ⚠ SQL Server 2016 (SqlServer2016FloorTests): без STRING_AGG — рядки F_ повертаються тим самим запитом, хеш — тут.
-        var rows = await db.Database
-            .SqlQueryRaw<SourceStateRow>(
-                """
-                SELECT p.Period AS Period, N'R' AS Kind, CONCAT(rs.Cnt, ':', rs.Sm) AS Value, CAST(0 AS bigint) AS Instance
-                  FROM (SELECT CAST(j.[value] AS int) AS Period FROM OPENJSON(@periods) AS j) AS p
-                 OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt, SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS Sm
-                                FROM doc.TableRow AS r
-                               WHERE r.IsDeleted = 0 AND r.PeriodKey = p.Period
-                                 AND r.TableInstanceId IN (SELECT i.Id FROM doc.TableInstance AS i
-                                                            WHERE i.DocumentId = @doc AND i.SheetCopyId IS NULL
-                                                              AND i.TableDefId IN (SELECT CAST(t.[value] AS int) FROM OPENJSON(@tables) AS t))) AS rs
-                UNION ALL
-                SELECT res.PeriodKey, N'F',
-                       CONCAT(res.TableInstanceId, N'|', res.SourceRowKey, N'|', res.OutputCode, N'|', CONVERT(nvarchar(80), res.[Value])),
-                       res.TableInstanceId
-                  FROM calc.CalculationRun AS cr
-                  JOIN calc.CalculationResult AS res ON res.CalculationRunId = cr.Id
-                 WHERE cr.Status = N'Current'
-                   AND res.PeriodKey IN (SELECT CAST(j.[value] AS int) FROM OPENJSON(@periods) AS j)
-                   AND (cr.DocumentId = @doc
-                        OR (cr.DocumentId IS NULL
-                            AND cr.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = @doc)
-                            AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own
-                                             WHERE own.Status = N'Current' AND own.DocumentId = @doc AND own.PeriodKey = res.PeriodKey)))
-                   AND res.DocumentId = @doc AND res.SourceRowKey LIKE N'F[_]%'
-                """,
-                new Microsoft.Data.SqlClient.SqlParameter("@doc", source.DocumentId),
-                new Microsoft.Data.SqlClient.SqlParameter("@periods", System.Text.Json.JsonSerializer.Serialize(periodKeys)),
-                new Microsoft.Data.SqlClient.SqlParameter("@tables", System.Text.Json.JsonSerializer.Serialize(source.TableIds)))
-            .ToListAsync(ct).ConfigureAwait(false);
-
-        // ⚡ b32 docopen-followup: екземпляри оригіналу таблиць зв'язки — окремим дрібним запитом, а відбір рядків `F_` — тут:
-        // підзапит `TableInstanceId IN (…)` усередині запиту результатів планувався вкладеними циклами (≈ 25 тис. пошуків
-        // на 3,6 тис. рядків, ≈ 350 мс на кожен виклик submission-target). Склад відбитка той самий.
-        var instances = (await db.TableInstances.AsNoTracking()
-                .Where(i => i.DocumentId == source.DocumentId && i.SheetCopyId == null && source.TableIds.Contains(i.TableDefId))
-                .Select(i => i.Id)
-                .ToListAsync(ct).ConfigureAwait(false))
-            .ToHashSet();
-
-        var result = new Dictionary<int, string>();
-        foreach (var period in rows.Where(r => r.Kind == "R"))
-        {
-            var results = rows.Where(r => r.Kind == "F" && r.Period == period.Period && instances.Contains(r.Instance)).Select(r => r.Value).Order(StringComparer.Ordinal);
-            var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-                System.Text.Encoding.UTF8.GetBytes(string.Join('\n', results))));
-            result[period.Period] = period.Value + "|" + hash;
-        }
-
-        if (token is not null)
-        {
-            if (StateCache.Count >= StateCacheLimit)
-            {
-                StateCache.Clear();
-            }
-
-            StateCache[cacheKey] = (token, result);
-        }
-
-        return result;
-    }
-
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(long DocumentId, string Periods, string Tables), (string Token, Dictionary<int, string> States)> StateCache = new();
-    private const int StateCacheLimit = 256;
-    private static long stateComputations;
-
-    /// <summary>Скільки разів відбиток стану джерела справді рахувався (не взято з кешу) — лічильник для тестів.</summary>
-    internal static long StateComputations => Interlocked.Read(ref stateComputations);
-
-    /// <summary>Скидає кеш відбитків стану джерела (тести).</summary>
-    internal static void ClearStateCache() => StateCache.Clear();
-
-    /// <summary>
-    /// ⚡ b32 docopen-followup: токен чинності відбитка стану джерела — усе, від чого той залежить, у дешевому вигляді:
-    /// штамп рядків оригіналів таблиць за період (<c>R</c>; той самий, що в відбитку), кількість і найбільший Id розрахункових
-    /// результатів документа за період (<c>C</c>; результат лише додається й видаляється, значення не правиться) і чинні
-    /// прогони документа чи проєкту за період (<c>U</c>; новий чинний прогін — інші Id). Токен читається ДО відбитка: запис між
-    /// ними лише зробить токен застарілим і наступне читання порахує знову.
-    /// </summary>
-    private async Task<string> StateTokenAsync(SourceYear source, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
-    {
-        var rows = await db.Database
-            .SqlQueryRaw<TokenRow>(
-                """
-                SELECT CONCAT(N'R', p.Period, N'=', rs.Cnt, N':', rs.Sm) AS Value
-                  FROM (SELECT CAST(j.[value] AS int) AS Period FROM OPENJSON(@periods) AS j) AS p
-                 OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt, SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS Sm
-                                FROM doc.TableRow AS r
-                               WHERE r.IsDeleted = 0 AND r.PeriodKey = p.Period
-                                 AND r.TableInstanceId IN (SELECT i.Id FROM doc.TableInstance AS i
-                                                            WHERE i.DocumentId = @doc AND i.SheetCopyId IS NULL
-                                                              AND i.TableDefId IN (SELECT CAST(t.[value] AS int) FROM OPENJSON(@tables) AS t))) AS rs
-                UNION ALL
-                SELECT CONCAT(N'C', res.PeriodKey, N'=', COUNT_BIG(*), N':', MAX(res.Id))
-                  FROM calc.CalculationResult AS res
-                 WHERE res.DocumentId = @doc AND res.PeriodKey IN (SELECT CAST(j.[value] AS int) FROM OPENJSON(@periods) AS j)
-                 GROUP BY res.PeriodKey
-                UNION ALL
-                SELECT CONCAT(N'U', cr.PeriodKey, N'=', cr.Id)
-                  FROM calc.CalculationRun AS cr
-                 WHERE cr.Status = N'Current'
-                   AND cr.PeriodKey IN (SELECT CAST(j.[value] AS int) FROM OPENJSON(@periods) AS j)
-                   AND (cr.DocumentId = @doc
-                        OR (cr.DocumentId IS NULL AND cr.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = @doc)))
-                """,
-                new Microsoft.Data.SqlClient.SqlParameter("@doc", source.DocumentId),
-                new Microsoft.Data.SqlClient.SqlParameter("@periods", System.Text.Json.JsonSerializer.Serialize(periodKeys)),
-                new Microsoft.Data.SqlClient.SqlParameter("@tables", System.Text.Json.JsonSerializer.Serialize(source.TableIds)))
-            .ToListAsync(ct).ConfigureAwait(false);
-
-        return string.Join('|', rows.Select(r => r.Value).Order(StringComparer.Ordinal));
-    }
-
-    /// <summary>Рядок токена чинності відбитка стану джерела.</summary>
-    private sealed record TokenRow(string Value);
-
-    /// <summary>Рядок відбитка стану джерела: <c>R</c> — штамп рядків періоду, <c>F</c> — один розрахунковий результат.</summary>
-    private sealed record SourceStateRow(int Period, string Kind, string Value, long Instance);
 
     /// <summary>
     /// ✎ F5-R (D-570): запас перед моментом затвердження споживача. Момент затвердження (<c>ApprovedAt</c>) береться ДО

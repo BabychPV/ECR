@@ -840,6 +840,56 @@ public sealed partial class RecalculationJob
     }
 
     /// <summary>
+    /// ✎ integ-recalc-source-skew: стан джерел, який бачив актуальний прогін кожного з <paramref name="months"/>
+    /// (<c>CalculationRun.SourceStateJson</c>, P-1123-20), і стан зараз — водяні знаки ДАНИХ замість годинника D-562.
+    /// <c>null</c> — порівнювати нема чим (без графа, знімок не вдався): уся гілка джерел — за часом, як доти.
+    /// </summary>
+    /// <remarks>
+    /// Два запити на натискання незалежно від кількості місяців і джерел: записані стани місяців і знімок «зараз»
+    /// (<see cref="Persistence.DocumentSourceIssues.SourceStatesJsonAsync"/> — той самий, що прогін записує на старті; відбиток
+    /// кешовано за токеном джерела). Знімок береться ДО прогону: зміна джерела між ним і читанням дасть ще один перерахунок
+    /// наступного разу (безпечно), а не пропуск.
+    /// </remarks>
+    private async Task<SeenSourceStates?> SourceWatermarksAsync(
+        long documentId, int year, IReadOnlyList<(int Month, DateTime Since)> months, CancellationToken ct)
+    {
+        if (dependencyGraph is null)
+        {
+            return null;
+        }
+
+        int[] periods = [.. months.Select(m => m.Month).Distinct()];
+        var recorded = (await db.CalculationRuns.AsNoTracking()
+                .Where(r => r.DocumentId == documentId && r.PeriodKey != null && periods.Contains(r.PeriodKey.Value)
+                            && r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus)
+                .Select(r => new { r.Id, Period = r.PeriodKey!.Value, r.SourceStateJson })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .GroupBy(r => r.Period)
+            .ToDictionary(g => g.Key, g => SeenSourceStates.Parse(g.MaxBy(r => r.Id)!.SourceStateJson));
+        if (recorded.Values.All(r => r is null))
+        {
+            return null;
+        }
+
+        string current;
+        try
+        {
+            current = await new Persistence.DocumentSourceIssues(db, dependencyGraph)
+                .SourceStatesJsonAsync(documentId, [year], ct)
+                .ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // Збій знімка — гілка джерел за часом, як доти (безпечно: будить, а не пропускає).
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            return null;
+        }
+
+        return SeenSourceStates.Parse(current) is { } now ? new SeenSourceStates(recorded, now) : null;
+    }
+
+    /// <summary>
     /// ✎ PERF-06b (<c>D-572</c>): помісячна гілка документів-джерел B179 детектора кнопки (<c>D-564a</c> п. 5) — які з
     /// <paramref name="months"/> (місяць споживача, його межа входів) треба рахувати через зміну джерела.
     /// </summary>
@@ -889,6 +939,7 @@ public sealed partial class RecalculationJob
             .ToDictionary(g => g.Key, g => g.ToList());
 
         var rows = new HashSet<(int P, DateTime Since, long Document, int? Covering, int? Anchor)>();
+        var seen = await SourceWatermarksAsync(documentId, year, months, ct).ConfigureAwait(false);
         foreach (var (consumerTemplateId, source) in sources)
         {
             var edges = snapshot?.TemplateDependencies
@@ -914,21 +965,41 @@ public sealed partial class RecalculationJob
                             : Enumerable.Range(1, 12).ToHashSet();
                     var own = periods.GetValueOrDefault(sourceDocument) ?? [];
                     var anchor = own.Where(p => p.PeriodKeyValue / 100 == month / 100).Select(p => (int?)p.PeriodKeyValue).Min();
+                    var prefix = string.Create(
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        $"{Persistence.SourceLink.StatePrefixOfEdge(source.EdgeKey)}:{sourceDocument}:");
                     foreach (var covering in own.Where(p => p.PeriodKeyValue / 100 == month / 100
                                                            && Persistence.DocumentSourceGate.OwnedMonths(p.PeriodKind, p.PeriodKeyValue % 100).Any(read.Contains)))
                     {
-                        rows.Add((month, since, sourceDocument, covering.PeriodKeyValue, anchor));
+                        switch (seen?.Changed(month, prefix, covering.PeriodKeyValue))
+                        {
+                            case true:
+                                woken.Add(month);
+                                break;
+                            case null:
+                                rows.Add((month, since, sourceDocument, covering.PeriodKeyValue, anchor));
+                                break;
+                        }
                     }
 
                     // Рядки джерела (будь-який період) і не-місячні колонки якоря — дані року для кожного місяця.
                     if (anchor is { } a)
                     {
-                        rows.Add((month, since, sourceDocument, 0, a));
+                        switch (seen?.Changed(month, prefix, null))
+                        {
+                            case true:
+                                woken.Add(month);
+                                break;
+                            case null:
+                                rows.Add((month, since, sourceDocument, 0, a));
+                                break;
+                        }
                     }
                 }
             }
         }
 
+        rows.RemoveWhere(r => woken.Contains(r.P));
         if (rows.Count == 0)
         {
             return woken;
