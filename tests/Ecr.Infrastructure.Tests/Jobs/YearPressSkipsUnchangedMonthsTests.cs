@@ -533,6 +533,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
             var steps = new List<int>();
             if (scenario == "cancelled")
             {
+                // S1: the March step really changes its numbers; an unchanged rerun would not make March "newer".
+                _valueShift = 1;
                 // Натискання на березні: план {3,4,5,6}; крок березня — і ланцюжок скасовано (людина, межа, збій).
                 var jobId = await scheduler.EnqueueCoalescedAsync<IRecalculationJob>(
                     RecalculateDocumentHandler.YearScopedTargetOf(document.DocumentId, Year, null),

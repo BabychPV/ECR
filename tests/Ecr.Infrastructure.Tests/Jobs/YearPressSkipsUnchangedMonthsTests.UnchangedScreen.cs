@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/YearPressSkipsUnchangedMonthsTests.UnchangedScreen.cs
+using Ecr.Application.Documents;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -29,6 +30,29 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         var run = await PressAsync(builder, document, screen: 202603, Press);
 
         Assert.Equal([202603], run.Steps);
+    }
+
+    /// <summary>
+    /// Press 2, identical to press 1: the unchanged March run of press 1 is newer by Id than the readers' runs, but its
+    /// numbers are not (NumbersChangedRunId) — nothing wakes. After a real input change the readers wake again.
+    /// </summary>
+    /// <remarks>
+    /// MUTATIONS: the planner compares <c>Id</c> instead of <c>NumbersChangedRunId ?? Id</c> — red; the step does not record
+    /// NumbersChangedRunId — red.
+    /// </remarks>
+    [Fact]
+    public async Task Повторне_натискання_без_змін_не_будить_пізніших_читачів()
+    {
+        var (builder, document) = await ArrangeAsync();
+        await CrossReadAsync(document, kind: 5, offset: 3);
+
+        Assert.Equal([202603], (await PressAsync(builder, document, screen: 202603, Press)).Steps);
+        Assert.Equal([202603], (await PressAsync(builder, document, screen: 202603, Press.AddMinutes(5))).Steps);
+
+        await CellChangeAsync(document, 202603, MonthColumn(document, 3), CellChangeOrigins.UserEdit, Press.AddMinutes(10));
+        Assert.Equal(
+            [202603, 202604, 202605, 202606],
+            (await PressAsync(builder, document, screen: 202603, Press.AddMinutes(15))).Steps);
     }
 
     [Fact]
