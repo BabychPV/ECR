@@ -667,6 +667,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
         var (builder, document) = await ArrangeAsync();
         _versionLimit = 0;
 
+        // S1: an unchanged screen month wakes no readers, so March gets a real input change.
+        await CellChangeAsync(document, 202603, MonthColumn(document, 3), CellChangeOrigins.UserEdit, Baseline.AddMinutes(1));
         var run = await PressAsync(builder, document, screen: 202603, Press);
 
         Assert.Equal([202603, 202604, 202605, 202606], run.Steps);
@@ -818,7 +820,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
         var clock = new TestClock(at);
         return new RecalculationJob(
             db,
-            new WritingRunner(builder, _methodologyVersionId, _unitId, at, _failPeriod, _versionsByMethodology),
+            new WritingRunner(builder, _methodologyVersionId, _unitId, at, _failPeriod, _versionsByMethodology, _valueShift),
             RunHandler(db, clock),
             FormulaService(),
             clock,
@@ -986,7 +988,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
     /// <summary>Фейк оркестратора: пише вихід через справжнє сховище.</summary>
     private sealed class WritingRunner(
         TestDocumentBuilder builder, int methodologyVersionId, int unitId, DateTime at, int? failPeriod = null,
-        IReadOnlyDictionary<int, int>? versionsByMethodology = null)
+        IReadOnlyDictionary<int, int>? versionsByMethodology = null, decimal valueShift = 0)
         : ICalculationRunner
     {
         public async Task<ModuleProfile> RunAsync(
@@ -1014,7 +1016,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
                 calculationRunId,
                 [
                     new CalculationOutput(documentId, "R-1",
-                        [.. versions.Select(v => new CalculationOutputValue(v, null, "tons", periodKey.Sequence, unitId))], []),
+                        [.. versions.Select(v => new CalculationOutputValue(v, null, "tons", periodKey.Sequence + valueShift, unitId))], []),
                 ],
                 ct);
             await db.SaveChangesAsync(ct);
