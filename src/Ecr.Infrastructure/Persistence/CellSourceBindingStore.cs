@@ -110,8 +110,8 @@ public sealed class CellSourceBindingStore(EcrDbContext db) : ICellSourceBinding
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 547 } sql
                                            && sql.Message.Contains("\"FK_CSB_Map\"", StringComparison.Ordinal))
         {
-            // ⛔ Мапінг, знайдений обробником без блокування, тим часом видалили (RemoveFieldMapAsync тримає його XLOCK до
-            // коміту): та сама 404, що й на запит до неіснуючого мапінгу, а не 500. Повтор створить новий мапінг.
+            // ⛔ The mapping that the handler found without a lock was deleted meanwhile (RemoveFieldMapAsync holds its XLOCK until
+            // commit): the same 404 as for a request to a missing mapping, not 500. A retry creates a new mapping.
             foreach (var binding in bindings)
             {
                 db.Entry(binding).State = EntityState.Detached;
@@ -119,7 +119,7 @@ public sealed class CellSourceBindingStore(EcrDbContext db) : ICellSourceBinding
 
             throw new Ecr.Application.Errors.NotFoundException(
                 Ecr.Domain.Errors.ErrorCodes.SourceEntityNotFound,
-                $"Мапінгу {bindings[0].EntityFieldMapId} вже немає.",
+                $"Mapping {bindings[0].EntityFieldMapId} no longer exists.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-INT-0404.fieldMap",

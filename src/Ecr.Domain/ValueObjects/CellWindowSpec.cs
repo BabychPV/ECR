@@ -159,8 +159,8 @@ public sealed record CellWindowSpec
     }
 
     /// <summary>
-    /// ✎ integ-pi-binding-next AC-4 (тестер b89): день межі нижче <see cref="MinDay"/> — це «N днів до кінця місяця» з N
-    /// понад <c>MaxDaysBeforeLast + 1</c>; відмова називає саме N і межу 1…28, а не технічний день «−44».
+    /// ✎ integ-pi-binding-next AC-4 (tester b89): a boundary day below <see cref="MinDay"/> is "N days before month end" with N
+    /// above <c>MaxDaysBeforeLast + 1</c>; the refusal names N and the 1…28 range, not the technical day "-44".
     /// </summary>
     private static void RequireDay(int value, string field)
     {
@@ -168,7 +168,7 @@ public sealed record CellWindowSpec
         {
             throw new DomainException(
                 ErrorCodes.SourceUnitChanged,
-                $"Межа вікна комірки «{field}»: {1 - value} днів до кінця місяця, дозволено 1…{MaxDaysBeforeLast + 1}.",
+                $"Cell window boundary '{field}': {1 - value} days before month end, allowed 1…{MaxDaysBeforeLast + 1}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-INT-0422.cellWindow.daysBeforeEndOutOfRange",

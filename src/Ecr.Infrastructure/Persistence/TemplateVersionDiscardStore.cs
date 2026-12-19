@@ -87,9 +87,9 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
         INSERT @F SELECT Id FROM cfg.FormulaDef WHERE TableDefId IN (SELECT Id FROM @T);
         DECLARE @H TABLE (Id int PRIMARY KEY);
         INSERT @H SELECT Id FROM cfg.HeaderFieldDef WHERE TemplateVersionId = @v;
-        -- ✎ integ-pi-binding-next AC-0: «сирий» мапінг (без рядка-адресата) на колонку версії, який живлять лише прив'язки
-        -- самої версії (чинні чи зняті), — якір збору цих прив'язок, а не зовнішнє використання: відкидається разом із ними.
-        -- Мапінг, який живлять і прив'язки інших версій, або без жодної прив'язки (заведений людиною), — як і досі, відмова.
+        -- ✎ integ-pi-binding-next AC-0: a "raw" mapping (no target row) to a version column fed only by the version's own
+        -- bindings (active or removed) is the collection anchor of those bindings, not an external use: it is discarded with them.
+        -- A mapping also fed by other versions' bindings, or with no binding at all (created by a person), is refused as before.
         DECLARE @M TABLE (Id int PRIMARY KEY);
         INSERT @M SELECT m.Id FROM ext.EntityFieldMap m
             WHERE m.TargetColumnDefId IN (SELECT Id FROM @C) AND m.TargetRowKey IS NULL
@@ -152,16 +152,16 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
         SELECT Tbl, N FROM @out WHERE N > 0;
         """;
 
-    // Ті самі мапінги @M, що їх видалить DeleteSql, — під XLOCK до коміту (FK нової прив'язки на них чекає).
+    // The same @M mappings that DeleteSql removes, under XLOCK until commit (a new binding's FK waits on them).
     private const string OwnedMapsSql = ScopeSql + """
 
         SELECT m.Id FROM ext.EntityFieldMap m WITH (XLOCK, ROWLOCK, HOLDLOCK) WHERE m.Id IN (SELECT Id FROM @M);
         """;
 
-    // ✎ integ-pi-binding-next: перенесення мапінгів із зібраними точками на колонку версії-джерела — за даними (код
-    // аркуша, таблиці, колонки + одиниця колонки), без циклу по мапінгах. Оновлення — лише якщо КОЖЕН мапінг має рівно
-    // одну відповідну колонку; інакше повертаються невідповідні, і нічого не змінюється. Тег/одиниці мапінгу не чіпаються.
-    // Після оновлення TargetColumnDefId мапінгу вже поза @C — DeleteSql його не видалить (@M рахується наново).
+    // ✎ integ-pi-binding-next: moves mappings with collected points to a source version column by data (sheet, table and
+    // column code + column unit), with no per-mapping loop. Updates only if EVERY mapping has exactly one matching column;
+    // otherwise returns the unmatched ones and changes nothing. The mapping's tag/units are not touched. After the update
+    // the mapping's TargetColumnDefId is outside @C, so DeleteSql does not delete it (@M is recomputed).
     private const string RepointSql = """
         SET NOCOUNT ON;
         DECLARE @P TABLE (Id int PRIMARY KEY, OldCol int NOT NULL, ColCode nvarchar(200) NOT NULL, NewCol int NULL, Matches int NOT NULL);
@@ -178,7 +178,7 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
             ON ss.TemplateVersionId = @src AND ss.Code = s.Code AND st.Code = t.Code AND sc.Code = c.Code
                AND (sc.UnitId = c.UnitId OR (sc.UnitId IS NULL AND c.UnitId IS NULL))
         GROUP BY m.Id, c.Id, c.Code
-        OPTION (LOOP JOIN, FORCE ORDER); -- SHOWPLAN: від ids — лише seek (PK мапінгу/колонки, UQ_SheetDef/TableDef/ColumnDef)
+        OPTION (LOOP JOIN, FORCE ORDER); -- SHOWPLAN: from ids only seeks (PK of mapping/column, UQ_SheetDef/TableDef/ColumnDef)
 
         IF EXISTS (SELECT 1 FROM @P WHERE Matches <> 1)
             SELECT Id, OldCol, ColCode, CAST(NULL AS int) FROM @P WHERE Matches <> 1 ORDER BY Id;
@@ -363,7 +363,7 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
                 $"Чернетку не можна відкинути: на її структуру посилається запис поза конфігурацією ({ex.Message}).",
                 new Dictionary<string, object?>
                 {
-                    // ✎ integ-pi-binding-next AC-2: ім'я обмеження — лише в подробицях, текст людині — з каталогу.
+                    // ✎ integ-pi-binding-next AC-2: the constraint name goes only to the details; the user text comes from the catalog.
                     ["messageKey"] = "err.ECR-TMPL-0409.discardUsedBy.structure",
                     ["version"] = templateVersionId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     ["usages"] = ConstraintOf(ex.Message),

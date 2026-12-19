@@ -200,15 +200,15 @@ public interface ICollectionStore
         int sourceEntityId, string sourceField, CancellationToken ct);
 
     /// <summary>
-    /// ✎ integ-pi-binding-next: які з мапінгів <paramref name="fieldMapIds"/> уже мають зібрані точки — множинний
-    /// варіант <see cref="CountCollectedAsync"/> (той самий предикат «сутність + шлях»), ОДНИМ запитом.
+    /// ✎ integ-pi-binding-next: which of the mappings <paramref name="fieldMapIds"/> already have collected points — the set
+    /// variant of <see cref="CountCollectedAsync"/> (the same "entity + path" predicate), in ONE query.
     /// </summary>
-    /// <param name="fieldMapIds">Мапінги.</param>
-    /// <param name="ct">Скасування.</param>
-    /// <returns>Id мапінгів, за якими є хоч одна точка.</returns>
+    /// <param name="fieldMapIds">Mappings.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Ids of the mappings that have at least one point.</returns>
     /// <remarks>
-    /// ⚡ Напівз'єднання <c>EXISTS</c> на мапінг — пошук за префіксом <c>UQ_RawDataPoint</c> (SourceEntityId, SourcePath),
-    /// зупиняється на першій точці; без COUNT/MIN/MAX по всій історії тега і без N запитів.
+    /// ⚡ A semi-join <c>EXISTS</c> per mapping — a seek on the <c>UQ_RawDataPoint</c> prefix (SourceEntityId, SourcePath)
+    /// that stops at the first point; no COUNT/MIN/MAX over the tag's whole history and no N queries.
     /// </remarks>
     public Task<IReadOnlyList<int>> MapsWithCollectedDataAsync(IReadOnlyCollection<int> fieldMapIds, CancellationToken ct);
 

@@ -35,7 +35,7 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/FieldMapConversionStore.cs"] =
             "D-603 крок 10: лише оригінали (SheetCopyId IS NULL) — комірки людини для позначок при переводі на прив'язку",
         ["src/Ecr.Application/Templates/DiscardTemplateVersionHandler.cs"] =
-            "integ-pi-binding-next: не запит — назви таблиць зі списку стору лише групуються у вид відмови (projects/documents/…)",
+            "integ-pi-binding-next: not a query — table names from the store's list are only grouped into a refusal kind (projects/documents/…)",
         ["src/Ecr.Infrastructure/Jobs/DocumentOpenWarmer.cs"] = "прогрів: лише оригінальні екземпляри таблиць (SheetCopyId == null), відповіді відкидаються",
         // ── копієвідомі (RS 1–4) ──
         ["src/Ecr.Infrastructure/Persistence/RowStore.cs"] =

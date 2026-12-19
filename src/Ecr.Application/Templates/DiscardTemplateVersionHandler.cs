@@ -69,10 +69,10 @@ public sealed class DiscardTemplateVersionHandler(
                 throw InUse(version.Version, usages);
             }
 
-            // ✎ integ-pi-binding-next (огляд HIGH-3): «сирий» мапінг версії видаляється разом із нею. За мапінгом уже
-            // зібрано точки PI (той самий предикат «сутність + шлях», що й DELETE мапінгу; ОДИН запит на всі мапінги) — його
-            // НЕ видаляємо: за рішенням людини він переноситься на колонку версії-джерела з тим самим кодом і одиницею, щоб
-            // точки лишились поясненими. Немає такої колонки — відмова з дією для людини. Мапінги — під XLOCK до коміту.
+            // ✎ integ-pi-binding-next (review HIGH-3): a version's "raw" mapping is deleted together with it. If PI points were
+            // already collected for the mapping (the same "entity + path" predicate as DELETE mapping; ONE query for all of them),
+            // it is NOT deleted: per the human's decision it moves to the source version column with the same code and unit, so
+            // the points stay explained. No such column: refusal that names the user's action. Mappings are under XLOCK until commit.
             var owned = await store.LockOwnedFieldMapsAsync(templateVersionId, innerCt).ConfigureAwait(false);
             var withData = owned.Count == 0
                 ? []
@@ -89,7 +89,7 @@ public sealed class DiscardTemplateVersionHandler(
 
             var deleted = await store.DeleteAsync(templateVersionId, innerCt).ConfigureAwait(false);
 
-            // Перенесений мапінг — MappingRepointed (старий і новий стан), решта зниклих — MappingDeleted, як DELETE мапінгу.
+            // A moved mapping gets MappingRepointed (old and new state); the other removed ones get MappingDeleted, as DELETE mapping.
             var moved = repoint.Repointed.ToDictionary(r => r.FieldMapId);
             foreach (var map in owned.Where(m => moved.ContainsKey(m.Id)))
             {
@@ -135,22 +135,22 @@ public sealed class DiscardTemplateVersionHandler(
     }
 
     /// <summary>
-    /// ✎ integ-pi-binding-next: подія журналу — мапінг чернетки із зібраними точками перенесено на колонку версії-джерела.
+    /// ✎ integ-pi-binding-next: audit event — a draft mapping with collected points was moved to a column of the source version.
     /// </summary>
     public const string RepointedEventType = "MappingRepointed";
 
     /// <summary>
-    /// 409: за тегом уже зібрано точки PI, а у версії-джерелі немає колонки з тим самим кодом і одиницею — переносити нікуди.
+    /// 409: PI points were already collected for the tag, and the source version has no column with the same code and unit.
     /// </summary>
-    /// <param name="version">Номер версії.</param>
-    /// <param name="tag">Тег (поле джерела) першого такого мапінгу.</param>
-    /// <param name="column">Код колонки чернетки.</param>
-    /// <param name="count">Скільки таких мапінгів.</param>
-    /// <returns>Виняток для кидка.</returns>
+    /// <param name="version">Version number.</param>
+    /// <param name="tag">Tag (source field) of the first such mapping.</param>
+    /// <param name="column">Code of the draft column.</param>
+    /// <param name="count">How many such mappings.</param>
+    /// <returns>Exception to throw.</returns>
     internal static DomainException CollectedWithoutSourceColumn(string version, string tag, string column, int count)
         => new(
             ErrorCodes.TemplateFrozen,
-            $"Чернетку {version} не можна відкинути: за тегом «{tag}» уже зібрано дані PI, а у версії-джерелі немає колонки «{column}» з тією ж одиницею ({count} мапінг.).",
+            $"Draft {version} cannot be discarded: PI data was already collected for tag '{tag}', and the source version has no column '{column}' with the same unit ({count} mapping(s)).",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-TMPL-0409.discardCollectedNoSourceColumn",
@@ -161,9 +161,9 @@ public sealed class DiscardTemplateVersionHandler(
             });
 
     /// <summary>
-    /// ✎ integ-pi-binding-next AC-2: вид використання → ключ тексту відмови. Людина бачить, ЩО тримає версію (проєкти,
-    /// дані документів, клон, мапінги джерел, структура інших версій), а не назви таблиць SQL; сирий перелік лишається в
-    /// подробицях (<c>usages</c>) для діагностики. Перший за порядком вид — найважливіший для рішення людини.
+    /// ✎ integ-pi-binding-next AC-2: usage kind → refusal text key. The user sees WHAT holds the version (projects, document
+    /// data, a clone, source mappings, structure of other versions), not SQL table names; the raw list stays in the details
+    /// (<c>usages</c>) for diagnostics. The first kind in order is the most important for the user's decision.
     /// </summary>
     internal static readonly IReadOnlyList<(string MessageKey, Func<string, bool> Matches)> UsageKinds =
     [
@@ -174,8 +174,8 @@ public sealed class DiscardTemplateVersionHandler(
         ("err.ECR-TMPL-0409.discardUsedBy.mappings", t => t.StartsWith("ext.", StringComparison.Ordinal)),
     ];
 
-    /// <summary>Ключ тексту відмови для виду використання; решта (структура інших версій, входи методик) — <c>structure</c>.</summary>
-    /// <param name="tables">Таблиці, що тримають версію.</param>
+    /// <summary>Refusal text key for a usage kind; the rest (other versions' structure, methodology inputs) is <c>structure</c>.</summary>
+    /// <param name="tables">Tables that hold the version.</param>
     internal static string UsageMessageKey(IEnumerable<string> tables)
     {
         var list = tables.ToList();
