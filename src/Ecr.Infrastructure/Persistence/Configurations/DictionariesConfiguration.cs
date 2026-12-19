@@ -155,6 +155,23 @@ public sealed class RegistryEntryConfiguration : IEntityTypeConfiguration<Regist
 /// </remarks>
 public sealed class RegistryValueConfiguration : IEntityTypeConfiguration<RegistryValue>
 {
+    /// <summary>
+    /// INCLUDE-колонки <c>UQ_RegistryValue</c> (міграція <c>RV02_RegistryValueCovering</c>): усі колонки рядка поза ключем,
+    /// включно з колонками періоду, без яких читання <c>FOR SYSTEM_TIME AS OF</c> повертається до кластерного індексу.
+    /// </summary>
+    public static readonly string[] RegistryValueCoveredColumns =
+    [
+        nameof(RegistryValue.ValueNumeric),
+        nameof(RegistryValue.ValueString),
+        nameof(RegistryValue.ValueDate),
+        nameof(RegistryValue.ValueBool),
+        nameof(RegistryValue.ValueRefEntryId),
+        nameof(RegistryValue.ValueUnitId),
+        nameof(RegistryValue.ChangedByUserId),
+        RegistryEntryConfiguration.PeriodStart,
+        RegistryEntryConfiguration.PeriodEnd,
+    ];
+
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<RegistryValue> builder)
     {
@@ -178,8 +195,12 @@ public sealed class RegistryValueConfiguration : IEntityTypeConfiguration<Regist
         builder.Property(x => x.ValueDate).HasColumnType("datetime2(3)");
         builder.Property(x => x.ValueRefEntryId).HasConversion<int?>();
 
+        // RV02 (CALC-ENGINE-PERF, крок 6 → міграція): індекс покриває всі колонки рядка. Знімок довідників перерахунку
+        // (FOR SYSTEM_TIME AS OF) і ListValuesForEntriesAsync читали ключ тут, а значення — дочитуванням з кластерного
+        // (key lookup) чи повним скануванням: на копії Land 1358 → 85 читань на знімок великого довідника.
         builder.HasIndex(x => new { x.RegistryEntryId, x.RegistryFieldDefId })
-               .IsUnique().HasDatabaseName("UQ_RegistryValue");
+               .IsUnique().HasDatabaseName("UQ_RegistryValue")
+               .IncludeProperties(RegistryValueCoveredColumns);
 
         // FK_RegValue_Ref had NO supporting index: the registry-entry "where used" count and the FK check on deleting a
         // dic.RegistryEntry row scanned all of dic.RegistryValue. Filtered: most values are not references.

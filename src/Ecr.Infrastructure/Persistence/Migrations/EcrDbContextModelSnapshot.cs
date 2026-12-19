@@ -4031,6 +4031,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("UQ_RegistryValue");
 
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("RegistryEntryId", "RegistryFieldDefId"), new[] { "ValueNumeric", "ValueString", "ValueDate", "ValueBool", "ValueRefEntryId", "ValueUnitId", "ChangedByUserId", "PeriodStart", "PeriodEnd" });
+
                     b.ToTable("RegistryValue", "dic");
 
                     b.ToTable(tb => tb.IsTemporal(ttb =>
