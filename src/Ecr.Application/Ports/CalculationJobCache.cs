@@ -10,7 +10,7 @@ namespace Ecr.Application.Ports;
 /// залежать ні від періоду, ні від рядка, читаються з бази раз на задачу, а не на кожну прив'язку × період.
 /// </summary>
 /// <remarks>
-/// ⛔ Ніколи не на процес: кеш живе рівно стільки, скільки виконання задачі (<see cref="Begin()"/> … <c>Dispose</c>), і
+/// ⛔ Never per process: the cache lives exactly as long as the job runs (<see cref="Begin()"/> … <c>Dispose</c>), and
 /// бачить його лише потік цього виконання (<see cref="AsyncLocal{T}"/> тече в паралельні гілки оркестратора, бо
 /// <c>Parallel.ForEachAsync</c> переносить контекст виконання). Поза задачею (<see cref="Current"/> = <c>null</c>) модулі
 /// йдуть старим шляхом — побітно як до цього кроку.
@@ -41,22 +41,22 @@ public sealed class CalculationJobCache : IDisposable
     private long _foreignGeneration;
 
     /// <summary>
-    /// ✎ integ-recalc-stamp: чи може ЦЯ задача змінити рядки документа <paramref name="documentId"/>. Невідомо, що пише задача
-    /// (<see cref="Begin()"/>), — так: дані такого документа читаються щоразу, як доти.
+    /// ✎ integ-recalc-stamp: whether THIS job may change the rows of document <paramref name="documentId"/>. A job that writes an unknown
+    /// (<see cref="Begin()"/>) is assumed to - the data of such a document is read every time, as before.
     /// </summary>
-    /// <param name="documentId">Документ.</param>
-    /// <returns><c>false</c> — лише для документа, відмінного від єдиного документа задачі.</returns>
+    /// <param name="documentId">Document.</param>
+    /// <returns><c>false</c> - only for a document other than the job's single document.</returns>
     public bool MayWrite(long documentId) => _writesDocument is not { } own || own == documentId;
 
     /// <summary>
-    /// ✎ integ-recalc-stamp (огляд L #1354): покоління даних ІНШИХ документів (<see cref="MayWrite"/> = <c>false</c>), закешованих
-    /// задачею; входить у ключ такого кешу. Росте, коли задача паркує покриту (<see cref="ForgetForeignData"/>).
+    /// ✎ integ-recalc-stamp (review L #1354): the generation of data of OTHER documents (<see cref="MayWrite"/> = <c>false</c>) cached
+    /// by the job; part of the key of such a cache. Grows when the job parks a covered one (<see cref="ForgetForeignData"/>).
     /// </summary>
     public long ForeignGeneration => Interlocked.Read(ref _foreignGeneration);
 
     /// <summary>
-    /// Забуває дані інших документів, прочитані задачею раніше: задача щойно взяла на себе роботу запаркованої (її причина —
-    /// новий запис джерела), тож наступне читання бере їх заново.
+    /// Forgets the data of other documents read earlier by the job: the job has just taken over the work of a parked one (its reason -
+    /// a new source write), so the next read fetches them again.
     /// </summary>
     public void ForgetForeignData() => Interlocked.Increment(ref _foreignGeneration);
 
@@ -77,11 +77,11 @@ public sealed class CalculationJobCache : IDisposable
     public static Scope Begin() => Begin(writesDocument: null);
 
     /// <summary>
-    /// ✎ integ-recalc-stamp: відкриває кеш задачі, що пише лише документ <paramref name="writesDocument"/> (документна задача
-    /// перерахунку); <c>null</c> — будь-які документи (задача проєкту, суб'єкти).
+    /// ✎ integ-recalc-stamp: opens the cache of a job that writes only document <paramref name="writesDocument"/> (a document recalculation
+    /// job); <c>null</c> - any documents (a project job, subjects).
     /// </summary>
-    /// <param name="writesDocument">Єдиний документ, рядки якого задача може змінити.</param>
-    /// <returns>Область кешу.</returns>
+    /// <param name="writesDocument">The single document whose rows the job may change.</param>
+    /// <returns>Cache scope.</returns>
     public static Scope Begin(long? writesDocument)
     {
         var cache = new CalculationJobCache { _writesDocument = writesDocument };

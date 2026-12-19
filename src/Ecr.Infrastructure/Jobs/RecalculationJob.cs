@@ -477,8 +477,8 @@ public sealed partial class RecalculationJob(
 
         // ✎ DESIGN-calc-speedup (Lane 1): метадані й константи розрахунку (lookup-довідники, масштаби, джерела знімків
         // довідників, програми версій) — раз на ЦЕ виконання задачі, а не на кожну прив'язку × період. Не на процес.
-        // ✎ integ-recalc-stamp: документна задача пише лише свій документ — дані ІНШИХ документів (штамп джерела HSE400) у її межах
-        // читаються раз.
+        // ✎ integ-recalc-stamp: a document job writes only its own document - data of OTHER documents (the HSE400 source stamp) is within its bounds
+        // read once.
         using var jobCache = CalculationJobCache.Begin(request.DocumentId > 0 ? request.DocumentId : null);
 
         // ✎ P6b (project-window §7a #5): архівований проєкт / перенесений в архів період — відмова ДО першого запису прогону
@@ -1452,8 +1452,8 @@ public sealed partial class RecalculationJob(
 
             var parked = await queue.ParkCoveredAsync(claim, covered, ct).ConfigureAwait(false);
 
-            // ✎ integ-recalc-stamp (огляд L #1354, HIGH): запарковану задачу закриває ЦЕЙ прогін — її причину (новий запис
-            // джерела) він мусить побачити: дані інших документів, закешовані задачею (штамп джерела HSE400), читаються заново.
+            // ✎ integ-recalc-stamp (review L #1354, HIGH): a parked job is closed by THIS run - it must see its reason (a new source
+            // write): data of other documents cached by the job (the HSE400 source stamp) is read again.
             if (parked.Count > 0)
             {
                 CalculationJobCache.Current?.ForgetForeignData();

@@ -342,12 +342,12 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// ✎ integ-recalc-stamp: задача ІНШОГО документа (споживача) читає штамп джерела РАЗ — doc 96 читав його 18 разів за
-    /// натискання. Задача самого джерела бачить свою правку посеред задачі (штамп щоразу).
+    /// ✎ integ-recalc-stamp: a job for ANOTHER document (the consumer) reads the source stamp ONCE - doc 96 read it 18 times per
+    /// press. The source's own job sees its edit in the middle of the job (the stamp every time).
     /// </summary>
     /// <remarks>
-    /// Мутації: (1) <c>MayWrite</c> завжди <c>false</c> — червоний рядок «задача джерела» (кеш віддає старе); (2) штамп завжди
-    /// щоразу — червоний рядок «задача споживача» (друге читання знову читає штамп).
+    /// Mutations: (1) <c>MayWrite</c> always <c>false</c> - the "source job" row goes red (the cache returns stale data); (2) the stamp always
+    /// every time - the "consumer job" row goes red (the second read reads the stamp again).
     /// </remarks>
     [Theory]
     [InlineData(false)]
@@ -380,17 +380,17 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
             }
         }
 
-        // Наступна задача споживача бачить правку.
+        // The consumer's next job sees the edit.
         using (CalculationJobCache.Begin(s.DocumentId + 1_000_000))
         {
             Assert.Contains((await ReadAsync(s, cache, counter: null)).Rows, r => r.Value == 0.52m);
         }
     }
     /// <summary>
-    /// ✎ Огляд L #1354 (HIGH): задача споживача запаркувала покриту задачу (її причина — новий запис джерела) — штамп джерела,
-    /// закешований задачею, більше не діє: наступне читання тієї ж задачі бачить правку (B79).
+    /// ✎ Review L #1354 (HIGH): the consumer job parked a covered job (its reason - a new source write) - the source stamp
+    /// cached by the job no longer applies: the next read of the same job sees the edit (B79).
     /// </summary>
-    /// <remarks>Мутація: прибрати покоління з ключа штампа — червоний (кеш віддає 0,51).</remarks>
+    /// <remarks>Mutation: remove the generation from the stamp key - red (the cache returns 0.51).</remarks>
     [Fact]
     public async Task Паркування_покритої_задачі_скидає_штамп_джерела_задачі()
     {
@@ -537,7 +537,7 @@ public sealed class Hse400CompositionCacheTests(SqlServerFixture sql)
         /// <summary>Читання опису шаблону: таблиці, місячні колонки, рядки, формули.</summary>
         public int StructureReads { get; private set; }
 
-        /// <summary>✎ integ-recalc-stamp: штамп рядків джерела (кількість, найбільша і сума RowVersion).</summary>
+        /// <summary>✎ integ-recalc-stamp: the source row stamp (count, largest and sum of RowVersion).</summary>
         public int StampReads { get; private set; }
 
         public override System.Threading.Tasks.ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>>

@@ -210,10 +210,10 @@ public sealed class Hse400CompositionReader(
                 return (rowStampRead, runsRead);
             }
 
-            // ✎ integ-recalc-stamp: штамп рядків і актуальні прогони джерела — раз на задачу, якщо задача НЕ пише жодного з обраних
-            // документів (документна задача споживача: doc 96 читав їх 18 разів за натискання). Задача документа-джерела (чи
-            // невідомо що пише) — щоразу, як доти: вона сама змінює ці рядки. Чужий запис посеред задачі побачить наступна задача:
-            // стан джерел споживач записує на старті (SourceStateJson), тож наступне натискання його перерахує.
+            // ✎ integ-recalc-stamp: the row stamp and the current runs of the source - once per job, if the job does NOT write any of the chosen
+            // documents (a consumer's document job: doc 96 read them 18 times per press). A job of the source document (or one that
+            // writes unknown things) - every time, as before: it changes these rows itself. A foreign write in the middle of a job is seen by the next job:
+            // the consumer records the source state at start (SourceStateJson), so the next press will recalculate it.
             var job = CalculationJobCache.Current;
             var (stamp, currentRuns) = job is not null && !documentPeriods.Exists(d => job.MayWrite(d.DocumentId))
                 ? await job.GetOrAddAsync(
