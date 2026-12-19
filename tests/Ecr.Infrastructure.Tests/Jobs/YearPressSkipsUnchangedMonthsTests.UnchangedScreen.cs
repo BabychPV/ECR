@@ -1,5 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/YearPressSkipsUnchangedMonthsTests.UnchangedScreen.cs
 using Ecr.Application.Documents;
+using Ecr.Application.Ports;
+using Ecr.Infrastructure.Jobs;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -65,5 +67,40 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         var run = await PressAsync(builder, document, screen: 202603, Press);
 
         Assert.Equal([202603, 202604, 202605, 202606], run.Steps);
+    }
+
+    /// <summary>
+    /// S1 review (HIGH): an input edit is followed by the incremental formula recalculation, which already rewrites March. The
+    /// March chain step then writes nothing new, yet its numbers differ from the previous run's. The chain is cancelled
+    /// after March, and the next press must still wake April.
+    /// </summary>
+    /// <remarks>
+    /// MUTATION: drop the "no cell written after the previous run" condition in <c>MarkNumbersUnchangedAsync</c> — red (the
+    /// step points at the old run, and the owner-newer rule never sees March as newer than April).
+    /// </remarks>
+    [Fact]
+    public async Task Інкрементний_перерахунок_до_кроку_не_робить_місяць_незміненим()
+    {
+        var (builder, document) = await ArrangeAsync();
+        await CrossReadAsync(document, kind: 5, offset: 3);
+
+        // The edit and its incremental formula recalculation, both after the baseline March run.
+        await CellChangeAsync(document, 202603, MonthColumn(document, 3), CellChangeOrigins.UserEdit, Baseline.AddMinutes(1));
+        await CellChangeAsync(document, 202603, document.ColumnDefIds[2], CellChangeOrigins.Recalculation, Baseline.AddMinutes(1));
+
+        await using (var host = NewHost())
+        {
+            var jobId = await Scheduler(host).EnqueueCoalescedAsync<IRecalculationJob>(
+                RecalculateDocumentHandler.YearScopedTargetOf(document.DocumentId, Year, null),
+                PressPayload(document, 202603, full: false), CancellationToken.None, Presser);
+            var steps = new List<int>();
+            await StepAsync(builder, host, Press, steps, null);
+            Assert.Equal([202603], steps);
+            await ExecAsync("UPDATE itg.JobProgress SET [State] = 'Cancelled' WHERE JobId = @id;", jobId);
+        }
+
+        var next = await PressAsync(builder, document, screen: 202601, Press.AddHours(1));
+
+        Assert.Equal([202601, 202604, 202605, 202606], next.Steps);
     }
 }
