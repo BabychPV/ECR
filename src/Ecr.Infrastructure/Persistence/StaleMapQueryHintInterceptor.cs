@@ -136,6 +136,32 @@ public sealed class StaleMapQueryHintInterceptor(int maxDop) : DbCommandIntercep
     }
 
     /// <summary>Серверний не прочитався (каталог не видно) — межа невідома; MAXDOP бази без рядка — «не задано».</summary>
+    /// <summary>Server/database MAXDOP of the connection, cached for <see cref="ServerDopTtl"/> (shared with the recalculation hint).</summary>
+    internal static ServerDop? ServerDopOf(DbConnection connection, DbTransaction? transaction)
+    {
+        var key = KeyOf(connection);
+        if (!TryCached(key, out var dop))
+        {
+            dop = ReadServerDop(connection, transaction);
+            ServerDops[key] = (dop, Stopwatch.GetTimestamp());
+        }
+
+        return dop;
+    }
+
+    /// <summary>Async <see cref="ServerDopOf"/>.</summary>
+    internal static async Task<ServerDop?> ServerDopOfAsync(DbConnection connection, DbTransaction? transaction, CancellationToken ct)
+    {
+        var key = KeyOf(connection);
+        if (!TryCached(key, out var dop))
+        {
+            dop = await ReadServerDopAsync(connection, transaction, ct).ConfigureAwait(false);
+            ServerDops[key] = (dop, Stopwatch.GetTimestamp());
+        }
+
+        return dop;
+    }
+
     private static ServerDop? ToDop(DbDataReader reader)
         => reader.IsDBNull(0) ? null : new ServerDop(reader.GetInt32(0), reader.IsDBNull(1) ? 0 : reader.GetInt32(1));
 
@@ -161,13 +187,7 @@ public sealed class StaleMapQueryHintInterceptor(int maxDop) : DbCommandIntercep
 
         if (maxDop > 0 && IsCandidate(command.CommandText) && command.Connection is { } connection)
         {
-            var key = KeyOf(connection);
-            if (!TryCached(key, out var dop))
-            {
-                dop = ReadServerDop(connection, command.Transaction);
-                ServerDops[key] = (dop, Stopwatch.GetTimestamp());
-            }
-
+            var dop = ServerDopOf(connection, command.Transaction);
             command.CommandText = Apply(command.CommandText, EffectiveMaxDop(maxDop, dop));
         }
 
@@ -183,13 +203,7 @@ public sealed class StaleMapQueryHintInterceptor(int maxDop) : DbCommandIntercep
 
         if (maxDop > 0 && IsCandidate(command.CommandText) && command.Connection is { } connection)
         {
-            var key = KeyOf(connection);
-            if (!TryCached(key, out var dop))
-            {
-                dop = await ReadServerDopAsync(connection, command.Transaction, cancellationToken).ConfigureAwait(false);
-                ServerDops[key] = (dop, Stopwatch.GetTimestamp());
-            }
-
+            var dop = await ServerDopOfAsync(connection, command.Transaction, cancellationToken).ConfigureAwait(false);
             command.CommandText = Apply(command.CommandText, EffectiveMaxDop(maxDop, dop));
         }
 

@@ -83,8 +83,12 @@ public static class DependencyInjection
         // Стеля DOP запитів карти застарілості (`-- StaleMap:*`): малий мінімальний грант пам'яті, без черги RESOURCE_SEMAPHORE.
         services.AddSingleton(_ => new StaleMapQueryHintInterceptor(
             ReadInt(configuration, StaleMapQueryHintInterceptor.MaxDopKey, StaleMapQueryHintInterceptor.DefaultMaxDop)));
+        // PR4 (W1): MAXDOP hint for the reads of a recalculation execution (Jobs:Recalculation:QueryMaxDop).
+        services.AddSingleton(_ => new RecalcQueryHintInterceptor(
+            ReadInt(configuration, RecalcQueryHintInterceptor.MaxDopKey, RecalcQueryHintInterceptor.DefaultMaxDop)));
         services.AddDbContext<EcrDbContext>((sp, options) =>
             options.AddInterceptors(
+                sp.GetRequiredService<RecalcQueryHintInterceptor>(),
                 sp.GetRequiredService<SecurityStampCacheInvalidator>(),
                 sp.GetRequiredService<StaleCountsEpoch>(),
                 sp.GetRequiredService<Jobs.JobQueueSignal>(),

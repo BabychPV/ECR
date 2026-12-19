@@ -113,6 +113,9 @@ public static partial class EcrConfigurationValidation
         // ✎ CALC-ENGINE-PERF (крок 4): резерв місць стелі для натискань і автоперерахунку після правки (0 — як було, D-564c).
         ("Jobs:Recalculation:InteractiveReserved", 0),
 
+        // PR4 (W1): MAXDOP hint of recalculation reads; never above the server/database MAXDOP; 0 - no hint.
+        (Infrastructure.Persistence.RecalcQueryHintInterceptor.MaxDopKey, 0),
+
         // ✎ integ-recalc-source-skew (#1353): source-state fingerprint cache - zero entries is not "no cache" but a cache that holds nothing.
         ("Jobs:Recalculation:SourceStateCacheLimit", 1),
         ("Jobs:Recalculation:SourceStateCacheCompactionPercent", 1),
