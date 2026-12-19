@@ -214,12 +214,12 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     /// <summary>
     /// ✎ P-1123-20: стан джерел документа-споживача <paramref name="documentId"/> за роки <paramref name="years"/> — те, що
     /// записує прогін споживача на старті (<c>CalculationRun.SourceStateJson</c>): для кожної зв'язки <c>Any</c> з читанням із
-    /// документа — обраний документ-джерело року і відбиток кожного його періоду-власника місяця (<see cref="CurrentStatesAsync"/>).
+    /// document - the chosen source document of the year and the fingerprint of each of its owner periods of the month (<see cref="CurrentStatesAsync"/>).
     /// </summary>
     /// <param name="documentId">Документ-споживач.</param>
     /// <param name="years">Роки.</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <param name="legacy">Відбиток v1 — лише для порівняння з записом v1 (детектор кнопки року, див. <see cref="ResultsMarkerV2"/>).</param>
+    /// <param name="legacy">v1 fingerprint - only for comparison with a v1 record (year-press detector, see <see cref="ResultsMarkerV2"/>).</param>
     /// <returns>JSON <c>{"{зв'язка}:{документ}:{період}": "{відбиток}"}</c> (порожній об'єкт — джерел немає).</returns>
     /// <remarks>
     /// ⛔ Що читає споживач (<see cref="Hse400CompositionReader"/>): лише екземпляри ОРИГІНАЛУ таблиць зв'язки обраного
@@ -237,8 +237,8 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
         {
             var bindingsByPeriod = await DocumentSourceMonthGate
                 .ConsumerBindingsByPeriodAsync(db, graph, documentId, periodKeys, ct, includeAny: true).ConfigureAwait(false);
-            // ✎ Огляд L #1353 (MED 1): усі зв'язки натискання — одним набором запитів (обрані документи, токени, відбитки),
-            // а не по запиту на зв'язку: кількість звернень до БД не росте з кількістю зв'язок.
+            // ✎ Review L #1353 (MED 1): all press links go through one set of queries (chosen documents, tokens, fingerprints),
+            // not one query per link: the number of DB calls does not grow with the number of links.
             var keys = bindingsByPeriod
                 .SelectMany(p => p.Value
                     .Where(b => b.State == DocumentSourceState.Any)
@@ -387,8 +387,8 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
             return true;
         }
 
-        // ✎ Огляд b11 №5 (LOW 2): усі періоди-власники джерела за рік — одним запитом на документ-джерело. ✎ Огляд L #1353:
-        // «зараз» — у форматі запису (записи v1 лишаються в затверджених періодах; порівнюються лише однакові формати).
+        // ✎ Review b11 no.5 (LOW 2): all owner periods of a source for the year - one query per source document. ✎ Review L #1353:
+        // "now" in the record's format (v1 records remain in approved periods; only identical formats are compared).
         var legacy = !IsV2(was);
         if (!now.TryGetValue((source.DocumentId, owner, legacy), out var current))
         {

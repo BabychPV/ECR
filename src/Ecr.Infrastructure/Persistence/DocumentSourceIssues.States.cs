@@ -6,70 +6,70 @@ using Microsoft.Extensions.Caching.Memory;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
-/// ✎ integ-recalc-source-skew (огляд L #1353, MED 1–2): відбитки стану джерел — set-based. Усі джерела натискання —
-/// одним набором запитів (таблиці, обрані документи, токени, відбитки), а не по запиту на зв'язку; відбиток результатів
-/// <c>F_</c> рахує SQL (<c>HASHBYTES</c> кожного рядка, сума 128 біт), без витягування всіх результатів 12 періодів у
-/// застосунок; кеш відбитків — обмежений <see cref="MemoryCache"/> (витіснення за розміром), а не повне очищення словника.
+/// ✎ integ-recalc-source-skew (review L #1353, MED 1-2): source-state fingerprints are set-based. All sources of a press go through
+/// one set of queries (tables, chosen documents, tokens, fingerprints) rather than one query per link; the fingerprint of the
+/// <c>F_</c> results is computed by SQL (<c>HASHBYTES</c> of each row, a 128-bit sum), without pulling all results of 12 periods into
+/// the application; the fingerprint cache is a bounded <see cref="MemoryCache"/> (size-based eviction), not a full dictionary clear.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Формат відбитка v2: <c>{рядки}:{сума RowVersion}|F2:{кількість F_}:{сума A}:{сума B}</c>; A і B — перші й другі 8 байтів
-/// <c>SHA2_256</c> тексту рядка результату (екземпляр, рядок, код, <c>CONVERT(nvarchar(80), Value)</c> — та сама точність і
-/// той самий «NULL ≠ 0», що в v1). Сума не залежить від порядку рядків; зміна будь-якого значення змінює 128 біт суми.
+/// v2 fingerprint format: <c>{rows}:{RowVersion sum}|F2:{F_ count}:{sum A}:{sum B}</c>; A and B are the first and second 8 bytes of
+/// <c>SHA2_256</c> of the result row text (instance, row, code, <c>CONVERT(nvarchar(80), Value)</c> - the same precision and
+/// the same "NULL != 0" as in v1). The sum does not depend on row order; changing any value changes the 128-bit sum.
 /// </para>
 /// <para>
-/// ⚠ Записані раніше стани (v1: <c>…|{SHA256 hex}</c>) лишаються в прогонах (затверджені періоди переносять стан, B79), тож
-/// порівняння йде лише в одному форматі: для запису v1 «зараз» рахується за v1 (<see cref="SourceStateChangedAsync"/>), а
-/// детектор кнопки року різні формати вважає «невідомо» (рішення за журналами, як доти) — без хибних позначок і без пропусків.
+/// ⚠ States recorded earlier (v1: <c>…|{SHA256 hex}</c>) remain in runs (approved periods carry the state over, B79), so
+/// comparison happens in one format only: for a v1 record "now" is computed as v1 (<see cref="SourceStateChangedAsync"/>), and
+/// the year-press detector treats different formats as "unknown" (decision left to the journals, as before) - no false marks and no skips.
 /// </para>
 /// </remarks>
 internal sealed partial class DocumentSourceIssues
 {
-    /// <summary>Маркер частини результатів відбитка v2.</summary>
+    /// <summary>Marker of the results part of a v2 fingerprint.</summary>
     internal const string ResultsMarkerV2 = "|F2:";
 
-    /// <summary>Чи відбитки в одному форматі (обидва v2 або обидва v1) — лише такі можна порівнювати.</summary>
-    /// <param name="a">Відбиток.</param>
-    /// <param name="b">Відбиток.</param>
+    /// <summary>Whether the fingerprints are in the same format (both v2 or both v1) - only those can be compared.</summary>
+    /// <param name="a">Fingerprint.</param>
+    /// <param name="b">Fingerprint.</param>
     internal static bool SameFormat(string a, string b)
         => IsV2(a) == IsV2(b);
 
-    /// <summary>Чи відбиток у форматі v2.</summary>
-    /// <param name="state">Відбиток.</param>
+    /// <summary>Whether the fingerprint is in v2 format.</summary>
+    /// <param name="state">Fingerprint.</param>
     internal static bool IsV2(string state) => state.Contains(ResultsMarkerV2, StringComparison.Ordinal);
 
     /// <summary>
-    /// Ключ налаштування: скільки записів тримає кеш відбитків (на процес; запис — документ-джерело × періоди × таблиці).
-    /// Значення — <c>appsettings.json</c>; не задано чи не число ≥ 1 — <see cref="StateCacheLimitFallback"/>.
+    /// Setting key: how many entries the fingerprint cache holds (per process; an entry is a source document x periods x tables).
+    /// The value comes from <c>appsettings.json</c>; if unset or not a number >= 1 - <see cref="StateCacheLimitFallback"/>.
     /// </summary>
     internal const string StateCacheLimitKey = "Jobs:Recalculation:SourceStateCacheLimit";
 
     /// <summary>
-    /// Ключ налаштування: яку частку записів (відсотки, 1–100) кеш відбитків витісняє, коли досягнуто межі.
-    /// Значення — <c>appsettings.json</c>; не задано чи поза 1–100 — <see cref="StateCacheCompactionPercentFallback"/>.
+    /// Setting key: what share of entries (percent, 1-100) the fingerprint cache evicts when the limit is reached.
+    /// The value comes from <c>appsettings.json</c>; if unset or outside 1-100 - <see cref="StateCacheCompactionPercentFallback"/>.
     /// </summary>
     internal const string StateCacheCompactionPercentKey = "Jobs:Recalculation:SourceStateCacheCompactionPercent";
 
-    /// <summary>Запасна межа, коли ключа немає (тести без конфігурації); дорівнює значенню в <c>appsettings.json</c> — сторож.</summary>
+    /// <summary>Fallback limit when the key is absent (tests without configuration); equals the value in <c>appsettings.json</c> - guarded by a test.</summary>
     internal const int StateCacheLimitFallback = 4096;
 
-    /// <summary>Запасна частка витіснення, коли ключа немає; дорівнює значенню в <c>appsettings.json</c> — сторож.</summary>
+    /// <summary>Fallback eviction share when the key is absent; equals the value in <c>appsettings.json</c> - guarded by a test.</summary>
     internal const int StateCacheCompactionPercentFallback = 25;
 
     private static StateCacheSettings stateCacheSettings = new(StateCacheLimitFallback, StateCacheCompactionPercentFallback);
 
     private static MemoryCache stateCache = NewStateCache();
 
-    /// <summary>Межа й частка витіснення кешу відбитків.</summary>
-    /// <param name="Limit">Найбільше записів.</param>
-    /// <param name="CompactionPercent">Частка витіснення, відсотки.</param>
+    /// <summary>Limit and eviction share of the fingerprint cache.</summary>
+    /// <param name="Limit">Maximum number of entries.</param>
+    /// <param name="CompactionPercent">Eviction share, percent.</param>
     internal sealed record StateCacheSettings(int Limit, int CompactionPercent);
 
-    /// <summary>Чинні налаштування кешу відбитків (тести).</summary>
+    /// <summary>Effective fingerprint cache settings (tests).</summary>
     internal static StateCacheSettings CurrentStateCacheSettings => Volatile.Read(ref stateCacheSettings);
 
-    /// <summary>Налаштування кешу відбитків із конфігурації (<see cref="StateCacheLimitKey"/>, <see cref="StateCacheCompactionPercentKey"/>).</summary>
-    /// <param name="configuration">Конфігурація.</param>
+    /// <summary>Fingerprint cache settings from configuration (<see cref="StateCacheLimitKey"/>, <see cref="StateCacheCompactionPercentKey"/>).</summary>
+    /// <param name="configuration">Configuration.</param>
     internal static StateCacheSettings ReadStateCacheSettings(Microsoft.Extensions.Configuration.IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
@@ -84,14 +84,14 @@ internal sealed partial class DocumentSourceIssues
         return new StateCacheSettings(limit, percent);
     }
 
-    /// <summary>Застосовує налаштування кешу відбитків (старт застосунку, тести): кеш створюється наново з новою межею.</summary>
-    /// <param name="settings">Налаштування.</param>
+    /// <summary>Applies the fingerprint cache settings (application start, tests): the cache is recreated with the new limit.</summary>
+    /// <param name="settings">Settings.</param>
     internal static void ConfigureStateCache(StateCacheSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
         if (Volatile.Read(ref stateCacheSettings) == settings)
         {
-            return; // той самий старт хоста вдруге (тести з кількома хостами) — кеш не скидати
+            return; // the same host start a second time (tests with several hosts) - do not reset the cache
         }
 
         Volatile.Write(ref stateCacheSettings, settings);
@@ -100,10 +100,10 @@ internal sealed partial class DocumentSourceIssues
 
     private static long stateComputations;
 
-    /// <summary>Скільки разів відбиток стану джерела справді рахувався (не взято з кешу) — лічильник для тестів.</summary>
+    /// <summary>How many times a source state fingerprint was actually computed (not taken from the cache) - a counter for tests.</summary>
     internal static long StateComputations => Interlocked.Read(ref stateComputations);
 
-    /// <summary>Скидає кеш відбитків стану джерела (тести).</summary>
+    /// <summary>Clears the source state fingerprint cache (tests).</summary>
     internal static void ClearStateCache() => Interlocked.Exchange(ref stateCache, NewStateCache()).Dispose();
 
     private static MemoryCache NewStateCache()
@@ -112,13 +112,13 @@ internal sealed partial class DocumentSourceIssues
         return new(new MemoryCacheOptions { SizeLimit = settings.Limit, CompactionPercentage = settings.CompactionPercent / 100d });
     }
 
-    /// <summary>Документ-джерело, його таблиці зв'язки й періоди, чий відбиток потрібен.</summary>
+    /// <summary>A source document, its link tables and the periods whose fingerprint is needed.</summary>
     private sealed record StateSource(long DocumentId, List<int> TableIds, IReadOnlyCollection<int> Periods);
 
     /// <summary>
-    /// Обрані документи-джерела для ключів (шаблон-джерело, рік, проєкт вибору) — один запит таблиць і один запит екземплярів
-    /// на всі ключі (те саме правило, що <see cref="DocumentSourceStore.ChosenSourceDocumentAsync"/>: найбільший Id документа
-    /// з оригіналом таблиці джерела в році, без проєктів, виключених із джерел). Рік лише в архіві — правило сховища (рідко).
+    /// Chosen source documents for the keys (source template, year, choice project) - one table query and one instance query
+    /// for all keys (the same rule as <see cref="DocumentSourceStore.ChosenSourceDocumentAsync"/>: the largest document Id
+    /// with an original of the source table in the year, excluding projects excluded from sources). A year only in the archive - a store rule (rare).
     /// </summary>
     private async Task<Dictionary<(int Template, int Year, int? Project), (long DocumentId, PeriodKind Kind, List<int> Tables)>> ResolveSourcesAsync(
         IReadOnlyCollection<(int Template, int Year, int? Project)> keys, CancellationToken ct)
@@ -165,13 +165,13 @@ internal sealed partial class DocumentSourceIssues
     }
 
     /// <summary>
-    /// Відбитки «зараз» кожного документа-джерела за його періодами: токени чинності — одним запитом на всі джерела; відбитки
-    /// джерел, чий токен змінився (чи яких немає в кеші), — одним запитом на всі такі джерела. У транзакції — без кешу (читач
-    /// бачить власні незакомічені записи).
+    /// "Now" fingerprints of each source document by its periods: validity tokens in one query for all sources; fingerprints
+    /// of sources whose token changed (or that are not in the cache) in one query for all such sources. In a transaction - no cache (the reader
+    /// sees its own uncommitted writes).
     /// </summary>
-    /// <param name="input">Джерела.</param>
-    /// <param name="legacy">Формат v1 (для порівняння з записом v1).</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="input">Sources.</param>
+    /// <param name="legacy">v1 format (for comparison with a v1 record).</param>
+    /// <param name="ct">Cancellation token.</param>
     private async Task<Dictionary<(long DocumentId, int Period), string>> CurrentStatesAsync(
         IReadOnlyCollection<StateSource> input, bool legacy, CancellationToken ct)
     {
@@ -190,7 +190,7 @@ internal sealed partial class DocumentSourceIssues
         Dictionary<long, string>? tokens = null;
         if (db.Database.CurrentTransaction is null)
         {
-            // ✎ perf-live-doc96: у пакеті цілей подання (20 аркушів річного документа) токени — одні на пакет.
+            // ✎ perf-live-doc96: within a batch of view targets (20 sheets of a yearly document) the tokens are shared by the batch.
             var memo = Ecr.Application.Ports.ReadBatchMemo.Current;
             tokens = memo is null
                 ? await TokensAsync(sources, ct).ConfigureAwait(false)
@@ -270,8 +270,8 @@ internal sealed partial class DocumentSourceIssues
         """;
 
     /// <summary>
-    /// ⚡ b32 docopen-followup: токен чинності відбитка кожного джерела — штамп рядків (<c>R</c>), кількість і найбільший Id
-    /// результатів (<c>C</c>), чинні прогони документа чи проєкту (<c>U</c>) за кожен період; один запит на всі джерела.
+    /// ⚡ b32 docopen-followup: the validity token of each source's fingerprint - the row stamp (<c>R</c>), the count and the largest Id
+    /// of the results (<c>C</c>), the current runs of the document or project (<c>U</c>) for each period; one query for all sources.
     /// </summary>
     private async Task<Dictionary<long, string>> TokensAsync(IReadOnlyCollection<StateSource> sources, CancellationToken ct)
     {
@@ -306,7 +306,7 @@ internal sealed partial class DocumentSourceIssues
             .ToDictionary(g => g.Key, g => string.Join('|', g.Select(r => r.Value).Order(StringComparer.Ordinal)));
     }
 
-    /// <summary>Відбитки v2 джерел — один запит, хеш у SQL (<see cref="DocumentSourceIssues"/>, примітка формату).</summary>
+    /// <summary>v2 fingerprints of sources - one query, hash in SQL (<see cref="DocumentSourceIssues"/>, format note).</summary>
     private async Task<Dictionary<long, Dictionary<int, string>>> FingerprintsAsync(
         IReadOnlyCollection<StateSource> sources, CancellationToken ct)
     {
@@ -348,8 +348,8 @@ internal sealed partial class DocumentSourceIssues
     }
 
     /// <summary>
-    /// Відбиток v1 (до integ-recalc-source-skew): рядки F_ у застосунок, SHA256 тут. Лише для порівняння з записаним v1
-    /// (затверджені періоди переносять стан); нових записів v1 немає.
+    /// v1 fingerprint (before integ-recalc-source-skew): F_ rows into the application, SHA256 here. Only for comparison with a recorded v1
+    /// (approved periods carry the state over); there are no new v1 records.
     /// </summary>
     private async Task<Dictionary<long, Dictionary<int, string>>> LegacyStatesAsync(
         IReadOnlyCollection<StateSource> sources, CancellationToken ct)
@@ -412,12 +412,12 @@ internal sealed partial class DocumentSourceIssues
         return result;
     }
 
-    /// <summary>Рядок токена: документ-джерело і частина токена.</summary>
+    /// <summary>Token row: source document and token part.</summary>
     private sealed record TokenRow(long Doc, string Value);
 
-    /// <summary>Рядок відбитка v2: документ-джерело, період і відбиток.</summary>
+    /// <summary>v2 fingerprint row: source document, period and fingerprint.</summary>
     private sealed record FingerprintRow(long Doc, int Period, string Value);
 
-    /// <summary>Рядок відбитка v1: <c>R</c> — штамп рядків періоду, <c>F</c> — один розрахунковий результат.</summary>
+    /// <summary>v1 fingerprint row: <c>R</c> - the period row stamp, <c>F</c> - one calculation result.</summary>
     private sealed record SourceStateRow(int Period, string Kind, string Value, long Instance);
 }

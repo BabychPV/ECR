@@ -113,7 +113,7 @@ public static partial class EcrConfigurationValidation
         // ✎ CALC-ENGINE-PERF (крок 4): резерв місць стелі для натискань і автоперерахунку після правки (0 — як було, D-564c).
         ("Jobs:Recalculation:InteractiveReserved", 0),
 
-        // ✎ integ-recalc-source-skew (#1353): кеш відбитків стану джерел — нуль записів не «без кешу», а кеш, що нічого не тримає.
+        // ✎ integ-recalc-source-skew (#1353): source-state fingerprint cache - zero entries is not "no cache" but a cache that holds nothing.
         ("Jobs:Recalculation:SourceStateCacheLimit", 1),
         ("Jobs:Recalculation:SourceStateCacheCompactionPercent", 1),
 

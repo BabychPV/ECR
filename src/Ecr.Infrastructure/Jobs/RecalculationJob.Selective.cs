@@ -840,15 +840,15 @@ public sealed partial class RecalculationJob
     }
 
     /// <summary>
-    /// ✎ integ-recalc-source-skew: стан джерел, який бачив актуальний прогін кожного з <paramref name="months"/>
-    /// (<c>CalculationRun.SourceStateJson</c>, P-1123-20), і стан зараз — водяні знаки ДАНИХ замість годинника D-562.
-    /// <c>null</c> — порівнювати нема чим (без графа, знімок не вдався): уся гілка джерел — за часом, як доти.
+    /// ✎ integ-recalc-source-skew: the source state seen by the current run of each of <paramref name="months"/>
+    /// (<c>CalculationRun.SourceStateJson</c>, P-1123-20), and the state now - DATA watermarks instead of the D-562 clock.
+    /// <c>null</c> - nothing to compare against (no graph, snapshot failed): the whole source branch falls back to time, as before.
     /// </summary>
     /// <remarks>
-    /// Два запити на натискання незалежно від кількості місяців і джерел: записані стани місяців і знімок «зараз»
-    /// (<see cref="Persistence.DocumentSourceIssues.SourceStatesJsonAsync"/> — той самий, що прогін записує на старті; відбиток
-    /// кешовано за токеном джерела). Знімок береться ДО прогону: зміна джерела між ним і читанням дасть ще один перерахунок
-    /// наступного разу (безпечно), а не пропуск.
+    /// Two queries per press regardless of the number of months and sources: the recorded month states and the "now" snapshot
+    /// (<see cref="Persistence.DocumentSourceIssues.SourceStatesJsonAsync"/> - the same one the run records at start; the fingerprint
+    /// is cached by the source token). The snapshot is taken BEFORE the run: a source change between it and the read causes one more recalculation
+    /// next time (safe) rather than a skip.
     /// </remarks>
     private async Task<SeenSourceStates?> SourceWatermarksAsync(
         long documentId, int year, IReadOnlyList<(int Month, DateTime Since)> months, CancellationToken ct)
@@ -879,14 +879,14 @@ public sealed partial class RecalculationJob
             var issues = new Persistence.DocumentSourceIssues(db, dependencyGraph);
             current = await issues.SourceStatesJsonAsync(documentId, [year], ct).ConfigureAwait(false);
 
-            // ✎ Огляд L #1353: записи v1 (неповні прогони переносять стан) порівнюються з «зараз» у v1 — інакше кожне натискання
-            // аркуша йшло б у журнали з 60-хвилинним запасом, доки повний прогін не перезапише стан.
+            // ✎ Review L #1353: v1 records (partial runs carry the state over) are compared with "now" in v1 - otherwise every sheet
+            // press would go to the journals with the 60-minute margin until a full run rewrites the state.
             if (SeenSourceStates.HasLegacy(recorded.Values))
             {
                 legacy = await issues.SourceStatesJsonAsync(documentId, [year], ct, legacy: true).ConfigureAwait(false);
             }
         }
-#pragma warning disable CA1031 // Збій знімка — гілка джерел за часом, як доти (безпечно: будить, а не пропускає).
+#pragma warning disable CA1031 // Snapshot failure - the source branch falls back to time, as before (safe: wakes rather than skips).
         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {

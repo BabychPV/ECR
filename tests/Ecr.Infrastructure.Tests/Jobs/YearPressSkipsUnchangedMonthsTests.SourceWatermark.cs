@@ -9,24 +9,24 @@ using Xunit;
 namespace Ecr.Infrastructure.Tests.Jobs;
 
 /// <summary>
-/// ✎ integ-recalc-source-skew: гілка документів-джерел детектора кнопки року порівнює ДАНІ, а не годинник. Стан джерела,
-/// який бачив прогін споживача (<c>CalculationRun.SourceStateJson</c>, відбиток рядків і результатів <c>F_</c>), проти стану
-/// зараз: перерахунок джерела з тими самими числами не будить споживача, а вже побачена правка джерела не будить його вдруге
-/// в межах 60-хвилинного запасу D-562.
+/// ✎ integ-recalc-source-skew: the source-document branch of the year-press detector compares DATA, not the clock. The source state
+/// seen by the consumer's run (<c>CalculationRun.SourceStateJson</c>, the fingerprint of rows and <c>F_</c> results) against the state
+/// now: recalculating a source with the same numbers does not wake the consumer, and an already-seen source edit does not wake it a second time
+/// within the 60-minute margin of D-562.
 /// </summary>
 /// <remarks>
-/// МУТАЦІЇ (локально): (1) <c>SourceMonthsProbe</c> не рішає за відбитком (усе — в SQL за часом) — червоні «перерахунок без
-/// змін», «повторне натискання», «кілька джерел»; (2) порівняння відбитка завжди «однаково» — червоні «справжня зміна»,
-/// «зміна F_», «видалення рядка», «кілька джерел», «дані року».
+/// MUTATIONS (local): (1) <c>SourceMonthsProbe</c> does not decide by the fingerprint (everything in SQL by time) - red: "recalculation without
+/// changes", "repeated press", "several sources"; (2) the fingerprint comparison is always "same" - red: "real change",
+/// "F_ change", "row deletion", "several sources", "year data".
 /// </remarks>
 public sealed partial class YearPressSkipsUnchangedMonthsTests
 {
-    /// <summary>Повне натискання споживача після появи джерела: кожен місяць записує стан джерела, який бачив.</summary>
+    /// <summary>A full consumer press after the source appears: each month records the source state it saw.</summary>
     private static readonly DateTime SeenSource = Baseline.AddHours(1);
 
     /// <summary>
-    /// AC-2: новий актуальний прогін березня джерела замість попереднього (той знято з актуальності), числа ті самі — після
-    /// прогону споживача і в межах 60-хвилинного запасу. Доти будив березень (прогін джерела «новіший» за межу − 60 хв).
+    /// AC-2: a new current March run of the source replaces the previous one (which is no longer current), same numbers - after
+    /// the consumer's run and within the 60-minute margin. Previously it woke March (the source run is "newer" than the bound - 60 min).
     /// </summary>
     [Fact]
     public async Task Перерахунок_джерела_без_зміни_чисел_не_будить_споживача()
@@ -39,7 +39,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         Assert.Equal([202601], run.Steps);
     }
 
-    /// <summary>Новий актуальний прогін джерела з ІНШИМ значенням <c>F_</c> будить березень (рядки джерела не змінено).</summary>
+    /// <summary>A new current source run with a DIFFERENT <c>F_</c> value wakes March (source rows unchanged).</summary>
     [Fact]
     public async Task Перерахунок_джерела_зі_зміною_F_будить_споживача()
     {
@@ -52,8 +52,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     }
 
     /// <summary>
-    /// AC-R + AC-1: справжня правка березня джерела (запис рядка і журнал) будить березень один раз; наступне натискання (той
-    /// самий стан джерела вже побачено) — лише екран, хоч правка й молодша за межу − 60 хв.
+    /// AC-R + AC-1: a real edit of the source's March (a row write and a journal entry) wakes March once; the next press (the same
+    /// source state was already seen) - screen only, even though the edit is younger than the bound - 60 min.
     /// </summary>
     [Fact]
     public async Task Побачена_зміна_джерела_не_будить_споживача_вдруге()
@@ -71,8 +71,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     }
 
     /// <summary>
-    /// Видалення рядка джерела без журналу комірок (подія): відбиток рядків інший — рішення за журналами, березень будиться;
-    /// повторне натискання — лише екран.
+    /// Deleting a source row without a cell journal (an event): the row fingerprint differs - decision by journals, March is woken;
+    /// a repeated press - screen only.
     /// </summary>
     [Fact]
     public async Task Видалення_рядка_джерела_будить_споживача_один_раз()
@@ -91,8 +91,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     }
 
     /// <summary>
-    /// Два джерела: перерахунок одного без змін — лише екран; справжня зміна другого — березень. Відбиток кожного джерела —
-    /// свій ключ (<c>t{шаблон}:{документ}:{період}</c>), зміна одного не маскується іншим.
+    /// Two sources: recalculating one without changes - screen only; a real change in the other - March. Each source's fingerprint is
+    /// its own key (<c>t{template}:{document}:{period}</c>); a change in one is not masked by the other.
     /// </summary>
     [Fact]
     public async Task Кілька_джерел_будить_лише_зміна_даних()
@@ -110,8 +110,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     }
 
     /// <summary>
-    /// Дані року (не-місячна колонка якоря джерела, таблиця з місячними колонками) — для кожного місяця: змінений відбиток
-    /// передає рішення журналам, і будяться всі місяці; повторне натискання — лише екран.
+    /// Year data (a non-monthly column of the source anchor, a table with monthly columns) - for each month: a changed fingerprint
+    /// hands the decision to the journals, and all months are woken; a repeated press - screen only.
     /// </summary>
     [Fact]
     public async Task Зміна_даних_року_джерела_будить_усі_місяці_один_раз()
@@ -129,8 +129,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     }
 
     /// <summary>
-    /// Прогони споживача без записаного стану (до міграції: <c>SourceStateJson = NULL</c>) — рішення за журналами, як доти:
-    /// новий прогін джерела в межах запасу будить березень (безпечно), а не пропускається.
+    /// Consumer runs without a recorded state (before the migration: <c>SourceStateJson = NULL</c>) - decision by journals, as before:
+    /// a new source run within the margin wakes March (safe) rather than being skipped.
     /// </summary>
     [Fact]
     public async Task Без_записаного_стану_рішення_за_журналами()
@@ -149,8 +149,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     }
 
     /// <summary>
-    /// Джерело додано до залежностей ПІСЛЯ прогону споживача (у записаному стані його немає) — рішення за журналами: новий
-    /// прогін джерела будить березень, а не пропускається як «однаково».
+    /// A source was added to the dependencies AFTER the consumer's run (it is not in the recorded state) - decision by journals: a new
+    /// source run wakes March rather than being skipped as "same".
     /// </summary>
     [Fact]
     public async Task Нове_джерело_в_залежностях_рішення_за_журналами()
@@ -168,8 +168,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     }
 
     /// <summary>
-    /// Записи v1 (до SQL-відбитка; неповний прогін, як натискання аркуша, переносить записаний стан) порівнюються з «зараз»
-    /// у v1: перерахунок джерела без змін — лише екран (не журнали з 60-хвилинним запасом), справжня зміна — березень.
+    /// v1 records (before the SQL fingerprint; a partial run, such as a sheet press, carries the recorded state over) are compared with "now"
+    /// in v1: recalculating a source without changes - screen only (not the journals with the 60-minute margin), a real change - March.
     /// </summary>
     [Fact]
     public async Task Записаний_стан_v1_порівнюється_у_форматі_v1()
@@ -195,8 +195,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     }
 
     /// <summary>
-    /// Споживач читає березень <paramref name="count"/> джерел (ребро «місяць»), у кожного — актуальний прогін березня з
-    /// <c>F_1 = 1,5</c>, і вже побачив їх повним натисканням.
+    /// The consumer reads March of <paramref name="count"/> sources (a "month" edge), each with a current March run with
+    /// <c>F_1 = 1.5</c>, and has already seen them with a full press.
     /// </summary>
     private async Task<(TestDocumentBuilder Builder, TestDocument Document, IReadOnlyList<TestDocument> Sources)> SeenSourceAsync(
         int count = 1)
@@ -224,7 +224,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         return (builder, document, sources);
     }
 
-    /// <summary>Кілька джерел, одна формула споживача читає всі (<c>DOCVALUE(A) + DOCVALUE(B) …</c>).</summary>
+    /// <summary>Several sources, one consumer formula reads them all (<c>DOCVALUE(A) + DOCVALUE(B) …</c>).</summary>
     private async Task<IReadOnlyList<TestDocument>> ConsumerReadsSourcesAsync(
         TestDocumentBuilder builder, TestDocument document, int count)
     {
@@ -250,8 +250,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     }
 
     /// <summary>
-    /// Новий актуальний прогін березня джерела з результатом <c>F_1 = <paramref name="value"/></c>; попередній актуальний
-    /// прогін знято з актуальності (заміна результатів, як у справжньому перерахунку).
+    /// A new current March run of the source with result <c>F_1 = <paramref name="value"/></c>; the previous current
+    /// run is made non-current (results replacement, as in a real recalculation).
     /// </summary>
     private async Task SourceRunAsync(TestDocument source, decimal value, DateTime at)
     {
@@ -269,7 +269,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
             """);
     }
 
-    /// <summary>Запис рядка джерела (новий <c>RowVersion</c>), як збереження комірки.</summary>
+    /// <summary>A source row write (a new <c>RowVersion</c>), as a cell save.</summary>
     private async Task TouchRowAsync(TestDocument source)
     {
         await using var db = Sql.CreateContext();

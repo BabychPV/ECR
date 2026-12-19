@@ -99,9 +99,9 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.cs"] =
             "B80 N4: затвердження місяця споживача — стани оригіналів аркушів (ApprovalState.SheetCopyId == null); копії не враховуються",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.States.cs"] =
-            "#1353: відбиток стану джерела (рядки і результати F_) і вибір документа-джерела — лише екземпляри оригіналу "
-            + "(SheetCopyId IS NULL), бо споживач читає з джерела лише оригінал (Hse400CompositionReader, DocumentSourceStore): "
-            + "зміна копії не змінює того, що читає споживач, і не має будити його перерахунок",
+            "#1353: the source state fingerprint (rows and F_ results) and the choice of the source document - only original instances "
+            + "(SheetCopyId IS NULL), because the consumer reads only the original from the source (Hse400CompositionReader, DocumentSourceStore): "
+            + "a change to a copy does not change what the consumer reads and must not wake its recalculation",
         ["src/Ecr.Infrastructure/Jobs/StaleApprovedDependentCheck.cs"] =
             "B80 N4: кандидати STALE_APPROVED_DEPENDENT — затверджені стани оригіналу аркуша (SheetCopyId == null), як у DocumentSourceIssues",
         ["src/Ecr.Infrastructure/Persistence/SourceImpactAssessor.cs"] =

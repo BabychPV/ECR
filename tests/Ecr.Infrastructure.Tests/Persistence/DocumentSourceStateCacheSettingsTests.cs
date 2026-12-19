@@ -8,14 +8,14 @@ using Xunit;
 namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>
-/// Правило «без хардкоду» (#1353): межа й частка витіснення кешу відбитків стану джерел — з <c>appsettings.json</c>
-/// (<c>Jobs:Recalculation:SourceStateCacheLimit</c>, <c>Jobs:Recalculation:SourceStateCacheCompactionPercent</c>), і старт
-/// застосунку (<c>AddEcrInfrastructure</c>) застосовує саме їх. Що межа справді діє на кеш — інтеграційний тест у
+/// The "no hardcode" rule (#1353): the limit and eviction share of the source-state fingerprint cache come from <c>appsettings.json</c>
+/// (<c>Jobs:Recalculation:SourceStateCacheLimit</c>, <c>Jobs:Recalculation:SourceStateCacheCompactionPercent</c>), and application
+/// start (<c>AddEcrInfrastructure</c>) applies exactly those. That the limit really acts on the cache - an integration test in
 /// <see cref="DocumentSourceStatesQueryCountTests"/>.
 /// </summary>
 /// <remarks>
-/// Мутації: прибрати виклик <c>ConfigureStateCache</c> у <c>DependencyInjection</c> — червоний
-/// <see cref="Старт_застосунку_застосовує_налаштування_кешу"/>; читати ключ з іншим іменем — червоний
+/// Mutations: remove the <c>ConfigureStateCache</c> call in <c>DependencyInjection</c> - red
+/// <see cref="Старт_застосунку_застосовує_налаштування_кешу"/>; read a key with a different name - red
 /// <see cref="Значення_appsettings_доходять_і_дорівнюють_запасним"/>.
 /// </remarks>
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -71,7 +71,7 @@ public sealed class DocumentSourceStateCacheSettingsTests
         }
     }
 
-    /// <summary>Секція <c>Jobs:Recalculation</c> РЕАЛЬНОГО <c>src/Ecr.Api/appsettings.json</c> плюс накладки.</summary>
+    /// <summary>The <c>Jobs:Recalculation</c> section of the REAL <c>src/Ecr.Api/appsettings.json</c> plus overlays.</summary>
     private static IConfiguration AppSettings(params (string Key, string Value)[] overrides)
     {
         using var json = System.Text.Json.JsonDocument.Parse(
@@ -95,6 +95,6 @@ public sealed class DocumentSourceStateCacheSettingsTests
         }
 
         return directory?.FullName
-            ?? throw new InvalidOperationException("Не знайдено кореня репозиторію (каталогу з src/).");
+            ?? throw new InvalidOperationException("Repository root not found (the directory containing src/).");
     }
 }

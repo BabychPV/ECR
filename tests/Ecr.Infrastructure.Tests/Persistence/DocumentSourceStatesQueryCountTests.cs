@@ -9,13 +9,13 @@ using Xunit;
 namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>
-/// ✎ integ-recalc-source-skew (огляд L #1353, MED 1): знімок стану джерел споживача
-/// (<see cref="DocumentSourceIssues.SourceStatesJsonAsync"/>, кожне натискання кнопки року й старт прогону) — один набір
-/// запитів на всі зв'язки: обраний документ, токен і відбиток кожного джерела не читаються окремим запитом на зв'язку.
+/// ✎ integ-recalc-source-skew (review L #1353, MED 1): the snapshot of consumer source states
+/// (<see cref="DocumentSourceIssues.SourceStatesJsonAsync"/>, every year-press and run start) - one set of
+/// queries for all links: the chosen document, token and fingerprint of each source are not read by a separate per-link query.
 /// </summary>
 /// <remarks>
-/// Мутація: у <c>SourceStatesJsonAsync</c> рахувати <c>CurrentStatesAsync</c> по одному джерелу в циклі → три джерела дають
-/// на 4 звернення більше, ніж одне, — тест червоніє.
+/// Mutation: in <c>SourceStatesJsonAsync</c> compute <c>CurrentStatesAsync</c> per source in a loop -> three sources give
+/// 4 more calls than one - the test goes red.
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -35,11 +35,11 @@ public sealed class DocumentSourceStatesQueryCountTests(SqlServerFixture sql)
         Assert.Equal(3, Keys(threeJson).Count);
         Assert.True(
             threeCount.Total <= oneCount.Total,
-            $"3 джерела: {threeCount.Total} звернень, 1 джерело: {oneCount.Total} — вартість росте з кількістю зв'язок.\n"
+            $"3 sources: {threeCount.Total} calls, 1 source: {oneCount.Total} - cost grows with the number of links.\n"
             + $"3: {threeCount.Format()}\n1: {oneCount.Format()}");
     }
 
-    /// <summary>LOW огляду: префікс стану — одне правило для зв'язки і для ребра графа (<c>-EdgeKey</c>).</summary>
+    /// <summary>Review LOW: the state prefix - one rule for a link and for a graph edge (<c>-EdgeKey</c>).</summary>
     [Fact]
     public void Префікс_стану_зв_язки_і_ребра_той_самий()
     {
@@ -50,11 +50,11 @@ public sealed class DocumentSourceStatesQueryCountTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// Правило «без хардкоду» (#1353): межа кешу відбитків — з налаштування
-    /// (<see cref="DocumentSourceIssues.StateCacheLimitKey"/>) і справді діє: з межею в один запис друге читання трьох
-    /// джерел знову рахує відбитки (на запит більше), із межею з <c>appsettings.json</c> — лише токени.
+    /// The "no hardcode" rule (#1353): the fingerprint cache limit comes from the setting
+    /// (<see cref="DocumentSourceIssues.StateCacheLimitKey"/>) and really acts: with a limit of one entry the second read of three
+    /// sources recomputes the fingerprints (one more query), with the limit from <c>appsettings.json</c> - tokens only.
     /// </summary>
-    /// <remarks>Мутація: у <c>NewStateCache</c> взяти <c>SizeLimit</c> із запасної константи замість налаштування — червоний.</remarks>
+    /// <remarks>Mutation: in <c>NewStateCache</c> take <c>SizeLimit</c> from the fallback constant instead of the setting - red.</remarks>
     [Fact]
     public async Task Межа_кешу_відбитків_з_налаштування_діє()
     {
@@ -68,7 +68,7 @@ public sealed class DocumentSourceStatesQueryCountTests(SqlServerFixture sql)
 
             Assert.True(
                 tight > roomy,
-                $"Межа 1: друге читання — {tight} звернень, межа {before.Limit}: {roomy} — налаштування межі не доходить до кешу.");
+                $"Limit 1: second read - {tight} calls, limit {before.Limit}: {roomy} - the limit setting does not reach the cache.");
         }
         finally
         {

@@ -43,17 +43,17 @@ public sealed record SourceLink(
     public string StatePrefix => StatePrefixOf(SourceTemplateId);
 
     /// <summary>
-    /// ✎ integ-recalc-source-skew (огляд L, LOW): ЄДИНЕ правило префікса стану джерела — і для зв'язки (<see cref="StatePrefix"/>),
-    /// і для ребра графа (шаблон-джерело = <c>-EdgeKey</c>, детектор кнопки року).
+    /// ✎ integ-recalc-source-skew (review L, LOW): the SINGLE rule for the source state prefix - for a link (<see cref="StatePrefix"/>),
+    /// and for a graph edge (source template = <c>-EdgeKey</c>, year-press detector).
     /// </summary>
-    /// <param name="sourceTemplateId">Шаблон-джерело.</param>
-    /// <returns><c>t{шаблон}</c>.</returns>
+    /// <param name="sourceTemplateId">Source template.</param>
+    /// <returns><c>t{template}</c>.</returns>
     public static string StatePrefixOf(int sourceTemplateId)
         => string.Create(CultureInfo.InvariantCulture, $"t{sourceTemplateId}");
 
-    /// <summary>Префікс стану джерела за ключем ребра графа (<see cref="EdgeKey"/> = <c>-шаблон</c>).</summary>
-    /// <param name="edgeKey">Ключ ребра.</param>
-    /// <returns><c>t{шаблон}</c>.</returns>
+    /// <summary>Source state prefix by graph edge key (<see cref="EdgeKey"/> = <c>-template</c>).</summary>
+    /// <param name="edgeKey">Edge key.</param>
+    /// <returns><c>t{template}</c>.</returns>
     public static string StatePrefixOfEdge(int edgeKey) => StatePrefixOf(-edgeKey);
 
     /// <summary>Ціль злитої задачі впливу джерела (<see cref="RegistryImpactRecalculationTarget"/>).</summary>
@@ -251,12 +251,12 @@ public static class SourceLinks
     }
 
     /// <summary>
-    /// ✎ integ-recalc-source-skew (огляд L, MED 1): <see cref="TableIdsAsync"/> для кількох шаблонів-джерел одним запитом.
+    /// ✎ integ-recalc-source-skew (review L, MED 1): <see cref="TableIdsAsync"/> for several source templates in one query.
     /// </summary>
-    /// <param name="db">Контекст.</param>
-    /// <param name="sourceTemplateIds">Шаблони-джерела.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns>Таблиці за шаблоном (шаблон без таблиць — порожній список).</returns>
+    /// <param name="db">Context.</param>
+    /// <param name="sourceTemplateIds">Source templates.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Tables by template (a template without tables - an empty list).</returns>
     public static async Task<Dictionary<int, List<int>>> TableIdsByTemplateAsync(
         EcrDbContext db, IReadOnlyCollection<int> sourceTemplateIds, CancellationToken ct)
     {
