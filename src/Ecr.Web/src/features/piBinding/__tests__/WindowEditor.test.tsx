@@ -78,11 +78,13 @@ describe('features/piBinding/WindowEditor', () => {
     expect(onWindow).toHaveBeenCalledTimes(3);
     expect(onWindow.mock.calls.at(-1)![0]).toEqual(MonthEndWindow);
 
-    await waitFor(() => expect(previewCellWindow).toHaveBeenCalledTimes(2), { timeout: PreviewDebounceMs * 5 });
+    // ✎ integ-pi-binding-next AC-4: перша зміна серії йде одразу (`leading`, без «блимання» старого вікна), проміжна
+    // («custom») — ні, остання — після паузи.
+    await waitFor(() => expect(previewCellWindow).toHaveBeenCalledTimes(3), { timeout: PreviewDebounceMs * 5 });
     // Ще одна пауза — і жодного запізнілого запиту на проміжні вікна.
     await new Promise((resolve) => setTimeout(resolve, PreviewDebounceMs * 2));
-    expect(previewCellWindow).toHaveBeenCalledTimes(2);
-    expect(previewCellWindow.mock.calls[1]![0].window).toEqual(MonthEndWindow);
+    expect(previewCellWindow).toHaveBeenCalledTimes(3);
+    expect(previewCellWindow.mock.calls[2]![0].window).toEqual(MonthEndWindow);
   });
 
   it('пресет «зсув»: поле дня межі змінює обидві межі', async () => {
@@ -109,10 +111,12 @@ describe('features/piBinding/WindowEditor', () => {
     fireEvent.change(screen.getByTestId('window-month-end-start'), { target: { value: '28' } });
     expect(onWindow.mock.calls.at(-1)![0]).toMatchObject({ startDay: -27, endDay: -2 });
 
-    // N поза 1..28 не змінює вікна.
+    // N поза 1..28 не змінює вікна — але й не зникає мовчки: поле лишає введене й пояснює межу (AC-4, тестер b89).
     const calls = onWindow.mock.calls.length;
-    fireEvent.change(screen.getByTestId('window-month-end-end'), { target: { value: '29' } });
+    fireEvent.change(screen.getByTestId('window-month-end-end'), { target: { value: '45' } });
     expect(onWindow.mock.calls.length).toBe(calls);
+    expect((screen.getByTestId('window-month-end-end') as HTMLInputElement).value).toBe('45');
+    expect(screen.getByText(/piBinding\.window\.daysBeforeEndRange/)).toBeTruthy();
   });
 
   it('наявне вікно «N днів до кінця» відкривається цим пресетом зі своїми N', () => {
