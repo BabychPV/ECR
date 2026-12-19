@@ -245,7 +245,23 @@ public sealed class CellBindingScalePerfTests(ITestOutputHelper output)
         services.AddEcrInfrastructure(configuration);
         services.AddScoped<JobActorScope>();
         services.AddScoped<ICurrentUser>(sp => new JobAwareCurrentUser(new NoHttpRequestUser(), sp.GetRequiredService<JobActorScope>()));
-        services.AddScoped(_ => Substitute.For<IBackgroundJobScheduler>());
+        // ✎ integ-calc-trigger-batch: ECR_PERF_D603_QUEUE=Database — постановка перерахунку в справжню чергу в БД (рядки й SQL
+        // постановки входять у замір); без змінної — підробка, як доти.
+        if (string.Equals(Environment.GetEnvironmentVariable("ECR_PERF_D603_QUEUE"), "Database", StringComparison.OrdinalIgnoreCase))
+        {
+            services.AddScoped<IBackgroundJobScheduler>(sp =>
+            {
+                var db = sp.GetRequiredService<EcrDbContext>();
+                return new DbBackgroundJobScheduler(
+                    new DbJobQueue(db, new SystemClock()),
+                    new QuartzJobScheduler(null, new JobProgressStore(db), new SystemClock()),
+                    new JobQueueSignal());
+            });
+        }
+        else
+        {
+            services.AddScoped(_ => Substitute.For<IBackgroundJobScheduler>());
+        }
         services.AddScoped<IntegrationCellPatcher>();
         services.AddScoped<ICellPatcher>(sp => new CountingPatcher(sp.GetRequiredService<IntegrationCellPatcher>(), tally));
         return services.BuildServiceProvider();

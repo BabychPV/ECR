@@ -7,6 +7,7 @@ using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
@@ -98,10 +99,69 @@ public sealed class CalculationTriggerBatchSqlTests(SqlServerFixture sql, ITestO
         Assert.True(single[100] >= 3 * 100, $"поштучно на 100 документів лише {single[100]} звернень");
     }
 
-    private static async Task<int> CountAsync(TestDocumentBuilder builder, Func<CalculationTrigger, Task> act)
+    /// <remarks>
+    /// ✎ Черга в БД (<c>Jobs:Queue:Mode=Database</c>): ті самі задачі в <c>itg.JobProgress</c>, що поштучно, і сталі звернення
+    /// на пакет разом із постановкою (поштучно — + 2 на документ). Мутація «пакет постановки поштучно» → храповик червоний.
+    /// </remarks>
+    [Fact]
+    public async Task Черга_в_БД_пакет_ставить_ті_самі_задачі_сталими_зверненнями()
+    {
+        // Документ 0 затверджено (B79: задачі немає) — пакети починаються з документа 1, щоб N = 1 теж ставив задачу.
+        var (builder, chain, documents) = await ArrangeAsync(101);
+        var batch = new Dictionary<int, int>();
+        foreach (var n in new[] { 1, 10, 100 })
+        {
+            var targets = documents.Skip(1).Take(n).Select(d => new CalculationTarget(d, chain.PeriodKey)).ToList();
+            await CountAsync(builder, async trigger =>
+            {
+                foreach (var target in targets)
+                {
+                    await trigger.RequestAsync(target.DocumentId, target.PeriodKey, CancellationToken.None);
+                }
+            }, DbQueue);
+            var single = await QueuedAsync(builder, documents, purge: true);
+
+            batch[n] = await CountAsync(builder, trigger => trigger.RequestManyAsync(targets, CancellationToken.None), DbQueue);
+            var batched = await QueuedAsync(builder, documents, purge: true);
+
+            output.WriteLine($"DB queue N={n}: batch {batch[n]} SQL, {batched.Count} jobs");
+            Assert.Equal(single, batched);
+            Assert.NotEmpty(batched);
+        }
+
+        Assert.Equal(batch[1], batch[10]);
+        Assert.Equal(batch[1], batch[100]);
+    }
+
+    private static IBackgroundJobScheduler DbQueue(EcrDbContext db)
+        => new DbBackgroundJobScheduler(
+            new DbJobQueue(db, new SystemClock()),
+            new QuartzJobScheduler(null, new JobProgressStore(db), new SystemClock()),
+            new JobQueueSignal());
+
+    /// <summary>Задачі документів у черзі в БД (ціль, стан, payload, автор), потім — прибрати їх.</summary>
+    private static async Task<List<string>> QueuedAsync(TestDocumentBuilder builder, List<long> documents, bool purge)
     {
         await using var db = builder.CreateContext();
-        var trigger = Trigger(db, Recording([]));
+        var rows = await db.JobProgresses.AsNoTracking()
+            .Where(j => j.Lane != null && j.DocumentId != null && documents.Contains(j.DocumentId.Value))
+            .Select(j => j.TargetKey + "|" + j.State + "|" + j.Payload + "|" + j.CreatedByUserId)
+            .ToListAsync();
+        if (purge)
+        {
+            await db.JobProgresses.Where(j => j.Lane != null && j.DocumentId != null && documents.Contains(j.DocumentId.Value))
+                .ExecuteDeleteAsync();
+        }
+
+        rows.Sort(StringComparer.Ordinal);
+        return rows;
+    }
+
+    private static async Task<int> CountAsync(
+        TestDocumentBuilder builder, Func<CalculationTrigger, Task> act, Func<EcrDbContext, IBackgroundJobScheduler>? jobs = null)
+    {
+        await using var db = builder.CreateContext();
+        var trigger = Trigger(db, jobs?.Invoke(db) ?? Recording([]));
         await db.Database.OpenConnectionAsync();
         var tally = new CommandTally();
         using var counter = new SqlClientCommandCounter(tally, _ => Measuring.Value is { Value: true });
