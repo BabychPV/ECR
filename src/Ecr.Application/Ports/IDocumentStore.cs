@@ -716,6 +716,27 @@ public interface IDocumentStore
     /// </remarks>
     public Task<IReadOnlyList<int>> GetIncludedSheetIdsAsync(long documentId, CancellationToken ct);
 
+    /// <summary>
+    /// ✎ integ-calc-trigger-batch (D-118, пакет): <see cref="GetIncludedSheetIdsAsync"/> для багатьох документів одним
+    /// зверненням. Ключ є для кожного запитаного документа (порожньо — складу немає).
+    /// </summary>
+    /// <param name="documentIds">Документи.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Аркуші складу за документом.</returns>
+    /// <remarks>Типова реалізація — по одному (тестові заглушки); справжня — <c>DocumentStore</c>, один запит.</remarks>
+    public async Task<IReadOnlyDictionary<long, IReadOnlyList<int>>> GetIncludedSheetIdsOfDocumentsAsync(
+        IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+        var included = new Dictionary<long, IReadOnlyList<int>>();
+        foreach (var documentId in documentIds.Distinct())
+        {
+            included[documentId] = await GetIncludedSheetIdsAsync(documentId, ct).ConfigureAwait(false);
+        }
+
+        return included;
+    }
+
     /// <summary>Проєкт документа; <c>null</c> — документа немає.</summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="ct">Токен скасування.</param>

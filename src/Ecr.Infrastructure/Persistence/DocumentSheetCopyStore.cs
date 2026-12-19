@@ -24,10 +24,38 @@ public sealed class DocumentSheetCopyStore(EcrDbContext db) : IDocumentSheetCopy
                 from s in db.DocumentSheets.AsNoTracking()
                 where s.DocumentId == documentId
                 join def in db.SheetDefs.AsNoTracking() on s.SheetDefId equals def.Id
-                select new { s.Id, s.SheetDefId, s.CopyOfId, s.CopyOrdinal, s.NameOverrideL10n, def.Code })
+                select new GroupRow(s.DocumentId, s.Id, s.SheetDefId, s.CopyOfId, s.CopyOrdinal, s.NameOverrideL10n, def.Code))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
+        return GroupsOf(rows);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>✎ integ-calc-trigger-batch: той самий запит і те саме складання груп, що <see cref="ListGroupsAsync"/>, — документи множиною.</remarks>
+    public async Task<IReadOnlyDictionary<long, IReadOnlyList<SheetCopyGroupInfo>>> ListGroupsOfDocumentsAsync(
+        IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+        var ids = documentIds.Distinct().ToList();
+        var rows = ids.Count == 0
+            ? []
+            : await (
+                    from s in db.DocumentSheets.AsNoTracking()
+                    where ids.Contains(s.DocumentId)
+                    join def in db.SheetDefs.AsNoTracking() on s.SheetDefId equals def.Id
+                    select new GroupRow(s.DocumentId, s.Id, s.SheetDefId, s.CopyOfId, s.CopyOrdinal, s.NameOverrideL10n, def.Code))
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+        var byDocument = rows.ToLookup(r => r.DocumentId);
+        return ids.ToDictionary(id => id, id => GroupsOf([.. byDocument[id]]));
+    }
+
+    private sealed record GroupRow(
+        long DocumentId, long Id, int SheetDefId, long? CopyOfId, short CopyOrdinal, LocalizedText? NameOverrideL10n, string Code);
+
+    private static IReadOnlyList<SheetCopyGroupInfo> GroupsOf(List<GroupRow> rows)
+    {
         var copiesOf = rows.Where(r => r.CopyOfId != null)
             .GroupBy(r => r.CopyOfId!.Value)
             .ToDictionary(g => g.Key, g => g.OrderBy(r => r.CopyOrdinal).Select(r => new SheetCopyOrdinal(r.Id, r.CopyOrdinal)).ToList());

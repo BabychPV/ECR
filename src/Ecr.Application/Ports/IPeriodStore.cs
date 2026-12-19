@@ -262,6 +262,30 @@ public interface IPeriodStore
     public Task<bool> IsDocumentProjectArchivedOrArchivingAsync(long documentId, CancellationToken ct);
 
     /// <summary>
+    /// ✎ integ-calc-trigger-batch (D-118, пакет): <see cref="IsDocumentProjectArchivedOrArchivingAsync"/> для багатьох
+    /// документів — ті, чий проєкт архівований або архівується.
+    /// </summary>
+    /// <param name="documentIds">Документи.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Документи з відповіддю «так».</returns>
+    /// <remarks>Типова реалізація — поштучне правило (не «ні»: сторож архіву не вимикається мовчки); справжня — <c>PeriodStore</c>, один запит.</remarks>
+    public async Task<IReadOnlySet<long>> DocumentsWithArchivedProjectAsync(
+        IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+        var archived = new HashSet<long>();
+        foreach (var documentId in documentIds.Distinct())
+        {
+            if (await IsDocumentProjectArchivedOrArchivingAsync(documentId, ct).ConfigureAwait(false))
+            {
+                archived.Add(documentId);
+            }
+        }
+
+        return archived;
+    }
+
+    /// <summary>
     /// ✎ recalc-window (план 12.12, §6 п. 2): ЧИННИЙ стан вікна проєкту документа для перерахунку — те саме правило
     /// (<c>RecalculationWritePolicy.WindowOf</c> над вікном із <see cref="IProjectWindowResolver"/>), яким гейтить задача.
     /// </summary>

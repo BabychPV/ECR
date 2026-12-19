@@ -57,6 +57,27 @@ public interface IDocumentSheetCopyStore
     public Task<IReadOnlyList<SheetCopyGroupInfo>> ListGroupsAsync(long documentId, CancellationToken ct);
 
     /// <summary>
+    /// ✎ integ-calc-trigger-batch (D-118, пакет): <see cref="ListGroupsAsync"/> для багатьох документів одним зверненням.
+    /// Ключ є для кожного запитаного документа.
+    /// </summary>
+    /// <param name="documentIds">Документи.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Групи за документом — ті самі, що поштучно.</returns>
+    /// <remarks>Типова реалізація — по одному (тестові заглушки); справжня — <c>DocumentSheetCopyStore</c>, один запит.</remarks>
+    public async Task<IReadOnlyDictionary<long, IReadOnlyList<SheetCopyGroupInfo>>> ListGroupsOfDocumentsAsync(
+        IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+        var groups = new Dictionary<long, IReadOnlyList<SheetCopyGroupInfo>>();
+        foreach (var documentId in documentIds.Distinct())
+        {
+            groups[documentId] = await ListGroupsAsync(documentId, ct).ConfigureAwait(false);
+        }
+
+        return groups;
+    }
+
+    /// <summary>
     /// TC02: скільки живих (не видалених) повідомлень чату в кожній копії документа (за зведеннями чату, всі таблиці
     /// копії); копії без чату відсутні. Читання для показу, блокування не потрібне.
     /// </summary>
