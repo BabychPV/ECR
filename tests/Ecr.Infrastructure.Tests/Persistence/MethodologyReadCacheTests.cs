@@ -120,6 +120,43 @@ public sealed class MethodologyReadCacheTests(SqlServerFixture sql)
         Assert.Equal(2, cache.Loads);
     }
 
+    /// <summary>
+    /// #1359 review: the revision of a version covers the formulas of the libraries it imports (import declared through
+    /// <see cref="MethodologyStore.ReplaceScriptImportsAsync"/>). An edit of a library formula resets the cached imports.
+    /// MUTATION: drop the import CTE (<c>lib</c> → no rows) — red.
+    /// </summary>
+    [Fact]
+    public async Task Правка_формули_імпортованої_бібліотеки_скидає_кеш()
+    {
+        using var cache = new MethodologyReadCache(1_000_000);
+        var libraryVersionId = await VersionAsync();
+        var versionId = await VersionAsync();
+        int formulaId;
+        await using (var db = sql.CreateContext())
+        {
+            var libraryId = await db.MethodologyVersions.Where(v => v.Id == libraryVersionId).Select(v => v.MethodologyId).SingleAsync();
+            var formula = new MethodologyFormula(libraryVersionId, EcrCode.Create("LIB_F"), "1");
+            db.MethodologyFormulas.Add(formula);
+            await new MethodologyStore(db).ReplaceScriptImportsAsync(versionId, [libraryId], CancellationToken.None);
+            await db.SaveChangesAsync();
+            formulaId = formula.Id;
+        }
+
+        var onDate = new DateOnly(2026, 6, 1);
+        await InJobAsync(cache, s => s.ResolveImportsAsync(versionId, onDate, CancellationToken.None));
+        await InJobAsync(cache, s => s.ResolveImportsAsync(versionId, onDate, CancellationToken.None));
+        Assert.Equal(1, cache.Loads);
+
+        await using (var db = sql.CreateContext())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE calc.MethodologyFormula SET Expression = N'2' WHERE Id = {formulaId}");
+        }
+
+        await InJobAsync(cache, s => s.ResolveImportsAsync(versionId, onDate, CancellationToken.None));
+        Assert.Equal(2, cache.Loads);
+    }
+
     [Fact]
     public void Вага_запису_росте_з_довжиною_скрипта()
     {
