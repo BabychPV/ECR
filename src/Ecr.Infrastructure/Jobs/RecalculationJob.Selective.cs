@@ -873,11 +873,18 @@ public sealed partial class RecalculationJob
         }
 
         string current;
+        string? legacy = null;
         try
         {
-            current = await new Persistence.DocumentSourceIssues(db, dependencyGraph)
-                .SourceStatesJsonAsync(documentId, [year], ct)
-                .ConfigureAwait(false);
+            var issues = new Persistence.DocumentSourceIssues(db, dependencyGraph);
+            current = await issues.SourceStatesJsonAsync(documentId, [year], ct).ConfigureAwait(false);
+
+            // ✎ Огляд L #1353: записи v1 (неповні прогони переносять стан) порівнюються з «зараз» у v1 — інакше кожне натискання
+            // аркуша йшло б у журнали з 60-хвилинним запасом, доки повний прогін не перезапише стан.
+            if (SeenSourceStates.HasLegacy(recorded.Values))
+            {
+                legacy = await issues.SourceStatesJsonAsync(documentId, [year], ct, legacy: true).ConfigureAwait(false);
+            }
         }
 #pragma warning disable CA1031 // Збій знімка — гілка джерел за часом, як доти (безпечно: будить, а не пропускає).
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -886,7 +893,7 @@ public sealed partial class RecalculationJob
             return null;
         }
 
-        return SeenSourceStates.Parse(current) is { } now ? new SeenSourceStates(recorded, now) : null;
+        return SeenSourceStates.Parse(current) is { } now ? new SeenSourceStates(recorded, now, SeenSourceStates.Parse(legacy)) : null;
     }
 
     /// <summary>

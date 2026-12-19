@@ -34,7 +34,9 @@ internal sealed partial class DocumentSourceIssues
     internal static bool SameFormat(string a, string b)
         => IsV2(a) == IsV2(b);
 
-    private static bool IsV2(string state) => state.Contains(ResultsMarkerV2, StringComparison.Ordinal);
+    /// <summary>Чи відбиток у форматі v2.</summary>
+    /// <param name="state">Відбиток.</param>
+    internal static bool IsV2(string state) => state.Contains(ResultsMarkerV2, StringComparison.Ordinal);
 
     /// <summary>Скільки записів тримає кеш відбитків (на процес; запис — документ-джерело × періоди × таблиці).</summary>
     internal const int StateCacheLimit = 4096;

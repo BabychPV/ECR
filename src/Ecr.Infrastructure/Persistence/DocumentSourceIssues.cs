@@ -219,6 +219,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     /// <param name="documentId">Документ-споживач.</param>
     /// <param name="years">Роки.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="legacy">Відбиток v1 — лише для порівняння з записом v1 (детектор кнопки року, див. <see cref="ResultsMarkerV2"/>).</param>
     /// <returns>JSON <c>{"{зв'язка}:{документ}:{період}": "{відбиток}"}</c> (порожній об'єкт — джерел немає).</returns>
     /// <remarks>
     /// ⛔ Що читає споживач (<see cref="Hse400CompositionReader"/>): лише екземпляри ОРИГІНАЛУ таблиць зв'язки обраного
@@ -226,7 +227,8 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     /// копій аркушів, ні полів шапки (інших відображень зв'язки, ніж склад HSE400, немає — <c>MappingKind</c>). Тому
     /// додавання/видалення копії й шапка в стан не входять — числа споживача від них не залежать.
     /// </remarks>
-    internal async Task<string> SourceStatesJsonAsync(long documentId, IReadOnlyCollection<int> years, CancellationToken ct)
+    internal async Task<string> SourceStatesJsonAsync(
+        long documentId, IReadOnlyCollection<int> years, CancellationToken ct, bool legacy = false)
     {
         var states = new SortedDictionary<string, string>(StringComparer.Ordinal);
         var periodKeys = years.SelectMany(y => Enumerable.Range(1, 12).Select(m => (y * 100) + m)).ToList();
@@ -254,7 +256,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                 }
             }
 
-            var current = await CurrentStatesAsync([.. wanted.Select(w => w.Source)], legacy: false, ct).ConfigureAwait(false);
+            var current = await CurrentStatesAsync([.. wanted.Select(w => w.Source)], legacy, ct).ConfigureAwait(false);
             foreach (var (prefix, source) in wanted)
             {
                 foreach (var owner in source.Periods)
