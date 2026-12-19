@@ -27,3 +27,8 @@ DELETE FROM ext.CellSourceValue
 
 INSERT INTO ext.CellSourceValue (BindingId, TableInstanceId, PeriodKey, Value, PercentGood, PointCount, WindowStartUtc, WindowEndUtc, FoldedAt)
 VALUES ($(BindingId), $(TableInstanceId), @period, $(Value), 100, 31, @from, @to, SYSUTCDATETIME());
+
+-- Підтвердження для повідомлення сценарію: що саме лежить у ext.CellSourceValue для цієї прив'язки.
+SELECT CONCAT('seeded binding=', BindingId, ' instance=', TableInstanceId, ' period=', PeriodKey, ' value=', Value)
+  FROM ext.CellSourceValue
+ WHERE BindingId = $(BindingId);

@@ -135,7 +135,6 @@ test.describe("прив'язки PI", () => {
     }
   });
   test("прив'язки PI: документ — позначка в сітці, «Звідки це значення», ручне значення й повернення до PI", async ({ page }) => {
-    test.skip(!sqlAvailable(), 'Значення PI кладе SQL стенда (ECR_E2E_SQL_*): tools/e2e-stand.ps1.');
     test.slow();
     await page.setViewportSize({ width: 1366, height: 768 });
     await signIn(page);
@@ -318,12 +317,8 @@ interface SliceView {
   periodKey: number;
   columns: { code: string }[];
   rows: { rowKey: string; label: string | null; cells: Record<string, unknown> }[];
-  sourceCells?: Record<string, { bindingId: number }> | null;
+  sourceCells?: Record<string, { bindingId: number; piValue: string | number | null }> | null;
   formulaOverride?: { manualCells?: Record<string, unknown> | null } | null;
-}
-
-function sqlAvailable(): boolean {
-  return (process.env['ECR_E2E_SQL_SERVER'] ?? '') !== '' && (process.env['ECR_E2E_SQL_DATABASE'] ?? '') !== '';
 }
 
 async function slice(request: APIRequestContext, doc: Pick<BoundDocument, 'documentId' | 'tableInstanceId'>): Promise<SliceView> {
@@ -378,9 +373,16 @@ async function boundDocument(request: APIRequestContext): Promise<BoundDocument>
     "прив'язка рядка",
   );
 
+  // Власна політика періодів і широке вікно проєкту: січень минулого року відкритий (як columnHeaderBadge.spec.ts) —
+  // стандартна політика на стенді лишала обраний місяць замкненим («The period is locked»).
   const stamp = String(Date.now());
-  const policies = await ok<{ id: number; code: string }[]>(await request.get('/api/v1/projects/period-policies'), 'політики');
-  const policy = policies.find((item) => item.code === 'ECR-Standard') ?? policies[0];
+  const year = new Date().getUTCFullYear() - 1;
+  const policy = await ok<{ id: number }>(
+    await request.post('/api/v1/projects/period-policies', {
+      data: { code: `E2EPib${stamp}`, openOffsetDays: 0, graceOffsetDays: 3000, hardCloseOffsetDays: 3600, yearGraceOffsetDays: 3600 },
+    }),
+    'політика періодів',
+  );
   const project = await ok<{ projectId: number }>(
     await request.post('/api/v1/projects', {
       data: {
@@ -390,11 +392,15 @@ async function boundDocument(request: APIRequestContext): Promise<BoundDocument>
         periodKind: 'Monthly',
         timeZoneId: 'UTC',
         templateVersionId: draft.versionId,
-        periodPolicyId: policy?.id,
-        year: new Date().getUTCFullYear(),
+        periodPolicyId: policy.id,
+        year,
       },
     }),
     'проєкт',
+  );
+  await ok(
+    await request.put(`/api/v1/projects/${String(project.projectId)}/window`, { data: { offsetDays: 3600, reason: 'e2e: wide project window' } }),
+    'вікно проєкту',
   );
   await ok(await request.post(`/api/v1/projects/${String(project.projectId)}/activate`), 'активація проєкту');
   const structure = await ok<{ sheets: { id: number }[] }>(await request.get(`${base}/structure`), 'структура');
@@ -404,11 +410,7 @@ async function boundDocument(request: APIRequestContext): Promise<BoundDocument>
     }),
     'документ',
   );
-  const calendar = await ok<{ periods: { periodKey: number; state: string }[] }>(
-    await request.get(`/api/v1/projects/${String(project.projectId)}/periods`),
-    'календар',
-  );
-  const periodKey = (calendar.periods.find((item) => item.state === 'Open') ?? calendar.periods[0])?.periodKey ?? 0;
+  const periodKey = year * 100 + 1;
   const tables = await ok<{ tableInstanceId: number }[]>(
     await request.get(`/api/v1/documents/${String(document.documentId)}/tables?periodKey=${String(periodKey)}`),
     'таблиці',
@@ -425,7 +427,15 @@ async function boundDocument(request: APIRequestContext): Promise<BoundDocument>
   expect(boundCode, `прив'язана видима комірка: ${JSON.stringify(before.sourceCells)}`).toBeDefined();
   const bindingId = created.bindings.find((b) => b.columnCode === boundCode)?.id ?? 0;
   expect(bindingId).toBeGreaterThan(0);
-  seedPiValue(bindingId, tableInstanceId, before.periodKey, 650);
+  const seeded = seedPiValue(bindingId, tableInstanceId, before.periodKey, 650);
+
+  // Значення PI дійшло до зрізу (той самий API, що читає сітка) — інакше назвати, що саме не збіглося.
+  await expect
+    .poll(async () => (await slice(request, { documentId: document.documentId, tableInstanceId })).sourceCells?.[`R1:${boundCode!}`]?.piValue ?? null, {
+      timeout: 30_000,
+      message: `значення PI у зрізі: екземпляр ${String(tableInstanceId)}, період ${String(before.periodKey)}, прив'язка ${String(bindingId)}; sqlcmd: ${seeded}`,
+    })
+    .toMatch(/^650(\.0+)?$/);
 
   const offset = before.rows.some((row) => row.label !== null && row.label.length > 0) ? 1 : 0;
   const boundIndex = visible.indexOf(boundCode!);
@@ -442,16 +452,18 @@ async function boundDocument(request: APIRequestContext): Promise<BoundDocument>
   };
 }
 
-function seedPiValue(bindingId: number, tableInstanceId: number, periodKey: number, value: number): void {
+function seedPiValue(bindingId: number, tableInstanceId: number, periodKey: number, value: number): string {
   const server = process.env['ECR_E2E_SQL_SERVER'] ?? '';
   const database = process.env['ECR_E2E_SQL_DATABASE'] ?? '';
   const login = process.env['ECR_E2E_SQL_LOGIN'] ?? '';
+  expect(server, 'ECR_E2E_SQL_SERVER (tools/e2e-stand.ps1)').not.toBe('');
+  expect(database, 'ECR_E2E_SQL_DATABASE (tools/e2e-stand.ps1)').not.toBe('');
   const script = path.resolve(process.cwd(), '..', '..', 'tools', 'e2e', 'pi-cell-binding-value.sql');
   const args = ['-S', server, ...(login === '' ? ['-E'] : ['-U', login]), '-C', '-b', '-d', database, '-i', script, '-v',
     `BindingId=${String(bindingId)}`, `TableInstanceId=${String(tableInstanceId)}`, `PeriodKey=${String(periodKey)}`,
     `Value=${String(value)}`];
   try {
-    execFileSync('sqlcmd', args, { encoding: 'utf8', stdio: 'pipe' });
+    return execFileSync('sqlcmd', args, { encoding: 'utf8', stdio: 'pipe' }).replace(/\s+/g, ' ').trim();
   } catch (error) {
     const failure = error as { stdout?: string; stderr?: string };
     throw new Error(`sqlcmd (значення PI): ${failure.stdout ?? ''} ${failure.stderr ?? ''}`);
