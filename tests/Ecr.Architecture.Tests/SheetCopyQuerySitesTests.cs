@@ -98,6 +98,10 @@ public sealed partial class SheetCopyQuerySitesTests
             "B80: обраний документ-джерело року — екземпляри оригіналу (SheetCopyId == null), як у завантажувачі складу",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.cs"] =
             "B80 N4: затвердження місяця споживача — стани оригіналів аркушів (ApprovalState.SheetCopyId == null); копії не враховуються",
+        ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.States.cs"] =
+            "#1353: відбиток стану джерела (рядки і результати F_) і вибір документа-джерела — лише екземпляри оригіналу "
+            + "(SheetCopyId IS NULL), бо споживач читає з джерела лише оригінал (Hse400CompositionReader, DocumentSourceStore): "
+            + "зміна копії не змінює того, що читає споживач, і не має будити його перерахунок",
         ["src/Ecr.Infrastructure/Jobs/StaleApprovedDependentCheck.cs"] =
             "B80 N4: кандидати STALE_APPROVED_DEPENDENT — затверджені стани оригіналу аркуша (SheetCopyId == null), як у DocumentSourceIssues",
         ["src/Ecr.Infrastructure/Persistence/SourceImpactAssessor.cs"] =

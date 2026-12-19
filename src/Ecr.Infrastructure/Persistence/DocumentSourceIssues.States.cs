@@ -38,10 +38,65 @@ internal sealed partial class DocumentSourceIssues
     /// <param name="state">Відбиток.</param>
     internal static bool IsV2(string state) => state.Contains(ResultsMarkerV2, StringComparison.Ordinal);
 
-    /// <summary>Скільки записів тримає кеш відбитків (на процес; запис — документ-джерело × періоди × таблиці).</summary>
-    internal const int StateCacheLimit = 4096;
+    /// <summary>
+    /// Ключ налаштування: скільки записів тримає кеш відбитків (на процес; запис — документ-джерело × періоди × таблиці).
+    /// Значення — <c>appsettings.json</c>; не задано чи не число ≥ 1 — <see cref="StateCacheLimitFallback"/>.
+    /// </summary>
+    internal const string StateCacheLimitKey = "Jobs:Recalculation:SourceStateCacheLimit";
+
+    /// <summary>
+    /// Ключ налаштування: яку частку записів (відсотки, 1–100) кеш відбитків витісняє, коли досягнуто межі.
+    /// Значення — <c>appsettings.json</c>; не задано чи поза 1–100 — <see cref="StateCacheCompactionPercentFallback"/>.
+    /// </summary>
+    internal const string StateCacheCompactionPercentKey = "Jobs:Recalculation:SourceStateCacheCompactionPercent";
+
+    /// <summary>Запасна межа, коли ключа немає (тести без конфігурації); дорівнює значенню в <c>appsettings.json</c> — сторож.</summary>
+    internal const int StateCacheLimitFallback = 4096;
+
+    /// <summary>Запасна частка витіснення, коли ключа немає; дорівнює значенню в <c>appsettings.json</c> — сторож.</summary>
+    internal const int StateCacheCompactionPercentFallback = 25;
+
+    private static StateCacheSettings stateCacheSettings = new(StateCacheLimitFallback, StateCacheCompactionPercentFallback);
 
     private static MemoryCache stateCache = NewStateCache();
+
+    /// <summary>Межа й частка витіснення кешу відбитків.</summary>
+    /// <param name="Limit">Найбільше записів.</param>
+    /// <param name="CompactionPercent">Частка витіснення, відсотки.</param>
+    internal sealed record StateCacheSettings(int Limit, int CompactionPercent);
+
+    /// <summary>Чинні налаштування кешу відбитків (тести).</summary>
+    internal static StateCacheSettings CurrentStateCacheSettings => Volatile.Read(ref stateCacheSettings);
+
+    /// <summary>Налаштування кешу відбитків із конфігурації (<see cref="StateCacheLimitKey"/>, <see cref="StateCacheCompactionPercentKey"/>).</summary>
+    /// <param name="configuration">Конфігурація.</param>
+    internal static StateCacheSettings ReadStateCacheSettings(Microsoft.Extensions.Configuration.IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var limit = int.TryParse(configuration[StateCacheLimitKey], System.Globalization.NumberStyles.Integer,
+                        System.Globalization.CultureInfo.InvariantCulture, out var l) && l >= 1
+            ? l
+            : StateCacheLimitFallback;
+        var percent = int.TryParse(configuration[StateCacheCompactionPercentKey], System.Globalization.NumberStyles.Integer,
+                          System.Globalization.CultureInfo.InvariantCulture, out var p) && p is >= 1 and <= 100
+            ? p
+            : StateCacheCompactionPercentFallback;
+        return new StateCacheSettings(limit, percent);
+    }
+
+    /// <summary>Застосовує налаштування кешу відбитків (старт застосунку, тести): кеш створюється наново з новою межею.</summary>
+    /// <param name="settings">Налаштування.</param>
+    internal static void ConfigureStateCache(StateCacheSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (Volatile.Read(ref stateCacheSettings) == settings)
+        {
+            return; // той самий старт хоста вдруге (тести з кількома хостами) — кеш не скидати
+        }
+
+        Volatile.Write(ref stateCacheSettings, settings);
+        ClearStateCache();
+    }
 
     private static long stateComputations;
 
@@ -51,7 +106,11 @@ internal sealed partial class DocumentSourceIssues
     /// <summary>Скидає кеш відбитків стану джерела (тести).</summary>
     internal static void ClearStateCache() => Interlocked.Exchange(ref stateCache, NewStateCache()).Dispose();
 
-    private static MemoryCache NewStateCache() => new(new MemoryCacheOptions { SizeLimit = StateCacheLimit, CompactionPercentage = 0.25 });
+    private static MemoryCache NewStateCache()
+    {
+        var settings = Volatile.Read(ref stateCacheSettings);
+        return new(new MemoryCacheOptions { SizeLimit = settings.Limit, CompactionPercentage = settings.CompactionPercent / 100d });
+    }
 
     /// <summary>Документ-джерело, його таблиці зв'язки й періоди, чий відбиток потрібен.</summary>
     private sealed record StateSource(long DocumentId, List<int> TableIds, IReadOnlyCollection<int> Periods);

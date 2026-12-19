@@ -483,6 +483,10 @@ public static class DependencyInjection
             InteractiveReserved = Jobs.QuartzJobTypeLimiter.ReadInteractiveReserved(configuration),
         });
 
+        // ✎ integ-recalc-source-skew (#1353, правило «без хардкоду»): межа й частка витіснення кешу відбитків стану
+        // джерел — з конфігурації (Jobs:Recalculation:SourceStateCacheLimit / SourceStateCacheCompactionPercent).
+        Persistence.DocumentSourceIssues.ConfigureStateCache(Persistence.DocumentSourceIssues.ReadStateCacheSettings(configuration));
+
         services.AddQuartzHostedService(options =>
         {
             // ⚠ Дочекатися завершення задач при зупинці. Убитий посеред

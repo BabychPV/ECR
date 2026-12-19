@@ -49,6 +49,45 @@ public sealed class DocumentSourceStatesQueryCountTests(SqlServerFixture sql)
         Assert.Equal(link.StatePrefix, SourceLink.StatePrefixOfEdge(link.EdgeKey));
     }
 
+    /// <summary>
+    /// Правило «без хардкоду» (#1353): межа кешу відбитків — з налаштування
+    /// (<see cref="DocumentSourceIssues.StateCacheLimitKey"/>) і справді діє: з межею в один запис друге читання трьох
+    /// джерел знову рахує відбитки (на запит більше), із межею з <c>appsettings.json</c> — лише токени.
+    /// </summary>
+    /// <remarks>Мутація: у <c>NewStateCache</c> взяти <c>SizeLimit</c> із запасної константи замість налаштування — червоний.</remarks>
+    [Fact]
+    public async Task Межа_кешу_відбитків_з_налаштування_діє()
+    {
+        var world = await WorldAsync(extraSources: 2);
+        var before = DocumentSourceIssues.CurrentStateCacheSettings;
+        try
+        {
+            var roomy = await SecondReadCommandsAsync(world.Land.DocumentId);
+            DocumentSourceIssues.ConfigureStateCache(before with { Limit = 1 });
+            var tight = await SecondReadCommandsAsync(world.Land.DocumentId);
+
+            Assert.True(
+                tight > roomy,
+                $"Межа 1: друге читання — {tight} звернень, межа {before.Limit}: {roomy} — налаштування межі не доходить до кешу.");
+        }
+        finally
+        {
+            DocumentSourceIssues.ConfigureStateCache(before);
+        }
+    }
+
+    private async Task<int> SecondReadCommandsAsync(long documentId)
+    {
+        DocumentSourceIssues.ClearStateCache();
+        var counter = new DbCommandCounter();
+        await using var db = sql.CreateContext(counter);
+        var issues = new DocumentSourceIssues(db, DependencyGraphTestKit.Provider(db));
+        await issues.SourceStatesJsonAsync(documentId, [2099], CancellationToken.None);
+        counter.Tally.Reset();
+        await issues.SourceStatesJsonAsync(documentId, [2099], CancellationToken.None);
+        return counter.Tally.Snapshot().Total;
+    }
+
     private static List<string> Keys(string json)
         => [.. System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(json)!.Keys.Select(k => k[..k.LastIndexOf(':')]).Distinct()];
 
