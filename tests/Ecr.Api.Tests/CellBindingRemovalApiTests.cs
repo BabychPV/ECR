@@ -479,7 +479,7 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
 
         using var refused = await admin.PostAsJsonAsync(
             new Uri("/api/v1/cell-bindings", UriKind.Relative),
-            Body(new Stand(0, year.TableDefId, [.. year.MonthColumnDefIds], plain.EntityId, plain.Field, plain.Row)) );
+            Body(plain with { DraftId = 0, TableDefId = year.TableDefId, Months = [.. year.MonthColumnDefIds] }) );
         var refusal = await JsonAsync(refused);
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
         Assert.Equal("err.ECR-INT-0409.bindingRoutedTable", refusal.GetProperty("messageKey").GetString());
