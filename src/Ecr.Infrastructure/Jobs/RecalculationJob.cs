@@ -76,7 +76,9 @@ public sealed partial class RecalculationJob(
     IRecalculationRevalidation? revalidation = null,
     // ✎ project-window (етап 2): системне типове зміщення вікна й резолвер; без них (тести) — 45 і вбудований.
     IProjectWindowDefaults? windowDefaults = null,
-    IProjectWindowResolver? windowResolver = null) : IRecalculationJob
+    IProjectWindowResolver? windowResolver = null,
+    // PR4: process cache of template-version metadata (key = version + revision); without it (tests) — read per execution.
+    Application.Ports.IMetadataCache? metadataCache = null) : IRecalculationJob
 {
     [LoggerMessage(
         Level = LogLevel.Error,
@@ -232,6 +234,9 @@ public sealed partial class RecalculationJob(
     public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(progress);
+
+        // PR4 (W1): the reads of this execution get the recalculation MAXDOP hint (RecalcQueryHintInterceptor).
+        using var recalcQueries = Persistence.RecalcQueryScope.Enter();
 
         var request = Parse(payload);
 
@@ -2221,17 +2226,42 @@ public sealed partial class RecalculationJob(
         return keys;
     }
 
-    private async Task<OwnerReaderMetadata?> LoadOwnerReaderMetadataAsync(int templateVersionId, CancellationToken ct)
+    /// <summary>Cache kind of <see cref="VersionTablesAsync"/> in <see cref="Application.Ports.IMetadataCache"/>.</summary>
+    internal const string VersionTablesCacheKind = "recalc-version-tables";
+
+    /// <summary>Number of database reads of <see cref="VersionTablesAsync"/> (tests: the cache serves repeat executions).</summary>
+    internal int VersionTablesLoads { get; private set; }
+
+    /// <summary>
+    /// PR4 (SQL profile Q1): the tables of a template version with their columns. The old single query with
+    /// <c>Include(Columns)</c> produced a cartesian product (about 15 thousand rows per call, 495 thousand per press) and ran
+    /// once per execution. Now split queries, cached per template version AND revision (a published change or a draft edit
+    /// bumps the revision, and <c>IMetadataCache.InvalidateAsync</c> drops it). The cached tables are read-only.
+    /// </summary>
+    private Task<List<Domain.Entities.Configuration.TableDef>> VersionTablesAsync(int templateVersionId, CancellationToken ct)
     {
-        var tables = (await db.TableDefs
+        Task<List<Domain.Entities.Configuration.TableDef>> LoadAsync(CancellationToken token)
+        {
+            VersionTablesLoads++;
+            return db.TableDefs
                 .AsNoTracking()
+                .AsSplitQuery()
                 .Include(t => t.Columns)
                 .Where(t => !t.IsDeleted
                             && db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId == templateVersionId))
                 .OrderBy(t => t.Id)
                 .Take(MaxBindings)
-                .ToListAsync(ct)
-                .ConfigureAwait(false))
+                .ToListAsync(token);
+        }
+
+        return metadataCache is null
+            ? LoadAsync(ct)
+            : metadataCache.GetDerivedAsync(templateVersionId, VersionTablesCacheKind, LoadAsync, ct);
+    }
+
+    private async Task<OwnerReaderMetadata?> LoadOwnerReaderMetadataAsync(int templateVersionId, CancellationToken ct)
+    {
+        var tables = (await VersionTablesAsync(templateVersionId, ct).ConfigureAwait(false))
             .Where(t => monthRouter!.AppliesToTable(t) && t.Columns.Any(c => !c.IsDeleted && OwnerReadColumn(c.DataType)))
             .ToList();
         if (tables.Count == 0)

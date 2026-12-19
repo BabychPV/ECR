@@ -104,6 +104,40 @@ public sealed class RecalculationJobOwnerReadersQueryCountTests(SqlServerFixture
         Assert.Equal(1, cachedJob.OwnerReaderMetadataLoads);
     }
 
+    /// <summary>
+    /// PR4 (Q1): the tables of a template version are read once per version + revision for ALL executions sharing the
+    /// process cache; a published change (invalidation) reads them again. MUTATION: drop the cache branch in
+    /// <c>VersionTablesAsync</c> — the second execution reads again (red).
+    /// </summary>
+    [Fact]
+    public async Task PR4_таблиці_версії_читаються_раз_на_версію_для_всіх_виконань_і_знову_після_зміни()
+    {
+        var world = await ArrangeAsync(months: 4, rows: 2, aliasReader: false);
+        var memory = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
+        await using var cacheDb = world.Builder.CreateContext();
+        var cache = new Ecr.Infrastructure.Caching.MetadataCache(memory, cacheDb);
+
+        async Task<(IReadOnlyCollection<int> Readers, int Loads)> RunAsync(IMetadataCache? metadata)
+        {
+            await using var db = world.Builder.CreateContext();
+            var job = Job(db, metadata);
+            var readers = await job.ReaderPeriodsByYearAsync(world.Doc.DocumentId, [Period(1)], CancellationToken.None);
+            return (readers, job.VersionTablesLoads);
+        }
+
+        var uncached = await RunAsync(null);
+        var first = await RunAsync(cache);
+        var second = await RunAsync(cache);
+        await cache.InvalidateAsync(world.Doc.TemplateVersionId, CancellationToken.None);
+        var afterChange = await RunAsync(cache);
+
+        Assert.NotEmpty(uncached.Readers);
+        Assert.Equal(uncached.Readers.Order(), first.Readers.Order());
+        Assert.Equal(uncached.Readers.Order(), second.Readers.Order());
+        Assert.Equal(uncached.Readers.Order(), afterChange.Readers.Order());
+        Assert.Equal((1, 0, 1), (first.Loads, second.Loads, afterChange.Loads));
+    }
+
     private async Task<(int Queries, IReadOnlyList<int> Flagged, int MetadataLoads)> PlanQueriesAsync(
         int months, int rows, bool aliasReader)
     {
@@ -133,7 +167,7 @@ public sealed class RecalculationJobOwnerReadersQueryCountTests(SqlServerFixture
         return (counter.Count, [.. flagged.Order()], job.OwnerReaderMetadataLoads);
     }
 
-    private static RecalculationJob Job(EcrDbContext db)
+    private static RecalculationJob Job(EcrDbContext db, IMetadataCache? metadata = null)
     {
         var clock = new TestClock(At);
         var registry = Substitute.For<ITemplateLayoutRegistry>();
@@ -149,7 +183,8 @@ public sealed class RecalculationJobOwnerReadersQueryCountTests(SqlServerFixture
             clock,
             jobs: Substitute.For<IBackgroundJobScheduler>(),
             audit: new AuditWriter(db),
-            monthRouter: new MonthColumnRouter(db, Substitute.For<IConfiguration>(), registry))
+            monthRouter: new MonthColumnRouter(db, Substitute.For<IConfiguration>(), registry),
+            metadataCache: metadata)
         {
             CompletionBusyDelay = TimeSpan.Zero,
         };
