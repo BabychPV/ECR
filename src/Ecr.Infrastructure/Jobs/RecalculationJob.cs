@@ -3459,16 +3459,28 @@ public sealed partial class RecalculationJob(
     /// ✎ S1: the step reproduced the numbers of the previous current run of the document and period — record the run whose
     /// numbers they are (its own <c>NumbersChangedRunId</c>, else its Id). No previous document run — stays NULL (this run).
     /// </summary>
+    /// <remarks>
+    /// ✎ S1 review (HIGH): "the step wrote nothing" compares with the CURRENT cells, not with the previous run's numbers — an
+    /// incremental formula recalculation after an edit may already have rewritten the period. So the previous run counts only
+    /// if no cell of the document × period was written after it (<c>aud.CellChange.Id</c> above its
+    /// <c>CellChangeWatermark</c>, any origin); unknown watermark — not marked (the run is its own numbers).
+    /// </remarks>
     private Task<int> MarkNumbersUnchangedAsync(long runId, long documentId, int period, CancellationToken ct)
         => db.Database.ExecuteSqlAsync(
             $"""
             UPDATE calc.CalculationRun
-               SET NumbersChangedRunId = (SELECT TOP (1) COALESCE(p.NumbersChangedRunId, p.Id)
-                                            FROM calc.CalculationRun AS p
-                                           WHERE p.DocumentId = {documentId} AND p.PeriodKey = {period}
-                                             AND p.Status = {Domain.Entities.Calculations.CalculationRun.CurrentStatus} AND p.Id <> {runId}
-                                           ORDER BY p.Id DESC)
-             WHERE Id = {runId}
+               SET NumbersChangedRunId = prev.Numbers
+              FROM calc.CalculationRun
+             CROSS APPLY (SELECT TOP (1) COALESCE(p.NumbersChangedRunId, p.Id) AS Numbers, p.CellChangeWatermark
+                            FROM calc.CalculationRun AS p
+                           WHERE p.DocumentId = {documentId} AND p.PeriodKey = {period}
+                             AND p.Status = {Domain.Entities.Calculations.CalculationRun.CurrentStatus} AND p.Id <> {runId}
+                           ORDER BY p.Id DESC) AS prev
+             WHERE calc.CalculationRun.Id = {runId}
+               AND prev.CellChangeWatermark IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM aud.CellChange AS c
+                                WHERE c.DocumentId = {documentId} AND c.PeriodKey = {period}
+                                  AND c.Id > prev.CellChangeWatermark)
             """,
             ct);
 
