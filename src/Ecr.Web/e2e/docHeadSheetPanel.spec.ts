@@ -17,7 +17,8 @@ import { expect, test, type APIRequestContext, type APIResponse, type Page } fro
  *
  * ⛔ Без стенда файл ПАДАЄ (вхід/запити до API), а не пропускається (honesty-guard).
  */
-test.describe.configure({ mode: 'serial', timeout: 600_000 });
+// Не serial: перший червоний випадок не має пропускати решту (кожен випадок — окрема перевірка).
+test.describe.configure({ timeout: 600_000 });
 
 const Admin = { userName: 'e2e-admin', password: 'E2E-Adm1n-Work-2026!' };
 const Widths = [
