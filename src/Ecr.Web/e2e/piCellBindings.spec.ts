@@ -1,6 +1,7 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
+import path, { join } from 'node:path';
+import { expect, test, type APIRequestContext, type APIResponse, type Locator, type Page } from '@playwright/test';
 
 /**
  * ✎ integ-pi-binding-next (D-603): прив'язки комірок до PI у дизайнері шаблону на живому стенді.
@@ -9,6 +10,9 @@ import { expect, test, type APIRequestContext, type APIResponse, type Page } fro
  *   12 місяців → перелік однією групою → правка показує назву сутності → «Зняти всі» → чернетку відкинуто (204).
  * - AC-1/AC-U: річна розкладка (`YearWithMonthColumns`, «місяці в колонках») — вкладка «PI» пояснює, чому прив'язки
  *   немає, і не пропонує дії; рішення — сервера (`cell-binding-support`).
+ * - AC-3 (документ): опублікований власний шаблон, проєкт і документ — позначка PI у сітці, «Звідки це значення» з
+ *   значенням PI (кладе `tools/e2e/pi-cell-binding-value.sql` у тимчасову базу стенда, як синк), ручне значення з
+ *   причиною і повернення до PI.
  * - AC-4: «N днів до кінця місяця» = 45 — поле лишає введене, пояснює межу 1…28, кнопки не приймають вікно.
  *
  * ⚠ Сутність і тег кладе стенд (`tools/e2e/pi-raw-data-seed.sql`, `ECR_E2E_PI_ENTITY`). Шаблони — власні (унікальний
@@ -130,6 +134,60 @@ test.describe("прив'язки PI", () => {
       await page.request.delete(`/api/v1/template-versions/${String(draft.versionId)}`);
     }
   });
+  test("прив'язки PI: документ — позначка в сітці, «Звідки це значення», ручне значення й повернення до PI", async ({ page }) => {
+    test.skip(!sqlAvailable(), 'Значення PI кладе SQL стенда (ECR_E2E_SQL_*): tools/e2e-stand.ps1.');
+    test.slow();
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await signIn(page);
+    const doc = await boundDocument(page.request);
+
+    await page.goto(`/documents/${String(doc.documentId)}?periodKey=${String(doc.periodKey)}`);
+    await expect(page.locator('revo-grid:visible').first()).toBeVisible({ timeout: 60_000 });
+    const bound = cellAt(page, doc.boundCol, 0);
+    const plain = cellAt(page, doc.plainCol, 0);
+
+    // Позначка PI — лише на прив'язаній комірці; значення, згортка й час — словами в `title`.
+    await expect(bound).toHaveClass(/ecr-cell-pi/, { timeout: 30_000 });
+    await expect(bound).toHaveAttribute('title', /650/);
+    await expect(plain).not.toHaveClass(/ecr-cell-pi/);
+    await shot(page, 'doc-marker', 1366);
+
+    // «Звідки це значення»: блок прив'язки з тегом-вікном, значенням PI 650.
+    await bound.click();
+    await page.locator('[data-inspector-triggers]').getByRole('button', { name: /History/i }).click();
+    const aside = page.getByRole('complementary');
+    await aside.getByRole('tab').nth(2).click();
+    const block = aside.locator(`[data-cell-binding="${String(doc.bindingId)}"]`);
+    await expect(block).toBeVisible({ timeout: 30_000 });
+    await expect(block.locator('[data-cell-binding-pi]')).toHaveText(/^650(\.0+)?/);
+    await expect(block.locator('[data-cell-binding-override]')).toHaveCount(0);
+    await shot(page, 'doc-source', 1366);
+
+    // Ручне значення замість PI: причина обов'язкова, позначка ручного, сервер записав 700 і позначку.
+    await bound.click();
+    await page.waitForTimeout(200);
+    await page.keyboard.type('700');
+    await page.keyboard.press('Enter');
+    const reason = page.locator('textarea[data-formula-override-reason]');
+    await expect(reason, 'діалог причини').toBeVisible({ timeout: 10_000 });
+    await reason.fill('Meter replaced on site');
+    await page.locator('[data-formula-override-save]').click();
+    await expect(reason).toBeHidden();
+    await expect(bound).toHaveAttribute('data-formula-manual', 'true', { timeout: 15_000 });
+    await expect(bound).toHaveClass(/ecr-cell-pi/);
+    await expect
+      .poll(async () => (await slice(page.request, doc)).rows[0]?.cells[doc.boundCode], { timeout: 30_000 })
+      .toMatch(/^700(\.0+)?$/);
+
+    // Повернути значення з PI: позначка ручного зникає, прив'язка лишається.
+    await bound.click();
+    await page.locator('[data-restore-formula]').click();
+    await expect(bound).not.toHaveAttribute('data-formula-manual', 'true', { timeout: 30_000 });
+    await expect(bound).toHaveClass(/ecr-cell-pi/);
+    await expect
+      .poll(async () => Object.keys((await slice(page.request, doc)).formulaOverride?.manualCells ?? {}).length, { timeout: 30_000 })
+      .toBe(0);
+  });
 });
 
 interface Draft {
@@ -244,6 +302,160 @@ async function shot(page: Page, name: string, width: number): Promise<void> {
   if (ShotsDir === '') return;
   mkdirSync(ShotsDir, { recursive: true });
   await page.screenshot({ path: join(ShotsDir, `pi-bindings-${name}-${String(width)}.png`) });
+}
+
+interface BoundDocument {
+  readonly documentId: number;
+  readonly periodKey: number;
+  readonly tableInstanceId: number;
+  readonly bindingId: number;
+  readonly boundCode: string;
+  readonly boundCol: number;
+  readonly plainCol: number;
+}
+
+interface SliceView {
+  periodKey: number;
+  columns: { code: string }[];
+  rows: { rowKey: string; label: string | null; cells: Record<string, unknown> }[];
+  sourceCells?: Record<string, { bindingId: number }> | null;
+  formulaOverride?: { manualCells?: Record<string, unknown> | null } | null;
+}
+
+function sqlAvailable(): boolean {
+  return (process.env['ECR_E2E_SQL_SERVER'] ?? '') !== '' && (process.env['ECR_E2E_SQL_DATABASE'] ?? '') !== '';
+}
+
+async function slice(request: APIRequestContext, doc: Pick<BoundDocument, 'documentId' | 'tableInstanceId'>): Promise<SliceView> {
+  return ok<SliceView>(
+    await request.get(`/api/v1/documents/${String(doc.documentId)}/tables/${String(doc.tableInstanceId)}`),
+    'зріз',
+  );
+}
+
+const cellAt = (page: Page, col: number, row: number): Locator =>
+  page.locator(`revo-grid revogr-data[type="rgRow"] .rgCell[data-rgcol="${String(col)}"][data-rgrow="${String(row)}"]`);
+
+/**
+ * Власний опублікований шаблон (рядок R1 + 12 місячних колонок) → прив'язка рядка до тега стенда → проєкт, документ →
+ * значення PI 650 для прив'язаної комірки відкритого місяця (`tools/e2e/pi-cell-binding-value.sql`, як кладе синк).
+ */
+async function boundDocument(request: APIRequestContext): Promise<BoundDocument> {
+  const draft = await draftTemplate(request, 'PerPeriodInstance', false);
+  const base = `/api/v1/template-versions/${String(draft.versionId)}`;
+  // Колонка без прив'язки — для перевірки «позначка лише на прив'язаній».
+  await ok(
+    await request.put(`${base}/tables/${String(draft.tableId)}/columns/Q`, {
+      data: {
+        headerL10n: { en: 'Quantity' }, ordinal: 0, dataType: 'Decimal', isRequired: false, isReadOnly: false, isHidden: false,
+        precision: 18, scale: 2, defaultValue: null, displayFormat: null, lookupFilter: null, lookupRegistryDefId: null,
+        styleId: null, unitId: null,
+      },
+    }),
+    'колонка Q',
+  );
+  await ok(await request.post(`${base}/publish`, { data: { reason: "e2e: прив'язки PI у документі" } }), 'публікація');
+
+  const months = await ok<{ sheets: { tables: { id: number; columns: { id: number; code: string }[] }[] }[] }>(
+    await request.get(`${base}/structure`),
+    'структура',
+  );
+  const columns = months.sheets.flatMap((s) => s.tables).find((t) => t.id === draft.tableId)?.columns ?? [];
+  const created = await ok<{ bindings: { id: number; columnCode: string }[] }>(
+    await request.post('/api/v1/cell-bindings', {
+      data: {
+        rowKey: 'R1',
+        columnDefIds: columns.filter((c) => /^M\d+$/.test(c.code)).map((c) => c.id),
+        sourceEntityId: Number(EntityId),
+        sourceField: Tag,
+        aggregation: 'Sum',
+        isStep: false,
+        window: null,
+        allowManualOverride: true,
+        dryRun: false,
+      },
+    }),
+    "прив'язка рядка",
+  );
+
+  const stamp = String(Date.now());
+  const policies = await ok<{ id: number; code: string }[]>(await request.get('/api/v1/projects/period-policies'), 'політики');
+  const policy = policies.find((item) => item.code === 'ECR-Standard') ?? policies[0];
+  const project = await ok<{ projectId: number }>(
+    await request.post('/api/v1/projects', {
+      data: {
+        documentAccessMode: 'Legacy',
+        code: `E2EPibPrj${stamp}`,
+        nameL10n: { en: `E2E PI bindings ${stamp}` },
+        periodKind: 'Monthly',
+        timeZoneId: 'UTC',
+        templateVersionId: draft.versionId,
+        periodPolicyId: policy?.id,
+        year: new Date().getUTCFullYear(),
+      },
+    }),
+    'проєкт',
+  );
+  await ok(await request.post(`/api/v1/projects/${String(project.projectId)}/activate`), 'активація проєкту');
+  const structure = await ok<{ sheets: { id: number }[] }>(await request.get(`${base}/structure`), 'структура');
+  const document = await ok<{ documentId: number }>(
+    await request.post('/api/v1/documents', {
+      data: { projectId: project.projectId, sheetDefIds: structure.sheets.map((s) => s.id), templateVersionId: draft.versionId },
+    }),
+    'документ',
+  );
+  const calendar = await ok<{ periods: { periodKey: number; state: string }[] }>(
+    await request.get(`/api/v1/projects/${String(project.projectId)}/periods`),
+    'календар',
+  );
+  const periodKey = (calendar.periods.find((item) => item.state === 'Open') ?? calendar.periods[0])?.periodKey ?? 0;
+  const tables = await ok<{ tableInstanceId: number }[]>(
+    await request.get(`/api/v1/documents/${String(document.documentId)}/tables?periodKey=${String(periodKey)}`),
+    'таблиці',
+  );
+  const tableInstanceId = tables[0]?.tableInstanceId ?? 0;
+
+  // Видима прив'язана комірка зрізу — та, яку показує сітка (колонки місяців у зрізі визначає сервер).
+  const before = await slice(request, { documentId: document.documentId, tableInstanceId });
+  const visible = before.columns.map((c) => c.code);
+  const boundCode = Object.keys(before.sourceCells ?? {})
+    .filter((key) => key.startsWith('R1:'))
+    .map((key) => key.slice(3))
+    .find((code) => visible.includes(code));
+  expect(boundCode, `прив'язана видима комірка: ${JSON.stringify(before.sourceCells)}`).toBeDefined();
+  const bindingId = created.bindings.find((b) => b.columnCode === boundCode)?.id ?? 0;
+  expect(bindingId).toBeGreaterThan(0);
+  seedPiValue(bindingId, tableInstanceId, before.periodKey, 650);
+
+  const offset = before.rows.some((row) => row.label !== null && row.label.length > 0) ? 1 : 0;
+  const boundIndex = visible.indexOf(boundCode!);
+  expect(visible, 'колонка без прив\'язки').toContain('Q');
+
+  return {
+    documentId: document.documentId,
+    periodKey: before.periodKey,
+    tableInstanceId,
+    bindingId,
+    boundCode: boundCode!,
+    boundCol: boundIndex + offset,
+    plainCol: visible.indexOf('Q') + offset,
+  };
+}
+
+function seedPiValue(bindingId: number, tableInstanceId: number, periodKey: number, value: number): void {
+  const server = process.env['ECR_E2E_SQL_SERVER'] ?? '';
+  const database = process.env['ECR_E2E_SQL_DATABASE'] ?? '';
+  const login = process.env['ECR_E2E_SQL_LOGIN'] ?? '';
+  const script = path.resolve(process.cwd(), '..', '..', 'tools', 'e2e', 'pi-cell-binding-value.sql');
+  const args = ['-S', server, ...(login === '' ? ['-E'] : ['-U', login]), '-C', '-b', '-d', database, '-i', script, '-v',
+    `BindingId=${String(bindingId)}`, `TableInstanceId=${String(tableInstanceId)}`, `PeriodKey=${String(periodKey)}`,
+    `Value=${String(value)}`];
+  try {
+    execFileSync('sqlcmd', args, { encoding: 'utf8', stdio: 'pipe' });
+  } catch (error) {
+    const failure = error as { stdout?: string; stderr?: string };
+    throw new Error(`sqlcmd (значення PI): ${failure.stdout ?? ''} ${failure.stderr ?? ''}`);
+  }
 }
 
 function escapeRegExp(text: string): string {
