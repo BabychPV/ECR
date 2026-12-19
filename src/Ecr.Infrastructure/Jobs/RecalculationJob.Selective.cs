@@ -1,4 +1,4 @@
-﻿// src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs
+// src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs
 using System.Globalization;
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
