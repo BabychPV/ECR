@@ -70,21 +70,39 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                     THEN NULL ELSE DATEDIFF_BIG(millisecond, inserted.AvailableAt, SYSUTCDATETIME()) END
         """;
 
-    /// <summary>Переклейм простроченої <c>Running</c>: Attempt не чіпає, ReclaimCount + 1 (правка Б).</summary>
-    internal const string ReclaimSql = """
-        /* ecr:jobqueue-reclaim */
-        WITH candidate AS (
-            SELECT TOP (1) q.*
-            FROM itg.JobProgress AS q WITH (ROWLOCK, READPAST, UPDLOCK)
-            WHERE q.Lane = @lane AND q.Lane IS NOT NULL
-              AND q.[State] = 'Running' AND q.LeaseUntil < CAST(SYSUTCDATETIME() AS datetime2(3))
-              AND q.CancelRequestedAt IS NULL
-              AND ISNULL(q.ReclaimCount, 0) < @maxReclaims
-            ORDER BY q.AvailableAt, q.EnqueueSeq, q.JobId)
-        UPDATE candidate SET
-        """ + "\n" + ClaimSet + "\n" + """
-            , ReclaimCount = ISNULL(ReclaimCount, 0) + 1
-        """ + "\n" + ClaimOutput + ";";
+    /// <summary>
+    /// Переклейм простроченої <c>Running</c>: Attempt не чіпає, ReclaimCount + 1 (правка Б). ✎ integ-calc-trigger-batch (AC-5):
+    /// ОДИН запит на всі лейни claim (<c>@lane0</c>…), а не запит на лейн: порядок — лейн у порядку викликача
+    /// (<c>JobWorker.Rotate</c>, J1-04), далі FIFO лейна — той самий вибір, що давав прохід по лейнах (перший лейн із
+    /// простроченою задачею, у ньому — найраніша). Задачі під чужим локом пропускає READPAST, як і доти.
+    /// </summary>
+    /// <param name="laneCount">Скільки лейнів у claim (1…<see cref="JobLanes.All"/>).</param>
+    /// <param name="exceptFanOut">Без дітей розкладу (<see cref="ClaimExceptFanOutAsync"/>).</param>
+    /// <returns>Текст запиту з параметрами <c>@lane0</c>…<c>@lane{n-1}</c>.</returns>
+    internal static string ReclaimSqlFor(int laneCount, bool exceptFanOut)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(laneCount, 1);
+        var lanes = string.Join(", ", Enumerable.Range(0, laneCount).Select(i => $"@lane{i}"));
+        var rank = laneCount == 1
+            ? string.Empty
+            : "CASE q.Lane " + string.Concat(Enumerable.Range(0, laneCount - 1).Select(i => $"WHEN @lane{i} THEN {i} "))
+              + $"ELSE {laneCount - 1} END, ";
+        return """
+            /* ecr:jobqueue-reclaim */
+            WITH candidate AS (
+                SELECT TOP (1) q.*
+                FROM itg.JobProgress AS q WITH (ROWLOCK, READPAST, UPDLOCK)
+            """ + "\n" + $"    WHERE q.Lane IN ({lanes}) AND q.Lane IS NOT NULL" + "\n" + """
+                  AND q.[State] = 'Running' AND q.LeaseUntil < CAST(SYSUTCDATETIME() AS datetime2(3))
+                  AND q.CancelRequestedAt IS NULL
+                  AND ISNULL(q.ReclaimCount, 0) < @maxReclaims
+            """ + "\n" + (exceptFanOut ? "      AND q.FanOutParentJobId IS NULL\n" : string.Empty)
+            + $"    ORDER BY {rank}q.AvailableAt, q.EnqueueSeq, q.JobId)" + "\n" + """
+            UPDATE candidate SET
+            """ + "\n" + ClaimSet + "\n" + """
+                , ReclaimCount = ISNULL(ReclaimCount, 0) + 1
+            """ + "\n" + ClaimOutput + ";";
+    }
 
     /// <summary>
     /// Захоплення <c>Queued</c>: один UPDATE по CTE TOP(1). NOT EXISTS — БЕЗ
@@ -860,10 +878,6 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         IReadOnlyCollection<string> lanes, string owner, TimeSpan lease, CancellationToken ct)
         => ClaimCoreAsync(lanes, owner, lease, exceptFanOut: true, ct);
 
-    /// <summary>Переклейм без дітей розкладу (<see cref="ClaimExceptFanOutAsync"/>).</summary>
-    internal static readonly string ReclaimExceptFanOutSql = ReclaimSql.Replace(
-        "ORDER BY q.AvailableAt, q.EnqueueSeq, q.JobId)", "AND q.FanOutParentJobId IS NULL\n    ORDER BY q.AvailableAt, q.EnqueueSeq, q.JobId)", StringComparison.Ordinal);
-
     private async Task<ClaimedJob?> ClaimCoreAsync(
         IReadOnlyCollection<string> lanes, string owner, TimeSpan lease, bool exceptFanOut, CancellationToken ct)
     {
@@ -949,9 +963,10 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         try
         {
             // Прострочені Running першими — по всіх лейнах, далі Queued.
-            foreach (var (sql, reclaimed) in new[] { (exceptFanOut ? ReclaimExceptFanOutSql : ReclaimSql, true), (ClaimQueuedSql, false) })
+            // ✎ integ-calc-trigger-batch (AC-5): переклейм — ОДНИМ запитом на всі лейни (порядок лейнів — викликача), Queued — по лейнах.
+            foreach (var (sql, reclaimed) in new[] { (ReclaimSqlFor(ordered.Length, exceptFanOut), true), (ClaimQueuedSql, false) })
             {
-                foreach (var lane in ordered)
+                foreach (var lane in reclaimed ? ordered.Take(1) : ordered)
                 {
                     // ⛔ AN-123 (L1-04): у лейні з пріоритетом спершу його задачі (імпорт Excel
                     // перед експортами), далі — звичайний FIFO.
@@ -1055,6 +1070,10 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                             {
                                 Bind(p, lane);
                                 p.Add("@heavyLimit", SqlDbType.Int).Value = heavySystem;
+                                for (var i = 0; reclaimed && i < ordered.Length; i++)
+                                {
+                                    p.Add($"@lane{i}", SqlDbType.VarChar, JobLanes.MaxLength).Value = ordered[i];
+                                }
                             },
                             r => Read(r, reclaimed),
                             ct)
