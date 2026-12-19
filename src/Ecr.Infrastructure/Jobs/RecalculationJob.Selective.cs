@@ -225,27 +225,33 @@ public sealed partial class RecalculationJob
         CancellationToken ct, IReadOnlyCollection<int>? alsoRecomputed = null)
     {
         var reads = await CrossReadsAsync(request.DocumentId, ct).ConfigureAwait(false);
-        var flagged = await ChangedMonthsCoreAsync(request, candidates, yearOpen, forced, reads, ct)
+
+        // ✎ S1 (SQL profile 19.12): the screen month is always computed, but by itself it does NOT wake later readers — only if
+        // its inputs really changed (then it is among the changed months). Numbers changed by the step itself without input
+        // changes are handled by the step (ExtendWithLaterReadersAsync only when the step's numbers change). So the detector
+        // measures the screen month too.
+        var changed = await ChangedMonthsCoreAsync(request, candidates, yearOpen, [], reads, ct)
             .ConfigureAwait(false);
 
-        // ✎ Огляд H1: місяць, що рахується зараз (чи вже є в плані), міняє числа, які читають ПІЗНІШІ місяці (формули з
-        // [Period:-k], [Period:#k], місячна розрахункова колонка іншого місяця) — і вони в план, транзитивно.
-        var sources = flagged.Concat(alsoRecomputed ?? []).ToHashSet();
+        // ✎ Review H1: a changed month (or one already in the plan) changes numbers that LATER months read (formulas with
+        // [Period:-k], [Period:#k], another month's computed month column) — they join the plan, transitively.
+        var sources = changed.Concat(alsoRecomputed ?? []).ToHashSet();
         for (var grew = true; grew;)
         {
             grew = false;
-            foreach (var reader in candidates.Where(q => !flagged.Contains(q)).ToList())
+            foreach (var reader in candidates.Where(q => !changed.Contains(q)).ToList())
             {
                 if (sources.Any(owner => reads(owner, reader)))
                 {
-                    flagged.Add(reader);
+                    changed.Add(reader);
                     sources.Add(reader);
                     grew = true;
                 }
             }
         }
 
-        return flagged;
+        changed.UnionWith(candidates.Intersect(forced));
+        return changed;
     }
 
     private async Task<HashSet<int>> ChangedMonthsCoreAsync(

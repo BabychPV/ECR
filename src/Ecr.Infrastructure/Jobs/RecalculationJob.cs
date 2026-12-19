@@ -422,6 +422,11 @@ public sealed partial class RecalculationJob(
 
         // ✎ PERF-01/02: відкриті періоди скоупу ланцюжка і рішення плану (одне на виконання кроку).
         IReadOnlyList<int> openPeriods = [];
+
+        // ✎ S1: the step after which later readers may be appended, and whether its numbers changed (formula cells; methodology
+        // results — stepResultsChanged at the step's run completion).
+        (int Step, IReadOnlyList<int> Open, bool FormulasChanged)? extendAfterStep = null;
+        var stepResultsChanged = false;
         ChainPlanDecision? chainDecision = null;
 
         // ✎ PSS-04: прогрес кроку — частина шкали всього ланцюжка (зроблені періоди + цей + решта).
@@ -698,12 +703,12 @@ public sealed partial class RecalculationJob(
 
                 // ✎ PERF-01 (D-564a, огляд H1): план вужчий за рік — пізніші місяці, що читають обчислені числа цього кроку
                 // (формули з [Period:-k]/[Period:#k], місячні розрахункові колонки), дописуються в план (CrossReadsAsync).
+                // ✎ S1 (SQL profile 19.12): only if the step's numbers really changed — formula cells here, methodology results at
+                // run completion (StepResultsChangedAsync); an unchanged month does not wake later readers.
                 if (chain && stepPeriod is { } extendFrom && stepChanged is not null
                     && openPeriods.Any(p => p > extendFrom && !remaining.Contains(p)))
                 {
-                    remaining = await ExtendWithLaterReadersAsync(docRequest, extendFrom, openPeriods, remaining, ct)
-                        .ConfigureAwait(false);
-                    chainProgress!.Total = chainProgress.Done + 1 + remaining.Count;
+                    extendAfterStep = (extendFrom, openPeriods, stepChanged.GetValueOrDefault(extendFrom) is { Count: > 0 });
                 }
 
                 await progress
@@ -976,6 +981,13 @@ public sealed partial class RecalculationJob(
                                     await ResultChangesAsync(run.Id, period, guards, attemptChanges, submittedChanges, token)
                                         .ConfigureAwait(false);
                                     periodResultChanges = attemptChanges;
+
+                                    // ✎ S1: did the step change methodology results — while the old ones are still current (before the switch).
+                                    if (extendAfterStep is { Step: var step, FormulasChanged: false } && step == period)
+                                    {
+                                        stepResultsChanged = await StepResultsChangedAsync(run.Id, guards, token)
+                                            .ConfigureAwait(false);
+                                    }
                                 },
                                 purgeLater: supersededRuns)
                             .ConfigureAwait(false);
@@ -1011,6 +1023,15 @@ public sealed partial class RecalculationJob(
             if ((chain ? stepPeriod : request.DocumentId > 0 ? request.PeriodKey : null) is { } computed)
             {
                 await SettleParkedAsync(request.DocumentId, computed, ct).ConfigureAwait(false);
+            }
+
+            // ✎ PERF-01 (D-564a, review H1) + S1: a plan narrower than the year — later months that read the step's computed numbers
+            // join the plan (CrossReadsAsync), but only if the step really changed numbers (formulas or methodology results).
+            if (extendAfterStep is { } extend && (extend.FormulasChanged || stepResultsChanged))
+            {
+                remaining = await ExtendWithLaterReadersAsync(request, extend.Step, extend.Open, remaining, ct)
+                    .ConfigureAwait(false);
+                chainProgress!.Total = chainProgress.Done + 1 + remaining.Count;
             }
 
             // ✎ LAND-YEAR L2b: читач (скрипт, колонка Calculated чужого місяця) порахований від результатів періоду-власника,
@@ -3422,6 +3443,24 @@ public sealed partial class RecalculationJob(
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// ✎ S1: whether the step's new run changed at least one methodology number (any document of the step) — the same
+    /// symmetric difference as <see cref="ResultChangesAsync"/>, before the run switch. No methodologies in the step — no change.
+    /// </summary>
+    private async Task<bool> StepResultsChangedAsync(long runId, IReadOnlyList<SheetGuard> guards, CancellationToken ct)
+    {
+        foreach (var byDocument in guards.Where(g => g.Bindings.Count > 0).GroupBy(g => g.DocumentId))
+        {
+            var methodologies = byDocument.SelectMany(g => g.Bindings).Select(b => b.MethodologyId).Distinct().ToList();
+            if ((await runs.ChangedResultsAsync(runId, byDocument.Key, methodologies, ct).ConfigureAwait(false)).Count > 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
