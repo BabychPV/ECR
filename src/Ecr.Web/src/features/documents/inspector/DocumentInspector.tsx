@@ -621,37 +621,43 @@ function InspectorTriggers({
   const label = triggerLabel(totals, checked, single);
   // ✎ doc-header-redesign: кнопки — у ряду «Next step» шапки (місце сталої ширини), без окремого рядка над сіткою.
   const slot = useHeadSlot('inspector');
+  // ✎ fx-sheet-header-ui: «Discussion · History» — у своєму місці ПІД кнопками дій (праворуч); Issues лишається в ряду з діями.
+  const belowSlot = useHeadSlot('inspectorBelow');
+  const split = slot !== null && belowSlot !== null;
 
-  const group = (
-    <Group gap="xs" justify="flex-end" wrap="nowrap" data-inspector-triggers="">
-      <Button
-        ref={issuesButton}
-        size="xs"
-        variant={tab === 'issues' ? 'light' : 'subtle'}
-        color={tone}
-        // CL-15 (B-1): нейтральний стан — токен теми `dimmed` (контраст ≥ 4,5:1 в обох темах), не `gray.6`.
-        {...(tone === 'gray' ? { c: 'dimmed' } : {})}
-        aria-pressed={tab === 'issues'}
-        title={
-          totals.document === 0 && !checked
-            ? t('inspector.notValidatedTitle')
-            : t('inspector.issues.triggerTitle', { sheet: totals.sheet, document: totals.document })
-        }
-        leftSection={
-          <Glyph
-            d={
-              totals.document === 0 && checked
-                ? 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12.5l3 3 5-6'
-                : 'M12 4l9 16H3zM12 10v4M12 17v.5'
-            }
-          />
-        }
-        onClick={onIssues}
-        data-inspector-issues={totals.document === 0 && !checked ? 'none' : String(totals.document)}
-        data-inspector-issues-sheet={totals.sheet}
-      >
-        {label}
-      </Button>
+  const issuesButtonElement = (
+    <Button
+      ref={issuesButton}
+      size="xs"
+      variant={tab === 'issues' ? 'light' : 'subtle'}
+      color={tone}
+      // CL-15 (B-1): нейтральний стан — токен теми `dimmed` (контраст ≥ 4,5:1 в обох темах), не `gray.6`.
+      {...(tone === 'gray' ? { c: 'dimmed' } : {})}
+      aria-pressed={tab === 'issues'}
+      title={
+        totals.document === 0 && !checked
+          ? t('inspector.notValidatedTitle')
+          : t('inspector.issues.triggerTitle', { sheet: totals.sheet, document: totals.document })
+      }
+      leftSection={
+        <Glyph
+          d={
+            totals.document === 0 && checked
+              ? 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12.5l3 3 5-6'
+              : 'M12 4l9 16H3zM12 10v4M12 17v.5'
+          }
+        />
+      }
+      onClick={onIssues}
+      data-inspector-issues={totals.document === 0 && !checked ? 'none' : String(totals.document)}
+      data-inspector-issues-sheet={totals.sheet}
+    >
+      {label}
+    </Button>
+  );
+
+  const secondary = (
+    <>
       {extra}
       <ActionIcon
         size="sm"
@@ -664,10 +670,37 @@ function InspectorTriggers({
       >
         <Glyph d="M3.5 12a8.5 8.5 0 1 0 2.8-6.3M3 4v5h5M12 8v4l3 2" />
       </ActionIcon>
-    </Group>
+    </>
   );
 
-  return slot === null ? group : createPortal(group, slot);
+  if (!split) {
+    // Місць шапки немає (окремий рендер, чанк шапки ще вантажиться) — усе разом, як було.
+    const group = (
+      <Group gap="xs" justify="flex-end" wrap="nowrap" data-inspector-triggers="">
+        {issuesButtonElement}
+        {secondary}
+      </Group>
+    );
+
+    return slot === null ? group : createPortal(group, slot);
+  }
+
+  return (
+    <>
+      {createPortal(
+        <Group gap="xs" justify="flex-end" wrap="nowrap" data-inspector-triggers="">
+          {issuesButtonElement}
+        </Group>,
+        slot,
+      )}
+      {createPortal(
+        <Group gap="xs" justify="flex-end" wrap="nowrap" data-inspector-triggers="" data-inspector-row="below">
+          {secondary}
+        </Group>,
+        belowSlot,
+      )}
+    </>
+  );
 }
 
 /**

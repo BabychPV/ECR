@@ -36,6 +36,7 @@ export function DocumentToolbar({
   pending = false,
   fixedActions = false,
   tools,
+  below,
 }: {
   /** Стан документа й аркуша ліворуч (чип, прогрес, збереження). */
   readonly status?: ReactNode;
@@ -60,6 +61,12 @@ export function DocumentToolbar({
    * блоком дій і НЕ замінюються скелетом, поки дії вантажаться.
    */
   readonly tools?: ReactNode;
+  /**
+   * ✎ fx-sheet-header-ui (людина, live b89: «перенеси Discussion і History під кнопки Approve»): другорядні інструменти — окремим
+   * рядком ПІД кнопками дій, праворуч (місце Discussion · History інспектора). Рядок завжди в одному вузлі з діями, тож не рухає
+   * їх і не залежить від вмісту.
+   */
+  readonly below?: ReactNode;
 }): JSX.Element {
   const items = more.filter((item): item is JSX.Element => item !== null);
 
@@ -81,16 +88,24 @@ export function DocumentToolbar({
         </Group>
       )}
 
-      {/* ⚠ Контейнер дій — той самий вузол і в скелеті, і в остаточній формі: замінюється лише вміст. */}
-      <Group
-        gap="xs"
-        wrap="nowrap"
-        data-testid="document-actions"
-        {...(tools === undefined ? { ml: 'auto' } : {})}
-        className={fixedActions ? 'ecr-doc-actions ecr-doc-actions--fixed' : 'ecr-doc-actions'}
-      >
-        {pending ? <ActionsPlaceholder /> : <ActionsContent items={items} primary={primary}>{children}</ActionsContent>}
-      </Group>
+      {/* ✎ fx-sheet-header-ui: дії + рядок «Discussion · History» під ними — одна колонка, притиснута праворуч. */}
+      <div className="ecr-doc-right" data-testid="document-right" {...(tools === undefined ? { style: { marginInlineStart: 'auto' } } : {})}>
+        {/* ⚠ Контейнер дій — той самий вузол і в скелеті, і в остаточній формі: замінюється лише вміст. */}
+        <Group
+          gap="xs"
+          wrap="nowrap"
+          data-testid="document-actions"
+          className={fixedActions ? 'ecr-doc-actions ecr-doc-actions--fixed' : 'ecr-doc-actions'}
+        >
+          {pending ? <ActionsPlaceholder /> : <ActionsContent items={items} primary={primary}>{children}</ActionsContent>}
+        </Group>
+
+        {below !== undefined && (
+          <div className="ecr-doc-below" data-testid="document-head-below">
+            {below}
+          </div>
+        )}
+      </div>
     </Group>
   );
 }

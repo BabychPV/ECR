@@ -151,15 +151,14 @@ export function TableNavigator({
               value={(progress.filled / progress.total) * 100}
               aria-label={t('grid.tree.tablesFilledSheet', { filled: progress.filled, total: progress.total })}
             />
+            {/* ✎ fx-sheet-header-ui (людина, live b89): рядок переноситься, а не виходить за панель на тулбар сітки; «· Issues: N» — одним шматком. */}
             <div className="ecr-tnav-progress-line" data-testid="table-navigator-progress">
               <span>{t('grid.tree.tablesFilledSheet', { filled: progress.filled, total: progress.total })}</span>
               {issues !== null && issues > 0 && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className={(progress.errors ?? 0) > 0 ? 'ecr-tnav-bad' : 'ecr-tnav-warn'}>
-                    {t('grid.tree.issues', { count: issues })}
-                  </span>
-                </>
+                <span className={(progress.errors ?? 0) > 0 ? 'ecr-tnav-bad' : 'ecr-tnav-warn'}>
+                  <span aria-hidden="true">· </span>
+                  {t('grid.tree.issues', { count: issues })}
+                </span>
               )}
             </div>
           </>

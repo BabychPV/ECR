@@ -42,6 +42,7 @@
 
 .ecr-tnav-progress {
   display: grid;
+  min-width: 0;
   gap: 4px;
   padding: 8px 12px;
   border-bottom: 1px solid var(--ecr-border);
@@ -49,10 +50,19 @@
 
 .ecr-tnav-progress-line {
   display: flex;
-  align-items: center;
-  gap: 4px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 4px;
+  min-width: 0;
   font-size: calc(12px * var(--ecr-fs, 1));
   color: var(--ecr-muted);
+  /* ✎ fx-sheet-header-ui: рядок переноситься всередині панелі (раніше nowrap — вилазив на тулбар сітки; «Issues: 1» не було видно). */
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ecr-tnav-progress-line > .ecr-tnav-bad,
+.ecr-tnav-progress-line > .ecr-tnav-warn {
   white-space: nowrap;
 }
 
