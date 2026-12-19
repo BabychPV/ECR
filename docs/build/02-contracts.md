@@ -2932,7 +2932,7 @@ public interface IMethodologyVersionDeletionStore
 `Template.Publish`). Усі три методи — в одній транзакції: версія під `UPDLOCK, HOLDLOCK`;
 домен (`TemplateVersion.EnsureDiscardable`) пропускає лише `Draft`; будь-яке посилання поза
 конфігурацією версії (проєкт, документ, маршрут погодження, зріз, мапінг `ext.*`, вхід
-методики, клон від неї) — відмова `409 err.ECR-TMPL-0409.discardVersionInUse` з переліком; лише
+методики, клон від неї) — відмова `409 err.ECR-TMPL-0409.discardUsedBy.<вид>` (`projects`, `documents`, `clone`, `mappings`, `structure`; ✎ integ-pi-binding-next — перелік таблиць лише в подробиці `usages`); лише
 тоді структура `cfg.*` і ресурсні гранти аркушів/таблиць/колонок видаляються одним пакетом (FK —
 `NO ACTION`). Слід — `aud.SecurityEvent` (`TemplateVersionDiscarded`). Повноту переліків проти
 живого графа FK тримає `TemplateVersionDiscardStoreTests`.
@@ -4563,7 +4563,8 @@ public interface ISourceEventMapStore
 | Маршрут | Право | Що робить |
 |---|---|---|
 | `GET tables/{tableDefId}/cell-bindings` | `Integration.View`/`Manage` | чинні прив'язки таблиці (колонка, місяць, рядок, мапінг, сутність і поле, згортка, `isStep`, `window`, `allowManualOverride`, `rowVersion`); таблиці немає — `404 err.ECR-INT-0405.table` |
-| `POST cell-bindings` | `Integration.Manage` + грант `Manage` на кожен проєкт таблиці | `{rowKey, columnDefIds[1..12], sourceEntityId, sourceField, aggregation (8 видів), isStep, window (CalendarMonth \| Custom: зсув місяця, день, година початку й кінця), allowManualOverride = true, dryRun}` → `201 {dryRun, fieldMap {id, created, isActive}, bindings[], windowPreview}` (пробний — `200`, нічого не пише, `id = 0`); `404 ECR-INT-0405` (`column`, `table`), `ECR-INT-0404` (`sourceEntity`); `409 ECR-INT-0409` (`bindingTargetIsFormula`, `bindingTargetHasLegacyMap`, `bindingRoutedTable` — таблиця Q-17, `bindingCellTaken`); `422 ECR-INT-0422` (`bindingNotMonthColumn`, `bindingTargetNotNumeric`, `bindingColumnsNotOneTable`, `bindingRowNotFound` — фіксована таблиця без такого `cfg.RowDef`, `cellWindow.partOutOfRange`, `cellWindow.lengthOutOfRange`), `ECR-REQ-0422` (`cellBindingRequestInvalid`) |
+| `GET tables/{tableDefId}/cell-binding-support` | `Integration.View`/`Manage` | ✎ integ-pi-binding-next: `{bindable, reasonKey, table}` — чи приймає таблиця прив'язки; той самий роутер Q-17, що й відмова `bindingRoutedTable` у `POST` (`reasonKey = piBinding.routedTable`); клієнт ховає дію й пояснює ДО форми; таблиці немає — `404 err.ECR-INT-0405.table` |
+| `POST cell-bindings` | `Integration.Manage` + грант `Manage` на кожен проєкт таблиці | `{rowKey, columnDefIds[1..12], sourceEntityId, sourceField, aggregation (8 видів), isStep, window (CalendarMonth \| Custom: зсув місяця, день, година початку й кінця), allowManualOverride = true, dryRun}` → `201 {dryRun, fieldMap {id, created, isActive}, bindings[], windowPreview}` (пробний — `200`, нічого не пише, `id = 0`); `404 ECR-INT-0405` (`column`, `table`), `ECR-INT-0404` (`sourceEntity`); `409 ECR-INT-0409` (`bindingTargetIsFormula`, `bindingTargetHasLegacyMap`, `bindingRoutedTable` — таблиця Q-17, `bindingCellTaken`); `422 ECR-INT-0422` (`bindingNotMonthColumn`, `bindingTargetNotNumeric`, `bindingColumnsNotOneTable`, `bindingRowNotFound` — фіксована таблиця без такого `cfg.RowDef`, `cellWindow.partOutOfRange`, `cellWindow.daysBeforeEndOutOfRange` — «N днів до кінця місяця» поза 1…28, `{field, days, max}`, `cellWindow.lengthOutOfRange`), `ECR-REQ-0422` (`cellBindingRequestInvalid`) |
 | `PUT cell-bindings/{id}` | те саме | `{aggregation, isStep, window, allowManualOverride, rowVersion}`; комірка й тег — ключ і не змінюються; знята чи відсутня — `404 err.ECR-INT-0404.cellBinding`; `rowVersion` не збігається — `409 err.ECR-INT-0409.cellBindingConcurrency` |
 | `DELETE cell-bindings/{id}` | те саме | `204`; знімає (`IsActive = 0`), значення PI й позначки ручного значення лишаються |
 | `POST cell-bindings/window-preview` | `Integration.View`/`Manage` | `{year (2000..2100), window, tableDefId?}` → межі 12 місяців (`localFrom`/`localTo` без зони, `fromUtc`/`toUtc`) у поясі проєкту таблиці (найменший Id; без таблиці чи її проєкту — пояс майданчика за `RoleValidityCalendar.SiteZoneOf`; немає й його — `SourceDryRunHandler.DefaultTimeZoneId`) тим самим `CellWindowRule.Resolve`, що й синк; `422 err.ECR-REQ-0422.cellWindowPreviewYear` |
@@ -5874,6 +5875,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `PUT` | `/api/v1/row-window-maps/{id}` | `Integration.Manage` | 7 |
 | `DELETE` | `/api/v1/row-window-maps/{id}` | `Integration.Manage` | 7 |
 | `GET` | `/api/v1/tables/{tableDefId}/cell-bindings` | `Integration.View` | 7 |
+| `GET` | `/api/v1/tables/{tableDefId}/cell-binding-support` | `Integration.View` | 7 |
 | `POST` | `/api/v1/cell-bindings` | `Integration.Manage` | 7 |
 | `PUT` | `/api/v1/cell-bindings/{id}` | `Integration.Manage` | 7 |
 | `DELETE` | `/api/v1/cell-bindings/{id}` | `Integration.Manage` | 7 |

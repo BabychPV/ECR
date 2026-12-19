@@ -5,6 +5,7 @@ using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
+using Ecr.Application.Sources;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Errors;
 
@@ -24,6 +25,7 @@ namespace Ecr.Application.Templates;
 /// </remarks>
 public sealed class DiscardTemplateVersionHandler(
     ITemplateVersionDiscardStore store,
+    ICollectionStore sources,
     IAccessDecisionService access,
     IUnitOfWork uow,
     IAuditWriter audit,
@@ -67,7 +69,48 @@ public sealed class DiscardTemplateVersionHandler(
                 throw InUse(version.Version, usages);
             }
 
+            // ✎ integ-pi-binding-next (review HIGH-3): a version's "raw" mapping is deleted together with it. If PI points were
+            // already collected for the mapping (the same "entity + path" predicate as DELETE mapping; ONE query for all of them),
+            // it is NOT deleted: per the human's decision it moves to the source version column with the same code and unit, so
+            // the points stay explained. No such column: refusal that names the user's action. Mappings are under XLOCK until commit.
+            var owned = await store.LockOwnedFieldMapsAsync(templateVersionId, innerCt).ConfigureAwait(false);
+            var withData = owned.Count == 0
+                ? []
+                : await sources.MapsWithCollectedDataAsync([.. owned.Select(m => m.Id)], innerCt).ConfigureAwait(false);
+
+            var repoint = await store.RepointFieldMapsToSourceAsync(
+                templateVersionId, version.ClonedFromVersionId, withData, innerCt).ConfigureAwait(false);
+            if (repoint.Unmatched.Count > 0)
+            {
+                var first = repoint.Unmatched[0];
+                throw CollectedWithoutSourceColumn(
+                    version.Version, owned.First(m => m.Id == first.FieldMapId).SourceField, first.ColumnCode, repoint.Unmatched.Count);
+            }
+
             var deleted = await store.DeleteAsync(templateVersionId, innerCt).ConfigureAwait(false);
+
+            // A moved mapping gets MappingRepointed (old and new state); the other removed ones get MappingDeleted, as DELETE mapping.
+            var moved = repoint.Repointed.ToDictionary(r => r.FieldMapId);
+            foreach (var map in owned.Where(m => moved.ContainsKey(m.Id)))
+            {
+                var target = moved[map.Id];
+                await IntegrationConfigAudit.WriteAsync(
+                    audit, clock, currentUser, IntegrationConfigAudit.FieldMapType, map.Id, RepointedEventType,
+                    IntegrationConfigAudit.Snapshot(map),
+                    IntegrationConfigAudit.Snapshot(map, target.NewColumnDefId),
+                    IntegrationConfigAudit.Reason(
+                        "integrationAudit.fieldMapRepointed", ("field", map.SourceField), ("version", version.Version)),
+                    innerCt).ConfigureAwait(false);
+            }
+
+            foreach (var map in owned.Where(m => !moved.ContainsKey(m.Id)))
+            {
+                await IntegrationConfigAudit.WriteAsync(
+                    audit, clock, currentUser, IntegrationConfigAudit.FieldMapType, map.Id, DeleteEntityFieldMapHandler.DeletedEventType,
+                    IntegrationConfigAudit.Snapshot(map), newJson: null,
+                    IntegrationConfigAudit.Reason("integrationAudit.fieldMapDeleted", ("field", map.SourceField), ("entity", map.SourceEntityId)),
+                    innerCt).ConfigureAwait(false);
+            }
 
             await audit.WriteSecurityEventAsync(
                 new SecurityEventRecord(
@@ -91,6 +134,54 @@ public sealed class DiscardTemplateVersionHandler(
         await metadataCache.InvalidateAsync(templateVersionId, ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// ✎ integ-pi-binding-next: audit event — a draft mapping with collected points was moved to a column of the source version.
+    /// </summary>
+    public const string RepointedEventType = "MappingRepointed";
+
+    /// <summary>
+    /// 409: PI points were already collected for the tag, and the source version has no column with the same code and unit.
+    /// </summary>
+    /// <param name="version">Version number.</param>
+    /// <param name="tag">Tag (source field) of the first such mapping.</param>
+    /// <param name="column">Code of the draft column.</param>
+    /// <param name="count">How many such mappings.</param>
+    /// <returns>Exception to throw.</returns>
+    internal static DomainException CollectedWithoutSourceColumn(string version, string tag, string column, int count)
+        => new(
+            ErrorCodes.TemplateFrozen,
+            $"Draft {version} cannot be discarded: PI data was already collected for tag '{tag}', and the source version has no column '{column}' with the same unit ({count} mapping(s)).",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-TMPL-0409.discardCollectedNoSourceColumn",
+                ["version"] = version,
+                ["tag"] = tag,
+                ["column"] = column,
+                ["count"] = count,
+            });
+
+    /// <summary>
+    /// ✎ integ-pi-binding-next AC-2: usage kind → refusal text key. The user sees WHAT holds the version (projects, document
+    /// data, a clone, source mappings, structure of other versions), not SQL table names; the raw list stays in the details
+    /// (<c>usages</c>) for diagnostics. The first kind in order is the most important for the user's decision.
+    /// </summary>
+    internal static readonly IReadOnlyList<(string MessageKey, Func<string, bool> Matches)> UsageKinds =
+    [
+        ("err.ECR-TMPL-0409.discardUsedBy.projects", t => t is "doc.Project" or "doc.ProjectTemplateVersion" or "doc.ProjectTemplate"),
+        ("err.ECR-TMPL-0409.discardUsedBy.documents", t => t.StartsWith("doc.", StringComparison.Ordinal) || t.StartsWith("arc.", StringComparison.Ordinal)
+                           || t.StartsWith("wf.", StringComparison.Ordinal) || t is "calc.SubmissionSnapshot" or "ext.CellSourceValue"),
+        ("err.ECR-TMPL-0409.discardUsedBy.clone", t => t is "cfg.TemplateVersion"),
+        ("err.ECR-TMPL-0409.discardUsedBy.mappings", t => t.StartsWith("ext.", StringComparison.Ordinal)),
+    ];
+
+    /// <summary>Refusal text key for a usage kind; the rest (other versions' structure, methodology inputs) is <c>structure</c>.</summary>
+    /// <param name="tables">Tables that hold the version.</param>
+    internal static string UsageMessageKey(IEnumerable<string> tables)
+    {
+        var list = tables.ToList();
+        return UsageKinds.FirstOrDefault(k => list.Any(k.Matches)).MessageKey ?? "err.ECR-TMPL-0409.discardUsedBy.structure";
+    }
+
     /// <summary>409: версію тримає щось поза її конфігурацією.</summary>
     /// <param name="version">Номер версії.</param>
     /// <param name="usages">Вид використання → кількість.</param>
@@ -105,7 +196,7 @@ public sealed class DiscardTemplateVersionHandler(
             $"Чернетку {version} не можна відкинути: на неї посилаються {list}.",
             new Dictionary<string, object?>
             {
-                ["messageKey"] = "err.ECR-TMPL-0409.discardVersionInUse",
+                ["messageKey"] = UsageMessageKey(usages.Keys),
                 ["version"] = version,
                 ["usages"] = list,
             });

@@ -835,6 +835,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<string>("ModulesProfileJson")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<long?>("NumbersChangedRunId")
+                        .HasColumnType("bigint");
+
                     b.Property<int?>("PeriodKey")
                         .HasColumnType("int");
 

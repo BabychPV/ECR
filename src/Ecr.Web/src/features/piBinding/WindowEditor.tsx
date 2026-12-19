@@ -9,6 +9,7 @@ import { cellBindingKeys } from './bindingQueries';
 import {
   MaxDaysBeforeEnd,
   presetOf,
+  sameWindow,
   windowOfPreset,
   WindowPresets,
   type DaysBeforeEnd,
@@ -24,6 +25,8 @@ export interface WindowEditorProps {
   /** Таблиця — за її проєктом сервер бере пояс; `null` — пояс майданчика. */
   readonly tableDefId: number | null;
   readonly disabled?: boolean | undefined;
+  /** ✎ integ-pi-binding-next AC-2: only these months in the boundaries table (editing one cell); without it, all 12. */
+  readonly months?: readonly number[] | undefined;
 }
 
 function presetLabel(preset: WindowPreset): string {
@@ -67,6 +70,11 @@ function partLabel(part: Part): string {
   }
 }
 
+/** N "days before month end" — an integer 1…MaxDaysBeforeEnd. */
+export function validDaysBeforeEnd(raw: string | number): boolean {
+  return typeof raw === 'number' && Number.isInteger(raw) && raw >= 1 && raw <= MaxDaysBeforeEnd;
+}
+
 function localText(value: string): string {
   return value.replace('T', ' ');
 }
@@ -77,15 +85,21 @@ function localText(value: string): string {
  *
  * ⚠ Прев'ю — ОДИН запит на зміну (після паузи `PreviewDebounceMs`), а не по запиту на місяць: сервер віддає рік цілком.
  */
-export function WindowEditor({ value, onChange, tableDefId, disabled = false }: WindowEditorProps): JSX.Element {
+export function WindowEditor({ value, onChange, tableDefId, disabled = false, months }: WindowEditorProps): JSX.Element {
   const initial = presetOf(value);
   const [preset, setPreset] = useState<WindowPreset>(initial.preset);
   const [shiftDay, setShiftDay] = useState<number>(initial.shiftDay);
   const [monthEnd, setMonthEnd] = useState<DaysBeforeEnd>(initial.monthEnd);
+  // ✎ integ-pi-binding-next AC-4 (tester b89): input outside 1..28 does not vanish silently — it stays in the field with an explanation.
+  const [monthEndRaw, setMonthEndRaw] = useState<Readonly<Record<'start' | 'end', string | number>>>(initial.monthEnd);
   const [year, setYear] = useState<number>(() => new Date().getFullYear());
 
-  const [debounced] = useDebouncedValue(value, PreviewDebounceMs);
-  const [debouncedYear] = useDebouncedValue(year, PreviewDebounceMs);
+  // ✎ integ-pi-binding-next AC-4 (LOW, tester b89): `leading` — the first change (a preset choice) goes to the preview at once; only
+  // a series of changes (typing digits) waits for a pause. Otherwise for 400 ms the table showed the PREVIOUS preset's boundaries.
+  const [debounced] = useDebouncedValue(value, PreviewDebounceMs, { leading: true });
+  const [debouncedYear] = useDebouncedValue(year, PreviewDebounceMs, { leading: true });
+  // Until the preview catches up with the form, do not show another window's boundaries.
+  const settled = sameWindow(debounced, value) && debouncedYear === year;
 
   const preview = useQuery({
     queryKey: cellBindingKeys.preview(tableDefId, debouncedYear, debounced),
@@ -146,11 +160,19 @@ export function WindowEditor({ value, onChange, tableDefId, disabled = false }: 
                 min={1}
                 max={MaxDaysBeforeEnd}
                 allowDecimal={false}
-                value={monthEnd[side]}
+                value={monthEndRaw[side]}
                 disabled={disabled}
+                clampBehavior="none"
+                description={t('piBinding.window.daysBeforeEndHint', { max: MaxDaysBeforeEnd })}
+                error={
+                  validDaysBeforeEnd(monthEndRaw[side])
+                    ? undefined
+                    : t('piBinding.window.daysBeforeEndRange', { max: MaxDaysBeforeEnd })
+                }
                 data-testid={`window-month-end-${side}`}
                 onChange={(raw) => {
-                  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1 || raw > MaxDaysBeforeEnd) return;
+                  setMonthEndRaw((prev) => ({ ...prev, [side]: raw }));
+                  if (typeof raw !== 'number' || !validDaysBeforeEnd(raw)) return;
                   const next = { ...monthEnd, [side]: raw };
                   setMonthEnd(next);
                   onChange(windowOfPreset('monthEnd', value, shiftDay, next));
@@ -203,7 +225,9 @@ export function WindowEditor({ value, onChange, tableDefId, disabled = false }: 
         />
       </Group>
 
-      {preview.isError ? (
+      {!settled ? (
+        <Skeleton height={120} radius="sm" data-testid="window-preview-pending" />
+      ) : preview.isError ? (
         <Alert color="statusError" role="alert" data-testid="window-preview-error">
           {problemText(preview.error).detail ?? problemText(preview.error).title}
         </Alert>
@@ -219,7 +243,9 @@ export function WindowEditor({ value, onChange, tableDefId, disabled = false }: 
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {preview.data.months.map((m) => (
+            {preview.data.months
+              .filter((m) => months === undefined || months.includes(m.month))
+              .map((m) => (
               <Table.Tr key={m.month}>
                 <Table.Td>M{m.month}</Table.Td>
                 <Table.Td ff="monospace">{localText(m.localFrom)}</Table.Td>

@@ -33,6 +33,14 @@ export type UpdateCellBindingRequest = components['schemas']['UpdateCellBindingC
 /** Запит меж вікна на рік; `tableDefId` — пояс проєкту таблиці. */
 export type CellWindowPreviewRequest = components['schemas']['CellWindowPreviewRequest'];
 
+/** ✎ integ-pi-binding-next AC-1: whether the table's cells can be bound (Q-17 cannot) and the server's explanation key. */
+export type CellBindingSupport = components['schemas']['CellBindingSupportDto'];
+
+/** Binding support for a table — the server's decision (version layout); the client does not guess it. */
+export function fetchCellBindingSupport(tableDefId: number): Promise<CellBindingSupport> {
+  return apiFetch<CellBindingSupport>(`/api/v1/tables/${tableDefId}/cell-binding-support`);
+}
+
 /** Чинні прив'язки таблиці шаблону. */
 export function fetchCellBindings(tableDefId: number): Promise<CellBinding[]> {
   return apiFetch<CellBinding[]>(`/api/v1/tables/${tableDefId}/cell-bindings`);

@@ -8,6 +8,7 @@ const fetchCellBindings = vi.fn<(tableDefId: number) => Promise<unknown>>();
 vi.mock('@/features/piBinding/bindingApi', () => ({
   fetchCellBindings: (id: number) => fetchCellBindings(id),
   deactivateCellBinding: vi.fn(),
+  fetchCellBindingSupport: async () => ({ bindable: true, reasonKey: null, table: 'Flares' }),
 }));
 
 import { TableBindingsPanel } from '../TableBindingsPanel';

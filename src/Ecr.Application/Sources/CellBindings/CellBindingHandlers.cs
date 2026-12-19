@@ -320,7 +320,7 @@ public sealed class CreateCellBindingsHandler(
     /// </summary>
     private void RefuseRoutedTable(TableDef table)
     {
-        if (monthRouter is { Enabled: true } && monthRouter.AppliesToTable(table))
+        if (CellBindingSupportHandler.IsRouted(monthRouter, table))
         {
             throw new BusinessRuleException(
                 ErrorCodes.EntityFieldMapStateConflict,

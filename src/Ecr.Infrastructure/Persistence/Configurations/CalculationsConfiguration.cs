@@ -612,6 +612,9 @@ public sealed class CalculationRunConfiguration : IEntityTypeConfiguration<Calcu
         // ✎ P-1123-20: стан джерел, які бачив прогін (відбитки на документ × період джерела), JSON.
         builder.Property(x => x.SourceStateJson).HasColumnType("nvarchar(max)");
 
+        // S1: the run whose numbers this run reproduced unchanged (NULL - this run itself; older rows - NULL).
+        builder.Property(x => x.NumbersChangedRunId);
+
         // ⛔ Унікальний ФІЛЬТРОВАНИЙ індекс — той самий прийом, що вже тримає
         // «поточний зріз» у `UX_ReportSnapshot_Current`. Доти інваріант
         // «актуальний прогін на область — щонайбільше один» не тримало НІЩО:

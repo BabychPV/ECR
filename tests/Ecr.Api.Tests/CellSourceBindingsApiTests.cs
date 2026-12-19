@@ -219,7 +219,7 @@ public sealed class CellSourceBindingsApiTests(SqlServerFixture sql)
             window = new { kind = "Custom", startMonthOffset = -1, startDay = -28, startHour = 0, endMonthOffset = 0, endDay = 0, endHour = 0 },
         });
         Assert.Equal(422, (int)tooFar.StatusCode);
-        Assert.Equal("err.ECR-INT-0422.cellWindow.partOutOfRange", (await JsonAsync(tooFar)).GetProperty("messageKey").GetString());
+        Assert.Equal("err.ECR-INT-0422.cellWindow.daysBeforeEndOutOfRange", (await JsonAsync(tooFar)).GetProperty("messageKey").GetString());
 
         var badYear = await viewer.PostAsJsonAsync(Preview, new { year = 1900 });
         Assert.Equal(422, (int)badYear.StatusCode);

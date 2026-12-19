@@ -160,6 +160,9 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         Assert.Equal([202603], planned.ChainPlan!);
 
         await CrossReadAsync(document, kind: 5, offset: 3);
+
+        // S1: the March step must really change its numbers to wake later readers.
+        _valueShift = 1;
         while (await StepAsync(builder, host, Press, steps, null))
         {
         }

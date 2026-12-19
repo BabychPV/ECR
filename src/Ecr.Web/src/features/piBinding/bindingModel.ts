@@ -175,3 +175,82 @@ export function createRequestOf(
 ): CreateCellBindingsRequest {
   return { ...base, columnDefIds: ok.map((c) => c.id), dryRun: false };
 }
+
+/**
+ * ✎ integ-pi-binding-next AC-2 (tester b88): a row's bindings with the same tag, aggregation and window are one group in the
+ * list (12 nearly identical lines per table row read as noise). Order: row, then tag; months inside by number.
+ */
+export interface BindingGroup {
+  readonly key: string;
+  readonly rowKey: string;
+  readonly bindings: readonly CellBinding[];
+}
+
+/** Group key: row, entity and tag, aggregation, series shape, window (all six boundaries). */
+export function bindingGroupKey(b: CellBinding): string {
+  const w = b.window;
+  return [
+    b.rowKey,
+    b.sourceEntityId,
+    b.sourceField,
+    b.aggregation,
+    b.isStep ? 1 : 0,
+    w.kind,
+    w.startMonthOffset,
+    w.startDay,
+    w.startHour,
+    w.endMonthOffset,
+    w.endDay,
+    w.endHour,
+  ].join('|');
+}
+
+/** Groups the table's bindings (see `BindingGroup`). */
+export function groupBindings(list: readonly CellBinding[]): BindingGroup[] {
+  const groups = new Map<string, CellBinding[]>();
+  for (const b of list) {
+    const key = bindingGroupKey(b);
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, [b]);
+    else group.push(b);
+  }
+
+  return [...groups.entries()]
+    .map(([key, bindings]) => ({
+      key,
+      rowKey: bindings[0]!.rowKey,
+      bindings: [...bindings].sort((a, b) => (a.monthNumber ?? 0) - (b.monthNumber ?? 0)),
+    }))
+    .sort(
+      (a, b) =>
+        a.rowKey.localeCompare(b.rowKey) ||
+        a.bindings[0]!.sourceField.localeCompare(b.bindings[0]!.sourceField) ||
+        a.key.localeCompare(b.key),
+    );
+}
+
+/** The group's months in short: continuous ranges "M1–M6", single ones "M9"; without a month number, the column code. */
+export function monthsSummary(bindings: readonly CellBinding[]): string {
+  const months = bindings
+    .map((b) => b.monthNumber)
+    .filter((m): m is number => typeof m === 'number')
+    .sort((a, b) => a - b);
+  const parts: string[] = [];
+  let start: number | null = null;
+  let prev: number | null = null;
+  const flush = (): void => {
+    if (start !== null && prev !== null) parts.push(start === prev ? `M${start}` : `M${start}–M${prev}`);
+  };
+  for (const m of months) {
+    if (prev !== null && m === prev + 1) {
+      prev = m;
+      continue;
+    }
+    flush();
+    start = m;
+    prev = m;
+  }
+  flush();
+
+  return [...parts, ...bindings.filter((b) => typeof b.monthNumber !== 'number').map((b) => b.columnCode)].join(', ');
+}
