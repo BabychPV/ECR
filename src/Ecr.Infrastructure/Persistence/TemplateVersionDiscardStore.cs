@@ -3,6 +3,7 @@ using System.Data.Common;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.External;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -150,6 +151,12 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
         SELECT Tbl, N FROM @out WHERE N > 0;
         """;
 
+    // Ті самі мапінги @M, що їх видалить DeleteSql, — під XLOCK до коміту (FK нової прив'язки на них чекає).
+    private const string OwnedMapsSql = ScopeSql + """
+
+        SELECT m.Id FROM ext.EntityFieldMap m WITH (XLOCK, ROWLOCK, HOLDLOCK) WHERE m.Id IN (SELECT Id FROM @M);
+        """;
+
     private const string DeleteSql = ScopeSql + """
 
         DECLARE @B TABLE (Id int PRIMARY KEY);
@@ -231,6 +238,38 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
     /// <inheritdoc />
     public Task<IReadOnlyDictionary<string, int>> FindUsagesAsync(int templateVersionId, CancellationToken ct)
         => RunAsync(UsageSql, templateVersionId, ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<EntityFieldMap>> LockOwnedFieldMapsAsync(int templateVersionId, CancellationToken ct)
+    {
+        var ids = new List<int>();
+        await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await using DbCommand command = db.Database.GetDbConnection().CreateCommand();
+            command.CommandText = OwnedMapsSql;
+            command.CommandTimeout = 600;
+            command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = "@v";
+            parameter.Value = templateVersionId;
+            command.Parameters.Add(parameter);
+
+            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                ids.Add(reader.GetInt32(0));
+            }
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync().ConfigureAwait(false);
+        }
+
+        return ids.Count == 0
+            ? []
+            : await db.EntityFieldMaps.AsNoTracking().Where(m => ids.Contains(m.Id)).OrderBy(m => m.Id).ToListAsync(ct).ConfigureAwait(false);
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<string, int>> DeleteAsync(int templateVersionId, CancellationToken ct)
