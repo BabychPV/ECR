@@ -766,13 +766,13 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
 
         // ⛔ D-603: мапінг — «якір збору» прив'язок комірок до PI (`ext.CellSourceBinding`, FK Restrict). Без цієї
         // перевірки видалення падало б порушенням FK (500); відмова — та сама 409 стану мапінгу, з числом прив'язок.
-        // ✎ integ-pi-binding-next AC-1: тримають лише ЧИННІ прив'язки. Зняті (IsActive = 0) без даних документів —
-        // слід налаштування (він у журналі структурних змін), видаляються разом із мапінгом; зняті, на яких лежать значення
-        // PI чи позначки ручних значень, — історія документів: мапінг лишається (відмова, вихід — пауза).
-        // ⛔ Гонка з CreateCellBindings, що бере цей самий мапінг: під RCSI «порахував — видалив» не бачив незакоміченої
-        // прив'язки, і видалення мапінгу падало FK_CSB_Map (500). Тому: рядок мапінгу — XLOCK до коміту (нова прив'язка
-        // чекає на перевірці FK і після коміту отримує 404 fieldMap, а не 500), лічильник — UPDLOCK, HOLDLOCK (читає
-        // останнє закомічене й чекає на чужу незакомічену прив'язку, а не пропускає її знімком).
+        // ✎ integ-pi-binding-next AC-1: only ACTIVE bindings hold the mapping. Removed ones (IsActive = 0) without document data
+        // are a configuration trace (it is in the structure change log) and are deleted with the mapping; removed ones that carry
+        // PI values or manual-value marks are document history: the mapping stays (refusal; the way out is pause).
+        // ⛔ Race with CreateCellBindings taking the same mapping: under RCSI "count, then delete" did not see an uncommitted
+        // binding, and the mapping delete failed on FK_CSB_Map (500). Hence: the mapping row is XLOCKed until commit (a new binding
+        // waits on the FK check and after commit gets 404 fieldMap, not 500), and the count uses UPDLOCK, HOLDLOCK (reads the
+        // latest committed state and waits for another transaction's uncommitted binding instead of skipping it via a snapshot).
         await db.Database
             .ExecuteSqlInterpolatedAsync($"SELECT 1 FROM ext.EntityFieldMap WITH (XLOCK, ROWLOCK, HOLDLOCK) WHERE Id = {map.Id};", ct)
             .ConfigureAwait(false);
@@ -789,7 +789,7 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         {
             throw new Ecr.Application.Errors.BusinessRuleException(
                 Ecr.Domain.Errors.ErrorCodes.EntityFieldMapStateConflict,
-                $"Мапінг поля «{map.SourceField}» пояснює значення {history} знятих прив'язок у документах: призупиніть його.",
+                $"Mapping of field '{map.SourceField}' explains values of {history} removed bindings in documents: pause it.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-INT-0409.mappingHasBindingHistory",
@@ -811,7 +811,7 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                 });
         }
 
-        // Зняті прив'язки без даних (перевірено вище) — FK Restrict, тож спершу вони; та сама транзакція обробника.
+        // Removed bindings without data (checked above) are FK Restrict, so they go first; same handler transaction.
         await db.CellSourceBindings
             .Where(b => b.EntityFieldMapId == map.Id && !b.IsActive)
             .ExecuteDeleteAsync(ct).ConfigureAwait(false);
@@ -823,11 +823,11 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 547 })
         {
-            // Останній рубіж (блокування вище його не мали б допустити): нова прив'язка встигла раніше — та сама 409.
+            // Last line of defence (the locks above should not allow it): a new binding got in first — the same 409.
             db.Entry(map).State = EntityState.Detached;
             throw new Ecr.Application.Errors.BusinessRuleException(
                 Ecr.Domain.Errors.ErrorCodes.EntityFieldMapStateConflict,
-                $"Мапінг поля «{map.SourceField}» щойно отримав прив'язку комірки до PI: спершу зніміть її.",
+                $"Mapping of field '{map.SourceField}' has just received a cell binding to PI: remove it first.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-INT-0409.mappingHasCellBindings",
@@ -871,12 +871,12 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
             return [];
         }
 
-        // Той самий предикат, що CountCollectedAsync (SourceEntityId + SourcePath = поле мапінгу). ⚡ План перевірено
-        // (SHOWPLAN): на кожен Id — Clustered Index Seek PK_EntityFieldMap → TOP (1) Index Seek UQ_RawDataPoint; без
-        // підказок оптимізатор на малій статистиці обирав Index Scan усього UQ_RawDataPoint (Stream Aggregate по тегах).
+        // The same predicate as CountCollectedAsync (SourceEntityId + SourcePath = the mapping's field). ⚡ Plan checked
+        // (SHOWPLAN): per Id a Clustered Index Seek on PK_EntityFieldMap → TOP (1) Index Seek on UQ_RawDataPoint; without hints
+        // the optimizer chose an Index Scan of the whole UQ_RawDataPoint on small statistics (Stream Aggregate per tag).
         var ids = JsonSerializer.Serialize(fieldMapIds.Distinct().ToArray());
-        // SqlQueryRaw з {0} — параметр, не конкатенація (ids — лише int із серіалізатора); без композиції EF (OPTION
-        // у підзапиті недопустимий). Межа вибірки — сам перелік ids.
+        // SqlQueryRaw with {0} is a parameter, not concatenation (ids are ints from the serializer); no EF composition (OPTION
+        // is not allowed in a subquery). The id list itself bounds the result.
         return await db.Database
             .SqlQueryRaw<int>(
                 """

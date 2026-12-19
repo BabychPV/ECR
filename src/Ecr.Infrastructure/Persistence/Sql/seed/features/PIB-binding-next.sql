@@ -1,4 +1,4 @@
--- PIB:binding-next ── ru/kz: integ-pi-binding-next — повне зняття прив'язок, таблиці Q-17, групи, «N днів»; власна порція ──
+-- PIB:binding-next ── ru/kz: integ-pi-binding-next — full binding removal, Q-17 tables, groups, "N days"; own portion ──
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
@@ -42,7 +42,7 @@ SELECT v.[Key], v.Lang, v.Val
 OPTION (RECOMPILE);
 GO
 -- PIB:binding-next ── кінець секції ──
--- PIB:binding-next ── en: ru/kz — порцією PIB:binding-next вище ──
+-- PIB:binding-next ── en: ru/kz are in the PIB:binding-next portion above ──
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
@@ -69,7 +69,7 @@ OPTION (RECOMPILE);
 GO
 -- PIB:binding-next ── кінець секції ──
 
--- PIB:binding-next ── прибрані ключі: відмова «відкинути чернетку» показувала сирі назви таблиць SQL ({usages}); замінено на
+-- PIB:binding-next ── removed keys: the "discard draft" refusal showed raw SQL table names ({usages}); replaced by
 -- err.ECR-TMPL-0409.discardUsedBy.* ──
 INSERT INTO #UiRemoved ([Key], Lang, OldVal)
 SELECT v.[Key], v.Lang, v.OldVal
