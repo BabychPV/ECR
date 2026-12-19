@@ -2,6 +2,7 @@
 using System.Collections.Concurrent;
 using System.Data;
 using System.Globalization;
+using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Integration;
@@ -794,6 +795,69 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         SELECT @jobId, @outcome;
         """;
 
+    /// <summary>
+    /// ✎ integ-calc-trigger-batch: пакет постановок ОДНИМ зверненням — рядки з <c>@batch</c> (JSON) у табличну змінну, далі
+    /// для кожного рядка (у порядку <c>Ord</c>) — ДОСЛІВНО тіло <see cref="EnqueueSql"/> зі своєю вкладеною транзакцією, тим
+    /// самим UPDLOCK+HOLDLOCK цілі, злиттям і витісненням. Відрізняється лише одним: дубль ключа (2601/2627 — HOLDLOCK не
+    /// спрацював) не перериває пакет — рядок позначається <c>Outcome = -1</c>, і викликач ставить його поштучно (той самий
+    /// повтор, що в <see cref="EnqueueAsync"/>). Інша помилка — <c>THROW</c>, як і поштучно.
+    /// </summary>
+    internal static readonly string EnqueueBatchSql = BuildEnqueueBatchSql();
+
+    /// <summary>Рядків в одному зверненні <see cref="EnqueueBatchSql"/> (більше — кілька звернень).</summary>
+    internal const int EnqueueBatchSize = 500;
+
+    private static string BuildEnqueueBatchSql()
+    {
+        const string Marker = "/* ecr:jobqueue-enqueue */";
+        const string Result = "SELECT @jobId, @outcome;";
+        if (EnqueueSql.Split(Marker).Length != 2 || EnqueueSql.Split(Result).Length != 2)
+        {
+            // ⛔ Текст постановки змінили — гучна відмова, а не пакет, що тихо розійшовся з поштучним.
+            throw new InvalidOperationException("Пакет постановки: у EnqueueSql немає рівно одного маркера й одного SELECT результату.");
+        }
+
+        var body = EnqueueSql
+            .Replace(Marker, string.Empty, StringComparison.Ordinal)
+            .Replace(Result, "INSERT INTO @out (Ord, JobId, Outcome) VALUES (@ord, @jobId, @outcome);", StringComparison.Ordinal);
+        return $$"""
+            /* ecr:jobqueue-enqueue-batch */
+            DECLARE @rows TABLE (Ord int NOT NULL PRIMARY KEY, NewId nvarchar(100) NOT NULL, Code nvarchar(64) NOT NULL,
+                Lane varchar({{JobLanes.MaxLength}}) NOT NULL, Payload nvarchar(max) NOT NULL, Target nvarchar({{JobProgress.MaxTargetKeyLength}}) NULL,
+                UserId int NULL, Correlation nvarchar({{JobProgress.MaxCorrelationIdLength}}) NULL, Document bigint NULL,
+                DelayMs bigint NOT NULL, Supersede bit NOT NULL, MergePath nvarchar(100) NULL);
+            INSERT INTO @rows
+            SELECT r.o, r.i, r.c, r.l, r.p, r.t, r.u, r.r, r.d, r.w, r.s, r.m
+            FROM OPENJSON(@batch) WITH (o int, i nvarchar(100), c nvarchar(64), l varchar({{JobLanes.MaxLength}}),
+                p nvarchar(max), t nvarchar({{JobProgress.MaxTargetKeyLength}}), u int, r nvarchar({{JobProgress.MaxCorrelationIdLength}}),
+                d bigint, w bigint, s bit, m nvarchar(100)) AS r;
+            DECLARE @out TABLE (Ord int NOT NULL PRIMARY KEY, JobId nvarchar(100) NULL, Outcome int NOT NULL);
+            DECLARE @ord int = -1, @tranAtStart int = @@TRANCOUNT, @newId nvarchar(100), @code nvarchar(64),
+                @lane varchar({{JobLanes.MaxLength}}), @payload nvarchar(max), @target nvarchar({{JobProgress.MaxTargetKeyLength}}), @user int,
+                @correlation nvarchar({{JobProgress.MaxCorrelationIdLength}}), @document bigint, @delayMs bigint, @supersede bit,
+                @mergePath nvarchar(100);
+            WHILE 1 = 1
+            BEGIN
+                SELECT TOP (1) @ord = Ord, @newId = NewId, @code = Code, @lane = Lane, @payload = Payload, @target = Target,
+                    @user = UserId, @correlation = Correlation, @document = Document, @delayMs = DelayMs,
+                    @supersede = Supersede, @mergePath = MergePath
+                FROM @rows WHERE Ord > @ord ORDER BY Ord;
+                IF @@ROWCOUNT = 0 BREAK;
+                BEGIN TRY
+            {{body}}
+                END TRY
+                BEGIN CATCH
+                    -- Як поштучно: після помилки оператора COMMIT рядка однаково виконується (приречену — відкат).
+                    IF XACT_STATE() = -1 ROLLBACK TRANSACTION;
+                    ELSE IF @@TRANCOUNT > @tranAtStart COMMIT TRANSACTION;
+                    IF ERROR_NUMBER() NOT IN (2601, 2627) THROW;
+                    INSERT INTO @out (Ord, JobId, Outcome) VALUES (@ord, NULL, -1);
+                END CATCH
+            END
+            SELECT Ord, JobId, Outcome FROM @out ORDER BY Ord;
+            """;
+    }
+
     // Умова «оренда за цим токеном жива» — спільна для всіх дій власника.
     private const string OwnedBy = "WHERE JobId = @id AND ClaimToken = @token AND [State] = 'Running'";
 
@@ -802,8 +866,8 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     // Бази, для яких RCSI уже підтверджено: «сервер|база» → 0. Лише ON (див. EnsureRcsiAsync).
     private static readonly ConcurrentDictionary<string, byte> RcsiConfirmed = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <inheritdoc />
-    public async Task<JobEnqueueResult> EnqueueAsync(JobEnqueueRequest request, CancellationToken ct)
+    /// <summary>Перевірка запиту постановки (одна на поштучну й пакетну) → затримка в мілісекундах.</summary>
+    private static long Validated(JobEnqueueRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.JobCode);
@@ -823,8 +887,13 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         ArgumentOutOfRangeException.ThrowIfGreaterThan(
             request.CorrelationId?.Length ?? 0, JobProgress.MaxCorrelationIdLength, nameof(request));
         var delay = request.Delay ?? TimeSpan.Zero;
-        var delayMs = DelayMsOf(delay, nameof(request));
+        return DelayMsOf(delay, nameof(request));
+    }
 
+    /// <inheritdoc />
+    public async Task<JobEnqueueResult> EnqueueAsync(JobEnqueueRequest request, CancellationToken ct)
+    {
+        var delayMs = Validated(request);
         var newId = $"{ShortCode(request.JobCode)}-{Guid.NewGuid():N}";
 
         // ⚠ 2601/2627 можливі лише якщо HOLDLOCK не спрацював (інший план):
@@ -861,6 +930,55 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             {
             }
         }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// ✎ integ-calc-trigger-batch: <see cref="EnqueueBatchSql"/> — звернення на <see cref="EnqueueBatchSize"/> рядків замість
+    /// звернення на постановку; кожен рядок — той самий текст, що <see cref="EnqueueAsync"/>. Рядок із дублем ключа — поштучно.
+    /// </remarks>
+    public async Task<IReadOnlyList<JobEnqueueResult>> EnqueueManyAsync(
+        IReadOnlyList<JobEnqueueRequest> requests, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(requests);
+        var rows = requests.Select((request, ord) => new
+        {
+            o = ord, i = $"{ShortCode(request.JobCode)}-{Guid.NewGuid():N}", c = request.JobCode, l = request.Lane,
+            p = request.PayloadJson, t = request.TargetKey, u = request.CreatedByUserId, r = request.CorrelationId,
+            d = request.DocumentId, w = Validated(request), s = request.SupersedeRunning,
+            m = JobPayloadMerge.ArrayPathOf(request.JobCode),
+        }).ToList();
+
+        var results = new JobEnqueueResult?[requests.Count];
+        foreach (var chunk in rows.Chunk(EnqueueBatchSize))
+        {
+            await RunAsync(EnqueueBatchSql, p =>
+            {
+                p.Add("@batch", SqlDbType.NVarChar, -1).Value = JsonSerializer.Serialize(chunk);
+                p.Add("@maxPayload", SqlDbType.Int).Value = JobQueueLimits.MaxPayloadLength;
+                BindDeferral(p);
+                AddShown(p);
+            }, async r =>
+            {
+                while (await r.ReadAsync(ct).ConfigureAwait(false))
+                {
+                    if (r.GetInt32(2) >= 0)
+                    {
+                        results[r.GetInt32(0)] = new JobEnqueueResult(
+                            r.GetString(1), r.GetInt32(2) == 1 ? JobEnqueueOutcome.CoalescedIntoQueued : JobEnqueueOutcome.Created);
+                    }
+                }
+
+                return 0;
+            }, ct).ConfigureAwait(false);
+        }
+
+        for (var ord = 0; ord < results.Length; ord++)
+        {
+            results[ord] ??= await EnqueueAsync(requests[ord], ct).ConfigureAwait(false);
+        }
+
+        return [.. results.Select(r => r!)];
     }
 
     /// <inheritdoc />

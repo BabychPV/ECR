@@ -71,6 +71,10 @@ public sealed class DbBackgroundJobScheduler(
     /// <remarks>✎ PERF-06 (<c>D-566</c>): <c>DbJobQueue.MergePressFieldsSql</c> / <c>DbJobQueue.CascadeAppend</c>.</remarks>
     public bool MergesCascadePeriods => true;
 
+    /// <inheritdoc />
+    /// <remarks>✎ integ-calc-trigger-batch: <c>DbJobQueue.EnqueueBatchSql</c>.</remarks>
+    public bool EnqueuesInBatch => true;
+
     /// <summary>Режим із конфігурації; не задано — <see cref="JobQueueMode.Quartz"/>.</summary>
     public static JobQueueMode ReadMode(IConfiguration configuration)
     {
@@ -142,22 +146,9 @@ public sealed class DbBackgroundJobScheduler(
         TimeSpan? delay = null)
         where TJob : IBackgroundJob
     {
-        var json = JsonSerializer.Serialize(payload, PayloadOptions);
-
         // JobId = {TypeName}-{guid:N} (DbJobQueue.ShortCode від повного імені) — та сама
         // форма, що в Quartz: клієнт і журнал розпізнають задачу за префіксом.
-        var result = await queue.EnqueueAsync(
-                new JobEnqueueRequest(
-                    typeof(TJob).FullName ?? typeof(TJob).Name,
-                    JobLaneMap.Of<TJob>(),
-                    json,
-                    targetKey,
-                    createdByUserId,
-                    correlation?.CorrelationId is { Length: > 0 } id ? id : Guid.NewGuid().ToString("N"),
-                    DocumentIdOf(json),
-                    Delay: delay is { } d && d > TimeSpan.Zero ? d : null,
-                    SupersedeRunning: supersede),
-                ct)
+        var result = await queue.EnqueueAsync(RequestOf<TJob>(payload, targetKey, supersede, createdByUserId, delay), ct)
             .ConfigureAwait(false);
 
         // ⛔ B125: у відкритій транзакції рядок ще не видно — сигнал іде ПІСЛЯ її коміту (при відкаті не йде
@@ -166,6 +157,49 @@ public sealed class DbBackgroundJobScheduler(
         signal.NotifyAfterCommit((queue as DbJobQueue)?.Context, JobLaneMap.Of<TJob>());
 
         return result.JobId;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// ✎ integ-calc-trigger-batch: ті самі запити, що <see cref="EnqueueCoalescedAsync{TJob}"/> (<see cref="RequestOf{TJob}"/>),
+    /// одним зверненням (<see cref="IJobQueue.EnqueueManyAsync"/>); сигнал воркеру — один на пакет.
+    /// </remarks>
+    public async Task<IReadOnlyList<string>> EnqueueCoalescedManyAsync<TJob>(
+        IReadOnlyList<(string TargetKey, object? Payload)> items, CancellationToken ct, int? createdByUserId = null)
+        where TJob : IBackgroundJob
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        if (items.Count == 0)
+        {
+            return [];
+        }
+
+        var requests = items.Select(item =>
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(item.TargetKey);
+            return RequestOf<TJob>(item.Payload, TargetKeyOf<TJob>(item.TargetKey), supersede: false, createdByUserId, delay: null);
+        }).ToList();
+        var results = await queue.EnqueueManyAsync(requests, ct).ConfigureAwait(false);
+        signal.NotifyAfterCommit((queue as DbJobQueue)?.Context, JobLaneMap.Of<TJob>());
+        return [.. results.Select(r => r.JobId)];
+    }
+
+    /// <summary>Запит постановки — один для поштучної й пакетної.</summary>
+    private JobEnqueueRequest RequestOf<TJob>(
+        object? payload, string? targetKey, bool supersede, int? createdByUserId, TimeSpan? delay)
+        where TJob : IBackgroundJob
+    {
+        var json = JsonSerializer.Serialize(payload, PayloadOptions);
+        return new JobEnqueueRequest(
+            typeof(TJob).FullName ?? typeof(TJob).Name,
+            JobLaneMap.Of<TJob>(),
+            json,
+            targetKey,
+            createdByUserId,
+            correlation?.CorrelationId is { Length: > 0 } id ? id : Guid.NewGuid().ToString("N"),
+            DocumentIdOf(json),
+            Delay: delay is { } d && d > TimeSpan.Zero ? d : null,
+            SupersedeRunning: supersede);
     }
 
     /// <inheritdoc />

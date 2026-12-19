@@ -153,17 +153,36 @@ public sealed class CalculationTrigger(
             }
         }
 
+        var pending = new List<CalculationTarget>();
         foreach (var target in open)
         {
             var composition = included.GetValueOrDefault(target.DocumentId) ?? [];
             IReadOnlyDictionary<int, IReadOnlyList<SheetCopyOrdinal>> copiesBySheet = composition.Count == 0
                 ? NoCopies
                 : (copies.GetValueOrDefault(target.DocumentId) ?? []).ToDictionary(g => g.SheetDefId, g => g.Copies);
-            if (AllApproved(sheets[target], composition, copiesBySheet))
+            if (!AllApproved(sheets[target], composition, copiesBySheet))
             {
-                continue;
+                pending.Add(target);
+            }
+        }
+
+        // ✎ Черга в базі — одним зверненням на пакет (ті самі ціль і payload); Quartz і фейки — поштучно, як доти.
+        if (jobs.EnqueuesInBatch && pending.Count > 0)
+        {
+            var jobIds = await jobs.EnqueueCoalescedManyAsync<IRecalculationJob>(
+                    [.. pending.Select(t => (AutoTargetOf(t.DocumentId, t.PeriodKey), SubmittedPayload(t.DocumentId, t.PeriodKey)))],
+                    ct, createdByUserId: null)
+                .ConfigureAwait(false);
+            for (var i = 0; i < pending.Count; i++)
+            {
+                queued[pending[i]] = jobIds[i];
             }
 
+            return queued;
+        }
+
+        foreach (var target in pending)
+        {
             queued[target] = await EnqueueSubmittedAsync(
                     AutoTargetOf(target.DocumentId, target.PeriodKey), target.DocumentId, target.PeriodKey, ct)
                 .ConfigureAwait(false);
@@ -760,7 +779,19 @@ public sealed class CalculationTrigger(
         string target, long documentId, PeriodKey periodKey, CancellationToken ct, int sourceHop = 0,
         ApprovedRecalculationOverride? approvedOverride = null, TimeSpan delay = default, int[]? sourceMonths = null)
     {
-        var payload =
+        var payload = SubmittedPayload(documentId, periodKey, sourceHop, approvedOverride, sourceMonths);
+
+        // Без відкладення — та сама постановка, що доти (PSS-07 відкладає лише каскад).
+        return delay > TimeSpan.Zero
+            ? jobs.EnqueueCoalescedDelayedAsync<IRecalculationJob>(target, payload, delay, ct, createdByUserId: null)
+            : jobs.EnqueueCoalescedAsync<IRecalculationJob>(target, payload, ct, createdByUserId: null);
+    }
+
+    /// <summary>Payload системного перерахунку (<see cref="EnqueueSubmittedAsync"/>) — один для поштучної й пакетної постановки.</summary>
+    private static object SubmittedPayload(
+        long documentId, PeriodKey periodKey, int sourceHop = 0, ApprovedRecalculationOverride? approvedOverride = null,
+        int[]? sourceMonths = null)
+        =>
             // ✎ PERF-06b (D-572): власний перерахунок річного/квартального джерела з місяцями правки.
             sourceMonths is not null
                 ? (object)new
@@ -807,10 +838,4 @@ public sealed class CalculationTrigger(
                     SheetDefId = (int?)null,
                     RecalculateSubmitted = true,
                 };
-
-        // Без відкладення — та сама постановка, що доти (PSS-07 відкладає лише каскад).
-        return delay > TimeSpan.Zero
-            ? jobs.EnqueueCoalescedDelayedAsync<IRecalculationJob>(target, payload, delay, ct, createdByUserId: null)
-            : jobs.EnqueueCoalescedAsync<IRecalculationJob>(target, payload, ct, createdByUserId: null);
-    }
 }
