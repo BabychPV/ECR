@@ -1,0 +1,120 @@
+// tests/Ecr.Application.Tests/Calculations/CalculationTriggerBatchTests.cs
+using Ecr.Application.Calculations;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.TestKit;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Application.Tests.Calculations;
+
+/// <summary>
+/// ✎ integ-calc-trigger-batch (AC-1, AC-R): пакетна постановка <see cref="CalculationTrigger.RequestManyAsync"/> ставить РІВНО те
+/// саме, що старий поштучний шлях (<see cref="OldPath"/> — копія коду з origin/main 99930f519 дослівно) для кожної пари пакета:
+/// ті самі цілі, ті самі payload, і нічого понад. Дані — випадкові, але відтворювані (зерно — параметр теорії): стан періоду
+/// (немає, Scheduled, Open, Grace, Closed), вікно проєкту, архів, склад, копії аркушів і стани аркушів (немає, чернетка, подано,
+/// затверджено) — усі гілки правила, зокрема B79 (затверджено все — задачі немає).
+/// </summary>
+/// <remarks>
+/// ⛔ МУТАЦІЙНИЙ ДОКАЗ (локально, не комітити): у <c>CalculationTrigger.RequestManyAsync</c> прибрати
+/// <c>open.RemoveAll(t =&gt; archived.Contains(...))</c>, або перевірку вікна, або <c>AllApproved</c> → теорія червона (зайві цілі).
+/// Без SQL: CI-job «test».
+/// </remarks>
+[Trait(TestCategories.Stage, TestCategories.Stage5)]
+[Trait("Card", "integ-calc-trigger-batch")]
+public sealed partial class CalculationTriggerBatchTests
+{
+    private static readonly int[] PeriodKeys = [202601, 202602, 202603];
+    private static readonly int[] ExtraSheet = [12];
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(7)]
+    [InlineData(42)]
+    [InlineData(1918)]
+    [InlineData(20261219)]
+    public async Task Пакет_ставить_рівно_те_саме_що_старий_поштучний_шлях(int seed)
+    {
+        var world = World.Random(seed, documents: 60);
+        var targets = world.Targets(seed);
+
+        var oldQueued = new List<string>();
+        var oldTrigger = new OldPath(world.Jobs(oldQueued), world.Periods(), world.Workflow(), world.Documents(), world.Copies());
+        foreach (var target in targets)
+        {
+            await oldTrigger.RequestAsync(target.DocumentId, target.PeriodKey, CancellationToken.None);
+        }
+
+        var newQueued = new List<string>();
+        var trigger = new CalculationTrigger(
+            world.Jobs(newQueued), world.Periods(), world.Workflow(), world.Documents(), world.Copies());
+        var result = await trigger.RequestManyAsync(targets, CancellationToken.None);
+
+        // Повтори пари в пакеті черга злила б в одну задачу — порівнюємо множини постановок.
+        Assert.NotEmpty(oldQueued);
+        Assert.Equal(oldQueued.Distinct().Order(StringComparer.Ordinal), newQueued.Order(StringComparer.Ordinal));
+        Assert.Equal(newQueued.Count, result.Count);
+
+        // І пропуски є: правило справді відсіює (інакше рівність нічого не доводить).
+        Assert.True(oldQueued.Distinct().Count() < targets.Distinct().Count(), "усі пари поставлено — дані не покривають відмов");
+    }
+
+    /// <summary>
+    /// ⛔ B79 (правило людини: погоджені місяці не перераховуються): документ, де затверджено кожен аркуш складу й кожну копію,
+    /// у пакеті задачі не отримує; сусід із одною незатвердженою копією — отримує.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "B79")]
+    public async Task Затверджений_місяць_у_пакеті_не_ставиться()
+    {
+        var world = new World();
+        var approved = world.Add(1, 202601, PeriodState.Open, included: [10, 11], copies: [(10, 501)]);
+        approved.Sheets.AddRange([Sheet(1, 10, null, approve: true), Sheet(1, 11, null, approve: true), Sheet(1, 10, 501, approve: true)]);
+        var copyOpen = world.Add(2, 202601, PeriodState.Open, included: [10], copies: [(10, 502)]);
+        copyOpen.Sheets.AddRange([Sheet(2, 10, null, approve: true), Sheet(2, 10, 502, approve: false)]);
+
+        var queued = new List<string>();
+        var trigger = new CalculationTrigger(world.Jobs(queued), world.Periods(), world.Workflow(), world.Documents(), world.Copies());
+        var result = await trigger.RequestManyAsync(
+            [new CalculationTarget(1, new PeriodKey(202601)), new CalculationTarget(2, new PeriodKey(202601))], CancellationToken.None);
+
+        var only = Assert.Single(result);
+        Assert.Equal(new CalculationTarget(2, new PeriodKey(202601)), only.Key);
+        Assert.Equal(CalculationTrigger.AutoTargetOf(2, new PeriodKey(202601)), Assert.Single(queued).Split('|')[0]);
+    }
+
+    /// <summary>✎ Порожній пакет і пакет, де все відсіяв стан періоду, — нуль звернень далі стану.</summary>
+    [Fact]
+    public async Task Закриті_періоди_не_читають_архів_склад_і_аркуші()
+    {
+        var world = new World();
+        world.Add(1, 202601, PeriodState.Scheduled);
+        world.Add(2, 202601, null);
+        var periods = world.Periods();
+        var workflow = world.Workflow();
+        var documents = world.Documents();
+
+        var trigger = new CalculationTrigger(world.Jobs([]), periods, workflow, documents, world.Copies());
+        Assert.Empty(await trigger.RequestManyAsync([], CancellationToken.None));
+        Assert.Empty(await trigger.RequestManyAsync(
+            [new CalculationTarget(1, new PeriodKey(202601)), new CalculationTarget(2, new PeriodKey(202601))], CancellationToken.None));
+
+        await periods.DidNotReceiveWithAnyArgs().DocumentsWithArchivedProjectAsync(default!, default);
+        await workflow.DidNotReceiveWithAnyArgs().GetSheetsOfDocumentsAsync(default!, default, default);
+        await documents.DidNotReceiveWithAnyArgs().GetIncludedSheetIdsOfDocumentsAsync(default!, default);
+    }
+
+    private static ApprovalState Sheet(long documentId, int sheetDefId, long? copyId, bool approve, int periodKey = 202601)
+    {
+        var state = new ApprovalState(documentId, sheetDefId, periodKey, copyId);
+        state.Submit(userId: 5, new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc));
+        if (approve)
+        {
+            state.Approve(userId: 6, new DateTime(2026, 2, 2, 0, 0, 0, DateTimeKind.Utc));
+        }
+
+        return state;
+    }
+}
