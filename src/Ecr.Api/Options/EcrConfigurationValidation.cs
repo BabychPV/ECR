@@ -113,6 +113,9 @@ public static partial class EcrConfigurationValidation
         // ✎ CALC-ENGINE-PERF (крок 4): резерв місць стелі для натискань і автоперерахунку після правки (0 — як було, D-564c).
         ("Jobs:Recalculation:InteractiveReserved", 0),
 
+        // PR3 review (memory): ceiling of a year owner prefetch of a recalculation session, in cells.
+        ("Jobs:Recalculation:OwnerPrefetchMaxCells", 1),
+
         // S1 review (MED): clock skew bound of the step's "written after the previous run" check (default 3600 = D-562).
         ("Jobs:Recalculation:CellChangeSkewSeconds", 60),
 

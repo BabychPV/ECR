@@ -2727,6 +2727,9 @@ public sealed partial class RecalculationJob(
         var written = 0;
         var changedByPeriod = changedOut ?? new Dictionary<int, HashSet<(int TableDefId, int ColumnDefId)>>();
 
+        // PR3 review: the step's formula passes share one owner-read session that prefetches the owner year once.
+        using var ownerYear = formulas.BeginMultiPeriodOwnerSession();
+
         foreach (var period in periods)
         {
             var changed = new HashSet<(int TableDefId, int ColumnDefId)>();

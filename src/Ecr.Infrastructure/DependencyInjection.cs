@@ -131,11 +131,17 @@ public static class DependencyInjection
         services.AddHostedService<TemplateLayoutRegistryRefresher>();
         services.AddScoped<IMonthColumnRouter>(sp => new MonthColumnRouter(
             sp.GetRequiredService<EcrDbContext>(), configuration, sp.GetRequiredService<ITemplateLayoutRegistry>()));
+        // PR3 review (memory): ceiling of a year owner prefetch (Jobs:Recalculation:OwnerPrefetchMaxCells).
+        var ownerPrefetchMaxCells = ReadInt(
+            configuration, MonthRoutedCellStore.OwnerPrefetchMaxCellsKey, MonthRoutedCellStore.DefaultOwnerPrefetchMaxCells);
         services.AddScoped<ICellStore>(sp => new MonthRoutedCellStore(
             sp.GetRequiredService<NormalizedCellStore>(),
             sp.GetRequiredService<IMonthColumnRouter>(),
             sp.GetRequiredService<IMetadataCache>(),
-            sp.GetRequiredService<EcrDbContext>()));
+            sp.GetRequiredService<EcrDbContext>())
+        {
+            OwnerPrefetchMaxCells = ownerPrefetchMaxCells,
+        });
         services.AddScoped<ICellStyleStore, CellStyleStore>();
         services.AddScoped<IFormulaOverrideStore, FormulaOverrideStore>(); // ✎ D-461: ручне значення замість формули
         services.AddScoped<ICellSourceCatalog, CellSourceCatalog>(); // ✎ D-603: прив'язки комірок до PI і значення PI

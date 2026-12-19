@@ -50,15 +50,49 @@ public sealed class MonthRoutedCellStore(
 
     // Q-17.4: кеш введених комірок власників на одну задачу перерахунку (див. IOwnerReadSession). null — сесії немає.
     private Dictionary<(long DocumentId, int OwnerPeriod, int TableDefId), OwnerSlot>? _ownerCache;
+
+    // PR3 (AC-7): instances read in the session -> the owner slot that holds their input cells (null: not routed, no slot holds
+    // them). Lets a write in the session update or evict exactly its slot; a write to an instance never read clears the cache.
+    private Dictionary<long, (long DocumentId, int Period, int TableDefId)?>? _sessionInstances;
     private readonly HashSet<int> _sessionAnchors = [];
     private int _sessionDepth;
 
+    /// <summary>Configuration key of <see cref="OwnerPrefetchMaxCells"/>.</summary>
+    public const string OwnerPrefetchMaxCellsKey = "Jobs:Recalculation:OwnerPrefetchMaxCells";
+
+    /// <summary>Fallback of <see cref="OwnerPrefetchMaxCells"/> (equal to appsettings.json, pinned by a test).</summary>
+    public const int DefaultOwnerPrefetchMaxCells = 100_000;
+
+    /// <summary>
+    /// PR3 review (memory): the most owner input cells a year prefetch may hold. A larger year falls back to per-pair loads
+    /// for the rest of the session (the year read stops at the ceiling + 1 row, so it never materialises more).
+    /// </summary>
+    public int OwnerPrefetchMaxCells { get; init; } = DefaultOwnerPrefetchMaxCells;
+
+    /// <summary>Year prefetches made (tests: a plain session never prefetches the year).</summary>
+    internal int OwnerYearPrefetches { get; private set; }
+
+    // PR3 review: open year sessions (multi-period passes); a plain session inside one keeps the year mode.
+    private int _yearSessions;
+
+    // Documents whose owner year exceeded the ceiling in this session — per-pair loads for them.
+    private readonly HashSet<long> _yearTooLarge = [];
+
     /// <inheritdoc />
-    public IDisposable BeginOwnerReadSession()
+    public IDisposable BeginOwnerReadSession() => BeginOwnerReadSession(prefetchYear: false);
+
+    /// <inheritdoc />
+    public IDisposable BeginOwnerReadSession(bool prefetchYear)
     {
         _sessionDepth++;
+        if (prefetchYear)
+        {
+            _yearSessions++;
+        }
+
         _ownerCache ??= [];
-        return new OwnerSession(this);
+        _sessionInstances ??= [];
+        return new OwnerSession(this, prefetchYear);
     }
 
     /// <summary>Скільки разів сесія ходила до бази за комірками власників (для тестів/діагностики).</summary>
@@ -130,13 +164,38 @@ public sealed class MonthRoutedCellStore(
         => inner.ReadCellsOfPeriodsAsync(addresses, ct);
 
     /// <inheritdoc />
-    public Task<IReadOnlyDictionary<long, string>> ApplyAsync(CellChangeSet changes, CancellationToken ct)
-        => inner.ApplyAsync(changes, ct);
+    /// <remarks>PR3: a write in an owner-read session also updates (or evicts) the session cache — see <see cref="OnWritten"/>.</remarks>
+    public async Task<IReadOnlyDictionary<long, string>> ApplyAsync(CellChangeSet changes, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(changes);
+        try
+        {
+            return await inner.ApplyAsync(changes, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            OnWritten(changes);
+        }
+    }
 
     /// <inheritdoc />
-    public Task<IReadOnlyDictionary<long, IReadOnlyDictionary<long, string>>> ApplyBatchAsync(
+    /// <remarks>PR3: a write in an owner-read session also updates (or evicts) the session cache — see <see cref="OnWritten"/>.</remarks>
+    public async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<long, string>>> ApplyBatchAsync(
         IReadOnlyCollection<CellChangeSet> changes, CancellationToken ct)
-        => inner.ApplyBatchAsync(changes, ct);
+    {
+        ArgumentNullException.ThrowIfNull(changes);
+        try
+        {
+            return await inner.ApplyBatchAsync(changes, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            foreach (var change in changes)
+            {
+                OnWritten(change);
+            }
+        }
+    }
 
     /// <inheritdoc />
     public Task LimitLockWaitAsync(CancellationToken ct) => inner.LimitLockWaitAsync(ct);
@@ -216,6 +275,7 @@ public sealed class MonthRoutedCellStore(
             select new MonthOwnerCellRow
             {
                 OwnerPeriodKey = cell.PeriodKeyValue,
+                RowId = row.Id,
                 RowKey = row.RowKeyValue,
                 ColumnDefId = cell.ColumnDefId,
                 TableDefId = cell.TableDefId,
@@ -239,6 +299,7 @@ public sealed class MonthRoutedCellStore(
             select new MonthOwnerCellRow
             {
                 OwnerPeriodKey = cell.PeriodKeyValue,
+                RowId = row.Id,
                 RowKey = row.RowKeyValue,
                 ColumnDefId = cell.ColumnDefId,
                 TableDefId = cell.TableDefId,
@@ -282,6 +343,16 @@ public sealed class MonthRoutedCellStore(
         }
 
         var instances = await router.ResolveInstancesAsync(requestedIds, period, ct).ConfigureAwait(false);
+        if (_sessionInstances is not null)
+        {
+            foreach (var id in requestedIds)
+            {
+                _sessionInstances[id] = instances.TryGetValue(id, out var resolved)
+                    ? (resolved.Document.DocumentId, resolved.PeriodKey.Value, resolved.TableDefId)
+                    : null;
+            }
+        }
+
         if (instances.Count == 0)
         {
             return physical;
@@ -654,62 +725,195 @@ public sealed class MonthRoutedCellStore(
             }
         }
 
-        var missing = needs
-            .Where(n => !_ownerCache.TryGetValue((documentId, n.Key.OwnerPeriod, n.Key.TableDefId), out var slot)
-                        || !n.Value.IsSubsetOf(slot.Columns))
-            .ToList();
-
-        if (missing.Count > 0)
+        var missing = needs.Keys.Where(k => !_ownerCache.ContainsKey((documentId, k.OwnerPeriod, k.TableDefId))).ToList();
+        if (missing.Count > 0 && _yearSessions > 0 && !_yearTooLarge.Contains(documentId))
         {
-            // Колонки ключа = потрібні ∪ вже завантажені, щоб оновлений слот не втратив старих.
-            var wanted = missing.ToDictionary(
-                m => m.Key,
-                m => _ownerCache.TryGetValue((documentId, m.Key.OwnerPeriod, m.Key.TableDefId), out var old)
-                    ? new HashSet<int>(m.Value.Union(old.Columns))
-                    : m.Value);
+            // PR3 (AC-7 prefetch), multi-period pass: one set-based read of the WHOLE owner year of the document — every
+            // calendar period of the years involved x every routed table of its versions — instead of one read per newly
+            // seen (period, table) set. Bounded by OwnerPrefetchMaxCells: the read stops at the ceiling + 1 row.
+            var (periods, tables) = await OwnerYearScopeAsync(entries, needs.Keys, ct).ConfigureAwait(false);
 
             OwnerQueryCount++;
-            var fetched = await OwnerCellsQuery(
-                    db,
-                    documentId,
-                    wanted.Keys.Select(k => k.OwnerPeriod).Distinct().ToList(),
-                    wanted.Keys.Select(k => k.TableDefId).Distinct().ToList(),
-                    [.. _sessionAnchors])
+            var fetched = await OwnerCellsQuery(db, documentId, periods, tables, [.. _sessionAnchors])
+                .OrderBy(c => c.OwnerPeriodKey)
+                .ThenBy(c => c.RowId)
+                .ThenBy(c => c.ColumnDefId)
+                .Take(OwnerPrefetchMaxCells + 1)
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
 
-            var byKey = fetched.ToLookup(c => (c.OwnerPeriodKey, c.TableDefId));
-            foreach (var (key, columns) in wanted)
+            if (fetched.Count > OwnerPrefetchMaxCells)
             {
-                _ownerCache[(documentId, key.OwnerPeriod, key.TableDefId)] = new OwnerSlot(
-                    columns,
-                    [.. byKey[(key.OwnerPeriod, key.TableDefId)].Where(c => columns.Contains(c.ColumnDefId))]);
+                _yearTooLarge.Add(documentId);
             }
+            else
+            {
+                OwnerYearPrefetches++;
+                FillSlots(documentId, periods, tables, fetched);
+                missing.Clear();
+            }
+        }
+
+        if (missing.Count > 0)
+        {
+            // A single-period pass (the formula pass after one edit) or an oversized year: only the missing pairs.
+            List<int> periods = [.. missing.Select(k => k.OwnerPeriod).Distinct()];
+            List<int> tables = [.. missing.Select(k => k.TableDefId).Distinct()];
+
+            OwnerQueryCount++;
+            var fetched = await OwnerCellsQuery(db, documentId, periods, tables, [.. _sessionAnchors])
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            FillSlots(documentId, periods, tables, fetched);
         }
 
         var result = new List<MonthOwnerCellRow>();
         foreach (var (key, columns) in needs)
         {
-            result.AddRange(_ownerCache[(documentId, key.OwnerPeriod, key.TableDefId)].Rows
+            result.AddRange(_ownerCache[(documentId, key.OwnerPeriod, key.TableDefId)].Cells.Values
                 .Where(c => columns.Contains(c.ColumnDefId)));
         }
 
         return result;
     }
 
-    private void EndOwnerReadSession()
+    /// <summary>Puts every (period, table) of a read into the cache — an absent pair is an empty slot (nothing to read).</summary>
+    private void FillSlots(long documentId, List<int> periods, List<int> tables, List<MonthOwnerCellRow> fetched)
     {
-        if (--_sessionDepth <= 0)
+        var byKey = fetched.ToLookup(c => (c.OwnerPeriodKey, c.TableDefId));
+        foreach (var ownerPeriod in periods)
         {
-            _sessionDepth = 0;
-            _ownerCache = null;
-            _sessionAnchors.Clear();
+            foreach (var tableDefId in tables)
+            {
+                _ownerCache![(documentId, ownerPeriod, tableDefId)] = new OwnerSlot(
+                    byKey[(ownerPeriod, tableDefId)].ToDictionary(c => (c.RowId, c.ColumnDefId)));
+            }
         }
     }
 
-    private sealed record OwnerSlot(HashSet<int> Columns, List<MonthOwnerCellRow> Rows);
+    private void EndOwnerReadSession(bool prefetchYear)
+    {
+        if (prefetchYear && _yearSessions > 0)
+        {
+            _yearSessions--;
+        }
 
-    private sealed class OwnerSession(MonthRoutedCellStore store) : IDisposable
+        if (--_sessionDepth <= 0)
+        {
+            _sessionDepth = 0;
+            _yearSessions = 0;
+            _ownerCache = null;
+            _sessionInstances = null;
+            _sessionAnchors.Clear();
+            _yearTooLarge.Clear();
+        }
+    }
+
+    /// <summary>
+    /// PR3: the owner scope of one session read — the needed (owner period, table) pairs widened to every calendar period of
+    /// their years and every routed table of the entries' template versions. Year anchors join <c>_sessionAnchors</c>.
+    /// </summary>
+    private async Task<(List<int> Periods, List<int> Tables)> OwnerYearScopeAsync(
+        List<Entry> entries, IEnumerable<(int OwnerPeriod, int TableDefId)> needed, CancellationToken ct)
+    {
+        var document = entries[0].Instance.Document;
+        var periods = new HashSet<int>();
+        var tables = new HashSet<int>();
+        foreach (var (ownerPeriod, tableDefId) in needed)
+        {
+            periods.Add(ownerPeriod);
+            tables.Add(tableDefId);
+        }
+
+        foreach (var year in periods.Select(p => new PeriodKey(p).Year).Distinct().ToList())
+        {
+            periods.UnionWith(await router.YearPeriodKeysAsync(document.ProjectId, year, ct).ConfigureAwait(false));
+            if (await router.AnchorOfAsync(document.ProjectId, year, ct).ConfigureAwait(false) is { } anchor)
+            {
+                _sessionAnchors.Add(anchor.Value);
+            }
+        }
+
+        foreach (var versionId in entries.Select(e => e.Instance.Document.TemplateVersionId).Distinct())
+        {
+            var snapshot = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
+            tables.UnionWith(TablesOf(snapshot).Values.Where(router.AppliesToTable).Select(t => t.Id));
+        }
+
+        return ([.. periods], [.. tables]);
+    }
+
+    /// <summary>
+    /// PR3: keeps the session cache equal to the database after a write of the session (the job's own writes). The cache holds
+    /// INPUT cells of owners only: a calculated cell written over a cached input address removes it (the owner query would no
+    /// longer return it), a deleted cell is removed, an input value replaces the cached one in place. An input cell new to the
+    /// slot evicts the slot (whether the owner query returns it depends on the month/anchor rule — the next read reloads).
+    /// A write to an instance never read in the session clears the whole cache.
+    /// </summary>
+    /// <remarks>
+    /// Formula results themselves are never cached here (view cells come from the physical read, computed owner cells from
+    /// <see cref="OwnerComputedCellsQuery"/> on every read), so period k+1 always sees what period k wrote.
+    /// </remarks>
+    private void OnWritten(CellChangeSet changes)
+    {
+        if (_ownerCache is not { Count: > 0 } cache || _sessionInstances is null)
+        {
+            return;
+        }
+
+        if (!_sessionInstances.TryGetValue(changes.TableInstanceId, out var key))
+        {
+            cache.Clear();
+            return;
+        }
+
+        if (key is not { } slotKey || !cache.TryGetValue(slotKey, out var slot))
+        {
+            return;
+        }
+
+        foreach (var address in changes.Deletes)
+        {
+            slot.Cells.Remove((address.TableRowId, address.ColumnDefId));
+        }
+
+        foreach (var upsert in changes.Upserts)
+        {
+            var at = (upsert.Address.TableRowId, upsert.Address.ColumnDefId);
+            if (upsert.Value.IsCalculated)
+            {
+                slot.Cells.Remove(at);
+                continue;
+            }
+
+            if (!slot.Cells.TryGetValue(at, out var cached))
+            {
+                cache.Remove(slotKey);
+                return;
+            }
+
+            slot.Cells[at] = new MonthOwnerCellRow
+            {
+                OwnerPeriodKey = cached.OwnerPeriodKey,
+                RowId = cached.RowId,
+                RowKey = cached.RowKey,
+                ColumnDefId = cached.ColumnDefId,
+                TableDefId = cached.TableDefId,
+                ValueString = upsert.Value.ValueString,
+                ValueNumeric = upsert.Value.ValueNumeric,
+                ValueDate = upsert.Value.ValueDate,
+                ValueBool = upsert.Value.ValueBool,
+                ValueRegistryEntryId = upsert.Value.ValueRegistryEntryId,
+                ValueUnitId = upsert.Value.ValueUnitId,
+                IsEmpty = upsert.Value.IsEmpty,
+            };
+        }
+    }
+
+    /// <summary>PR3: input cells of one owner period x table, by (TableRow.Id, ColumnDefId); all columns of the slot.</summary>
+    private sealed record OwnerSlot(Dictionary<(long RowId, int ColumnDefId), MonthOwnerCellRow> Cells);
+
+    private sealed class OwnerSession(MonthRoutedCellStore store, bool prefetchYear) : IDisposable
     {
         private bool _disposed;
 
@@ -718,7 +922,7 @@ public sealed class MonthRoutedCellStore(
             if (!_disposed)
             {
                 _disposed = true;
-                store.EndOwnerReadSession();
+                store.EndOwnerReadSession(prefetchYear);
             }
         }
     }
@@ -759,6 +963,9 @@ public sealed class MonthOwnerCellRow
 {
     /// <summary>Період власника (ключ партиції).</summary>
     public int OwnerPeriodKey { get; init; }
+
+    /// <summary>PR3: <c>TableRow.Id</c> of the owner row (the session cache is updated by the job's own writes by address).</summary>
+    public long RowId { get; init; }
 
     /// <summary>Бізнес-ключ рядка — за ним значення переносяться на рядок екземпляра перегляду.</summary>
     public string RowKey { get; init; } = string.Empty;
