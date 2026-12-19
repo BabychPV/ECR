@@ -292,6 +292,9 @@ public sealed partial class RecalculationJob
                 Inputs = r.InputsAsOfUtc ?? r.StartedAt,
                 r.DocumentId,
                 r.CellChangeWatermark,
+
+                // ✎ S1: the run whose numbers this run carries (an unchanged rerun points at the earlier one); NULL - itself.
+                Numbers = r.NumbersChangedRunId ?? r.Id,
             })
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -355,9 +358,10 @@ public sealed partial class RecalculationJob
         // ✎ Огляд H1 (стан, а не пам'ять ланцюжка): місяць q читає обчислені числа ранішого місяця p, а прогін p НОВІШИЙ за
         // прогін q (порядок Id — без годинників) — q рахувався зі старих чисел p: ланцюжок, що мав дописати q, скасували чи він
         // упав, або p порахував системний прогін одного періоду (авто, залежні B179). Без цього правила q не прокинувся б ніколи.
+        // ✎ S1: "newer" means the owner's NUMBERS are newer (NumbersChangedRunId) — an unchanged rerun of p does not count.
         flagged.UnionWith(open.Where(q => yearOpen.Any(p => p < q
                                                              && current.TryGetValue(p, out var owner)
-                                                             && owner.Id > current[q].Id
+                                                             && owner.Numbers > current[q].Id
                                                              && reads(p, q))));
         open = [.. open.Where(m => !flagged.Contains(m))];
         if (open.Count == 0)
@@ -417,13 +421,13 @@ public sealed partial class RecalculationJob
         {
             foreach (var owner in yearOpen.Where(current.ContainsKey))
             {
-                if (!open.Exists(m => m != owner && current[m].Id < current[owner].Id))
+                if (!open.Exists(m => m != owner && current[m].Id < current[owner].Numbers))
                 {
                     continue;
                 }
 
                 foreach (var reader in (await readersOf(owner).ConfigureAwait(false))
-                             .Where(r => open.Contains(r) && current[r].Id < current[owner].Id))
+                             .Where(r => open.Contains(r) && current[r].Id < current[owner].Numbers))
                 {
                     flagged.Add(reader);
                 }

@@ -423,10 +423,12 @@ public sealed partial class RecalculationJob(
         // ✎ PERF-01/02: відкриті періоди скоупу ланцюжка і рішення плану (одне на виконання кроку).
         IReadOnlyList<int> openPeriods = [];
 
-        // ✎ S1: the step after which later readers may be appended, and whether its numbers changed (formula cells; methodology
-        // results — stepResultsChanged at the step's run completion).
-        (int Step, IReadOnlyList<int> Open, bool FormulasChanged)? extendAfterStep = null;
-        var stepResultsChanged = false;
+        // ✎ S1: the step after which later readers may be appended, and whether its numbers changed: formula cells
+        // (stepFormulasChanged) and methodology results (stepNumbersChanged, decided at the step's run completion; null - the
+        // step had no run, so only formulas count).
+        (int Step, IReadOnlyList<int> Open)? extendAfterStep = null;
+        var stepFormulasChanged = false;
+        bool? stepNumbersChanged = null;
         ChainPlanDecision? chainDecision = null;
 
         // ✎ PSS-04: прогрес кроку — частина шкали всього ланцюжка (зроблені періоди + цей + решта).
@@ -705,10 +707,11 @@ public sealed partial class RecalculationJob(
                 // (формули з [Period:-k]/[Period:#k], місячні розрахункові колонки), дописуються в план (CrossReadsAsync).
                 // ✎ S1 (SQL profile 19.12): only if the step's numbers really changed — formula cells here, methodology results at
                 // run completion (StepResultsChangedAsync); an unchanged month does not wake later readers.
+                stepFormulasChanged = stepChanged is not null && stepChanged.Values.Any(c => c.Count > 0);
                 if (chain && stepPeriod is { } extendFrom && stepChanged is not null
                     && openPeriods.Any(p => p > extendFrom && !remaining.Contains(p)))
                 {
-                    extendAfterStep = (extendFrom, openPeriods, stepChanged.GetValueOrDefault(extendFrom) is { Count: > 0 });
+                    extendAfterStep = (extendFrom, openPeriods);
                 }
 
                 await progress
@@ -982,11 +985,18 @@ public sealed partial class RecalculationJob(
                                         .ConfigureAwait(false);
                                     periodResultChanges = attemptChanges;
 
-                                    // ✎ S1: did the step change methodology results — while the old ones are still current (before the switch).
-                                    if (extendAfterStep is { Step: var step, FormulasChanged: false } && step == period)
+                                    // ✎ S1: did the step change its numbers — while the old results are still current (before the
+                                    // switch). Unchanged: the run records the run whose numbers it reproduced (NumbersChangedRunId),
+                                    // so the planner's "owner is newer than reader" rule does not wake readers for it.
+                                    if (chain && stepPeriod == period && request.DocumentId > 0)
                                     {
-                                        stepResultsChanged = await StepResultsChangedAsync(run.Id, guards, token)
-                                            .ConfigureAwait(false);
+                                        stepNumbersChanged = stepFormulasChanged
+                                            || await StepResultsChangedAsync(run.Id, guards, token).ConfigureAwait(false);
+                                        if (stepNumbersChanged == false)
+                                        {
+                                            await MarkNumbersUnchangedAsync(run.Id, request.DocumentId, period, token)
+                                                .ConfigureAwait(false);
+                                        }
                                     }
                                 },
                                 purgeLater: supersededRuns)
@@ -1027,7 +1037,7 @@ public sealed partial class RecalculationJob(
 
             // ✎ PERF-01 (D-564a, review H1) + S1: a plan narrower than the year — later months that read the step's computed numbers
             // join the plan (CrossReadsAsync), but only if the step really changed numbers (formulas or methodology results).
-            if (extendAfterStep is { } extend && (extend.FormulasChanged || stepResultsChanged))
+            if (extendAfterStep is { } extend && (stepNumbersChanged ?? stepFormulasChanged))
             {
                 remaining = await ExtendWithLaterReadersAsync(request, extend.Step, extend.Open, remaining, ct)
                     .ConfigureAwait(false);
@@ -3444,6 +3454,23 @@ public sealed partial class RecalculationJob(
             }
         }
     }
+
+    /// <summary>
+    /// ✎ S1: the step reproduced the numbers of the previous current run of the document and period — record the run whose
+    /// numbers they are (its own <c>NumbersChangedRunId</c>, else its Id). No previous document run — stays NULL (this run).
+    /// </summary>
+    private Task<int> MarkNumbersUnchangedAsync(long runId, long documentId, int period, CancellationToken ct)
+        => db.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE calc.CalculationRun
+               SET NumbersChangedRunId = (SELECT TOP (1) COALESCE(p.NumbersChangedRunId, p.Id)
+                                            FROM calc.CalculationRun AS p
+                                           WHERE p.DocumentId = {documentId} AND p.PeriodKey = {period}
+                                             AND p.Status = {Domain.Entities.Calculations.CalculationRun.CurrentStatus} AND p.Id <> {runId}
+                                           ORDER BY p.Id DESC)
+             WHERE Id = {runId}
+            """,
+            ct);
 
     /// <summary>
     /// ✎ S1: whether the step's new run changed at least one methodology number (any document of the step) — the same
