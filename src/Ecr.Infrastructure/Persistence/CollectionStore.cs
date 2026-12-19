@@ -863,6 +863,36 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
     }
 
     /// <inheritdoc />
+    public async Task<int> CountMapsWithCollectedDataAsync(IReadOnlyCollection<int> fieldMapIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(fieldMapIds);
+        if (fieldMapIds.Count == 0)
+        {
+            return 0;
+        }
+
+        // Той самий предикат, що CountCollectedAsync (SourceEntityId + SourcePath = поле мапінгу). ⚡ План перевірено
+        // (SHOWPLAN): на кожен Id — Clustered Index Seek PK_EntityFieldMap → TOP (1) Index Seek UQ_RawDataPoint; без
+        // підказок оптимізатор на малій статистиці обирав Index Scan усього UQ_RawDataPoint (Stream Aggregate по тегах).
+        var ids = JsonSerializer.Serialize(fieldMapIds.Distinct().ToArray());
+        // ToList, не SingleAsync: композиція EF обгорнула б запит підзапитом, а OPTION у підзапиті недопустимий.
+        var counts = await db.Database
+            .SqlQuery<int>($"""
+                SELECT COUNT(*) AS [Value]
+                FROM OPENJSON({ids}) WITH (Id int '$') AS i
+                CROSS APPLY (SELECT TOP (1) 1 AS Hit
+                             FROM ext.EntityFieldMap AS m
+                             JOIN ext.RawDataPoint AS r ON r.SourceEntityId = m.SourceEntityId AND r.SourcePath = m.SourceField
+                             WHERE m.Id = i.Id) AS p
+                OPTION (LOOP JOIN, FORCE ORDER)
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return counts.Single();
+    }
+
+    /// <inheritdoc />
     public Task<string?> FindUnitCodeAsync(int unitId, CancellationToken ct)
         => db.Units
             .AsNoTracking()

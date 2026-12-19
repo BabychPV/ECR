@@ -71,17 +71,16 @@ public sealed class DiscardTemplateVersionHandler(
 
             // ✎ integ-pi-binding-next (огляд HIGH-3): «сирий» мапінг версії видаляється разом із нею — за тим самим правилом,
             // що й DELETE мапінгу (DeleteEntityFieldMapHandler): за ним уже зібрано точки PI — відмова, дані не лишаються
-            // без пояснення. Предикат один — ICollectionStore.CountCollectedAsync; мапінги — під XLOCK до коміту.
+            // без пояснення. Предикат той самий («сутність + шлях»), множинний варіант — ОДИН запит EXISTS на всі мапінги
+            // (огляд MED: не N повних COUNT по ext.RawDataPoint під замками). Мапінги — під XLOCK до коміту.
             var owned = await store.LockOwnedFieldMapsAsync(templateVersionId, innerCt).ConfigureAwait(false);
-            var collected = 0;
-            foreach (var map in owned)
-            {
-                collected += (await sources.CountCollectedAsync(map.SourceEntityId, map.SourceField, innerCt).ConfigureAwait(false)).Points;
-            }
+            var withData = owned.Count == 0
+                ? 0
+                : await sources.CountMapsWithCollectedDataAsync([.. owned.Select(m => m.Id)], innerCt).ConfigureAwait(false);
 
-            if (collected > 0)
+            if (withData > 0)
             {
-                throw InUse(version.Version, new Dictionary<string, int>(StringComparer.Ordinal) { ["ext.RawDataPoint"] = collected });
+                throw InUse(version.Version, new Dictionary<string, int>(StringComparer.Ordinal) { ["ext.RawDataPoint"] = withData });
             }
 
             var deleted = await store.DeleteAsync(templateVersionId, innerCt).ConfigureAwait(false);
