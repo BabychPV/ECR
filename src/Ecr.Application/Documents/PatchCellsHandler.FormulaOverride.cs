@@ -249,10 +249,10 @@ public sealed partial class PatchCellsHandler
 
     /// <summary>Значення PI як введене значення комірки (не обчислене формулою).</summary>
     /// <remarks>
-    /// ⛔ <c>ext.CellSourceValue.Value</c> — <c>decimal(34,16)</c>: прочитане значення несе 16 знаків масштабу (650 →
-    /// 650.0000000000000000, 19 цифр), і перевірка точності колонки (<c>ColumnDef.FitsPrecision</c>, 18 цифр) відхиляла
-    /// «Повернути значення з PI» з 422 validationBlocked (e2e AC-3, CI 50485335235). Хвостові нулі — не значущі цифри:
-    /// значення нормалізується без втрати (число те саме).
+    /// ⛔ <c>ext.CellSourceValue.Value</c> is <c>decimal(34,16)</c>: the stored value carries 16 digits of scale (650 →
+    /// 650.0000000000000000, 19 digits), and the column precision check (<c>ColumnDef.FitsPrecision</c>, 18 digits) rejected
+    /// "Restore value from PI" with 422 validationBlocked (e2e AC-3, CI 50485335235). Trailing zeros are not significant:
+    /// the value is normalized without loss (the number stays the same).
     /// </remarks>
     internal static CellValueData SourceValue(decimal value)
         => new() { ValueNumeric = value / 1.000000000000000000000000000000000m, IsCalculated = false };

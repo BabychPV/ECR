@@ -15,15 +15,15 @@ using Xunit;
 namespace Ecr.Api.Tests;
 
 /// <summary>
-/// ✎ integ-pi-binding-next AC-0 (тестер, live b88): прив'язку до PI можна зняти ПОВНІСТЮ. Свій шаблон-чернетка, рядок
-/// M1..M12 прив'язано одним запитом («сирий» мапінг заводиться разом), усі 12 знято — далі і «відкинути чернетку», і
-/// «видалити мапінг» проходять, а не впираються в зняті (<c>IsActive = 0</c>) прив'язки чи в мапінг на колонку чернетки.
+/// ✎ integ-pi-binding-next AC-0 (tester, live b88): a PI binding can be removed COMPLETELY. Own draft template, row
+/// M1..M12 bound by one request (the "raw" mapping is created with it), all 12 removed — after that both "discard draft" and
+/// "delete mapping" succeed instead of hitting the removed (<c>IsActive = 0</c>) bindings or the mapping to the draft column.
 /// </summary>
 /// <remarks>
-/// Правило, а не випадок: шаблон, таблиця, сутність і тег створюються в тесті штатним шляхом (клон версії, HTTP).
-/// Мутації: у <c>CollectionStore.RemoveFieldMapAsync</c> рахувати всі прив'язки, а не чинні — червоніє
-/// <see cref="Зняті_прив_язки_не_тримають_мапінг_його_можна_видалити"/>; у <c>TemplateVersionDiscardStore</c> прибрати
-/// множину <c>@M</c> з <c>UsageSql</c> — червоніє <see cref="Після_зняття_всіх_прив_язок_чернетку_відкинуто_а_мапінг_зник"/>.
+/// A rule, not a special case: the template, table, entity and tag are created in the test the regular way (version clone, HTTP).
+/// Mutations: in <c>CollectionStore.RemoveFieldMapAsync</c> count all bindings, not only active ones — turns
+/// <see cref="Removed_bindings_do_not_hold_the_mapping_it_can_be_deleted"/> red; in <c>TemplateVersionDiscardStore</c> drop
+/// the <c>@M</c> set from <c>UsageSql</c> — turns <see cref="After_removing_all_bindings_the_draft_is_discarded_and_the_mapping_is_gone"/> red.
 /// </remarks>
 [Collection("SqlServer")]
 public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
@@ -34,7 +34,7 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "D-603")]
-    public async Task Після_зняття_всіх_прив_язок_чернетку_відкинуто_а_мапінг_зник()
+    public async Task After_removing_all_bindings_the_draft_is_discarded_and_the_mapping_is_gone()
     {
         var stand = await ArrangeAsync();
         using var app = new EcrApiFactory(sql);
@@ -49,7 +49,7 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM ext.EntityFieldMap WHERE Id = {mapId}"));
         Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM ext.CellSourceBinding WHERE EntityFieldMapId = {mapId}"));
 
-        // Огляд LOW: успішне відкидання пише MappingDeleted — один запис на зниклий мапінг, зі старим станом і без нового.
+        // Review LOW: a successful discard writes MappingDeleted — one entry per removed mapping, with the old state and no new one.
         var journal = await StructureChangeProbe.ReadAsync(sql.ConnectionString, "ext.EntityFieldMap", mapId);
         var deleted = Assert.Single(journal, j => j.Operation == "MappingDeleted");
         Assert.Contains(stand.Field, deleted.OldJson, StringComparison.Ordinal);
@@ -60,7 +60,7 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "D-603")]
-    public async Task Зняті_прив_язки_не_тримають_мапінг_його_можна_видалити()
+    public async Task Removed_bindings_do_not_hold_the_mapping_it_can_be_deleted()
     {
         var stand = await ArrangeAsync();
         using var app = new EcrApiFactory(sql);
@@ -72,25 +72,25 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         Assert.True(delete.StatusCode == HttpStatusCode.NoContent, $"{delete.StatusCode}: {await delete.Content.ReadAsStringAsync()}\n{app.ErrorsText}");
         Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM ext.EntityFieldMap WHERE Id = {mapId}"));
 
-        // Після мапінгу чернетку тримати вже нічому.
+        // With the mapping gone, nothing holds the draft any more.
         using var discard = await admin.DeleteAsync(new Uri($"/api/v1/template-versions/{stand.DraftId}", UriKind.Relative));
         Assert.Equal(HttpStatusCode.NoContent, discard.StatusCode);
     }
 
     /// <summary>
-    /// AC-R: зняті прив'язки, чиї значення PI лежать у документі (<c>ext.CellSourceValue</c>), тримають мапінг — видалити
-    /// його не можна (409 <c>mappingHasBindingHistory</c>, штатний шлях — пауза), і НІЧОГО не зникає: ні мапінг, ні 12
-    /// знятих прив'язок, ні значення. Відмова атомарна: прив'язки без даних теж лишаються.
+    /// AC-R: removed bindings whose PI values are stored in a document (<c>ext.CellSourceValue</c>) hold the mapping — it cannot
+    /// be deleted (409 <c>mappingHasBindingHistory</c>, the regular way is pause), and NOTHING disappears: not the mapping, not
+    /// the 12 removed bindings, not the values. The refusal is atomic: bindings without data also stay.
     /// </summary>
     /// <remarks>
-    /// Мутація (локально, збірка OK): у <c>CollectionStore.RemoveFieldMapAsync</c> прибрати <c>if (history &gt; 0)</c> —
-    /// тест червоний.
+    /// Mutation (local, build OK): in <c>CollectionStore.RemoveFieldMapAsync</c> drop <c>if (history &gt; 0)</c> — the
+    /// test turns red.
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "D-603")]
-    public async Task Зняті_прив_язки_зі_значеннями_PI_тримають_мапінг_409_і_нічого_не_зникає()
+    public async Task Removed_bindings_with_PI_values_hold_the_mapping_409_and_nothing_disappears()
     {
         var stand = await ArrangeAsync();
         using var app = new EcrApiFactory(sql);
@@ -122,7 +122,7 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "D-603")]
-    public async Task Чинна_прив_язка_досі_тримає_мапінг_409_зі_зрозумілим_текстом()
+    public async Task An_active_binding_still_holds_the_mapping_409_with_a_clear_text()
     {
         var stand = await ArrangeAsync();
         using var app = new EcrApiFactory(sql);
@@ -136,27 +136,27 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         Assert.Equal(HttpStatusCode.Conflict, delete.StatusCode);
         Assert.Equal("err.ECR-INT-0409.mappingHasCellBindings", (await JsonAsync(delete)).GetProperty("messageKey").GetString());
 
-        // Чинні прив'язки чернетки — її конфігурація: відкидаються разом із нею, а «сирий» мапінг, який живили лише вони, зникає.
+        // The draft's active bindings are its configuration: they are discarded with it, and the "raw" mapping fed only by them is gone.
         using var discard = await admin.DeleteAsync(new Uri($"/api/v1/template-versions/{stand.DraftId}", UriKind.Relative));
         Assert.Equal(HttpStatusCode.NoContent, discard.StatusCode);
         Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM ext.EntityFieldMap WHERE Id = {mapId}"));
 
-        // Огляд HIGH-3: мапінг, що зник разом із чернеткою, — у журналі структурних змін, як і DELETE мапінгу.
+        // Review HIGH-3: the mapping removed together with the draft is in the structure change log, as for DELETE mapping.
         var journal = await StructureChangeProbe.ReadAsync(sql.ConnectionString, "ext.EntityFieldMap", mapId);
         var deleted = Assert.Single(journal, j => j.Operation == "MappingDeleted");
         Assert.Contains(stand.Field, deleted.OldJson, StringComparison.Ordinal);
     }
 
     /// <summary>
-    /// Рішення людини («роби як краще і логічне»): за мапінгом чернетки вже зібрано точки PI — чернетку відкинуто, а мапінг
-    /// НЕ видалено: він тепер указує на колонку версії-джерела з тим самим кодом і одиницею; тег, одиниці й точки — ті самі;
-    /// у журналі — MappingRepointed (старий і новий стан), MappingDeleted немає.
+    /// Human decision ("do what is best and logical"): PI points were already collected for the draft's mapping — the draft is
+    /// discarded and the mapping is NOT deleted: it now points to the source version column with the same code and unit; tag,
+    /// units and points are unchanged; the log has MappingRepointed (old and new state) and no MappingDeleted.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "D-603")]
-    public async Task Зібрані_точки_PI_мапінг_чернетки_переноситься_на_колонку_версії_джерела()
+    public async Task Collected_PI_points_move_the_draft_mapping_to_the_source_version_column()
     {
         var stand = await ArrangeAsync();
         using var app = new EcrApiFactory(sql);
@@ -189,14 +189,14 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// Та сама ситуація, але у версії-джерелі колонка з тим самим кодом має ІНШУ одиницю — переносити нікуди: відмова з дією
-    /// для людини (опублікувати чернетку), з тегом і колонкою; нічого не змінено — ні чернетка, ні мапінг, ні журнал.
+    /// Same situation, but the source version column with the same code has a DIFFERENT unit — nowhere to move: a refusal that
+    /// names the user's action (publish the draft), with tag and column; nothing changed — not the draft, the mapping or the log.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "D-603")]
-    public async Task Зібрані_точки_PI_без_колонки_з_тією_ж_одиницею_у_версії_джерелі_відмова_і_нічого_не_змінено()
+    public async Task Collected_PI_points_without_a_same_unit_source_column_are_refused_and_nothing_changes()
     {
         var stand = await ArrangeAsync();
         using var app = new EcrApiFactory(sql);
@@ -227,15 +227,15 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// Огляд HIGH-3, гілка NOT EXISTS: мапінг живлять і прив'язки ІНШОЇ версії — він не «якір лише чернетки»: чернетка
-    /// у відкиданні не видаляється (як і досі — відмова «мапінги», без назв таблиць SQL); мапінг, прив'язки обох версій і
-    /// чернетка лишаються, видалення мапінгу в журналі немає.
+    /// Review HIGH-3, the NOT EXISTS branch: the mapping is also fed by bindings of ANOTHER version, so it is not "the draft's own
+    /// anchor": discard does not delete it (refused as before — "mappings", no SQL table names); the mapping, the bindings of
+    /// both versions and the draft stay, and there is no mapping delete in the log.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "D-603")]
-    public async Task Мапінг_спільний_з_прив_язкою_іншої_версії_відкидання_його_не_видаляє()
+    public async Task A_mapping_shared_with_another_versions_binding_is_not_deleted_by_discard()
     {
         var stand = await ArrangeAsync();
         using var app = new EcrApiFactory(sql);
@@ -266,14 +266,14 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// Огляд MED: DELETE мапінгу, поки інша транзакція вже вставила (і ще не закомітила) чинну прив'язку на нього. Під RCSI
-    /// «порахував — видалив» не бачив її й падав FK_CSB_Map (500); тепер лічильник під UPDLOCK чекає коміту й відмовляє 409.
+    /// Review MED: DELETE mapping while another transaction has inserted (and not yet committed) an active binding to it. Under
+    /// RCSI "count, then delete" did not see it and failed on FK_CSB_Map (500); now the count under UPDLOCK waits and refuses 409.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "D-603")]
-    public async Task Гонка_видалення_мапінгу_з_незакоміченою_прив_язкою_дає_409_а_не_500()
+    public async Task Race_deleting_a_mapping_with_an_uncommitted_binding_gives_409_not_500()
     {
         var stand = await ArrangeAsync();
         using var app = new EcrApiFactory(sql);
@@ -301,14 +301,14 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// Огляд MED, зворотний порядок: мапінг уже видаляється (незакомічена транзакція тримає його рядок), а POST прив'язки
-    /// знайшов його ще чинним. Вставка чекає на перевірці FK і після коміту отримує 404 fieldMap, а не 500.
+    /// Review MED, reverse order: the mapping is being deleted (an uncommitted transaction holds its row), and the binding POST
+    /// found it still active. The insert waits on the FK check and after commit gets 404 fieldMap, not 500.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "D-603")]
-    public async Task Гонка_прив_язки_з_видаленням_мапінгу_дає_404_а_не_500()
+    public async Task Race_binding_while_the_mapping_is_deleted_gives_404_not_500()
     {
         var stand = await ArrangeAsync();
         using var app = new EcrApiFactory(sql);
@@ -334,14 +334,14 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// AC-2: мапінг поля, заведений людиною на колонку чернетки (без прив'язок), — досі причина відмови, але текст
-    /// відмови людський, з каталогу, без назв таблиць SQL.
+    /// AC-2: a field mapping created by a person on a draft column (no bindings) still blocks the discard, but the refusal
+    /// text is human-readable, from the catalog, without SQL table names.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "D-603")]
-    public async Task Відмова_відкинути_чернетку_з_мапінгом_без_назв_таблиць_SQL()
+    public async Task Discard_refusal_for_a_draft_with_a_mapping_has_no_SQL_table_names()
     {
         var stand = await ArrangeAsync();
         await using (var db = Db())
@@ -465,8 +465,8 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
     private sealed record Stand(int DraftId, int TableDefId, int[] Months, int EntityId, string Field, string Row, long TableInstanceId = 0);
 
     /// <summary>
-    /// Свій шаблон: версія з документом (джерело клону) і її клон-чернетка — прив'язки йдуть на таблицю ЧЕРНЕТКИ, як у
-    /// тестера (шаблон 7, чернетка версії 30). Сутність і тег — нові на кожен прогін.
+    /// Own template: a version with a document (the clone source) and its draft clone — bindings go to the DRAFT's table, as
+    /// for the tester (template 7, draft of version 30). Entity and tag are new on every run.
     /// </summary>
     private async Task<Stand> ArrangeAsync()
     {
@@ -501,19 +501,19 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         return new Stand(draftId, tableId, months, entity.Id, $"Flare_{tag}.Volume", $"ROW_{tag}", doc.TableInstanceId);
     }
 
-    /// <summary>Чекає, доки запит застрягне на блокуванні сесії <paramref name="session"/> (не таймінг, а стан сервера).</summary>
+    /// <summary>Waits until a request is blocked by session <paramref name="session"/> (server state, not timing).</summary>
     private async Task WaitBlockedByAsync(short session, Task pending)
     {
         var until = DateTime.UtcNow.AddSeconds(30);
         while (await ScalarAsync($"SELECT COUNT(*) FROM sys.dm_exec_requests WHERE blocking_session_id = {session}") == 0)
         {
-            Assert.False(pending.IsCompleted, "запит завершився, не дочекавшись блокування чужої транзакції");
-            Assert.True(DateTime.UtcNow < until, $"за 30 с жоден запит не став у чергу за сесією {session}");
+            Assert.False(pending.IsCompleted, "the request finished without waiting for the other transaction's lock");
+            Assert.True(DateTime.UtcNow < until, $"no request queued behind session {session} within 30 s");
             await Task.Delay(50);
         }
     }
 
-    /// <summary>Одна зібрана точка PI за парою (сутність, поле) стенда — як від прогону збору.</summary>
+    /// <summary>One collected PI point for the stand's (entity, field) pair — as from a collection run.</summary>
     private async Task CollectedPointAsync(Stand stand)
     {
         var at = new DateTime(2026, 1, 15, 0, 0, 0, DateTimeKind.Utc);
@@ -528,7 +528,7 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         }
     }
 
-    /// <summary>Прив'язка того самого мапінгу на таблицю версії-джерела клону (інша версія) — як від сусіднього шаблону.</summary>
+    /// <summary>A binding of the same mapping to the table of the clone's source version (another version) — as from a sibling template.</summary>
     private async Task<int> ForeignBindingAsync(Stand stand, int mapId)
     {
         await using var db = Db();
@@ -550,7 +550,7 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         return binding.Id;
     }
 
-    /// <summary>Те, що перенесення не сміє змінити (тег, одиниці, перетворення), і колонка-адресат.</summary>
+    /// <summary>What the move must not change (tag, units, transform), plus the target column.</summary>
     private sealed record MapState(int Column, int EntityId, string Field, int SourceUnit, int TargetUnit, string Transform);
 
     private async Task<MapState> MapStateAsync(int mapId)
@@ -562,7 +562,7 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
             .SingleAsync();
     }
 
-    /// <summary>Колонка версії-джерела клону з тим самим кодом аркуша, таблиці й колонки — очікуваний адресат перенесення.</summary>
+    /// <summary>The clone source version column with the same sheet, table and column code — the expected move target.</summary>
     private Task<int> SourceTwinColumnAsync(int draftColumnId)
         => ScalarAsync(
             "SELECT sc.Id FROM cfg.ColumnDef c JOIN cfg.TableDef t ON t.Id = c.TableDefId JOIN cfg.SheetDef s ON s.Id = t.SheetDefId "

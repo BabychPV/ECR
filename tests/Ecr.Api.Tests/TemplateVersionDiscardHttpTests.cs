@@ -14,8 +14,8 @@ namespace Ecr.Api.Tests;
 /// <c>DELETE /template-versions/{id}</c> — відкинути незавершену чернетку разом з її структурою.
 /// </summary>
 /// <remarks>
-/// ⛔ Порядок серверний: право <c>Template.Publish</c> (403) → наявність (404) → стан (409
-/// <c>discardRequiresDraft</c>) → використання (409 <c>discardUsedBy.*</c>).
+/// ⛔ Server order: permission <c>Template.Publish</c> (403) → existence (404) → state (409
+/// <c>discardRequiresDraft</c>) → usage (409 <c>discardUsedBy.*</c>).
 ///
 /// ⛔ МУТАЦІЙНИЙ ДОКАЗ: прибрати <c>version.EnsureDiscardable()</c> з
 /// <c>DiscardTemplateVersionHandler</c> — червоніє «опубліковану відкинути не можна» (інша відмова замість
@@ -105,7 +105,7 @@ public sealed class TemplateVersionDiscardHttpTests(SqlServerFixture sql)
         using var response = await publisher.DeleteAsync(Url(used.TemplateVersionId)).ConfigureAwait(true);
 
         var refusal = await RefusalAsync(app, response, HttpStatusCode.Conflict, "ECR-TMPL-0409").ConfigureAwait(true);
-        // ✎ integ-pi-binding-next AC-2: людині — вид використання з каталогу; сирий перелік лише в подробицях `usages`.
+        // ✎ integ-pi-binding-next AC-2: the user gets the usage kind from the catalog; the raw list only in the `usages` details.
         Assert.Equal("err.ECR-TMPL-0409.discardUsedBy.projects", refusal.MessageKey);
         Assert.Contains("doc.Project", refusal.Body, StringComparison.Ordinal);
         Assert.Equal(TemplateVersionStatus.Draft, await StatusAsync(used.TemplateVersionId).ConfigureAwait(true));
