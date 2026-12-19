@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { Link } from 'react-router-dom';
 import { Alert, Anchor, Badge, Button, Checkbox, Group, Select, Stack, Table, Text } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -14,6 +14,7 @@ import { showApiError, showDone } from '@/shared/ui/notify';
 import {
   createCellBindings,
   deactivateCellBinding,
+  fetchCellBindingSupport,
   updateCellBinding,
   type CellWindow,
   type CreateCellBindingsRequest,
@@ -78,11 +79,21 @@ export function BindingModal({ target, opened, onClose, onSaved }: BindingModalP
   const rowName = target.rowLabel ?? target.rowKey;
   const column = editing === null ? null : (target.monthColumns.find((c) => c.id === editing.columnDefId)?.code ?? editing.columnCode);
 
+  // ✎ integ-pi-binding-next AC-2: in edit mode too — the entity name instead of the id (the same cache as the entity picker).
   const entities = useQuery({
     queryKey: SourceEntitiesQueryKey,
     queryFn: () => apiFetch<SourceEntityStatus[]>('/api/v1/sources'),
+    enabled: opened,
+  });
+  // ✎ integ-pi-binding-next AC-1: a Q-17 table — the explanation BEFORE the form is filled (the document grid opens the dialog itself).
+  const support = useQuery({
+    queryKey: cellBindingKeys.support(target.tableDefId),
+    queryFn: () => fetchCellBindingSupport(target.tableDefId),
     enabled: opened && editing === null,
   });
+  const notSupported = editing === null && support.data !== undefined && !support.data.bindable ? support.data : null;
+  const editingEntity =
+    editing === null ? null : ((entities.data ?? []).find((e) => e.id === editing.sourceEntityId) ?? null);
   const tags = useQuery({
     queryKey: ['cell-bindings', 'tags', entityId] as const,
     queryFn: () => fetchRawTags(entityId as number),
@@ -182,7 +193,11 @@ export function BindingModal({ target, opened, onClose, onSaved }: BindingModalP
     <>
       <FormModal opened={opened} onClose={onClose} title={title} size="lg" guard={false}>
         <Stack gap="sm" data-testid="binding-modal">
-          {editing === null ? (
+          {notSupported !== null ? (
+            <Alert color="statusWarning" role="status" data-testid="binding-not-supported">
+              {t('piBinding.routedTable', { table: notSupported.table })}
+            </Alert>
+          ) : editing === null ? (
             <>
               <Select
                 label={t('piBinding.source.entity')}
@@ -214,10 +229,18 @@ export function BindingModal({ target, opened, onClose, onSaved }: BindingModalP
             </>
           ) : (
             <Text size="sm" data-testid="binding-source">
-              {t('piBinding.source.bound', { field: editing.sourceField, entity: editing.sourceEntityId })}
+              {t('piBinding.source.bound', {
+                field: editing.sourceField,
+                entity:
+                  editingEntity === null
+                    ? String(editing.sourceEntityId)
+                    : `${editingEntity.displayName ?? editingEntity.code} · ${editingEntity.dataSourceCode}`,
+              })}
             </Text>
           )}
 
+          {notSupported === null && (
+            <>
           <Select
             label={t('piBinding.aggregation')}
             data={AggregationKinds.map((value) => ({ value, label: value }))}
@@ -243,7 +266,14 @@ export function BindingModal({ target, opened, onClose, onSaved }: BindingModalP
             />
           </Group>
 
-          <WindowEditor value={window} onChange={edit(setWindow)} tableDefId={target.tableDefId} disabled={busy} />
+          <WindowEditor
+            value={window}
+            onChange={edit(setWindow)}
+            tableDefId={target.tableDefId}
+            disabled={busy}
+            // ✎ integ-pi-binding-next AC-2: editing ONE cell — the boundaries of its month only, not the table of all 12.
+            months={editing?.monthNumber == null ? undefined : [editing.monthNumber]}
+          />
 
           {editing === null && (
             <>
@@ -262,6 +292,8 @@ export function BindingModal({ target, opened, onClose, onSaved }: BindingModalP
               {check !== null && <CheckResult check={check} target={target} />}
             </>
           )}
+            </>
+          )}
 
           <Group justify="space-between" mt="sm">
             <div>
@@ -275,7 +307,7 @@ export function BindingModal({ target, opened, onClose, onSaved }: BindingModalP
               <Button variant="default" onClick={onClose} disabled={busy}>
                 {t('common.cancel')}
               </Button>
-              {editing === null ? (
+              {notSupported !== null ? null : editing === null ? (
                 <>
                   <Button
                     variant="default"
@@ -322,11 +354,20 @@ export function BindingModal({ target, opened, onClose, onSaved }: BindingModalP
 
 /** Підсумок пробного запуску: рядок на місяць — «буде прив'язано» або відмова з текстом сервера. */
 function CheckResult({ check, target }: { readonly check: RowCheck; readonly target: BindingTarget }): JSX.Element {
+  // ✎ integ-pi-binding-next AC-2 (tester b88, 1366×768): the result appears below the window table, off screen —
+  // scroll to it and focus it, so "will be bound" and the confirm button are visible without a manual scroll.
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = ref.current;
+    if (node === null) return;
+    if (typeof node.scrollIntoView === 'function') node.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    node.focus({ preventScroll: true });
+  }, [check]);
   const months = target.monthColumns.filter((c) => check.ok.some((o) => o.id === c.id) || check.conflicts.has(c.id));
   const fieldMap = check.result?.fieldMap ?? null;
 
   return (
-    <Stack gap="xs" data-testid="binding-check-result">
+    <Stack gap="xs" data-testid="binding-check-result" ref={ref} tabIndex={-1} aria-live="polite">
       {check.error !== null && <ErrorAlert error={check.error} />}
       {months.length > 0 && (
         <Table withTableBorder>
