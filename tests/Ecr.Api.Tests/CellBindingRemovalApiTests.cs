@@ -148,14 +148,15 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// Огляд HIGH-3: за «сирим» мапінгом чернетки вже зібрано точки PI (<c>ext.RawDataPoint</c>) — відкинути чернетку не
-    /// можна (те саме правило, що й DELETE мапінгу, <c>mappingHasCollectedData</c>): мапінг, прив'язки й чернетка лишаються.
+    /// Рішення людини («роби як краще і логічне»): за мапінгом чернетки вже зібрано точки PI — чернетку відкинуто, а мапінг
+    /// НЕ видалено: він тепер указує на колонку версії-джерела з тим самим кодом і одиницею; тег, одиниці й точки — ті самі;
+    /// у журналі — MappingRepointed (старий і новий стан), MappingDeleted немає.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "D-603")]
-    public async Task Зібрані_точки_PI_за_мапінгом_чернетки_не_дають_її_відкинути()
+    public async Task Зібрані_точки_PI_мапінг_чернетки_переноситься_на_колонку_версії_джерела()
     {
         var stand = await ArrangeAsync();
         using var app = new EcrApiFactory(sql);
@@ -165,18 +166,64 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         Assert.True(created.StatusCode == HttpStatusCode.Created, $"{created.StatusCode}: {app.ErrorsText}");
         var mapId = (await JsonAsync(created)).GetProperty("fieldMap").GetProperty("id").GetInt32();
         await CollectedPointAsync(stand);
+        var before = await MapStateAsync(mapId);
+        var expected = await SourceTwinColumnAsync(before.Column);
+
+        using var discard = await admin.DeleteAsync(new Uri($"/api/v1/template-versions/{stand.DraftId}", UriKind.Relative));
+        Assert.True(discard.StatusCode == HttpStatusCode.NoContent, $"{discard.StatusCode}: {await discard.Content.ReadAsStringAsync()}\n{app.ErrorsText}");
+
+        Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM cfg.TemplateVersion WHERE Id = {stand.DraftId}"));
+        var after = await MapStateAsync(mapId);
+        Assert.Equal(expected, after.Column);
+        Assert.NotEqual(before.Column, after.Column);
+        Assert.Equal(before with { Column = after.Column }, after);
+        Assert.Equal(1, await ScalarAsync(
+            $"SELECT COUNT(*) FROM ext.RawDataPoint WHERE SourceEntityId = {stand.EntityId} AND SourcePath = N'{stand.Field}'"));
+        Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM ext.CellSourceBinding WHERE EntityFieldMapId = {mapId}"));
+
+        var journal = await StructureChangeProbe.ReadAsync(sql.ConnectionString, "ext.EntityFieldMap", mapId);
+        Assert.DoesNotContain(journal, j => j.Operation == "MappingDeleted");
+        var moved = Assert.Single(journal, j => j.Operation == "MappingRepointed");
+        Assert.Contains($"\"targetColumnDefId\":{before.Column}", moved.OldJson, StringComparison.Ordinal);
+        Assert.Contains($"\"targetColumnDefId\":{expected}", moved.NewJson, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Та сама ситуація, але у версії-джерелі колонка з тим самим кодом має ІНШУ одиницю — переносити нікуди: відмова з дією
+    /// для людини (опублікувати чернетку), з тегом і колонкою; нічого не змінено — ні чернетка, ні мапінг, ні журнал.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-603")]
+    public async Task Зібрані_точки_PI_без_колонки_з_тією_ж_одиницею_у_версії_джерелі_відмова_і_нічого_не_змінено()
+    {
+        var stand = await ArrangeAsync();
+        using var app = new EcrApiFactory(sql);
+        using var admin = await SystemHealthControllerTests.SignedInAsync(sql, app, Admin);
+
+        using var created = await admin.PostAsJsonAsync(new Uri("/api/v1/cell-bindings", UriKind.Relative), Body(stand));
+        Assert.True(created.StatusCode == HttpStatusCode.Created, $"{created.StatusCode}: {app.ErrorsText}");
+        var mapId = (await JsonAsync(created)).GetProperty("fieldMap").GetProperty("id").GetInt32();
+        await CollectedPointAsync(stand);
+        var before = await MapStateAsync(mapId);
+        await ExecuteAsync(
+            $"UPDATE cfg.ColumnDef SET UnitId = (SELECT TOP (1) u.Id FROM uom.Unit u WHERE u.Id <> ISNULL(c.UnitId, -1) ORDER BY u.Id) "
+            + $"FROM cfg.ColumnDef c WHERE c.Id = {before.Column};");
 
         using var discard = await admin.DeleteAsync(new Uri($"/api/v1/template-versions/{stand.DraftId}", UriKind.Relative));
         var body = await discard.Content.ReadAsStringAsync();
         Assert.True(discard.StatusCode == HttpStatusCode.Conflict, $"{discard.StatusCode}: {body}\n{app.ErrorsText}");
-        Assert.Equal("err.ECR-TMPL-0409.discardUsedBy.mappings", JsonDocument.Parse(body).RootElement.GetProperty("messageKey").GetString());
+        var root = JsonDocument.Parse(body).RootElement;
+        Assert.Equal("err.ECR-TMPL-0409.discardCollectedNoSourceColumn", root.GetProperty("messageKey").GetString());
+        Assert.Contains(stand.Field, body, StringComparison.Ordinal);
 
         Assert.Equal(1, await ScalarAsync($"SELECT COUNT(*) FROM cfg.TemplateVersion WHERE Id = {stand.DraftId}"));
-        Assert.Equal(1, await ScalarAsync($"SELECT COUNT(*) FROM ext.EntityFieldMap WHERE Id = {mapId}"));
+        Assert.Equal(before, await MapStateAsync(mapId));
         Assert.Equal(12, await ScalarAsync($"SELECT COUNT(*) FROM ext.CellSourceBinding WHERE EntityFieldMapId = {mapId} AND IsActive = 1"));
         Assert.DoesNotContain(
             await StructureChangeProbe.ReadAsync(sql.ConnectionString, "ext.EntityFieldMap", mapId),
-            j => j.Operation == "MappingDeleted");
+            j => j.Operation is "MappingDeleted" or "MappingRepointed");
     }
 
     /// <summary>
@@ -198,6 +245,8 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         Assert.True(created.StatusCode == HttpStatusCode.Created, $"{created.StatusCode}: {app.ErrorsText}");
         var mapId = (await JsonAsync(created)).GetProperty("fieldMap").GetProperty("id").GetInt32();
         var foreignId = await ForeignBindingAsync(stand, mapId);
+        await CollectedPointAsync(stand);
+        var before = await MapStateAsync(mapId);
 
         using var discard = await admin.DeleteAsync(new Uri($"/api/v1/template-versions/{stand.DraftId}", UriKind.Relative));
         var body = await discard.Content.ReadAsStringAsync();
@@ -208,9 +257,10 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         Assert.Equal(1, await ScalarAsync($"SELECT COUNT(*) FROM ext.EntityFieldMap WHERE Id = {mapId}"));
         Assert.Equal(13, await ScalarAsync($"SELECT COUNT(*) FROM ext.CellSourceBinding WHERE EntityFieldMapId = {mapId}"));
         Assert.Equal(1, await ScalarAsync($"SELECT COUNT(*) FROM ext.CellSourceBinding WHERE Id = {foreignId}"));
+        Assert.Equal(before, await MapStateAsync(mapId));
         Assert.DoesNotContain(
             await StructureChangeProbe.ReadAsync(sql.ConnectionString, "ext.EntityFieldMap", mapId),
-            j => j.Operation == "MappingDeleted");
+            j => j.Operation is "MappingDeleted" or "MappingRepointed");
 
         await ExecuteAsync($"DELETE FROM ext.CellSourceBinding WHERE EntityFieldMapId = {mapId}; DELETE FROM ext.EntityFieldMap WHERE Id = {mapId};");
     }
@@ -439,6 +489,27 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
 
         return binding.Id;
     }
+
+    /// <summary>Те, що перенесення не сміє змінити (тег, одиниці, перетворення), і колонка-адресат.</summary>
+    private sealed record MapState(int Column, int EntityId, string Field, int SourceUnit, int TargetUnit, string Transform);
+
+    private async Task<MapState> MapStateAsync(int mapId)
+    {
+        await using var db = Db();
+        return await db.EntityFieldMaps.AsNoTracking().Where(m => m.Id == mapId)
+            .Select(m => new MapState(
+                m.TargetColumnDefId ?? 0, m.SourceEntityId, m.SourceField, m.SourceUnitId ?? 0, m.TargetUnitId ?? 0, m.TransformCode ?? ""))
+            .SingleAsync();
+    }
+
+    /// <summary>Колонка версії-джерела клону з тим самим кодом аркуша, таблиці й колонки — очікуваний адресат перенесення.</summary>
+    private Task<int> SourceTwinColumnAsync(int draftColumnId)
+        => ScalarAsync(
+            "SELECT sc.Id FROM cfg.ColumnDef c JOIN cfg.TableDef t ON t.Id = c.TableDefId JOIN cfg.SheetDef s ON s.Id = t.SheetDefId "
+            + "JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId "
+            + "JOIN cfg.SheetDef ss ON ss.TemplateVersionId = v.ClonedFromVersionId AND ss.Code = s.Code "
+            + "JOIN cfg.TableDef st ON st.SheetDefId = ss.Id AND st.Code = t.Code "
+            + $"JOIN cfg.ColumnDef sc ON sc.TableDefId = st.Id AND sc.Code = c.Code WHERE c.Id = {draftColumnId}");
 
     private async Task<int> ScalarAsync(string text)
     {

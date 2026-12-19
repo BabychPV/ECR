@@ -200,17 +200,17 @@ public interface ICollectionStore
         int sourceEntityId, string sourceField, CancellationToken ct);
 
     /// <summary>
-    /// ✎ integ-pi-binding-next: скільки з мапінгів <paramref name="fieldMapIds"/> уже мають зібрані точки — множинний
+    /// ✎ integ-pi-binding-next: які з мапінгів <paramref name="fieldMapIds"/> уже мають зібрані точки — множинний
     /// варіант <see cref="CountCollectedAsync"/> (той самий предикат «сутність + шлях»), ОДНИМ запитом.
     /// </summary>
     /// <param name="fieldMapIds">Мапінги.</param>
     /// <param name="ct">Скасування.</param>
-    /// <returns>Кількість мапінгів, за якими є хоч одна точка.</returns>
+    /// <returns>Id мапінгів, за якими є хоч одна точка.</returns>
     /// <remarks>
     /// ⚡ Напівз'єднання <c>EXISTS</c> на мапінг — пошук за префіксом <c>UQ_RawDataPoint</c> (SourceEntityId, SourcePath),
     /// зупиняється на першій точці; без COUNT/MIN/MAX по всій історії тега і без N запитів.
     /// </remarks>
-    public Task<int> CountMapsWithCollectedDataAsync(IReadOnlyCollection<int> fieldMapIds, CancellationToken ct);
+    public Task<IReadOnlyList<int>> MapsWithCollectedDataAsync(IReadOnlyCollection<int> fieldMapIds, CancellationToken ct);
 
     /// <summary>Код одиниці довідника; <c>null</c>, якщо її немає.</summary>
     /// <remarks>
