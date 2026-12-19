@@ -162,6 +162,8 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
     // column code + column unit), with no per-mapping loop. Updates only if EVERY mapping has exactly one matching column;
     // otherwise returns the unmatched ones and changes nothing. The mapping's tag/units are not touched. After the update
     // the mapping's TargetColumnDefId is outside @C, so DeleteSql does not delete it (@M is recomputed).
+    // ⛔ Codes are unique including soft-deleted rows: only live (IsDeleted = 0) sheets, tables and columns of the source
+    // version are targets, otherwise a mapping could be moved onto a deleted column.
     private const string RepointSql = """
         SET NOCOUNT ON;
         DECLARE @P TABLE (Id int PRIMARY KEY, OldCol int NOT NULL, ColCode nvarchar(200) NOT NULL, NewCol int NULL, Matches int NOT NULL);
@@ -173,9 +175,10 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
         JOIN cfg.TableDef AS t ON t.Id = c.TableDefId
         JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId AND s.TemplateVersionId = @v
         LEFT JOIN (cfg.SheetDef AS ss
-                   JOIN cfg.TableDef AS st ON st.SheetDefId = ss.Id
-                   JOIN cfg.ColumnDef AS sc ON sc.TableDefId = st.Id)
-            ON ss.TemplateVersionId = @src AND ss.Code = s.Code AND st.Code = t.Code AND sc.Code = c.Code
+                   JOIN cfg.TableDef AS st ON st.SheetDefId = ss.Id AND st.IsDeleted = 0
+                   JOIN cfg.ColumnDef AS sc ON sc.TableDefId = st.Id AND sc.IsDeleted = 0)
+            ON ss.TemplateVersionId = @src AND ss.IsDeleted = 0
+               AND ss.Code = s.Code AND st.Code = t.Code AND sc.Code = c.Code
                AND (sc.UnitId = c.UnitId OR (sc.UnitId IS NULL AND c.UnitId IS NULL))
         GROUP BY m.Id, c.Id, c.Code
         OPTION (LOOP JOIN, FORCE ORDER); -- SHOWPLAN: from ids only seeks (PK of mapping/column, UQ_SheetDef/TableDef/ColumnDef)
