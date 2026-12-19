@@ -71,6 +71,47 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         Assert.Equal(HttpStatusCode.NoContent, discard.StatusCode);
     }
 
+    /// <summary>
+    /// AC-R: зняті прив'язки, чиї значення PI лежать у документі (<c>ext.CellSourceValue</c>), тримають мапінг — видалити
+    /// його не можна (409 <c>mappingHasBindingHistory</c>, штатний шлях — пауза), і НІЧОГО не зникає: ні мапінг, ні 12
+    /// знятих прив'язок, ні значення. Відмова атомарна: прив'язки без даних теж лишаються.
+    /// </summary>
+    /// <remarks>
+    /// Мутація (локально, збірка OK): у <c>CollectionStore.RemoveFieldMapAsync</c> прибрати <c>if (history &gt; 0)</c> —
+    /// тест червоний.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-603")]
+    public async Task Зняті_прив_язки_зі_значеннями_PI_тримають_мапінг_409_і_нічого_не_зникає()
+    {
+        var stand = await ArrangeAsync();
+        using var app = new EcrApiFactory(sql);
+        using var admin = await SystemHealthControllerTests.SignedInAsync(sql, app, Admin);
+
+        var mapId = await BindAndRemoveAllAsync(app, admin, stand);
+        var withData = await IdsAsync($"SELECT TOP (2) Id FROM ext.CellSourceBinding WHERE EntityFieldMapId = {mapId} ORDER BY Id");
+        Assert.Equal(2, withData.Count);
+        foreach (var bindingId in withData)
+        {
+            await ExecuteAsync(
+                "INSERT INTO ext.CellSourceValue (BindingId, TableInstanceId, PeriodKey, Value, PercentGood, PointCount, WindowStartUtc, WindowEndUtc, FoldedAt) "
+                + $"VALUES ({bindingId}, {stand.TableInstanceId}, 202601, 650, 100, 31, '2026-01-01', '2026-02-01', '2026-02-01');");
+        }
+
+        using var delete = await admin.DeleteAsync(new Uri($"/api/v1/entity-field-maps/{mapId}", UriKind.Relative));
+        var body = await delete.Content.ReadAsStringAsync();
+        Assert.True(delete.StatusCode == HttpStatusCode.Conflict, $"{delete.StatusCode}: {body}\n{app.ErrorsText}");
+        var refusal = JsonDocument.Parse(body).RootElement;
+        Assert.Equal("err.ECR-INT-0409.mappingHasBindingHistory", refusal.GetProperty("messageKey").GetString());
+
+        Assert.Equal(1, await ScalarAsync($"SELECT COUNT(*) FROM ext.EntityFieldMap WHERE Id = {mapId}"));
+        Assert.Equal(12, await ScalarAsync($"SELECT COUNT(*) FROM ext.CellSourceBinding WHERE EntityFieldMapId = {mapId} AND IsActive = 0"));
+        Assert.Equal(2, await ScalarAsync(
+            $"SELECT COUNT(*) FROM ext.CellSourceValue v JOIN ext.CellSourceBinding b ON b.Id = v.BindingId WHERE b.EntityFieldMapId = {mapId}"));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -224,7 +265,7 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
     private static async Task<JsonElement> JsonAsync(HttpResponseMessage response)
         => JsonDocument.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false)).RootElement;
 
-    private sealed record Stand(int DraftId, int TableDefId, int[] Months, int EntityId, string Field, string Row);
+    private sealed record Stand(int DraftId, int TableDefId, int[] Months, int EntityId, string Field, string Row, long TableInstanceId = 0);
 
     /// <summary>
     /// Свій шаблон: версія з документом (джерело клону) і її клон-чернетка — прив'язки йдуть на таблицю ЧЕРНЕТКИ, як у
@@ -260,7 +301,7 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         db.SourceEntities.Add(entity);
         await db.SaveChangesAsync();
 
-        return new Stand(draftId, tableId, months, entity.Id, $"Flare_{tag}.Volume", $"ROW_{tag}");
+        return new Stand(draftId, tableId, months, entity.Id, $"Flare_{tag}.Volume", $"ROW_{tag}", doc.TableInstanceId);
     }
 
     private async Task<int> ScalarAsync(string text)
@@ -271,6 +312,22 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         command.CommandText = text;
 
         return Convert.ToInt32(await command.ExecuteScalarAsync().ConfigureAwait(false), CultureInfo.InvariantCulture);
+    }
+
+    private async Task<List<int>> IdsAsync(string text)
+    {
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync().ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = text;
+        var ids = new List<int>();
+        await using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
+        while (await reader.ReadAsync().ConfigureAwait(false))
+        {
+            ids.Add(reader.GetInt32(0));
+        }
+
+        return ids;
     }
 
     private async Task ExecuteAsync(string text)
