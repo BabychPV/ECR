@@ -168,6 +168,33 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     }
 
     /// <summary>
+    /// Записи v1 (до SQL-відбитка; неповний прогін, як натискання аркуша, переносить записаний стан) порівнюються з «зараз»
+    /// у v1: перерахунок джерела без змін — лише екран (не журнали з 60-хвилинним запасом), справжня зміна — березень.
+    /// </summary>
+    [Fact]
+    public async Task Записаний_стан_v1_порівнюється_у_форматі_v1()
+    {
+        var (builder, document, sources) = await SeenSourceAsync();
+        await using (var db = Sql.CreateContext())
+        {
+            var legacy = await new Ecr.Infrastructure.Persistence.DocumentSourceIssues(db, SourceDependencyWorld.Graph(db))
+                .SourceStatesJsonAsync(document.DocumentId, [Year], CancellationToken.None, legacy: true);
+            Assert.Contains($":{sources[0].DocumentId}:202603\"", legacy, StringComparison.Ordinal);
+            Assert.DoesNotContain(Ecr.Infrastructure.Persistence.DocumentSourceIssues.ResultsMarkerV2, legacy, StringComparison.Ordinal);
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE calc.CalculationRun SET SourceStateJson = {legacy} WHERE DocumentId = {document.DocumentId} AND Status = N'Current'");
+        }
+
+        await SourceRunAsync(sources[0], 1.5m, SeenSource.AddMinutes(1));
+        var unchanged = await PressAsync(builder, document, screen: 202601, SeenSource.AddMinutes(5));
+        await SourceRunAsync(sources[0], 2.5m, SeenSource.AddMinutes(6));
+        var changed = await PressAsync(builder, document, screen: 202601, SeenSource.AddMinutes(10));
+
+        Assert.Equal([202601], unchanged.Steps);
+        Assert.Equal([202601, 202603], changed.Steps);
+    }
+
+    /// <summary>
     /// Споживач читає березень <paramref name="count"/> джерел (ребро «місяць»), у кожного — актуальний прогін березня з
     /// <c>F_1 = 1,5</c>, і вже побачив їх повним натисканням.
     /// </summary>
