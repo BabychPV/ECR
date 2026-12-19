@@ -69,24 +69,41 @@ public sealed class DiscardTemplateVersionHandler(
                 throw InUse(version.Version, usages);
             }
 
-            // ✎ integ-pi-binding-next (огляд HIGH-3): «сирий» мапінг версії видаляється разом із нею — за тим самим правилом,
-            // що й DELETE мапінгу (DeleteEntityFieldMapHandler): за ним уже зібрано точки PI — відмова, дані не лишаються
-            // без пояснення. Предикат той самий («сутність + шлях»), множинний варіант — ОДИН запит EXISTS на всі мапінги
-            // (огляд MED: не N повних COUNT по ext.RawDataPoint під замками). Мапінги — під XLOCK до коміту.
+            // ✎ integ-pi-binding-next (огляд HIGH-3): «сирий» мапінг версії видаляється разом із нею. За мапінгом уже
+            // зібрано точки PI (той самий предикат «сутність + шлях», що й DELETE мапінгу; ОДИН запит на всі мапінги) — його
+            // НЕ видаляємо: за рішенням людини він переноситься на колонку версії-джерела з тим самим кодом і одиницею, щоб
+            // точки лишились поясненими. Немає такої колонки — відмова з дією для людини. Мапінги — під XLOCK до коміту.
             var owned = await store.LockOwnedFieldMapsAsync(templateVersionId, innerCt).ConfigureAwait(false);
             var withData = owned.Count == 0
-                ? 0
-                : await sources.CountMapsWithCollectedDataAsync([.. owned.Select(m => m.Id)], innerCt).ConfigureAwait(false);
+                ? []
+                : await sources.MapsWithCollectedDataAsync([.. owned.Select(m => m.Id)], innerCt).ConfigureAwait(false);
 
-            if (withData > 0)
+            var repoint = await store.RepointFieldMapsToSourceAsync(
+                templateVersionId, version.ClonedFromVersionId, withData, innerCt).ConfigureAwait(false);
+            if (repoint.Unmatched.Count > 0)
             {
-                throw InUse(version.Version, new Dictionary<string, int>(StringComparer.Ordinal) { ["ext.RawDataPoint"] = withData });
+                var first = repoint.Unmatched[0];
+                throw CollectedWithoutSourceColumn(
+                    version.Version, owned.First(m => m.Id == first.FieldMapId).SourceField, first.ColumnCode, repoint.Unmatched.Count);
             }
 
             var deleted = await store.DeleteAsync(templateVersionId, innerCt).ConfigureAwait(false);
 
-            // Кожен видалений мапінг — у журналі структурних змін, як і DELETE мапінгу (MappingDeleted, старий стан).
-            foreach (var map in owned)
+            // Перенесений мапінг — MappingRepointed (старий і новий стан), решта зниклих — MappingDeleted, як DELETE мапінгу.
+            var moved = repoint.Repointed.ToDictionary(r => r.FieldMapId);
+            foreach (var map in owned.Where(m => moved.ContainsKey(m.Id)))
+            {
+                var target = moved[map.Id];
+                await IntegrationConfigAudit.WriteAsync(
+                    audit, clock, currentUser, IntegrationConfigAudit.FieldMapType, map.Id, RepointedEventType,
+                    IntegrationConfigAudit.Snapshot(map),
+                    IntegrationConfigAudit.Snapshot(map, target.NewColumnDefId),
+                    IntegrationConfigAudit.Reason(
+                        "integrationAudit.fieldMapRepointed", ("field", map.SourceField), ("version", version.Version)),
+                    innerCt).ConfigureAwait(false);
+            }
+
+            foreach (var map in owned.Where(m => !moved.ContainsKey(m.Id)))
             {
                 await IntegrationConfigAudit.WriteAsync(
                     audit, clock, currentUser, IntegrationConfigAudit.FieldMapType, map.Id, DeleteEntityFieldMapHandler.DeletedEventType,
@@ -116,6 +133,32 @@ public sealed class DiscardTemplateVersionHandler(
 
         await metadataCache.InvalidateAsync(templateVersionId, ct).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// ✎ integ-pi-binding-next: подія журналу — мапінг чернетки із зібраними точками перенесено на колонку версії-джерела.
+    /// </summary>
+    public const string RepointedEventType = "MappingRepointed";
+
+    /// <summary>
+    /// 409: за тегом уже зібрано точки PI, а у версії-джерелі немає колонки з тим самим кодом і одиницею — переносити нікуди.
+    /// </summary>
+    /// <param name="version">Номер версії.</param>
+    /// <param name="tag">Тег (поле джерела) першого такого мапінгу.</param>
+    /// <param name="column">Код колонки чернетки.</param>
+    /// <param name="count">Скільки таких мапінгів.</param>
+    /// <returns>Виняток для кидка.</returns>
+    internal static DomainException CollectedWithoutSourceColumn(string version, string tag, string column, int count)
+        => new(
+            ErrorCodes.TemplateFrozen,
+            $"Чернетку {version} не можна відкинути: за тегом «{tag}» уже зібрано дані PI, а у версії-джерелі немає колонки «{column}» з тією ж одиницею ({count} мапінг.).",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = "err.ECR-TMPL-0409.discardCollectedNoSourceColumn",
+                ["version"] = version,
+                ["tag"] = tag,
+                ["column"] = column,
+                ["count"] = count,
+            });
 
     /// <summary>
     /// ✎ integ-pi-binding-next AC-2: вид використання → ключ тексту відмови. Людина бачить, ЩО тримає версію (проєкти,

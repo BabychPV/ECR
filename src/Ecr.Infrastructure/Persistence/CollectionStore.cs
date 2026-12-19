@@ -863,24 +863,24 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
     }
 
     /// <inheritdoc />
-    public async Task<int> CountMapsWithCollectedDataAsync(IReadOnlyCollection<int> fieldMapIds, CancellationToken ct)
+    public async Task<IReadOnlyList<int>> MapsWithCollectedDataAsync(IReadOnlyCollection<int> fieldMapIds, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(fieldMapIds);
         if (fieldMapIds.Count == 0)
         {
-            return 0;
+            return [];
         }
 
         // Той самий предикат, що CountCollectedAsync (SourceEntityId + SourcePath = поле мапінгу). ⚡ План перевірено
         // (SHOWPLAN): на кожен Id — Clustered Index Seek PK_EntityFieldMap → TOP (1) Index Seek UQ_RawDataPoint; без
         // підказок оптимізатор на малій статистиці обирав Index Scan усього UQ_RawDataPoint (Stream Aggregate по тегах).
         var ids = JsonSerializer.Serialize(fieldMapIds.Distinct().ToArray());
-        // ToList, не SingleAsync: композиція EF обгорнула б запит підзапитом, а OPTION у підзапиті недопустимий.
-        // SqlQueryRaw з {0} — параметр, не конкатенація (ids — лише int із серіалізатора).
-        var counts = await db.Database
+        // SqlQueryRaw з {0} — параметр, не конкатенація (ids — лише int із серіалізатора); без композиції EF (OPTION
+        // у підзапиті недопустимий). Межа вибірки — сам перелік ids.
+        return await db.Database
             .SqlQueryRaw<int>(
                 """
-                SELECT COUNT(*) AS [Value]
+                SELECT i.Id AS [Value]
                 FROM OPENJSON({0}) WITH (Id int '$') AS i
                 CROSS APPLY (SELECT TOP (1) 1 AS Hit
                              FROM ext.EntityFieldMap AS m
@@ -891,8 +891,6 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                 ids)
             .ToListAsync(ct)
             .ConfigureAwait(false);
-
-        return counts.Single();
     }
 
     /// <inheritdoc />

@@ -33,7 +33,11 @@ SELECT v.[Key], v.Lang, v.Val
     (N'piBinding.window.daysBeforeEndHint', N'ru', N'От 1 до {max}; 1 — последний день месяца.'),
     (N'piBinding.window.daysBeforeEndHint', N'kz', N'1-ден {max}-ге дейін; 1 — айдың соңғы күні.'),
     (N'piBinding.window.daysBeforeEndRange', N'ru', N'Введите целое число от 1 до {max}.'),
-    (N'piBinding.window.daysBeforeEndRange', N'kz', N'1-ден {max}-ге дейінгі бүтін санды енгізіңіз.')
+    (N'piBinding.window.daysBeforeEndRange', N'kz', N'1-ден {max}-ге дейінгі бүтін санды енгізіңіз.'),
+    (N'err.ECR-TMPL-0409.discardCollectedNoSourceColumn', N'ru', N'Черновик {version} нельзя отбросить: по тегу «{tag}» уже собраны данные PI, а в версии, из которой создан черновик, нет столбца «{column}» с той же единицей — перенести сопоставление некуда. Чтобы данные не потерялись, опубликуйте черновик вместо отбрасывания.'),
+    (N'err.ECR-TMPL-0409.discardCollectedNoSourceColumn', N'kz', N'{version} нобайын алып тастауға болмайды: «{tag}» тегі бойынша PI деректері жиналған, ал нобай жасалған нұсқада бірлігі бірдей «{column}» бағаны жоқ — сәйкестендіруді көшіретін жер жоқ. Деректер жоғалмауы үшін нобайды алып тастаудың орнына жариялаңыз.'),
+    (N'integrationAudit.fieldMapRepointed', N'ru', N'Сопоставление поля «{field}» перенесено на столбец исходной версии при отбрасывании черновика {version}.'),
+    (N'integrationAudit.fieldMapRepointed', N'kz', N'«{field}» өрісінің сәйкестендіруі {version} нобайын алып тастағанда бастапқы нұсқаның бағанына көшірілді.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -57,7 +61,9 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'piBinding.group.removeAll', N'en', N'Remove all', 1),
     (N'piBinding.removeGroupTitle', N'en', N'Remove the bindings of row "{row}" ({months})?', 1),
     (N'piBinding.window.daysBeforeEndHint', N'en', N'1 to {max}; 1 is the last day of the month.', 1),
-    (N'piBinding.window.daysBeforeEndRange', N'en', N'Enter a whole number from 1 to {max}.', 1)
+    (N'piBinding.window.daysBeforeEndRange', N'en', N'Enter a whole number from 1 to {max}.', 1),
+    (N'err.ECR-TMPL-0409.discardCollectedNoSourceColumn', N'en', N'Draft {version} cannot be discarded: PI data has already been collected for tag "{tag}", and the version it was created from has no column "{column}" with the same unit to move the mapping to. To keep the data, publish the draft instead of discarding it.', 1),
+    (N'integrationAudit.fieldMapRepointed', N'en', N'Field mapping "{field}" was moved to the source version column when draft {version} was discarded.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
