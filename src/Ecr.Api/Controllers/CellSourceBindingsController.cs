@@ -24,12 +24,12 @@ public sealed class CellSourceBindingsController(
     CellBindingSupportHandler support) : ControllerBase
 {
     /// <summary>
-    /// ✎ integ-pi-binding-next AC-1: чи можна прив'язувати комірки таблиці до PI (таблиця Q-17 з маршрутизацією місяців —
-    /// ні, з ключем пояснення). Право <c>Integration.View</c> або <c>Integration.Manage</c>.
+    /// ✎ integ-pi-binding-next AC-1: whether the table's cells can be bound to PI (a Q-17 table with month routing cannot,
+    /// with an explanation key). Permission <c>Integration.View</c> or <c>Integration.Manage</c>.
     /// </summary>
-    /// <param name="tableDefId">Таблиця шаблону.</param>
-    /// <param name="ct">Скасування.</param>
-    /// <remarks>Таблиці немає чи її видалено — <c>404 ECR-INT-0405</c> (<c>table</c>).</remarks>
+    /// <param name="tableDefId">Template table.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <remarks>The table does not exist or was deleted: <c>404 ECR-INT-0405</c> (<c>table</c>).</remarks>
     [HttpGet("tables/{tableDefId:int}/cell-binding-support")]
     [ProducesResponseType<CellBindingSupportDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

@@ -5595,21 +5595,21 @@
         "type": "object"
       },
       "CellBindingSupportDto": {
-        "description": "✎ integ-pi-binding-next AC-1: чи можна прив'язувати комірки таблиці до PI — і якщо ні, чому (ключ каталогу).",
+        "description": "✎ integ-pi-binding-next AC-1: whether the table's cells can be bound to PI, and if not, why (a catalog key).",
         "properties": {
           "bindable": {
-            "description": "Прив'язка можлива: вкладка «PI» і діалог пропонують дію.",
+            "description": "Binding is possible: the \"PI\" tab and the dialog offer the action.",
             "type": "boolean"
           },
           "reasonKey": {
-            "description": "Ключ пояснення, коли не можна (`piBinding.routedTable`); `null` — можна.",
+            "description": "Explanation key when it is not (`piBinding.routedTable`); `null` when it is.",
             "type": [
               "null",
               "string"
             ]
           },
           "table": {
-            "description": "Код таблиці — підстановка `{table}` пояснення.",
+            "description": "Table code — the `{table}` placeholder of the explanation.",
             "type": "string"
           }
         },
@@ -97733,10 +97733,10 @@
     },
     "/api/v1/tables/{tableDefId}/cell-binding-support": {
       "get": {
-        "description": "Таблиці немає чи її видалено — `404 ECR-INT-0405` (`table`).",
+        "description": "The table does not exist or was deleted: `404 ECR-INT-0405` (`table`).",
         "parameters": [
           {
-            "description": "Таблиця шаблону.",
+            "description": "Template table.",
             "in": "path",
             "name": "tableDefId",
             "required": true,
@@ -97809,7 +97809,7 @@
             "description": "Not Found"
           }
         },
-        "summary": "✎ integ-pi-binding-next AC-1: чи можна прив'язувати комірки таблиці до PI (таблиця Q-17 з маршрутизацією місяців —\nні, з ключем пояснення). Право `Integration.View` або `Integration.Manage`.",
+        "summary": "✎ integ-pi-binding-next AC-1: whether the table's cells can be bound to PI (a Q-17 table with month routing cannot,\nwith an explanation key). Permission `Integration.View` or `Integration.Manage`.",
         "tags": [
           "CellSourceBindings"
         ]

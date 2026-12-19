@@ -37,7 +37,7 @@ describe('features/piBinding/bindingApi', () => {
     apiFetch.mockResolvedValue(undefined);
   });
 
-  it('integ-pi-binding-next AC-1: підтримка прив\'язки — GET /api/v1/tables/{id}/cell-binding-support', async () => {
+  it('integ-pi-binding-next AC-1: binding support — GET /api/v1/tables/{id}/cell-binding-support', async () => {
     await fetchCellBindingSupport(40);
 
     expect(firstCall().line).toBe('GET /api/v1/tables/40/cell-binding-support');

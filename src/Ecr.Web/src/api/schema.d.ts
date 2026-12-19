@@ -34610,16 +34610,16 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * ✎ integ-pi-binding-next AC-1: чи можна прив'язувати комірки таблиці до PI (таблиця Q-17 з маршрутизацією місяців —
-         *     ні, з ключем пояснення). Право `Integration.View` або `Integration.Manage`.
-         * @description Таблиці немає чи її видалено — `404 ECR-INT-0405` (`table`).
+         * ✎ integ-pi-binding-next AC-1: whether the table's cells can be bound to PI (a Q-17 table with month routing cannot,
+         *     with an explanation key). Permission `Integration.View` or `Integration.Manage`.
+         * @description The table does not exist or was deleted: `404 ECR-INT-0405` (`table`).
          */
         get: {
             parameters: {
                 query?: never;
                 header?: never;
                 path: {
-                    /** @description Таблиця шаблону. */
+                    /** @description Template table. */
                     tableDefId: number;
                 };
                 cookie?: never;
@@ -43278,13 +43278,13 @@ export interface components {
             /** @description Поле в джерелі. */
             sourceField: string;
         };
-        /** @description ✎ integ-pi-binding-next AC-1: чи можна прив'язувати комірки таблиці до PI — і якщо ні, чому (ключ каталогу). */
+        /** @description ✎ integ-pi-binding-next AC-1: whether the table's cells can be bound to PI, and if not, why (a catalog key). */
         CellBindingSupportDto: {
-            /** @description Прив'язка можлива: вкладка «PI» і діалог пропонують дію. */
+            /** @description Binding is possible: the "PI" tab and the dialog offer the action. */
             bindable: boolean;
-            /** @description Ключ пояснення, коли не можна (`piBinding.routedTable`); `null` — можна. */
+            /** @description Explanation key when it is not (`piBinding.routedTable`); `null` when it is. */
             reasonKey: null | string;
-            /** @description Код таблиці — підстановка `{table}` пояснення. */
+            /** @description Table code — the `{table}` placeholder of the explanation. */
             table: string;
         };
         /** @description ✎ D-603: прив'язка комірки до PI у «Звідки це значення». */
