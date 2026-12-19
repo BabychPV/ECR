@@ -44,7 +44,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     private readonly Dictionary<long, (string ProjectCode, string DocumentKey)> sources = [];
     private readonly Dictionary<(long DocumentId, int PeriodKey, DateTime Since, long ConsumerId, int ConsumerPeriod), DateTime?> changes = [];
     private readonly Dictionary<(long DocumentId, int PeriodKey), RecordedState> seen = [];
-    private readonly Dictionary<(long DocumentId, int PeriodKey), string> now = [];
+    private readonly Dictionary<(long DocumentId, int PeriodKey, bool Legacy), string> now = [];
     private (bool ApprovedOnly, bool Any)? kindsCache;
 
     /// <summary>✎ F5-R (D-570): причина <c>SourceChangedAfterApproval</c> за <c>Any</c> — дані місяця джерела змінено після затвердження.</summary>
@@ -214,7 +214,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     /// <summary>
     /// ✎ P-1123-20: стан джерел документа-споживача <paramref name="documentId"/> за роки <paramref name="years"/> — те, що
     /// записує прогін споживача на старті (<c>CalculationRun.SourceStateJson</c>): для кожної зв'язки <c>Any</c> з читанням із
-    /// документа — обраний документ-джерело року і відбиток кожного його періоду-власника місяця (<see cref="SourceStatesAsync(SourceYear, IReadOnlyCollection{int}, CancellationToken)"/>).
+    /// документа — обраний документ-джерело року і відбиток кожного його періоду-власника місяця (<see cref="CurrentStatesAsync"/>).
     /// </summary>
     /// <param name="documentId">Документ-споживач.</param>
     /// <param name="years">Роки.</param>
@@ -247,14 +247,15 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                     }
 
                     var owners = Enumerable.Range(1, 12).Select(m => OwnerPeriod(source.PeriodKind, year, m)).Distinct().ToList();
-                    foreach (var (owner, state) in await SourceStatesAsync(source, owners, ct).ConfigureAwait(false))
+                    var current = await CurrentStatesAsync([new StateSource(source.DocumentId, source.TableIds, owners)], legacy: false, ct)
+                        .ConfigureAwait(false);
+                    foreach (var ((_, owner), state) in current)
                     {
                         states[StateKey(binding.Link.StatePrefix, source.DocumentId, owner)] = state;
                     }
                 }
             }
         }
-
         return System.Text.Json.JsonSerializer.Serialize(states);
     }
 
@@ -367,22 +368,29 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
             return !recorded.Legacy || LegacyStateMeansChanged;
         }
 
-        // ✎ Огляд b11 №5 (LOW 2): усі періоди-власники джерела за рік — одним запитом на документ-джерело.
         var owner = OwnerPeriod(source.PeriodKind, year, month);
-        if (!now.TryGetValue((source.DocumentId, owner), out var current))
+        if (!recorded.Known.TryGetValue(StateKey(sourceKey, source.DocumentId, owner), out var was))
         {
-            var owners = Enumerable.Range(1, 12).Select(m => OwnerPeriod(source.PeriodKind, year, m)).Distinct().ToList();
-            var states = await SourceStatesAsync(source, owners, ct).ConfigureAwait(false);
-            foreach (var each in owners)
-            {
-                now[(source.DocumentId, each)] = states.GetValueOrDefault(each) ?? string.Empty;
-            }
-
-            current = now[(source.DocumentId, owner)];
+            return true;
         }
 
-        return !recorded.Known.TryGetValue(StateKey(sourceKey, source.DocumentId, owner), out var was)
-               || !string.Equals(was, current, StringComparison.Ordinal);
+        // ✎ Огляд b11 №5 (LOW 2): усі періоди-власники джерела за рік — одним запитом на документ-джерело. ✎ Огляд L #1353:
+        // «зараз» — у форматі запису (записи v1 лишаються в затверджених періодах; порівнюються лише однакові формати).
+        var legacy = !IsV2(was);
+        if (!now.TryGetValue((source.DocumentId, owner, legacy), out var current))
+        {
+            var owners = Enumerable.Range(1, 12).Select(m => OwnerPeriod(source.PeriodKind, year, m)).Distinct().ToList();
+            var states = await CurrentStatesAsync([new StateSource(source.DocumentId, source.TableIds, owners)], legacy, ct)
+                .ConfigureAwait(false);
+            foreach (var each in owners)
+            {
+                now[(source.DocumentId, each, legacy)] = states.GetValueOrDefault((source.DocumentId, each)) ?? string.Empty;
+            }
+
+            current = now[(source.DocumentId, owner, legacy)];
+        }
+
+        return !string.Equals(was, current, StringComparison.Ordinal);
     }
 
     /// <summary>

@@ -54,9 +54,15 @@ internal sealed class SeenSourceStates(
         if (covering is { } period)
         {
             var key = prefix + period.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            return seen.TryGetValue(key, out var was)
-                ? !now.TryGetValue(key, out var current) || !string.Equals(was, current, StringComparison.Ordinal)
-                : null;
+            if (!seen.TryGetValue(key, out var was))
+            {
+                return null;
+            }
+
+            // ✎ Огляд L #1353: запис v1 (до SQL-відбитка) проти «зараз» v2 — порівнювати нема чим: рішення за журналами.
+            return !now.TryGetValue(key, out var current)
+                ? true
+                : Persistence.DocumentSourceIssues.SameFormat(was, current) ? !string.Equals(was, current, StringComparison.Ordinal) : null;
         }
 
         var before = seen.Where(p => p.Key.StartsWith(prefix, StringComparison.Ordinal)).ToList();
@@ -67,6 +73,11 @@ internal sealed class SeenSourceStates(
 
         // Дані року: відбиток періоду не розрізняє, ЩО змінилося (рядок, місячна чи не-місячна колонка), тож «однаково» —
         // рішення (нічого), а «інакше» — уточнює запит за журналами, як доти; після перерахунку місяць запише новий стан.
+        if (before.Exists(p => now.TryGetValue(p.Key, out var current) && !Persistence.DocumentSourceIssues.SameFormat(p.Value, current)))
+        {
+            return null;
+        }
+
         var after = now.Count(p => p.Key.StartsWith(prefix, StringComparison.Ordinal));
         var same = after == before.Count
                    && before.TrueForAll(p => now.TryGetValue(p.Key, out var current) && string.Equals(p.Value, current, StringComparison.Ordinal));
