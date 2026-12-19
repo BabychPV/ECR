@@ -35,6 +35,10 @@ test.describe("прив'язки PI", () => {
       test.slow();
       await page.setViewportSize(viewport);
       await signIn(page);
+      // Як на live: тег, за яким уже зібрано точки (стенд кладе їх для Tag), має свій мапінг, і його тримає прив'язка
+      // опублікованої версії. Без цього сирий мапінг чернетки — єдине пояснення зібраних точок, і відкидання законно
+      // відмовляє (огляд HIGH-3, CellBindingRemovalApiTests); перший прогін падав, повтор проходив — тест залежав від порядку.
+      await bindPublished(page.request, await draftTemplate(page.request, 'PerPeriodInstance', false));
       const draft = await draftTemplate(page.request, 'PerPeriodInstance', false);
       const entity = await entityLabel(page.request);
 
@@ -342,6 +346,34 @@ async function cellUnder(page: Page, header: RegExp): Promise<Locator> {
   return page.locator(`revo-grid revogr-data[type="rgRow"] .rgCell[data-rgrow="0"][aria-colindex="${index ?? ''}"]`).first();
 }
 
+/** Публікує чернетку й прив'язує рядок R1 (усі місяці M1–M12) до тега стенда — як адміністратор на live. */
+async function bindPublished(request: APIRequestContext, draft: Draft): Promise<{ bindings: { id: number; columnCode: string }[] }> {
+  const base = `/api/v1/template-versions/${String(draft.versionId)}`;
+  await ok(await request.post(`${base}/publish`, { data: { reason: "e2e: прив'язки PI" } }), 'публікація');
+
+  const months = await ok<{ sheets: { tables: { id: number; columns: { id: number; code: string }[] }[] }[] }>(
+    await request.get(`${base}/structure`),
+    'структура',
+  );
+  const columns = months.sheets.flatMap((s) => s.tables).find((t) => t.id === draft.tableId)?.columns ?? [];
+  return ok<{ bindings: { id: number; columnCode: string }[] }>(
+    await request.post('/api/v1/cell-bindings', {
+      data: {
+        rowKey: 'R1',
+        columnDefIds: columns.filter((c) => /^M\d+$/.test(c.code)).map((c) => c.id),
+        sourceEntityId: Number(EntityId),
+        sourceField: Tag,
+        aggregation: 'Sum',
+        isStep: false,
+        window: null,
+        allowManualOverride: true,
+        dryRun: false,
+      },
+    }),
+    "прив'язка рядка",
+  );
+}
+
 /**
  * Власний опублікований шаблон (рядок R1 + 12 місячних колонок) → прив'язка рядка до тега стенда → проєкт, документ →
  * значення PI 650 для прив'язаної комірки відкритого місяця (`tools/e2e/pi-cell-binding-value.sql`, як кладе синк).
@@ -360,29 +392,7 @@ async function boundDocument(request: APIRequestContext): Promise<BoundDocument>
     }),
     'колонка Q',
   );
-  await ok(await request.post(`${base}/publish`, { data: { reason: "e2e: прив'язки PI у документі" } }), 'публікація');
-
-  const months = await ok<{ sheets: { tables: { id: number; columns: { id: number; code: string }[] }[] }[] }>(
-    await request.get(`${base}/structure`),
-    'структура',
-  );
-  const columns = months.sheets.flatMap((s) => s.tables).find((t) => t.id === draft.tableId)?.columns ?? [];
-  const created = await ok<{ bindings: { id: number; columnCode: string }[] }>(
-    await request.post('/api/v1/cell-bindings', {
-      data: {
-        rowKey: 'R1',
-        columnDefIds: columns.filter((c) => /^M\d+$/.test(c.code)).map((c) => c.id),
-        sourceEntityId: Number(EntityId),
-        sourceField: Tag,
-        aggregation: 'Sum',
-        isStep: false,
-        window: null,
-        allowManualOverride: true,
-        dryRun: false,
-      },
-    }),
-    "прив'язка рядка",
-  );
+  const created = await bindPublished(request, draft);
 
   // Власна політика періодів і широке вікно проєкту: січень минулого року відкритий (як columnHeaderBadge.spec.ts) —
   // стандартна політика на стенді лишала обраний місяць замкненим («The period is locked»).
