@@ -134,6 +134,147 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         using var discard = await admin.DeleteAsync(new Uri($"/api/v1/template-versions/{stand.DraftId}", UriKind.Relative));
         Assert.Equal(HttpStatusCode.NoContent, discard.StatusCode);
         Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM ext.EntityFieldMap WHERE Id = {mapId}"));
+
+        // Огляд HIGH-3: мапінг, що зник разом із чернеткою, — у журналі структурних змін, як і DELETE мапінгу.
+        var journal = await StructureChangeProbe.ReadAsync(sql.ConnectionString, "ext.EntityFieldMap", mapId);
+        var deleted = Assert.Single(journal, j => j.Operation == "MappingDeleted");
+        Assert.Contains(stand.Field, deleted.OldJson, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Огляд HIGH-3: за «сирим» мапінгом чернетки вже зібрано точки PI (<c>ext.RawDataPoint</c>) — відкинути чернетку не
+    /// можна (те саме правило, що й DELETE мапінгу, <c>mappingHasCollectedData</c>): мапінг, прив'язки й чернетка лишаються.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-603")]
+    public async Task Зібрані_точки_PI_за_мапінгом_чернетки_не_дають_її_відкинути()
+    {
+        var stand = await ArrangeAsync();
+        using var app = new EcrApiFactory(sql);
+        using var admin = await SystemHealthControllerTests.SignedInAsync(sql, app, Admin);
+
+        using var created = await admin.PostAsJsonAsync(new Uri("/api/v1/cell-bindings", UriKind.Relative), Body(stand));
+        Assert.True(created.StatusCode == HttpStatusCode.Created, $"{created.StatusCode}: {app.ErrorsText}");
+        var mapId = (await JsonAsync(created)).GetProperty("fieldMap").GetProperty("id").GetInt32();
+        await CollectedPointAsync(stand);
+
+        using var discard = await admin.DeleteAsync(new Uri($"/api/v1/template-versions/{stand.DraftId}", UriKind.Relative));
+        var body = await discard.Content.ReadAsStringAsync();
+        Assert.True(discard.StatusCode == HttpStatusCode.Conflict, $"{discard.StatusCode}: {body}\n{app.ErrorsText}");
+        Assert.Equal("err.ECR-TMPL-0409.discardUsedBy.mappings", JsonDocument.Parse(body).RootElement.GetProperty("messageKey").GetString());
+
+        Assert.Equal(1, await ScalarAsync($"SELECT COUNT(*) FROM cfg.TemplateVersion WHERE Id = {stand.DraftId}"));
+        Assert.Equal(1, await ScalarAsync($"SELECT COUNT(*) FROM ext.EntityFieldMap WHERE Id = {mapId}"));
+        Assert.Equal(12, await ScalarAsync($"SELECT COUNT(*) FROM ext.CellSourceBinding WHERE EntityFieldMapId = {mapId} AND IsActive = 1"));
+        Assert.DoesNotContain(
+            await StructureChangeProbe.ReadAsync(sql.ConnectionString, "ext.EntityFieldMap", mapId),
+            j => j.Operation == "MappingDeleted");
+    }
+
+    /// <summary>
+    /// Огляд HIGH-3, гілка NOT EXISTS: мапінг живлять і прив'язки ІНШОЇ версії — він не «якір лише чернетки»: чернетка
+    /// у відкиданні не видаляється (як і досі — відмова «мапінги», без назв таблиць SQL); мапінг, прив'язки обох версій і
+    /// чернетка лишаються, видалення мапінгу в журналі немає.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-603")]
+    public async Task Мапінг_спільний_з_прив_язкою_іншої_версії_відкидання_його_не_видаляє()
+    {
+        var stand = await ArrangeAsync();
+        using var app = new EcrApiFactory(sql);
+        using var admin = await SystemHealthControllerTests.SignedInAsync(sql, app, Admin);
+
+        using var created = await admin.PostAsJsonAsync(new Uri("/api/v1/cell-bindings", UriKind.Relative), Body(stand));
+        Assert.True(created.StatusCode == HttpStatusCode.Created, $"{created.StatusCode}: {app.ErrorsText}");
+        var mapId = (await JsonAsync(created)).GetProperty("fieldMap").GetProperty("id").GetInt32();
+        var foreignId = await ForeignBindingAsync(stand, mapId);
+
+        using var discard = await admin.DeleteAsync(new Uri($"/api/v1/template-versions/{stand.DraftId}", UriKind.Relative));
+        var body = await discard.Content.ReadAsStringAsync();
+        Assert.True(discard.StatusCode == HttpStatusCode.Conflict, $"{discard.StatusCode}: {body}\n{app.ErrorsText}");
+        Assert.Equal("err.ECR-TMPL-0409.discardUsedBy.mappings", JsonDocument.Parse(body).RootElement.GetProperty("messageKey").GetString());
+
+        Assert.Equal(1, await ScalarAsync($"SELECT COUNT(*) FROM cfg.TemplateVersion WHERE Id = {stand.DraftId}"));
+        Assert.Equal(1, await ScalarAsync($"SELECT COUNT(*) FROM ext.EntityFieldMap WHERE Id = {mapId}"));
+        Assert.Equal(13, await ScalarAsync($"SELECT COUNT(*) FROM ext.CellSourceBinding WHERE EntityFieldMapId = {mapId}"));
+        Assert.Equal(1, await ScalarAsync($"SELECT COUNT(*) FROM ext.CellSourceBinding WHERE Id = {foreignId}"));
+        Assert.DoesNotContain(
+            await StructureChangeProbe.ReadAsync(sql.ConnectionString, "ext.EntityFieldMap", mapId),
+            j => j.Operation == "MappingDeleted");
+
+        await ExecuteAsync($"DELETE FROM ext.CellSourceBinding WHERE EntityFieldMapId = {mapId}; DELETE FROM ext.EntityFieldMap WHERE Id = {mapId};");
+    }
+
+    /// <summary>
+    /// Огляд MED: DELETE мапінгу, поки інша транзакція вже вставила (і ще не закомітила) чинну прив'язку на нього. Під RCSI
+    /// «порахував — видалив» не бачив її й падав FK_CSB_Map (500); тепер лічильник під UPDLOCK чекає коміту й відмовляє 409.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-603")]
+    public async Task Гонка_видалення_мапінгу_з_незакоміченою_прив_язкою_дає_409_а_не_500()
+    {
+        var stand = await ArrangeAsync();
+        using var app = new EcrApiFactory(sql);
+        using var admin = await SystemHealthControllerTests.SignedInAsync(sql, app, Admin);
+        var mapId = await BindAndRemoveAllAsync(app, admin, stand);
+
+        await using var racing = Db();
+        await using var transaction = await racing.Database.BeginTransactionAsync();
+        var userId = await ScalarAsync($"SELECT TOP (1) CreatedByUserId FROM ext.CellSourceBinding WHERE EntityFieldMapId = {mapId}");
+        racing.CellSourceBindings.Add(CellSourceBinding.Create(
+            mapId, stand.TableDefId, stand.Months[0], stand.Row, AggregationKind.Sum, false, CellWindowSpec.CalendarMonth, true, userId,
+            new DateTime(2026, 12, 19, 9, 0, 0, DateTimeKind.Utc)));
+        await racing.SaveChangesAsync();
+        var racingSession = await racing.Database.SqlQuery<short>($"SELECT CAST(@@SPID AS smallint) AS [Value]").SingleAsync();
+
+        var delete = admin.DeleteAsync(new Uri($"/api/v1/entity-field-maps/{mapId}", UriKind.Relative));
+        await WaitBlockedByAsync(racingSession, delete);
+        await transaction.CommitAsync();
+
+        using var response = await delete;
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.Conflict, $"{response.StatusCode}: {body}\n{app.ErrorsText}");
+        Assert.Equal("err.ECR-INT-0409.mappingHasCellBindings", JsonDocument.Parse(body).RootElement.GetProperty("messageKey").GetString());
+        Assert.Equal(1, await ScalarAsync($"SELECT COUNT(*) FROM ext.EntityFieldMap WHERE Id = {mapId}"));
+    }
+
+    /// <summary>
+    /// Огляд MED, зворотний порядок: мапінг уже видаляється (незакомічена транзакція тримає його рядок), а POST прив'язки
+    /// знайшов його ще чинним. Вставка чекає на перевірці FK і після коміту отримує 404 fieldMap, а не 500.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-603")]
+    public async Task Гонка_прив_язки_з_видаленням_мапінгу_дає_404_а_не_500()
+    {
+        var stand = await ArrangeAsync();
+        using var app = new EcrApiFactory(sql);
+        using var admin = await SystemHealthControllerTests.SignedInAsync(sql, app, Admin);
+        var mapId = await BindAndRemoveAllAsync(app, admin, stand);
+
+        await using var removing = Db();
+        await using var transaction = await removing.Database.BeginTransactionAsync();
+        var map = await removing.EntityFieldMaps.SingleAsync(m => m.Id == mapId);
+        await new CollectionStore(removing, new TestClock(new DateTime(2026, 12, 19, 9, 0, 0, DateTimeKind.Utc)))
+            .RemoveFieldMapAsync(map, CancellationToken.None);
+        var removingSession = await removing.Database.SqlQuery<short>($"SELECT CAST(@@SPID AS smallint) AS [Value]").SingleAsync();
+
+        var create = admin.PostAsJsonAsync(new Uri("/api/v1/cell-bindings", UriKind.Relative), Body(stand));
+        await WaitBlockedByAsync(removingSession, create);
+        await transaction.CommitAsync();
+
+        using var response = await create;
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.NotFound, $"{response.StatusCode}: {body}\n{app.ErrorsText}");
+        Assert.Equal("err.ECR-INT-0404.fieldMap", JsonDocument.Parse(body).RootElement.GetProperty("messageKey").GetString());
+        Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM ext.CellSourceBinding WHERE EntityFieldMapId = {mapId}"));
     }
 
     /// <summary>
@@ -302,6 +443,55 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         await db.SaveChangesAsync();
 
         return new Stand(draftId, tableId, months, entity.Id, $"Flare_{tag}.Volume", $"ROW_{tag}", doc.TableInstanceId);
+    }
+
+    /// <summary>Чекає, доки запит застрягне на блокуванні сесії <paramref name="session"/> (не таймінг, а стан сервера).</summary>
+    private async Task WaitBlockedByAsync(short session, Task pending)
+    {
+        var until = DateTime.UtcNow.AddSeconds(30);
+        while (await ScalarAsync($"SELECT COUNT(*) FROM sys.dm_exec_requests WHERE blocking_session_id = {session}") == 0)
+        {
+            Assert.False(pending.IsCompleted, "запит завершився, не дочекавшись блокування чужої транзакції");
+            Assert.True(DateTime.UtcNow < until, $"за 30 с жоден запит не став у чергу за сесією {session}");
+            await Task.Delay(50);
+        }
+    }
+
+    /// <summary>Одна зібрана точка PI за парою (сутність, поле) стенда — як від прогону збору.</summary>
+    private async Task CollectedPointAsync(Stand stand)
+    {
+        var at = new DateTime(2026, 1, 15, 0, 0, 0, DateTimeKind.Utc);
+        await using (var db = Db())
+        {
+            var run = new Ecr.Domain.Entities.Integration.CollectionRun(stand.EntityId, at, at.AddDays(1), isCatchUp: false, triggeredByUserId: null, at);
+            db.CollectionRuns.Add(run);
+            await db.SaveChangesAsync();
+            await ExecuteAsync(
+                "INSERT INTO ext.RawDataPoint (SourceEntityId, SourcePath, [Timestamp], ValueNumeric, ValueString, UnitId, Quality, RetrievedAt, CollectionRunId) "
+                + $"VALUES ({stand.EntityId}, N'{stand.Field}', '2026-01-15', 650, NULL, NULL, N'Good', '2026-01-15', {run.Id});");
+        }
+    }
+
+    /// <summary>Прив'язка того самого мапінгу на таблицю версії-джерела клону (інша версія) — як від сусіднього шаблону.</summary>
+    private async Task<int> ForeignBindingAsync(Stand stand, int mapId)
+    {
+        await using var db = Db();
+        var sourceVersion = await db.TemplateVersions.AsNoTracking().Where(v => v.Id == stand.DraftId).Select(v => v.ClonedFromVersionId).SingleAsync();
+        var code = await db.TableDefs.AsNoTracking().Where(t => t.Id == stand.TableDefId).Select(t => t.Code).SingleAsync();
+        var table = await db.TableDefs.AsNoTracking()
+            .Where(t => t.Code == code && db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId == sourceVersion))
+            .Select(t => t.Id).SingleAsync();
+        var column = await db.ColumnDefs.AsNoTracking()
+            .Where(c => c.TableDefId == table && c.IsMonthColumn && c.MonthNumber == 1).Select(c => c.Id).SingleAsync();
+        var userId = await db.CellSourceBindings.AsNoTracking().Where(b => b.EntityFieldMapId == mapId).Select(b => b.CreatedByUserId).FirstAsync();
+
+        var binding = CellSourceBinding.Create(
+            mapId, table, column, stand.Row, AggregationKind.Sum, false, CellWindowSpec.CalendarMonth, true, userId,
+            new DateTime(2026, 12, 19, 9, 0, 0, DateTimeKind.Utc));
+        db.CellSourceBindings.Add(binding);
+        await db.SaveChangesAsync();
+
+        return binding.Id;
     }
 
     private async Task<int> ScalarAsync(string text)

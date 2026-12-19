@@ -769,8 +769,16 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         // ✎ integ-pi-binding-next AC-1: тримають лише ЧИННІ прив'язки. Зняті (IsActive = 0) без даних документів —
         // слід налаштування (він у журналі структурних змін), видаляються разом із мапінгом; зняті, на яких лежать значення
         // PI чи позначки ручних значень, — історія документів: мапінг лишається (відмова, вихід — пауза).
-        var bindings = await db.CellSourceBindings.AsNoTracking()
-            .CountAsync(b => b.EntityFieldMapId == map.Id && b.IsActive, ct).ConfigureAwait(false);
+        // ⛔ Гонка з CreateCellBindings, що бере цей самий мапінг: під RCSI «порахував — видалив» не бачив незакоміченої
+        // прив'язки, і видалення мапінгу падало FK_CSB_Map (500). Тому: рядок мапінгу — XLOCK до коміту (нова прив'язка
+        // чекає на перевірці FK і після коміту отримує 404 fieldMap, а не 500), лічильник — UPDLOCK, HOLDLOCK (читає
+        // останнє закомічене й чекає на чужу незакомічену прив'язку, а не пропускає її знімком).
+        await db.Database
+            .ExecuteSqlInterpolatedAsync($"SELECT 1 FROM ext.EntityFieldMap WITH (XLOCK, ROWLOCK, HOLDLOCK) WHERE Id = {map.Id};", ct)
+            .ConfigureAwait(false);
+        var bindings = await db.Database
+            .SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM ext.CellSourceBinding WITH (UPDLOCK, HOLDLOCK) WHERE EntityFieldMapId = {map.Id} AND IsActive = 1")
+            .SingleAsync(ct).ConfigureAwait(false);
         var history = bindings > 0 ? 0 : await db.CellSourceBindings.AsNoTracking()
             .CountAsync(
                 b => b.EntityFieldMapId == map.Id
@@ -809,7 +817,24 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
             .ExecuteDeleteAsync(ct).ConfigureAwait(false);
 
         db.EntityFieldMaps.Remove(map);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 547 })
+        {
+            // Останній рубіж (блокування вище його не мали б допустити): нова прив'язка встигла раніше — та сама 409.
+            db.Entry(map).State = EntityState.Detached;
+            throw new Ecr.Application.Errors.BusinessRuleException(
+                Ecr.Domain.Errors.ErrorCodes.EntityFieldMapStateConflict,
+                $"Мапінг поля «{map.SourceField}» щойно отримав прив'язку комірки до PI: спершу зніміть її.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-INT-0409.mappingHasCellBindings",
+                    ["sourceField"] = map.SourceField,
+                    ["bindings"] = 1,
+                });
+        }
     }
 
     /// <inheritdoc />

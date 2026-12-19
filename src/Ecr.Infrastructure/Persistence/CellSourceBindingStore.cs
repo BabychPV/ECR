@@ -4,6 +4,7 @@ using Ecr.Application.Sources.CellBindings;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -105,6 +106,25 @@ public sealed class CellSourceBindingStore(EcrDbContext db) : ICellSourceBinding
                 .ConfigureAwait(false);
 
             throw CreateCellBindingsHandler.CellTaken(code, first.RowKey);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 547 } sql
+                                           && sql.Message.Contains("\"FK_CSB_Map\"", StringComparison.Ordinal))
+        {
+            // ⛔ Мапінг, знайдений обробником без блокування, тим часом видалили (RemoveFieldMapAsync тримає його XLOCK до
+            // коміту): та сама 404, що й на запит до неіснуючого мапінгу, а не 500. Повтор створить новий мапінг.
+            foreach (var binding in bindings)
+            {
+                db.Entry(binding).State = EntityState.Detached;
+            }
+
+            throw new Ecr.Application.Errors.NotFoundException(
+                Ecr.Domain.Errors.ErrorCodes.SourceEntityNotFound,
+                $"Мапінгу {bindings[0].EntityFieldMapId} вже немає.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-INT-0404.fieldMap",
+                    ["fieldMapId"] = bindings[0].EntityFieldMapId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                });
         }
     }
 

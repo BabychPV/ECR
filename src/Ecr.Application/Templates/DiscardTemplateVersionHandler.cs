@@ -5,6 +5,7 @@ using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
+using Ecr.Application.Sources;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Errors;
 
@@ -24,6 +25,7 @@ namespace Ecr.Application.Templates;
 /// </remarks>
 public sealed class DiscardTemplateVersionHandler(
     ITemplateVersionDiscardStore store,
+    ICollectionStore sources,
     IAccessDecisionService access,
     IUnitOfWork uow,
     IAuditWriter audit,
@@ -67,7 +69,32 @@ public sealed class DiscardTemplateVersionHandler(
                 throw InUse(version.Version, usages);
             }
 
+            // ✎ integ-pi-binding-next (огляд HIGH-3): «сирий» мапінг версії видаляється разом із нею — за тим самим правилом,
+            // що й DELETE мапінгу (DeleteEntityFieldMapHandler): за ним уже зібрано точки PI — відмова, дані не лишаються
+            // без пояснення. Предикат один — ICollectionStore.CountCollectedAsync; мапінги — під XLOCK до коміту.
+            var owned = await store.LockOwnedFieldMapsAsync(templateVersionId, innerCt).ConfigureAwait(false);
+            var collected = 0;
+            foreach (var map in owned)
+            {
+                collected += (await sources.CountCollectedAsync(map.SourceEntityId, map.SourceField, innerCt).ConfigureAwait(false)).Points;
+            }
+
+            if (collected > 0)
+            {
+                throw InUse(version.Version, new Dictionary<string, int>(StringComparer.Ordinal) { ["ext.RawDataPoint"] = collected });
+            }
+
             var deleted = await store.DeleteAsync(templateVersionId, innerCt).ConfigureAwait(false);
+
+            // Кожен видалений мапінг — у журналі структурних змін, як і DELETE мапінгу (MappingDeleted, старий стан).
+            foreach (var map in owned)
+            {
+                await IntegrationConfigAudit.WriteAsync(
+                    audit, clock, currentUser, IntegrationConfigAudit.FieldMapType, map.Id, DeleteEntityFieldMapHandler.DeletedEventType,
+                    IntegrationConfigAudit.Snapshot(map), newJson: null,
+                    IntegrationConfigAudit.Reason("integrationAudit.fieldMapDeleted", ("field", map.SourceField), ("entity", map.SourceEntityId)),
+                    innerCt).ConfigureAwait(false);
+            }
 
             await audit.WriteSecurityEventAsync(
                 new SecurityEventRecord(
