@@ -705,52 +705,66 @@ public sealed partial class MaterializeCollectedDataJob
                     ct)
                 .ConfigureAwait(false);
 
-            for (var i = 0; i < chunk.Length; i++)
+            var recalculate = new List<CalculationTarget>();
+            try
             {
-                var instance = chunk[i].Key;
-                var periodKey = new PeriodKey(instance.PeriodKey);
-                var outcome = outcomes[i];
-
-                IntegrationWriteResult written;
-                List<RejectedCell> rejected;
-                if (outcome.Refusal is null)
+                for (var i = 0; i < chunk.Length; i++)
                 {
-                    (written, rejected) = (outcome.Written!, []);
+                    var instance = chunk[i].Key;
+                    var periodKey = new PeriodKey(instance.PeriodKey);
+                    var outcome = outcomes[i];
+
+                    IntegrationWriteResult written;
+                    List<RejectedCell> rejected;
+                    if (outcome.Refusal is null)
+                    {
+                        (written, rejected) = (outcome.Written!, []);
+                    }
+                    else if (IsRefusalOfCells(outcome.Refusal))
+                    {
+                        (written, rejected) = await AfterRefusalAsync(
+                                task with { DocumentId = instance.DocumentId, TableInstanceId = instance.Id },
+                                periodKey,
+                                [.. chunk[i].Select(w => w.Cell)],
+                                outcome.Refusal,
+                                ct)
+                            .ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        // Збій (не вердикт) — як і поштучно, задача падає; але записаним екземплярам пакета — їхній перерахунок.
+                        failure ??= outcome.Refusal;
+                        continue;
+                    }
+
+                    events.AddRange(written.KeptManual.Select(kept => new CoverageEvent(
+                        task.SourceEntityId, periodKey, CollectionCoverage.ConflictKeptManual, CoverageDetails.KeptManual(kept))));
+                    events.AddRange((written.WriteConflicts ?? []).Select(cell => new CoverageEvent(
+                        task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.WriteConflict(cell))));
+                    events.AddRange((written.AwaitingConfirmation ?? []).Select(cell => new CoverageEvent(
+                        task.SourceEntityId, periodKey, CollectionCoverage.SkippedNeedsConfirmation, CoverageDetails.NeedsConfirmation(cell))));
+                    events.AddRange((written.SkippedClosedPeriod ?? []).Select(cell => new CoverageEvent(
+                        task.SourceEntityId, periodKey, CollectionCoverage.SkippedPeriodClosed, CoverageDetails.OwnerPeriodClosed(cell))));
+                    events.AddRange(rejected.Select(cell => new CoverageEvent(
+                        task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.CellRejected(cell.Cell, cell.Code))));
+
+                    applied += written.Applied;
+
+                    // ⛔ HSE301 A4: нові числа — перерахунок документа за період; черга зливає дублікати (ICalculationTrigger).
+                    if (written.Applied > 0)
+                    {
+                        recalculate.Add(new CalculationTarget(instance.DocumentId, periodKey));
+                    }
                 }
-                else if (IsRefusalOfCells(outcome.Refusal))
+            }
+            finally
+            {
+                // ✎ integ-calc-trigger-batch (D-118): постановка — ОДНИМ пакетним викликом на пакет запису, не на екземпляр: ті
+                // самі пари й те саме правило (B79/B83), читання рішення — сталою кількістю звернень на пакет. У finally: збій
+                // розбору пізнішого екземпляра не лишає вже записані без перерахунку (поштучно вони стали б у чергу раніше).
+                if (recalculate.Count > 0 && recalculation is not null)
                 {
-                    (written, rejected) = await AfterRefusalAsync(
-                            task with { DocumentId = instance.DocumentId, TableInstanceId = instance.Id },
-                            periodKey,
-                            [.. chunk[i].Select(w => w.Cell)],
-                            outcome.Refusal,
-                            ct)
-                        .ConfigureAwait(false);
-                }
-                else
-                {
-                    // Збій (не вердикт) — як і поштучно, задача падає; але записаним екземплярам пакета — їхній перерахунок.
-                    failure ??= outcome.Refusal;
-                    continue;
-                }
-
-                events.AddRange(written.KeptManual.Select(kept => new CoverageEvent(
-                    task.SourceEntityId, periodKey, CollectionCoverage.ConflictKeptManual, CoverageDetails.KeptManual(kept))));
-                events.AddRange((written.WriteConflicts ?? []).Select(cell => new CoverageEvent(
-                    task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.WriteConflict(cell))));
-                events.AddRange((written.AwaitingConfirmation ?? []).Select(cell => new CoverageEvent(
-                    task.SourceEntityId, periodKey, CollectionCoverage.SkippedNeedsConfirmation, CoverageDetails.NeedsConfirmation(cell))));
-                events.AddRange((written.SkippedClosedPeriod ?? []).Select(cell => new CoverageEvent(
-                    task.SourceEntityId, periodKey, CollectionCoverage.SkippedPeriodClosed, CoverageDetails.OwnerPeriodClosed(cell))));
-                events.AddRange(rejected.Select(cell => new CoverageEvent(
-                    task.SourceEntityId, periodKey, CollectionCoverage.SkippedWriteConflict, CoverageDetails.CellRejected(cell.Cell, cell.Code))));
-
-                applied += written.Applied;
-
-                // ⛔ HSE301 A4: нові числа — перерахунок документа за період; черга зливає дублікати (ICalculationTrigger).
-                if (written.Applied > 0 && recalculation is not null)
-                {
-                    await recalculation.RequestAsync(instance.DocumentId, periodKey, ct).ConfigureAwait(false);
+                    await recalculation.RequestManyAsync(recalculate, ct).ConfigureAwait(false);
                 }
             }
         }

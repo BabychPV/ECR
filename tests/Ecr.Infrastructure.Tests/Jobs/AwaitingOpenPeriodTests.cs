@@ -107,11 +107,15 @@ public sealed class AwaitingOpenPeriodTests(SqlServerFixture sql)
                     .Where(p => p.ProjectId == chain.ProjectId && p.PeriodKeyValue == chain.PeriodKey.Value)
                     .Select(p => p.State)
                     .SingleAsync());
-            await trigger.Received(1).RequestAsync(chain.DocumentId, chain.PeriodKey, Arg.Any<CancellationToken>());
+            await trigger.Received(1).RequestManyAsync(
+                Arg.Is<IReadOnlyCollection<CalculationTarget>>(t => t.SequenceEqual(new[] { new CalculationTarget(chain.DocumentId, chain.PeriodKey) })),
+                Arg.Any<CancellationToken>());
 
             // Повторний прогін: переходу немає — і перерахунку теж.
             await TransitionAsync(db, trigger, StateRun.AddHours(1));
-            await trigger.Received(1).RequestAsync(chain.DocumentId, chain.PeriodKey, Arg.Any<CancellationToken>());
+            await trigger.Received(1).RequestManyAsync(
+                Arg.Is<IReadOnlyCollection<CalculationTarget>>(t => t.SequenceEqual(new[] { new CalculationTarget(chain.DocumentId, chain.PeriodKey) })),
+                Arg.Any<CancellationToken>());
         }
         finally
         {
@@ -144,7 +148,7 @@ public sealed class AwaitingOpenPeriodTests(SqlServerFixture sql)
 
             db.ChangeTracker.Clear();
             Assert.Equal(0, await ErrorsAsync(db, chain));
-            await trigger.DidNotReceiveWithAnyArgs().RequestAsync(default, default, default);
+            await trigger.DidNotReceiveWithAnyArgs().RequestManyAsync(default!, default);
 
             // Відкритий місяць: помилка — чинна (D-506), задача станів її не чіпає.
             await TransitionAsync(db, trigger, StateRun);

@@ -47,9 +47,13 @@ public sealed partial class OpenedPeriodRecalculation(
                     .ToListAsync(ct)
                     .ConfigureAwait(false);
 
-                foreach (var documentId in documentIds)
+                // ✎ integ-calc-trigger-batch (D-118): усі документи періоду — одним пакетним викликом (ті самі пари й правило,
+                // читання рішення — сталою кількістю звернень, а не ≈ 4 на документ: проєкт Land — сотні документів).
+                if (documentIds.Count > 0)
                 {
-                    await trigger.RequestAsync(documentId, new PeriodKey(key), ct).ConfigureAwait(false);
+                    await trigger
+                        .RequestManyAsync([.. documentIds.Select(id => new CalculationTarget(id, new PeriodKey(key)))], ct)
+                        .ConfigureAwait(false);
                 }
             }
         }
