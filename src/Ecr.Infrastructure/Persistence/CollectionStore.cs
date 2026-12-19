@@ -876,16 +876,19 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         // підказок оптимізатор на малій статистиці обирав Index Scan усього UQ_RawDataPoint (Stream Aggregate по тегах).
         var ids = JsonSerializer.Serialize(fieldMapIds.Distinct().ToArray());
         // ToList, не SingleAsync: композиція EF обгорнула б запит підзапитом, а OPTION у підзапиті недопустимий.
+        // SqlQueryRaw з {0} — параметр, не конкатенація (ids — лише int із серіалізатора).
         var counts = await db.Database
-            .SqlQuery<int>($"""
+            .SqlQueryRaw<int>(
+                """
                 SELECT COUNT(*) AS [Value]
-                FROM OPENJSON({ids}) WITH (Id int '$') AS i
+                FROM OPENJSON({0}) WITH (Id int '$') AS i
                 CROSS APPLY (SELECT TOP (1) 1 AS Hit
                              FROM ext.EntityFieldMap AS m
                              JOIN ext.RawDataPoint AS r ON r.SourceEntityId = m.SourceEntityId AND r.SourcePath = m.SourceField
                              WHERE m.Id = i.Id) AS p
                 OPTION (LOOP JOIN, FORCE ORDER)
-                """)
+                """,
+                ids)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
