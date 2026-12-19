@@ -558,6 +558,8 @@ export function DocumentActionBar({
         }
         // ✎ doc-head-a2: «Issues · Discussion · History» — поруч із діями (порталом інспектора, `headSlots.ts`).
         tools={<div className="ecr-head-tools-inspector" ref={headSlotRef.inspector} />}
+        // ✎ fx-sheet-header-ui (людина, live b89): «Discussion · History» — окремим рядом ПІД кнопками дій, праворуч.
+        below={<div className="ecr-head-tools-inspector" ref={headSlotRef.inspectorBelow} />}
         more={items}
         primary={primary}
         pending={actionsPending}

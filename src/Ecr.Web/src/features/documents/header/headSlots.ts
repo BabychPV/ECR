@@ -7,9 +7,9 @@ import { useSyncExternalStore } from 'react';
  * (чанк шапки ще вантажиться, окремий рендер у тестах), власник малює на своєму місці, як раніше.
  */
 /** ✎ doc-head-a2: `strip` — місце смуги місяців у рядку назви документа (`PageHeader` сторінки). */
-export type HeadSlotName = 'header' | 'inspector' | 'strip';
+export type HeadSlotName = 'header' | 'inspector' | 'inspectorBelow' | 'strip';
 
-const slots: Record<HeadSlotName, HTMLElement | null> = { header: null, inspector: null, strip: null };
+const slots: Record<HeadSlotName, HTMLElement | null> = { header: null, inspector: null, inspectorBelow: null, strip: null };
 const listeners = new Set<() => void>();
 
 function setSlot(name: HeadSlotName, element: HTMLElement | null): void {
@@ -22,6 +22,8 @@ function setSlot(name: HeadSlotName, element: HTMLElement | null): void {
 export const headSlotRef = {
   header: (element: HTMLElement | null): void => setSlot('header', element),
   inspector: (element: HTMLElement | null): void => setSlot('inspector', element),
+  /** ✎ fx-sheet-header-ui: «Discussion · History» — рядком ПІД кнопками дій, праворуч. */
+  inspectorBelow: (element: HTMLElement | null): void => setSlot('inspectorBelow', element),
   strip: (element: HTMLElement | null): void => setSlot('strip', element),
 } as const;
 

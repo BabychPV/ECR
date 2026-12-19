@@ -299,8 +299,8 @@
   flex: none;
 }
 
-/* Межа між «Issues · Discussion · History» і діями. */
-.ecr-doc-head .ecr-doc-tools + .ecr-doc-actions {
+/* Межа між «Issues» і діями (колонка дій + рядок «Discussion · History» під ними). */
+.ecr-doc-head .ecr-doc-tools + .ecr-doc-right {
   padding-inline-start: var(--mantine-spacing-xs);
   border-inline-start: 1px solid var(--ecr-border);
 }
@@ -317,6 +317,53 @@
 
 .ecr-head-tools-inspector:empty {
   display: none;
+}
+/*
+ * ✎ fx-sheet-header-ui (людина, live b89: «перенеси Discussion і History під кнопки Approve»): праворуч — колонка з двох рядків:
+ * кнопки дій (Return for edits / More / Approve), під ними — «Discussion · History», вирівняні праворуч. Верх колонки — верх ряду
+ * (стан і Issues стоять на лінії кнопок дій, а не посередині двоповерхової колонки). Підказки подання (.ecr-submit-hints, поза
+ * потоком) тепер під ЦІЛОЮ колонкою, а не під кнопкою подання: не накладаються на рядок «Discussion · History».
+ */
+.ecr-doc-right {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  align-self: flex-start;
+  gap: calc(var(--mantine-spacing-xs) / 4);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ecr-doc-right > div.ecr-doc-actions {
+  position: static;
+  align-self: flex-end;
+}
+
+.ecr-doc-below {
+  display: flex;
+  justify-content: flex-end;
+  max-width: 100%;
+}
+
+.ecr-doc-below:has(> .ecr-head-tools-inspector:empty) {
+  display: none;
+}
+
+div[data-testid='document-toolbar'] {
+  align-items: flex-start;
+}
+
+.ecr-doc-head .ecr-doc-tools {
+  min-height: 2.25rem;
+  align-items: center;
+}
+
+@media (min-width: 1181px) {
+  body div.ecr-doc-status {
+    height: 2.25rem;
+  }
 }
 
 /* ── Рядки з причиною ─────────────────────────────────────────────────────────────────────────────────────────── */
