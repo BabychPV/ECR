@@ -79,13 +79,13 @@ export function BindingModal({ target, opened, onClose, onSaved }: BindingModalP
   const rowName = target.rowLabel ?? target.rowKey;
   const column = editing === null ? null : (target.monthColumns.find((c) => c.id === editing.columnDefId)?.code ?? editing.columnCode);
 
-  // ✎ integ-pi-binding-next AC-2: і в правці — назва сутності замість id (той самий кеш, що й вибір сутності).
+  // ✎ integ-pi-binding-next AC-2: in edit mode too — the entity name instead of the id (the same cache as the entity picker).
   const entities = useQuery({
     queryKey: SourceEntitiesQueryKey,
     queryFn: () => apiFetch<SourceEntityStatus[]>('/api/v1/sources'),
     enabled: opened,
   });
-  // ✎ integ-pi-binding-next AC-1: таблиця Q-17 — пояснення ДО заповнення форми (сітка документа відкриває діалог сама).
+  // ✎ integ-pi-binding-next AC-1: a Q-17 table — the explanation BEFORE the form is filled (the document grid opens the dialog itself).
   const support = useQuery({
     queryKey: cellBindingKeys.support(target.tableDefId),
     queryFn: () => fetchCellBindingSupport(target.tableDefId),
@@ -271,7 +271,7 @@ export function BindingModal({ target, opened, onClose, onSaved }: BindingModalP
             onChange={edit(setWindow)}
             tableDefId={target.tableDefId}
             disabled={busy}
-            // ✎ integ-pi-binding-next AC-2: правка ОДНІЄЇ комірки — межі лише її місяця, не таблиця всіх 12.
+            // ✎ integ-pi-binding-next AC-2: editing ONE cell — the boundaries of its month only, not the table of all 12.
             months={editing?.monthNumber == null ? undefined : [editing.monthNumber]}
           />
 
@@ -354,8 +354,8 @@ export function BindingModal({ target, opened, onClose, onSaved }: BindingModalP
 
 /** Підсумок пробного запуску: рядок на місяць — «буде прив'язано» або відмова з текстом сервера. */
 function CheckResult({ check, target }: { readonly check: RowCheck; readonly target: BindingTarget }): JSX.Element {
-  // ✎ integ-pi-binding-next AC-2 (тестер b88, 1366×768): результат з'являється під таблицею вікон, за краєм екрана —
-  // прокрутити до нього й дати фокус, щоб «буде прив'язано» і кнопку підтвердження було видно без ручного скролу.
+  // ✎ integ-pi-binding-next AC-2 (tester b88, 1366×768): the result appears below the window table, off screen —
+  // scroll to it and focus it, so "will be bound" and the confirm button are visible without a manual scroll.
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = ref.current;

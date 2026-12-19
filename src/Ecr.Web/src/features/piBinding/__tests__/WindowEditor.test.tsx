@@ -78,8 +78,8 @@ describe('features/piBinding/WindowEditor', () => {
     expect(onWindow).toHaveBeenCalledTimes(3);
     expect(onWindow.mock.calls.at(-1)![0]).toEqual(MonthEndWindow);
 
-    // ✎ integ-pi-binding-next AC-4: перша зміна серії йде одразу (`leading`, без «блимання» старого вікна), проміжна
-    // («custom») — ні, остання — після паузи.
+    // ✎ integ-pi-binding-next AC-4: the first change of a series goes at once (`leading`, no flash of the old window), the middle
+    // one ("custom") does not, the last one goes after the pause.
     await waitFor(() => expect(previewCellWindow).toHaveBeenCalledTimes(3), { timeout: PreviewDebounceMs * 5 });
     // Ще одна пауза — і жодного запізнілого запиту на проміжні вікна.
     await new Promise((resolve) => setTimeout(resolve, PreviewDebounceMs * 2));
@@ -111,7 +111,7 @@ describe('features/piBinding/WindowEditor', () => {
     fireEvent.change(screen.getByTestId('window-month-end-start'), { target: { value: '28' } });
     expect(onWindow.mock.calls.at(-1)![0]).toMatchObject({ startDay: -27, endDay: -2 });
 
-    // N поза 1..28 не змінює вікна — але й не зникає мовчки: поле лишає введене й пояснює межу (AC-4, тестер b89).
+    // N outside 1..28 does not change the window — but does not vanish silently: the field keeps the input and explains the range (AC-4, tester b89).
     const calls = onWindow.mock.calls.length;
     fireEvent.change(screen.getByTestId('window-month-end-end'), { target: { value: '45' } });
     expect(onWindow.mock.calls.length).toBe(calls);

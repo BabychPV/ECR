@@ -4,19 +4,19 @@ import path, { join } from 'node:path';
 import { expect, test, type APIRequestContext, type APIResponse, type Locator, type Page } from '@playwright/test';
 
 /**
- * ✎ integ-pi-binding-next (D-603): прив'язки комірок до PI у дизайнері шаблону на живому стенді.
+ * ✎ integ-pi-binding-next (D-603): cell bindings to PI in the template designer on a live stand.
  *
- * - AC-0/AC-3: чернетка власного шаблону — «Прив'язати до PI…» → «Перевірити» (результат у полі зору) → підтвердити
- *   12 місяців → перелік однією групою → правка показує назву сутності → «Зняти всі» → чернетку відкинуто (204).
- * - AC-1/AC-U: річна розкладка (`YearWithMonthColumns`, «місяці в колонках») — вкладка «PI» пояснює, чому прив'язки
- *   немає, і не пропонує дії; рішення — сервера (`cell-binding-support`).
- * - AC-3 (документ): опублікований власний шаблон, проєкт і документ — позначка PI у сітці, «Звідки це значення» з
- *   значенням PI (кладе `tools/e2e/pi-cell-binding-value.sql` у тимчасову базу стенда, як синк), ручне значення з
- *   причиною і повернення до PI.
- * - AC-4: «N днів до кінця місяця» = 45 — поле лишає введене, пояснює межу 1…28, кнопки не приймають вікно.
+ * - AC-0/AC-3: own template draft — "Bind to PI…" → "Check" (result in view) → confirm
+ *   12 months → the list shows one group → edit shows the entity name → "Remove all" → the draft is discarded (204).
+ * - AC-1/AC-U: a yearly layout (`YearWithMonthColumns`, "months in columns") — the "PI" tab explains why there is no
+ *   binding and offers no action; the server decides (`cell-binding-support`).
+ * - AC-3 (document): own published template, project and document — the PI mark in the grid, "Where does this value come
+ *   from" with the PI value (put by `tools/e2e/pi-cell-binding-value.sql` into the stand's temporary database, as the sync
+ *   does), a manual value with a reason and the restore to PI.
+ * - AC-4: "N days before month end" = 45 — the field keeps the input, explains the 1…28 range, the buttons reject the window.
  *
- * ⚠ Сутність і тег кладе стенд (`tools/e2e/pi-raw-data-seed.sql`, `ECR_E2E_PI_ENTITY`). Шаблони — власні (унікальний
- * `stamp`), чернетки сценарій відкидає сам. Запуск: `tools/e2e-stand.ps1 … -Grep "прив'язки PI"`.
+ * ⚠ The stand puts the entity and tag (`tools/e2e/pi-raw-data-seed.sql`, `ECR_E2E_PI_ENTITY`). Templates are own (unique
+ * `stamp`), the scenario discards its drafts itself. Run: `tools/e2e-stand.ps1 … -Grep "PI bindings"`.
  */
 const Admin = { user: 'e2e-admin', password: 'E2E-Adm1n-Work-2026!' };
 const EntityId = process.env['ECR_E2E_PI_ENTITY'] ?? '';
@@ -27,17 +27,17 @@ const Viewports = [
   { width: 1600, height: 900 },
 ] as const;
 
-test.describe("прив'язки PI", () => {
-  test.skip(EntityId === '', 'ECR_E2E_OPTIONAL: стенда немає, перевіряти нічого. Стенд: tools/e2e-stand.ps1.');
+test.describe('PI bindings', () => {
+  test.skip(EntityId === '', 'ECR_E2E_OPTIONAL: no stand, nothing to check. Stand: tools/e2e-stand.ps1.');
 
   for (const viewport of Viewports) {
-    test(`прив'язки PI: прив'язати рядок, групою зняти, відкинути чернетку (${String(viewport.width)})`, async ({ page }) => {
+    test(`PI bindings: bind a row, remove as a group, discard the draft (${String(viewport.width)})`, async ({ page }) => {
       test.slow();
       await page.setViewportSize(viewport);
       await signIn(page);
-      // Як на live: тег, за яким уже зібрано точки (стенд кладе їх для Tag), має свій мапінг, і його тримає прив'язка
-      // опублікованої версії. Без цього сирий мапінг чернетки — єдине пояснення зібраних точок, і відкидання законно
-      // відмовляє (огляд HIGH-3, CellBindingRemovalApiTests); перший прогін падав, повтор проходив — тест залежав від порядку.
+      // As on live: a tag with already collected points (the stand puts them for Tag) has its own mapping, held by a binding
+      // of a published version. Without it the draft's raw mapping is the only explanation of the collected points, and the
+      // discard is rightly refused (review HIGH-3, CellBindingRemovalApiTests); the first run failed, the retry passed.
       await bindPublished(page.request, await draftTemplate(page.request, 'PerPeriodInstance', false));
       const draft = await draftTemplate(page.request, 'PerPeriodInstance', false);
       const entity = await entityLabel(page.request);
@@ -56,7 +56,7 @@ test.describe("прив'язки PI", () => {
         await modal.getByRole('textbox', { name: 'PI tag' }).click();
         await page.getByRole('option', { name: new RegExp(`^${escapeRegExp(Tag)}`) }).first().click();
 
-        // AC-2: після «Перевірити» результат — у полі зору (без ручного скролу), з фокусом.
+        // AC-2: after "Check" the result is in view (no manual scroll), with focus.
         await modal.getByTestId('binding-check').click();
         const result = modal.getByTestId('binding-check-result');
         await expect(result).toBeVisible({ timeout: 30_000 });
@@ -67,32 +67,32 @@ test.describe("прив'язки PI", () => {
         await modal.getByTestId('binding-confirm').click();
         await expect(modal).toBeHidden({ timeout: 30_000 });
 
-        // AC-2: 12 прив'язок рядка — одна група «M1–M12».
+        // AC-2: 12 bindings of the row — one group "M1–M12".
         const group = panel.locator('[data-binding-group]');
         await expect(group).toHaveCount(1, { timeout: 30_000 });
         await expect(group).toHaveAttribute('data-binding-count', '12');
         await expect(group).toContainText('M1–M12');
         await shot(page, 'list', viewport.width);
 
-        // AC-2: правка однієї комірки — назва сутності, не id.
+        // AC-2: editing one cell — the entity name, not the id.
         await panel.getByTestId('pi-bindings-group-toggle').click();
         await expect(panel.locator('[data-binding]')).toHaveCount(12);
         await panel.locator('[data-binding]').first().getByRole('button', { name: 'Edit' }).click();
         await expect(page.getByTestId('binding-source')).toContainText(entity.split(' · ')[0] ?? entity, { timeout: 30_000 });
         await page.keyboard.press('Escape');
 
-        // AC-0: «Зняти всі» → жодної прив'язки → чернетку відкинуто, сирий мапінг не тримає.
+        // AC-0: "Remove all" → no binding left → the draft is discarded, the raw mapping does not hold it.
         await panel.locator('[data-binding-group]').getByRole('button', { name: /Remove all/ }).click();
         await page.getByRole('dialog').getByRole('button', { name: 'Remove binding' }).last().click();
         await expect(panel.locator('[data-binding-group]')).toHaveCount(0, { timeout: 30_000 });
       } finally {
         const discarded = await page.request.delete(`/api/v1/template-versions/${String(draft.versionId)}`);
-        expect(discarded.status(), `відкинути чернетку: ${await discarded.text()}`).toBe(204);
+        expect(discarded.status(), `discard draft: ${await discarded.text()}`).toBe(204);
       }
     });
   }
 
-  test("прив'язки PI: річна розкладка (місяці в колонках) — пояснення замість дії", async ({ page }) => {
+  test('PI bindings: yearly layout (months in columns) — an explanation instead of an action', async ({ page }) => {
     test.slow();
     await signIn(page);
     const draft = await draftTemplate(page.request, 'MonthsInColumns', true);
@@ -100,7 +100,7 @@ test.describe("прив'язки PI", () => {
     try {
       const support = await ok<{ bindable: boolean; reasonKey: string | null }>(
         await page.request.get(`/api/v1/tables/${String(draft.tableId)}/cell-binding-support`),
-        'підтримка прив\'язки',
+        'binding support',
       );
       expect(support).toMatchObject({ bindable: false, reasonKey: 'piBinding.routedTable' });
 
@@ -115,7 +115,7 @@ test.describe("прив'язки PI", () => {
     }
   });
 
-  test("прив'язки PI: N днів до кінця місяця поза 1…28 — повідомлення, не мовчазне відкидання", async ({ page }) => {
+  test('PI bindings: N days before month end outside 1…28 — a message, not a silent drop', async ({ page }) => {
     test.slow();
     await signIn(page);
     const draft = await draftTemplate(page.request, 'PerPeriodInstance', false);
@@ -126,7 +126,7 @@ test.describe("прив'язки PI", () => {
       const modal = page.getByTestId('binding-modal');
       await expect(modal).toBeVisible({ timeout: 30_000 });
       await modal.getByTestId('window-preset-monthEnd').click();
-      // AC-4 (LOW): одразу після вибору — не межі календарного місяця (таблиця або очікує, або вже нова).
+      // AC-4 (LOW): right after the choice — not the calendar month boundaries (the table either waits or is already new).
       const start = modal.getByTestId('window-month-end-start');
       await start.fill('45');
       await start.blur();
@@ -138,7 +138,7 @@ test.describe("прив'язки PI", () => {
       await page.request.delete(`/api/v1/template-versions/${String(draft.versionId)}`);
     }
   });
-  test("прив'язки PI: документ — позначка в сітці, «Звідки це значення», ручне значення й повернення до PI", async ({ page }) => {
+  test('PI bindings: document — grid mark, "Where does this value come from", manual value and restore to PI', async ({ page }) => {
     test.slow();
     await page.setViewportSize({ width: 1366, height: 768 });
     await signIn(page);
@@ -149,13 +149,13 @@ test.describe("прив'язки PI", () => {
     const bound = await cellUnder(page, doc.boundHeader);
     const plain = await cellUnder(page, doc.plainHeader);
 
-    // Позначка PI — лише на прив'язаній комірці; значення, згортка й час — словами в `title`.
+    // The PI mark is only on the bound cell; value, aggregation and time are words in `title`.
     await expect(bound).toHaveClass(/ecr-cell-pi/, { timeout: 30_000 });
     await expect(bound).toHaveAttribute('title', /650/);
     await expect(plain).not.toHaveClass(/ecr-cell-pi/);
     await shot(page, 'doc-marker', 1366);
 
-    // «Звідки це значення»: блок прив'язки з тегом-вікном, значенням PI 650.
+    // "Where does this value come from": the binding block with the tag and window, PI value 650.
     await bound.click();
     await page.locator('[data-inspector-triggers]').getByRole('button', { name: /History/i }).click();
     const aside = page.getByRole('complementary');
@@ -166,13 +166,13 @@ test.describe("прив'язки PI", () => {
     await expect(block.locator('[data-cell-binding-override]')).toHaveCount(0);
     await shot(page, 'doc-source', 1366);
 
-    // Ручне значення замість PI: причина обов'язкова, позначка ручного, сервер записав 700 і позначку.
+    // A manual value instead of PI: the reason is required, the manual mark, the server stored 700 and the mark.
     await bound.click();
     await page.waitForTimeout(200);
     await page.keyboard.type('700');
     await page.keyboard.press('Enter');
     const reason = page.locator('textarea[data-formula-override-reason]');
-    await expect(reason, 'діалог причини').toBeVisible({ timeout: 10_000 });
+    await expect(reason, 'reason dialog').toBeVisible({ timeout: 10_000 });
     await reason.fill('Meter replaced on site');
     await page.locator('[data-formula-override-save]').click();
     await expect(reason).toBeHidden();
@@ -182,7 +182,7 @@ test.describe("прив'язки PI", () => {
       .poll(async () => (await slice(page.request, doc)).rows[0]?.cells[doc.boundCode], { timeout: 30_000 })
       .toMatch(/^700(\.0+)?$/);
 
-    // Повернути значення з PI: позначка ручного зникає, прив'язка лишається.
+    // Restore the value from PI: the manual mark disappears, the binding stays.
     await bound.click();
     await page.locator('[data-restore-formula]').click();
     await expect(bound).not.toHaveAttribute('data-formula-manual', 'true', { timeout: 30_000 });
@@ -199,26 +199,26 @@ interface Draft {
   readonly href: string;
 }
 
-/** Чернетка власного шаблону: таблиця з рядком R1 і 12 місячними колонками; `year` — розкладка «рік». */
+/** Own template draft: a table with row R1 and 12 month columns; `year` gives the "year" layout. */
 async function draftTemplate(request: APIRequestContext, layoutKind: string, year: boolean): Promise<Draft> {
   const stamp = `${String(Date.now())}${String(Math.floor(Math.random() * 1000))}`;
   const template = await ok<{ templateId: number }>(
     await request.post('/api/v1/templates', { data: { code: `E2EPib${stamp}`, nameL10n: { en: `E2E PI bindings ${stamp}` } } }),
-    'шаблон',
+    'template',
   );
   const version = await ok<{ versionId: number }>(
     await request.post(`/api/v1/templates/${String(template.templateId)}/versions`, {
       data: { versionNumber: '1.0.0.0', cloneFromVersionId: null },
     }),
-    'версія',
+    'version',
   );
   const base = `/api/v1/template-versions/${String(version.versionId)}`;
-  if (year) await ok(await request.put(`${base}/layout`, { data: { layout: 'YearWithMonthColumns' } }), 'розкладка «рік»');
+  if (year) await ok(await request.put(`${base}/layout`, { data: { layout: 'YearWithMonthColumns' } }), 'year layout');
   await ok(
     await request.put(`${base}/sheets/S1`, {
       data: { nameL10n: { en: 'Sheet 1' }, ordinal: 1, isMandatory: true, isVisible: true, sheetGroup: null },
     }),
-    'аркуш',
+    'sheet',
   );
   const table = await ok<{ id: number }>(
     await request.put(`${base}/sheets/S1/tables/T1`, {
@@ -230,7 +230,7 @@ async function draftTemplate(request: APIRequestContext, layoutKind: string, yea
         maxDynamicRows: year ? 50 : null,
       },
     }),
-    'таблиця',
+    'table',
   );
   for (let m = 1; m <= 12; m += 1) {
     await ok(
@@ -254,7 +254,7 @@ async function draftTemplate(request: APIRequestContext, layoutKind: string, yea
           monthNumber: m,
         },
       }),
-      `колонка M${String(m)}`,
+      `column M${String(m)}`,
     );
   }
   if (!year) {
@@ -262,7 +262,7 @@ async function draftTemplate(request: APIRequestContext, layoutKind: string, yea
       await request.put(`${base}/tables/${String(table.id)}/rows/R1`, {
         data: { labelL10n: { en: 'Flare 1' }, ordinal: 1, rowKind: 'Item', parentRowKey: null, isReadOnly: false },
       }),
-      'рядок',
+      'row',
     );
   }
 
@@ -273,14 +273,14 @@ async function draftTemplate(request: APIRequestContext, layoutKind: string, yea
   };
 }
 
-/** Підпис сутності у виборі діалогу — як його будує клієнт (`displayName ?? code · dataSourceCode`). */
+/** The entity label in the dialog's picker — as the client builds it (`displayName ?? code · dataSourceCode`). */
 async function entityLabel(request: APIRequestContext): Promise<string> {
   const sources = await ok<{ id: number; code: string; displayName: string | null; dataSourceCode: string }[]>(
     await request.get('/api/v1/sources'),
-    'сутності',
+    'entities',
   );
   const entity = sources.find((s) => s.id === Number(EntityId));
-  expect(entity, `сутність ${EntityId}`).toBeDefined();
+  expect(entity, `entity ${EntityId}`).toBeDefined();
 
   return `${entity!.displayName ?? entity!.code} · ${entity!.dataSourceCode}`;
 }
@@ -313,7 +313,7 @@ interface BoundDocument {
   readonly tableInstanceId: number;
   readonly bindingId: number;
   readonly boundCode: string;
-  /** Заголовок колонки в сітці (`headerL10n`), за яким шукається комірка: індекс в'юпорта не збігається з порядком зрізу. */
+  /** Column header in the grid (`headerL10n`) used to find the cell: the viewport index does not match the slice order. */
   readonly boundHeader: RegExp;
   readonly plainHeader: RegExp;
 }
@@ -329,31 +329,31 @@ interface SliceView {
 async function slice(request: APIRequestContext, doc: Pick<BoundDocument, 'documentId' | 'tableInstanceId'>): Promise<SliceView> {
   return ok<SliceView>(
     await request.get(`/api/v1/documents/${String(doc.documentId)}/tables/${String(doc.tableInstanceId)}`),
-    'зріз',
+    'slice',
   );
 }
 
 /**
- * Комірка рядка 0 під заголовком колонки. ⚠ `aria-colindex` (глобальний), не `data-rgcol` (у межах в'юпорта): підпис рядка
- * закріплено окремим в'юпортом, тож зсув «+1 на підпис» вказував на сусідній місяць (CI 50483228068) — як numberFormat.spec.ts.
+ * Cell of row 0 under the column header. ⚠ `aria-colindex` (global), not `data-rgcol` (per viewport): the row label
+ * is pinned in a separate viewport, so a "+1 for the label" offset pointed at the next month (CI 50483228068) — as numberFormat.spec.ts.
  */
 async function cellUnder(page: Page, header: RegExp): Promise<Locator> {
   const head = page.locator('revo-grid revogr-header .rgHeaderCell').filter({ hasText: header }).first();
-  await expect(head, `заголовок ${String(header)}`).toBeVisible({ timeout: 60_000 });
+  await expect(head, `header ${String(header)}`).toBeVisible({ timeout: 60_000 });
   const index = await head.getAttribute('aria-colindex');
-  expect(index, `aria-colindex заголовка ${String(header)}`).not.toBeNull();
+  expect(index, `aria-colindex of header ${String(header)}`).not.toBeNull();
 
   return page.locator(`revo-grid revogr-data[type="rgRow"] .rgCell[data-rgrow="0"][aria-colindex="${index ?? ''}"]`).first();
 }
 
-/** Публікує чернетку й прив'язує рядок R1 (усі місяці M1–M12) до тега стенда — як адміністратор на live. */
+/** Publishes the draft and binds row R1 (all months M1–M12) to the stand's tag — as an administrator on live. */
 async function bindPublished(request: APIRequestContext, draft: Draft): Promise<{ bindings: { id: number; columnCode: string }[] }> {
   const base = `/api/v1/template-versions/${String(draft.versionId)}`;
-  await ok(await request.post(`${base}/publish`, { data: { reason: "e2e: прив'язки PI" } }), 'публікація');
+  await ok(await request.post(`${base}/publish`, { data: { reason: 'e2e: PI bindings' } }), 'publish');
 
   const months = await ok<{ sheets: { tables: { id: number; columns: { id: number; code: string }[] }[] }[] }>(
     await request.get(`${base}/structure`),
-    'структура',
+    'structure',
   );
   const columns = months.sheets.flatMap((s) => s.tables).find((t) => t.id === draft.tableId)?.columns ?? [];
   return ok<{ bindings: { id: number; columnCode: string }[] }>(
@@ -370,18 +370,18 @@ async function bindPublished(request: APIRequestContext, draft: Draft): Promise<
         dryRun: false,
       },
     }),
-    "прив'язка рядка",
+    'row binding',
   );
 }
 
 /**
- * Власний опублікований шаблон (рядок R1 + 12 місячних колонок) → прив'язка рядка до тега стенда → проєкт, документ →
- * значення PI 650 для прив'язаної комірки відкритого місяця (`tools/e2e/pi-cell-binding-value.sql`, як кладе синк).
+ * Own published template (row R1 + 12 month columns) → the row bound to the stand's tag → project, document →
+ * PI value 650 for the bound cell of an open month (`tools/e2e/pi-cell-binding-value.sql`, as the sync puts it).
  */
 async function boundDocument(request: APIRequestContext): Promise<BoundDocument> {
   const draft = await draftTemplate(request, 'PerPeriodInstance', false);
   const base = `/api/v1/template-versions/${String(draft.versionId)}`;
-  // Колонка без прив'язки — для перевірки «позначка лише на прив'язаній».
+  // A column without a binding — to check "the mark only on the bound cell".
   await ok(
     await request.put(`${base}/tables/${String(draft.tableId)}/columns/Q`, {
       data: {
@@ -390,19 +390,19 @@ async function boundDocument(request: APIRequestContext): Promise<BoundDocument>
         styleId: null, unitId: null,
       },
     }),
-    'колонка Q',
+    'column Q',
   );
   const created = await bindPublished(request, draft);
 
-  // Власна політика періодів і широке вікно проєкту: січень минулого року відкритий (як columnHeaderBadge.spec.ts) —
-  // стандартна політика на стенді лишала обраний місяць замкненим («The period is locked»).
+  // Own period policy and a wide project window: January of last year is open (as columnHeaderBadge.spec.ts) —
+  // the stand's standard policy kept the chosen month locked ("The period is locked").
   const stamp = String(Date.now());
   const year = new Date().getUTCFullYear() - 1;
   const policy = await ok<{ id: number }>(
     await request.post('/api/v1/projects/period-policies', {
       data: { code: `E2EPib${stamp}`, openOffsetDays: 0, graceOffsetDays: 3000, hardCloseOffsetDays: 3600, yearGraceOffsetDays: 3600 },
     }),
-    'політика періодів',
+    'period policy',
   );
   const project = await ok<{ projectId: number }>(
     await request.post('/api/v1/projects', {
@@ -417,48 +417,48 @@ async function boundDocument(request: APIRequestContext): Promise<BoundDocument>
         year,
       },
     }),
-    'проєкт',
+    'project',
   );
   await ok(
     await request.put(`/api/v1/projects/${String(project.projectId)}/window`, { data: { offsetDays: 3600, reason: 'e2e: wide project window' } }),
-    'вікно проєкту',
+    'project window',
   );
-  await ok(await request.post(`/api/v1/projects/${String(project.projectId)}/activate`), 'активація проєкту');
-  const structure = await ok<{ sheets: { id: number }[] }>(await request.get(`${base}/structure`), 'структура');
+  await ok(await request.post(`/api/v1/projects/${String(project.projectId)}/activate`), 'project activation');
+  const structure = await ok<{ sheets: { id: number }[] }>(await request.get(`${base}/structure`), 'structure');
   const document = await ok<{ documentId: number }>(
     await request.post('/api/v1/documents', {
       data: { projectId: project.projectId, sheetDefIds: structure.sheets.map((s) => s.id), templateVersionId: draft.versionId },
     }),
-    'документ',
+    'document',
   );
   const periodKey = year * 100 + 1;
   const tables = await ok<{ tableInstanceId: number }[]>(
     await request.get(`/api/v1/documents/${String(document.documentId)}/tables?periodKey=${String(periodKey)}`),
-    'таблиці',
+    'tables',
   );
   const tableInstanceId = tables[0]?.tableInstanceId ?? 0;
 
-  // Видима прив'язана комірка зрізу — та, яку показує сітка (колонки місяців у зрізі визначає сервер).
+  // The visible bound cell of the slice — the one the grid shows (the server decides the slice's month columns).
   const before = await slice(request, { documentId: document.documentId, tableInstanceId });
   const visible = before.columns.map((c) => c.code);
   const boundCode = Object.keys(before.sourceCells ?? {})
     .filter((key) => key.startsWith('R1:'))
     .map((key) => key.slice(3))
     .find((code) => visible.includes(code));
-  expect(boundCode, `прив'язана видима комірка: ${JSON.stringify(before.sourceCells)}`).toBeDefined();
+  expect(boundCode, `bound visible cell: ${JSON.stringify(before.sourceCells)}`).toBeDefined();
   const bindingId = created.bindings.find((b) => b.columnCode === boundCode)?.id ?? 0;
   expect(bindingId).toBeGreaterThan(0);
   const seeded = seedPiValue(bindingId, tableInstanceId, before.periodKey, 650);
 
-  // Значення PI дійшло до зрізу (той самий API, що читає сітка) — інакше назвати, що саме не збіглося.
+  // The PI value reached the slice (the same API the grid reads) — otherwise name exactly what did not match.
   await expect
     .poll(async () => (await slice(request, { documentId: document.documentId, tableInstanceId })).sourceCells?.[`R1:${boundCode!}`]?.piValue ?? null, {
       timeout: 30_000,
-      message: `значення PI у зрізі: екземпляр ${String(tableInstanceId)}, період ${String(before.periodKey)}, прив'язка ${String(bindingId)}; sqlcmd: ${seeded}`,
+      message: `PI value in the slice: instance ${String(tableInstanceId)}, period ${String(before.periodKey)}, binding ${String(bindingId)}; sqlcmd: ${seeded}`,
     })
     .toMatch(/^650(\.0+)?$/);
 
-  expect(visible, 'колонка без прив\'язки').toContain('Q');
+  expect(visible, 'column without a binding').toContain('Q');
 
   return {
     documentId: document.documentId,
@@ -485,7 +485,7 @@ function seedPiValue(bindingId: number, tableInstanceId: number, periodKey: numb
     return execFileSync('sqlcmd', args, { encoding: 'utf8', stdio: 'pipe' }).replace(/\s+/g, ' ').trim();
   } catch (error) {
     const failure = error as { stdout?: string; stderr?: string };
-    throw new Error(`sqlcmd (значення PI): ${failure.stdout ?? ''} ${failure.stderr ?? ''}`);
+    throw new Error(`sqlcmd (PI value): ${failure.stdout ?? ''} ${failure.stderr ?? ''}`);
   }
 }
 

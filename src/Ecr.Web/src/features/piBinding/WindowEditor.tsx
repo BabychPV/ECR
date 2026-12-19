@@ -25,7 +25,7 @@ export interface WindowEditorProps {
   /** Таблиця — за її проєктом сервер бере пояс; `null` — пояс майданчика. */
   readonly tableDefId: number | null;
   readonly disabled?: boolean | undefined;
-  /** ✎ integ-pi-binding-next AC-2: лише ці місяці в таблиці меж (правка однієї комірки); без — усі 12. */
+  /** ✎ integ-pi-binding-next AC-2: only these months in the boundaries table (editing one cell); without it, all 12. */
   readonly months?: readonly number[] | undefined;
 }
 
@@ -70,7 +70,7 @@ function partLabel(part: Part): string {
   }
 }
 
-/** N «днів до кінця місяця» — ціле 1…MaxDaysBeforeEnd. */
+/** N "days before month end" — an integer 1…MaxDaysBeforeEnd. */
 export function validDaysBeforeEnd(raw: string | number): boolean {
   return typeof raw === 'number' && Number.isInteger(raw) && raw >= 1 && raw <= MaxDaysBeforeEnd;
 }
@@ -90,15 +90,15 @@ export function WindowEditor({ value, onChange, tableDefId, disabled = false, mo
   const [preset, setPreset] = useState<WindowPreset>(initial.preset);
   const [shiftDay, setShiftDay] = useState<number>(initial.shiftDay);
   const [monthEnd, setMonthEnd] = useState<DaysBeforeEnd>(initial.monthEnd);
-  // ✎ integ-pi-binding-next AC-4 (тестер b89): введене поза 1..28 не зникає мовчки — лишається в полі з поясненням.
+  // ✎ integ-pi-binding-next AC-4 (tester b89): input outside 1..28 does not vanish silently — it stays in the field with an explanation.
   const [monthEndRaw, setMonthEndRaw] = useState<Readonly<Record<'start' | 'end', string | number>>>(initial.monthEnd);
   const [year, setYear] = useState<number>(() => new Date().getFullYear());
 
-  // ✎ integ-pi-binding-next AC-4 (LOW, тестер b89): `leading` — перша зміна (вибір пресета) одразу йде в прев'ю; лише
-  // серія змін (набір цифр) чекає паузу. Інакше 400 мс таблиця показувала межі ПОПЕРЕДНЬОГО пресета (календарні місяці).
+  // ✎ integ-pi-binding-next AC-4 (LOW, tester b89): `leading` — the first change (a preset choice) goes to the preview at once; only
+  // a series of changes (typing digits) waits for a pause. Otherwise for 400 ms the table showed the PREVIOUS preset's boundaries.
   const [debounced] = useDebouncedValue(value, PreviewDebounceMs, { leading: true });
   const [debouncedYear] = useDebouncedValue(year, PreviewDebounceMs, { leading: true });
-  // Поки прев'ю не наздогнало форму — не показувати межі іншого вікна.
+  // Until the preview catches up with the form, do not show another window's boundaries.
   const settled = sameWindow(debounced, value) && debouncedYear === year;
 
   const preview = useQuery({

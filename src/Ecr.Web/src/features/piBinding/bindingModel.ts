@@ -177,8 +177,8 @@ export function createRequestOf(
 }
 
 /**
- * ✎ integ-pi-binding-next AC-2 (тестер b88): прив'язки рядка з тим самим тегом, згорткою й вікном — одна група в переліку
- * (12 майже однакових рядків на рядок таблиці читалися як шум). Порядок — рядок, далі тег; місяці всередині — за номером.
+ * ✎ integ-pi-binding-next AC-2 (tester b88): a row's bindings with the same tag, aggregation and window are one group in the
+ * list (12 nearly identical lines per table row read as noise). Order: row, then tag; months inside by number.
  */
 export interface BindingGroup {
   readonly key: string;
@@ -186,7 +186,7 @@ export interface BindingGroup {
   readonly bindings: readonly CellBinding[];
 }
 
-/** Ключ групи: рядок, сутність і тег, згортка, форма ряду, вікно (усі шість меж). */
+/** Group key: row, entity and tag, aggregation, series shape, window (all six boundaries). */
 export function bindingGroupKey(b: CellBinding): string {
   const w = b.window;
   return [
@@ -205,7 +205,7 @@ export function bindingGroupKey(b: CellBinding): string {
   ].join('|');
 }
 
-/** Групує прив'язки таблиці (див. `BindingGroup`). */
+/** Groups the table's bindings (see `BindingGroup`). */
 export function groupBindings(list: readonly CellBinding[]): BindingGroup[] {
   const groups = new Map<string, CellBinding[]>();
   for (const b of list) {
@@ -229,7 +229,7 @@ export function groupBindings(list: readonly CellBinding[]): BindingGroup[] {
     );
 }
 
-/** Місяці групи коротко: суцільні проміжки «M1–M6», окремі — «M9»; без номера місяця — код колонки. */
+/** The group's months in short: continuous ranges "M1–M6", single ones "M9"; without a month number, the column code. */
 export function monthsSummary(bindings: readonly CellBinding[]): string {
   const months = bindings
     .map((b) => b.monthNumber)

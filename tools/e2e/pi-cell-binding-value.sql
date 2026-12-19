@@ -1,12 +1,12 @@
 -- tools/e2e/pi-cell-binding-value.sql
--- integ-pi-binding-next AC-3 (D-603): згорнуте значення PI для однієї прив'язки комірки (ext.CellSourceValue) — те, що
--- кладе синк, — для src/Ecr.Web/e2e/piCellBindings.spec.ts («позначка в сітці, «Звідки це значення», ручне значення»).
+-- integ-pi-binding-next AC-3 (D-603): an aggregated PI value for one cell binding (ext.CellSourceValue), as the sync
+-- puts it, for src/Ecr.Web/e2e/piCellBindings.spec.ts (grid mark, "Where does this value come from", manual value).
 --
--- ⛔ Лише ТИМЧАСОВА база стенда (tools/e2e-stand.ps1): продуктовий сід не змінюється, тестових ендпоінтів у продукті
--- немає (значення PI дає лише синк із PI, а стенд до PI не ходить).
--- ⚠ Сторож: без позначки Ecr_E2E_Temp на базі скрипт зупиняється — чужу базу він не чіпає.
+-- ⛔ Only the stand's TEMPORARY database (tools/e2e-stand.ps1): the product seed does not change, the product has no test
+-- endpoints (only the sync with PI writes PI values, and the stand does not talk to PI).
+-- ⚠ Guard: without the Ecr_E2E_Temp mark on the database the script stops — it does not touch another database.
 --
--- Змінні sqlcmd: $(BindingId), $(TableInstanceId), $(PeriodKey) — числа з API сценарію; $(Value) — значення PI.
+-- sqlcmd variables: $(BindingId), $(TableInstanceId), $(PeriodKey) are numbers from the scenario's API; $(Value) is the PI value.
 SET NOCOUNT ON;
 SET QUOTED_IDENTIFIER ON;
 SET ANSI_NULLS ON;
@@ -28,7 +28,7 @@ DELETE FROM ext.CellSourceValue
 INSERT INTO ext.CellSourceValue (BindingId, TableInstanceId, PeriodKey, Value, PercentGood, PointCount, WindowStartUtc, WindowEndUtc, FoldedAt)
 VALUES ($(BindingId), $(TableInstanceId), @period, $(Value), 100, 31, @from, @to, SYSUTCDATETIME());
 
--- Підтвердження для повідомлення сценарію: що саме лежить у ext.CellSourceValue для цієї прив'язки.
+-- Confirmation for the scenario's message: what exactly is stored in ext.CellSourceValue for this binding.
 SELECT CONCAT('seeded binding=', BindingId, ' instance=', TableInstanceId, ' period=', PeriodKey, ' value=', Value)
   FROM ext.CellSourceValue
  WHERE BindingId = $(BindingId);

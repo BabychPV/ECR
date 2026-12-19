@@ -4,10 +4,10 @@ import { describe, expect, it } from 'vitest';
 import { readSeedSql } from '@/test/seedSql';
 
 /**
- * ✎ integ-pi-binding-next: кожен ключ `piBinding.*`, якого просять файли вкладки «PI» і діалогу прив'язки, є в сіді
- * трьома мовами з однаковими підстановками; англійський — без кирилиці.
+ * ✎ integ-pi-binding-next: every `piBinding.*` key requested by the "PI" tab and binding dialog files is in the seed
+ * in three languages with the same placeholders; the English one has no Cyrillic.
  *
- * ⚠ Мутація: прибрати рядок `piBinding.group.removeAll` (будь-якої мови) з `PIB-binding-next.sql` — тест червоний.
+ * ⚠ Mutation: remove the `piBinding.group.removeAll` line (any language) from `PIB-binding-next.sql` — the test turns red.
  */
 const dir = path.resolve(process.cwd(), 'src', 'features', 'piBinding');
 const files = readdirSync(dir)
@@ -38,21 +38,21 @@ const placeholders = (text: string): string =>
     .sort()
     .join(',');
 
-describe('piBinding: ключі каталогу рядків у сіді', () => {
-  it('код справді просить нові ключі integ-pi-binding-next', () => {
+describe('piBinding: string catalog keys in the seed', () => {
+  it('the code really requests the new integ-pi-binding-next keys', () => {
     for (const key of ['piBinding.routedTable', 'piBinding.group.removeAll', 'piBinding.window.daysBeforeEndRange']) {
       expect(used.has(key), key).toBe(true);
     }
   });
 
-  it.each([...used].sort())('%s — en/ru/kz з однаковими підстановками', (key) => {
+  it.each([...used].sort())('%s — en/ru/kz with the same placeholders', (key) => {
     const en = valueOf(key, 'en');
     const ru = valueOf(key, 'ru');
     const kz = valueOf(key, 'kz');
     expect(en, `${key} en`).toBeDefined();
     expect(ru, `${key} ru`).toBeDefined();
     expect(kz, `${key} kz`).toBeDefined();
-    expect(/[А-Яа-яІіЇїЄєҚқҒғҮүҰұӨөҺһӘә]/.test(en!), `${key} en без кирилиці`).toBe(false);
+    expect(/[А-Яа-яІіЇїЄєҚқҒғҮүҰұӨөҺһӘә]/.test(en!), `${key}: en has no Cyrillic`).toBe(false);
     expect(placeholders(ru!), `${key} ru`).toBe(placeholders(en!));
     expect(placeholders(kz!), `${key} kz`).toBe(placeholders(en!));
   });

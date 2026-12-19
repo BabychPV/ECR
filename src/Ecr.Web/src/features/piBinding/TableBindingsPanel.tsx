@@ -39,7 +39,7 @@ export function TableBindingsPanel({ table, canManage, templateVersionId }: Tabl
     queryFn: () => fetchCellBindings(table.id),
   });
 
-  // ✎ integ-pi-binding-next AC-1: таблиця Q-17 (маршрутизація місяців) — рішення сервера за розкладкою версії, не код шаблону.
+  // ✎ integ-pi-binding-next AC-1: a Q-17 table (month routing) — the server decides by the version layout, not the template code.
   const support = useQuery({
     queryKey: cellBindingKeys.support(table.id),
     queryFn: () => fetchCellBindingSupport(table.id),
@@ -57,7 +57,7 @@ export function TableBindingsPanel({ table, canManage, templateVersionId }: Tabl
       return next;
     });
   const queryClient = useQueryClient();
-  // Зняти — одну прив'язку або всю групу (кожна — окремий DELETE; сервер знімає по одній, як і досі).
+  // Remove one binding or the whole group (each is a separate DELETE; the server removes them one by one, as before).
   const [removing, setRemoving] = useState<readonly CellBinding[] | null>(null);
   const remove = useMutation({
     mutationFn: async (items: readonly CellBinding[]) => {
@@ -225,8 +225,8 @@ export function TableBindingsPanel({ table, canManage, templateVersionId }: Tabl
 }
 
 /**
- * ✎ integ-pi-binding-next AC-2: група прив'язок одним рядком (місяці коротко, тег, згортка, вікно) і, розгорнута, — по
- * рядку на місяць з правкою й зняттям. «Зняти всі» знімає групу одним підтвердженням.
+ * ✎ integ-pi-binding-next AC-2: a group of bindings in one line (months in short, tag, aggregation, window) and, expanded, a
+ * line per month with edit and remove. "Remove all" removes the group with one confirmation.
  */
 function GroupRows({
   group,

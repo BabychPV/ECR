@@ -68,7 +68,7 @@ const bindingOf = (month: number, over: Partial<CellBinding> = {}): CellBinding 
     ...over,
   }) as CellBinding;
 
-/** Межі за ВІКНОМ запиту: календарний місяць — «CAL-…», будь-яке інше — «END-…». */
+/** Boundaries by the request's WINDOW: a calendar month gives "CAL-…", anything else "END-…". */
 function yearFor(request: CellWindowPreviewRequest) {
   const calendar = request.window === null || request.window === undefined || request.window.startDay === 1;
   return {
@@ -94,13 +94,13 @@ beforeEach(() => {
 });
 
 /**
- * ✎ integ-pi-binding-next: дефекти тестерів b88/b89 у вкладці «PI» і діалозі прив'язки.
+ * ✎ integ-pi-binding-next: defects from testers b88/b89 in the "PI" tab and the binding dialog.
  *
- * Мутації: у `TableBindingsPanel` `canBind = canManage` (без `bindable`) — червоніє «таблиця Q-17»; `groupBindings` →
- * по групі на прив'язку — червоніє «12 місяців — одна група»; у `WindowEditor` `settled = true` — червоніє «без блимання».
+ * Mutations: in `TableBindingsPanel` `canBind = canManage` (without `bindable`) turns "Q-17 table" red; `groupBindings` →
+ * one group per binding turns "12 months — one group" red; in `WindowEditor` `settled = true` turns "no flash" red.
  */
 describe('features/piBinding — integ-pi-binding-next', () => {
-  it('AC-1: таблиця Q-17 (рішення сервера) — пояснення, жодного «Прив\'язати до PI…» і переводу', async () => {
+  it('AC-1: Q-17 table (server decision) — an explanation, no "Bind to PI…" and no transfer', async () => {
     fetchCellBindings.mockResolvedValue([]);
     fetchCellBindingSupport.mockResolvedValue({ bindable: false, reasonKey: 'piBinding.routedTable', table: 'LAND_T1' });
     renderWithQuery(<TableBindingsPanel table={table} canManage templateVersionId={7} />);
@@ -113,7 +113,7 @@ describe('features/piBinding — integ-pi-binding-next', () => {
     expect(screen.queryByTestId('pi-bindings-convert-legacy')).toBeNull();
   });
 
-  it('AC-1: діалог з сітки на таблиці Q-17 — пояснення одразу, без форми й без «Перевірити»', async () => {
+  it('AC-1: the dialog from the grid on a Q-17 table — the explanation at once, no form and no "Check"', async () => {
     fetchCellBindingSupport.mockResolvedValue({ bindable: false, reasonKey: 'piBinding.routedTable', table: 'LAND_T1' });
     const target: BindingTarget = { tableDefId: 40, rowKey: 'FLARE_01', monthColumns: months, columnDefId: 101 };
     renderWithQuery(
@@ -127,7 +127,7 @@ describe('features/piBinding — integ-pi-binding-next', () => {
     expect(screen.queryByTestId('window-editor')).toBeNull();
   });
 
-  it('AC-R: таблиця без маршрутизації — дія рядка є', async () => {
+  it('AC-R: a table without routing — the row action is there', async () => {
     fetchCellBindings.mockResolvedValue([]);
     renderWithQuery(<TableBindingsPanel table={table} canManage />);
 
@@ -135,7 +135,7 @@ describe('features/piBinding — integ-pi-binding-next', () => {
     expect(screen.queryByTestId('pi-bindings-not-supported')).toBeNull();
   });
 
-  it('AC-2: 12 місяців з тим самим тегом і вікном — одна група «M1–M12», розгортається по місяцях', async () => {
+  it('AC-2: 12 months with the same tag and window — one group "M1–M12", expands per month', async () => {
     fetchCellBindings.mockResolvedValue([
       ...Array.from({ length: 12 }, (_, i) => bindingOf(i + 1)),
       bindingOf(5, { id: 999, sourceField: 'Other_V', columnDefId: 999, columnCode: 'X5' }),
@@ -154,7 +154,7 @@ describe('features/piBinding — integ-pi-binding-next', () => {
     expect(screen.getByRole('button', { name: /piBinding\.group\.removeAll/ })).toBeTruthy();
   });
 
-  it('AC-2: правка однієї комірки — назва сутності, не id, і межі лише її місяця', async () => {
+  it('AC-2: editing one cell — the entity name, not the id, and the boundaries of its month only', async () => {
     const binding = bindingOf(4);
     renderWithQuery(
       <MemoryRouter>
@@ -172,7 +172,7 @@ describe('features/piBinding — integ-pi-binding-next', () => {
     expect(preview.querySelector('tbody')!.textContent).toContain('M4');
   });
 
-  it('AC-2: після «Перевірити» результат прокручується в поле зору й отримує фокус', async () => {
+  it('AC-2: after "Check" the result scrolls into view and gets focus', async () => {
     const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
     createCellBindings.mockResolvedValue({
       dryRun: true,
@@ -212,7 +212,7 @@ describe('features/piBinding — integ-pi-binding-next', () => {
     scroll.mockRestore();
   });
 
-  it('AC-4 (LOW): одразу після вибору «N днів» таблиця не показує межі календарного місяця', async () => {
+  it('AC-4 (LOW): right after choosing "N days" the table does not show the calendar month boundaries', async () => {
     function Harness() {
       const [value, setValue] = useState<CellWindow>(CalendarWindow);
       return <WindowEditor value={value} tableDefId={40} onChange={setValue} />;
@@ -226,7 +226,7 @@ describe('features/piBinding — integ-pi-binding-next', () => {
     expect(previewCellWindow.mock.calls.at(-1)![0].window).toEqual(MonthEndWindow);
   });
 
-  it('AC-4 (MED): N = 45 — повідомлення з межею й підказка діапазону, вікно не змінюється', () => {
+  it('AC-4 (MED): N = 45 — a message with the range and a range hint, the window does not change', () => {
     const onChange = vi.fn();
     renderWithQuery(<WindowEditor value={MonthEndWindow} tableDefId={40} onChange={onChange} />);
 
