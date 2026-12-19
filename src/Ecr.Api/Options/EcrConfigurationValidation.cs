@@ -113,6 +113,10 @@ public static partial class EcrConfigurationValidation
         // ✎ CALC-ENGINE-PERF (крок 4): резерв місць стелі для натискань і автоперерахунку після правки (0 — як було, D-564c).
         ("Jobs:Recalculation:InteractiveReserved", 0),
 
+        // ✎ integ-recalc-source-skew (#1353): source-state fingerprint cache - zero entries is not "no cache" but a cache that holds nothing.
+        ("Jobs:Recalculation:SourceStateCacheLimit", 1),
+        ("Jobs:Recalculation:SourceStateCacheCompactionPercent", 1),
+
         // ✎ PERF-04 (D-564d): місця воркера Api — від одного.
         (Infrastructure.Jobs.JobWorkerOptions.ApiMaxConcurrencyKey, 1),
         (Infrastructure.Jobs.JobWorkerOptions.InteractiveReservedConcurrencyKey, 1),

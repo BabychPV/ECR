@@ -1,0 +1,423 @@
+// src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.States.cs
+using Ecr.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+
+namespace Ecr.Infrastructure.Persistence;
+
+/// <summary>
+/// ✎ integ-recalc-source-skew (review L #1353, MED 1-2): source-state fingerprints are set-based. All sources of a press go through
+/// one set of queries (tables, chosen documents, tokens, fingerprints) rather than one query per link; the fingerprint of the
+/// <c>F_</c> results is computed by SQL (<c>HASHBYTES</c> of each row, a 128-bit sum), without pulling all results of 12 periods into
+/// the application; the fingerprint cache is a bounded <see cref="MemoryCache"/> (size-based eviction), not a full dictionary clear.
+/// </summary>
+/// <remarks>
+/// <para>
+/// v2 fingerprint format: <c>{rows}:{RowVersion sum}|F2:{F_ count}:{sum A}:{sum B}</c>; A and B are the first and second 8 bytes of
+/// <c>SHA2_256</c> of the result row text (instance, row, code, <c>CONVERT(nvarchar(80), Value)</c> - the same precision and
+/// the same "NULL != 0" as in v1). The sum does not depend on row order; changing any value changes the 128-bit sum.
+/// </para>
+/// <para>
+/// ⚠ States recorded earlier (v1: <c>…|{SHA256 hex}</c>) remain in runs (approved periods carry the state over, B79), so
+/// comparison happens in one format only: for a v1 record "now" is computed as v1 (<see cref="SourceStateChangedAsync"/>), and
+/// the year-press detector treats different formats as "unknown" (decision left to the journals, as before) - no false marks and no skips.
+/// </para>
+/// </remarks>
+internal sealed partial class DocumentSourceIssues
+{
+    /// <summary>Marker of the results part of a v2 fingerprint.</summary>
+    internal const string ResultsMarkerV2 = "|F2:";
+
+    /// <summary>Whether the fingerprints are in the same format (both v2 or both v1) - only those can be compared.</summary>
+    /// <param name="a">Fingerprint.</param>
+    /// <param name="b">Fingerprint.</param>
+    internal static bool SameFormat(string a, string b)
+        => IsV2(a) == IsV2(b);
+
+    /// <summary>Whether the fingerprint is in v2 format.</summary>
+    /// <param name="state">Fingerprint.</param>
+    internal static bool IsV2(string state) => state.Contains(ResultsMarkerV2, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Setting key: how many entries the fingerprint cache holds (per process; an entry is a source document x periods x tables).
+    /// The value comes from <c>appsettings.json</c>; if unset or not a number >= 1 - <see cref="StateCacheLimitFallback"/>.
+    /// </summary>
+    internal const string StateCacheLimitKey = "Jobs:Recalculation:SourceStateCacheLimit";
+
+    /// <summary>
+    /// Setting key: what share of entries (percent, 1-100) the fingerprint cache evicts when the limit is reached.
+    /// The value comes from <c>appsettings.json</c>; if unset or outside 1-100 - <see cref="StateCacheCompactionPercentFallback"/>.
+    /// </summary>
+    internal const string StateCacheCompactionPercentKey = "Jobs:Recalculation:SourceStateCacheCompactionPercent";
+
+    /// <summary>Fallback limit when the key is absent (tests without configuration); equals the value in <c>appsettings.json</c> - guarded by a test.</summary>
+    internal const int StateCacheLimitFallback = 4096;
+
+    /// <summary>Fallback eviction share when the key is absent; equals the value in <c>appsettings.json</c> - guarded by a test.</summary>
+    internal const int StateCacheCompactionPercentFallback = 25;
+
+    private static StateCacheSettings stateCacheSettings = new(StateCacheLimitFallback, StateCacheCompactionPercentFallback);
+
+    private static MemoryCache stateCache = NewStateCache();
+
+    /// <summary>Limit and eviction share of the fingerprint cache.</summary>
+    /// <param name="Limit">Maximum number of entries.</param>
+    /// <param name="CompactionPercent">Eviction share, percent.</param>
+    internal sealed record StateCacheSettings(int Limit, int CompactionPercent);
+
+    /// <summary>Effective fingerprint cache settings (tests).</summary>
+    internal static StateCacheSettings CurrentStateCacheSettings => Volatile.Read(ref stateCacheSettings);
+
+    /// <summary>Fingerprint cache settings from configuration (<see cref="StateCacheLimitKey"/>, <see cref="StateCacheCompactionPercentKey"/>).</summary>
+    /// <param name="configuration">Configuration.</param>
+    internal static StateCacheSettings ReadStateCacheSettings(Microsoft.Extensions.Configuration.IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var limit = int.TryParse(configuration[StateCacheLimitKey], System.Globalization.NumberStyles.Integer,
+                        System.Globalization.CultureInfo.InvariantCulture, out var l) && l >= 1
+            ? l
+            : StateCacheLimitFallback;
+        var percent = int.TryParse(configuration[StateCacheCompactionPercentKey], System.Globalization.NumberStyles.Integer,
+                          System.Globalization.CultureInfo.InvariantCulture, out var p) && p is >= 1 and <= 100
+            ? p
+            : StateCacheCompactionPercentFallback;
+        return new StateCacheSettings(limit, percent);
+    }
+
+    /// <summary>Applies the fingerprint cache settings (application start, tests): the cache is recreated with the new limit.</summary>
+    /// <param name="settings">Settings.</param>
+    internal static void ConfigureStateCache(StateCacheSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (Volatile.Read(ref stateCacheSettings) == settings)
+        {
+            return; // the same host start a second time (tests with several hosts) - do not reset the cache
+        }
+
+        Volatile.Write(ref stateCacheSettings, settings);
+        ClearStateCache();
+    }
+
+    private static long stateComputations;
+
+    /// <summary>How many times a source state fingerprint was actually computed (not taken from the cache) - a counter for tests.</summary>
+    internal static long StateComputations => Interlocked.Read(ref stateComputations);
+
+    /// <summary>Clears the source state fingerprint cache (tests).</summary>
+    internal static void ClearStateCache() => Interlocked.Exchange(ref stateCache, NewStateCache()).Dispose();
+
+    private static MemoryCache NewStateCache()
+    {
+        var settings = Volatile.Read(ref stateCacheSettings);
+        return new(new MemoryCacheOptions { SizeLimit = settings.Limit, CompactionPercentage = settings.CompactionPercent / 100d });
+    }
+
+    /// <summary>A source document, its link tables and the periods whose fingerprint is needed.</summary>
+    private sealed record StateSource(long DocumentId, List<int> TableIds, IReadOnlyCollection<int> Periods);
+
+    /// <summary>
+    /// Chosen source documents for the keys (source template, year, choice project) - one table query and one instance query
+    /// for all keys (the same rule as <see cref="DocumentSourceStore.ChosenSourceDocumentAsync"/>: the largest document Id
+    /// with an original of the source table in the year, excluding projects excluded from sources). A year only in the archive - a store rule (rare).
+    /// </summary>
+    private async Task<Dictionary<(int Template, int Year, int? Project), (long DocumentId, PeriodKind Kind, List<int> Tables)>> ResolveSourcesAsync(
+        IReadOnlyCollection<(int Template, int Year, int? Project)> keys, CancellationToken ct)
+    {
+        var result = new Dictionary<(int Template, int Year, int? Project), (long DocumentId, PeriodKind Kind, List<int> Tables)>();
+        if (keys.Count == 0)
+        {
+            return result;
+        }
+
+        var tables = await SourceLinks.TableIdsByTemplateAsync(db, [.. keys.Select(k => k.Template)], ct).ConfigureAwait(false);
+        var all = tables.Values.SelectMany(t => t).Distinct().ToList();
+        var (fromKey, toKey) = (keys.Min(k => k.Year) * 100, (keys.Max(k => k.Year) + 1) * 100);
+        var rows = all.Count == 0
+            ? []
+            : await (
+                    from i in db.TableInstances.AsNoTracking()
+                    where all.Contains(i.TableDefId) && i.SheetCopyId == null && i.PeriodKeyValue >= fromKey && i.PeriodKeyValue < toKey
+                    join d in db.Documents.AsNoTracking() on i.DocumentId equals d.Id
+                    join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
+                    where !p.ExcludeFromSources
+                    group i.DocumentId by new { i.TableDefId, i.PeriodKeyValue, d.ProjectId, p.PeriodKind } into g
+                    select new { g.Key.TableDefId, Period = g.Key.PeriodKeyValue, g.Key.ProjectId, g.Key.PeriodKind, Document = g.Max() })
+                .ToListAsync(ct).ConfigureAwait(false);
+
+        foreach (var key in keys.Distinct())
+        {
+            var own = tables.GetValueOrDefault(key.Template) ?? [];
+            var best = rows
+                .Where(r => own.Contains(r.TableDefId) && r.Period / 100 == key.Year && (key.Project is null || r.ProjectId == key.Project))
+                .MaxBy(r => r.Document);
+            if (best is not null)
+            {
+                result[key] = (best.Document, best.PeriodKind, own);
+            }
+            else if (own.Count > 0
+                     && await new DocumentSourceStore(db, graph).ChosenSourceDocumentAsync(own, key.Year, ct, key.Project).ConfigureAwait(false) is { } archived)
+            {
+                result[key] = (archived.DocumentId, archived.PeriodKind, own);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// "Now" fingerprints of each source document by its periods: validity tokens in one query for all sources; fingerprints
+    /// of sources whose token changed (or that are not in the cache) in one query for all such sources. In a transaction - no cache (the reader
+    /// sees its own uncommitted writes).
+    /// </summary>
+    /// <param name="input">Sources.</param>
+    /// <param name="legacy">v1 format (for comparison with a v1 record).</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task<Dictionary<(long DocumentId, int Period), string>> CurrentStatesAsync(
+        IReadOnlyCollection<StateSource> input, bool legacy, CancellationToken ct)
+    {
+        var sources = input
+            .GroupBy(s => s.DocumentId)
+            .Select(g => new StateSource(
+                g.Key, [.. g.SelectMany(s => s.TableIds).Distinct().Order()], [.. g.SelectMany(s => s.Periods).Distinct().Order()]))
+            .ToList();
+        var result = new Dictionary<(long DocumentId, int Period), string>();
+        if (sources.Count == 0)
+        {
+            return result;
+        }
+
+        var misses = sources;
+        Dictionary<long, string>? tokens = null;
+        if (db.Database.CurrentTransaction is null)
+        {
+            // ✎ perf-live-doc96: within a batch of view targets (20 sheets of a yearly document) the tokens are shared by the batch.
+            var memo = Ecr.Application.Ports.ReadBatchMemo.Current;
+            tokens = memo is null
+                ? await TokensAsync(sources, ct).ConfigureAwait(false)
+                : await memo.GetOrAddAsync(
+                        "source-state-tokens|" + string.Join(';', sources.Select(s => CacheText(s))),
+                        () => TokensAsync(sources, ct))
+                    .ConfigureAwait(false);
+            misses = [];
+            foreach (var source in sources)
+            {
+                if (stateCache.TryGetValue(CacheText(source, legacy), out CachedStates? hit)
+                    && string.Equals(hit!.Token, tokens.GetValueOrDefault(source.DocumentId), StringComparison.Ordinal))
+                {
+                    foreach (var (period, state) in hit.States)
+                    {
+                        result[(source.DocumentId, period)] = state;
+                    }
+                }
+                else
+                {
+                    misses.Add(source);
+                }
+            }
+        }
+
+        if (misses.Count == 0)
+        {
+            return result;
+        }
+
+        Interlocked.Add(ref stateComputations, misses.Count);
+        var computed = legacy
+            ? await LegacyStatesAsync(misses, ct).ConfigureAwait(false)
+            : await FingerprintsAsync(misses, ct).ConfigureAwait(false);
+        foreach (var source in misses)
+        {
+            var states = computed.GetValueOrDefault(source.DocumentId) ?? [];
+            foreach (var (period, state) in states)
+            {
+                result[(source.DocumentId, period)] = state;
+            }
+
+            if (tokens is not null)
+            {
+                stateCache.Set(
+                    CacheText(source, legacy),
+                    new CachedStates(tokens.GetValueOrDefault(source.DocumentId) ?? string.Empty, states),
+                    new MemoryCacheEntryOptions { Size = 1 });
+            }
+        }
+
+        return result;
+    }
+
+    private sealed record CachedStates(string Token, Dictionary<int, string> States);
+
+    private static string CacheText(StateSource source, bool legacy = false)
+        => string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"{(legacy ? "v1" : "v2")}|{source.DocumentId}|{string.Join(',', source.Periods)}|{string.Join(',', source.TableIds)}");
+
+    private static (Microsoft.Data.SqlClient.SqlParameter Src, Microsoft.Data.SqlClient.SqlParameter Tab) SourceParameters(
+        IReadOnlyCollection<StateSource> sources)
+        => (new Microsoft.Data.SqlClient.SqlParameter(
+                "@src", System.Text.Json.JsonSerializer.Serialize(sources.SelectMany(s => s.Periods.Select(p => new { d = s.DocumentId, p })))),
+            new Microsoft.Data.SqlClient.SqlParameter(
+                "@tab", System.Text.Json.JsonSerializer.Serialize(sources.SelectMany(s => s.TableIds.Select(t => new { d = s.DocumentId, t })))));
+
+    private const string SourcesCte =
+        """
+        WITH s AS (SELECT j.D, j.P FROM OPENJSON(@src) WITH (D bigint '$.d', P int '$.p') AS j),
+             t AS (SELECT j.D, j.T FROM OPENJSON(@tab) WITH (D bigint '$.d', T int '$.t') AS j),
+             inst AS (SELECT i.Id, i.DocumentId
+                        FROM doc.TableInstance AS i
+                        JOIN t ON t.D = i.DocumentId AND t.T = i.TableDefId
+                       WHERE i.SheetCopyId IS NULL)
+        """;
+
+    /// <summary>
+    /// ⚡ b32 docopen-followup: the validity token of each source's fingerprint - the row stamp (<c>R</c>), the count and the largest Id
+    /// of the results (<c>C</c>), the current runs of the document or project (<c>U</c>) for each period; one query for all sources.
+    /// </summary>
+    private async Task<Dictionary<long, string>> TokensAsync(IReadOnlyCollection<StateSource> sources, CancellationToken ct)
+    {
+        var (src, tab) = SourceParameters(sources);
+        var rows = await db.Database
+            .SqlQueryRaw<TokenRow>(
+                SourcesCte + "\n" + """
+                SELECT s.D AS Doc, CONCAT(N'R', s.P, N'=', rs.Cnt, N':', rs.Sm) AS Value
+                  FROM s
+                 OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt, SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS Sm
+                                FROM doc.TableRow AS r
+                               WHERE r.IsDeleted = 0 AND r.PeriodKey = s.P
+                                 AND r.TableInstanceId IN (SELECT inst.Id FROM inst WHERE inst.DocumentId = s.D)) AS rs
+                UNION ALL
+                SELECT res.DocumentId, CONCAT(N'C', res.PeriodKey, N'=', COUNT_BIG(*), N':', MAX(res.Id))
+                  FROM calc.CalculationResult AS res
+                  JOIN s ON s.D = res.DocumentId AND s.P = res.PeriodKey
+                 GROUP BY res.DocumentId, res.PeriodKey
+                UNION ALL
+                SELECT s.D, CONCAT(N'U', cr.PeriodKey, N'=', cr.Id)
+                  FROM s
+                  JOIN doc.Document AS d ON d.Id = s.D
+                  JOIN calc.CalculationRun AS cr ON cr.Status = N'Current' AND cr.PeriodKey = s.P
+                       AND (cr.DocumentId = s.D OR (cr.DocumentId IS NULL AND cr.ProjectId = d.ProjectId))
+                """,
+                src,
+                tab)
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        return rows
+            .GroupBy(r => r.Doc)
+            .ToDictionary(g => g.Key, g => string.Join('|', g.Select(r => r.Value).Order(StringComparer.Ordinal)));
+    }
+
+    /// <summary>v2 fingerprints of sources - one query, hash in SQL (<see cref="DocumentSourceIssues"/>, format note).</summary>
+    private async Task<Dictionary<long, Dictionary<int, string>>> FingerprintsAsync(
+        IReadOnlyCollection<StateSource> sources, CancellationToken ct)
+    {
+        var (src, tab) = SourceParameters(sources);
+        var rows = await db.Database
+            .SqlQueryRaw<FingerprintRow>(
+                SourcesCte + "\n" + """
+                SELECT s.D AS Doc, s.P AS Period,
+                       CONCAT(rs.Cnt, N':', rs.Sm, N'|F2:', fs.Cnt, N':', fs.A, N':', fs.B) AS Value
+                  FROM s
+                 OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt, SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS Sm
+                                FROM doc.TableRow AS r
+                               WHERE r.IsDeleted = 0 AND r.PeriodKey = s.P
+                                 AND r.TableInstanceId IN (SELECT inst.Id FROM inst WHERE inst.DocumentId = s.D)) AS rs
+                 OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt,
+                                     SUM(CAST(CAST(SUBSTRING(h.H, 1, 8) AS bigint) AS decimal(38, 0))) AS A,
+                                     SUM(CAST(CAST(SUBSTRING(h.H, 9, 8) AS bigint) AS decimal(38, 0))) AS B
+                                FROM calc.CalculationRun AS cr
+                                JOIN calc.CalculationResult AS res ON res.CalculationRunId = cr.Id
+                                JOIN inst ON inst.Id = res.TableInstanceId AND inst.DocumentId = s.D
+                               CROSS APPLY (SELECT HASHBYTES('SHA2_256', CONCAT(res.TableInstanceId, N'|', res.SourceRowKey, N'|',
+                                                   res.OutputCode, N'|', CONVERT(nvarchar(80), res.[Value]))) AS H) AS h
+                               WHERE cr.Status = N'Current' AND res.PeriodKey = s.P AND res.DocumentId = s.D
+                                 AND res.SourceRowKey LIKE N'F[_]%'
+                                 AND (cr.DocumentId = s.D
+                                      OR (cr.DocumentId IS NULL
+                                          AND cr.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = s.D)
+                                          AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own
+                                                           WHERE own.Status = N'Current' AND own.DocumentId = s.D
+                                                             AND own.PeriodKey = s.P)))) AS fs
+                """,
+                src,
+                tab)
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        return rows
+            .GroupBy(r => r.Doc)
+            .ToDictionary(g => g.Key, g => g.ToDictionary(r => r.Period, r => r.Value));
+    }
+
+    /// <summary>
+    /// v1 fingerprint (before integ-recalc-source-skew): F_ rows into the application, SHA256 here. Only for comparison with a recorded v1
+    /// (approved periods carry the state over); there are no new v1 records.
+    /// </summary>
+    private async Task<Dictionary<long, Dictionary<int, string>>> LegacyStatesAsync(
+        IReadOnlyCollection<StateSource> sources, CancellationToken ct)
+    {
+        var result = new Dictionary<long, Dictionary<int, string>>();
+        foreach (var source in sources)
+        {
+            var rows = await db.Database
+                .SqlQueryRaw<SourceStateRow>(
+                    """
+                    SELECT p.Period AS Period, N'R' AS Kind, CONCAT(rs.Cnt, ':', rs.Sm) AS Value, CAST(0 AS bigint) AS Instance
+                      FROM (SELECT CAST(j.[value] AS int) AS Period FROM OPENJSON(@periods) AS j) AS p
+                     OUTER APPLY (SELECT COUNT_BIG(*) AS Cnt, SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS Sm
+                                    FROM doc.TableRow AS r
+                                   WHERE r.IsDeleted = 0 AND r.PeriodKey = p.Period
+                                     AND r.TableInstanceId IN (SELECT i.Id FROM doc.TableInstance AS i
+                                                                WHERE i.DocumentId = @doc AND i.SheetCopyId IS NULL
+                                                                  AND i.TableDefId IN (SELECT CAST(t.[value] AS int) FROM OPENJSON(@tables) AS t))) AS rs
+                    UNION ALL
+                    SELECT res.PeriodKey, N'F',
+                           CONCAT(res.TableInstanceId, N'|', res.SourceRowKey, N'|', res.OutputCode, N'|', CONVERT(nvarchar(80), res.[Value])),
+                           res.TableInstanceId
+                      FROM calc.CalculationRun AS cr
+                      JOIN calc.CalculationResult AS res ON res.CalculationRunId = cr.Id
+                     WHERE cr.Status = N'Current'
+                       AND res.PeriodKey IN (SELECT CAST(j.[value] AS int) FROM OPENJSON(@periods) AS j)
+                       AND (cr.DocumentId = @doc
+                            OR (cr.DocumentId IS NULL
+                                AND cr.ProjectId = (SELECT d.ProjectId FROM doc.Document AS d WHERE d.Id = @doc)
+                                AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own
+                                                 WHERE own.Status = N'Current' AND own.DocumentId = @doc AND own.PeriodKey = res.PeriodKey)))
+                       AND res.DocumentId = @doc AND res.SourceRowKey LIKE N'F[_]%'
+                    """,
+                    new Microsoft.Data.SqlClient.SqlParameter("@doc", source.DocumentId),
+                    new Microsoft.Data.SqlClient.SqlParameter("@periods", System.Text.Json.JsonSerializer.Serialize(source.Periods)),
+                    new Microsoft.Data.SqlClient.SqlParameter("@tables", System.Text.Json.JsonSerializer.Serialize(source.TableIds)))
+                .ToListAsync(ct).ConfigureAwait(false);
+
+            var instances = (await db.TableInstances.AsNoTracking()
+                    .Where(i => i.DocumentId == source.DocumentId && i.SheetCopyId == null && source.TableIds.Contains(i.TableDefId))
+                    .Select(i => i.Id)
+                    .ToListAsync(ct).ConfigureAwait(false))
+                .ToHashSet();
+
+            var states = new Dictionary<int, string>();
+            foreach (var period in rows.Where(r => r.Kind == "R"))
+            {
+                var results = rows
+                    .Where(r => r.Kind == "F" && r.Period == period.Period && instances.Contains(r.Instance))
+                    .Select(r => r.Value)
+                    .Order(StringComparer.Ordinal);
+                var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                    System.Text.Encoding.UTF8.GetBytes(string.Join('\n', results))));
+                states[period.Period] = period.Value + "|" + hash;
+            }
+
+            result[source.DocumentId] = states;
+        }
+
+        return result;
+    }
+
+    /// <summary>Token row: source document and token part.</summary>
+    private sealed record TokenRow(long Doc, string Value);
+
+    /// <summary>v2 fingerprint row: source document, period and fingerprint.</summary>
+    private sealed record FingerprintRow(long Doc, int Period, string Value);
+
+    /// <summary>v1 fingerprint row: <c>R</c> - the period row stamp, <c>F</c> - one calculation result.</summary>
+    private sealed record SourceStateRow(int Period, string Kind, string Value, long Instance);
+}

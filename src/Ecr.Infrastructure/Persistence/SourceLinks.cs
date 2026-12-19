@@ -40,7 +40,21 @@ public sealed record SourceLink(
     /// Префікс ключа записаного стану джерела в прогоні споживача (<c>CalculationRun.SourceStateJson</c>): <c>t{шаблон}</c>
     /// (стани, записані під id зв'язки, переписала міграція P4).
     /// </summary>
-    public string StatePrefix => string.Create(CultureInfo.InvariantCulture, $"t{SourceTemplateId}");
+    public string StatePrefix => StatePrefixOf(SourceTemplateId);
+
+    /// <summary>
+    /// ✎ integ-recalc-source-skew (review L, LOW): the SINGLE rule for the source state prefix - for a link (<see cref="StatePrefix"/>),
+    /// and for a graph edge (source template = <c>-EdgeKey</c>, year-press detector).
+    /// </summary>
+    /// <param name="sourceTemplateId">Source template.</param>
+    /// <returns><c>t{template}</c>.</returns>
+    public static string StatePrefixOf(int sourceTemplateId)
+        => string.Create(CultureInfo.InvariantCulture, $"t{sourceTemplateId}");
+
+    /// <summary>Source state prefix by graph edge key (<see cref="EdgeKey"/> = <c>-template</c>).</summary>
+    /// <param name="edgeKey">Edge key.</param>
+    /// <returns><c>t{template}</c>.</returns>
+    public static string StatePrefixOfEdge(int edgeKey) => StatePrefixOf(-edgeKey);
 
     /// <summary>Ціль злитої задачі впливу джерела (<see cref="RegistryImpactRecalculationTarget"/>).</summary>
     /// <param name="year">Рік.</param>
@@ -234,5 +248,42 @@ public static class SourceLinks
                join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
                where readable.Contains(d.Id)
                select d.Id;
+    }
+
+    /// <summary>
+    /// ✎ integ-recalc-source-skew (review L, MED 1): <see cref="TableIdsAsync"/> for several source templates in one query.
+    /// </summary>
+    /// <param name="db">Context.</param>
+    /// <param name="sourceTemplateIds">Source templates.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Tables by template (a template without tables - an empty list).</returns>
+    public static async Task<Dictionary<int, List<int>>> TableIdsByTemplateAsync(
+        EcrDbContext db, IReadOnlyCollection<int> sourceTemplateIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(sourceTemplateIds);
+        var result = sourceTemplateIds.Distinct().ToDictionary(t => t, _ => new List<int>());
+        if (result.Count == 0)
+        {
+            return result;
+        }
+
+        var ids = result.Keys.ToList();
+        var readable = ReadableTableIds(db);
+        var rows = await (
+                from v in db.TemplateVersions.AsNoTracking()
+                where ids.Contains(v.TemplateId)
+                join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
+                where !s.IsDeleted
+                join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
+                where readable.Contains(d.Id)
+                select new { v.TemplateId, d.Id })
+            .ToListAsync(ct).ConfigureAwait(false);
+        foreach (var row in rows)
+        {
+            result[row.TemplateId].Add(row.Id);
+        }
+
+        return result;
     }
 }
