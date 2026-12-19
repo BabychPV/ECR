@@ -142,8 +142,8 @@ test.describe("прив'язки PI", () => {
 
     await page.goto(`/documents/${String(doc.documentId)}?periodKey=${String(doc.periodKey)}`);
     await expect(page.locator('revo-grid:visible').first()).toBeVisible({ timeout: 60_000 });
-    const bound = cellAt(page, doc.boundCol, 0);
-    const plain = cellAt(page, doc.plainCol, 0);
+    const bound = await cellUnder(page, doc.boundHeader);
+    const plain = await cellUnder(page, doc.plainHeader);
 
     // Позначка PI — лише на прив'язаній комірці; значення, згортка й час — словами в `title`.
     await expect(bound).toHaveClass(/ecr-cell-pi/, { timeout: 30_000 });
@@ -309,8 +309,9 @@ interface BoundDocument {
   readonly tableInstanceId: number;
   readonly bindingId: number;
   readonly boundCode: string;
-  readonly boundCol: number;
-  readonly plainCol: number;
+  /** Заголовок колонки в сітці (`headerL10n`), за яким шукається комірка: індекс в'юпорта не збігається з порядком зрізу. */
+  readonly boundHeader: RegExp;
+  readonly plainHeader: RegExp;
 }
 
 interface SliceView {
@@ -328,8 +329,18 @@ async function slice(request: APIRequestContext, doc: Pick<BoundDocument, 'docum
   );
 }
 
-const cellAt = (page: Page, col: number, row: number): Locator =>
-  page.locator(`revo-grid revogr-data[type="rgRow"] .rgCell[data-rgcol="${String(col)}"][data-rgrow="${String(row)}"]`);
+/**
+ * Комірка рядка 0 під заголовком колонки. ⚠ `aria-colindex` (глобальний), не `data-rgcol` (у межах в'юпорта): підпис рядка
+ * закріплено окремим в'юпортом, тож зсув «+1 на підпис» вказував на сусідній місяць (CI 50483228068) — як numberFormat.spec.ts.
+ */
+async function cellUnder(page: Page, header: RegExp): Promise<Locator> {
+  const head = page.locator('revo-grid revogr-header .rgHeaderCell').filter({ hasText: header }).first();
+  await expect(head, `заголовок ${String(header)}`).toBeVisible({ timeout: 60_000 });
+  const index = await head.getAttribute('aria-colindex');
+  expect(index, `aria-colindex заголовка ${String(header)}`).not.toBeNull();
+
+  return page.locator(`revo-grid revogr-data[type="rgRow"] .rgCell[data-rgrow="0"][aria-colindex="${index ?? ''}"]`).first();
+}
 
 /**
  * Власний опублікований шаблон (рядок R1 + 12 місячних колонок) → прив'язка рядка до тега стенда → проєкт, документ →
@@ -437,8 +448,6 @@ async function boundDocument(request: APIRequestContext): Promise<BoundDocument>
     })
     .toMatch(/^650(\.0+)?$/);
 
-  const offset = before.rows.some((row) => row.label !== null && row.label.length > 0) ? 1 : 0;
-  const boundIndex = visible.indexOf(boundCode!);
   expect(visible, 'колонка без прив\'язки').toContain('Q');
 
   return {
@@ -447,8 +456,8 @@ async function boundDocument(request: APIRequestContext): Promise<BoundDocument>
     tableInstanceId,
     bindingId,
     boundCode: boundCode!,
-    boundCol: boundIndex + offset,
-    plainCol: visible.indexOf('Q') + offset,
+    boundHeader: new RegExp(`^\\s*Month ${boundCode!.slice(1)}(?!\\d)`),
+    plainHeader: /^\s*Quantity/,
   };
 }
 
