@@ -167,7 +167,7 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         var mapId = (await JsonAsync(created)).GetProperty("fieldMap").GetProperty("id").GetInt32();
         await CollectedPointAsync(stand);
         var before = await MapStateAsync(mapId);
-        var expected = await SourceTwinColumnAsync(before.Column);
+        var expected = stand.SourceMonths[Array.IndexOf(stand.Months, before.Column)];
 
         using var discard = await admin.DeleteAsync(new Uri($"/api/v1/template-versions/{stand.DraftId}", UriKind.Relative));
         Assert.True(discard.StatusCode == HttpStatusCode.NoContent, $"{discard.StatusCode}: {await discard.Content.ReadAsStringAsync()}\n{app.ErrorsText}");
@@ -224,6 +224,87 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         Assert.DoesNotContain(
             await StructureChangeProbe.ReadAsync(sql.ConnectionString, "ext.EntityFieldMap", mapId),
             j => j.Operation is "MappingDeleted" or "MappingRepointed");
+    }
+
+    /// <summary>
+    /// Review MED: codes are unique including soft-deleted rows. The source version's twin column (same code and unit) is
+    /// soft-deleted, so there is nowhere live to move the mapping: refused, nothing changes (draft, mapping, log).
+    /// Mutation: drop <c>sc.IsDeleted = 0</c> from RepointSql — the mapping moves onto the deleted column, the test turns red.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-603")]
+    public async Task Collected_PI_points_with_a_soft_deleted_source_twin_are_refused_and_nothing_changes()
+    {
+        var stand = await ArrangeAsync();
+        using var app = new EcrApiFactory(sql);
+        using var admin = await SystemHealthControllerTests.SignedInAsync(sql, app, Admin);
+
+        using var created = await admin.PostAsJsonAsync(new Uri("/api/v1/cell-bindings", UriKind.Relative), Body(stand));
+        Assert.True(created.StatusCode == HttpStatusCode.Created, $"{created.StatusCode}: {app.ErrorsText}");
+        var mapId = (await JsonAsync(created)).GetProperty("fieldMap").GetProperty("id").GetInt32();
+        await CollectedPointAsync(stand);
+        var before = await MapStateAsync(mapId);
+        var twin = stand.SourceMonths[Array.IndexOf(stand.Months, before.Column)];
+        await ExecuteAsync($"UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE Id = {twin};");
+
+        using var discard = await admin.DeleteAsync(new Uri($"/api/v1/template-versions/{stand.DraftId}", UriKind.Relative));
+        var body = await discard.Content.ReadAsStringAsync();
+        Assert.True(discard.StatusCode == HttpStatusCode.Conflict, $"{discard.StatusCode}: {body}\n{app.ErrorsText}");
+        Assert.Equal("err.ECR-TMPL-0409.discardCollectedNoSourceColumn", JsonDocument.Parse(body).RootElement.GetProperty("messageKey").GetString());
+
+        Assert.Equal(1, await ScalarAsync($"SELECT COUNT(*) FROM cfg.TemplateVersion WHERE Id = {stand.DraftId}"));
+        Assert.Equal(before, await MapStateAsync(mapId));
+        Assert.DoesNotContain(
+            await StructureChangeProbe.ReadAsync(sql.ConnectionString, "ext.EntityFieldMap", mapId),
+            j => j.Operation is "MappingDeleted" or "MappingRepointed");
+    }
+
+    /// <summary>
+    /// Review LOW, all-or-nothing: two draft mappings with collected points; the first has a live twin, the second's twin is
+    /// soft-deleted. Refused, and NEITHER mapping moved — the matching one is not re-pointed alone; the draft and log unchanged.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-603")]
+    public async Task Two_mappings_one_without_a_source_twin_nothing_moves()
+    {
+        var stand = await ArrangeAsync();
+        using var app = new EcrApiFactory(sql);
+        using var admin = await SystemHealthControllerTests.SignedInAsync(sql, app, Admin);
+
+        using var first = await admin.PostAsJsonAsync(new Uri("/api/v1/cell-bindings", UriKind.Relative), Body(stand));
+        Assert.True(first.StatusCode == HttpStatusCode.Created, $"{first.StatusCode}: {app.ErrorsText}");
+        var firstId = (await JsonAsync(first)).GetProperty("fieldMap").GetProperty("id").GetInt32();
+        var other = stand with { Field = stand.Field + "2", Row = stand.Row + "_2", Months = [stand.Months[1]] };
+        using var second = await admin.PostAsJsonAsync(new Uri("/api/v1/cell-bindings", UriKind.Relative), Body(other));
+        Assert.True(second.StatusCode == HttpStatusCode.Created, $"{second.StatusCode}: {app.ErrorsText}");
+        var secondId = (await JsonAsync(second)).GetProperty("fieldMap").GetProperty("id").GetInt32();
+        await CollectedPointAsync(stand);
+        await CollectedPointAsync(stand, other.Field);
+
+        var firstBefore = await MapStateAsync(firstId);
+        var secondBefore = await MapStateAsync(secondId);
+        Assert.NotEqual(firstBefore.Column, secondBefore.Column);
+        await ExecuteAsync(
+            $"UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE Id = {stand.SourceMonths[Array.IndexOf(stand.Months, secondBefore.Column)]};");
+
+        using var discard = await admin.DeleteAsync(new Uri($"/api/v1/template-versions/{stand.DraftId}", UriKind.Relative));
+        var body = await discard.Content.ReadAsStringAsync();
+        Assert.True(discard.StatusCode == HttpStatusCode.Conflict, $"{discard.StatusCode}: {body}\n{app.ErrorsText}");
+        Assert.Equal("err.ECR-TMPL-0409.discardCollectedNoSourceColumn", JsonDocument.Parse(body).RootElement.GetProperty("messageKey").GetString());
+
+        Assert.Equal(1, await ScalarAsync($"SELECT COUNT(*) FROM cfg.TemplateVersion WHERE Id = {stand.DraftId}"));
+        Assert.Equal(firstBefore, await MapStateAsync(firstId));
+        Assert.Equal(secondBefore, await MapStateAsync(secondId));
+        foreach (var id in new[] { firstId, secondId })
+        {
+            Assert.DoesNotContain(
+                await StructureChangeProbe.ReadAsync(sql.ConnectionString, "ext.EntityFieldMap", id),
+                j => j.Operation is "MappingDeleted" or "MappingRepointed");
+        }
     }
 
     /// <summary>
@@ -402,7 +483,8 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
     private static async Task<JsonElement> JsonAsync(HttpResponseMessage response)
         => JsonDocument.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false)).RootElement;
 
-    private sealed record Stand(int DraftId, int TableDefId, int[] Months, int EntityId, string Field, string Row, long TableInstanceId = 0);
+    private sealed record Stand(
+        int DraftId, int TableDefId, int[] Months, int EntityId, string Field, string Row, int[] SourceMonths, long TableInstanceId = 0);
 
     /// <summary>
     /// Own template: a version with a document (the clone source) and its draft clone — bindings go to the DRAFT's table, as
@@ -438,7 +520,13 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         db.SourceEntities.Add(entity);
         await db.SaveChangesAsync();
 
-        return new Stand(draftId, tableId, months, entity.Id, $"Flare_{tag}.Volume", $"ROW_{tag}", doc.TableInstanceId);
+        // The clone source's month columns, straight from the fixture's table id (the expected move targets, by month number).
+        var sourceMonths = await db.ColumnDefs.AsNoTracking()
+            .Where(c => c.TableDefId == doc.TableDefId && c.IsMonthColumn)
+            .OrderBy(c => c.MonthNumber).Select(c => c.Id).ToArrayAsync();
+        Assert.Equal(12, sourceMonths.Length);
+
+        return new Stand(draftId, tableId, months, entity.Id, $"Flare_{tag}.Volume", $"ROW_{tag}", sourceMonths, doc.TableInstanceId);
     }
 
     /// <summary>Waits until a request is blocked by session <paramref name="session"/> (server state, not timing).</summary>
@@ -454,7 +542,7 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
     }
 
     /// <summary>One collected PI point for the stand's (entity, field) pair — as from a collection run.</summary>
-    private async Task CollectedPointAsync(Stand stand)
+    private async Task CollectedPointAsync(Stand stand, string? field = null)
     {
         var at = new DateTime(2026, 1, 15, 0, 0, 0, DateTimeKind.Utc);
         await using (var db = Db())
@@ -464,7 +552,7 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
             await db.SaveChangesAsync();
             await ExecuteAsync(
                 "INSERT INTO ext.RawDataPoint (SourceEntityId, SourcePath, [Timestamp], ValueNumeric, ValueString, UnitId, Quality, RetrievedAt, CollectionRunId) "
-                + $"VALUES ({stand.EntityId}, N'{stand.Field}', '2026-01-15', 650, NULL, NULL, N'Good', '2026-01-15', {run.Id});");
+                + $"VALUES ({stand.EntityId}, N'{field ?? stand.Field}', '2026-01-15', 650, NULL, NULL, N'Good', '2026-01-15', {run.Id});");
         }
     }
 
@@ -501,15 +589,6 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
                 m.TargetColumnDefId ?? 0, m.SourceEntityId, m.SourceField, m.SourceUnitId ?? 0, m.TargetUnitId ?? 0, m.TransformCode ?? ""))
             .SingleAsync();
     }
-
-    /// <summary>The clone source version column with the same sheet, table and column code — the expected move target.</summary>
-    private Task<int> SourceTwinColumnAsync(int draftColumnId)
-        => ScalarAsync(
-            "SELECT sc.Id FROM cfg.ColumnDef c JOIN cfg.TableDef t ON t.Id = c.TableDefId JOIN cfg.SheetDef s ON s.Id = t.SheetDefId "
-            + "JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId "
-            + "JOIN cfg.SheetDef ss ON ss.TemplateVersionId = v.ClonedFromVersionId AND ss.Code = s.Code "
-            + "JOIN cfg.TableDef st ON st.SheetDefId = ss.Id AND st.Code = t.Code "
-            + $"JOIN cfg.ColumnDef sc ON sc.TableDefId = st.Id AND sc.Code = c.Code WHERE c.Id = {draftColumnId}");
 
     private async Task<int> ScalarAsync(string text)
     {
