@@ -209,6 +209,14 @@ public sealed class RecalculationService(
     public RecalculationSharedLoad NewSharedLoad() => new(rowStore, versions, cellStore as IOwnerReadSession);
 
     /// <summary>
+    /// PR3 review: an owner-read session for a multi-period pass (a chain step over its periods) — the owner year is prefetched
+    /// once; <c>null</c> when the store does not cache owners.
+    /// </summary>
+    /// <returns>Session end token, or <c>null</c>.</returns>
+    public IDisposable? BeginMultiPeriodOwnerSession()
+        => (cellStore as IOwnerReadSession)?.BeginOwnerReadSession(prefetchYear: true);
+
+    /// <summary>
     /// Перераховує залежне піддерево і записує результати.
     /// </summary>
     /// <param name="tableInstanceId">Екземпляр таблиці, у якому сталася правка.</param>

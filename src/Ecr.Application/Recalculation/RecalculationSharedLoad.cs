@@ -19,7 +19,8 @@ public sealed class RecalculationSharedLoad(
     // L6: сесія читання комірок власників (Q-17.4) живе весь прохід, а не один період: 12 читачів «місяці в колонках»
     // читали ТІ САМІ введені комірки власників 12 разів (кожне читання — скан ~124 тис. сторінок doc.CellValue).
     // Введені комірки під час проходу не пишуться (перерахунок пише лише похідні), тож кеш залишається чинним.
-    private readonly IDisposable? _ownerSession = ownerReads?.BeginOwnerReadSession();
+    // PR3 review: a pass over many periods — the owner year is prefetched in one read (bounded by configuration).
+    private readonly IDisposable? _ownerSession = ownerReads?.BeginOwnerReadSession(prefetchYear: true);
 
     private readonly Dictionary<(long DocumentId, int Period), IReadOnlyList<TableInstanceRef>> _instances = [];
     private readonly Dictionary<int, IReadOnlyList<FormulaDependency>> _dependencies = [];

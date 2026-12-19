@@ -13,7 +13,10 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// cell over a cached input address removes it). A read in the session must equal a fresh read without a session.
 /// </summary>
 /// <remarks>
-/// MUTATIONS: make <c>OnWritten</c> a no-op — both write tests red (the stale owner value 7 is still served); a write to an
+/// PR3 review: only a multi-period pass (year session) prefetches the year, bounded by a cell ceiling; the formula pass after
+/// one edit (plain session) loads only the pairs it needs.
+/// MUTATIONS: ignore the session scope (prefetch in every session) — the plain-session test is red; ignore the ceiling —
+/// the ceiling test is red; make <c>OnWritten</c> a no-op — both write tests red (the stale owner value 7 is still served); a write to an
 /// instance never read in the session is handled by clearing the cache (no stale value, one more read);
 /// <c>OwnerYearScopeAsync</c> returns only the needed pairs — the one-query test is red.
 /// </remarks>
@@ -29,7 +32,7 @@ public sealed partial class CrossPeriodRoutedSqlTests
 
         await using var db = world.Builder.CreateContext();
         var store = Store(db, world);
-        using (store.BeginOwnerReadSession())
+        using (store.BeginOwnerReadSession(prefetchYear: true))
         {
             // Every view of the year, one by one, as the steps of a chain read them.
             for (var month = 1; month <= 12; month++)
@@ -39,6 +42,58 @@ public sealed partial class CrossPeriodRoutedSqlTests
         }
 
         Assert.Equal(1, store.OwnerQueryCount);
+        Assert.Equal(1, store.OwnerYearPrefetches);
+    }
+
+    [Theory]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "Q-17")]
+    [InlineData(false, 100_000)] // plain session: the formula pass after one edit
+    [InlineData(true, 1)]        // year session over the ceiling
+    public async Task PR3_без_року_або_понад_стелю_читаються_лише_потрібні_пари(bool year, int ceiling)
+    {
+        var world = await ArrangeAsync(fullYear: true);
+        await SetOwnerValueAsync(world, 7m);
+        await SetCellAsync(world, Period(9), world.Doc.MonthColumnDefIds[8], 5m); // the year holds 2 owner cells > ceiling 1
+        var m11 = world.Doc.MonthColumnDefIds[OwnerMonth - 1];
+
+        await using var db = world.Builder.CreateContext();
+        var store = new MonthRoutedCellStore(
+            new NormalizedCellStore(db), new MonthColumnRouter(db, Config(true)), world.Metadata, db)
+        {
+            OwnerPrefetchMaxCells = ceiling,
+        };
+        using (store.BeginOwnerReadSession(prefetchYear: year))
+        {
+            var cells = await store.ReadSliceAsync(
+                world.Doc.TableInstanceId, new PeriodKey(Period(ViewMonth)), CancellationToken.None);
+            Assert.Equal(7m, M11(cells, m11));
+        }
+
+        Assert.Equal(0, store.OwnerYearPrefetches);
+    }
+
+    [Fact]
+    public void PR3_стеля_у_коді_дорівнює_appsettings()
+    {
+        using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(AppSettingsPath()));
+        var shipped = json.RootElement.GetProperty("Jobs").GetProperty("Recalculation").GetProperty("OwnerPrefetchMaxCells").GetInt32();
+
+        Assert.Equal(MonthRoutedCellStore.DefaultOwnerPrefetchMaxCells, shipped);
+    }
+
+    private static string AppSettingsPath()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var candidate = Path.Combine(dir.FullName, "src", "Ecr.Api", "appsettings.json");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        throw new FileNotFoundException("src/Ecr.Api/appsettings.json not found above the test output folder.");
     }
 
     [Theory]
@@ -56,7 +111,7 @@ public sealed partial class CrossPeriodRoutedSqlTests
 
         await using var db = world.Builder.CreateContext();
         var store = Store(db, world);
-        using (store.BeginOwnerReadSession())
+        using (store.BeginOwnerReadSession(prefetchYear: true))
         {
             Assert.Equal(7m, M11(await store.ReadSliceAsync(world.Doc.TableInstanceId, new PeriodKey(Period(ViewMonth)), ct), m11));
 
