@@ -193,6 +193,9 @@ async function open(page: Page, arranged: Arranged): Promise<void> {
   await expect(page.locator('revo-grid').first(), 'сітка не з’явилась').toBeVisible({ timeout: 90_000 });
   await expect(page.getByTestId('document-actions-pending')).toHaveCount(0, { timeout: 60_000 });
   await expect(page.getByTestId('document-approve'), 'погоджувач не бачить Approve на поданому місяці').toBeVisible({ timeout: 60_000 });
+  // Аркуш з однією таблицею за замовчуванням має згорнуту панель — людина її розгортає смужкою зліва (як у стані з її знімка).
+  const rail = page.getByTestId('table-navigator-rail-btn');
+  if (await rail.isVisible()) await rail.click();
   await expect(page.getByTestId('table-navigator-progress'), 'рядка прогресу панелі таблиць немає').toBeVisible({ timeout: 60_000 });
   await page.waitForTimeout(1_000);
 }

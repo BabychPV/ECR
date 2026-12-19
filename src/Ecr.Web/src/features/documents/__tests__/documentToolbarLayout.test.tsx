@@ -47,7 +47,12 @@ describe('рядок дій документа: місце групи дій н�
   it('стан і дії — безпосередні діти рядка з класами правил; ширину стану розмітка не задає', () => {
     render(
       <MantineProvider theme={testTheme}>
-        <DocumentToolbar status={<span>status</span>} more={[]} primary={<button type="button">primary</button>} />
+        <DocumentToolbar
+          status={<span>status</span>}
+          more={[]}
+          primary={<button type="button">primary</button>}
+          below={<button type="button">discussion</button>}
+        />
       </MantineProvider>,
     );
     const toolbar = screen.getByTestId('document-toolbar');
@@ -55,7 +60,13 @@ describe('рядок дій документа: місце групи дій н�
     const actions = screen.getByTestId('document-actions');
 
     expect(status.parentElement).toBe(toolbar);
-    expect(actions.parentElement).toBe(toolbar);
+    // ✎ fx-sheet-header-ui: дії — у колонці праворуч, під ними рядок «Discussion · History» (людина, live b89).
+    const right = screen.getByTestId('document-right');
+    expect(right.parentElement).toBe(toolbar);
+    expect(actions.parentElement).toBe(right);
+    const below = screen.getByTestId('document-head-below');
+    expect(below.parentElement).toBe(right);
+    expect(actions.compareDocumentPosition(below) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(status.classList.contains('ecr-doc-status')).toBe(true);
     expect(actions.classList.contains('ecr-doc-actions')).toBe(true);
     // Перенос групи дій цілою (знімок людини 1290 px) лишається: сама група кнопок не переносить.
