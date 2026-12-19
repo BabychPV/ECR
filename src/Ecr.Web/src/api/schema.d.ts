@@ -34602,6 +34602,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tables/{tableDefId}/cell-binding-support": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ✎ integ-pi-binding-next AC-1: чи можна прив'язувати комірки таблиці до PI (таблиця Q-17 з маршрутизацією місяців —
+         *     ні, з ключем пояснення). Право `Integration.View` або `Integration.Manage`.
+         * @description Таблиці немає чи її видалено — `404 ECR-INT-0405` (`table`).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Таблиця шаблону. */
+                    tableDefId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CellBindingSupportDto"];
+                        "text/json": components["schemas"]["CellBindingSupportDto"];
+                        "text/plain": components["schemas"]["CellBindingSupportDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tables/{tableDefId}/cell-bindings": {
         parameters: {
             query?: never;
@@ -43210,6 +43277,15 @@ export interface components {
             sourceEntityId: number;
             /** @description Поле в джерелі. */
             sourceField: string;
+        };
+        /** @description ✎ integ-pi-binding-next AC-1: чи можна прив'язувати комірки таблиці до PI — і якщо ні, чому (ключ каталогу). */
+        CellBindingSupportDto: {
+            /** @description Прив'язка можлива: вкладка «PI» і діалог пропонують дію. */
+            bindable: boolean;
+            /** @description Ключ пояснення, коли не можна (`piBinding.routedTable`); `null` — можна. */
+            reasonKey: null | string;
+            /** @description Код таблиці — підстановка `{table}` пояснення. */
+            table: string;
         };
         /** @description ✎ D-603: прив'язка комірки до PI у «Звідки це значення». */
         CellBindingView: {
