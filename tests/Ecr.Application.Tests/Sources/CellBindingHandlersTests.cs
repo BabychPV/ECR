@@ -295,9 +295,9 @@ public sealed class CellBindingHandlersTests
     }
 
     /// <summary>
-    /// ✎ integ-pi-binding-next AC-1/AC-U: підтримку прив'язки вирішує те саме правило, що й відмова запису (роутер за
-    /// розкладкою) — для «місяці в колонках» і для «екземпляр на період» річної версії; таблиця поза маршрутизацією —
-    /// прив'язується. Мутація: <c>IsRouted</c> → <c>false</c> — червоніють обидві річні таблиці.
+    /// ✎ integ-pi-binding-next AC-1/AC-U: binding support is decided by the same rule as the write refusal (the router by
+    /// layout) — for "months in columns" and "instance per period" of a yearly version; a table outside routing can be
+    /// bound. Mutation: <c>IsRouted</c> → <c>false</c> turns both yearly tables red.
     /// </summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
@@ -305,7 +305,7 @@ public sealed class CellBindingHandlersTests
     [InlineData(TableLayoutKind.MonthsInColumns, true)]
     [InlineData(TableLayoutKind.PerPeriodInstance, true)]
     [InlineData(TableLayoutKind.PerPeriodInstance, false)]
-    public async Task Підтримка_прив_язки_за_рішенням_роутера(TableLayoutKind layout, bool routed)
+    public async Task Binding_support_follows_the_router_decision(TableLayoutKind layout, bool routed)
     {
         _table = Table(layout);
         _router.Enabled.Returns(true);
@@ -318,7 +318,7 @@ public sealed class CellBindingHandlersTests
         Assert.Equal((!routed, routed ? "piBinding.routedTable" : null, "EMISSIONS"), (support.Bindable, support.ReasonKey, support.Table));
         if (routed)
         {
-            // Той самий висновок, що й у запису: Q-17 — відмова, не прив'язка.
+            // The same conclusion as the write: Q-17 is a refusal, not a binding.
             await ExpectRefusalAsync<BusinessRuleException>(Command(AllMonths()), "ECR-INT-0409", "err.ECR-INT-0409.bindingRoutedTable");
         }
     }
@@ -326,7 +326,7 @@ public sealed class CellBindingHandlersTests
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait("Decision", "D-603")]
-    public async Task Підтримка_прив_язки_без_права_403_і_відсутня_таблиця_404()
+    public async Task Binding_support_without_permission_is_403_and_a_missing_table_is_404()
     {
         _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
             .Returns(new AccessBuilder { UserId = UserId }.Build());

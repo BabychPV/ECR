@@ -366,16 +366,16 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// AC-1 / AC-U: річний шаблон (розкладка <c>YearWithMonthColumns</c>) — і «місяці в колонках», і «екземпляр на період»
-    /// не прив'язуються, і сервер каже це ДО форми (<c>cell-binding-support</c>) тим самим роутером, що відмовляє запису;
-    /// заголовок відмови — власний, не «mapping is not in that state». Таблиця звичайного шаблону — прив'язується.
+    /// AC-1 / AC-U: a yearly template (<c>YearWithMonthColumns</c> layout) — both "months in columns" and "instance per period"
+    /// cannot be bound, and the server says so BEFORE the form (<c>cell-binding-support</c>) with the same router that refuses
+    /// the write; the refusal title is its own, not "mapping is not in that state". A regular template's table can be bound.
     /// </summary>
-    /// <remarks>Реєстр розкладок закріплено на версію тесту: справжній читає спільну базу (B121).</remarks>
+    /// <remarks>The layout registry is pinned to the test's version: the real one reads the shared database (B121).</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "D-603")]
-    public async Task Річна_розкладка_прив_язку_не_пропонує_звичайна_пропонує()
+    public async Task Yearly_layout_does_not_offer_binding_regular_one_does()
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var year = await builder.BuildAsync(
@@ -413,7 +413,7 @@ public sealed class CellBindingRemovalApiTests(SqlServerFixture sql)
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
     }
 
-    /// <summary>Реєстр розкладок з однією річною версією (і її аркушем) — лише для цього тесту.</summary>
+    /// <summary>A layout registry with one yearly version (and its sheet) — for this test only.</summary>
     private sealed class PinnedYearRegistry(int versionId, int sheetId) : Ecr.Application.Ports.ITemplateLayoutRegistry
     {
         public bool HasAny => true;
