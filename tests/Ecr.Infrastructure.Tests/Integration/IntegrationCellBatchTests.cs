@@ -1,6 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Integration/IntegrationCellBatchTests.cs
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using Ecr.Application;
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
@@ -41,7 +42,7 @@ namespace Ecr.Infrastructure.Tests.Integration;
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Decision", "D-603")]
-public sealed class IntegrationCellBatchTests(SqlServerFixture sql)
+public sealed partial class IntegrationCellBatchTests(SqlServerFixture sql)
 {
     private static readonly DateTime Now = new(2026, 3, 1, 9, 0, 0, DateTimeKind.Utc);
 
@@ -375,8 +376,108 @@ public sealed class IntegrationCellBatchTests(SqlServerFixture sql)
         return $"{cells}|{audit}|{Convert.ToString(touched, CultureInfo.InvariantCulture)}";
     }
 
+    /// <summary>
+    /// ✎ integ-calc-trigger-batch: черга в БД — пакет ставить ті самі задачі перерахунку формул (ціль, стан, payload з
+    /// насінням і позначками, автор), що й поштучна постановка (старий шлях), але ОДНИМ зверненням на весь пакет.
+    /// </summary>
+    [Fact]
+    public async Task Черга_в_БД_пакет_ставить_ті_самі_задачі_перерахунку_одним_зверненням()
+    {
+        Case[] cases = [Case.Open, Case.ClosedPeriod, Case.OpenSecond, Case.Routed, Case.RoutedOwnerClosed, Case.InvalidValue];
+        var singles = await ArrangeAsync(cases);
+        var batched = await ArrangeAsync(cases);
+        try
+        {
+            var enqueues = new CommandTally();
+            using var counter = new SqlClientCommandCounter(
+                enqueues, c => c.CommandText.Contains("ecr:jobqueue-enqueue", StringComparison.Ordinal));
+
+            // Старий шлях — та сама черга, поштучна постановка (EnqueuesInBatch = false); новий — пакетна.
+            await WriteBatchAsync(singles, batchEnqueue: false);
+            var singleEnqueues = enqueues.Snapshot().Total;
+            enqueues.Reset();
+            await WriteBatchAsync(batched, batchEnqueue: true);
+            var batchEnqueues = enqueues.Snapshot().Total;
+            var one = await QueuedFormulaJobsAsync(singles.Stands);
+            var many = await QueuedFormulaJobsAsync(batched.Stands);
+            Assert.True(one.SequenceEqual(many), string.Join('\n', one) + "\n≠\n" + string.Join('\n', many));
+            Assert.True(one.Count >= 3, string.Join(" | ", one)); // три відкриті екземпляри ставлять задачу (інакше рівність порожніх)
+            Assert.True(singleEnqueues >= one.Count, $"{singleEnqueues} < {one.Count}");
+            Assert.Equal(1, batchEnqueues);
+        }
+        finally
+        {
+            await RevokeAsync(singles.RoleId);
+            await RevokeAsync(batched.RoleId);
+        }
+
+        async Task WriteBatchAsync(Arranged arranged, bool batchEnqueue)
+        {
+            await using var provider = BuildProvider(databaseQueue: true, batchEnqueue);
+            await using var scope = provider.CreateAsyncScope();
+            using var author = await scope.ServiceProvider.GetRequiredService<IntegrationActor>().EnterAsync(CancellationToken.None);
+            await scope.ServiceProvider.GetRequiredService<ICellPatcher>().ApplyIntegrationBatchAsync(
+                [.. arranged.Stands.Select(s => new IntegrationInstanceWrite(
+                    s.Chain.DocumentId, s.Chain.TableInstanceId, s.Chain.PeriodKey, Cells(s)))],
+                CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// Задачі перерахунку формул документів стендів: ціль, стан, автор і payload, де ідентифікатори документа,
+    /// екземплярів, рядків і колонок замінено мітками стенду (два набори мають різні ідентифікатори); рядки черги прибрано.
+    /// </summary>
+    private async Task<List<string>> QueuedFormulaJobsAsync(IReadOnlyList<Stand> stands)
+    {
+        var jobs = new List<string>();
+        for (var i = 0; i < stands.Count; i++)
+        {
+            var documentId = stands[i].Chain.DocumentId;
+            var labels = new Dictionary<string, string>(StringComparer.Ordinal) { [$"d{documentId}"] = "D" };
+            var instances = await ScalarAsync(
+                $"SELECT STRING_AGG(CONVERT(varchar(20), Id), ',') WITHIN GROUP (ORDER BY PeriodKey, Id) FROM doc.TableInstance WHERE DocumentId = {documentId}");
+            var rows = await ScalarAsync(
+                "SELECT STRING_AGG(CONVERT(varchar(20), r.Id), ',') WITHIN GROUP (ORDER BY r.PeriodKey, r.RowDefId, r.Id) FROM doc.TableRow r "
+                + $"WHERE r.TableInstanceId IN (SELECT Id FROM doc.TableInstance WHERE DocumentId = {documentId})");
+            Label(labels, "t", instances as string, "T");
+            Label(labels, "r", rows as string, "R");
+            Label(labels, "c", string.Join(',', stands[i].Chain.ColumnDefIds), "C");
+
+            await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+            var lane = DbBackgroundJobScheduler.TargetKeyOf<IFormulaRecalculationJob>(string.Empty);
+            var queued = await db.JobProgresses.Where(j => j.DocumentId == documentId && j.TargetKey!.StartsWith(lane))
+                .OrderBy(j => j.TargetKey).Select(j => j.TargetKey + "|" + j.State + "|" + j.CreatedByUserId + "|" + j.Payload)
+                .ToListAsync();
+            jobs.AddRange(queued.Select(q => $"{i}:" + Ids().Replace(q, m => labels.TryGetValue(
+                $"{KindOf(m.Groups["k"].Value)}{m.Groups["v"].Value}", out var label) ? m.Groups["p"].Value + label : m.Value)));
+            await db.JobProgresses.Where(j => j.DocumentId == documentId && j.TargetKey!.StartsWith(lane)).ExecuteDeleteAsync();
+        }
+
+        return jobs;
+
+        static void Label(Dictionary<string, string> labels, string kind, string? ids, string prefix)
+        {
+            var list = (ids ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries);
+            for (var n = 0; n < list.Length; n++)
+            {
+                labels[$"{kind}{list[n]}"] = $"{prefix}{n}";
+            }
+        }
+
+        static string KindOf(string key) => key.ToUpperInvariant() switch
+        {
+            "DOCUMENTID" or "DOC" => "d",
+            "TABLEINSTANCEID" => "t",
+            "ROWID" => "r",
+            _ => "c",
+        };
+    }
+
+    [GeneratedRegex("(?<p>(?<k>documentId|tableInstanceId|rowId|columnDefId)\"?:|(?<k>doc))(?<v>\\d+)", RegexOptions.IgnoreCase)]
+    private static partial Regex Ids();
+
     /// <summary>Контейнер як у проді: застосунок + інфраструктура + обгортка автора задачі.</summary>
-    private ServiceProvider BuildProvider()
+    private ServiceProvider BuildProvider(bool databaseQueue = false, bool batchEnqueue = true)
     {
         var configuration = Substitute.For<IConfiguration>();
         configuration[Arg.Any<string>()].Returns((string?)null);
@@ -394,8 +495,22 @@ public sealed class IntegrationCellBatchTests(SqlServerFixture sql)
         services.AddScoped<JobActorScope>();
         services.AddScoped<ICurrentUser>(sp => new JobAwareCurrentUser(new NoHttpRequestUser(), sp.GetRequiredService<JobActorScope>()));
 
-        // ⚠ Черга перерахунку — підробка (див. IntegrationRowUpsertTests).
-        services.AddScoped(_ => Substitute.For<IBackgroundJobScheduler>());
+        // ⚠ Черга перерахунку — підробка (див. IntegrationRowUpsertTests); databaseQueue — справжня черга в БД.
+        if (databaseQueue)
+        {
+            services.AddScoped<IBackgroundJobScheduler>(sp =>
+            {
+                var db = sp.GetRequiredService<EcrDbContext>();
+                return new DbBackgroundJobScheduler(
+                    new DbJobQueue(db, new SystemClock()),
+                    new QuartzJobScheduler(null, new JobProgressStore(db), new SystemClock()),
+                    new JobQueueSignal()) { BatchEnqueue = batchEnqueue };
+            });
+        }
+        else
+        {
+            services.AddScoped(_ => Substitute.For<IBackgroundJobScheduler>());
+        }
         return services.BuildServiceProvider();
     }
 

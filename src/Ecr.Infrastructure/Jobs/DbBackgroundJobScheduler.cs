@@ -73,7 +73,10 @@ public sealed class DbBackgroundJobScheduler(
 
     /// <inheritdoc />
     /// <remarks>✎ integ-calc-trigger-batch: <c>DbJobQueue.EnqueueBatchSql</c>.</remarks>
-    public bool EnqueuesInBatch => true;
+    public bool EnqueuesInBatch => BatchEnqueue;
+
+    /// <summary>Лише для тестів рівності: <c>false</c> — поштучний шлях постановки (як до пакета) на тій самій черзі.</summary>
+    internal bool BatchEnqueue { get; init; } = true;
 
     /// <summary>Режим із конфігурації; не задано — <see cref="JobQueueMode.Quartz"/>.</summary>
     public static JobQueueMode ReadMode(IConfiguration configuration)

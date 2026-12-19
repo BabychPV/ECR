@@ -406,8 +406,63 @@ public sealed partial class PatchCellsHandler(
         IReadOnlyDictionary<CellAddress, CellValueData> previous,
         CancellationToken ct)
     {
+        foreach (var planned in RecalculationsOf(item, applied, previous))
+        {
+            AssignRecalculationJob(item, planned, await EnqueueRecalculationAsync(
+                    item.Request, item.Context.Instance.DocumentId, planned.Seeds, item.Context.UserId, ct,
+                    planned.TableInstanceId, planned.PeriodKey)
+                .ConfigureAwait(false));
+        }
+    }
+
+    /// <summary>
+    /// ✎ integ-calc-trigger-batch: постановки перерахунку всіх екземплярів пакета — ОДНИМ зверненням до черги в базі
+    /// (<see cref="Ports.IBackgroundJobScheduler.EnqueuesInBatch"/>): ті самі цілі, payload, автор і порядок, що поштучно
+    /// (<see cref="EnqueueAsync"/>); Quartz і фейки — поштучно, як доти.
+    /// </summary>
+    private async Task EnqueueManyAsync(
+        List<PatchItem> writers, IReadOnlyDictionary<CellAddress, CellValueData> previous, CancellationToken ct)
+    {
+        if (!jobs.EnqueuesInBatch || writers.Select(i => i.Context.UserId).Distinct().Count() > 1)
+        {
+            foreach (var item in writers)
+            {
+                await EnqueueAsync(item, item.Applied!, previous, ct).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
+        var planned = writers.SelectMany(item => RecalculationsOf(item, item.Applied!, previous).Select(p => (Item: item, Plan: p))).ToList();
+        if (planned.Count == 0)
+        {
+            return;
+        }
+
+        var jobIds = await jobs.EnqueueCoalescedManyAsync<Ports.IFormulaRecalculationJob>(
+                [.. planned.Select(x => RecalculationJobOf(
+                    x.Item.Request, x.Item.Context.Instance.DocumentId, x.Plan.Seeds, x.Item.Context.UserId,
+                    x.Plan.TableInstanceId, x.Plan.PeriodKey))],
+                ct,
+                createdByUserId: writers[0].Context.UserId)
+            .ConfigureAwait(false);
+        for (var i = 0; i < planned.Count; i++)
+        {
+            AssignRecalculationJob(planned[i].Item, planned[i].Plan, jobIds[i]);
+        }
+    }
+
+    /// <summary>Одна постановка перерахунку екземпляра: насіння й фізичний екземпляр/період (Q-17; <c>null</c> — запиту).</summary>
+    private sealed record PlannedRecalculation(
+        IReadOnlyList<RecalculationSeed> Seeds, long? TableInstanceId, int? PeriodKey, bool Routed);
+
+    /// <summary>Які постановки дає запис екземпляра (насіння, правила Q-17 / AN-142 / п.10а) — без постановки.</summary>
+    private List<PlannedRecalculation> RecalculationsOf(
+        PatchItem item, CellChangeLists applied, IReadOnlyDictionary<CellAddress, CellValueData> previous)
+    {
         var request = item.Request;
         var context = item.Context;
+        var planned = new List<PlannedRecalculation>();
 
         // ✎ Q-17: запис у стовпці з іншим власником — насіння ГРУПУЄТЬСЯ за фізичним періодом (екземпляром):
         // адреса (рядок власника, колонка) осмислена лише разом з екземпляром власника.
@@ -417,24 +472,13 @@ public sealed partial class PatchCellsHandler(
             {
                 // AN-142: правка лише тексту якоря перерахунку не ставить.
                 var groupSeeds = WithoutAnnualText(context, group.Seeds);
-                if (groupSeeds.Count == 0)
+                if (groupSeeds.Count > 0)
                 {
-                    continue;
-                }
-
-                var id = await EnqueueRecalculationAsync(
-                        request, context.Instance.DocumentId, groupSeeds, context.UserId, ct,
-                        group.TableInstanceId, group.PeriodKey)
-                    .ConfigureAwait(false);
-
-                // Ідентифікатор для клієнта — задача періоду екземпляра запиту (інакше перша).
-                if (group.TableInstanceId == request.TableInstanceId || item.RecalculationJobId is null)
-                {
-                    item.RecalculationJobId = id;
+                    planned.Add(new PlannedRecalculation(groupSeeds, group.TableInstanceId, group.PeriodKey, Routed: true));
                 }
             }
 
-            return;
+            return planned;
         }
 
         // PM-PASS-A-P3 п.10а: комірки з тим самим значенням, що вже стояло, насіння не дають - PATCH без змін не
@@ -444,18 +488,21 @@ public sealed partial class PatchCellsHandler(
             context,
             BuildRecalculationSeeds(
                 SeedSource(request, applied, previous), Recalculation.ColumnDefaultValues.SeedColumns(context.Table)));
-        if (seeds.Count == 0)
+        if (seeds.Count > 0) // AN-142: лише текст якоря - задачі немає, recalculationJobId лишається null
         {
-            return; // AN-142: лише текст якоря - задачі немає, recalculationJobId лишається null
+            planned.Add(new PlannedRecalculation(seeds, null, null, Routed: false));
         }
 
-        item.RecalculationJobId = await EnqueueRecalculationAsync(
-                request,
-                context.Instance.DocumentId,
-                seeds,
-                context.UserId,
-                ct)
-            .ConfigureAwait(false);
+        return planned;
+    }
+
+    /// <summary>Ідентифікатор для клієнта: Q-17 — задача періоду екземпляра запиту (інакше перша); без маршруту — єдина.</summary>
+    private static void AssignRecalculationJob(PatchItem item, PlannedRecalculation planned, string jobId)
+    {
+        if (!planned.Routed || planned.TableInstanceId == item.Request.TableInstanceId || item.RecalculationJobId is null)
+        {
+            item.RecalculationJobId = jobId;
+        }
     }
 
     /// <summary>Екземпляри, що ще йдуть далі: без відмови й не no-op.</summary>
@@ -3680,10 +3727,7 @@ public sealed partial class PatchCellsHandler(
             // першої спроби відкотився разом із нею.
             if (enlist)
             {
-                foreach (var item in writers)
-                {
-                    await EnqueueAsync(item, item.Applied!, previous, innerCt).ConfigureAwait(false);
-                }
+                await EnqueueManyAsync(writers, previous, innerCt).ConfigureAwait(false);
             }
         }, ct).ConfigureAwait(false);
 
@@ -4271,11 +4315,24 @@ public sealed partial class PatchCellsHandler(
         long? tableInstanceId = null,
         int? periodKey = null)
     {
+        var (target, payload) = RecalculationJobOf(request, documentId, seeds, editorUserId, tableInstanceId, periodKey);
+        return await jobs.EnqueueCoalescedAsync<Ports.IFormulaRecalculationJob>(target, payload, ct, createdByUserId: editorUserId)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Ціль і payload задачі перерахунку формул — одні для поштучної й пакетної постановки.</summary>
+    private (string TargetKey, object? Payload) RecalculationJobOf(
+        PatchCellsRequest request,
+        long documentId,
+        IReadOnlyList<RecalculationSeed> seeds,
+        int editorUserId,
+        long? tableInstanceId,
+        int? periodKey)
+    {
         // ✎ Q-17: задача ФІЗИЧНОГО екземпляра (власника) — коли насіння з його адресами; без параметрів — екземпляр запиту.
         var instanceId = tableInstanceId ?? request.TableInstanceId;
         var period = periodKey ?? request.PeriodKey;
-
-        return await jobs.EnqueueCoalescedAsync<Ports.IFormulaRecalculationJob>(
+        return (
             Ports.FormulaRecalculationTarget.Of(documentId, period, editorUserId),
             new
             {
@@ -4283,10 +4340,7 @@ public sealed partial class PatchCellsHandler(
                 TableInstanceId = instanceId,
                 PeriodKey = period,
                 Cells = ClosedPeriodEditSeeds.Cells(seeds, period, instanceId, uow), // P-1201-LIMITS
-            },
-            ct,
-            createdByUserId: editorUserId)
-            .ConfigureAwait(false);
+            });
     }
 
     /// <summary>Насіння каскаду: адреси всіх записаних і стертих комірок батчу.</summary>
