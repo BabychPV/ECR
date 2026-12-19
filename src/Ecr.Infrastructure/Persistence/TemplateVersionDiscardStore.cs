@@ -1,5 +1,6 @@
 // src/Ecr.Infrastructure/Persistence/TemplateVersionDiscardStore.cs
 using System.Data.Common;
+using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
@@ -157,6 +158,38 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
         SELECT m.Id FROM ext.EntityFieldMap m WITH (XLOCK, ROWLOCK, HOLDLOCK) WHERE m.Id IN (SELECT Id FROM @M);
         """;
 
+    // ✎ integ-pi-binding-next: перенесення мапінгів із зібраними точками на колонку версії-джерела — за даними (код
+    // аркуша, таблиці, колонки + одиниця колонки), без циклу по мапінгах. Оновлення — лише якщо КОЖЕН мапінг має рівно
+    // одну відповідну колонку; інакше повертаються невідповідні, і нічого не змінюється. Тег/одиниці мапінгу не чіпаються.
+    // Після оновлення TargetColumnDefId мапінгу вже поза @C — DeleteSql його не видалить (@M рахується наново).
+    private const string RepointSql = """
+        SET NOCOUNT ON;
+        DECLARE @P TABLE (Id int PRIMARY KEY, OldCol int NOT NULL, ColCode nvarchar(200) NOT NULL, NewCol int NULL, Matches int NOT NULL);
+        INSERT @P (Id, OldCol, ColCode, NewCol, Matches)
+        SELECT m.Id, c.Id, c.Code, MIN(sc.Id), COUNT(sc.Id)
+        FROM OPENJSON(@ids) WITH (Id int '$') AS i
+        JOIN ext.EntityFieldMap AS m ON m.Id = i.Id
+        JOIN cfg.ColumnDef AS c ON c.Id = m.TargetColumnDefId
+        JOIN cfg.TableDef AS t ON t.Id = c.TableDefId
+        JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId AND s.TemplateVersionId = @v
+        LEFT JOIN (cfg.SheetDef AS ss
+                   JOIN cfg.TableDef AS st ON st.SheetDefId = ss.Id
+                   JOIN cfg.ColumnDef AS sc ON sc.TableDefId = st.Id)
+            ON ss.TemplateVersionId = @src AND ss.Code = s.Code AND st.Code = t.Code AND sc.Code = c.Code
+               AND (sc.UnitId = c.UnitId OR (sc.UnitId IS NULL AND c.UnitId IS NULL))
+        GROUP BY m.Id, c.Id, c.Code
+        OPTION (LOOP JOIN, FORCE ORDER); -- SHOWPLAN: від ids — лише seek (PK мапінгу/колонки, UQ_SheetDef/TableDef/ColumnDef)
+
+        IF EXISTS (SELECT 1 FROM @P WHERE Matches <> 1)
+            SELECT Id, OldCol, ColCode, CAST(NULL AS int) FROM @P WHERE Matches <> 1 ORDER BY Id;
+        ELSE
+        BEGIN
+            UPDATE m SET m.TargetColumnDefId = p.NewCol
+            FROM ext.EntityFieldMap AS m JOIN @P AS p ON p.Id = m.Id;
+            SELECT Id, OldCol, ColCode, NewCol FROM @P ORDER BY Id;
+        END
+        """;
+
     private const string DeleteSql = ScopeSql + """
 
         DECLARE @B TABLE (Id int PRIMARY KEY);
@@ -272,6 +305,50 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
     }
 
     /// <inheritdoc />
+    public async Task<FieldMapRepointResult> RepointFieldMapsToSourceAsync(
+        int templateVersionId, int? sourceVersionId, IReadOnlyCollection<int> fieldMapIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(fieldMapIds);
+        var repointed = new List<RepointedFieldMap>();
+        var unmatched = new List<(int FieldMapId, string ColumnCode)>();
+        if (fieldMapIds.Count == 0)
+        {
+            return new FieldMapRepointResult(repointed, unmatched);
+        }
+
+        await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await using DbCommand command = db.Database.GetDbConnection().CreateCommand();
+            command.CommandText = RepointSql;
+            command.CommandTimeout = 600;
+            command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
+            AddParameter(command, "@v", templateVersionId);
+            AddParameter(command, "@src", sourceVersionId is { } src ? src : DBNull.Value);
+            AddParameter(command, "@ids", JsonSerializer.Serialize(fieldMapIds.Distinct().ToArray()));
+
+            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                if (reader.IsDBNull(3))
+                {
+                    unmatched.Add((reader.GetInt32(0), reader.GetString(2)));
+                }
+                else
+                {
+                    repointed.Add(new RepointedFieldMap(reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(3)));
+                }
+            }
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync().ConfigureAwait(false);
+        }
+
+        return new FieldMapRepointResult(repointed, unmatched);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<string, int>> DeleteAsync(int templateVersionId, CancellationToken ct)
     {
         try
@@ -292,6 +369,14 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
                     ["usages"] = ConstraintOf(ex.Message),
                 });
         }
+    }
+
+    private static void AddParameter(DbCommand command, string name, object value)
+    {
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = name;
+        parameter.Value = value;
+        command.Parameters.Add(parameter);
     }
 
     private async Task<IReadOnlyDictionary<string, int>> RunAsync(string sql, int templateVersionId, CancellationToken ct)

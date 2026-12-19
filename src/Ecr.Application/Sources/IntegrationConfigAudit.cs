@@ -76,6 +76,13 @@ internal static class IntegrationConfigAudit
     /// <summary>Знімок мапінгу для журналу (той самий вигляд, що й у відповіді API).</summary>
     public static string Snapshot(EntityFieldMap map) => JsonSerializer.Serialize(EntityFieldMapLifecycle.Map(map), Options);
 
+    /// <summary>Знімок мапінгу, перенесеного на іншу колонку (integ-pi-binding-next): той самий вигляд, нова колонка.</summary>
+    /// <param name="map">Мапінг до перенесення.</param>
+    /// <param name="targetColumnDefId">Нова колонка.</param>
+    /// <returns>JSON.</returns>
+    public static string Snapshot(EntityFieldMap map, int targetColumnDefId) => JsonSerializer.Serialize(
+        EntityFieldMapLifecycle.Map(map) with { TargetColumnDefId = targetColumnDefId }, Options);
+
     /// <summary>Знімок мапінгу подій для журналу (той самий вигляд, що й у відповіді API).</summary>
     public static string Snapshot(SourceEventMapDto map) => JsonSerializer.Serialize(map, Options);
 
