@@ -766,8 +766,38 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
 
         // ⛔ D-603: мапінг — «якір збору» прив'язок комірок до PI (`ext.CellSourceBinding`, FK Restrict). Без цієї
         // перевірки видалення падало б порушенням FK (500); відмова — та сама 409 стану мапінгу, з числом прив'язок.
-        var bindings = await db.CellSourceBindings.AsNoTracking()
-            .CountAsync(b => b.EntityFieldMapId == map.Id, ct).ConfigureAwait(false);
+        // ✎ integ-pi-binding-next AC-1: only ACTIVE bindings hold the mapping. Removed ones (IsActive = 0) without document data
+        // are a configuration trace (it is in the structure change log) and are deleted with the mapping; removed ones that carry
+        // PI values or manual-value marks are document history: the mapping stays (refusal; the way out is pause).
+        // ⛔ Race with CreateCellBindings taking the same mapping: under RCSI "count, then delete" did not see an uncommitted
+        // binding, and the mapping delete failed on FK_CSB_Map (500). Hence: the mapping row is XLOCKed until commit (a new binding
+        // waits on the FK check and after commit gets 404 fieldMap, not 500), and the count uses UPDLOCK, HOLDLOCK (reads the
+        // latest committed state and waits for another transaction's uncommitted binding instead of skipping it via a snapshot).
+        await db.Database
+            .ExecuteSqlInterpolatedAsync($"SELECT 1 FROM ext.EntityFieldMap WITH (XLOCK, ROWLOCK, HOLDLOCK) WHERE Id = {map.Id};", ct)
+            .ConfigureAwait(false);
+        var bindings = await db.Database
+            .SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM ext.CellSourceBinding WITH (UPDLOCK, HOLDLOCK) WHERE EntityFieldMapId = {map.Id} AND IsActive = 1")
+            .SingleAsync(ct).ConfigureAwait(false);
+        var history = bindings > 0 ? 0 : await db.CellSourceBindings.AsNoTracking()
+            .CountAsync(
+                b => b.EntityFieldMapId == map.Id
+                     && (db.CellSourceValues.Any(v => v.BindingId == b.Id) || db.CellFormulaOverrides.Any(o => o.BindingId == b.Id)),
+                ct)
+            .ConfigureAwait(false);
+        if (history > 0)
+        {
+            throw new Ecr.Application.Errors.BusinessRuleException(
+                Ecr.Domain.Errors.ErrorCodes.EntityFieldMapStateConflict,
+                $"Mapping of field '{map.SourceField}' explains values of {history} removed bindings in documents: pause it.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-INT-0409.mappingHasBindingHistory",
+                    ["sourceField"] = map.SourceField,
+                    ["bindings"] = history,
+                });
+        }
+
         if (bindings > 0)
         {
             throw new Ecr.Application.Errors.BusinessRuleException(
@@ -781,8 +811,30 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                 });
         }
 
+        // Removed bindings without data (checked above) are FK Restrict, so they go first; same handler transaction.
+        await db.CellSourceBindings
+            .Where(b => b.EntityFieldMapId == map.Id && !b.IsActive)
+            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+
         db.EntityFieldMaps.Remove(map);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 547 })
+        {
+            // Last line of defence (the locks above should not allow it): a new binding got in first — the same 409.
+            db.Entry(map).State = EntityState.Detached;
+            throw new Ecr.Application.Errors.BusinessRuleException(
+                Ecr.Domain.Errors.ErrorCodes.EntityFieldMapStateConflict,
+                $"Mapping of field '{map.SourceField}' has just received a cell binding to PI: remove it first.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-INT-0409.mappingHasCellBindings",
+                    ["sourceField"] = map.SourceField,
+                    ["bindings"] = 1,
+                });
+        }
     }
 
     /// <inheritdoc />
@@ -808,6 +860,37 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         return stats is null
             ? new CollectedFieldStats(0, null, null)
             : new CollectedFieldStats(stats.Points, stats.FirstAt, stats.LastAt);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<int>> MapsWithCollectedDataAsync(IReadOnlyCollection<int> fieldMapIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(fieldMapIds);
+        if (fieldMapIds.Count == 0)
+        {
+            return [];
+        }
+
+        // The same predicate as CountCollectedAsync (SourceEntityId + SourcePath = the mapping's field). ⚡ Plan checked
+        // (SHOWPLAN): per Id a Clustered Index Seek on PK_EntityFieldMap → TOP (1) Index Seek on UQ_RawDataPoint; without hints
+        // the optimizer chose an Index Scan of the whole UQ_RawDataPoint on small statistics (Stream Aggregate per tag).
+        var ids = JsonSerializer.Serialize(fieldMapIds.Distinct().ToArray());
+        // SqlQueryRaw with {0} is a parameter, not concatenation (ids are ints from the serializer); no EF composition (OPTION
+        // is not allowed in a subquery). The id list itself bounds the result.
+        return await db.Database
+            .SqlQueryRaw<int>(
+                """
+                SELECT i.Id AS [Value]
+                FROM OPENJSON({0}) WITH (Id int '$') AS i
+                CROSS APPLY (SELECT TOP (1) 1 AS Hit
+                             FROM ext.EntityFieldMap AS m
+                             JOIN ext.RawDataPoint AS r ON r.SourceEntityId = m.SourceEntityId AND r.SourcePath = m.SourceField
+                             WHERE m.Id = i.Id) AS p
+                OPTION (LOOP JOIN, FORCE ORDER)
+                """,
+                ids)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
     }
 
     /// <inheritdoc />
