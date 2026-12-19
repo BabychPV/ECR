@@ -185,28 +185,44 @@ public sealed class Hse400CompositionReader(
             // рядках без їх читання в пам'ять; списки — JSON-параметрами (`OPENJSON`, як в інших місцях проєкту).
             var periodsJson = System.Text.Json.JsonSerializer.Serialize(periodKeys);
             var instancesJson = System.Text.Json.JsonSerializer.Serialize(instanceIds);
-            var stamp = await db.Database.SqlQuery<RowStamp>($"""
-                    SELECT COUNT_BIG(*) AS Cnt, MAX(r.RowVersion) AS MaxVersion,
-                           SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS SumVersion
-                    FROM doc.TableRow AS r
-                    WHERE r.IsDeleted = 0
-                      AND r.PeriodKey IN (SELECT CAST([value] AS int) FROM OPENJSON({periodsJson}))
-                      AND r.TableInstanceId IN (SELECT CAST([value] AS bigint) FROM OPENJSON({instancesJson}))
-                    """).FirstAsync(ct).ConfigureAwait(false);
+            async Task<(RowStamp Stamp, List<(long DocumentId, int PeriodKey, long RunId)> Runs)> StampAsync()
+            {
+                var rowStampRead = await db.Database.SqlQuery<RowStamp>($"""
+                        SELECT COUNT_BIG(*) AS Cnt, MAX(r.RowVersion) AS MaxVersion,
+                               SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS SumVersion
+                        FROM doc.TableRow AS r
+                        WHERE r.IsDeleted = 0
+                          AND r.PeriodKey IN (SELECT CAST([value] AS int) FROM OPENJSON({periodsJson}))
+                          AND r.TableInstanceId IN (SELECT CAST([value] AS bigint) FROM OPENJSON({instancesJson}))
+                        """).FirstAsync(ct).ConfigureAwait(false);
+
+                var runsRead = new List<(long DocumentId, int PeriodKey, long RunId)>();
+                foreach (var documentId in documentPeriods.Select(d => d.DocumentId).Distinct())
+                {
+                    var runs = await CurrentRunSelection.RunsOfDocumentAsync(db, documentId, ct).ConfigureAwait(false);
+                    foreach (var period in documentPeriods.Where(d => d.DocumentId == documentId).Select(d => d.PeriodKeyValue))
+                    {
+                        runsRead.AddRange(
+                            CurrentRunSelection.Effective(runs, documentId, period).Select(r => (documentId, period, r.Id)));
+                    }
+                }
+
+                return (rowStampRead, runsRead);
+            }
+
+            // ✎ integ-recalc-stamp: штамп рядків і актуальні прогони джерела — раз на задачу, якщо задача НЕ пише жодного з обраних
+            // документів (документна задача споживача: doc 96 читав їх 18 разів за натискання). Задача документа-джерела (чи
+            // невідомо що пише) — щоразу, як доти: вона сама змінює ці рядки. Чужий запис посеред задачі побачить наступна задача:
+            // стан джерел споживач записує на старті (SourceStateJson), тож наступне натискання його перерахує.
+            var job = CalculationJobCache.Current;
+            var (stamp, currentRuns) = job is not null && !documentPeriods.Exists(d => job.MayWrite(d.DocumentId))
+                ? await job.GetOrAddAsync(
+                        $"{CacheScope(projectId)}|hse400-composition:stamp:{approvedOnly}|{periodsJson}|{instancesJson}", StampAsync, ct)
+                    .ConfigureAwait(false)
+                : await StampAsync().ConfigureAwait(false);
             var rowCount = stamp.Cnt;
             var rowStamp = stamp.MaxVersion;
             var rowSum = stamp.SumVersion ?? 0m;
-
-            var currentRuns = new List<(long DocumentId, int PeriodKey, long RunId)>();
-            foreach (var documentId in documentPeriods.Select(d => d.DocumentId).Distinct())
-            {
-                var runs = await CurrentRunSelection.RunsOfDocumentAsync(db, documentId, ct).ConfigureAwait(false);
-                foreach (var period in documentPeriods.Where(d => d.DocumentId == documentId).Select(d => d.PeriodKeyValue))
-                {
-                    currentRuns.AddRange(
-                        CurrentRunSelection.Effective(runs, documentId, period).Select(r => (documentId, period, r.Id)));
-                }
-            }
 
             fingerprint = Hse400CompositionCache.Fingerprint(
                 approvedOnly,
