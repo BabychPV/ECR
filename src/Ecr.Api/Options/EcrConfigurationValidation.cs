@@ -113,8 +113,8 @@ public static partial class EcrConfigurationValidation
         // ✎ CALC-ENGINE-PERF (крок 4): резерв місць стелі для натискань і автоперерахунку після правки (0 — як було, D-564c).
         ("Jobs:Recalculation:InteractiveReserved", 0),
 
-        // S1 review (MED): clock skew bound of the step's "written after the previous run" check (0 — no allowance).
-        ("Jobs:Recalculation:CellChangeSkewSeconds", 0),
+        // S1 review (MED): clock skew bound of the step's "written after the previous run" check (default 3600 = D-562).
+        ("Jobs:Recalculation:CellChangeSkewSeconds", 60),
 
         // ✎ PERF-04 (D-564d): місця воркера Api — від одного.
         (Infrastructure.Jobs.JobWorkerOptions.ApiMaxConcurrencyKey, 1),

@@ -22,11 +22,23 @@ public sealed class CellChangeSkewSettingTests
         Assert.Equal(RecalculationJob.DefaultCellChangeSkewSeconds, shipped);
     }
 
+    /// <summary>One source of truth: the default is the project's D-562 allowance, the same as the planner's margins.</summary>
     [Fact]
-    public void Відʼємний_запас_відхиляється()
+    public void Запас_годинника_дорівнює_запасу_D562()
+    {
+        Assert.Equal(RecalculationJob.DefaultCellChangeSkewSeconds, RecalculationJob.NightlyInputsSkew.TotalSeconds);
+        Assert.Equal(RecalculationJob.DefaultCellChangeSkewSeconds, NightlyInputChangeQuery.SubmitRecalculationMargin.TotalSeconds);
+    }
+
+    [Fact]
+    public void Запас_нижче_мінімуму_відхиляється()
     {
         var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { [RecalculationJob.CellChangeSkewSecondsKey] = "-1" })
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [RecalculationJob.CellChangeSkewSecondsKey] =
+                    (RecalculationJob.MinCellChangeSkewSeconds - 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
+            })
             .Build();
 
         Assert.Throws<ArgumentOutOfRangeException>(() => RecalculationJob.ConfigureCellChangeSkew(config));

@@ -3458,8 +3458,15 @@ public sealed partial class RecalculationJob(
     /// <summary>Configuration key of <see cref="CellChangeSkewSeconds"/>.</summary>
     public const string CellChangeSkewSecondsKey = "Jobs:Recalculation:CellChangeSkewSeconds";
 
-    /// <summary>Fallback of <see cref="CellChangeSkewSeconds"/> when the key is absent (equal to appsettings.json).</summary>
-    public const int DefaultCellChangeSkewSeconds = 300;
+    /// <summary>
+    /// Fallback of <see cref="CellChangeSkewSeconds"/> when the key is absent: the project's D-562 allowance (60 min, the same as
+    /// <see cref="NightlyInputsSkew"/> and <see cref="NightlyInputChangeQuery.SubmitRecalculationMargin"/>; pinned by a test,
+    /// equal to appsettings.json).
+    /// </summary>
+    public const int DefaultCellChangeSkewSeconds = 3600;
+
+    /// <summary>Smallest accepted <see cref="CellChangeSkewSeconds"/> (a clock skew allowance near zero masks real changes).</summary>
+    public const int MinCellChangeSkewSeconds = 60;
 
     /// <summary>
     /// S1 review (MED): clock skew allowance between the hosts that stamp <c>aud.CellChange.ChangedAt</c> and the job, used as
@@ -3477,7 +3484,7 @@ public sealed partial class RecalculationJob(
             System.Globalization.CultureInfo.InvariantCulture, out var value)
             ? value
             : DefaultCellChangeSkewSeconds;
-        ArgumentOutOfRangeException.ThrowIfNegative(seconds);
+        ArgumentOutOfRangeException.ThrowIfLessThan(seconds, MinCellChangeSkewSeconds);
         CellChangeSkewSeconds = seconds;
     }
 
@@ -3496,6 +3503,12 @@ public sealed partial class RecalculationJob(
     /// <see cref="CellChangeSkewSeconds"/>) makes it a range seek with partition elimination; any write after the run
     /// (its Id is above the watermark) is stamped no earlier than that bound, up to the clock skew between hosts.
     /// </para>
+    /// <para>
+    /// S1 re-check (HIGH): submit-recalculation writes (<see cref="Application.Documents.CellChangeOrigins.SubmitRecalculationCorrelation"/>)
+    /// run without the document lock, so their Id may be at or below the watermark of a run that finished in parallel. They
+    /// block the mark by time instead — from the previous run's end minus
+    /// <see cref="NightlyInputChangeQuery.SubmitRecalculationMargin"/>, as in the planner.
+    /// </para>
     /// </remarks>
     private Task<int> MarkNumbersUnchangedAsync(long runId, long documentId, int period, CancellationToken ct)
         => db.Database.ExecuteSqlAsync(
@@ -3513,10 +3526,15 @@ public sealed partial class RecalculationJob(
                AND prev.CellChangeWatermark IS NOT NULL
                AND NOT EXISTS (SELECT 1 FROM aud.CellChange AS c
                                 WHERE c.DocumentId = {documentId} AND c.PeriodKey = {period}
-                                  AND c.ChangedAt >= DATEADD(second, -{CellChangeSkewSeconds}, prev.Ended)
-                                  AND c.Id > prev.CellChangeWatermark)
+                                  AND c.ChangedAt >= DATEADD(second, -{Math.Max(CellChangeSkewSeconds, SubmitMarginSeconds)}, prev.Ended)
+                                  AND ((c.Id > prev.CellChangeWatermark
+                                        AND c.ChangedAt >= DATEADD(second, -{CellChangeSkewSeconds}, prev.Ended))
+                                       OR (c.Origin = {Application.Documents.CellChangeOrigins.SubmitRecalculationCorrelation}
+                                           AND c.ChangedAt >= DATEADD(second, -{SubmitMarginSeconds}, prev.Ended))))
             """,
             ct);
+
+    private static int SubmitMarginSeconds => (int)NightlyInputChangeQuery.SubmitRecalculationMargin.TotalSeconds;
 
     /// <summary>
     /// ✎ S1: whether the step's new run changed at least one methodology number (any document of the step) — the same

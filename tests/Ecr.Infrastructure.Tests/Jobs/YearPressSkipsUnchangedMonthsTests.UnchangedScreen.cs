@@ -111,4 +111,34 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
 
         Assert.Equal([202601, 202604, 202605, 202606], next.Steps);
     }
+
+    /// <summary>
+    /// S1 re-check (HIGH): a submit-recalculation write runs without the document lock, so its Id can be at or below the
+    /// watermark of the March run that finished in parallel. It must still block the "unchanged" mark of the next March step,
+    /// so that a chain cancelled after March leaves April to be woken by the next press.
+    /// </summary>
+    /// <remarks>MUTATION: drop the submit-recalculation branch in <c>MarkNumbersUnchangedAsync</c> — red.</remarks>
+    [Fact]
+    public async Task Запис_перерахунку_подання_до_межі_прогону_не_робить_місяць_незміненим()
+    {
+        // Written before the baseline March run (Id at or below its watermark), 10 minutes before its end.
+        var (builder, document) = await ArrangeAsync(beforeBaseline: d => CellChangeAsync(
+            d, 202603, d.ColumnDefIds[2], CellChangeOrigins.SubmitRecalculationCorrelation, Baseline.AddMinutes(-10)));
+        await CrossReadAsync(document, kind: 5, offset: 3);
+
+        await using (var host = NewHost())
+        {
+            var jobId = await Scheduler(host).EnqueueCoalescedAsync<IRecalculationJob>(
+                RecalculateDocumentHandler.YearScopedTargetOf(document.DocumentId, Year, null),
+                PressPayload(document, 202603, full: false), CancellationToken.None, Presser);
+            var steps = new List<int>();
+            await StepAsync(builder, host, Press, steps, null);
+            Assert.Equal(202603, steps[0]);
+            await ExecAsync("UPDATE itg.JobProgress SET [State] = 'Cancelled' WHERE JobId = @id;", jobId);
+        }
+
+        var next = await PressAsync(builder, document, screen: 202601, Press.AddHours(1));
+
+        Assert.Equal([202601, 202604, 202605, 202606], next.Steps);
+    }
 }
