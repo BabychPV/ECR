@@ -5594,6 +5594,32 @@
         ],
         "type": "object"
       },
+      "CellBindingSupportDto": {
+        "description": "✎ integ-pi-binding-next AC-1: whether the table's cells can be bound to PI, and if not, why (a catalog key).",
+        "properties": {
+          "bindable": {
+            "description": "Binding is possible: the \"PI\" tab and the dialog offer the action.",
+            "type": "boolean"
+          },
+          "reasonKey": {
+            "description": "Explanation key when it is not (`piBinding.routedTable`); `null` when it is.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "table": {
+            "description": "Table code — the `{table}` placeholder of the explanation.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bindable",
+          "reasonKey",
+          "table"
+        ],
+        "type": "object"
+      },
       "CellBindingView": {
         "description": "✎ D-603: прив'язка комірки до PI у «Звідки це значення».",
         "properties": {
@@ -97702,6 +97728,90 @@
         "summary": "✎ integ-calc-pi-1: перші рядки вʼюхи джерела (`Integration.Manage`).",
         "tags": [
           "SourceViews"
+        ]
+      }
+    },
+    "/api/v1/tables/{tableDefId}/cell-binding-support": {
+      "get": {
+        "description": "The table does not exist or was deleted: `404 ECR-INT-0405` (`table`).",
+        "parameters": [
+          {
+            "description": "Template table.",
+            "in": "path",
+            "name": "tableDefId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CellBindingSupportDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CellBindingSupportDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CellBindingSupportDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "✎ integ-pi-binding-next AC-1: whether the table's cells can be bound to PI (a Q-17 table with month routing cannot,\nwith an explanation key). Permission `Integration.View` or `Integration.Manage`.",
+        "tags": [
+          "CellSourceBindings"
         ]
       }
     },

@@ -116,6 +116,12 @@ public static partial class EcrConfigurationValidation
         // PR4 (W1): MAXDOP hint of recalculation reads; never above the server/database MAXDOP; 0 - no hint.
         (Infrastructure.Persistence.RecalcQueryHintInterceptor.MaxDopKey, 0),
 
+        // PR3 review (memory): ceiling of a year owner prefetch of a recalculation session, in cells.
+        ("Jobs:Recalculation:OwnerPrefetchMaxCells", 1),
+
+        // S1 review (MED): clock skew bound of the step's "written after the previous run" check (default 3600 = D-562).
+        ("Jobs:Recalculation:CellChangeSkewSeconds", 60),
+
         // ✎ integ-recalc-source-skew (#1353): source-state fingerprint cache - zero entries is not "no cache" but a cache that holds nothing.
         ("Jobs:Recalculation:SourceStateCacheLimit", 1),
         ("Jobs:Recalculation:SourceStateCacheCompactionPercent", 1),

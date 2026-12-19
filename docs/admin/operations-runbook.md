@@ -462,6 +462,7 @@ IF @@ROWCOUNT = 0
 | `Jobs:Queue:Mode` | ні | `Quartz` | Одне з: Quartz, Database. |
 | `Jobs:Queue:PollIntervalMs` | ні | — | Ціле число, не менше 1. |
 | `Jobs:QueueDepth:RefreshSeconds` | ні | `15` | Ціле число, не менше 5. |
+| `Jobs:Recalculation:CellChangeSkewSeconds` | ні | `3600` | Ціле число, не менше 60. |
 | `Jobs:Recalculation:Executor` | ні | `InProcess` | Одне з: InProcess, Worker. |
 | `Jobs:Recalculation:FanOutMaxConcurrency` | ні | — | Ціле число, не менше 1. |
 | `Jobs:Recalculation:InteractiveReserved` | ні | — | Ціле число, не менше 0. |
@@ -469,6 +470,7 @@ IF @@ROWCOUNT = 0
 | `Jobs:Recalculation:MaxConcurrentFromCoresCap` | ні | — | Ціле число, не менше 2. |
 | `Jobs:Recalculation:MaxConcurrentPerSqlCores` | ні | — | Ціле число, не менше 0. |
 | `Jobs:Recalculation:MaxDeferralMinutes` | ні | `30` | Ціле число, не менше 1. |
+| `Jobs:Recalculation:OwnerPrefetchMaxCells` | ні | `100000` | Ціле число, не менше 1. |
 | `Jobs:Recalculation:QueryMaxDop` | ні | `1` | Ціле число, не менше 0. |
 | `Jobs:Recalculation:SourceStateCacheCompactionPercent` | ні | `25` | Ціле число, не менше 1. |
 | `Jobs:Recalculation:SourceStateCacheLimit` | ні | `4096` | Ціле число, не менше 1. |

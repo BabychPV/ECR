@@ -709,6 +709,7 @@ public static class DependencyInjection
 
         // D-603: прив'язки комірки місячної колонки до PI (ext.CellSourceBinding).
         services.AddScoped<Sources.CellBindings.ListCellBindingsHandler>();
+        services.AddScoped<Sources.CellBindings.CellBindingSupportHandler>();
         services.AddScoped<Sources.CellBindings.CreateCellBindingsHandler>();
         services.AddScoped<Sources.CellBindings.UpdateCellBindingHandler>();
         services.AddScoped<Sources.CellBindings.DeactivateCellBindingHandler>();

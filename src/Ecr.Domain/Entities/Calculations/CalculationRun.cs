@@ -165,6 +165,15 @@ public sealed class CalculationRun : Entity<long>
     /// </summary>
     public string? SourceStateJson { get; private set; }
 
+    /// <summary>
+    /// S1 (SQL profile 19.12): the run whose numbers this run reproduced unchanged — formula cells and methodology results
+    /// equal to the previous current run of the same document and period. <c>null</c> means "this run itself" (its numbers
+    /// changed, or it is unknown — the conservative default and the value of every older row). The planner compares this,
+    /// not <see cref="Entity{TKey}.Id"/>, when it decides whether a later reader month saw the owner's numbers. Set only by
+    /// <c>RecalculationJob</c> with raw SQL.
+    /// </summary>
+    public long? NumbersChangedRunId { get; private set; }
+
     /// <summary>Знижує <see cref="InputsAsOfUtc"/> до моменту, на який пораховано перенесені результати.</summary>
     /// <param name="moment">Момент входів перенесених результатів (UTC): <c>COALESCE(InputsAsOfUtc, StartedAt)</c> прогону-джерела.</param>
     /// <remarks>

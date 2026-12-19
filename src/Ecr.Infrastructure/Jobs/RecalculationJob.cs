@@ -427,6 +427,13 @@ public sealed partial class RecalculationJob(
 
         // ✎ PERF-01/02: відкриті періоди скоупу ланцюжка і рішення плану (одне на виконання кроку).
         IReadOnlyList<int> openPeriods = [];
+
+        // ✎ S1: the step after which later readers may be appended, and whether its numbers changed: formula cells
+        // (stepFormulasChanged) and methodology results (stepNumbersChanged, decided at the step's run completion; null - the
+        // step had no run, so only formulas count).
+        (int Step, IReadOnlyList<int> Open)? extendAfterStep = null;
+        var stepFormulasChanged = false;
+        bool? stepNumbersChanged = null;
         ChainPlanDecision? chainDecision = null;
 
         // ✎ PSS-04: прогрес кроку — частина шкали всього ланцюжка (зроблені періоди + цей + решта).
@@ -705,12 +712,13 @@ public sealed partial class RecalculationJob(
 
                 // ✎ PERF-01 (D-564a, огляд H1): план вужчий за рік — пізніші місяці, що читають обчислені числа цього кроку
                 // (формули з [Period:-k]/[Period:#k], місячні розрахункові колонки), дописуються в план (CrossReadsAsync).
+                // ✎ S1 (SQL profile 19.12): only if the step's numbers really changed — formula cells here, methodology results at
+                // run completion (StepResultsChangedAsync); an unchanged month does not wake later readers.
+                stepFormulasChanged = stepChanged is not null && stepChanged.Values.Any(c => c.Count > 0);
                 if (chain && stepPeriod is { } extendFrom && stepChanged is not null
                     && openPeriods.Any(p => p > extendFrom && !remaining.Contains(p)))
                 {
-                    remaining = await ExtendWithLaterReadersAsync(docRequest, extendFrom, openPeriods, remaining, ct)
-                        .ConfigureAwait(false);
-                    chainProgress!.Total = chainProgress.Done + 1 + remaining.Count;
+                    extendAfterStep = (extendFrom, openPeriods);
                 }
 
                 await progress
@@ -983,6 +991,20 @@ public sealed partial class RecalculationJob(
                                     await ResultChangesAsync(run.Id, period, guards, attemptChanges, submittedChanges, token)
                                         .ConfigureAwait(false);
                                     periodResultChanges = attemptChanges;
+
+                                    // ✎ S1: did the step change its numbers — while the old results are still current (before the
+                                    // switch). Unchanged: the run records the run whose numbers it reproduced (NumbersChangedRunId),
+                                    // so the planner's "owner is newer than reader" rule does not wake readers for it.
+                                    if (chain && stepPeriod == period && request.DocumentId > 0)
+                                    {
+                                        stepNumbersChanged = stepFormulasChanged
+                                            || await StepResultsChangedAsync(run.Id, guards, token).ConfigureAwait(false);
+                                        if (stepNumbersChanged == false)
+                                        {
+                                            await MarkNumbersUnchangedAsync(run.Id, request.DocumentId, period, token)
+                                                .ConfigureAwait(false);
+                                        }
+                                    }
                                 },
                                 purgeLater: supersededRuns)
                             .ConfigureAwait(false);
@@ -1018,6 +1040,15 @@ public sealed partial class RecalculationJob(
             if ((chain ? stepPeriod : request.DocumentId > 0 ? request.PeriodKey : null) is { } computed)
             {
                 await SettleParkedAsync(request.DocumentId, computed, ct).ConfigureAwait(false);
+            }
+
+            // ✎ PERF-01 (D-564a, review H1) + S1: a plan narrower than the year — later months that read the step's computed numbers
+            // join the plan (CrossReadsAsync), but only if the step really changed numbers (formulas or methodology results).
+            if (extendAfterStep is { } extend && (stepNumbersChanged ?? stepFormulasChanged))
+            {
+                remaining = await ExtendWithLaterReadersAsync(request, extend.Step, extend.Open, remaining, ct)
+                    .ConfigureAwait(false);
+                chainProgress!.Total = chainProgress.Done + 1 + remaining.Count;
             }
 
             // ✎ LAND-YEAR L2b: читач (скрипт, колонка Calculated чужого місяця) порахований від результатів періоду-власника,
@@ -2726,6 +2757,9 @@ public sealed partial class RecalculationJob(
         var written = 0;
         var changedByPeriod = changedOut ?? new Dictionary<int, HashSet<(int TableDefId, int ColumnDefId)>>();
 
+        // PR3 review: the step's formula passes share one owner-read session that prefetches the owner year once.
+        using var ownerYear = formulas.BeginMultiPeriodOwnerSession();
+
         foreach (var period in periods)
         {
             var changed = new HashSet<(int TableDefId, int ColumnDefId)>();
@@ -3462,6 +3496,105 @@ public sealed partial class RecalculationJob(
                 }
             }
         }
+    }
+
+    /// <summary>Configuration key of <see cref="CellChangeSkewSeconds"/>.</summary>
+    public const string CellChangeSkewSecondsKey = "Jobs:Recalculation:CellChangeSkewSeconds";
+
+    /// <summary>
+    /// Fallback of <see cref="CellChangeSkewSeconds"/> when the key is absent: the project's D-562 allowance (60 min, the same as
+    /// <see cref="NightlyInputsSkew"/> and <see cref="NightlyInputChangeQuery.SubmitRecalculationMargin"/>; pinned by a test,
+    /// equal to appsettings.json).
+    /// </summary>
+    public const int DefaultCellChangeSkewSeconds = 3600;
+
+    /// <summary>Smallest accepted <see cref="CellChangeSkewSeconds"/> (a clock skew allowance near zero masks real changes).</summary>
+    public const int MinCellChangeSkewSeconds = 60;
+
+    /// <summary>
+    /// S1 review (MED): clock skew allowance between the hosts that stamp <c>aud.CellChange.ChangedAt</c> and the job, used as
+    /// the lower <c>ChangedAt</c> bound of the "written after the previous run" check. Set once at startup.
+    /// </summary>
+    public static int CellChangeSkewSeconds { get; private set; } = DefaultCellChangeSkewSeconds;
+
+    /// <summary>Applies <see cref="CellChangeSkewSecondsKey"/> (absent — <see cref="DefaultCellChangeSkewSeconds"/>).</summary>
+    /// <param name="configuration">Application configuration.</param>
+    public static void ConfigureCellChangeSkew(Microsoft.Extensions.Configuration.IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var seconds = int.TryParse(
+            configuration[CellChangeSkewSecondsKey], System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out var value)
+            ? value
+            : DefaultCellChangeSkewSeconds;
+        ArgumentOutOfRangeException.ThrowIfLessThan(seconds, MinCellChangeSkewSeconds);
+        CellChangeSkewSeconds = seconds;
+    }
+
+    /// <summary>
+    /// ✎ S1: the step reproduced the numbers of the previous current run of the document and period — record the run whose
+    /// numbers they are (its own <c>NumbersChangedRunId</c>, else its Id). No previous document run — stays NULL (this run).
+    /// </summary>
+    /// <remarks>
+    /// ✎ S1 review (HIGH): "the step wrote nothing" compares with the CURRENT cells, not with the previous run's numbers — an
+    /// incremental formula recalculation after an edit may already have rewritten the period. So the previous run counts only
+    /// if no cell of the document × period was written after it (<c>aud.CellChange.Id</c> above its
+    /// <c>CellChangeWatermark</c>, any origin); unknown watermark — not marked (the run is its own numbers).
+    /// <para>
+    /// S1 review (MED): <c>Id &gt; watermark</c> is the real condition, but on its own it is a residual filter over the whole
+    /// audit history of the document × period. The <c>ChangedAt</c> lower bound (the previous run's end minus
+    /// <see cref="CellChangeSkewSeconds"/>) makes it a range seek with partition elimination; any write after the run
+    /// (its Id is above the watermark) is stamped no earlier than that bound, up to the clock skew between hosts.
+    /// </para>
+    /// <para>
+    /// S1 re-check (HIGH): submit-recalculation writes (<see cref="Application.Documents.CellChangeOrigins.SubmitRecalculationCorrelation"/>)
+    /// run without the document lock, so their Id may be at or below the watermark of a run that finished in parallel. They
+    /// block the mark by time instead — from the previous run's end minus
+    /// <see cref="NightlyInputChangeQuery.SubmitRecalculationMargin"/>, as in the planner.
+    /// </para>
+    /// </remarks>
+    private Task<int> MarkNumbersUnchangedAsync(long runId, long documentId, int period, CancellationToken ct)
+        => db.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE calc.CalculationRun
+               SET NumbersChangedRunId = prev.Numbers
+              FROM calc.CalculationRun
+             CROSS APPLY (SELECT TOP (1) COALESCE(p.NumbersChangedRunId, p.Id) AS Numbers, p.CellChangeWatermark,
+                                     COALESCE(p.FinishedAt, p.StartedAt) AS Ended
+                            FROM calc.CalculationRun AS p
+                           WHERE p.DocumentId = {documentId} AND p.PeriodKey = {period}
+                             AND p.Status = {Domain.Entities.Calculations.CalculationRun.CurrentStatus} AND p.Id <> {runId}
+                           ORDER BY p.Id DESC) AS prev
+             WHERE calc.CalculationRun.Id = {runId}
+               AND prev.CellChangeWatermark IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM aud.CellChange AS c
+                                WHERE c.DocumentId = {documentId} AND c.PeriodKey = {period}
+                                  AND c.ChangedAt >= DATEADD(second, -{Math.Max(CellChangeSkewSeconds, SubmitMarginSeconds)}, prev.Ended)
+                                  AND ((c.Id > prev.CellChangeWatermark
+                                        AND c.ChangedAt >= DATEADD(second, -{CellChangeSkewSeconds}, prev.Ended))
+                                       OR (c.Origin = {Application.Documents.CellChangeOrigins.SubmitRecalculationCorrelation}
+                                           AND c.ChangedAt >= DATEADD(second, -{SubmitMarginSeconds}, prev.Ended))))
+            """,
+            ct);
+
+    private static int SubmitMarginSeconds => (int)NightlyInputChangeQuery.SubmitRecalculationMargin.TotalSeconds;
+
+    /// <summary>
+    /// ✎ S1: whether the step's new run changed at least one methodology number (any document of the step) — the same
+    /// symmetric difference as <see cref="ResultChangesAsync"/>, before the run switch. No methodologies in the step — no change.
+    /// </summary>
+    private async Task<bool> StepResultsChangedAsync(long runId, IReadOnlyList<SheetGuard> guards, CancellationToken ct)
+    {
+        foreach (var byDocument in guards.Where(g => g.Bindings.Count > 0).GroupBy(g => g.DocumentId))
+        {
+            var methodologies = byDocument.SelectMany(g => g.Bindings).Select(b => b.MethodologyId).Distinct().ToList();
+            if ((await runs.ChangedResultsAsync(runId, byDocument.Key, methodologies, ct).ConfigureAwait(false)).Count > 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

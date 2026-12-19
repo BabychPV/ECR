@@ -1,13 +1,14 @@
-import { useMemo, useState, type JSX } from 'react';
-import { Badge, Button, Group, Skeleton, Stack, Table, Text, Title } from '@mantine/core';
+import { Fragment, useMemo, useState, type JSX } from 'react';
+import { Alert, Badge, Button, Group, Skeleton, Stack, Table, Text, Title } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TemplateTable } from '@/features/templates/ctor/ctorModel';
 import { t } from '@/shared/i18n';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showApiError, showDone } from '@/shared/ui/notify';
-import { deactivateCellBinding, fetchCellBindings, type CellBinding } from './bindingApi';
-import { monthColumnsOf, type BindingMonthColumn } from './bindingModel';
+import { usePendingLoading } from '@/features/common/usePendingLoading';
+import { deactivateCellBinding, fetchCellBindingSupport, fetchCellBindings, type CellBinding } from './bindingApi';
+import { groupBindings, monthColumnsOf, monthsSummary, type BindingGroup, type BindingMonthColumn } from './bindingModel';
 import { cellBindingKeys } from './bindingQueries';
 import { useBindingModal } from './useBindingModal';
 import { useLegacyConvertModal } from './useLegacyConvertModal';
@@ -38,18 +39,38 @@ export function TableBindingsPanel({ table, canManage, templateVersionId }: Tabl
     queryFn: () => fetchCellBindings(table.id),
   });
 
-  const list = bindings.data ?? [];
+  // ✎ integ-pi-binding-next AC-1: a Q-17 table (month routing) — the server decides by the version layout, not the template code.
+  const support = useQuery({
+    queryKey: cellBindingKeys.support(table.id),
+    queryFn: () => fetchCellBindingSupport(table.id),
+  });
+  const canBind = canManage && support.data?.bindable === true;
+
+  const list = useMemo(() => bindings.data ?? [], [bindings.data]);
+  const groups = useMemo(() => groupBindings(list), [list]);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (key: string): void =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
   const queryClient = useQueryClient();
-  const [removing, setRemoving] = useState<CellBinding | null>(null);
+  // Remove one binding or the whole group (each is a separate DELETE; the server removes them one by one, as before).
+  const [removing, setRemoving] = useState<readonly CellBinding[] | null>(null);
   const remove = useMutation({
-    mutationFn: (id: number) => deactivateCellBinding(id),
+    mutationFn: async (items: readonly CellBinding[]) => {
+      for (const item of items) await deactivateCellBinding(item.id);
+    },
     onSuccess: () => {
       showDone(t('piBinding.removed'));
       setRemoving(null);
-      void queryClient.invalidateQueries({ queryKey: cellBindingKeys.table(table.id) });
     },
     onError: showApiError,
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: cellBindingKeys.table(table.id) }),
   });
+  const removeLoading = usePendingLoading(remove.isPending);
   const rowName = (rowKey: string): string => table.rows.find((r) => r.rowKey === rowKey)?.label ?? rowKey;
 
   const openRow = (rowKey: string, label: string | null): void =>
@@ -78,7 +99,14 @@ export function TableBindingsPanel({ table, canManage, templateVersionId }: Tabl
     <Stack gap="md" data-testid="pi-bindings-panel">
       <p className="ecr-ctor-hint">{t('piBinding.hint')}</p>
 
-      {canManage && (
+      {support.data !== undefined && !support.data.bindable && (
+        <Alert color="statusWarning" role="status" data-testid="pi-bindings-not-supported">
+          {t('piBinding.routedTable', { table: support.data.table })}
+        </Alert>
+      )}
+      {support.isError && <ErrorAlert error={support.error} onRetry={() => void support.refetch()} />}
+
+      {canBind && (
         <Group justify="flex-end">
           <Button
             size="xs"
@@ -113,9 +141,14 @@ export function TableBindingsPanel({ table, canManage, templateVersionId }: Tabl
                     <BoundCount rowKey={row.rowKey} list={list} months={monthColumns} />
                   </Table.Td>
                   <Table.Td>
-                    {canManage && (
-                      <Group justify="flex-end">
-                        <Button size="xs" variant="subtle" onClick={() => openRow(row.rowKey, row.label ?? null)}>
+                    {canBind && (
+                      <Group justify="flex-start">
+                        <Button
+                          size="xs"
+                          variant="light"
+                          onClick={() => openRow(row.rowKey, row.label ?? null)}
+                          data-testid="pi-bindings-bind-row"
+                        >
                           {t('piBinding.bindRow')}
                         </Button>
                       </Group>
@@ -139,11 +172,11 @@ export function TableBindingsPanel({ table, canManage, templateVersionId }: Tabl
             {t('piBinding.listEmpty')}
           </Text>
         ) : (
-          <Table striped withTableBorder data-testid="pi-bindings-list">
+          <Table withTableBorder data-testid="pi-bindings-list">
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>{t('piBinding.col.row')}</Table.Th>
-                <Table.Th>{t('piBinding.col.column')}</Table.Th>
+                <Table.Th>{t('piBinding.col.months')}</Table.Th>
                 <Table.Th>{t('piBinding.col.tag')}</Table.Th>
                 <Table.Th>{t('piBinding.aggregation')}</Table.Th>
                 <Table.Th>{t('piBinding.col.window')}</Table.Th>
@@ -151,36 +184,18 @@ export function TableBindingsPanel({ table, canManage, templateVersionId }: Tabl
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
-              {[...list]
-                .sort((a, b) => a.rowKey.localeCompare(b.rowKey) || (a.monthNumber ?? 0) - (b.monthNumber ?? 0))
-                .map((b) => (
-                  <Table.Tr key={b.id} data-binding={b.id}>
-                    <Table.Td>{rowName(b.rowKey)}</Table.Td>
-                    <Table.Td ff="monospace">{b.columnCode}</Table.Td>
-                    <Table.Td ff="monospace">{b.sourceField}</Table.Td>
-                    <Table.Td>
-                      {b.aggregation}
-                      {b.isStep && (
-                        <Badge ml="xs" size="xs" variant="light">
-                          {t('piBinding.stepBadge')}
-                        </Badge>
-                      )}
-                    </Table.Td>
-                    <Table.Td>{windowSummary(b.window)}</Table.Td>
-                    <Table.Td>
-                      {canManage && (
-                        <Group justify="flex-end" gap="xs" wrap="nowrap">
-                          <Button size="xs" variant="subtle" onClick={() => openEdit(b)}>
-                            {t('piBinding.edit')}
-                          </Button>
-                          <Button size="xs" variant="subtle" color="statusError" onClick={() => setRemoving(b)}>
-                            {t('piBinding.remove')}
-                          </Button>
-                        </Group>
-                      )}
-                    </Table.Td>
-                  </Table.Tr>
-                ))}
+              {groups.map((group) => (
+                <GroupRows
+                  key={group.key}
+                  group={group}
+                  rowName={rowName(group.rowKey)}
+                  open={expanded.has(group.key)}
+                  onToggle={() => toggle(group.key)}
+                  canManage={canManage}
+                  onEdit={openEdit}
+                  onRemove={setRemoving}
+                />
+              ))}
             </Table.Tbody>
           </Table>
         )}
@@ -191,14 +206,114 @@ export function TableBindingsPanel({ table, canManage, templateVersionId }: Tabl
 
       <ConfirmModal
         opened={removing !== null}
-        title={t('piBinding.removeTitle', { row: removing === null ? '' : rowName(removing.rowKey), column: removing?.columnCode ?? '' })}
+        title={
+          removing !== null && removing.length > 1
+            ? t('piBinding.removeGroupTitle', { row: rowName(removing[0]!.rowKey), months: monthsSummary(removing) })
+            : t('piBinding.removeTitle', {
+                row: removing?.[0] === undefined ? '' : rowName(removing[0].rowKey),
+                column: removing?.[0]?.columnCode ?? '',
+              })
+        }
         consequences={[t('piBinding.removeConsequence')]}
         verb={t('piBinding.remove')}
-        isPending={remove.isPending}
-        onConfirm={() => removing !== null && remove.mutate(removing.id)}
+        isPending={removeLoading}
+        onConfirm={() => removing !== null && remove.mutate(removing)}
         onClose={() => setRemoving(null)}
       />
     </Stack>
+  );
+}
+
+/**
+ * ✎ integ-pi-binding-next AC-2: a group of bindings in one line (months in short, tag, aggregation, window) and, expanded, a
+ * line per month with edit and remove. "Remove all" removes the group with one confirmation.
+ */
+function GroupRows({
+  group,
+  rowName,
+  open,
+  onToggle,
+  canManage,
+  onEdit,
+  onRemove,
+}: {
+  readonly group: BindingGroup;
+  readonly rowName: string;
+  readonly open: boolean;
+  readonly onToggle: () => void;
+  readonly canManage: boolean;
+  readonly onEdit: (b: CellBinding) => void;
+  readonly onRemove: (items: readonly CellBinding[]) => void;
+}): JSX.Element {
+  const first = group.bindings[0]!;
+  const single = group.bindings.length === 1;
+
+  return (
+    <Fragment>
+      <Table.Tr data-binding-group={group.key} data-binding-count={group.bindings.length}>
+        <Table.Td>{rowName}</Table.Td>
+        <Table.Td ff="monospace">{monthsSummary(group.bindings)}</Table.Td>
+        <Table.Td ff="monospace">{first.sourceField}</Table.Td>
+        <Table.Td>
+          {first.aggregation}
+          {first.isStep && (
+            <Badge ml="xs" size="xs" variant="light">
+              {t('piBinding.stepBadge')}
+            </Badge>
+          )}
+        </Table.Td>
+        <Table.Td>{windowSummary(first.window)}</Table.Td>
+        <Table.Td>
+          <Group justify="flex-end" gap="xs" wrap="nowrap">
+            {single
+              ? canManage && (
+                  <Button size="xs" variant="subtle" onClick={() => onEdit(first)}>
+                    {t('piBinding.edit')}
+                  </Button>
+                )
+              : (
+                  <Button
+                    size="xs"
+                    variant="subtle"
+                    onClick={onToggle}
+                    aria-expanded={open}
+                    data-testid="pi-bindings-group-toggle"
+                  >
+                    {open ? t('piBinding.group.hide') : t('piBinding.group.show', { count: group.bindings.length })}
+                  </Button>
+                )}
+            {canManage && (
+              <Button size="xs" variant="subtle" color="statusError" onClick={() => onRemove(group.bindings)}>
+                {single ? t('piBinding.remove') : t('piBinding.group.removeAll')}
+              </Button>
+            )}
+          </Group>
+        </Table.Td>
+      </Table.Tr>
+      {open &&
+        !single &&
+        group.bindings.map((b) => (
+          <Table.Tr key={b.id} data-binding={b.id}>
+            <Table.Td />
+            <Table.Td ff="monospace">
+              {b.monthNumber === null ? b.columnCode : `M${String(b.monthNumber)} · ${b.columnCode}`}
+            </Table.Td>
+            <Table.Td colSpan={3} />
+            <Table.Td>
+              {canManage && (
+                <Group justify="flex-end" gap="xs" wrap="nowrap">
+                  <Button size="xs" variant="subtle" onClick={() => onEdit(b)}>
+                    {t('piBinding.edit')}
+                  </Button>
+                  <Button size="xs" variant="subtle" color="statusError" onClick={() => onRemove([b])}>
+                    {t('piBinding.remove')}
+                  </Button>
+                </Group>
+              )}
+            </Table.Td>
+          </Table.Tr>
+        ))}
+    </Fragment>
   );
 }
 

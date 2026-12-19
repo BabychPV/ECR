@@ -1,8 +1,10 @@
 // src/Ecr.Infrastructure/Persistence/TemplateVersionDiscardStore.cs
 using System.Data.Common;
+using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.External;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -85,6 +87,15 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
         INSERT @F SELECT Id FROM cfg.FormulaDef WHERE TableDefId IN (SELECT Id FROM @T);
         DECLARE @H TABLE (Id int PRIMARY KEY);
         INSERT @H SELECT Id FROM cfg.HeaderFieldDef WHERE TemplateVersionId = @v;
+        -- ✎ integ-pi-binding-next AC-0: a "raw" mapping (no target row) to a version column fed only by the version's own
+        -- bindings (active or removed) is the collection anchor of those bindings, not an external use: it is discarded with them.
+        -- A mapping also fed by other versions' bindings, or with no binding at all (created by a person), is refused as before.
+        DECLARE @M TABLE (Id int PRIMARY KEY);
+        INSERT @M SELECT m.Id FROM ext.EntityFieldMap m
+            WHERE m.TargetColumnDefId IN (SELECT Id FROM @C) AND m.TargetRowKey IS NULL
+              AND EXISTS (SELECT 1 FROM ext.CellSourceBinding b WHERE b.EntityFieldMapId = m.Id)
+              AND NOT EXISTS (SELECT 1 FROM ext.CellSourceBinding b
+                              WHERE b.EntityFieldMapId = m.Id AND b.TableDefId NOT IN (SELECT Id FROM @T));
         DECLARE @out TABLE (Tbl nvarchar(128) NOT NULL, N int NOT NULL);
         """;
 
@@ -117,7 +128,8 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
         INSERT @out SELECT N'ext.LegacyRowMapping', COUNT(*) FROM ext.LegacyRowMapping WHERE RowDefId IN (SELECT Id FROM @R);
         INSERT @out SELECT N'doc.DocumentIndexValue', COUNT(*) FROM doc.DocumentIndexValue WHERE ColumnDefId IN (SELECT Id FROM @C);
         INSERT @out SELECT N'calc.MethodologyRequiredInput', COUNT(*) FROM calc.MethodologyRequiredInput WHERE ColumnDefId IN (SELECT Id FROM @C);
-        INSERT @out SELECT N'ext.EntityFieldMap', COUNT(*) FROM ext.EntityFieldMap WHERE TargetColumnDefId IN (SELECT Id FROM @C);
+        INSERT @out SELECT N'ext.EntityFieldMap', COUNT(*) FROM ext.EntityFieldMap
+            WHERE TargetColumnDefId IN (SELECT Id FROM @C) AND Id NOT IN (SELECT Id FROM @M);
         INSERT @out SELECT N'ext.LegacyColumnMapping', COUNT(*) FROM ext.LegacyColumnMapping WHERE ColumnDefId IN (SELECT Id FROM @C);
         INSERT @out SELECT N'ext.RowWindowValue', COUNT(*) FROM ext.RowWindowValue WHERE ColumnDefId IN (SELECT Id FROM @C);
         INSERT @out SELECT N'ext.SourceEventFieldMap', COUNT(*) FROM ext.SourceEventFieldMap WHERE TargetColumnDefId IN (SELECT Id FROM @C);
@@ -138,6 +150,47 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
         INSERT @out SELECT N'cfg.ColumnDef', COUNT(*) FROM cfg.ColumnDef
             WHERE CascadeFromColumnId IN (SELECT Id FROM @C) AND Id NOT IN (SELECT Id FROM @C);
         SELECT Tbl, N FROM @out WHERE N > 0;
+        """;
+
+    // The same @M mappings that DeleteSql removes, under XLOCK until commit (a new binding's FK waits on them).
+    private const string OwnedMapsSql = ScopeSql + """
+
+        SELECT m.Id FROM ext.EntityFieldMap m WITH (XLOCK, ROWLOCK, HOLDLOCK) WHERE m.Id IN (SELECT Id FROM @M);
+        """;
+
+    // ✎ integ-pi-binding-next: moves mappings with collected points to a source version column by data (sheet, table and
+    // column code + column unit), with no per-mapping loop. Updates only if EVERY mapping has exactly one matching column;
+    // otherwise returns the unmatched ones and changes nothing. The mapping's tag/units are not touched. After the update
+    // the mapping's TargetColumnDefId is outside @C, so DeleteSql does not delete it (@M is recomputed).
+    // ⛔ Codes are unique including soft-deleted rows: only live (IsDeleted = 0) sheets, tables and columns of the source
+    // version are targets, otherwise a mapping could be moved onto a deleted column.
+    private const string RepointSql = """
+        SET NOCOUNT ON;
+        DECLARE @P TABLE (Id int PRIMARY KEY, OldCol int NOT NULL, ColCode nvarchar(200) NOT NULL, NewCol int NULL, Matches int NOT NULL);
+        INSERT @P (Id, OldCol, ColCode, NewCol, Matches)
+        SELECT m.Id, c.Id, c.Code, MIN(sc.Id), COUNT(sc.Id)
+        FROM OPENJSON(@ids) WITH (Id int '$') AS i
+        JOIN ext.EntityFieldMap AS m ON m.Id = i.Id
+        JOIN cfg.ColumnDef AS c ON c.Id = m.TargetColumnDefId
+        JOIN cfg.TableDef AS t ON t.Id = c.TableDefId
+        JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId AND s.TemplateVersionId = @v
+        LEFT JOIN (cfg.SheetDef AS ss
+                   JOIN cfg.TableDef AS st ON st.SheetDefId = ss.Id AND st.IsDeleted = 0
+                   JOIN cfg.ColumnDef AS sc ON sc.TableDefId = st.Id AND sc.IsDeleted = 0)
+            ON ss.TemplateVersionId = @src AND ss.IsDeleted = 0
+               AND ss.Code = s.Code AND st.Code = t.Code AND sc.Code = c.Code
+               AND (sc.UnitId = c.UnitId OR (sc.UnitId IS NULL AND c.UnitId IS NULL))
+        GROUP BY m.Id, c.Id, c.Code
+        OPTION (LOOP JOIN, FORCE ORDER); -- SHOWPLAN: from ids only seeks (PK of mapping/column, UQ_SheetDef/TableDef/ColumnDef)
+
+        IF EXISTS (SELECT 1 FROM @P WHERE Matches <> 1)
+            SELECT Id, OldCol, ColCode, CAST(NULL AS int) FROM @P WHERE Matches <> 1 ORDER BY Id;
+        ELSE
+        BEGIN
+            UPDATE m SET m.TargetColumnDefId = p.NewCol
+            FROM ext.EntityFieldMap AS m JOIN @P AS p ON p.Id = m.Id;
+            SELECT Id, OldCol, ColCode, NewCol FROM @P ORDER BY Id;
+        END
         """;
 
     private const string DeleteSql = ScopeSql + """
@@ -168,6 +221,8 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
         -- ✎ D-603: прив'язки комірок до PI (FK_CSB_Column складений — таблиця й колонка однієї версії, тож досить таблиці).
         DELETE FROM ext.CellSourceBinding WHERE TableDefId IN (SELECT Id FROM @T);
         INSERT @out VALUES (N'ext.CellSourceBinding', @@ROWCOUNT);
+        DELETE FROM ext.EntityFieldMap WHERE Id IN (SELECT Id FROM @M);
+        INSERT @out VALUES (N'ext.EntityFieldMap', @@ROWCOUNT);
         DELETE FROM cfg.PermitSheetBindingColumn WHERE BindingId IN (SELECT Id FROM @B) OR SheetColumnDefId IN (SELECT Id FROM @C);
         INSERT @out VALUES (N'cfg.PermitSheetBindingColumn', @@ROWCOUNT);
         DELETE FROM cfg.PermitSheetBinding WHERE Id IN (SELECT Id FROM @B);
@@ -221,6 +276,82 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
         => RunAsync(UsageSql, templateVersionId, ct);
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<EntityFieldMap>> LockOwnedFieldMapsAsync(int templateVersionId, CancellationToken ct)
+    {
+        var ids = new List<int>();
+        await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await using DbCommand command = db.Database.GetDbConnection().CreateCommand();
+            command.CommandText = OwnedMapsSql;
+            command.CommandTimeout = 600;
+            command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = "@v";
+            parameter.Value = templateVersionId;
+            command.Parameters.Add(parameter);
+
+            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                ids.Add(reader.GetInt32(0));
+            }
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync().ConfigureAwait(false);
+        }
+
+        return ids.Count == 0
+            ? []
+            : await db.EntityFieldMaps.AsNoTracking().Where(m => ids.Contains(m.Id)).OrderBy(m => m.Id).ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<FieldMapRepointResult> RepointFieldMapsToSourceAsync(
+        int templateVersionId, int? sourceVersionId, IReadOnlyCollection<int> fieldMapIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(fieldMapIds);
+        var repointed = new List<RepointedFieldMap>();
+        var unmatched = new List<(int FieldMapId, string ColumnCode)>();
+        if (fieldMapIds.Count == 0)
+        {
+            return new FieldMapRepointResult(repointed, unmatched);
+        }
+
+        await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await using DbCommand command = db.Database.GetDbConnection().CreateCommand();
+            command.CommandText = RepointSql;
+            command.CommandTimeout = 600;
+            command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
+            AddParameter(command, "@v", templateVersionId);
+            AddParameter(command, "@src", sourceVersionId is { } src ? src : DBNull.Value);
+            AddParameter(command, "@ids", JsonSerializer.Serialize(fieldMapIds.Distinct().ToArray()));
+
+            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                if (reader.IsDBNull(3))
+                {
+                    unmatched.Add((reader.GetInt32(0), reader.GetString(2)));
+                }
+                else
+                {
+                    repointed.Add(new RepointedFieldMap(reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(3)));
+                }
+            }
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync().ConfigureAwait(false);
+        }
+
+        return new FieldMapRepointResult(repointed, unmatched);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<string, int>> DeleteAsync(int templateVersionId, CancellationToken ct)
     {
         try
@@ -235,11 +366,20 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
                 $"Чернетку не можна відкинути: на її структуру посилається запис поза конфігурацією ({ex.Message}).",
                 new Dictionary<string, object?>
                 {
-                    ["messageKey"] = "err.ECR-TMPL-0409.discardVersionInUse",
+                    // ✎ integ-pi-binding-next AC-2: the constraint name goes only to the details; the user text comes from the catalog.
+                    ["messageKey"] = "err.ECR-TMPL-0409.discardUsedBy.structure",
                     ["version"] = templateVersionId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     ["usages"] = ConstraintOf(ex.Message),
                 });
         }
+    }
+
+    private static void AddParameter(DbCommand command, string name, object value)
+    {
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = name;
+        parameter.Value = value;
+        command.Parameters.Add(parameter);
     }
 
     private async Task<IReadOnlyDictionary<string, int>> RunAsync(string sql, int templateVersionId, CancellationToken ct)

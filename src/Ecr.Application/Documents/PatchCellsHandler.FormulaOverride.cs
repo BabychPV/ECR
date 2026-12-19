@@ -248,7 +248,14 @@ public sealed partial class PatchCellsHandler
     }
 
     /// <summary>Значення PI як введене значення комірки (не обчислене формулою).</summary>
-    private static CellValueData SourceValue(decimal value) => new() { ValueNumeric = value, IsCalculated = false };
+    /// <remarks>
+    /// ⛔ <c>ext.CellSourceValue.Value</c> is <c>decimal(34,16)</c>: the stored value carries 16 digits of scale (650 →
+    /// 650.0000000000000000, 19 digits), and the column precision check (<c>ColumnDef.FitsPrecision</c>, 18 digits) rejected
+    /// "Restore value from PI" with 422 validationBlocked (e2e AC-3, CI 50485335235). Trailing zeros are not significant:
+    /// the value is normalized without loss (the number stays the same).
+    /// </remarks>
+    internal static CellValueData SourceValue(decimal value)
+        => new() { ValueNumeric = value / 1.000000000000000000000000000000000m, IsCalculated = false };
 
     /// <summary>
     /// ✎ D-603: у ПОТОЧНІЙ транзакції — значення PI повернених комірок перечитуються під <c>UPDLOCK, HOLDLOCK</c> і

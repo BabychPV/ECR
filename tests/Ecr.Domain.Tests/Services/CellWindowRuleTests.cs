@@ -294,8 +294,9 @@ public sealed class CellWindowRuleTests
     [InlineData(-13, 1, 0, 0, 1, 0, "partOutOfRange")]
     [InlineData(0, 32, 0, 1, 1, 0, "partOutOfRange")]
     [InlineData(0, 1, 24, 1, 1, 0, "partOutOfRange")]
-    [InlineData(0, 1, 0, 1, -28, 0, "partOutOfRange")]    // N = 29 днів до кінця місяця
-    [InlineData(-1, -28, 0, 0, 0, 0, "partOutOfRange")]
+    [InlineData(0, 1, 0, 1, -28, 0, "daysBeforeEndOutOfRange")]    // N = 29 days before month end
+    [InlineData(-1, -28, 0, 0, 0, 0, "daysBeforeEndOutOfRange")]
+    [InlineData(-1, -44, 0, 0, 0, 0, "daysBeforeEndOutOfRange")]   // AC-4 (tester b89): N = 45
     [InlineData(0, 27, 0, 0, -1, 0, "lengthOutOfRange")]   // 27-ме → передостаннє: порожнє лише в лютому звичайного року
     public void Недопустиме_вікно_відмовляється(int so, int sd, int sh, int eo, int ed, int eh, string reason)
     {
@@ -303,5 +304,18 @@ public sealed class CellWindowRuleTests
 
         Assert.Equal(ErrorCodes.SourceUnitChanged, ex.ErrorCode);
         Assert.Equal($"err.ECR-INT-0422.cellWindow.{reason}", ex.Details!["messageKey"]);
+    }
+
+    /// <summary>✎ integ-pi-binding-next AC-4: the "N days" refusal names N and the 1…28 range (not the technical day -44).</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Decision", "D-603")]
+    public void N_days_out_of_range_refusal_names_N_and_the_range()
+    {
+        var ex = Assert.Throws<DomainException>(() => CellWindowSpec.Custom(-1, -44, 0, 0, 0, 0));
+
+        Assert.Equal("startDay", ex.Details!["field"]);
+        Assert.Equal(45, ex.Details["days"]);
+        Assert.Equal(28, ex.Details["max"]);
     }
 }

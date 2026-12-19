@@ -4,8 +4,6 @@ SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'err.ECR-TMPL-0409.discardRequiresDraft', N'ru', N'Отбросить можно только черновик; версия {version} в состоянии {status}. Опубликованную версию выводят из обращения, а не удаляют.'),
     (N'err.ECR-TMPL-0409.discardRequiresDraft', N'kz', N'Тек нобайды алып тастауға болады; {version} нұсқасы {status} күйінде. Жарияланған нұсқа жойылмайды, айналымнан шығарылады.'),
-    (N'err.ECR-TMPL-0409.discardVersionInUse', N'ru', N'Черновик {version} нельзя отбросить: на него ссылаются {usages}.'),
-    (N'err.ECR-TMPL-0409.discardVersionInUse', N'kz', N'{version} нобайын алып тастауға болмайды: оған {usages} сілтейді.'),
     (N'version.discard', N'ru', N'Отбросить черновик'),
     (N'version.discard', N'kz', N'Нобайды алып тастау'),
     (N'version.discardTitle', N'ru', N'Отбросить черновик {version}?'),
@@ -23,7 +21,6 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'err.ECR-TMPL-0409.discardRequiresDraft', N'en', N'Only a draft can be discarded; version {version} is {status}. A published version is deprecated, not deleted.', 1),
-    (N'err.ECR-TMPL-0409.discardVersionInUse', N'en', N'Draft {version} cannot be discarded: it is referenced by {usages}.', 1),
     (N'version.discard', N'en', N'Discard draft', 1),
     (N'version.discardTitle', N'en', N'Discard draft {version}?', 1),
     (N'version.discardText', N'en', N'The draft and its whole structure (sheets, tables, columns, formulas, rules) will be deleted. This cannot be undone.', 1),

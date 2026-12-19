@@ -42,7 +42,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class CrossPeriodRoutedSqlTests(SqlServerFixture sql)
+public sealed partial class CrossPeriodRoutedSqlTests(SqlServerFixture sql)
 {
     private static readonly DateTime Now = new(2026, 10, 26, 12, 0, 0, DateTimeKind.Utc);
     private const int Year = 2026;
@@ -318,9 +318,9 @@ public sealed class CrossPeriodRoutedSqlTests(SqlServerFixture sql)
         var (progress, store) = await RunJobWithStoreAsync(world, [], OwnerRequest(world), routing: true);
         Assert.Equal(12, progress.Periods.Count);
 
-        // Стеля: перше читання (насіння) + доповнення для періоду-власника; не 12+ (по одному на кожного читача).
-        // Кожне таке читання — скан введених комірок усіх таблиць за 12 періодів (звіт S07: ~124 тис. читань).
-        Assert.InRange(store.OwnerQueryCount, 1, 3);
+        // PR3 (AC-7): one set-based read of the owner year for the whole job (12 periods), not one per reader or per new
+        // (period, table) set. MUTATION: OwnerYearScopeAsync returns only the needed pairs — red.
+        Assert.Equal(1, store.OwnerQueryCount);
     }
 
     [Fact]

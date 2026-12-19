@@ -4,6 +4,7 @@ using Ecr.Application.Sources.CellBindings;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -105,6 +106,25 @@ public sealed class CellSourceBindingStore(EcrDbContext db) : ICellSourceBinding
                 .ConfigureAwait(false);
 
             throw CreateCellBindingsHandler.CellTaken(code, first.RowKey);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 547 } sql
+                                           && sql.Message.Contains("\"FK_CSB_Map\"", StringComparison.Ordinal))
+        {
+            // ⛔ The mapping that the handler found without a lock was deleted meanwhile (RemoveFieldMapAsync holds its XLOCK until
+            // commit): the same 404 as for a request to a missing mapping, not 500. A retry creates a new mapping.
+            foreach (var binding in bindings)
+            {
+                db.Entry(binding).State = EntityState.Detached;
+            }
+
+            throw new Ecr.Application.Errors.NotFoundException(
+                Ecr.Domain.Errors.ErrorCodes.SourceEntityNotFound,
+                $"Mapping {bindings[0].EntityFieldMapId} no longer exists.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-INT-0404.fieldMap",
+                    ["fieldMapId"] = bindings[0].EntityFieldMapId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                });
         }
     }
 
