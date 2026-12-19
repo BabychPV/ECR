@@ -470,6 +470,7 @@ IF @@ROWCOUNT = 0
 | `Jobs:Recalculation:MaxConcurrentFromCoresCap` | ні | — | Ціле число, не менше 2. |
 | `Jobs:Recalculation:MaxConcurrentPerSqlCores` | ні | — | Ціле число, не менше 0. |
 | `Jobs:Recalculation:MaxDeferralMinutes` | ні | `30` | Ціле число, не менше 1. |
+| `Jobs:Recalculation:MethodologyCacheEntries` | ні | `4096` | Ціле число, не менше 1. |
 | `Jobs:Recalculation:OwnerPrefetchMaxCells` | ні | `100000` | Ціле число, не менше 1. |
 | `Jobs:Recalculation:QueryMaxDop` | ні | `1` | Ціле число, не менше 0. |
 | `Jobs:Recalculation:SourceStateCacheCompactionPercent` | ні | `25` | Ціле число, не менше 1. |

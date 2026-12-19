@@ -1,0 +1,138 @@
+// tests/Ecr.Infrastructure.Tests/Persistence/MethodologyReadCacheTests.cs
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Persistence;
+
+/// <summary>
+/// PR4b (W6): methodology reads of a calculation job are served from the process cache until ANY methodology row changes —
+/// including the derived-rule backfill of a published version and a script migration.
+/// </summary>
+/// <remarks>
+/// MUTATIONS (build, red): drop <c>calc.MethodologyRule</c> rows from <c>RevisionSql</c> — the backfill row is red; drop
+/// <c>calc.MethodologyVersion</c> rows — the script-migration row is red.
+/// </remarks>
+[Collection("SqlServer")]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+public sealed class MethodologyReadCacheTests(SqlServerFixture sql)
+{
+    private static readonly DateTime Now = new(2026, 12, 19, 8, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public async Task Дозапис_виведених_правил_після_публікації_скидає_кеш()
+    {
+        using var cache = new MethodologyReadCache(100);
+        var versionId = await VersionAsync();
+
+        var first = await InJobAsync(cache, s => s.GetOutputsAsync(versionId, CancellationToken.None));
+        var again = await InJobAsync(cache, s => s.GetOutputsAsync(versionId, CancellationToken.None));
+        Assert.Equal(1, cache.Loads);
+        Assert.Same(first, again);
+
+        // The backfill of a published version: only calc.MethodologyRule changes.
+        await using (var db = sql.CreateContext())
+        {
+            await new MethodologyStore(db).ReplaceDerivedRulesAsync(
+                versionId, [MethodologyRule.Derived(versionId, 1, "{\"1\":\"Gas\"}", "row.KIND == \"Gas\"")], null, CancellationToken.None);
+            await db.SaveChangesAsync();
+        }
+
+        await InJobAsync(cache, s => s.GetOutputsAsync(versionId, CancellationToken.None));
+        Assert.Equal(2, cache.Loads);
+    }
+
+    [Fact]
+    public async Task Міграція_тексту_скрипта_повертає_новий_текст()
+    {
+        using var cache = new MethodologyReadCache(100);
+        var versionId = await VersionAsync();
+
+        var before = await InJobAsync(cache, s => s.GetScriptAsync(versionId, CancellationToken.None));
+        await using (var db = sql.CreateContext())
+        {
+            // A script migration rewrites the text of a published version in place; SetScript writes text and hash together.
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE calc.MethodologyVersion SET ScriptText = ScriptText + N' ', ScriptHash = HASHBYTES('SHA2_256', ScriptText + N' ') WHERE Id = {versionId}");
+        }
+
+        var after = await InJobAsync(cache, s => s.GetScriptAsync(versionId, CancellationToken.None));
+        Assert.NotNull(before);
+        Assert.Equal(before.Text + " ", after?.Text);
+    }
+
+    [Fact]
+    public async Task Поза_задачею_кешу_немає()
+    {
+        using var cache = new MethodologyReadCache(100);
+        var versionId = await VersionAsync();
+
+        await using var db = sql.CreateContext();
+        var store = new MethodologyStore(db) { ReadCache = cache };
+        var first = await store.GetOutputsAsync(versionId, CancellationToken.None);
+        var second = await store.GetOutputsAsync(versionId, CancellationToken.None);
+
+        Assert.NotSame(first, second);
+        Assert.Equal(0, cache.Loads);
+    }
+
+    [Fact]
+    public void Стеля_у_коді_дорівнює_appsettings()
+    {
+        using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(AppSettingsPath()));
+        var shipped = json.RootElement.GetProperty("Jobs").GetProperty("Recalculation").GetProperty("MethodologyCacheEntries").GetInt32();
+
+        Assert.Equal(MethodologyReadCache.DefaultMaxEntries, shipped);
+    }
+
+    private async Task<T> InJobAsync<T>(MethodologyReadCache cache, Func<MethodologyStore, Task<T>> read)
+    {
+        using var job = CalculationJobCache.Begin();
+        await using var db = sql.CreateContext();
+        return await read(new MethodologyStore(db) { ReadCache = cache });
+    }
+
+    private async Task<int> VersionAsync()
+    {
+        await using var db = sql.CreateContext();
+        var methodology = new Methodology(
+            EcrCode.Create("RC_" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()),
+            new LocalizedText(new Dictionary<string, string> { ["en"] = "read cache" }));
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync();
+
+        var version = new MethodologyVersion(
+            methodology.Id, "1.0", CalculationLevel.Configuration, 1, Now, MethodologyEngine.Script);
+        version.SetScript("rows from T1 where row.KIND != \"Gas\";\noutput O : t = 1;", new byte[32]);
+        db.MethodologyVersions.Add(version);
+        await db.SaveChangesAsync();
+
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            UPDATE calc.MethodologyVersion
+               SET Status = {(int)TemplateVersionStatus.Published}, PublishedAt = {Now}, EffectiveFrom = {new DateOnly(2026, 1, 1)},
+                   ChangeReason = N'test'
+             WHERE Id = {version.Id}
+            """);
+        return version.Id;
+    }
+
+    private static string AppSettingsPath()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var candidate = Path.Combine(dir.FullName, "src", "Ecr.Api", "appsettings.json");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        throw new FileNotFoundException("src/Ecr.Api/appsettings.json not found above the test output folder.");
+    }
+}

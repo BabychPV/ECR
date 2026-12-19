@@ -24,6 +24,10 @@ public sealed class RecalcQueryHintInterceptorTests
     [InlineData("SELECT [a] FROM [t]; UPDATE [t] SET [a] = 1", false)]  // a batch starting with SELECT
     [InlineData("INSERT INTO [t] ([a]) OUTPUT INSERTED.[Id] VALUES (@p0)", false)]
     [InlineData("SELECT 1 OPTION (RECOMPILE)", false)]
+    [InlineData("SELECT [a] FROM [t]\nIF @@ROWCOUNT = 0 SELECT 2", false)]    // #1358 review: control flow without ';'
+    [InlineData("SELECT [a] FROM [t]\nEXEC [dbo].[p]", false)]
+    [InlineData("SELECT 1 BEGIN SELECT 2 END", false)]
+    [InlineData("SELECT [m].[End], [m].[If] FROM [t] AS [m]", true)]        // bracketed column names are not keywords
     [InlineData("SELECT 1 OPTION(MAXDOP 1)", false)]
     public void Підказка_лише_для_одного_запиту_вибірки(string text, bool candidate)
     {
