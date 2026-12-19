@@ -336,9 +336,19 @@
   max-width: 100%;
 }
 
+/* Сталa ширина колонки (як була в блоку дій): % у min-width вкладеного блоку не розв'язується від колонки без ширини. */
+@media (min-width: 1181px) {
+  .ecr-doc-head .ecr-doc-right {
+    min-width: min(calc(22rem * var(--ecr-fs, 1)), 100%);
+  }
+}
+
 .ecr-doc-right > div.ecr-doc-actions {
   position: static;
-  align-self: flex-end;
+  /* На всю ширину колонки: кнопки притиснуті праворуч (justify-content), блок дій не міняє x між місяцями. */
+  align-self: stretch;
+  min-height: 2.125rem;
+  align-items: center;
 }
 
 .ecr-doc-below {
@@ -356,14 +366,9 @@ div[data-testid='document-toolbar'] {
 }
 
 .ecr-doc-head .ecr-doc-tools {
-  min-height: 2.25rem;
+  min-height: 2.125rem;
   align-items: center;
-}
-
-@media (min-width: 1181px) {
-  body div.ecr-doc-status {
-    height: 2.25rem;
-  }
+  align-self: flex-start;
 }
 
 /* ── Рядки з причиною ─────────────────────────────────────────────────────────────────────────────────────────── */
