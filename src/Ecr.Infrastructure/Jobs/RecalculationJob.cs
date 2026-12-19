@@ -812,7 +812,7 @@ public sealed partial class RecalculationJob(
                     }
 
                     // ✎ integ-recalc-chain (AC-1, B79): що прогін перерахував у періоді — межа входів плану кнопки року
-                    // (`PlanningSinceAsync`). Лише документний прогін; прохід читача (ForeignOwnerPass) — без ключа.
+                    // (`PlanningInputsAsync`). Лише документний прогін; прохід читача (ForeignOwnerPass) — без ключа.
                     if (request.DocumentId > 0 && periods.Contains(period) && !request.ForeignOwnerPass)
                     {
                         runProfile.RecordInputsScope(request.SheetDefId is { } scopeSheet
