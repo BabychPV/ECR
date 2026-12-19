@@ -5,6 +5,7 @@ using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
+using Ecr.Application.Sources;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Errors;
 
@@ -24,6 +25,7 @@ namespace Ecr.Application.Templates;
 /// </remarks>
 public sealed class DiscardTemplateVersionHandler(
     ITemplateVersionDiscardStore store,
+    ICollectionStore sources,
     IAccessDecisionService access,
     IUnitOfWork uow,
     IAuditWriter audit,
@@ -67,7 +69,31 @@ public sealed class DiscardTemplateVersionHandler(
                 throw InUse(version.Version, usages);
             }
 
+            // ✎ integ-pi-binding-next (огляд HIGH-3): «сирий» мапінг версії видаляється разом із нею — за тим самим правилом,
+            // що й DELETE мапінгу (DeleteEntityFieldMapHandler): за ним уже зібрано точки PI — відмова, дані не лишаються
+            // без пояснення. Предикат той самий («сутність + шлях»), множинний варіант — ОДИН запит EXISTS на всі мапінги
+            // (огляд MED: не N повних COUNT по ext.RawDataPoint під замками). Мапінги — під XLOCK до коміту.
+            var owned = await store.LockOwnedFieldMapsAsync(templateVersionId, innerCt).ConfigureAwait(false);
+            var withData = owned.Count == 0
+                ? 0
+                : await sources.CountMapsWithCollectedDataAsync([.. owned.Select(m => m.Id)], innerCt).ConfigureAwait(false);
+
+            if (withData > 0)
+            {
+                throw InUse(version.Version, new Dictionary<string, int>(StringComparer.Ordinal) { ["ext.RawDataPoint"] = withData });
+            }
+
             var deleted = await store.DeleteAsync(templateVersionId, innerCt).ConfigureAwait(false);
+
+            // Кожен видалений мапінг — у журналі структурних змін, як і DELETE мапінгу (MappingDeleted, старий стан).
+            foreach (var map in owned)
+            {
+                await IntegrationConfigAudit.WriteAsync(
+                    audit, clock, currentUser, IntegrationConfigAudit.FieldMapType, map.Id, DeleteEntityFieldMapHandler.DeletedEventType,
+                    IntegrationConfigAudit.Snapshot(map), newJson: null,
+                    IntegrationConfigAudit.Reason("integrationAudit.fieldMapDeleted", ("field", map.SourceField), ("entity", map.SourceEntityId)),
+                    innerCt).ConfigureAwait(false);
+            }
 
             await audit.WriteSecurityEventAsync(
                 new SecurityEventRecord(
@@ -91,6 +117,28 @@ public sealed class DiscardTemplateVersionHandler(
         await metadataCache.InvalidateAsync(templateVersionId, ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// ✎ integ-pi-binding-next AC-2: вид використання → ключ тексту відмови. Людина бачить, ЩО тримає версію (проєкти,
+    /// дані документів, клон, мапінги джерел, структура інших версій), а не назви таблиць SQL; сирий перелік лишається в
+    /// подробицях (<c>usages</c>) для діагностики. Перший за порядком вид — найважливіший для рішення людини.
+    /// </summary>
+    internal static readonly IReadOnlyList<(string MessageKey, Func<string, bool> Matches)> UsageKinds =
+    [
+        ("err.ECR-TMPL-0409.discardUsedBy.projects", t => t is "doc.Project" or "doc.ProjectTemplateVersion" or "doc.ProjectTemplate"),
+        ("err.ECR-TMPL-0409.discardUsedBy.documents", t => t.StartsWith("doc.", StringComparison.Ordinal) || t.StartsWith("arc.", StringComparison.Ordinal)
+                           || t.StartsWith("wf.", StringComparison.Ordinal) || t is "calc.SubmissionSnapshot" or "ext.CellSourceValue"),
+        ("err.ECR-TMPL-0409.discardUsedBy.clone", t => t is "cfg.TemplateVersion"),
+        ("err.ECR-TMPL-0409.discardUsedBy.mappings", t => t.StartsWith("ext.", StringComparison.Ordinal)),
+    ];
+
+    /// <summary>Ключ тексту відмови для виду використання; решта (структура інших версій, входи методик) — <c>structure</c>.</summary>
+    /// <param name="tables">Таблиці, що тримають версію.</param>
+    internal static string UsageMessageKey(IEnumerable<string> tables)
+    {
+        var list = tables.ToList();
+        return UsageKinds.FirstOrDefault(k => list.Any(k.Matches)).MessageKey ?? "err.ECR-TMPL-0409.discardUsedBy.structure";
+    }
+
     /// <summary>409: версію тримає щось поза її конфігурацією.</summary>
     /// <param name="version">Номер версії.</param>
     /// <param name="usages">Вид використання → кількість.</param>
@@ -105,7 +153,7 @@ public sealed class DiscardTemplateVersionHandler(
             $"Чернетку {version} не можна відкинути: на неї посилаються {list}.",
             new Dictionary<string, object?>
             {
-                ["messageKey"] = "err.ECR-TMPL-0409.discardVersionInUse",
+                ["messageKey"] = UsageMessageKey(usages.Keys),
                 ["version"] = version,
                 ["usages"] = list,
             });

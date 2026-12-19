@@ -5594,6 +5594,32 @@
         ],
         "type": "object"
       },
+      "CellBindingSupportDto": {
+        "description": "✎ integ-pi-binding-next AC-1: чи можна прив'язувати комірки таблиці до PI — і якщо ні, чому (ключ каталогу).",
+        "properties": {
+          "bindable": {
+            "description": "Прив'язка можлива: вкладка «PI» і діалог пропонують дію.",
+            "type": "boolean"
+          },
+          "reasonKey": {
+            "description": "Ключ пояснення, коли не можна (`piBinding.routedTable`); `null` — можна.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "table": {
+            "description": "Код таблиці — підстановка `{table}` пояснення.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bindable",
+          "reasonKey",
+          "table"
+        ],
+        "type": "object"
+      },
       "CellBindingView": {
         "description": "✎ D-603: прив'язка комірки до PI у «Звідки це значення».",
         "properties": {
@@ -97702,6 +97728,90 @@
         "summary": "✎ integ-calc-pi-1: перші рядки вʼюхи джерела (`Integration.Manage`).",
         "tags": [
           "SourceViews"
+        ]
+      }
+    },
+    "/api/v1/tables/{tableDefId}/cell-binding-support": {
+      "get": {
+        "description": "Таблиці немає чи її видалено — `404 ECR-INT-0405` (`table`).",
+        "parameters": [
+          {
+            "description": "Таблиця шаблону.",
+            "in": "path",
+            "name": "tableDefId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CellBindingSupportDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CellBindingSupportDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CellBindingSupportDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "✎ integ-pi-binding-next AC-1: чи можна прив'язувати комірки таблиці до PI (таблиця Q-17 з маршрутизацією місяців —\nні, з ключем пояснення). Право `Integration.View` або `Integration.Manage`.",
+        "tags": [
+          "CellSourceBindings"
         ]
       }
     },

@@ -8,6 +8,7 @@ vi.mock('@/api/client', () => ({
 import {
   createCellBindings,
   deactivateCellBinding,
+  fetchCellBindingSupport,
   fetchCellBindings,
   previewCellWindow,
   updateCellBinding,
@@ -34,6 +35,12 @@ describe('features/piBinding/bindingApi', () => {
   beforeEach(() => {
     apiFetch.mockReset();
     apiFetch.mockResolvedValue(undefined);
+  });
+
+  it('integ-pi-binding-next AC-1: підтримка прив\'язки — GET /api/v1/tables/{id}/cell-binding-support', async () => {
+    await fetchCellBindingSupport(40);
+
+    expect(firstCall().line).toBe('GET /api/v1/tables/40/cell-binding-support');
   });
 
   it('D-603: перелік прив\'язок таблиці — GET /api/v1/tables/{id}/cell-bindings', async () => {

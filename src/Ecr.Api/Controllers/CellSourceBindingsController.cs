@@ -20,8 +20,23 @@ public sealed class CellSourceBindingsController(
     CreateCellBindingsHandler create,
     UpdateCellBindingHandler update,
     DeactivateCellBindingHandler deactivate,
-    ConvertLegacyMapsHandler convert) : ControllerBase
+    ConvertLegacyMapsHandler convert,
+    CellBindingSupportHandler support) : ControllerBase
 {
+    /// <summary>
+    /// ✎ integ-pi-binding-next AC-1: чи можна прив'язувати комірки таблиці до PI (таблиця Q-17 з маршрутизацією місяців —
+    /// ні, з ключем пояснення). Право <c>Integration.View</c> або <c>Integration.Manage</c>.
+    /// </summary>
+    /// <param name="tableDefId">Таблиця шаблону.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <remarks>Таблиці немає чи її видалено — <c>404 ECR-INT-0405</c> (<c>table</c>).</remarks>
+    [HttpGet("tables/{tableDefId:int}/cell-binding-support")]
+    [ProducesResponseType<CellBindingSupportDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Support(int tableDefId, CancellationToken ct)
+        => Ok(await support.GetAsync(tableDefId, ct).ConfigureAwait(false));
+
     /// <summary>Чинні прив'язки таблиці шаблону. Право <c>Integration.View</c> або <c>Integration.Manage</c>.</summary>
     /// <param name="tableDefId">Таблиця шаблону.</param>
     /// <param name="ct">Скасування.</param>
