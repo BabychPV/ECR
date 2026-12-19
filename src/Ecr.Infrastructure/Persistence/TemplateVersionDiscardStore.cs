@@ -85,6 +85,15 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
         INSERT @F SELECT Id FROM cfg.FormulaDef WHERE TableDefId IN (SELECT Id FROM @T);
         DECLARE @H TABLE (Id int PRIMARY KEY);
         INSERT @H SELECT Id FROM cfg.HeaderFieldDef WHERE TemplateVersionId = @v;
+        -- ✎ integ-pi-binding-next AC-0: «сирий» мапінг (без рядка-адресата) на колонку версії, який живлять лише прив'язки
+        -- самої версії (чинні чи зняті), — якір збору цих прив'язок, а не зовнішнє використання: відкидається разом із ними.
+        -- Мапінг, який живлять і прив'язки інших версій, або без жодної прив'язки (заведений людиною), — як і досі, відмова.
+        DECLARE @M TABLE (Id int PRIMARY KEY);
+        INSERT @M SELECT m.Id FROM ext.EntityFieldMap m
+            WHERE m.TargetColumnDefId IN (SELECT Id FROM @C) AND m.TargetRowKey IS NULL
+              AND EXISTS (SELECT 1 FROM ext.CellSourceBinding b WHERE b.EntityFieldMapId = m.Id)
+              AND NOT EXISTS (SELECT 1 FROM ext.CellSourceBinding b
+                              WHERE b.EntityFieldMapId = m.Id AND b.TableDefId NOT IN (SELECT Id FROM @T));
         DECLARE @out TABLE (Tbl nvarchar(128) NOT NULL, N int NOT NULL);
         """;
 
@@ -117,7 +126,8 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
         INSERT @out SELECT N'ext.LegacyRowMapping', COUNT(*) FROM ext.LegacyRowMapping WHERE RowDefId IN (SELECT Id FROM @R);
         INSERT @out SELECT N'doc.DocumentIndexValue', COUNT(*) FROM doc.DocumentIndexValue WHERE ColumnDefId IN (SELECT Id FROM @C);
         INSERT @out SELECT N'calc.MethodologyRequiredInput', COUNT(*) FROM calc.MethodologyRequiredInput WHERE ColumnDefId IN (SELECT Id FROM @C);
-        INSERT @out SELECT N'ext.EntityFieldMap', COUNT(*) FROM ext.EntityFieldMap WHERE TargetColumnDefId IN (SELECT Id FROM @C);
+        INSERT @out SELECT N'ext.EntityFieldMap', COUNT(*) FROM ext.EntityFieldMap
+            WHERE TargetColumnDefId IN (SELECT Id FROM @C) AND Id NOT IN (SELECT Id FROM @M);
         INSERT @out SELECT N'ext.LegacyColumnMapping', COUNT(*) FROM ext.LegacyColumnMapping WHERE ColumnDefId IN (SELECT Id FROM @C);
         INSERT @out SELECT N'ext.RowWindowValue', COUNT(*) FROM ext.RowWindowValue WHERE ColumnDefId IN (SELECT Id FROM @C);
         INSERT @out SELECT N'ext.SourceEventFieldMap', COUNT(*) FROM ext.SourceEventFieldMap WHERE TargetColumnDefId IN (SELECT Id FROM @C);
@@ -168,6 +178,8 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
         -- ✎ D-603: прив'язки комірок до PI (FK_CSB_Column складений — таблиця й колонка однієї версії, тож досить таблиці).
         DELETE FROM ext.CellSourceBinding WHERE TableDefId IN (SELECT Id FROM @T);
         INSERT @out VALUES (N'ext.CellSourceBinding', @@ROWCOUNT);
+        DELETE FROM ext.EntityFieldMap WHERE Id IN (SELECT Id FROM @M);
+        INSERT @out VALUES (N'ext.EntityFieldMap', @@ROWCOUNT);
         DELETE FROM cfg.PermitSheetBindingColumn WHERE BindingId IN (SELECT Id FROM @B) OR SheetColumnDefId IN (SELECT Id FROM @C);
         INSERT @out VALUES (N'cfg.PermitSheetBindingColumn', @@ROWCOUNT);
         DELETE FROM cfg.PermitSheetBinding WHERE Id IN (SELECT Id FROM @B);
@@ -235,7 +247,8 @@ public sealed class TemplateVersionDiscardStore(EcrDbContext db) : ITemplateVers
                 $"Чернетку не можна відкинути: на її структуру посилається запис поза конфігурацією ({ex.Message}).",
                 new Dictionary<string, object?>
                 {
-                    ["messageKey"] = "err.ECR-TMPL-0409.discardVersionInUse",
+                    // ✎ integ-pi-binding-next AC-2: ім'я обмеження — лише в подробицях, текст людині — з каталогу.
+                    ["messageKey"] = "err.ECR-TMPL-0409.discardUsedBy.structure",
                     ["version"] = templateVersionId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     ["usages"] = ConstraintOf(ex.Message),
                 });

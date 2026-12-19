@@ -91,6 +91,28 @@ public sealed class DiscardTemplateVersionHandler(
         await metadataCache.InvalidateAsync(templateVersionId, ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// ✎ integ-pi-binding-next AC-2: вид використання → ключ тексту відмови. Людина бачить, ЩО тримає версію (проєкти,
+    /// дані документів, клон, мапінги джерел, структура інших версій), а не назви таблиць SQL; сирий перелік лишається в
+    /// подробицях (<c>usages</c>) для діагностики. Перший за порядком вид — найважливіший для рішення людини.
+    /// </summary>
+    internal static readonly IReadOnlyList<(string MessageKey, Func<string, bool> Matches)> UsageKinds =
+    [
+        ("err.ECR-TMPL-0409.discardUsedBy.projects", t => t is "doc.Project" or "doc.ProjectTemplateVersion" or "doc.ProjectTemplate"),
+        ("err.ECR-TMPL-0409.discardUsedBy.documents", t => t.StartsWith("doc.", StringComparison.Ordinal) || t.StartsWith("arc.", StringComparison.Ordinal)
+                           || t.StartsWith("wf.", StringComparison.Ordinal) || t is "calc.SubmissionSnapshot" or "ext.CellSourceValue"),
+        ("err.ECR-TMPL-0409.discardUsedBy.clone", t => t is "cfg.TemplateVersion"),
+        ("err.ECR-TMPL-0409.discardUsedBy.mappings", t => t.StartsWith("ext.", StringComparison.Ordinal)),
+    ];
+
+    /// <summary>Ключ тексту відмови для виду використання; решта (структура інших версій, входи методик) — <c>structure</c>.</summary>
+    /// <param name="tables">Таблиці, що тримають версію.</param>
+    internal static string UsageMessageKey(IEnumerable<string> tables)
+    {
+        var list = tables.ToList();
+        return UsageKinds.FirstOrDefault(k => list.Any(k.Matches)).MessageKey ?? "err.ECR-TMPL-0409.discardUsedBy.structure";
+    }
+
     /// <summary>409: версію тримає щось поза її конфігурацією.</summary>
     /// <param name="version">Номер версії.</param>
     /// <param name="usages">Вид використання → кількість.</param>
@@ -105,7 +127,7 @@ public sealed class DiscardTemplateVersionHandler(
             $"Чернетку {version} не можна відкинути: на неї посилаються {list}.",
             new Dictionary<string, object?>
             {
-                ["messageKey"] = "err.ECR-TMPL-0409.discardVersionInUse",
+                ["messageKey"] = UsageMessageKey(usages.Keys),
                 ["version"] = version,
                 ["usages"] = list,
             });

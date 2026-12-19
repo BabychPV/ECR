@@ -766,8 +766,30 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
 
         // ⛔ D-603: мапінг — «якір збору» прив'язок комірок до PI (`ext.CellSourceBinding`, FK Restrict). Без цієї
         // перевірки видалення падало б порушенням FK (500); відмова — та сама 409 стану мапінгу, з числом прив'язок.
+        // ✎ integ-pi-binding-next AC-1: тримають лише ЧИННІ прив'язки. Зняті (IsActive = 0) без даних документів —
+        // слід налаштування (він у журналі структурних змін), видаляються разом із мапінгом; зняті, на яких лежать значення
+        // PI чи позначки ручних значень, — історія документів: мапінг лишається (відмова, вихід — пауза).
         var bindings = await db.CellSourceBindings.AsNoTracking()
-            .CountAsync(b => b.EntityFieldMapId == map.Id, ct).ConfigureAwait(false);
+            .CountAsync(b => b.EntityFieldMapId == map.Id && b.IsActive, ct).ConfigureAwait(false);
+        var history = bindings > 0 ? 0 : await db.CellSourceBindings.AsNoTracking()
+            .CountAsync(
+                b => b.EntityFieldMapId == map.Id
+                     && (db.CellSourceValues.Any(v => v.BindingId == b.Id) || db.CellFormulaOverrides.Any(o => o.BindingId == b.Id)),
+                ct)
+            .ConfigureAwait(false);
+        if (history > 0)
+        {
+            throw new Ecr.Application.Errors.BusinessRuleException(
+                Ecr.Domain.Errors.ErrorCodes.EntityFieldMapStateConflict,
+                $"Мапінг поля «{map.SourceField}» пояснює значення {history} знятих прив'язок у документах: призупиніть його.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-INT-0409.mappingHasBindingHistory",
+                    ["sourceField"] = map.SourceField,
+                    ["bindings"] = history,
+                });
+        }
+
         if (bindings > 0)
         {
             throw new Ecr.Application.Errors.BusinessRuleException(
@@ -780,6 +802,11 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                     ["bindings"] = bindings,
                 });
         }
+
+        // Зняті прив'язки без даних (перевірено вище) — FK Restrict, тож спершу вони; та сама транзакція обробника.
+        await db.CellSourceBindings
+            .Where(b => b.EntityFieldMapId == map.Id && !b.IsActive)
+            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
 
         db.EntityFieldMaps.Remove(map);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);

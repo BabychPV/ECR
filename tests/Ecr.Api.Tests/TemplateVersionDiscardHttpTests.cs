@@ -15,7 +15,7 @@ namespace Ecr.Api.Tests;
 /// </summary>
 /// <remarks>
 /// ⛔ Порядок серверний: право <c>Template.Publish</c> (403) → наявність (404) → стан (409
-/// <c>discardRequiresDraft</c>) → використання (409 <c>discardVersionInUse</c>).
+/// <c>discardRequiresDraft</c>) → використання (409 <c>discardUsedBy.*</c>).
 ///
 /// ⛔ МУТАЦІЙНИЙ ДОКАЗ: прибрати <c>version.EnsureDiscardable()</c> з
 /// <c>DiscardTemplateVersionHandler</c> — червоніє «опубліковану відкинути не можна» (інша відмова замість
@@ -105,7 +105,8 @@ public sealed class TemplateVersionDiscardHttpTests(SqlServerFixture sql)
         using var response = await publisher.DeleteAsync(Url(used.TemplateVersionId)).ConfigureAwait(true);
 
         var refusal = await RefusalAsync(app, response, HttpStatusCode.Conflict, "ECR-TMPL-0409").ConfigureAwait(true);
-        Assert.Equal("err.ECR-TMPL-0409.discardVersionInUse", refusal.MessageKey);
+        // ✎ integ-pi-binding-next AC-2: людині — вид використання з каталогу; сирий перелік лише в подробицях `usages`.
+        Assert.Equal("err.ECR-TMPL-0409.discardUsedBy.projects", refusal.MessageKey);
         Assert.Contains("doc.Project", refusal.Body, StringComparison.Ordinal);
         Assert.Equal(TemplateVersionStatus.Draft, await StatusAsync(used.TemplateVersionId).ConfigureAwait(true));
         Assert.True(await SheetCountAsync(used.TemplateVersionId).ConfigureAwait(true) > 0);
