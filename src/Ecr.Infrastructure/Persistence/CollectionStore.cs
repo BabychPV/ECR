@@ -766,8 +766,38 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
 
         // ⛔ D-603: мапінг — «якір збору» прив'язок комірок до PI (`ext.CellSourceBinding`, FK Restrict). Без цієї
         // перевірки видалення падало б порушенням FK (500); відмова — та сама 409 стану мапінгу, з числом прив'язок.
-        var bindings = await db.CellSourceBindings.AsNoTracking()
-            .CountAsync(b => b.EntityFieldMapId == map.Id, ct).ConfigureAwait(false);
+        // ✎ integ-pi-binding-next AC-1: тримають лише ЧИННІ прив'язки. Зняті (IsActive = 0) без даних документів —
+        // слід налаштування (він у журналі структурних змін), видаляються разом із мапінгом; зняті, на яких лежать значення
+        // PI чи позначки ручних значень, — історія документів: мапінг лишається (відмова, вихід — пауза).
+        // ⛔ Гонка з CreateCellBindings, що бере цей самий мапінг: під RCSI «порахував — видалив» не бачив незакоміченої
+        // прив'язки, і видалення мапінгу падало FK_CSB_Map (500). Тому: рядок мапінгу — XLOCK до коміту (нова прив'язка
+        // чекає на перевірці FK і після коміту отримує 404 fieldMap, а не 500), лічильник — UPDLOCK, HOLDLOCK (читає
+        // останнє закомічене й чекає на чужу незакомічену прив'язку, а не пропускає її знімком).
+        await db.Database
+            .ExecuteSqlInterpolatedAsync($"SELECT 1 FROM ext.EntityFieldMap WITH (XLOCK, ROWLOCK, HOLDLOCK) WHERE Id = {map.Id};", ct)
+            .ConfigureAwait(false);
+        var bindings = await db.Database
+            .SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM ext.CellSourceBinding WITH (UPDLOCK, HOLDLOCK) WHERE EntityFieldMapId = {map.Id} AND IsActive = 1")
+            .SingleAsync(ct).ConfigureAwait(false);
+        var history = bindings > 0 ? 0 : await db.CellSourceBindings.AsNoTracking()
+            .CountAsync(
+                b => b.EntityFieldMapId == map.Id
+                     && (db.CellSourceValues.Any(v => v.BindingId == b.Id) || db.CellFormulaOverrides.Any(o => o.BindingId == b.Id)),
+                ct)
+            .ConfigureAwait(false);
+        if (history > 0)
+        {
+            throw new Ecr.Application.Errors.BusinessRuleException(
+                Ecr.Domain.Errors.ErrorCodes.EntityFieldMapStateConflict,
+                $"Мапінг поля «{map.SourceField}» пояснює значення {history} знятих прив'язок у документах: призупиніть його.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-INT-0409.mappingHasBindingHistory",
+                    ["sourceField"] = map.SourceField,
+                    ["bindings"] = history,
+                });
+        }
+
         if (bindings > 0)
         {
             throw new Ecr.Application.Errors.BusinessRuleException(
@@ -781,8 +811,30 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                 });
         }
 
+        // Зняті прив'язки без даних (перевірено вище) — FK Restrict, тож спершу вони; та сама транзакція обробника.
+        await db.CellSourceBindings
+            .Where(b => b.EntityFieldMapId == map.Id && !b.IsActive)
+            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+
         db.EntityFieldMaps.Remove(map);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 547 })
+        {
+            // Останній рубіж (блокування вище його не мали б допустити): нова прив'язка встигла раніше — та сама 409.
+            db.Entry(map).State = EntityState.Detached;
+            throw new Ecr.Application.Errors.BusinessRuleException(
+                Ecr.Domain.Errors.ErrorCodes.EntityFieldMapStateConflict,
+                $"Мапінг поля «{map.SourceField}» щойно отримав прив'язку комірки до PI: спершу зніміть її.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-INT-0409.mappingHasCellBindings",
+                    ["sourceField"] = map.SourceField,
+                    ["bindings"] = 1,
+                });
+        }
     }
 
     /// <inheritdoc />
@@ -808,6 +860,39 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         return stats is null
             ? new CollectedFieldStats(0, null, null)
             : new CollectedFieldStats(stats.Points, stats.FirstAt, stats.LastAt);
+    }
+
+    /// <inheritdoc />
+    public async Task<int> CountMapsWithCollectedDataAsync(IReadOnlyCollection<int> fieldMapIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(fieldMapIds);
+        if (fieldMapIds.Count == 0)
+        {
+            return 0;
+        }
+
+        // Той самий предикат, що CountCollectedAsync (SourceEntityId + SourcePath = поле мапінгу). ⚡ План перевірено
+        // (SHOWPLAN): на кожен Id — Clustered Index Seek PK_EntityFieldMap → TOP (1) Index Seek UQ_RawDataPoint; без
+        // підказок оптимізатор на малій статистиці обирав Index Scan усього UQ_RawDataPoint (Stream Aggregate по тегах).
+        var ids = JsonSerializer.Serialize(fieldMapIds.Distinct().ToArray());
+        // ToList, не SingleAsync: композиція EF обгорнула б запит підзапитом, а OPTION у підзапиті недопустимий.
+        // SqlQueryRaw з {0} — параметр, не конкатенація (ids — лише int із серіалізатора).
+        var counts = await db.Database
+            .SqlQueryRaw<int>(
+                """
+                SELECT COUNT(*) AS [Value]
+                FROM OPENJSON({0}) WITH (Id int '$') AS i
+                CROSS APPLY (SELECT TOP (1) 1 AS Hit
+                             FROM ext.EntityFieldMap AS m
+                             JOIN ext.RawDataPoint AS r ON r.SourceEntityId = m.SourceEntityId AND r.SourcePath = m.SourceField
+                             WHERE m.Id = i.Id) AS p
+                OPTION (LOOP JOIN, FORCE ORDER)
+                """,
+                ids)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return counts.Single();
     }
 
     /// <inheritdoc />

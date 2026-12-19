@@ -22,6 +22,9 @@ public sealed partial class ErrorTitleOverrideKeysTests
         // R5-E1 / E1-04: загальний err.ECR-SYS-0503 — «Система виконує архівацію»; для тимчасового
         // збою БД (503 з Retry-After) потрібен власний заголовок, тож перекриття задумане.
         "err.ECR-SYS-0503.databaseBusy.title",
+        // integ-pi-binding-next AC-1: загальний err.ECR-INT-0409 — «The mapping is not in that state»; для прив'язки до таблиці
+        // Q-17 мапінгу ще немає, тож заголовок бреше — перекриття задумане.
+        "err.ECR-INT-0409.bindingRoutedTable.title",
         // R6-X5 / X5-01: загальний err.ECR-USR-0409 — «User name already in use»; для Windows-входу з ім'ям,
         // зайнятим записом з іншим SID, і для зайнятого SID він бреше, тож перекриття задумане.
         "err.ECR-USR-0409.windowsSidMismatch.title",
