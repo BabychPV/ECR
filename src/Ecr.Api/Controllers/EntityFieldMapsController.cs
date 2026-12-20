@@ -8,16 +8,16 @@ using Ecr.Api.Security;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Мапінг поля зовнішнього джерела на колонку документа або поле реєстру
+/// Mapping of an external source field to a document column or a registry field
 /// (<c>ext.EntityFieldMap</c>).
 /// </summary>
 /// <remarks>
-/// ⛔ Прогалина 1 директиви паритету зі старою системою. До цього контролера
-/// заведення мапінгу мало лише один шлях — ручний SQL: домен мав фабрики
+/// ⛔ Gap 1 of the parity directive with the old system. Before this controller,
+/// creating a mapping had only one path - manual SQL: the domain had factories
 /// (<see cref="EntityFieldMap.ToColumn"/>, <see cref="EntityFieldMap.ToRegistryField"/>),
-/// але жоден обробник застосунку не викликав їх поза тестами. Перегляд
-/// (<c>GET /api/v1/sources/{id}/mapping/preview</c>) лишається READ-ONLY і не
-/// чіпається.
+/// but no application handler called them outside tests. The preview
+/// (<c>GET /api/v1/sources/{id}/mapping/preview</c>) remains READ-ONLY and is
+/// not touched.
 /// </remarks>
 [ApiController]
 [Route("api/v1/entity-field-maps")]
@@ -29,11 +29,11 @@ public sealed class EntityFieldMapsController(
     DeleteEntityFieldMapHandler delete) : ControllerBase
 {
     /// <summary>
-    /// Заводить мапінг. Право <c>Integration.Manage</c>.
-    /// Друга пара (сутність, поле) з тим самим полем - <c>409 ECR-INT-0409</c>.
+    /// Creates a mapping. Right <c>Integration.Manage</c>.
+    /// A second (entity, field) pair with the same field - <c>409 ECR-INT-0409</c>.
     /// </summary>
-    /// <param name="request">Сутність джерела разом із налаштуванням мапінгу.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="request">Source entity together with the mapping setup.</param>
+    /// <param name="ct">Cancellation.</param>
     [RejectTrashedSource(SourceDeletionKind.SourceEntity, Body = "SourceEntityId")]
     [HttpPost]
     [ProducesResponseType<EntityFieldMapDto>(StatusCodes.Status200OK)]
@@ -59,14 +59,14 @@ public sealed class EntityFieldMapsController(
     }
 
     /// <summary>
-    /// Призупиняє мапінг. Право <c>Integration.Manage</c> (<c>BE-27</c>).
+    /// Suspends a mapping. Right <c>Integration.Manage</c> (<c>BE-27</c>).
     /// </summary>
-    /// <param name="id">Мапінг.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Mapping.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⛔ Пауза — не видалення: мапінг лишається на місці разом з одиницями й
-    /// адресою рядка, а збір за ним перестає писати значення. Це і є штатний
-    /// вихід для мапінгу, який уже зібрав дані й тому не видаляється.
+    /// ⛔ A pause is not a deletion: the mapping stays in place together with its units and
+    /// row address, but collection stops writing values through it. This is the standard
+    /// way out for a mapping that has already collected data and therefore is not deleted.
     /// </remarks>
     [HttpPost("{id:int}/pause")]
     [ProducesResponseType<EntityFieldMapDto>(StatusCodes.Status200OK)]
@@ -77,10 +77,10 @@ public sealed class EntityFieldMapsController(
         => Ok(await pause.HandleAsync(id, paused: true, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Повертає призупинений мапінг у збір. Право <c>Integration.Manage</c>.
+    /// Returns a suspended mapping to collection. Right <c>Integration.Manage</c>.
     /// </summary>
-    /// <param name="id">Мапінг.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Mapping.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpPost("{id:int}/resume")]
     [ProducesResponseType<EntityFieldMapDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -90,17 +90,17 @@ public sealed class EntityFieldMapsController(
         => Ok(await pause.HandleAsync(id, paused: false, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Приймає нову одиницю джерела (<c>ФВ-16.9</c>). Право <c>Integration.Manage</c>.
+    /// Accepts a new source unit (<c>FV-16.9</c>). Right <c>Integration.Manage</c>.
     /// </summary>
-    /// <param name="id">Мапінг.</param>
-    /// <param name="request">Одиниця, яку джерело віддає тепер.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Mapping.</param>
+    /// <param name="request">The unit the source returns now.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⛔ Зміна одиниці в джерелі ЗУПИНЯЄ збір (<c>ECR-INT-0422</c>) і не
-    /// приймається кодом: мовчазна конверсія «як здається» дає правдоподібні
-    /// числа, помилку в яких знаходять на звірці через місяць. Ця дія — єдиний
-    /// вихід із того стану, і тому вона лишає слід у журналі безпеки: хто,
-    /// коли, з якої одиниці на яку.
+    /// ⛔ A unit change at the source STOPS collection (<c>ECR-INT-0422</c>) and is not
+    /// accepted by code: a silent conversion "as it seems" gives plausible
+    /// numbers whose errors are found at reconciliation a month later. This action is the only
+    /// way out of that state, and therefore it leaves a trace in the security journal: who,
+    /// when, from which unit to which.
     /// </remarks>
     [HttpPost("{id:int}/accept-unit-change")]
     [ProducesResponseType<EntityFieldMapDto>(StatusCodes.Status200OK)]
@@ -115,17 +115,17 @@ public sealed class EntityFieldMapsController(
             .ConfigureAwait(false));
 
     /// <summary>
-    /// Видаляє мапінг. Право <c>Integration.Manage</c> (<c>BE-27</c>).
+    /// Deletes a mapping. Right <c>Integration.Manage</c> (<c>BE-27</c>).
     /// </summary>
-    /// <param name="id">Мапінг.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Mapping.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⛔ Мапінг, за яким уже зібрано дані, НЕ видаляється —
-    /// <c>409 ECR-INT-0409</c> з лічильником точок і межами вікна в
-    /// <c>details</c>. Мовчазне зникнення лишило б точки
-    /// <c>ext.RawDataPoint</c> без пояснення того, у якій вони одиниці й куди
-    /// лягали. Клієнт у відповідь пропонує паузу, а не повтор запиту — той
-    /// самий шаблон, що й «на запис довідника посилаються N комірок».
+    /// ⛔ A mapping through which data has already been collected is NOT deleted -
+    /// <c>409 ECR-INT-0409</c> with the point count and window bounds in
+    /// <c>details</c>. A silent disappearance would leave <c>ext.RawDataPoint</c> points
+    /// without any explanation of their unit and where they
+    /// were written. In response the client offers a pause rather than a retry - the same
+    /// pattern as "N cells reference the reference-book record".
     /// </remarks>
     [HttpDelete("{id:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -140,25 +140,25 @@ public sealed class EntityFieldMapsController(
     }
 }
 
-/// <summary>Запит на приймання зміни одиниці джерела (<c>ФВ-16.9</c>).</summary>
+/// <summary>Request to accept a source unit change (<c>FV-16.9</c>).</summary>
 /// <param name="SourceUnitId">
-/// Одиниця довідника, яку джерело віддає тепер; <c>null</c> — та, що помітив збір
+/// The reference-book unit the source returns now; <c>null</c> - the one the collection noticed
 /// (<c>pendingSourceUnitChange.actualUnitId</c>).
 /// </param>
 public sealed record AcceptSourceUnitChangeRequest(int? SourceUnitId);
 
-/// <summary>Запит на створення мапінгу.</summary>
-/// <param name="SourceEntityId">Сутність джерела.</param>
-/// <param name="SourceField">Поле або тег у джерелі.</param>
-/// <param name="TargetKind">Куди лягає значення: колонка чи поле реєстру.</param>
-/// <param name="TargetColumnDefId">Колонка-ціль; обов'язкове для <see cref="FieldTargetKind.Column"/>.</param>
+/// <summary>Request to create a mapping.</summary>
+/// <param name="SourceEntityId">Source entity.</param>
+/// <param name="SourceField">Field or tag in the source.</param>
+/// <param name="TargetKind">Where the value goes: a column or a registry field.</param>
+/// <param name="TargetColumnDefId">Target column; required for <see cref="FieldTargetKind.Column"/>.</param>
 /// <param name="TargetRegistryFieldDefId">
-/// Поле реєстру-ціль; обов'язкове для <see cref="FieldTargetKind.RegistryField"/>.
+/// Target registry field; required for <see cref="FieldTargetKind.RegistryField"/>.
 /// </param>
-/// <param name="SourceUnitId">Одиниця ДЖЕРЕЛА (ФВ-16.9); <c>null</c> — безрозмірне.</param>
-/// <param name="TargetUnitId">Одиниця, у якій значення лягає в ECR; <c>null</c> — безрозмірне.</param>
-/// <param name="TargetRowKey">Рядок-адресат (<c>D-118</c>); <c>null</c> — не матеріалізується.</param>
-/// <param name="Aggregation">Спосіб згортання точок періоду; обов'язковий разом із <paramref name="TargetRowKey"/>.</param>
+/// <param name="SourceUnitId">SOURCE unit (FV-16.9); <c>null</c> - dimensionless.</param>
+/// <param name="TargetUnitId">Unit in which the value is stored in ECR; <c>null</c> - dimensionless.</param>
+/// <param name="TargetRowKey">Destination row (<c>D-118</c>); <c>null</c> - not materialized.</param>
+/// <param name="Aggregation">How period points are collapsed; required together with <paramref name="TargetRowKey"/>.</param>
 public sealed record CreateEntityFieldMapRequest(
     int SourceEntityId,
     string SourceField,

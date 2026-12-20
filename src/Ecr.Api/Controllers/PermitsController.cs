@@ -7,10 +7,10 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Дозволи (екземпляри типів): перелік, шапка, життєвий цикл <c>Draft → Active → Expired</c>, поновлення (Permits, PM-04).
-/// Читання - <c>Registry.View</c>, запис - <c>Registry.EditData</c> (або ресурсний грант на реєстр шапки типу).
-/// Рядки таблиць дозволу читаються й пишуться наявними <c>/registries/{PRM_…}/rows?parentEntryId=</c> та
-/// <c>entries/batch</c> - власних ендпоінтів рядків немає.
+/// Permits (instances of types): list, header, lifecycle <c>Draft → Active → Expired</c>, renewal (Permits, PM-04).
+/// Read - <c>Registry.View</c>, write - <c>Registry.EditData</c> (or a resource grant on the type header registry).
+/// Permit table rows are read and written through the existing <c>/registries/{PRM_…}/rows?parentEntryId=</c> and
+/// <c>entries/batch</c> - there are no dedicated row endpoints.
 /// </summary>
 [ApiController]
 [Route("api/v1/permits")]
@@ -26,14 +26,14 @@ public sealed class PermitsController(
     RenewPermitHandler renew,
     GetPermitUsagesHandler usages) : ControllerBase
 {
-    /// <summary>Перелік дозволів (усі доступні типи). Право <c>Registry.View</c>.</summary>
-    /// <param name="type">Код типу.</param>
-    /// <param name="status"><c>Draft</c>, <c>Active</c> або <c>Expired</c> на <paramref name="asOf"/>.</param>
-    /// <param name="q">Підрядок номера, розташування чи назви типу.</param>
-    /// <param name="asOf">Дата, на яку рахується стан (типово сьогодні, UTC).</param>
-    /// <param name="limit">Розмір сторінки 1..500 (типово 500: екран рахує підсумки з повного переліку).</param>
-    /// <param name="cursor">Id останнього дозволу попередньої сторінки.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>List of permits (all accessible types). Right <c>Registry.View</c>.</summary>
+    /// <param name="type">Type code.</param>
+    /// <param name="status"><c>Draft</c>, <c>Active</c> or <c>Expired</c> as of <paramref name="asOf"/>.</param>
+    /// <param name="q">Substring of number, location or type name.</param>
+    /// <param name="asOf">Date as of which the state is computed (default today, UTC).</param>
+    /// <param name="limit">Page size 1..500 (default 500: the screen computes totals from the full list).</param>
+    /// <param name="cursor">Id of the last permit of the previous page.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet]
     [ProducesResponseType<PagedResult<PermitListItemDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
@@ -42,9 +42,9 @@ public sealed class PermitsController(
         [FromQuery] int limit, [FromQuery] string? cursor, CancellationToken ct)
         => Ok(await list.HandleAsync(new CursorRequest(limit == 0 ? CursorRequest.MaxLimit : limit, cursor), type, status, q, asOf, ct).ConfigureAwait(false));
 
-    /// <summary>Заводить дозвіл ЧЕРНЕТКОЮ за опублікованим типом. Право <c>Registry.EditData</c>.</summary>
-    /// <param name="request">Тип, номер, розташування, дати.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Creates a permit as a DRAFT under a published type. Right <c>Registry.EditData</c>.</summary>
+    /// <param name="request">Type, number, location, dates.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpPost]
     [ProducesResponseType<PermitDto>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -56,10 +56,10 @@ public sealed class PermitsController(
         return CreatedAtAction(nameof(Get), new { id = created.Id }, created);
     }
 
-    /// <summary>Дозвіл: шапка, стан, таблиці з підсумками. Право <c>Registry.View</c>.</summary>
-    /// <param name="id">Ідентифікатор дозволу.</param>
-    /// <param name="asOf">Дата, на яку рахується стан (типово сьогодні, UTC).</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>A permit: header, state, tables with totals. Right <c>Registry.View</c>.</summary>
+    /// <param name="id">Permit identifier.</param>
+    /// <param name="asOf">Date as of which the state is computed (default today, UTC).</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet("{id:long}")]
     [ProducesResponseType<PermitDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -67,13 +67,13 @@ public sealed class PermitsController(
         => Ok(await get.HandleAsync(id, asOf, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// «Де використано»: документи, період, аркуш-таблиця-рядок чи поле шапки, де дозвіл обрано значенням. Право
-    /// <c>Registry.View</c>; у відповідь потрапляють лише документи проєктів, які читач бачить (<c>Document.View</c>).
+    /// "Where used": documents, period, sheet-table-row or header field where the permit is chosen as a value. Right
+    /// <c>Registry.View</c>; the response includes only documents of projects the reader can see (<c>Document.View</c>).
     /// </summary>
-    /// <param name="id">Ідентифікатор дозволу.</param>
-    /// <param name="periodKey">Лише цей період (<c>YYYYNN</c>): комірки періоду й шапки документів з таблицями в ньому.</param>
-    /// <param name="limit">Розмір переліку 1..500 (типово 200); лічильники рахують усе.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="id">Permit identifier.</param>
+    /// <param name="periodKey">Only this period (<c>YYYYNN</c>): period cells and headers of documents with tables in it.</param>
+    /// <param name="limit">List size 1..500 (default 200); counters count everything.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet("{id:long}/usages")]
     [ProducesResponseType<PermitUsageDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -83,12 +83,12 @@ public sealed class PermitsController(
         => Ok(await usages.HandleAsync(id, periodKey, limit, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Змінює шапку чернетки чи чинного дозволу (не закінченого). Право <c>Registry.EditData</c>. Токен
-    /// <c>rowVersion</c> - з останнього читання.
+    /// Changes the header of a draft or a current permit (not expired). Right <c>Registry.EditData</c>. The
+    /// <c>rowVersion</c> token is from the last read.
     /// </summary>
-    /// <param name="id">Ідентифікатор дозволу.</param>
-    /// <param name="request">Нові значення шапки й токен.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="id">Permit identifier.</param>
+    /// <param name="request">New header values and token.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpPut("{id:long}")]
     [ProducesResponseType<PermitDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -97,9 +97,9 @@ public sealed class PermitsController(
     public async Task<ActionResult<PermitDto>> Update(long id, [FromBody] UpdatePermitRequest request, CancellationToken ct)
         => Ok(await update.HandleAsync(id, request, ct).ConfigureAwait(false));
 
-    /// <summary>Видаляє чернетку разом із рядками її таблиць. Право <c>Registry.EditData</c>.</summary>
-    /// <param name="id">Ідентифікатор дозволу.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Deletes a draft together with the rows of its tables. Right <c>Registry.EditData</c>.</summary>
+    /// <param name="id">Permit identifier.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpDelete("{id:long}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -110,9 +110,9 @@ public sealed class PermitsController(
         return NoContent();
     }
 
-    /// <summary>Активує чернетку (<c>Draft → Active</c>) з перевіркою перетину чинних. Право <c>Registry.EditData</c>.</summary>
-    /// <param name="id">Ідентифікатор дозволу.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Activates a draft (<c>Draft → Active</c>) with an overlap check against current ones. Right <c>Registry.EditData</c>.</summary>
+    /// <param name="id">Permit identifier.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpPost("{id:long}/activate")]
     [ProducesResponseType<PermitDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -121,10 +121,10 @@ public sealed class PermitsController(
     public async Task<ActionResult<PermitDto>> Activate(long id, CancellationToken ct)
         => Ok(await activate.HandleAsync(id, ct).ConfigureAwait(false));
 
-    /// <summary>Достроково завершує чинний дозвіл. Право <c>Registry.EditData</c>.</summary>
-    /// <param name="id">Ідентифікатор дозволу.</param>
-    /// <param name="request">Причина (від 10 символів) і дата завершення.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Ends a current permit early. Right <c>Registry.EditData</c>.</summary>
+    /// <param name="id">Permit identifier.</param>
+    /// <param name="request">Reason (at least 10 characters) and end date.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpPost("{id:long}/end")]
     [ProducesResponseType<PermitDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -134,12 +134,12 @@ public sealed class PermitsController(
         => Ok(await end.HandleAsync(id, request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Поновлює дозвіл: нова чернетка з копією шапки й усіх рядків; початок = кінець поточного. Право
-    /// <c>Registry.EditData</c>. Тіло необов'язкове.
+    /// Renews a permit: a new draft with a copy of the header and all rows; start = end of the current one. Right
+    /// <c>Registry.EditData</c>. The body is optional.
     /// </summary>
-    /// <param name="id">Ідентифікатор дозволу.</param>
-    /// <param name="request">Необов'язковий кінець нового дозволу.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="id">Permit identifier.</param>
+    /// <param name="request">Optional end of the new permit.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpPost("{id:long}/renew")]
     [ProducesResponseType<PermitDto>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

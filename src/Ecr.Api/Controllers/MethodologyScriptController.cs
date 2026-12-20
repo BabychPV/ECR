@@ -8,12 +8,12 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Скрипт версії методології («ECR Script», MS): читання, збереження, перевірка, перегляд на документі,
-/// форматування константи.
+/// Script of a methodology version ("ECR Script", MS): read, save, check, preview on a document,
+/// constant formatting.
 /// </summary>
 /// <remarks>
-/// ⛔ Кожна дія спершу звіряє, що версія належить методології з адреси (<see cref="MethodologyVersionScope"/>:
-/// право, потім належність) — так само, як дії <c>MethodologiesController</c> над версією.
+/// ⛔ Each action first verifies that the version belongs to the methodology from the address (<see cref="MethodologyVersionScope"/>:
+/// right, then ownership) - the same as <c>MethodologiesController</c> actions on a version.
 /// </remarks>
 [ApiController]
 [Route("api/v1/methodologies/{id:int}/versions/{vid:int}/script")]
@@ -27,10 +27,10 @@ public sealed class MethodologyScriptController(
     MethodologyVersionScope scope,
     ScriptRunGate gate) : ControllerBase
 {
-    /// <summary>Скрипт версії: текст, хеш, діагностики, структура. Право <c>Calculation.View</c>.</summary>
-    /// <param name="id">Методологія.</param>
-    /// <param name="vid">Версія.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Version script: text, hash, diagnostics, structure. Right <c>Calculation.View</c>.</summary>
+    /// <param name="id">Methodology.</param>
+    /// <param name="vid">Version.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet]
     [ProducesResponseType<MethodologyScriptDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -42,16 +42,16 @@ public sealed class MethodologyScriptController(
     }
 
     /// <summary>
-    /// Зберігає текст скрипта чернетки. Право <c>Calculation.EditFormula</c>.
+    /// Saves the draft script text. Right <c>Calculation.EditFormula</c>.
     /// </summary>
-    /// <param name="id">Методологія.</param>
-    /// <param name="vid">Версія-чернетка з рушієм <c>Script</c>.</param>
-    /// <param name="request">Текст і, за потреби, хеш, з якого редактор виходив.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="id">Methodology.</param>
+    /// <param name="vid">Draft version with the <c>Script</c> engine.</param>
+    /// <param name="request">Text and, if needed, the hash the editor started from.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// Текст зберігається завжди, навіть із помилками; виходи, речовини, імпорти й таблиці читання
-    /// матеріалізуються лише коли діагностик немає. Не чернетка чи не скрипт — <c>409 scriptNotEditable</c>;
-    /// <c>expectedHash</c> не збігся — <c>409 scriptChanged</c>.
+    /// The text is always saved, even with errors; outputs, substances, imports and read tables
+    /// are materialized only when there are no diagnostics. Not a draft or not a script - <c>409 scriptNotEditable</c>;
+    /// <c>expectedHash</c> did not match - <c>409 scriptChanged</c>.
     /// </remarks>
     [HttpPut]
     [ProducesResponseType<MethodologyScriptDto>(StatusCodes.Status200OK)]
@@ -67,13 +67,13 @@ public sealed class MethodologyScriptController(
         return Ok(await save.HandleAsync(vid, request.Text, request.ExpectedHash, ct).ConfigureAwait(false));
     }
 
-    /// <summary>Перевіряє текст, нічого не зберігаючи. Право <c>Calculation.View</c>; межа 120/хв на користувача (PSS-21).</summary>
-    /// <param name="id">Методологія.</param>
-    /// <param name="vid">Версія.</param>
-    /// <param name="request">Текст скрипта.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Checks the text without saving anything. Right <c>Calculation.View</c>; limit 120/min per user (PSS-21).</summary>
+    /// <param name="id">Methodology.</param>
+    /// <param name="vid">Version.</param>
+    /// <param name="request">Script text.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpPost("validate")]
-    [EnableRateLimiting(ScriptCheckRateLimitPolicy.PolicyName)] // PSS-21: кошик перевірок, спільний із format-const
+    [EnableRateLimiting(ScriptCheckRateLimitPolicy.PolicyName)] // PSS-21: the checks bucket, shared with format-const
     [ProducesResponseType<ScriptValidationDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
@@ -87,14 +87,14 @@ public sealed class MethodologyScriptController(
         return Ok(await validate.HandleAsync(vid, request.Text, ct).ConfigureAwait(false));
     }
 
-    /// <summary>Прогін скрипта на документі «насухо»: що вибрано, що пораховано. Право <c>Calculation.View</c>, доступ до документа й <c>Document.View</c>; межа 30/хв на користувача (PSS-21).</summary>
-    /// <param name="id">Методологія.</param>
-    /// <param name="vid">Версія.</param>
-    /// <param name="request">Текст (порожній — збережений), документ, період, таблиця, кількість рядків.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <remarks>Нічого не записує. Текст із діагностиками не виконується — повертаються лише діагностики. Понад 30 с — 422 scriptPreviewTimeout.</remarks>
+    /// <summary>Dry run of the script on a document: what was selected, what was computed. Right <c>Calculation.View</c>, access to the document and <c>Document.View</c>; limit 30/min per user (PSS-21).</summary>
+    /// <param name="id">Methodology.</param>
+    /// <param name="vid">Version.</param>
+    /// <param name="request">Text (empty - the saved one), document, period, table, row count.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>Writes nothing. Text with diagnostics is not executed - only the diagnostics are returned. Over 30 s - 422 scriptPreviewTimeout.</remarks>
     [HttpPost("preview")]
-    [EnableRateLimiting(ScriptAuthoringRateLimitPolicy.PolicyName)] // PSS-21: кошик прогонів, спільний із паритетом
+    [EnableRateLimiting(ScriptAuthoringRateLimitPolicy.PolicyName)] // PSS-21: the runs bucket, shared with parity
     [ProducesResponseType<ScriptPreviewDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -110,13 +110,13 @@ public sealed class MethodologyScriptController(
         return Ok(await preview.HandleAsync(vid, request, ct).ConfigureAwait(false));
     }
 
-    /// <summary>Канонічний друк літерала константи для редактора таблиць коефіцієнтів. Право <c>Calculation.View</c>; межа 120/хв на користувача (PSS-21).</summary>
-    /// <param name="id">Методологія.</param>
-    /// <param name="vid">Версія.</param>
-    /// <param name="request">Літерал константи: число, рядок або мапа.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Canonical printing of a constant literal for the coefficient table editor. Right <c>Calculation.View</c>; limit 120/min per user (PSS-21).</summary>
+    /// <param name="id">Methodology.</param>
+    /// <param name="vid">Version.</param>
+    /// <param name="request">Constant literal: number, string or map.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpPost("format-const")]
-    [EnableRateLimiting(ScriptCheckRateLimitPolicy.PolicyName)] // PSS-21: той самий кошик, що validate
+    [EnableRateLimiting(ScriptCheckRateLimitPolicy.PolicyName)] // PSS-21: the same bucket as validate
     [ProducesResponseType<FormatConstDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]

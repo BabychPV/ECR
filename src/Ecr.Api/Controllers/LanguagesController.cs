@@ -4,43 +4,43 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Мови інтерфейсу з реєстру.</summary>
+/// <summary>Interface languages from the registry.</summary>
 /// <remarks>
-/// ⛔ Окремий контролер, а не дія в <c>UiStringsController</c>: там маршрут
-/// <c>{lang}</c> займає перший сегмент, і <c>/api/v1/ui-strings/languages</c>
-/// читалося б як «каталог мовою languages». Літерал виграв би в маршрутизації,
-/// але тільки доти, доки хтось не переставить атрибути.
+/// ⛔ A separate controller rather than an action in <c>UiStringsController</c>: there the route
+/// <c>{lang}</c> takes the first segment, and <c>/api/v1/ui-strings/languages</c>
+/// would read as "the catalog in language languages". The literal would win in routing,
+/// but only until someone reorders the attributes.
 ///
-/// ⚠ Ендпоінт з'явився через `ФВ-14.9`: «додавання мови — запис у реєстр, не
-/// збірка клієнта». Обіцянку тримав сервер (переклад приймається будь-якою
-/// мовою) і не тримав клієнт: перелік мов не віддавав ніхто, тому поле
-/// локалізованої назви і редактор перекладів довелося б зашити константою
-/// <c>['en','ru','kz']</c> — тобто зробити рівно те, що вимога забороняє.
+/// ⚠ The endpoint appeared because of `FV-14.9`: "adding a language is a registry entry, not a
+/// client build". The server kept the promise (a translation is accepted in any
+/// language) and the client did not: nobody returned the list of languages, so the localized-name field
+/// and the translation editor would have had to be hardcoded with the constant
+/// <c>['en','ru','kz']</c> - i.e. do exactly what the requirement forbids.
 /// </remarks>
 [ApiController]
 [Route("api/v1/languages")]
 [Authorize]
 public sealed class LanguagesController(IUiStringCatalog catalog) : ControllerBase
 {
-    /// <summary>Увімкнені мови в порядку показу.</summary>
+    /// <summary>Enabled languages in display order.</summary>
     /// <remarks>
-    /// Без права: перелік мов не є таємницею, а потрібен кожному екрану, що
-    /// має локалізовану назву.
+    /// No right needed: the language list is not a secret, and it is needed by every screen that
+    /// has a localized name.
     ///
-    /// ⛔ ✎ 2026-09-19 (<c>BE-07</c>): речення «анонімно теж не віддається —
-    /// сторінка входу обирає мову з браузера і збереженого вибору, реєстр їй не
-    /// потрібен» БІЛЬШЕ НЕ ЧИННЕ і тому прибране, а не лишене поруч із новою
-    /// правдою. Макет екрана входу дає вибір мови явним перемикачем, а не лише
-    /// вгадуванням із браузера, і перелік для нього віддає анонімний
+    /// ⛔ ✎ 2026-09-19 (<c>BE-07</c>): the sentence "it is not returned anonymously either -
+    /// the sign-in page picks the language from the browser and the saved choice, it does not
+    /// need the registry" is NO LONGER VALID and is therefore removed rather than left next to the new
+    /// truth. The sign-in screen mockup gives a language choice as an explicit switch, not only
+    /// guessing from the browser, and the anonymous list for it is returned by
     /// <c>GET /api/v1/public/bootstrap</c> (<see cref="PublicController"/>).
-    /// ЦЕЙ маршрут лишається закритим: він обслуговує редактор перекладів і
-    /// поля локалізованих назв, тобто вже автентифіковані екрани, і відкривати
-    /// його заради екрана входу не було потреби.
+    /// THIS route stays closed: it serves the translation editor and
+    /// localized-name fields, i.e. already authenticated screens, and opening
+    /// it for the sign-in screen was not necessary.
     ///
-    /// ✎ AN-40 / L9-13: кожна мова несе <c>hasTranslations</c> — перемикач мови в меню користувача більше не тягне
-    /// повні каталоги всіх мов, щоб вирішити, які показувати.
+    /// ✎ AN-40 / L9-13: each language carries <c>hasTranslations</c> - the language switcher in the user menu no longer pulls
+    /// the full catalogs of all languages to decide which to show.
     /// </remarks>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<LanguageDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> List(CancellationToken ct)

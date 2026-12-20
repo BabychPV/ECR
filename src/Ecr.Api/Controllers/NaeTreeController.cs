@@ -35,7 +35,7 @@ public sealed class NaeTreeController(
     /// <c>dryRun</c> builds the report without writing anything (not even the registry). The first applied call also creates
     /// the registry <c>NAE_TREE</c> (levels, fields, composite key) when it does not exist.
     /// </remarks>
-    [RejectTrashedSource(SourceDeletionKind.DataSource, Body = "DataSourceId")] // ✎ #1300: з'єднання з кошика — не ціль
+    [RejectTrashedSource(SourceDeletionKind.DataSource, Body = "DataSourceId")] // ✎ #1300: a trashed connection is not a valid target
     [HttpPost("nae-tree/af-import")]
     [ProducesResponseType<NaeAfImportReport>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]

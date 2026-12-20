@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Стан фонових задач.</summary>
+/// <summary>State of background jobs.</summary>
 [ApiController]
 [Route("api/v1/jobs")]
 [Authorize]
@@ -16,42 +16,42 @@ public sealed class JobsController(
     CancelJobHandler cancel) : ControllerBase
 {
     /// <summary>
-    /// Останні фонові задачі. Право <c>System.ViewHealth</c> — або
-    /// <c>mine=true</c> для ВЛАСНИХ задач (BE-08).
+    /// Latest background jobs. Right <c>System.ViewHealth</c> - or
+    /// <c>mine=true</c> for OWN jobs (BE-08).
     /// </summary>
     /// <param name="state">
-    /// Стан задачі: <c>Queued</c>, <c>Running</c>, <c>Succeeded</c>,
-    /// <c>Failed</c>, <c>Cancelled</c>. Невідомий — <c>422</c>, а не порожній
-    /// перелік.
+    /// Job state: <c>Queued</c>, <c>Running</c>, <c>Succeeded</c>,
+    /// <c>Failed</c>, <c>Cancelled</c>. Unknown - <c>422</c>, not an empty
+    /// list.
     /// </param>
-    /// <param name="code">Код (тип) задачі, як у <c>JobSummary.jobCode</c>.</param>
-    /// <param name="mine">Лише власні задачі; не вимагає <c>System.ViewHealth</c>.</param>
-    /// <param name="limit">Скільки повернути, 1…50.</param>
-    /// <param name="hideRoutine">Без успішних перерахунків формул — для шухляди «Мої задачі».</param>
+    /// <param name="code">Job code (type), as in <c>JobSummary.jobCode</c>.</param>
+    /// <param name="mine">Own jobs only; does not require <c>System.ViewHealth</c>.</param>
+    /// <param name="limit">How many to return, 1…50.</param>
+    /// <param name="hideRoutine">Without successful formula recalculations - for the "My tasks" drawer.</param>
     /// <param name="projectId">
-    /// Лише задачі проєкту: документні — його документів, а також перерахунки всього проєкту.
+    /// Only jobs of the project: document jobs - of its documents, as well as recalculations of the whole project.
     /// </param>
-    /// <param name="parentJobId">Лише дочірні задачі цього розкладу (перерахунок проєкту → документи).</param>
-    /// <param name="hideChildren">Без дочірніх задач розкладу — перерахунок проєкту одним рядком.</param>
+    /// <param name="parentJobId">Only child jobs of this schedule (project recalculation -> documents).</param>
+    /// <param name="hideChildren">Without child jobs of the schedule - a project recalculation as a single row.</param>
     /// <param name="kind">
-    /// Вид задачі: <c>projectRecalculation</c> або <c>documentRecalculation</c>. Невідомий — <c>422</c>.
+    /// Job kind: <c>projectRecalculation</c> or <c>documentRecalculation</c>. Unknown - <c>422</c>.
     /// </param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⛔ Без цього ендпоінта збій задачі був видимий лише тому, хто вже знає
-    /// її GUID: перелік — єдиний спосіб дізнатися, ЩО впало, а не лише
-    /// перевірити те, про що вже здогадався (`ФВ-12.4`).
+    /// ⛔ Without this endpoint a job failure was visible only to someone who already knows
+    /// its GUID: the list is the only way to find out WHAT failed, rather than merely
+    /// check what one has already guessed (`FV-12.4`).
     /// <para>
-    /// ⛔ <b>Автора задачі НЕ МОЖНА назвати з запиту.</b> Дія не має і не
-    /// матиме параметра з ідентифікатором користувача: <c>mine=true</c> —
-    /// межа доступу (власні задачі видно без <c>System.ViewHealth</c>, Q-156),
-    /// і параметр «чиї задачі» перетворив би це звільнення на спосіб читати
-    /// чужу чергу. Власник береться лише з <c>ICurrentUser</c> в обробнику.
+    /// ⛔ <b>The job's author CANNOT be named from the request.</b> The action does not have and
+    /// will not have a user-identifier parameter: <c>mine=true</c> is
+    /// an access boundary (own jobs are visible without <c>System.ViewHealth</c>, Q-156),
+    /// and a "whose jobs" parameter would turn this exemption into a way to read
+    /// someone else's queue. The owner is taken only from <c>ICurrentUser</c> in the handler.
     /// </para>
     /// <para>
-    /// ⛔ Без <c>mine</c> і без права — <c>403</c>, а не порожній перелік:
-    /// «задач немає» і «вам їх не показують» — різні відповіді, і перша з них
-    /// тут була б неправдою.
+    /// ⛔ Without <c>mine</c> and without the right - <c>403</c>, not an empty list:
+    /// "there are no jobs" and "they are not shown to you" are different responses, and the first
+    /// would be untrue here.
     /// </para>
     /// </remarks>
     [HttpGet]
@@ -76,12 +76,12 @@ public sealed class JobsController(
             .ConfigureAwait(false));
 
     /// <summary>
-    /// Стан задачі за її ідентифікатором. Право <c>System.ViewHealth</c>.
+    /// Job state by its identifier. Right <c>System.ViewHealth</c>.
     /// </summary>
     /// <remarks>
-    /// Усе, що довше за ~5 с, іде у фон і повертає <c>jobId</c>; саме через цей
-    /// ендпоінт UI показує прогрес. Задача, якої немає, — це 404, а не порожній
-    /// стан: інакше клієнт нескінченно опитував би неіснуючий ідентифікатор.
+    /// Anything longer than ~5 s goes to the background and returns <c>jobId</c>; the UI shows progress
+    /// through this endpoint. A job that does not exist is a 404, not an empty
+    /// state: otherwise the client would poll a non-existent identifier forever.
     /// </remarks>
     [HttpGet("{jobId}")]
     [ProducesResponseType<JobStatus>(StatusCodes.Status200OK)]
@@ -94,12 +94,12 @@ public sealed class JobsController(
     }
 
     /// <summary>
-    /// Ручний перезапуск проваленої задачі. Чужу чи системну — право <c>System.RunJob</c>
-    /// (S-2, D-496); свою — автор (директива №11, T10 #40; UX-09).
+    /// Manual restart of a failed job. Someone else's or a system job - right <c>System.RunJob</c>
+    /// (S-2, D-496); one's own - the author (directive no. 11, T10 #40; UX-09).
     /// </summary>
     /// <remarks>
-    /// ⚠ Той самий <c>jobId</c> знову «у черзі» — не новий ідентифікатор:
-    /// клієнт, що вже показує цю задачу, продовжує опитувати той самий
+    /// ⚠ The same <c>jobId</c> is "queued" again - not a new identifier:
+    /// a client already showing this job keeps polling the same
     /// <c>GET /jobs/{jobId}</c>.
     /// </remarks>
     [HttpPost("{jobId}/restart")]
@@ -114,23 +114,23 @@ public sealed class JobsController(
     }
 
     /// <summary>
-    /// Просить задачу завершитися. Чужу чи системну — право <c>System.RunJob</c>
-    /// (S-2, D-496); свою — автор без права (Q-156).
+    /// Asks a job to finish. Someone else's or a system job - right <c>System.RunJob</c>
+    /// (S-2, D-496); one's own - the author without the right (Q-156).
     /// </summary>
     /// <remarks>
-    /// ⚠ <c>202</c>, а не <c>204</c>: скасування — прохання, не вбивство.
-    /// Задача бачить токен і закривається станом <c>Cancelled</c> на найближчій
-    /// межі батчу, тож у мить відповіді вона ЩЕ ВИКОНУЄТЬСЯ. Клієнт дочитує
-    /// стан тим самим <c>GET /jobs/{jobId}</c>, яким уже показує прогрес.
+    /// ⚠ <c>202</c>, not <c>204</c>: cancellation is a request, not a kill.
+    /// The job sees the token and ends with state <c>Cancelled</c> at the nearest
+    /// batch boundary, so at the moment of the response it is STILL RUNNING. The client reads
+    /// the state with the same <c>GET /jobs/{jobId}</c> with which it already shows progress.
     /// <para>
-    /// ⛔ До цього маршруту зупинити двадцятихвилинний перерахунок з інтерфейсу
-    /// було нічим: <c>CancelAsync</c> кликало лише витіснення зсередини
+    /// ⛔ Before this route there was nothing to stop a twenty-minute recalculation from the UI:
+    /// <c>CancelAsync</c> was called only by eviction from the inside
     /// (<c>D2-64</c>).
     /// </para>
     /// <para>
-    /// ⚠ <c>jobId</c> містить <c>#</c> (<c>IRecalculationJob#42</c>), а той в
-    /// URL починає фрагмент — клієнт зобов'язаний кодувати сегмент
-    /// (<c>encodeURIComponent</c>). Саме на цьому падав крок 17 <c>smoke.ps1</c>.
+    /// ⚠ <c>jobId</c> contains <c>#</c> (<c>IRecalculationJob#42</c>), and in a
+    /// URL that starts a fragment - the client must encode the segment
+    /// (<c>encodeURIComponent</c>). This is exactly what broke step 17 of <c>smoke.ps1</c>.
     /// </para>
     /// </remarks>
     [HttpPost("{jobId}/cancel")]
