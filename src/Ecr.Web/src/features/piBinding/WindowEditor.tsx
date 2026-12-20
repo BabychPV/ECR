@@ -16,13 +16,13 @@ import {
   type WindowPreset,
 } from './windowPresets';
 
-/** Пауза після останньої зміни, перш ніж питати сервер про межі (одна відповідь — усі 12 місяців). */
+/** Pause after the last change before asking the server for bounds (one response — all 12 months). */
 export const PreviewDebounceMs = 400;
 
 export interface WindowEditorProps {
   readonly value: CellWindow;
   readonly onChange: (window: CellWindow) => void;
-  /** Таблиця — за її проєктом сервер бере пояс; `null` — пояс майданчика. */
+  /** Table — the server takes the time zone from its project; `null` — the site time zone. */
   readonly tableDefId: number | null;
   readonly disabled?: boolean | undefined;
   /** ✎ integ-pi-binding-next AC-2: only these months in the boundaries table (editing one cell); without it, all 12. */
@@ -80,10 +80,10 @@ function localText(value: string): string {
 }
 
 /**
- * ✎ D-603 крок 8: вікно комірки — пресети (календарний місяць, зсунутий місяць, «N днів до кінця місяця» з N
- * окремо для початку й кінця, власне) і межі на 12 місяців року від сервера.
+ * ✎ D-603 step 8: cell window — presets (calendar month, shifted month, «N days to month end» with N
+ * separately for start and end, custom) and bounds for the 12 months of the year from the server.
  *
- * ⚠ Прев'ю — ОДИН запит на зміну (після паузи `PreviewDebounceMs`), а не по запиту на місяць: сервер віддає рік цілком.
+ * ⚠ Preview is ONE request per change (after the `PreviewDebounceMs` pause), not a request per month: the server returns the whole year.
  */
 export function WindowEditor({ value, onChange, tableDefId, disabled = false, months }: WindowEditorProps): JSX.Element {
   const initial = presetOf(value);

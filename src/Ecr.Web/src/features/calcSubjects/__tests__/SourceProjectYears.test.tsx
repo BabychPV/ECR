@@ -10,14 +10,14 @@ import { testTheme } from '@/test/render';
 import { readSeedEnCatalog } from '@/test/seedSql';
 
 /**
- * ✎ project-window (після етапу 4f): блок «рік → проєкт-джерело документів» у налаштуваннях розрахунку — таблиця
- * «Year · Project», «Add year», видалення з підтвердженням; стани завантаження / порожньо / помилка різні; без права
- * зміни — лише перегляд; рік із погодженими місяцями не змінюється. Тексти — справжній en-каталог.
+ * ✎ project-window (after stage 4f): the «year → document source project» block in the calculation settings — a table
+ * «Year · Project», «Add year», removal with confirmation; loading / empty / error states differ; without the right
+ * to change — view only; a year with approved months is not changed. Texts come from the real en catalog.
  *
- * ⛔ Мутації (локально): у `SourceProjectYears` прибрати `data.canManage` з умови колонки дій — червоний «без права зміни…»;
- * слати `remove.mutate` без діалогу підтвердження (одразу з кнопки рядка) — червоний «видалення — лише після підтвердження…»;
- * `isEmpty` завжди `false` — червоний «порожньо…»; у `SourceYearDialog` прибрати `reasonNeeded` з `disabledReason` — червоний
- * «Add year…» (кнопка активна без причини); у `ConfirmModal` видалення прибрати `confirmDisabled` — червоний «видалення…».
+ * ⛔ Mutations (local): in `SourceProjectYears` remove `data.canManage` from the actions column condition — red «without the right to change…»;
+ * send `remove.mutate` without a confirmation dialog (straight from the row button) — red «removal — only after confirmation…»;
+ * `isEmpty` always `false` — red «empty…»; in `SourceYearDialog` remove `reasonNeeded` from `disabledReason` — red
+ * «Add year…» (button active without a reason); in the removal `ConfirmModal` remove `confirmDisabled` — red «removal…».
  */
 
 configure({ asyncUtilTimeout: 30_000 });
@@ -49,14 +49,14 @@ function years(items: readonly CalcSubjectSourceYear[], canManage = true): CalcS
 
 interface Server {
   readonly sent: Sent[];
-  /** Скільки разів запитано перелік. */
+  /** How many times the list was requested. */
   readonly lists: () => number;
 }
 
 function serve(options: {
   readonly items?: readonly CalcSubjectSourceYear[];
   readonly canManage?: boolean;
-  /** Перші стільки запитів переліку відповідають 500. */
+  /** The first this-many list requests answer 500. */
   readonly failLists?: number;
   readonly refuseRemove?: boolean;
 }): Server {
@@ -117,7 +117,7 @@ async function show(): Promise<void> {
   await screen.findByTestId('extcalc-src-years');
 }
 
-/** Блок із завантаженою таблицею. */
+/** Block with a loaded table. */
 async function showTable(): Promise<void> {
   await show();
   await screen.findByTestId('extcalc-src-years-table');
@@ -146,7 +146,7 @@ describe('блок «рік → проєкт-джерело» розрахунк
     expect(rowOf(2025).textContent).toContain('Archived');
     expect(rowOf(2025).textContent).toContain('Approved months: 2');
 
-    // Рік із погодженими місяцями не змінюється й не видаляється; вільний рік — так.
+    // A year with approved months is neither changed nor removed; a free year is.
     expect((within(rowOf(2025)).getByRole('button', { name: 'Delete the record of 2025' }) as HTMLButtonElement).disabled).toBe(true);
     expect((within(rowOf(2025)).getByRole('button', { name: 'Change the project of 2025' }) as HTMLButtonElement).disabled).toBe(true);
     expect((within(rowOf(2026)).getByRole('button', { name: 'Delete the record of 2026' }) as HTMLButtonElement).disabled).toBe(false);
@@ -206,7 +206,7 @@ describe('блок «рік → проєкт-джерело» розрахунк
     fireEvent.click(project);
     fireEvent.click(await screen.findByRole('option', { name: 'TEST_2027' }));
 
-    // Проєкт обрано, причини ще немає — зберегти не можна, і підказка каже чому.
+    // Project chosen, no reason yet — cannot save, and the hint says why.
     const reason = within(dialog).getByRole('textbox', { name: 'Reason' }) as HTMLTextAreaElement;
     expect(reason.required).toBe(true);
     expect(reason.maxLength).toBe(400);
@@ -229,7 +229,7 @@ describe('блок «рік → проєкт-джерело» розрахунк
       body: { projectId: 12, reason: 'Documents of 2027 are kept in this project' },
     });
     await waitFor(() => expect(rowOf(2027).textContent).toContain('TEST_2027'));
-    // Перелік узято з відповіді — другого читання немає.
+    // The list is taken from the response — there is no second read.
     expect(server.lists()).toBe(1);
   });
 
@@ -239,13 +239,13 @@ describe('блок «рік → проєкт-джерело» розрахунк
 
     fireEvent.click(await screen.findByRole('button', { name: 'Add year' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add a year for Test stream A' });
-    // Mantine `NumberInput` слухає введення, а не `change`: рік набирається, як це робить людина.
+    // Mantine `NumberInput` listens to input, not `change`: the year is typed the way a person does it.
     const user = userEvent.setup();
     const yearInput = within(dialog).getByRole('textbox', { name: 'Year' });
     await user.clear(yearInput);
     await user.type(yearInput, '2026');
 
-    // Той самий текст — під полем і в підказці вимкненої кнопки.
+    // The same text — under the field and in the hint of the disabled button.
     expect((await within(dialog).findAllByText('A record for 2026 already exists — change it in the table')).length).toBeGreaterThan(0);
     expect((within(dialog).getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
     expect(server.sent).toEqual([]);
@@ -259,12 +259,12 @@ describe('блок «рік → проєкт-джерело» розрахунк
     const dialog = await screen.findByRole('dialog', { name: 'Delete the source project of 2026 (TEST_2026)?' });
     expect(server.sent).toEqual([]);
     expect(dialog.textContent).toContain('Periods of 2026 of Test stream A will stop running');
-    // ✎ 15.12: наслідок видалення названо — запуск року відмовляє з ECR-CALC-4091, доки не додано новий запис.
+    // ✎ 15.12: the consequence of removal is named — a year run is refused with ECR-CALC-4091 until a new entry is added.
     expect(within(dialog).getByTestId('extcalc-src-year-remove-refused').textContent).toBe(
       'After the record is deleted, calculation for 2026 is refused with error ECR-CALC-4091 ("no source project for the year") until a new record is added.',
     );
 
-    // Без причини підтвердити не можна.
+    // Cannot confirm without a reason.
     const confirm = within(dialog).getByRole('button', { name: 'Delete record' }) as HTMLButtonElement;
     const reason = within(dialog).getByRole('textbox', { name: 'Reason' }) as HTMLTextAreaElement;
     expect(reason.required).toBe(true);

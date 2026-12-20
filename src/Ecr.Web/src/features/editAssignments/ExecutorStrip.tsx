@@ -11,39 +11,39 @@ import type { MyEditAssignment } from './types';
 
 interface ExecutorStripProps {
   readonly documentId: number;
-  /** Період, відкритий у документі: після «Заповнено» його зрізи перечитуються (`cellPermissions`). */
+  /** Period open in the document: after «Filled» its slices are re-read (`cellPermissions`). */
   readonly periodKey: number;
 }
 
 /**
- * Смуга виконавця над таблицею документа (EA-5b, §8 проєкту «Передача місяця»).
+ * Executor strip above the document table (EA-5b, §8 of the «Month handover» project).
  *
- * Показує лише власні передачі цього документа: «Місяць передано вам: січень [Заповнено]», «Повернуто власником: <коментар>»,
- * «Заповнено - чекає валідації». Передач немає (звичайний користувач, власник) - смуги немає зовсім.
+ * Shows only this document's own handovers: «Month handed over to you: January [Filled]», «Returned by the owner: <comment>»,
+ * «Filled - awaiting validation». No handovers (an ordinary user, the owner) - no strip at all.
  *
- * ⛔ Смуга НІЧОГО не вирішує про права. Сірі комірки і підказка (`deny.AssignmentFilled`) приходять із
- * `cellPermissions` сервера; нового кольору й нового стану комірки тут немає - стан «заповнено» малює та сама
- * наявна сіра. Клієнт права не рахує.
+ * ⛔ The strip decides NOTHING about rights. Grey cells and the hint (`deny.AssignmentFilled`) come from the
+ * server's `cellPermissions`; there is no new colour or new cell state here - the «filled» state is drawn by the same
+ * existing grey. The client does not compute rights.
  *
- * ⚠ `role="status"` на `Paper`, а не на `Alert`: Mantine `Alert` перебиває будь-яку роль на `alert` (читалка
- * озвучувала б зміну стану з перериванням). Перехід «Передано → Заповнено» озвучується ввічливо, без переривання читалки. Після
- * натискання кнопка зникає, тому фокус переходить на саму смугу (`tabIndex=-1`) - інакше він провалився б у `body`.
- * Текст власника і коментар повернення - звичайний текст (React екранує), довжина обмежена сервером.
+ * ⚠ `role="status"` on `Paper`, not on `Alert`: Mantine `Alert` overrides any role with `alert` (a screen reader
+ * would announce the state change with an interruption). The «Handed over → Filled» transition is announced politely, without interrupting the reader. After
+ * the press the button disappears, so focus moves to the strip itself (`tabIndex=-1`) - otherwise it would fall into `body`.
+ * The owner's text and the return comment are plain text (React escapes), the length is limited by the server.
  */
 export function ExecutorStrip({ documentId, periodKey }: ExecutorStripProps): JSX.Element | null {
   const mine = useMyEditAssignments();
-  // Симуляція «лише перегляд»: «Заповнено» - дія від імені виконавця, у режимі симуляції її немає (як у меню EditAssignmentsAction).
+  // «View only» simulation: «Filled» is an action on behalf of the executor, in simulation mode it is absent (as in the EditAssignmentsAction menu).
   const simulating = useSession().data?.isSimulation === true;
   const fill = useFillEditAssignment(documentId, periodKey);
   const fillLoading = usePendingLoading(fill.isPending);
-  // ✎ P-1129-ACCESS (AC-9): «Відкликати» надіслане — доки власник не погодив.
+  // ✎ P-1129-ACCESS (AC-9): «Recall» of what was sent — until the owner has approved.
   const recall = useRecallEditAssignment(documentId, periodKey);
   const recallLoading = usePendingLoading(recall.isPending);
   const host = useRef<HTMLDivElement>(null);
   const [confirming, setConfirming] = useState<number | null>(null);
 
-  // Одна форма відповіді на всіх (шухляда «My tasks» читає той самий запит): документ вибирається тут, на клієнті.
-  // ✎ AC-12: прострочене - лише в «My tasks» (надіслати вже не можна: сервер відмовить).
+  // One response shape for everyone (the «My tasks» drawer reads the same request): the document is chosen here, on the client.
+  // ✎ AC-12: overdue - only in «My tasks» (sending is no longer possible: the server will refuse).
   const items = [...(mine.data?.assignedToMe ?? []), ...(mine.data?.sentByMe ?? [])].filter(
     (item) => item.documentId === documentId && item.isOverdue !== true,
   );
@@ -63,7 +63,7 @@ export function ExecutorStrip({ documentId, periodKey }: ExecutorStripProps): JS
     });
   };
 
-  // ✎ DOCUX L7 (пріоритет 5): «місяць передано вам» — у рядку повідомлень; «Mark as filled» і коментарі — у Status.
+  // ✎ DOCUX L7 (priority 5): «month handed over to you» — in the messages row; «Mark as filled» and comments — in Status.
   const open = items.filter((item) => item.status !== 'Filled').length;
   return (
     <NoticeSlot
@@ -190,7 +190,7 @@ function textOf(item: MyEditAssignment, slice: string): string {
     case 'Filled':
       return t('editAssign.bar.filled', { slice });
     default:
-      // Невідомий статус нового сервера: нейтральний текст, а не порожній рядок.
+      // Unknown status of a new server: neutral text, not an empty string.
       return t('editAssign.bar.assigned', { slice });
   }
 }

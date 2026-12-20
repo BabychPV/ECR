@@ -21,11 +21,11 @@ vi.mock('@/features/grid/useCellPatch', async (importOriginal) => ({
 }));
 
 /**
- * Підказки імпорту (P3): адреса комірки книги в кожній відмові, дві причини
- * `ECR-CELL-4221`, підказка «Recalculate» після застосування.
+ * Import hints (P3): the workbook cell address in every rejection, two reasons
+ * `ECR-CELL-4221`, the «Recalculate» hint after apply.
  *
- * ⚠ Сервер підмінено на рівні `fetch`: предмет — що діалог робить із готовою
- * відповіддю. Як сервер відрізняє застарілу книгу — `ImportDiffBuilderStaleCalculatedTests`.
+ * ⚠ The server is replaced at the `fetch` level: the subject is what the dialog does with a ready
+ * response. How the server tells a stale workbook — `ImportDiffBuilderStaleCalculatedTests`.
  */
 
 function json(body: unknown, status = 200): Response {
@@ -72,7 +72,7 @@ async function openPreview(): Promise<void> {
   await screen.findByRole('dialog');
 }
 
-/** Шпигун тостів Mantine. */
+/** Mantine toast spy. */
 type ShowSpy = MockInstance<typeof notifications.show>;
 
 const oneChange: ImportPreview = {
@@ -102,7 +102,7 @@ describe('ImportPanel: стеження за задачею формул піс�
   it('W-1: Apply із задачею формул — стеження за нею (documentId/periodKey панелі)', async () => {
     await apply('job-7');
 
-    // ⛔ Мутація: прибрати виклик `followRecalculation` в `onSuccess` — червоний.
+    // ⛔ Mutation: remove the `followRecalculation` call in `onSuccess` — red.
     expect(vi.mocked(followRecalculation)).toHaveBeenCalledWith(expect.anything(), 'job-7', 7, 202609);
   });
 
@@ -137,7 +137,7 @@ describe('ImportPanel: відмови перегляду (P3)', () => {
 
     const table = screen.getByRole('table');
     expect(within(table).getByRole('columnheader', { name: '⟦import.excelCell⟧' })).toBeTruthy();
-    // ⛔ Мутація: повернути `excelCell ?? rowKey` у колонку рядка — `R17` зникне.
+    // ⛔ Mutation: bring back `excelCell ?? rowKey` in the row column — `R17` disappears.
     expect(within(table).getByRole('cell', { name: 'R17' })).toBeTruthy();
     expect(within(table).getByRole('cell', { name: 'F23' })).toBeTruthy();
   });
@@ -173,8 +173,8 @@ describe('ImportPanel: відмови перегляду (P3)', () => {
     await openPreview();
 
     const table = screen.getByRole('table');
-    // ⛔ Мутація: прибрати гілку `importCalculatedStale` у `rejectionText` — тут
-    // буде загальне `⟦import.rejectedCell⟧`.
+    // ⛔ Mutation: remove the `importCalculatedStale` branch in `rejectionText` — here
+    // there will be the generic `⟦import.rejectedCell⟧`.
     expect(within(table).getByText('⟦err.ECR-CELL-4221.importCalculatedStale⟧')).toBeTruthy();
     expect(within(table).getByText('⟦err.ECR-CELL-4221.importCalculated⟧')).toBeTruthy();
   });
@@ -197,7 +197,7 @@ describe('ImportPanel: відмови перегляду (P3)', () => {
 
     await openPreview();
 
-    // ⛔ Мутація: прибрати `isCalculatedSkip` з фільтра відмов — з'явиться «заблоковано», Apply вимкнено.
+    // ⛔ Mutation: remove `isCalculatedSkip` from the rejection filter — «blocked» appears, Apply is disabled.
     expect(screen.getByTestId('import-calculated-skipped')).toBeTruthy();
     expect(screen.getByText('⟦import.calculatedSkippedHint⟧')).toBeTruthy();
     expect(screen.queryByText('⟦import.blockedTitle⟧')).toBeNull();
@@ -225,9 +225,9 @@ describe('ImportPanel: відмови перегляду (P3)', () => {
 
     await openPreview();
 
-    // ✎ AN-114: конфлікт «змінено після експорту» — окремим розділом із
-    // поясненням і вибором, а не рядком переліку відмов.
-    // ⛔ Мутація: прибрати `isRowConflict` — рядок повернеться в загальні відмови.
+    // ✎ AN-114: the «changed after export» conflict — a separate section with
+    // an explanation and a choice, not a row of the rejections list.
+    // ⛔ Mutation: remove `isRowConflict` — the row returns to the general rejections.
     expect(screen.getByText('⟦import.overwriteTitle⟧')).toBeTruthy();
     expect(screen.getByText('⟦import.overwriteHint⟧')).toBeTruthy();
     expect(screen.queryByText('⟦err.ECR-CELL-0409.importRowChangedSinceExport⟧')).toBeNull();
@@ -280,7 +280,7 @@ describe('ImportPanel: підказка «Recalculate» після застос�
       json([{ outputCode: 'CO2', value: 1, unitId: 1, sourceRowKey: 'R1', isStale: true }]),
     );
 
-    // ⛔ Мутація: прибрати виклик `calculationResultsStale` в `onSuccess` — підказки не буде.
+    // ⛔ Mutation: remove the `calculationResultsStale` call in `onSuccess` — there will be no hint.
     await vi.waitFor(() => expect(recalcHintShown(show)).toBe(true));
     const call = show.mock.calls.find(([data]) => data.title === '⟦import.recalculateTitle⟧');
     expect(call?.[0].autoClose).toBe(false);
@@ -291,9 +291,9 @@ describe('ImportPanel: підказка «Recalculate» після застос�
       json([{ outputCode: 'CO2', value: 1, unitId: 1, sourceRowKey: 'R1', isStale: false }]),
     );
 
-    // Дати запиту чисел відбутися: перевірка «нема» без цього була б порожньою.
+    // Let the numbers request happen: an «absent» check without this would be empty.
     await new Promise((resolve) => setTimeout(resolve, 20));
-    // ⛔ Мутація: `results.some(... isStale)` → `true` — підказка з'явиться й тут.
+    // ⛔ Mutation: `results.some(... isStale)` → `true` — the hint will appear here too.
     expect(recalcHintShown(show)).toBe(false);
   });
 
@@ -314,7 +314,7 @@ describe('ImportPanel: попередження про книгу (AN-118, R1-02
 
     await openPreview();
 
-    // ⛔ Мутація: прибрати блок `preview.warnings` з діалогу — обидва тексти зникнуть.
+    // ⛔ Mutation: remove the `preview.warnings` block from the dialog — both texts disappear.
     expect(screen.getByText('⟦import.warningsTitle⟧')).toBeTruthy();
     expect(screen.getByText('⟦import.outdatedWorkbook⟧')).toBeTruthy();
     expect(screen.getByRole('button', { name: '⟦import.apply⟧' }).hasAttribute('disabled')).toBe(false);

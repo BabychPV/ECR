@@ -12,39 +12,39 @@ import { t } from '@/shared/i18n';
 import { useSettledAction } from '@/features/grid/settleEdits';
 import { exportFormatOptions, type ExportFormat } from './exportFormat';
 
-/** Що і за який період експортувати. */
+/** What to export and for which period. */
 interface ExportButtonProps {
-  /** Документ. */
+  /** Document. */
   documentId: number;
-  /** Період. */
+  /** Period. */
   periodKey: number;
-  /** Мова книги; береться з профілю. */
+  /** Workbook language; taken from the profile. */
   language: string;
 
   /**
-   * ✎ UI-14: `false` — власної кнопки й перемикача формату немає; експорт
-   * запускають пункти меню «More» (макет: «Export to Excel» у меню) через
-   * `startRef`. Поки збирається файл — компактний «Building…» на місці
-   * кнопки: стеження за задачею й тост із посиланням живуть тут, тому
-   * компонент лишається змонтованим поза меню.
+   * ✎ UI-14: `false` — no own button or format switch; the export is
+   * started by the «More» menu items (mockup: «Export to Excel» in the menu) via
+   * `startRef`. While the file is being built — a compact «Building…» in place of the
+   * button: job tracking and the toast with the link live here, so the
+   * component stays mounted outside the menu.
    */
   withTrigger?: boolean;
 
-  /** Куди покласти «почати експорт у формат». */
+  /** Where to put «start export in format». */
   startRef?: { current: ((format: ExportFormat) => void) | null };
 }
 
-// Формати й підписи — у `exportFormat.ts` (меню сторінки документа без коду кнопки, `D-132`).
+// Formats and labels are in `exportFormat.ts` (document page menu without the button code, `D-132`).
 export { exportFormatOptions, type ExportFormat } from './exportFormat';
 
 /**
- * Підпис посилання на готовий файл — ЗА ФОРМАТОМ, у якому його будували.
+ * Label of the link to the finished file — BY THE FORMAT it was built in.
  *
- * ⛔ `V-10`: посилання на ZIP-архів CSV і на JSON підписувалося «Download the
- * workbook» — людина чекала книгу Excel і отримувала архів.
+ * ⛔ `V-10`: the link to the CSV ZIP archive and to JSON was labelled «Download the
+ * workbook» — the person expected an Excel workbook and got an archive.
  *
- * ⚠ Літерали, а не ключ, складений із формату: сторож
- * `EndpointCoverageTests` перевіряє в каталозі лише ключі-літерали.
+ * ⚠ Literals, not a key composed from the format: the guard
+ * `EndpointCoverageTests` checks only literal keys in the catalogue.
  */
 function exportReadyLabel(format: ExportFormat): string {
   switch (format) {
@@ -58,37 +58,37 @@ function exportReadyLabel(format: ExportFormat): string {
 }
 
 /**
- * Експорт у `.xlsx` разом із **посиланням на готовий файл**.
+ * Export to `.xlsx` together with a **link to the finished file**.
  *
- * ⛔ Побудова повертає `202` з `jobId`, а не файл: книга на 500×60×12
- * будується довше за будь-який розумний таймаут проксі. Але до аудиту на
- * цьому все й закінчувалося — екран показував «поставлено в чергу як
- * `4f2c…`», і **забрати книгу було нічим**: адреса `GET /documents/{id}/export/{exportId}`
- * не мала в клієнті жодного споживача, а екран задач знає лише про `jobId`.
- * Користувач отримував GUID і не мав куди його ввести.
+ * ⛔ The build returns `202` with `jobId`, not a file: a workbook of 500×60×12
+ * takes longer to build than any reasonable proxy timeout. But before the audit
+ * that was where it ended — the screen showed «queued as
+ * `4f2c…`», and **there was nothing to fetch the workbook with**: the address `GET /documents/{id}/export/{exportId}`
+ * had no consumer in the client, and the jobs screen only knows `jobId`.
+ * The user got a GUID and had nowhere to enter it.
  *
- * ⚠ Ключ файлу приходить у повідомленні прогресу на 100 % — так його передає
- * `ExcelExportJob`. Тому тут не «показати jobId», а дочекатися завершення і
- * дати посилання.
+ * ⚠ The file key arrives in the progress message at 100 % — that is how
+ * `ExcelExportJob` passes it. So the point here is not «show the jobId» but to wait for completion and
+ * provide the link.
  *
- * ⚠ Посилання — звичайне `<a>`, а не завантаження через `fetch`: автентифікація
- * на cookie, і навігація тим самим походженням несе її сама. Обгортка через
- * `fetch` + `blob:` дала б ту саму книгу вдвічі дорожче і зламала б «зберегти
- * як» у браузері.
+ * ⚠ The link is a plain `<a>`, not a download through `fetch`: authentication
+ * is cookie-based, and same-origin navigation carries it by itself. A wrapper via
+ * `fetch` + `blob:` would give the same workbook at twice the cost and break «save
+ * as» in the browser.
  *
- * ⛔ Q-234: опитування задачі перевикористовує `jobFollow.ts` (`pollInterval`,
- * `outcomeOf`), а не власну копію правила. До цього тут була саме та копія, з
- * якої `jobFollow.ts` і виник (коментар там прямо посилався на ці рядки як на
- * зразок) — але сама кнопка лишилася на старій версії й не отримала фікс,
- * заради якого модуль узагалі виділили: `outcomeOf` розрізняє «немає відповіді»
- * і «відповідь — відмова» (`job.isError`, той самий `Q-156` — `GET /jobs/{id}`
- * вимагає `System.ViewHealth`). Стара умова `job.data?.state !== 'Failed'`
- * на відмові читання залишала `job.data` порожнім НАЗАВЖДИ: `building`
- * лишався `true`, `refetchInterval` бачив `undefined` замість `'Queued'` й
- * зупиняв опитування — кнопка крутилася «Формується…» вічно, без жодного
- * повідомлення, і побудований файл забрати було нічим. Не гіпотетично: та сама
- * пастка, від якої `outcomeOf` захищає «Перерахувати» на `PeriodsPage`, тут
- * стояла незахищеною поруч.
+ * ⛔ Q-234: job polling reuses `jobFollow.ts` (`pollInterval`,
+ * `outcomeOf`) instead of its own copy of the rule. Before that this was exactly the copy
+ * from which `jobFollow.ts` originated (the comment there referred directly to these lines as a
+ * model) — but the button itself stayed on the old version and did not get the fix
+ * for which the module was extracted: `outcomeOf` distinguishes «no response»
+ * from «the response is a refusal» (`job.isError`, the same `Q-156` — `GET /jobs/{id}`
+ * requires `System.ViewHealth`). The old condition `job.data?.state !== 'Failed'`
+ * on a read refusal left `job.data` empty FOREVER: `building`
+ * stayed `true`, `refetchInterval` saw `undefined` instead of `'Queued'` and
+ * stopped polling — the button spun «Building…» forever, with no
+ * message, and there was nothing to fetch the built file with. Not hypothetical: the same
+ * trap that `outcomeOf` guards «Recalculate» against on `PeriodsPage` stood
+ * unguarded right here next to it.
  */
 export function ExportButton({
   documentId,
@@ -99,18 +99,18 @@ export function ExportButton({
 }: ExportButtonProps): JSX.Element | null {
   const [jobId, setJobId] = useState<string | null>(null);
 
-  // ⚠ Локальний стан, не адреса: вибір формату живе рівно доти, доки відкрита
-  // ця кнопка (сам документ), і повторний вибір після перезавантаження
-  // сторінки — прийнятна ціна за те, щоб не заводити ще один параметр у URL
-  // заради перемикача, який мало хто чіпає частіше, ніж раз на сесію.
+  // ⚠ Local state, not the URL: the format choice lives exactly as long as this
+  // button (the document itself) is open, and choosing again after a page
+  // reload is an acceptable price for not adding yet another URL parameter
+  // for a switch that few people touch more than once per session.
   const [format, setFormat] = useState<ExportFormat>('xlsx');
 
-  // ⚠ Формат ЗАПУЩЕНОЇ побудови — окремо від перемикача: людина може
-  // перемкнути формат, доки файл будується, а підпис посилання має
-  // відповідати файлу, який вона отримає, а не поточному положенню перемикача.
-  // ⛔ AN-39/L8-19: задача прив'язана до документа/періоду, ДЛЯ яких її запущено. Перехід на
-  // інший документ (компонент лишається змонтованим) давав посилання з новим id на книгу
-  // старого й крутив «Формується…» на чужому документі.
+  // ⚠ The format of the STARTED build — separate from the switch: a person can
+  // switch the format while the file is being built, and the link label must
+  // match the file they will receive, not the current switch position.
+  // ⛔ AN-39/L8-19: the job is bound to the document/period FOR WHICH it was started. Switching to
+  // another document (the component stays mounted) gave a link with the new id to the old document's workbook
+  // and spun «Building…» on someone else's document.
   const [started, setStarted] = useState<{ documentId: number; periodKey: number; format: ExportFormat }>({
     documentId,
     periodKey,
@@ -144,14 +144,14 @@ export function ExportButton({
   const outcome = jobId === null ? null : outcomeOf(job.data?.state, job.isError);
   const building =
     outcome === 'running' && started.documentId === documentId && started.periodKey === periodKey;
-  // AN-28 P2-2: зайнятість і single-flight і на час збереження набраного перед експортом.
+  // AN-28 P2-2: busy state and single-flight also for the duration of saving what was typed before export.
   const settled = useSettledAction(start.isPending || building);
   const running = start.isPending || building || settled.settling;
 
-  // ⚠ Повідомлення про відмову — ОДИН раз на задачу, а не на кожен рендер:
-  // `job.data` не змінюється після кінцевого стану, і без захисту `ref`
-  // тост показувався б повторно щоразу, коли компонент перемальовується з
-  // будь-якої іншої причини (наприклад, зміна `periodKey` сусіднього select).
+  // ⚠ The failure message — ONCE per job, not on every render:
+  // `job.data` does not change after the final state, and without the `ref` guard
+  // the toast would be shown again every time the component re-renders for
+  // any other reason (e.g. a change of `periodKey` in a neighbouring select).
   const reported = useRef<string | null>(null);
 
   useEffect(() => {
@@ -160,24 +160,24 @@ export function ExportButton({
 
     reported.current = jobId;
 
-    // ⛔ `unknown` (стан прочитати не вдалося, `Q-156`) навмисно без тосту:
-    // причина — брак права на читання задачі, а не збій експорту, і показ
-    // помилки тут звинуватив би експорт у тому, чого він не робив.
+    // ⛔ `unknown` (the state could not be read, `Q-156`) deliberately without a toast:
+    // the cause is a missing right to read the job, not an export failure, and showing
+    // an error here would blame the export for something it did not do.
     /*
-     * ⛔ `U-25`: результат — ТОСТОМ із посиланням, а не елементом у рядку
-     * кнопок. Посилання «Download the workbook», вставлене в рядок поруч із
-     * кнопкою, мало інший розмір і вигляд і переповнювало рядок: «Delete
-     * document» переїжджав на другий рядок під поле періоду — найнебезпечніша
-     * дія документа опинялася там, де її ніхто не чекає. Тост не займає
-     * місця в рядку взагалі, тож стан експорту на розкладку не впливає.
+     * ⛔ `U-25`: the result is a TOAST with a link, not an element in the button
+     * row. The «Download the workbook» link inserted into the row next to the
+     * button had a different size and look and overflowed the row: «Delete
+     * document» moved to a second row under the period field — the most dangerous
+     * document action ended up where nobody expects it. The toast takes no
+     * space in the row at all, so the export state does not affect the layout.
      *
-     * ⚠ `autoClose: false`: файл забирають тоді, коли людина повернулась до
-     * вкладки, а не протягом чотирьох секунд. Закритий тост файл не губить —
-     * те саме посилання лишається в «Мої задачі» (`JobFacts.JobResultLink`).
+     * ⚠ `autoClose: false`: the file is fetched when the person returns to the
+     * tab, not within four seconds. A closed toast does not lose the file —
+     * the same link remains in «My jobs» (`JobFacts.JobResultLink`).
      *
-     * ⚠ Адреса та сама, що й була (`a[href^="/api/v1/documents/{id}/export/"]`),
-     * — на неї спирається `e2e/zz-walkthrough.spec.ts`; тост рендериться в
-     * тому самому документі.
+     * ⚠ The address is the same as it was (`a[href^="/api/v1/documents/{id}/export/"]`),
+     * — `e2e/zz-walkthrough.spec.ts` relies on it; the toast is rendered in
+     * the same document.
      */
     if (outcome === 'succeeded') {
       const exportKey = job.data?.message ?? '';
@@ -201,11 +201,11 @@ export function ExportButton({
     }
 
     if (outcome === 'failed') {
-      // ⛔ `X-04`: причина — за КОДОМ з каталогу, а не `error`. `error` —
-      // `ex.Message` сервера (`FinishAsync(..., errorMessage: ex.Message)`):
-      // українське речення розробника або текст СУБД, і в тості англійського
-      // екрана він був єдиним, що людина бачила. `message` тим паче не годиться
-      // — це останній прогрес, на відмові застарілий.
+      // ⛔ `X-04`: the reason comes from the catalogue BY CODE, not from `error`. `error` is
+      // the server's `ex.Message` (`FinishAsync(..., errorMessage: ex.Message)`):
+      // a developer's Ukrainian sentence or DB text, and in the toast of an English
+      // screen it was the only thing the person saw. `message` is even less suitable
+      // — it is the last progress, stale on failure.
       notifications.show({
         color: 'statusError',
         message: errorCodeText(job.data?.errorCode, t('document.exportFailed')),
@@ -230,7 +230,7 @@ export function ExportButton({
   });
 
   if (!withTrigger) {
-    // ⚠ `role="status"`: збірка йде у фоні, читалка має почути, що вона триває.
+    // ⚠ `role="status"`: the build runs in the background, the screen reader must hear that it is in progress.
     return running ? (
       <Group gap="xs" wrap="nowrap" role="status" data-testid="export-running-label" data-export-state="running">
         <Loader size={12} />
@@ -243,35 +243,35 @@ export function ExportButton({
 
   return (
     /*
-     * ⛔ `U-15`: експорт — ОДНА одиниця, видимо відокремлена від імпорту.
-     * Раніше рядок читався «Validate · Import from Excel · Excel CSV JSON ·
-     * Export»: перемикач формату стояв одразу за імпортом, без підпису, і
-     * читався як налаштування імпорту, хоча керує експортом. Тепер кнопка
-     * «Export» іде ПЕРШОЮ, формат — одразу за нею, обидва в спільній групі з
-     * `role="group"` за вертикальним роздільником: поруч з «Import from
-     * Excel» опиняється межа і слово «Export», а не голий перелік форматів.
-     * Нового тексту не додано — роздільник і порядок
-     * пояснюють належність, а ширина рядка не зростає.
+     * ⛔ `U-15`: export is ONE unit, visibly separated from import.
+     * Previously the row read «Validate · Import from Excel · Excel CSV JSON ·
+     * Export»: the format switch stood right after the import, without a label, and
+     * read as an import setting although it controls the export. Now the
+     * «Export» button comes FIRST, the format right after it, both in a shared group with
+     * `role="group"` behind a vertical divider: next to «Import from
+     * Excel» there is now a border and the word «Export», not a bare list of formats.
+     * No new text was added — the divider and the order
+     * explain the grouping, and the row width does not grow.
      */
     <Group gap="xs" wrap="nowrap" role="group" aria-label={t('document.export')} data-testid="export-unit">
-      {/* ⚠ Роздільник — перший елемент самої одиниці, а не сторінки: так він
-          стоїть і там, де імпорту немає (оператор без `Document.Import`), і
-          відокремлює експорт від того, що йде перед ним. */}
+      {/* ⚠ The divider is the first element of the unit itself, not of the page: this way it
+          stands even where there is no import (operator without `Document.Import`), and
+          separates the export from what comes before it. */}
       <Divider orientation="vertical" />
 
       {/*
-       * ⛔ `U-25`: кнопка в роботі НЕ змінює ширини і не губить підпису.
-       * `loading` Mantine ховав підпис, лишаючи сам спінер, а зміна тексту
-       * «Export» → «Building...» міняла ширину — і заголовок документа
-       * перестрибував на окремий рядок.
+       * ⛔ `U-25`: the button in progress does NOT change width and does not lose its label.
+       * Mantine's `loading` hid the label leaving only the spinner, and changing the text
+       * «Export» → «Building...» changed the width — and the document heading
+       * jumped to a separate row.
        *
-       * ✎ 2026-10-06 (знімок людини: «кнопка експорту виглядає більшою»):
-       * раніше обидва підписи лежали в одній комірці сітки, тож ширина кнопки
-       * В СПОКОЇ дорівнювала довшому з них — «Building...» (рос.
-       * «Формирование...»), і «Export» стояв посеред порожніх полів, ширший
-       * за сусідів. Тепер видимий підпис ОДИН і той самий в обох станах, а
-       * роботу показує смужка внизу кнопки (`exportButton.css`) і текст
-       * «Building...» для читалки — ширина рівна сусідам і не стрибає.
+       * ✎ 2026-10-06 (the person's screenshot: «the export button looks bigger»):
+       * previously both labels lay in one grid cell, so the button width
+       * AT REST equalled the longer of them — «Building...» (Russian
+       * «Формирование...»), and «Export» stood amid empty fields, wider
+       * than its neighbours. Now the visible label is ONE and the same in both states, and
+       * the work is shown by a strip at the bottom of the button (`exportButton.css`) and the text
+       * «Building...» for the screen reader — the width equals the neighbours and does not jump.
        */}
       <Button
         variant="default"

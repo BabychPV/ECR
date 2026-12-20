@@ -22,20 +22,20 @@ import { Titles } from './MiniChain';
 import { SyncProgress } from './SyncProgress';
 import { CHAIN, chainOf, isEmptyChain, isNotStream, stepOf, type ChainKey, type ChainStep } from './streamModel';
 
-/** Куди веде клік по кроку: вкладка екрана потоку. */
+/** Where a click on a step leads: a tab of the stream screen. */
 export type StreamTab = 'chain' | 'periods' | 'settings';
 
 interface StreamPipelineProps {
   readonly subjectId: number;
-  /** ✎ SRC-4: синк — `Integration.Manage` і `Calculation.ManageSourceBinding` (сервер вимагає обидва). */
+  /** ✎ SRC-4: sync needs `Integration.Manage` and `Calculation.ManageSourceBinding` (the server requires both). */
   readonly canSync: boolean;
-  /** Клік по кроку відкриває його редактор / деталі. */
+  /** A click on a step opens its editor / details. */
   readonly onOpen: (tab: StreamTab) => void;
 }
 
 /**
- * Пташиний ключ картки `features/pipeline` для кроку потоку: компонент береться як є (reuse-only), а ключ лише вмикає
- * його рамку; справжній крок — у `data-calc-step` обгортки. ⚠ Не міняти `features/pipeline` заради п'яти імен.
+ * Bird key of the `features/pipeline` card for a stream step: the component is taken as is (reuse-only), and the key only turns on
+ * its frame; the real step is in the wrapper's `data-calc-step`. ⚠ Do not change `features/pipeline` for the sake of five names.
  */
 const CardKey: Readonly<Record<ChainKey, PipelineStepKey>> = {
   source: 'source',
@@ -53,7 +53,7 @@ const Hints: Readonly<Record<ChainKey, () => string>> = {
   datasets: () => t('extcalc.step.datasets.hint'),
 };
 
-/** «Де зупинились і що зробити» — за станом кроку; ключі літералами. */
+/** «Where we stopped and what to do» — by step state; keys as literals. */
 function whatToDo(step: ChainStep): string | undefined {
   if (!step.available) return undefined;
   switch (step.key) {
@@ -68,7 +68,7 @@ function whatToDo(step: ChainStep): string | undefined {
   }
 }
 
-/** Стан останнього синку словами — ключі літералами (сторож каталогу бачить кожен). */
+/** State of the last sync in words — keys as literals (the catalog guard sees each one). */
 function syncStatusText(status: string | undefined): string {
   switch (status) {
     case 'Queued':
@@ -135,7 +135,7 @@ function stepBody(
             <Counter label={t('extcalc.recv.deletesSkipped')} value={n('deletesSkipped')} />
             <Counter label={t('extcalc.recv.slotsDropped')} value={n('slotsDropped')} />
             <Counter label={t('extcalc.recv.approvedConflicts')} value={n('approvedConflicts')} />
-            {/* ✎ project-window (етап 4d): лічильники вікна проєкту — сервер віддає їх лише під новими правилами потоків. */}
+            {/* ✎ project-window (stage 4d): project window counters — the server returns them only under the new stream rights. */}
             {stepOf(pipeline, 'withoutProject') !== undefined && (
               <Counter label={t('extcalc.recv.withoutProject')} value={n('withoutProject')} />
             )}
@@ -191,9 +191,9 @@ function stepBody(
 }
 
 /**
- * Ланцюг стану потоку (AC-3): Джерело → Отримання → Розрахунок → Дозвіл → Звітні набори — компоненти «Конвеєра даних».
- * Кроки «Дозвіл» і «Звітні набори» з'являються, щойно сервер віддасть їхні кроки в `…/pipeline`; доти це «ще недоступно».
- * Дія «Синхронізувати» (AC-4) — задача в черзі зі станом; діапазон звірки береться з періодів проєктів потоку.
+ * Stream state chain (AC-3): Source → Receipt → Calculation → Permit → Report sets — components of the «Data pipeline».
+ * The «Permit» and «Report sets» steps appear as soon as the server returns their steps in `…/pipeline`; until then they are «not available yet».
+ * The «Synchronize» action (AC-4) is a queued job with a state; the reconciliation range is taken from the stream's project periods.
  */
 export function StreamPipeline({ subjectId, canSync, onOpen }: StreamPipelineProps): JSX.Element {
   const pipeline = useQuery({
@@ -203,7 +203,7 @@ export function StreamPipeline({ subjectId, canSync, onOpen }: StreamPipelinePro
   const syncState = useQuery({
     queryKey: streamKeys.syncState(subjectId),
     queryFn: () => getCalcSubjectSyncState(subjectId),
-    // Без потоку (порожній ланцюг) стан синку теж 404 — не питаємо.
+    // Without a stream (empty chain) the sync state is also 404 — do not query.
     enabled: pipeline.data !== undefined && !isEmptyChain(pipeline.data),
   });
 
@@ -213,7 +213,7 @@ export function StreamPipeline({ subjectId, canSync, onOpen }: StreamPipelinePro
     onSuccess: (job) =>
       tracker.track(`sync:${String(subjectId)}`, job.jobId, {
         subjectId,
-        // ✎ all1217-pi-data-flow: короткий тост «запущено»; хід — у панелі (`SyncProgress`), не спінером у тості.
+        // ✎ all1217-pi-data-flow: a short «started» toast; progress is in the panel (`SyncProgress`), not a spinner in the toast.
         queuedText: t('extcalc.syncStarted'),
         doneText: t('extcalc.syncDone'),
         failedText: t('extcalc.syncFailed'),
@@ -221,9 +221,9 @@ export function StreamPipeline({ subjectId, canSync, onOpen }: StreamPipelinePro
       }),
     onError: showApiError,
   });
-  // «Іде» — зі стану задачі на сервері (див. `jobTracker.tsx`), а не з локального стану вкладки.
+  // «Running» comes from the job state on the server (see `jobTracker.tsx`), not from the tab's local state.
   const running = tracker.isRunning(`sync:${String(subjectId)}`);
-  // ✎ integ-pi-sync-b71 (AC-3): крок «Джерело» одразу показує «у черзі / іде», а не результат минулого синку.
+  // ✎ integ-pi-sync-b71 (AC-3): the «Source» step immediately shows «queued / running», not the result of the previous sync.
   const active = useTrackedJobState(`sync:${String(subjectId)}`);
 
   const syncLoading = usePendingLoading(sync.isPending);
@@ -240,7 +240,7 @@ export function StreamPipeline({ subjectId, canSync, onOpen }: StreamPipelinePro
   }
   if (pipeline.error !== null) return <ErrorAlert error={pipeline.error} onRetry={() => void pipeline.refetch()} />;
 
-  // ✎ all1217-pi-data-flow: синк іде і тоді, коли його поставив не цей екран (розклад, інша вкладка) — стан із сервера.
+  // ✎ all1217-pi-data-flow: a sync is running even when it was queued not by this screen (schedule, another tab) — state from the server.
   const syncing = active !== undefined || syncState.data?.lastStatus === 'Running' || syncState.data?.lastStatus === 'Queued';
   const chain = chainOf(pipeline.data, syncState.data, syncing);
   const openTab: Readonly<Record<ChainKey, StreamTab>> = {
@@ -272,7 +272,7 @@ export function StreamPipeline({ subjectId, canSync, onOpen }: StreamPipelinePro
       {CHAIN.map((key, i) => {
         const step = chain.find((c) => c.key === key);
         if (step === undefined) return null;
-        // ✎ fx-live-b72-meds (AC-1): синк іде — «що зробити» за минулим станом джерела не показується.
+        // ✎ fx-live-b72-meds (AC-1): a sync is running — «what to do» based on the previous source state is not shown.
         const todo = key === 'source' && active !== undefined ? undefined : whatToDo(step);
         const action = (
           <Anchor component="button" type="button" size="sm" onClick={() => onOpen(openTab[key])} data-testid={`extcalc-open-${key}`}>

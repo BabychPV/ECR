@@ -16,18 +16,18 @@ import { windowSummary } from './windowPresets';
 
 export interface TableBindingsPanelProps {
   readonly table: TemplateTable;
-  /** Право `Integration.Manage` — прив'язати, змінити, зняти. Без нього перелік лише для перегляду. */
+  /** The `Integration.Manage` right — bind, change, remove. Without it the list is view-only. */
   readonly canManage: boolean;
-  /** ✎ D-603 крок 10: версія шаблону таблиці — «Перевести на прив'язку» пропонує й межі всієї версії. */
+  /** ✎ D-603 step 10: template table version — «Convert to binding» also offers the bounds of the whole version. */
   readonly templateVersionId?: number | undefined;
 }
 
 /**
- * ✎ D-603 крок 8: вкладка «PI» таблиці в конструкторі шаблону — рядки з дією «Прив'язати до PI…» (M1..M12 рядка) і
- * перелік чинних прив'язок таблиці (`GET /tables/{id}/cell-bindings`) з правкою та зняттям.
+ * ✎ D-603 step 8: the table's «PI» tab in the template builder — rows with the «Bind to PI…» action (M1..M12 of the row) and
+ * the list of the table's current bindings (`GET /tables/{id}/cell-bindings`) with editing and removal.
  *
- * ⚠ Прив'язки — рівня версії шаблону (TableDef/ColumnDef/RowKey) і переходять у нові версії; тому вкладка діє й на
- * опублікованій версії — право тут `Integration.Manage`, а не `Template.Edit`.
+ * ⚠ Bindings are at template-version level (TableDef/ColumnDef/RowKey) and carry over into new versions; so the tab also acts on a
+ * published version — the right here is `Integration.Manage`, not `Template.Edit`.
  */
 export function TableBindingsPanel({ table, canManage, templateVersionId }: TableBindingsPanelProps): JSX.Element {
   const binding = useBindingModal();

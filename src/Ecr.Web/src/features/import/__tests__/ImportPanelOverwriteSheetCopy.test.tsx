@@ -13,14 +13,14 @@ vi.mock('@/shared/ui/notify', async (importOriginal) => ({
 }));
 
 /**
- * ✎ B27 (P2, F13 #829): «перезаписати рядок» на аркуші-копії. Та сама таблиця T1 з тим самим ключем R1 стоїть на
- * «Vessel 1» (екземпляр 729) і «Vessel 2» (730), обидва рядки — конфлікти «змінено після експорту».
+ * ✎ B27 (P2, F13 #829): «overwrite row» on a sheet copy. The same table T1 with the same key R1 stands on
+ * «Vessel 1» (instance 729) and «Vessel 2» (730), both rows are «changed after export» conflicts.
  *
- * ⛔ Червоне без фіксу: рядки групувались лише за таблицею й ключем — два конфлікти зливались в ОДИН прапорець
- * «T1 · R1», а позначка надсилала `{ tableCode, rowKey }` без екземпляра, і сервер перезаписував обидві копії.
- * Тепер — окремий прапорець на кожну копію, і позначка несе `tableInstanceId`.
+ * ⛔ Red without the fix: rows were grouped only by table and key — two conflicts merged into ONE flag
+ * «T1 · R1», and the mark sent `{ tableCode, rowKey }` without the instance, and the server overwrote both copies.
+ * Now — a separate flag per copy, and the mark carries `tableInstanceId`.
  *
- * ⚠ Сервер підмінено на рівні `fetch` (як `ImportPanelOverwrite.test.tsx`); що сервер робить із `tableInstanceId` —
+ * ⚠ The server is replaced at the `fetch` level (like `ImportPanelOverwrite.test.tsx`); what the server does with `tableInstanceId` —
  * `ExcelImportOverwriteSheetCopyTests`.
  */
 
@@ -111,7 +111,7 @@ describe('ImportPanel: перезапис рядка на аркуші-копі�
 
     await openPreview();
 
-    // Свої значення кожної копії, а не значення одного аркуша під обома.
+    // Each copy's own values, not the values of one sheet under both.
     const copy = within(screen.getByRole('table', { name: 'Vessel 2 · Vessel data · R1' }));
     expect(copy.getByRole('cell', { name: '70' })).toBeTruthy();
     expect(copy.getByRole('cell', { name: '51' })).toBeTruthy();
@@ -119,7 +119,7 @@ describe('ImportPanel: перезапис рядка на аркуші-копі�
     expect(original.getByRole('cell', { name: '7' })).toBeTruthy();
 
     await userEvent.click(screen.getByRole('checkbox', { name: /⟦import\.overwriteRow⟧ — Vessel 2 · Vessel data · R1/ }));
-    // Оригінал лишає чуже — явною згодою.
+    // The original leaves someone else's — by explicit consent.
     await userEvent.click(screen.getByRole('checkbox', { name: '⟦import.overwriteSkip⟧' }));
     await userEvent.click(screen.getByRole('button', { name: '⟦import.apply⟧' }));
 

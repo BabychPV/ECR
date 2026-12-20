@@ -8,43 +8,43 @@ import {
 } from './bindingApi';
 
 /**
- * ✎ D-603 крок 8: модель діалогу прив'язки комірки до PI — що прив'язуємо (`BindingTarget`), місячні колонки,
- * відмови по місяцях і пробний запуск (`dryRun`) рядка M1..M12.
+ * ✎ D-603 step 8: model of the cell-to-PI binding dialog — what we bind (`BindingTarget`), monthly columns,
+ * per-month refusals and a dry run (`dryRun`) of row M1..M12.
  *
- * ⚠ Без React і без Mantine: цей модуль (і `bindingTarget`) імпортує сітка документа, коли під'єднає дію, — у чанк
- * сітки не має потрапити нічого важкого.
+ * ⚠ No React and no Mantine: this module (and `bindingTarget`) is imported by the document grid when it attaches the action — nothing heavy
+ * must get into the grid chunk.
  */
 
-/** Місячна колонка таблиці шаблону, яку можна адресувати прив'язкою. */
+/** Monthly column of a template table that a binding can address. */
 export interface BindingMonthColumn {
   readonly id: number;
   readonly code: string;
   readonly monthNumber: number;
-  /** Колонку обчислює формула — сервер відмовить `bindingTargetIsFormula`. */
+  /** The column is computed by a formula — the server refuses with `bindingTargetIsFormula`. */
   readonly isFormula: boolean;
-  /** Колонка числова (`Decimal`/`Int`) — інакше `bindingTargetNotNumeric`. */
+  /** The column is numeric (`Decimal`/`Int`) — otherwise `bindingTargetNotNumeric`. */
   readonly isNumeric: boolean;
 }
 
-/** Що відкриває діалог: рядок таблиці (і, можливо, клікнута комірка) або наявна прив'язка на правку. */
+/** What the dialog opens: a table row (and possibly the clicked cell) or an existing binding to edit. */
 export interface BindingTarget {
   readonly tableDefId: number;
   readonly rowKey: string;
-  /** Підпис рядка; немає — ключ. */
+  /** Row label; none — the key. */
   readonly rowLabel?: string | null | undefined;
-  /** Усі місячні колонки таблиці (M1..M12). */
+  /** All monthly columns of the table (M1..M12). */
   readonly monthColumns: readonly BindingMonthColumn[];
-  /** Клікнута комірка; `null` — дія рядка (тоді — завжди M1..M12). */
+  /** The clicked cell; `null` — a row action (then always M1..M12). */
   readonly columnDefId?: number | null | undefined;
-  /** Наявна прив'язка — режим правки (`PUT`/`DELETE`). */
+  /** Existing binding — edit mode (`PUT`/`DELETE`). */
   readonly binding?: CellBinding | null | undefined;
-  /** Чинні прив'язки таблиці — щоб показати зайняті місяці до запиту. */
+  /** Current bindings of the table — to show occupied months before the request. */
   readonly existing?: readonly CellBinding[] | undefined;
-  /** Тег, підставлений наперед (сітка, повторне відкриття); людина може змінити. */
+  /** Tag substituted in advance (grid, reopening); a person can change it. */
   readonly initialSource?: { readonly sourceEntityId: number; readonly sourceField: string } | undefined;
 }
 
-/** Відмова для одного місяця: ключ каталогу сервера й готовий текст. */
+/** Refusal for one month: the server catalog key and the ready text. */
 export interface MonthConflict {
   readonly columnDefId: number;
   readonly messageKey: string;
@@ -54,7 +54,7 @@ export interface MonthConflict {
 const NumericTypes: readonly string[] = ['Decimal', 'Int'];
 const FormulaTypes: readonly string[] = ['Formula', 'Calculated'];
 
-/** Місячні колонки шаблону в порядку місяців. */
+/** Monthly columns of the template in month order. */
 export function monthColumnsOf(columns: readonly TemplateColumnDto[]): BindingMonthColumn[] {
   return columns
     .filter((c) => c.isMonthColumn === true && typeof c.monthNumber === 'number' && c.monthNumber >= 1 && c.monthNumber <= 12)
@@ -68,7 +68,7 @@ export function monthColumnsOf(columns: readonly TemplateColumnDto[]): BindingMo
     .sort((a, b) => a.monthNumber - b.monthNumber);
 }
 
-/** Колонки, які діалог надішле: увесь рядок або лише клікнута комірка. */
+/** Columns the dialog will send: the whole row or only the clicked cell. */
 export function targetColumns(target: BindingTarget, applyToRow: boolean): BindingMonthColumn[] {
   const clicked = target.columnDefId ?? null;
   if (applyToRow || clicked === null) return [...target.monthColumns];
@@ -77,9 +77,9 @@ export function targetColumns(target: BindingTarget, applyToRow: boolean): Bindi
 }
 
 /**
- * Текст відмови про колонку — ключем каталогу сервера.
+ * Text of the refusal about a column — by server catalog key.
  *
- * ⚠ Кожен ключ — літералом (сторож `EndpointCoverageTests` бачить лише літерали в `t(…)`); невідомий — `null`.
+ * ⚠ Each key is a literal (the guard `EndpointCoverageTests` sees only literals in `t(…)`); unknown — `null`.
  */
 export function conflictText(messageKey: string, params: Record<string, string | number>): string | null {
   switch (messageKey) {
@@ -103,8 +103,8 @@ function conflict(column: BindingMonthColumn, messageKey: string, rowKey: string
 }
 
 /**
- * Відмови, відомі ДО запиту: формула, не числова колонка, комірку вже займає чинна прив'язка. Ті самі ключі, що й у
- * сервера, — сервер однаково перевірить усе сам (`dryRun`).
+ * Refusals known BEFORE the request: a formula, a non-numeric column, the cell is already occupied by a current binding. The same keys as in
+ * the server — the server checks everything itself anyway (`dryRun`).
  */
 export function localConflicts(target: BindingTarget, columns: readonly BindingMonthColumn[]): Map<number, MonthConflict> {
   const taken = new Set(
@@ -120,22 +120,22 @@ export function localConflicts(target: BindingTarget, columns: readonly BindingM
   return found;
 }
 
-/** Підсумок перевірки рядка: які місяці пройдуть, які відмовлено й чому. */
+/** Row check summary: which months will pass, which are refused and why. */
 export interface RowCheck {
-  /** Колонки, що пройшли пробний запуск. */
+  /** Columns that passed the dry run. */
   readonly ok: readonly BindingMonthColumn[];
   readonly conflicts: ReadonlyMap<number, MonthConflict>;
-  /** Відповідь пробного запуску (мапінг-якір, межі, підсумок колонок); `null` — запиту не було або відмова не про колонку. */
+  /** Dry-run response (anchor mapping, bounds, column summary); `null` — no request or the refusal is not about a column. */
   readonly result: CreateCellBindingsResult | null;
-  /** Відмова не про колонку (таблиця Q-17, вікно, рядок, право) — показати як помилку. */
+  /** A refusal not about a column (table Q-17, window, row, right) — show as an error. */
   readonly error: unknown;
 }
 
 /**
- * Пробний запуск рядка з розкладкою відмов по місяцях — ОДИН запит.
+ * Dry run of a row with a per-month refusal breakdown — ONE request.
  *
- * ✎ D-603 (хвіст A): сервер на `dryRun` перевіряє всі колонки й повертає підсумок кожної (`columns`), тож повторів
- * без відмовленої колонки більше немає. Відомі наперед відмови (`known`: формула, не числова, зайнята) у запит не йдуть.
+ * ✎ D-603 (tail A): on `dryRun` the server checks all columns and returns a summary of each (`columns`), so retries
+ * without the refused column are gone. Refusals known in advance (`known`: formula, non-numeric, occupied) do not go into the request.
  */
 export async function checkRow(
   base: Omit<CreateCellBindingsRequest, 'columnDefIds' | 'dryRun'>,
@@ -168,7 +168,7 @@ export async function checkRow(
   return { ok: remaining.filter((c) => !conflicts.has(c.id)), conflicts, result, error: null };
 }
 
-/** Запит прив'язки рядка — колонки, що пройшли перевірку, без `dryRun`. */
+/** Row binding request — columns that passed the check, without `dryRun`. */
 export function createRequestOf(
   base: Omit<CreateCellBindingsRequest, 'columnDefIds' | 'dryRun'>,
   ok: readonly BindingMonthColumn[],

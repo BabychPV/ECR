@@ -9,11 +9,11 @@ import { RowLockControl } from '../RowLockControl';
 vi.mock('@/features/common/usePendingLoading', () => ({ usePendingLoading: () => false }));
 
 /**
- * ✎ fx-live-leftovers AC-2 (live 07.12: «Escape does not close the Lock rows dialog»): діалог «Lock rows…» закривається
- * ОДНИМ Esc — як і решта діалогів. Причина: перше поле діалогу — календар «From», що відкривався при автофокусі, і перший
- * Esc лише закривав його (PA3-U-04). Тепер початковий фокус — на тексті діалогу, календар відкривається, коли людина
- * сама зайшла в поле дати.
- * Мутація: повернути `autoFocus` на «From» — тест червоніє (діалог лишається після першого Esc).
+ * ✎ fx-live-leftovers AC-2 (live 07.12: «Escape does not close the Lock rows dialog»): the «Lock rows…» dialog closes
+ * with ONE Esc — like the other dialogs. Cause: the dialog's first field is the «From» calendar, which opened on autofocus, and the first
+ * Esc only closed it (PA3-U-04). Now the initial focus is on the dialog text, the calendar opens when the person
+ * themself entered the date field.
+ * Mutation: put `autoFocus` back on «From» — the test goes red (the dialog stays after the first Esc).
  */
 const Table = { sheetCode: 'S1', tableCode: 'T1', sheetCopyId: null };
 const Slice = { columns: [], rows: [{ rowKey: 'R1', label: 'Boiler 1' }] } as unknown as TableSliceDto;
@@ -40,9 +40,9 @@ describe('Lock rows: Esc', () => {
     });
     fireEvent.click(open);
     await screen.findByRole('dialog');
-    // Текст пояснення — рівно один раз і без службових символів (регрес: розмітка з літеральним переносом).
+    // The explanation text — exactly once and without service characters (regression: markup with a literal line break).
     expect((await screen.findByText('⟦rowLock.dialogBody⟧')).textContent).toBe('⟦rowLock.dialogBody⟧');
-    // Фокус усередині діалогу, але не в полі дати (воно відкрило б календар, якому належить перший Esc).
+    // Focus is inside the dialog but not in the date field (it would open the calendar, which owns the first Esc).
     await waitFor(() => {
       expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
     });
@@ -56,7 +56,7 @@ describe('Lock rows: Esc', () => {
   });
 });
 
-// ✎ fx-live-b88-meds AC-3: календар дат відкривається ПІД полями дат — «Note» має стояти вище, а не під ними.
+// ✎ fx-live-b88-meds AC-3: the date calendar opens BELOW the date fields — «Note» must be above them, not below.
 describe.each([
   { rowKey: 'R1', label: 'Boiler 1' },
   { rowKey: 'R7', label: 'Flare 7' },

@@ -5,11 +5,11 @@ import { MantineProvider } from '@mantine/core';
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ DOCUX (огляд UI 27.11): перші символи, набрані одразу після Ctrl+K, губилися — чанк палітри вантажиться ліниво, і поля
- * ще немає. Тепер лаунчер накопичує їх, поки поле палітри не у фокусі, і віддає полю при фокусі (`takeTyped`).
+ * ✎ DOCUX (UI review 27.11): the first characters typed right after Ctrl+K were lost — the palette chunk loads lazily, and the field
+ * is not there yet. Now the launcher accumulates them while the palette field is not focused, and hands them to the field on focus (`takeTyped`).
  *
- * ⚠ Заглушка палітри з'являється лише після того, як тест «довантажить чанк» (`release`), — як справжній лінивий `import()`.
- * Мутація: прибрати слухач накопичення в `SearchLauncher` — поле отримує «» замість «gas», тест червоний.
+ * ⚠ The palette stub appears only after the test «finishes loading the chunk» (`release`) — like a real lazy `import()`.
+ * Mutation: remove the accumulation listener in `SearchLauncher` — the field gets «» instead of «gas», the test is red.
  */
 const gate = vi.hoisted(() => ({ release: null as (() => void) | null }));
 
@@ -63,7 +63,7 @@ describe('Ctrl+K: набране до появи поля не губиться'
     for (const key of ['g', 'a', 'x', 'Backspace', 's']) fireEvent.keyDown(grid, { key });
     expect(outside).not.toHaveBeenCalled();
 
-    // Чанк «вантажиться»: фабрика модуля чекає, доки тест її відпустить.
+    // The chunk is «loading»: the module factory waits until the test releases it.
     await vi.waitFor(() => expect(gate.release).not.toBeNull());
     await act(async () => {
       gate.release?.();
@@ -73,7 +73,7 @@ describe('Ctrl+K: набране до появи поля не губиться'
     act(() => input.focus());
 
     expect((input as HTMLInputElement).value).toBe('gas');
-    // Далі символи йдуть у поле звичайним шляхом — накопичувач їх не перехоплює.
+    // Then characters go to the field the usual way — the accumulator does not intercept them.
     expect(fireEvent.keyDown(input, { key: 'x' })).toBe(true);
   });
 });

@@ -3,7 +3,7 @@ import { matchPath } from 'react-router-dom';
 import { routes } from '@/app/routes';
 import { searchHitRoute } from '@/features/search/searchRoute';
 
-/** Маршрут збігу пошуку даних будує клієнт (BE-19): сервер віддає лише kind/id/code. */
+/** The route of a data search match is built by the client (BE-19): the server returns only kind/id/code. */
 describe('маршрут збігу палітри', () => {
   it('документ веде на сторінку документа', () => {
     const route = searchHitRoute({ kind: 'document', id: 42, code: 'DOC-42', title: 'Permit' });

@@ -1,13 +1,13 @@
 import type { components } from '@/api/schema';
 
 /**
- * Контракт «передачі місяця» (EA-5): ТІЛЬКИ псевдоніми згенерованої схеми (`D-137`) - форма полів приходить із
- * сервера (`DocumentEditAssignmentsController`), а не вгадується. Тест `api.contract.test.ts` звіряє кожен виклик
- * `api.ts` зі схемою (метод, шлях, тіло).
+ * Contract of «month handover» (EA-5): ONLY aliases of the generated schema (`D-137`) - the field shape comes from the
+ * server (`DocumentEditAssignmentsController`), not guessed. The test `api.contract.test.ts` checks every `api.ts`
+ * call against the schema (method, path, body).
  */
 type Schemas = components['schemas'];
 
-/** Зріз передачі: усі чотири селектори присутні, `null` = «не обмежено» (жодного = весь документ). */
+/** Handover slice: all four selectors present, `null` = «unrestricted» (none = the whole document). */
 export type AssignmentSlice = Schemas['EditAssignmentSliceDto'];
 
 export type EditAssignment = Schemas['EditAssignmentDto'];
@@ -25,30 +25,30 @@ export type SaveEditorSetRequest = Schemas['SaveEditorSetRequest'];
 export type EditAssignmentBatch = Schemas['EditAssignmentBatchDto'];
 
 /**
- * D-443: рівень учасника документа (`Read` | `Write` | `Submit` | `Approve`) і область (`Document` | `Sheet` |
- * `Table`). `Write` — колишня передача місяця (цикл «Заповнено → Валідовано»); решта — без місяця й періоду.
+ * D-443: document participant level (`Read` | `Write` | `Submit` | `Approve`) and scope (`Document` | `Sheet` |
+ * `Table`). `Write` — the former month handover (the «Filled → Validated» cycle); the rest — without month and period.
  */
 export type AssignmentLevel = Schemas['EditAssignmentLevel'];
 export type AssignmentScope = Schemas['EditAssignmentScope'];
 
-/** Рівні в порядку зростання (порядок кнопок вибору). */
+/** Levels in ascending order (the order of the choice buttons). */
 export const AssignmentLevels: readonly AssignmentLevel[] = ['Read', 'Write', 'Submit', 'Approve'];
 
-/** D-443: передача власника документа. */
+/** D-443: document owner transfer. */
 export type TransferOwnerRequest = Schemas['TransferDocumentOwnerRequest'];
 export type DocumentOwner = Schemas['DocumentOwnerDto'];
 
-/** Рядок «моїх» передач (шухляда «My tasks», смуга виконавця). */
+/** Row of «my» handovers («My tasks» drawer, executor strip). */
 export type MyEditAssignment = Schemas['MyEditAssignmentDto'];
 export type MyEditAssignmentsView = Schemas['MyEditAssignmentsDto'];
 
 /**
- * Значення `status` на сервері - рядок; клієнт звужує його до відомих (невідоме малюється нейтрально).
- * Похідний статус зрізу: `Open`/`Assigned`/`InProgress`/`Filled`/`Validated`/`Returned`.
+ * The `status` value on the server is a string; the client narrows it to the known ones (an unknown one is drawn neutrally).
+ * Derived slice status: `Open`/`Assigned`/`InProgress`/`Filled`/`Validated`/`Returned`.
  */
 export type AssignmentStatus = 'Open' | 'Assigned' | 'InProgress' | 'Filled' | 'Validated' | 'Returned';
 
 export type RecipientStatus = 'Assigned' | 'Filled' | 'Returned';
 
-/** Межа тексту повернення/примітки (дизайн §5: `reasonTooLong` > 500). */
+/** Limit of the return text/note (design §5: `reasonTooLong` > 500). */
 export const ReturnReasonMaxLength = 500;

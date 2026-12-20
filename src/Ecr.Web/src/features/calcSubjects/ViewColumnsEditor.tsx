@@ -31,11 +31,11 @@ function dataTypeText(type: string): string {
 interface ViewColumnsEditorProps {
   readonly stream: CalcSubjectStream;
   readonly onChange: (columns: CalcSubjectViewColumn[]) => void;
-  /** Колонки останнього перегляду вʼюхи; порожньо — перегляд ще не робили. */
+  /** Columns of the last view preview; empty — no preview has been made yet. */
   readonly previewColumns: readonly string[];
 }
 
-/** Вихідні колонки широкого вигляду потоку (вхід / вихід / дозвіл / службові); «Заповнити» бере колонки вʼюхи й слоти. */
+/** Output columns of the stream's wide view (input / output / permit / service); «Fill» takes the view columns and slots. */
 export function ViewColumnsEditor({ stream, onChange, previewColumns }: ViewColumnsEditorProps): JSX.Element {
   return (
     <Stack gap="sm" data-testid="extcalc-view-columns">

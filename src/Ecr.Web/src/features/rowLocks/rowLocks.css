@@ -1,5 +1,5 @@
-/* B139 (B75): значок «рядок заблоковано» в першій колонці сітки. Окремий елемент, а не ::before/::after комірки —
-   псевдоелементи вже зайняті станами комірки (shared/theme/cell-states.css). */
+/* B139 (B75): «row locked» badge in the first grid column. A separate element, not ::before/::after of the cell —
+   pseudo-elements are already used by cell states (shared/theme/cell-states.css). */
 .ecr-row-lock {
   display: inline-flex;
   align-items: center;
@@ -15,8 +15,8 @@
   white-space: nowrap;
 }
 
-/* Замок: дужка (рамка без низу) над корпусом — без шрифтів-іконок і зображень; колір — поточний текст, тож
-   контраст такий самий, як у значення комірки в обох темах. */
+/* Lock: a shackle (a frame without the bottom) over the body — no icon fonts or images; the colour is the current text, so
+   the contrast is the same as the cell value in both themes. */
 .ecr-row-lock-glyph {
   flex: none;
   position: relative;

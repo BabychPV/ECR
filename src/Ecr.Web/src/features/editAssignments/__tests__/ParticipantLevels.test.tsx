@@ -8,13 +8,13 @@ import { ParticipantModal } from '@/features/editAssignments/ParticipantDialogs'
 import { testTheme } from '@/test/render';
 
 /**
- * P2 10.11 (живий знімок людини, ru): у діалозі «Добавить участника документа» рівні доступу стояли в
- * `SegmentedControl` — чотири рівні сегменти на ширину діалогу, і четвертий підпис «Заполнение, подача и согласование»
- * обрізався до «Заполнение» (виглядав дублем Write). Тепер — вертикальний перелік радіо (KIT.md §6.3).
+ * P2 10.11 (live screenshot from a person, ru): in the dialog «Добавить участника документа» access levels stood in a
+ * `SegmentedControl` — four equal segments across the dialog width, and the fourth label «Заполнение, подача и согласование»
+ * was cut to «Заполнение» (looked like a duplicate of Write). Now — a vertical list of radios (KIT.md §6.3).
  *
- * jsdom не міряє ширину, тож «влазить у діалог» доводить e2e `participantLevelsFit.spec.ts` (ru/kz, rect). Тут —
- * структура й клавіатура: група названа підписом, кожен рівень — окремий рядок-радіо з ПОВНИМ підписом, стрілки
- * всередині групи перемикають рівень, Tab виходить із групи одним кроком.
+ * jsdom does not measure width, so «fits in the dialog» is proven by e2e `participantLevelsFit.spec.ts` (ru/kz, rect). Here —
+ * structure and keyboard: the group is named by a label, each level is a separate radio row with the FULL label, arrows
+ * inside the group switch the level, Tab leaves the group in one step.
  */
 
 const Levels = ['Read', 'Write', 'Submit', 'Approve'] as const;
@@ -35,7 +35,7 @@ const checked = (el: HTMLElement): boolean => (el as HTMLInputElement).checked;
 
 beforeEach(() => {
   cleanup();
-  // user-event ходить стрілками по радіо через `CSS.escape`, якого jsdom не має.
+  // user-event walks radios with arrows via `CSS.escape`, which jsdom does not have.
   if (typeof globalThis.CSS?.escape !== 'function') {
     vi.stubGlobal('CSS', { ...(globalThis.CSS ?? {}), escape: (value: string) => value.replace(/["\\]/g, '\\$&') });
   }
@@ -54,11 +54,11 @@ describe('ParticipantModal — рівні доступу (P2 10.11)', () => {
     expect(radios.map((r) => r.getAttribute('value'))).toEqual([...Levels]);
     for (const level of Levels) {
       const radio = within(group).getByRole('radio', { name: `⟦editAssign.level.${level}⟧` });
-      // Підпис — видимий текст label цього радіо цілком, а не обрізаний сегмент.
+      // The label is the visible text of this radio's label in full, not a cut segment.
       const label = modal.querySelector(`label[for="${radio.id}"]`);
       expect(label?.textContent).toBe(`⟦editAssign.level.${level}⟧`);
     }
-    // Причина дефекту — рівні сегменти на ширину діалогу; сегментів тут бути не повинно.
+    // The cause of the defect — equal segments across the dialog width; there must be no segments here.
     expect(modal.querySelector('.mantine-SegmentedControl-root')).toBeNull();
     expect(checked(within(group).getByRole('radio', { name: '⟦editAssign.level.Read⟧' }))).toBe(true);
   });
@@ -79,7 +79,7 @@ describe('ParticipantModal — рівні доступу (P2 10.11)', () => {
     await user.keyboard('{ArrowUp}');
     expect(checked(radio('Submit'))).toBe(true);
 
-    // Одна зупинка Tab на групу: наступний Tab — уже поза радіо (поле «Аркуш»).
+    // One Tab stop per group: the next Tab is already outside the radios (the «Sheet» field).
     await user.tab();
     expect(document.activeElement?.getAttribute('type')).not.toBe('radio');
     expect(group.contains(document.activeElement)).toBe(false);

@@ -23,31 +23,31 @@ import {
   type CalcSubjectPeriod,
 } from './api';
 
-/* Діалог повернення місяця — за `import()` (бюджет маршруту `D-132`): потрібен лише після кліку. */
+/* Return-to-work dialog is loaded via `import()` (route budget `D-132`): it is needed only after a click. */
 const ReopenPeriodDialog = lazy(async () => ({ default: (await import('./ReopenPeriodDialog')).ReopenPeriodDialog }));
 
 interface CalcSubjectPanelProps {
   readonly subject: CalcSubject;
   readonly canRun: boolean;
   readonly canApprove: boolean;
-  /** ✎ project-window (§7.6): право `Calculation.ReopenSubjectPeriod` — «Return to work» на погодженому місяці. */
+  /** ✎ project-window (§7.6): the `Calculation.ReopenSubjectPeriod` right — «Return to work» on an approved month. */
   readonly canReopen?: boolean;
-  /** Адреса «Звітних наборів» (шар `features` не знає про маршрути — її дає сторінка). */
+  /** Address of «Report sets» (the `features` layer knows nothing about routes — the page supplies it). */
   readonly reportDatasetsPath: string;
 }
 
-/** Стан періоду мовою інтерфейсу — ключі літералами (сторож каталогу бачить кожен). */
+/** Period state in the interface language — keys as literals (the catalog guard sees each one). */
 function statusText(status: string): string {
   return status === 'Approved' ? t('flaring.status.approved') : t('flaring.status.open');
 }
 
 /**
- * Шторка розрахунку-суб'єкта (✎ integ-flert-ui): періоди (стан, рядки, коли пораховано/погоджено, «склад змінено»),
- * «Порахувати період», «Перерахувати», «Погодити», результати вибраного періоду і вивантаження в Excel.
+ * Calculation-subject drawer (✎ integ-flert-ui): periods (state, rows, when calculated/approved, «composition changed»),
+ * «Calculate period», «Recalculate», «Approve», results of the selected period and the Excel export.
  *
- * ⛔ Погоджений період незмінний (B69): кнопки «Перерахувати» й «Погодити» на ньому вимкнені з поясненням; сервер однаково
- * відмовить 409. Відкритий період зі зміненим складом перераховується сам (прохід штампів складу) — позначка лише каже, що
- * числа зараз оновляться.
+ * ⛔ An approved period is immutable (B69): the «Recalculate» and «Approve» buttons on it are disabled with an explanation; the server would
+ * refuse with 409 anyway. An open period with a changed composition recalculates itself (composition-stamp pass) — the mark only says that
+ * the numbers are about to be refreshed.
  */
 export function CalcSubjectPanel({
   subject,
@@ -60,7 +60,7 @@ export function CalcSubjectPanel({
   const [newPeriod, setNewPeriod] = useState<number | null>(() => previousMonthKey());
   const [selected, setSelected] = useState<number | null>(null);
   const [approving, setApproving] = useState<number | null>(null);
-  // Діалог монтується з першим відкриттям і лишається (повторне відкриття — без миготіння чанка).
+  // The dialog is mounted on first open and stays (reopening — without chunk flicker).
   const [reopenAsked, setReopenAsked] = useState(false);
   const [reopening, setReopening] = useState<number | null>(null);
 
@@ -92,7 +92,7 @@ export function CalcSubjectPanel({
     },
     onError: showApiError,
   });
-  // «Іде» — зі стану задачі на сервері (`jobTracker.tsx`): переживає перемикання вкладки й закриття шторки.
+  // «Running» comes from the job state on the server (`jobTracker.tsx`): survives tab switching and drawer closing.
   const running = tracker.isRunning(`run:${String(subject.id)}:`);
 
   const approve = useMutation({
@@ -131,8 +131,8 @@ export function CalcSubjectPanel({
       sortValue: (p) => p.status,
       render: (p) => (
         <Group gap="xs" wrap="wrap">
-          {/* ✎ project-window (етап 4): у погодженому рядку кнопок три («Return to work» поруч) — колонка стану стискалась,
-              і Mantine обрізав підпис значка до «APP…». Ширина за вмістом, без стискання (як `PermitStateBadge`). */}
+          {/* ✎ project-window (stage 4): an approved row has three buttons («Return to work» next to them) — the state column used to shrink,
+              and Mantine cut the badge label to «APP…». Width follows content, no shrinking (like `PermitStateBadge`). */}
           <Badge
             size="sm"
             variant="light"
@@ -189,8 +189,8 @@ export function CalcSubjectPanel({
       render: (p) => {
         const approved = p.status === 'Approved';
         const recalcReason = approved ? t('flaring.approvedLocked') : runDisabledReason;
-        // ✎ огляд #1100 №3: відкритий період зі зміненим складом стоїть у черзі на перерахунок — погодити його зараз означало б
-        // заморозити старі числа (сервер однаково відмовить 409).
+        // ✎ review #1100 no. 3: an open period with a changed composition is queued for recalculation — approving it now would
+        // freeze stale numbers (the server would refuse with 409 anyway).
         const approveReason = !canApprove
           ? t('flaring.noApproveRight')
           : approved
@@ -225,7 +225,7 @@ export function CalcSubjectPanel({
                 {t('flaring.approve')}
               </Button>
             </Tooltip>
-            {/* ✎ project-window (§7.6): повернути погоджений місяць у роботу — лише з правом; умови вікна знає сервер. */}
+            {/* ✎ project-window (§7.6): return an approved month to work — only with the right; the window conditions are known to the server. */}
             {approved && canReopen && (
               <Button
                 size="xs"

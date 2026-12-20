@@ -30,12 +30,12 @@ export function stateText(state: ChainStep['state']): string {
   }
 }
 
-/** Підпис стану кроку для підказки; недоступний крок — «ще недоступно». */
+/** Step state label for the tooltip; an unavailable step — «not available yet». */
 export function stepLabel(step: ChainStep): string {
   return step.available ? stateText(step.state) : t('extcalc.notAvailable');
 }
 
-/** Машинна позначка стану для тестів і знімків (не текст для людини). */
+/** Machine marker of the state for tests and snapshots (not text for a human). */
 function miniState(step: ChainStep): string {
   return step.available ? step.state : 'unavailable';
 }
@@ -60,8 +60,8 @@ const GlyphColor: Readonly<Record<ChainStep['state'], string>> = {
 };
 
 /**
- * Міні-ланцюг у списку потоків: п'ять компактних позначок станів (знак + підказка + `aria-label`; колір не єдиний носій).
- * ⚠ Повні `PipelineStepBadge` п'ять разів у рядку таблиці не вміщаються на 1366 px.
+ * Mini-chain in the stream list: five compact state markers (glyph + tooltip + `aria-label`; colour is not the only carrier).
+ * ⚠ Five full `PipelineStepBadge`s in a table row do not fit at 1366 px.
  */
 export function MiniChain({
   pipeline,

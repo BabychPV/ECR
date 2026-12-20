@@ -8,10 +8,10 @@ import { setLanguage } from '@/shared/i18n';
 import { density, setDensity } from '@/shared/theme/preferences';
 
 /**
- * Синхронізація налаштувань із сервером (`BE-20`).
+ * Synchronisation of settings with the server (`BE-20`).
  *
- * ⚠ Мережа — заглушка `fetch`, що записує КОЖЕН запит: доводи тут — це
- * кількість і вміст запитів, а не «не впало».
+ * ⚠ The network is a `fetch` stub that records EVERY request: the evidence here is
+ * the number and content of requests, not «did not fail».
  */
 
 interface Call {
@@ -59,7 +59,7 @@ beforeEach(() => {
         });
       }
 
-      // Каталог рядків після застосування мови — порожній, але чинний.
+      // The string catalogue after applying the language is empty, but valid.
       return new Response(JSON.stringify({ languageCode: 'en', revision: 1, strings: {} }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -82,7 +82,7 @@ function wrapper({ children }: { children: ReactNode }): JSX.Element {
   );
 }
 
-/** Хук разом зі схемою Mantine — щоб бачити застосовану тему. */
+/** The hook together with the Mantine scheme — so that the applied theme is visible. */
 function useProbe(enabled: boolean): { generation: number; scheme: string } {
   const generation = usePreferenceSync(enabled);
   const { colorScheme } = useMantineColorScheme();
@@ -102,25 +102,25 @@ describe('usePreferenceSync — BE-20', () => {
 
     const { result } = renderHook(() => useProbe(true), { wrapper });
 
-    // ⚠ `density()`/`dataset` — синхронний побічний ефект (localStorage/DOM),
-    // а `result.current.generation` — окремий React-стан, який той самий ефект
-    // оновлює ЧЕРЕЗ setState. Він не гарантовано розкомічений в один тік із
-    // побічним ефектом: у повному прогоні (`npm test`, конкуренція за CPU між
-    // файлами vmThreads) React може розкомітити generation ПІЗНІШЕ, ніж
-    // `waitFor` побачить оновлений `density()`. Окремий `expect` одразу після
-    // `waitFor` за density читав generation достроково — звідси
-    // `expected +0 to be 1`, що плавало саме тут (не таймаут, а порядок
-    // готовності двох різних джерел стану). Тому чекаємо на ОБИДВІ умови в
-    // ОДНОМУ `waitFor`: він ретраїть, доки generation теж не стане 1.
+    // ⚠ `density()`/`dataset` is a synchronous side effect (localStorage/DOM),
+    // while `result.current.generation` is a separate React state that the same effect
+    // updates VIA setState. It is not guaranteed to be committed in the same tick as
+    // the side effect: in a full run (`npm test`, CPU contention between
+    // vmThreads files) React may commit generation LATER than
+    // `waitFor` sees the updated `density()`. A separate `expect` right after
+    // `waitFor` on density read generation too early — hence
+    // `expected +0 to be 1`, which flickered exactly here (not a timeout, but the order
+    // of readiness of two different state sources). So we wait for BOTH conditions in
+    // ONE `waitFor`: it retries until generation also becomes 1.
     await waitFor(() => {
       expect(density()).toBe('compact');
-      // Перемикач із власним станом має перемонтуватися.
+      // A switch with its own state must remount.
       expect(result.current.generation).toBe(1);
     });
     expect(document.documentElement.dataset['ecrDensity']).toBe('compact');
 
     await settle();
-    // Відлуння застосування не йде на сервер.
+    // The echo of applying does not go to the server.
     expect(preferenceCalls('PUT')).toEqual([]);
   });
 
@@ -158,7 +158,7 @@ describe('usePreferenceSync — BE-20', () => {
     expect(puts[0]?.url).toBe('/api/v1/me/preferences/language');
     expect(puts[0]?.body).toBe('kz');
 
-    // Той самий вибір удруге — не новий запис.
+    // The same choice a second time — not a new write.
     act(() => {
       setLanguage('kz');
     });

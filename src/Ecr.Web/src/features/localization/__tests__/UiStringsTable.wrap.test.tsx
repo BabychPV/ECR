@@ -7,11 +7,11 @@ import { renderWithQuery } from '@/test/render';
 import { UiStringsTable } from '../UiStringsTable';
 
 /**
- * CL-19 (B-4): на ширині 500 px таблиця каталогу не має розпирати сторінку.
+ * CL-19 (B-4): at 500 px width the catalogue table must not push the page wider.
  *
- * ⚠ jsdom не застосовує зовнішні стилі й не міряє розкладку, тому доказ двоскладовий: таблиця
- * несе клас, а файл стилів містить правило переносу для цього класу (як `stickyTableContext.test.ts`).
- * Сам вимір (`scrollWidth <= innerWidth` на 500) — a11y/візуальний прогін у CI.
+ * ⚠ jsdom does not apply external styles and does not measure layout, so the proof is two-part: the table
+ * carries a class, and the stylesheet contains a wrap rule for that class (like `stickyTableContext.test.ts`).
+ * The measurement itself (`scrollWidth <= innerWidth` at 500) — an a11y/visual run in CI.
  */
 const css = readFileSync(
   path.resolve(process.cwd(), 'src/features/localization/uiStringsTable.css'),
@@ -44,7 +44,7 @@ describe('UiStringsTable: перенос довгих ключів', () => {
     const table = screen.getByRole('table');
 
     expect(table.classList.contains('ecr-ui-strings-table')).toBe(true);
-    // Шапка лишається липкою: клас спільний лишається поруч, обгортки з прокруткою немає.
+    // The header stays sticky: the shared class remains alongside, there is no scrolling wrapper.
     expect(table.classList.contains('ecr-sticky-head')).toBe(true);
     expect(css).toMatch(/\.ecr-ui-strings-table td[^{]*\{[^}]*overflow-wrap:\s*anywhere/);
     expect(css).not.toMatch(/overflow-x\s*:\s*(auto|scroll)/);

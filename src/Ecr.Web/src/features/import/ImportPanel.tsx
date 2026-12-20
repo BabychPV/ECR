@@ -33,7 +33,7 @@ const PeriodStateKeys: ReadonlySet<string> = new Set([
   'deny.DocumentApproved',
 ]);
 
-/** Коди колонок, відхилених за станом періоду (унікальні, у порядку появи); порожньо — такої відмови немає. */
+/** Codes of columns rejected by the period state (unique, in order of appearance); empty — there is no such rejection. */
 function periodRejectedColumns(rejected: readonly ImportRejection[]): string[] {
   const codes = rejected
     .filter((r) => r.messageKey != null && PeriodStateKeys.has(r.messageKey))
@@ -42,39 +42,39 @@ function periodRejectedColumns(rejected: readonly ImportRejection[]): string[] {
   return [...new Set(codes)];
 }
 
-/** Куди імпортувати. */
+/** Where to import. */
 export interface ImportPanelProps {
-  /** Документ. */
+  /** Document. */
   documentId: number;
-  /** Період — після застосування перечитуються саме його зрізи. */
+  /** Period — after applying, exactly its slices are re-read. */
   periodKey: number;
 
   /**
-   * ✎ UI-14: `false` — власної кнопки немає, вибір файлу відкриває пункт меню
-   * «More» через `openRef` (макет: «Import from Excel…» у меню). Компонент
-   * лишається змонтованим поза меню: у ньому поле файлу, прогрес і діалог
-   * перегляду, а меню розмонтовує вміст, щойно закривається.
+   * ✎ UI-14: `false` — no own button, the file selection opens the «More»
+   * menu item via `openRef` (mockup: «Import from Excel…» in the menu). The component
+   * stays mounted outside the menu: it holds the file field, progress and the review
+   * dialog, while the menu unmounts its content as soon as it closes.
    */
   withTrigger?: boolean;
 
   /**
-   * Куди покласти «відкрити вибір файлу». `returnTo` — куди повернути фокус
-   * після перегляду (кнопка «More»: пункт меню на той час уже розмонтовано).
+   * Where to put «open the file picker». `returnTo` — where to return focus
+   * after the review (the «More» button: the menu item is already unmounted by then).
    */
   openRef?: { current: ((returnTo?: HTMLElement | null) => void) | null };
 }
 
 /**
- * Імпорт із **обов'язковим переглядом diff** (`ФВ-4.3`, модуль 6.10).
+ * Import with a **mandatory diff review** (`ФВ-4.3`, module 6.10).
  *
- * ⛔ Перегляд — не крок майстра, який можна пропустити, а сам механізм
- * захисту. Аркуш Excel, застосований без перегляду, непомітно перезаписує
- * чужу роботу: оператор бачить у себе свої числа, а в базі лежать чужі, і
- * дізнається про це через місяць зі звірки. Тому тут два виклики, а не один,
- * і другий приймає **токен першого**: застосувати можна лише те, що показали.
+ * ⛔ The review is not a wizard step that can be skipped but the very mechanism
+ * of protection. An Excel sheet applied without review silently overwrites
+ * someone else's work: the operator sees their own numbers, while the database holds someone else's, and
+ * finds out a month later from a reconciliation. That is why there are two calls here, not one,
+ * and the second accepts **the token of the first**: only what was shown can be applied.
  *
- * ⚠ Обидві дії не мали в інтерфейсі жодного споживача до аудиту (`A7-39`) —
- * тобто весь модуль імпорту існував на сервері й був недосяжний.
+ * ⚠ Both actions had no consumer in the interface until the audit (`A7-39`) —
+ * i.e. the whole import module existed on the server and was unreachable.
  */
 export function ImportPanel({
   documentId,
@@ -86,9 +86,9 @@ export function ImportPanel({
   const picker = useRef<HTMLInputElement>(null);
   const [preview, setPreviewState] = useState<ImportPreview | null>(null);
 
-  // ✎ AN-114 (D-338): рішення людини про рядки, змінені кимось після експорту
-  // книги, — ключі рядків «перезаписати» і згода застосувати решту без
-  // непозначених. Належать ОДНОМУ перегляду: новий перегляд починає з нуля.
+  // ✎ AN-114 (D-338): the person's decision about rows changed by someone after the export
+  // of the workbook — keys of rows to «overwrite» and consent to apply the rest without
+  // unmarked ones. They belong to ONE review: a new review starts from zero.
   const [overwrite, setOverwrite] = useState<ReadonlySet<string>>(() => new Set());
   const [skipRest, setSkipRest] = useState(false);
   const setPreview = (next: ImportPreview | null): void => {
@@ -97,9 +97,9 @@ export function ImportPanel({
     setSkipRest(false);
   };
 
-  // ⛔ T3-05: після Esc у діалозі перегляду фокус падав на `BODY`. Діалог відкривається після ВИБОРУ
-  // файлу системним вікном, коли Mantine запам'ятовує вже не кнопку, а `body`. Відкривач фіксується
-  // у мить кліку по кнопці й отримує фокус назад, щойно перегляд закрито (будь-яким шляхом).
+  // ⛔ T3-05: after Esc in the review dialog focus fell on `BODY`. The dialog opens after the file has been CHOSEN
+  // in the system window, when Mantine remembers not the button but `body`. The opener is captured
+  // at the moment of the click on the button and gets focus back as soon as the review is closed (by any path).
   const { remember, restore } = useOpenerFocusReturn();
   const wasOpen = useRef(false);
   useEffect(() => {
@@ -115,9 +115,9 @@ export function ImportPanel({
     mutationFn: (file: File) => {
       const form = new FormData();
 
-      // ⚠ Ім'я поля — `file`: саме так називається параметр `IFormFile file`
-      // у контролері. Будь-яке інше дає 400 з порожнім тілом, і причина
-      // виглядає як «файл не підійшов».
+      // ⚠ The field name is `file`: that is exactly the name of the `IFormFile file` parameter
+      // in the controller. Any other gives 400 with an empty body, and the cause
+      // looks like «the file did not fit».
       form.append('file', file);
 
       return apiFetch<ImportPreview>(`/api/v1/documents/${documentId}/import/preview`, {
@@ -130,7 +130,7 @@ export function ImportPanel({
   });
 
   const apply = useMutation({
-    // ⛔ Z1-02: `409 sheetBeingSubmitted` — минуще, застосування повторюється саме (`applyBusyRetry.ts`).
+    // ⛔ Z1-02: `409 sheetBeingSubmitted` is transient, the apply is repeated by itself (`applyBusyRetry.ts`).
     mutationFn: (request: ImportApplyRequest) =>
       withSheetBusyRetry(() =>
         apiFetch<PatchCellsResponse | JobAcceptedResponse>(`/api/v1/documents/${documentId}/import/apply`, {
@@ -139,36 +139,36 @@ export function ImportPanel({
         }),
       ),
     onSuccess: async (result) => {
-      // ⛔ F-01: понад поріг (`LargeImportThreshold`, 2000 комірок) сервер
-      // відповідає `202` з `jobId` — імпорт ЩЕ НЕ застосовано. «Imported»
-      // тут було б неправдою: зрізи перечитались би до запису, а людина
-      // вирішила б, що зміни вже в документі. Результат — у «My tasks».
+      // ⛔ F-01: above the threshold (`LargeImportThreshold`, 2000 cells) the server
+      // responds `202` with a `jobId` — the import is NOT APPLIED YET. «Imported»
+      // here would be untrue: the slices would be re-read before the write, and the person
+      // would decide the changes are already in the document. The result is in «My tasks».
       if (isQueued(result)) {
         setPreview(null);
         await queryClient.invalidateQueries({ queryKey: ['jobs'] });
         showDone(t('import.queued'));
 
-        // ⛔ `G1-07`: коли задача завершиться, зрізи документа перечитуються —
-        // інакше сітка показувала б дані ДО імпорту, а правки імпортованих
-        // рядків діставали б `409` на власній зміні. Стеження живе поза
-        // компонентом: панель може розмонтуватися раніше, ніж задача скінчиться.
+        // ⛔ `G1-07`: when the job finishes, the document slices are re-read —
+        // otherwise the grid would show data from BEFORE the import, and edits to the imported
+        // rows would get `409` on the person's own change. Tracking lives outside the
+        // component: the panel may unmount before the job finishes.
         void followImportJob(queryClient, result.jobId, documentId, periodKey);
         return;
       }
 
-      // Зрізи таблиць перечитуються цілком: імпорт зачіпає рядки, яких немає
-      // на екрані, і часткове оновлення показало б половину змін.
+      // The table slices are re-read entirely: the import touches rows that are not
+      // on screen, and a partial refresh would show half of the changes.
       //
-      // ⛔ `CL-02`: але «цілком» — це таблиці ЦЬОГО документа в ЦЬОМУ періоді,
-      // а не збіг за префіксом `['table-slice']`, під який підпадав кожен
-      // змонтований зріз застосунку. Решта зрізів позначаються застарілими
-      // без жодного запиту — вони перечитаються, коли їх покажуть.
+      // ⛔ `CL-02`: but «entirely» means the tables of THIS document in THIS period,
+      // not a prefix match on `['table-slice']`, which caught every
+      // mounted slice of the application. The remaining slices are marked stale
+      // without any request — they are re-read when they are shown.
       await invalidateSlices(queryClient, { documentId, periodKey });
       await queryClient.invalidateQueries({ queryKey: ['document', documentId, periodKey] });
 
-      // ⛔ W-1 (аудит 2026-11): книга поставила задачу формул — обчислені колонки перечитуються, коли вона
-      // ЗАВЕРШИТЬСЯ (той самий слідкувач поза компонентом, що й після правки комірки, N-1; панель може вже
-      // розмонтуватися). Доти зрізи перечитувались лише ДО перерахунку й показували старі обчислені значення.
+      // ⛔ W-1 (audit 2026-11): the workbook queued a formula job — computed columns are re-read when it
+      // COMPLETES (the same follower outside the component as after a cell edit, N-1; the panel may already
+      // be unmounted). Until then the slices were re-read only BEFORE the recalculation and showed old computed values.
       const recalcJobId = result.recalculationJobId;
       if (typeof recalcJobId === 'string' && recalcJobId.length > 0) {
         followRecalculation(queryClient, recalcJobId, documentId, periodKey);
@@ -177,12 +177,12 @@ export function ImportPanel({
       setPreview(null);
       showDone(t('import.applied'));
 
-      // ⚠ P3: перерахунок після Apply — лише формул (`recalculationJobId`).
-      // Числа методологій сам імпорт не перераховує: змінений вхід лишає їх
-      // застарілими, і людина бачила «Imported» без жодного слова, що звіт
-      // ще рахує старі входи. Підказка — за правдою сервера (`isStale`), а не
-      // за здогадом клієнта про те, які колонки читає методологія.
-      // Один тост на тип: id прибирає дубль при повторних імпортах; знімає його і панель результатів.
+      // ⚠ P3: recalculation after Apply — formulas only (`recalculationJobId`).
+      // The import itself does not recalculate methodology numbers: the changed input leaves them
+      // stale, and the person saw «Imported» without a single word that the report
+      // still counts old inputs. The hint follows the server's truth (`isStale`), not
+      // the client's guess about which columns the methodology reads.
+      // One toast per type: the id removes a duplicate on repeated imports; the results panel also dismisses it.
       notifications.hide(RecalculateHintId);
       if (await calculationResultsStale(queryClient, documentId, periodKey)) {
         notifications.show({
@@ -195,29 +195,29 @@ export function ImportPanel({
         });
       }
     },
-    // ⚠ Конфлікт версій рядків (`ECR-CELL-0409`) означає, що між переглядом і
-    // застосуванням хтось змінив ті самі комірки. Батч відхиляється цілком —
-    // часткове застосування заборонене (`B04` §2.3).
+    // ⚠ A row version conflict (`ECR-CELL-0409`) means that between the review and
+    // the apply someone changed the same cells. The batch is rejected entirely —
+    // partial apply is forbidden (`B04` §2.3).
     onError: showApiError,
   });
 
   /*
-   * ⚠ `ФВ-14.26`: розбір книги й застосування тривають від десятків мілісекунд
-   * до кількох секунд — залежно від розміру файлу. Доти кнопка вмикала спінер
-   * з першої мілісекунди (блимання на швидкому файлі) і нічого не казала на
-   * повільному. Тепер: до 100 мс — нічого, далі — стан кнопки, від 1 с —
-   * текст. Понад поріг `LargeImportThreshold` сервер сам іде у фон (`202`).
+   * ⚠ `ФВ-14.26`: parsing the workbook and applying take from tens of milliseconds
+   * to several seconds — depending on file size. Before, the button turned on a spinner
+   * from the first millisecond (flicker on a fast file) and said nothing on a
+   * slow one. Now: up to 100 ms — nothing, then — the button state, from 1 s —
+   * text. Above the `LargeImportThreshold` threshold the server itself goes to the background (`202`).
    */
   const loadPhase = useDurationIndicator(load.isPending);
   const applyPhase = useDurationIndicator(apply.isPending);
-  // AN-28 P2-2: Apply з тим самим previewToken - лише один, і на час збереження набраного теж.
+  // AN-28 P2-2: Apply with the same previewToken - only one, and also for the duration of saving what was typed.
   const settled = useSettledAction(apply.isPending);
 
-  /** Вибір файлу: спершу запам'ятати, куди повернути фокус. */
+  /** File selection: first remember where to return focus. */
   const pick = (returnTo?: HTMLElement | null): void => {
     returnTo?.focus({ preventScroll: true });
-    // ⛔ Перші 100 мс кнопка не в стані `loading` (`ФВ-14.26`), тож
-    // повторне натискання відсікає обробник, а не вигляд кнопки.
+    // ⛔ For the first 100 ms the button is not in the `loading` state (`ФВ-14.26`), so
+    // a repeated press is cut off by the handler, not by the button's appearance.
     remember();
     if (!load.isPending) picker.current?.click();
   };
@@ -231,13 +231,13 @@ export function ImportPanel({
     };
   });
 
-  // ✎ AN-114 (D-338): відмова «рядок змінено після експорту» — не вада файлу, а
-  // рішення людини: перезаписати чуже своїм або лишити чуже. Такі рядки — окремим
-  // розділом і Apply не блокують, щойно кожен вирішено (позначено або свідомо
-  // лишено згодою «застосувати решту»). Сервер застосовує лише план перегляду:
-  // конфліктні рядки без позначки в нього не входять, решта — так.
-  // ✎ P1 12.11 (рішення координатора): змінена в книзі обчислювана комірка — попередження, а не відмова: значення
-  // з файлу не застосовується, решта книги — так. Окремий перелік, Apply не блокує (сервер теж не рахує їх відмовами).
+  // ✎ AN-114 (D-338): the rejection «row changed after the export» is not a file defect but a
+  // person's decision: overwrite someone else's with their own or leave someone else's. Such rows go in a separate
+  // section and do not block Apply once each is decided (marked or deliberately
+  // left by consenting to «apply the rest»). The server applies only the review plan:
+  // conflicting rows without a mark are not in it, the rest are.
+  // ✎ P1 12.11 (coordinator's decision): a computed cell changed in the workbook is a warning, not a rejection: the value
+  // from the file is not applied, the rest of the workbook is. A separate list, Apply is not blocked (the server does not count them as rejections either).
   const rejected = preview?.rejected.filter((r) => !isRowConflict(r) && !isCalculatedSkip(r)) ?? [];
   const skipped = preview?.rejected.filter(isCalculatedSkip) ?? [];
   const conflictRows = preview === null ? [] : rowConflicts(preview);
@@ -245,7 +245,7 @@ export function ImportPanel({
   const overwriteRows: ImportOverwriteRow[] = conflictRows
     .filter((row) => overwrite.has(row.key))
     .map((row) =>
-      // ✎ B27: екземпляр — щоб сервер перезаписав лише позначений аркуш-копію.
+      // ✎ B27: the instance — so that the server overwrites only the marked sheet copy.
       row.tableInstanceId !== null
         ? { tableCode: row.tableCode, rowKey: row.rowKey, tableInstanceId: row.tableInstanceId }
         : { tableCode: row.tableCode, rowKey: row.rowKey },
@@ -268,9 +268,9 @@ export function ImportPanel({
 
   return (
     <>
-      {/* ⚠ Прихований `input[type=file]` за кнопкою: рідний елемент не
-          піддається оформленню, але саме він дає діалог вибору файлу і
-          працює з клавіатури. Кнопка лише натискає його. */}
+      {/* ⚠ A hidden `input[type=file]` behind the button: the native element
+          cannot be styled, but it is what gives the file picker dialog and
+          works from the keyboard. The button merely clicks it. */}
       <input
         ref={picker}
         type="file"
@@ -282,8 +282,8 @@ export function ImportPanel({
           const file = event.currentTarget.files?.[0];
           if (file !== undefined) load.mutate(file);
 
-          // Скидання дозволяє обрати ТОЙ САМИЙ файл удруге: без нього
-          // повторний вибір не викликає `change`, і кнопка «не працює».
+          // The reset allows choosing THE SAME file a second time: without it
+          // a repeated choice does not fire `change`, and the button «does not work».
           event.currentTarget.value = '';
         }}
       />
@@ -327,33 +327,33 @@ export function ImportPanel({
             </Group>
 
             {blocked && (
-              // ⛔ Застосування заблоковане цілком, а не «застосуємо решту».
-              // Часткове застосування заборонене на рівні API, і імітувати
-              // його тут означало б показати успіх там, де сервер відмовить.
+              // ⛔ Apply is blocked entirely, not «we apply the rest».
+              // Partial apply is forbidden at the API level, and imitating
+              // it here would mean showing success where the server will refuse.
               <Alert color="statusWarning" title={t('import.blockedTitle')}>
                 {t('import.blockedHint')}
               </Alert>
             )}
 
             {periodColumns.length > 0 && (
-              // ✎ PM-UI-IMPORT-REJECT-BANNER: відмова за станом періоду колонки місяця відхиляє ВЕСЬ пакет
-              // («все або нічого», p53-monthcol), а не лише названі комірки. Прапора в відповіді немає, тож
-              // ознака — причина відмови `deny.PeriodClosed/DocumentSubmitted/DocumentApproved`.
+              // ✎ PM-UI-IMPORT-REJECT-BANNER: a rejection by period state of a month column rejects the WHOLE package
+              // («all or nothing», p53-monthcol), not only the named cells. There is no flag in the response, so the
+              // indicator is the rejection reason `deny.PeriodClosed/DocumentSubmitted/DocumentApproved`.
               <Alert color="statusError" title={t('import.preview.packageRejected')} data-testid="import-package-rejected">
                 {t('import.preview.packageRejectedHint', { columns: periodColumns.join(', ') })}
               </Alert>
             )}
 
             {(preview.warnings ?? []).length > 0 && (
-              // ✎ AN-118 (R1-02): попередження про книгу загалом — не відмова,
-              // застосування лишається доступним; текст за ключем із каталогу
-              // (`import.outdatedWorkbook` — книга без версій рядків і відбитків).
+              // ✎ AN-118 (R1-02): a warning about the workbook as a whole is not a rejection,
+              // apply remains available; the text is by a key from the catalogue
+              // (`import.outdatedWorkbook` — a workbook without row versions and fingerprints).
               <Alert color="statusWarning" title={t('import.warningsTitle')}>
                 <Stack gap="xs">
                   {(preview.warnings ?? []).map((key) => (
                     <Text key={key} size="sm">
-                      {/* Ключ — літерал (сторож EndpointCoverageTests): сервер шле лише
-                          ImportMessageKeys.OutdatedWorkbook; невідомий ключ — загальний заголовок. */}
+                      {/* The key is a literal (guard EndpointCoverageTests): the server sends only
+                          ImportMessageKeys.OutdatedWorkbook; an unknown key — a generic heading. */}
                       {key === 'import.outdatedWorkbook' ? t('import.outdatedWorkbook') : t('import.warningsTitle')}
                     </Text>
                   ))}
@@ -399,8 +399,8 @@ export function ImportPanel({
                     </Stack>
                   ))}
                   {unresolved > 0 && (
-                    // ⚠ Непозначений рядок — не «забули», а «лишити чуже»: це
-                    // теж рішення, і людина приймає його явно, а не мовчанням.
+                    // ⚠ An unmarked row is not «forgotten» but «leave someone else's»: this is
+                    // also a decision, and the person accepts it explicitly, not by silence.
                     <Checkbox
                       checked={skipRest}
                       onChange={(event) => setSkipRest(event.currentTarget.checked)}
@@ -444,10 +444,10 @@ export function ImportPanel({
             )}
 
             {rounded.length > 0 && (
-              // ⚠ ФВ-9.16b: імпорт округлює число до `Scale` колонки (від нуля) —
-              // записано буде не те, що стоїть у книзі. Людина бачить це ДО
-              // застосування, окремим переліком: серед тисяч змін позначка в
-              // рядку легко губиться, а саме ці комірки варто звірити з файлом.
+              // ⚠ ФВ-9.16b: the import rounds the number to the column's `Scale` (from zero) —
+              // what is written will not be what stands in the workbook. The person sees this BEFORE
+              // apply, as a separate list: among thousands of changes a mark in
+              // a row is easily lost, and exactly these cells are worth checking against the file.
               <Alert color="statusWarning" title={t('import.roundedTitle')}>
                 <Stack gap="xs">
                   <Text size="sm">{t('import.roundedHint')}</Text>
@@ -498,16 +498,16 @@ export function ImportPanel({
                       <Table.Td>
                         {show(change.newValue)}
                         {isRounded(change) && (
-                          // ⚠ Позначка несе число з файлу текстом, а не лише
-                          // підказкою: підказку не прочитає ні читалка, ні
-                          // людина, що дивиться знімок екрана.
+                          // ⚠ The mark carries the number from the file as text, not only as
+                          // a hint: a hint is read neither by a screen reader nor by
+                          // a person looking at a screenshot.
                           <Badge ml="xs" size="xs" color="statusWarning" variant="outline">
                             {t('import.roundedMark', { value: show(change.roundedFrom) })}
                           </Badge>
                         )}
                         {change.replacesFormula === true && (
-                          // ✎ D-461: значення ляже РУЧНИМ замість формули (причина журналу — «Excel import»);
-                          // порожнє значення в такій комірці — повернення формули. Позначка — словом, не кольором.
+                          // ✎ D-461: the value will land as MANUAL instead of the formula (journal reason — «Excel import»);
+                          // an empty value in such a cell — returns the formula. The mark is a word, not a colour.
                           <Badge
                             ml="xs"
                             size="xs"
@@ -546,14 +546,14 @@ export function ImportPanel({
                       <Table.Td>{tableOf(rejection)}</Table.Td>
                       <Table.Td>{rejection.rowKey}</Table.Td>
                       <Table.Td>{rejection.columnCode}</Table.Td>
-                      {/* ⚠ P3: адреса комірки книги — окремою колонкою в кожній
-                          відмові: ключ рядка `R17` в Excel не знайти, `F23` — одним
-                          переходом. Поза рядками таблиці (`V-10`) вона єдиний
-                          орієнтир; прочерк — відмова цілої таблиці. */}
+                      {/* ⚠ P3: the workbook cell address — a separate column in every
+                          rejection: row key `R17` cannot be found in Excel, `F23` — in one
+                          jump. Outside table rows (`V-10`) it is the only
+                          landmark; a dash — rejection of the whole table. */}
                       <Table.Td>{show(rejection.excelCell)}</Table.Td>
-                      {/* ⛔ T3-06: технічний код причини (`ECR-CELL-0422`) НЕ в людському реченні, але й не
-                          втрачений для підтримки: окремий дрібний рядок під текстом (виділяється й
-                          копіюється). Сирий messageKey не показується. */}
+                      {/* ⛔ T3-06: the technical reason code (`ECR-CELL-0422`) is NOT in the human sentence, but not
+                          lost for support either: a separate small line under the text (selectable and
+                          copyable). The raw messageKey is not shown. */}
                       <Table.Td>
                         {rejectionText(rejection)}
                         <Text size="xs" c="dimmed" data-testid="import-reason-code">
@@ -594,17 +594,17 @@ export function ImportPanel({
   );
 }
 
-/** Ключ відмови «рядок змінено після експорту» (D1-02, AN-103). */
+/** Key of the rejection «row changed after export» (D1-02, AN-103). */
 const RowChangedSinceExport = 'err.ECR-CELL-0409.importRowChangedSinceExport';
 
-/** Чи відмова — конфлікт «рядок змінено після експорту», який людина може перезаписати. */
+/** Whether the rejection is a «row changed after export» conflict that the person can overwrite. */
 function isRowConflict(rejection: ImportRejection): boolean {
   return rejection.messageKey === RowChangedSinceExport;
 }
 
 /**
- * ✎ P1 12.11: обчислювана комірка, яку книга змінила (`importCalculated`) або яку система перерахувала після експорту
- * (`importCalculatedStale`), — попередження: значення з файлу не застосовується, Apply доступний.
+ * ✎ P1 12.11: a computed cell that the workbook changed (`importCalculated`) or that the system recalculated after export
+ * (`importCalculatedStale`) — a warning: the value from the file is not applied, Apply is available.
  */
 function isCalculatedSkip(rejection: ImportRejection): boolean {
   return (
@@ -613,7 +613,7 @@ function isCalculatedSkip(rejection: ImportRejection): boolean {
   );
 }
 
-/** Комірка конфліктного рядка: чинне (чуже) значення і значення з книги. */
+/** Cell of a conflicting row: the current (someone else's) value and the value from the workbook. */
 interface ConflictCell {
   readonly columnCode: string;
   readonly excelCell: string | null | undefined;
@@ -621,24 +621,24 @@ interface ConflictCell {
   readonly mine: unknown;
 }
 
-/** Рядок, змінений кимось після експорту книги, з його комірками (AN-114). */
+/** Row changed by someone after the workbook export, with its cells (AN-114). */
 interface RowConflict {
   readonly key: string;
   readonly tableCode: string;
   readonly rowKey: string;
-  /** ✎ B27: екземпляр таблиці (аркуш-копія), який перезаписує позначка; `null` — план до B27. */
+  /** ✎ B27: table instance (sheet copy) that the mark overwrites; `null` — a plan from before B27. */
   readonly tableInstanceId: number | null;
   readonly table: string;
   readonly cells: ConflictCell[];
 }
 
 /**
- * Конфліктні рядки перегляду: відмови «змінено після експорту», згруповані за
- * таблицею й рядком, зі значеннями з `overwritable` (чинне чуже — `oldValue`,
- * з книги — `newValue`).
+ * Conflicting review rows: «changed after export» rejections, grouped by
+ * table and row, with values from `overwritable` (current someone else's — `oldValue`,
+ * from the workbook — `newValue`).
  *
- * ⚠ Рядок, а не комірка: конфлікт визначає версія рядка, і сервер перезаписує
- * рядок цілком (`ImportApplyRequest.overwriteRows`).
+ * ⚠ A row, not a cell: the conflict is determined by the row version, and the server overwrites
+ * the row entirely (`ImportApplyRequest.overwriteRows`).
  */
 function rowConflicts(preview: ImportPreview): RowConflict[] {
   const values = new Map<string, ImportChange>();
@@ -648,8 +648,8 @@ function rowConflicts(preview: ImportPreview): RowConflict[] {
   for (const rejection of preview.rejected) {
     if (!isRowConflict(rejection)) continue;
 
-    // ✎ B27: рядок перезапису — за таблицею, ключем І екземпляром: та сама таблиця з тим самим ключем стоїть на
-    // «Vessel 1» і «Vessel 2», і позначка одного має перезаписати лише його (`ImportOverwriteRow.tableInstanceId`).
+    // ✎ B27: the overwrite row — by table, key AND instance: the same table with the same key stands on
+    // «Vessel 1» and «Vessel 2», and the mark of one must overwrite only it (`ImportOverwriteRow.tableInstanceId`).
     const tableCode = rejection.tableCode ?? '';
     const tableInstanceId = rejection.tableInstanceId ?? null;
     const key = `${tableCode}:${rejection.rowKey}:${tableInstanceId ?? ''}`;
@@ -672,37 +672,37 @@ function rowConflicts(preview: ImportPreview): RowConflict[] {
 }
 
 /**
- * Ключ рядка зміни: аркуш-копія + таблиця + рядок + колонка (`R1`/`C1` однакові в різних таблицях, а таблиця —
- * однакова на «Vessel 1» і «Vessel 2», B20).
+ * Change row key: sheet copy + table + row + column (`R1`/`C1` are the same in different tables, and the table is
+ * the same on «Vessel 1» and «Vessel 2», B20).
  */
 function keyOf(item: ImportChange | ImportRejection): string {
   return `${sheetOf(item)}:${item.tableCode ?? ''}:${item.rowKey}:${item.columnCode}`;
 }
 
 /**
- * Чи імпорт округлив число з книги до `Scale` колонки (ФВ-9.16b).
+ * Whether the import rounded the number from the workbook to the column's `Scale` (ФВ-9.16b).
  *
- * ⚠ `null`/відсутнє поле — не округлено: так приходить і план, збережений до
- * появи поля.
+ * ⚠ `null`/absent field — not rounded: that is also how a plan saved before the
+ * field appeared arrives.
  */
 function isRounded(change: ImportChange): boolean {
   return change.roundedFrom !== null && change.roundedFrom !== undefined;
 }
 
 /**
- * ✎ D-461: зміна в комірці з ручним значенням замість формули, де з книги прийшло порожнє, — повернення формули
- * (сервер: «`NewValue = null` у такій комірці — повернення формули»).
+ * ✎ D-461: a change in a cell with a manual value instead of a formula, where the workbook sent empty — returns the formula
+ * (server: «`NewValue = null` in such a cell — returns the formula»).
  */
 function isFormulaRestore(change: ImportChange): boolean {
   return change.newValue === null || change.newValue === undefined || change.newValue === '';
 }
 
 /**
- * Чи застаріли числа методологій документа після застосування (P3).
+ * Whether the document's methodology numbers became stale after the apply (P3).
  *
- * ⚠ Відмова читання (немає права, мережа) — не застаріло: підказка тут
- * необов'язкова, а помилка про неї після успішного імпорту читалася б як
- * провал самого імпорту.
+ * ⚠ A read refusal (no right, network) is not stale: the hint here
+ * is optional, and an error about it after a successful import would read as
+ * a failure of the import itself.
  */
 async function calculationResultsStale(
   queryClient: QueryClient,
@@ -721,17 +721,17 @@ async function calculationResultsStale(
   }
 }
 
-/** Чи відповідь застосування — «поставлено в чергу», а не готовий результат. */
+/** Whether the apply response is «queued», not a ready result. */
 function isQueued(result: PatchCellsResponse | JobAcceptedResponse): result is JobAcceptedResponse {
   return 'jobId' in result && typeof result.jobId === 'string' && result.jobId !== '';
 }
 
 /**
- * Значення комірки в таблиці diff.
+ * Cell value in the diff table.
  *
- * ⚠ Порожнеча показується прочерком, а не порожнім місцем: «було порожньо —
- * стане 12» і «було 12 — стане порожньо» мають виглядати як зміни, а не як
- * половина рядка.
+ * ⚠ Emptiness is shown with a dash, not an empty place: «was empty —
+ * becomes 12» and «was 12 — becomes empty» must look like changes, not like
+ * half a row.
  */
 function show(value: unknown): string {
   if (value === null || value === undefined || value === '') return '—';
@@ -740,20 +740,20 @@ function show(value: unknown): string {
 }
 
 /**
- * Прибирає хвостові нулі дробової частини: колонка decimal(25,16) віддає
- * 1.5000000000000000, і в переліку імпорту це шістнадцять знаків шуму замість
- * числа, яке людина звіряє з книгою (P3, walk3 2026-10-01). Лише відображення:
- * значення в запиті не змінюється; ціле й нечислове лишається як є.
+ * Removes trailing zeros of the fractional part: a decimal(25,16) column returns
+ * 1.5000000000000000, and in the import list that is sixteen digits of noise instead of the
+ * number the person checks against the workbook (P3, walk3 2026-10-01). Display only:
+ * the value in the request does not change; an integer and a non-number stay as is.
  */
 export function trimFractionZeros(text: string): string {
   return /^-?\d+\.\d+$/.test(text) ? text.replace(/\.?0+$/, '') : text;
 }
 /**
- * Таблиця рядка переліку — назвою мовою інтерфейсу, а коли назви немає, кодом.
+ * Table of a list row — by name in the interface language, and when there is no name, by code.
  *
- * ⛔ `V-10`: у 91 таблиці шаблону ключі рядків і колонок однакові
- * (`R1`/`C1`), тож «R1 · C1 · 5 → 6» без таблиці не каже, ДЕ зміниться число.
- * Прочерк — лише для плану, побудованого до цієї правки (поля ще не було).
+ * ⛔ `V-10`: in the template's 91 tables row and column keys are the same
+ * (`R1`/`C1`), so «R1 · C1 · 5 → 6» without a table does not say WHERE the number will change.
+ * A dash — only for a plan built before this change (the field did not exist yet).
  */
 function tableNameOf(item: ImportChange | ImportRejection): string {
   const name = localized(item.tableNameL10n);
@@ -762,11 +762,11 @@ function tableNameOf(item: ImportChange | ImportRejection): string {
 }
 
 /**
- * Таблиця рядка переліку разом з аркушем-копією: «Vessel 2 · Vessel data».
+ * Table of a list row together with the sheet copy: «Vessel 2 · Vessel data».
  *
- * ✎ B20 (F13 #829, C-3): у групі аркуша з копіями та сама таблиця стоїть на кожній копії, і назва таблиці сама не
- * казала, ЯКИЙ аркуш зміниться чи відхилено («Vessel 1» чи «Vessel 2»). Назву аркуша дає сервер за правилом
- * `SheetCopyNaming`; немає її (аркуш без копій, план до цієї правки) — лише таблиця, як доти.
+ * ✎ B20 (F13 #829, C-3): in a sheet group with copies the same table stands on every copy, and the table name alone did not
+ * say WHICH sheet will change or be rejected («Vessel 1» or «Vessel 2»). The sheet name is given by the server by the rule
+ * `SheetCopyNaming`; if it is absent (a sheet without copies, a plan from before this change) — only the table, as before.
  */
 function tableOf(item: ImportChange | ImportRejection): string {
   const sheet = sheetOf(item);
@@ -775,22 +775,22 @@ function tableOf(item: ImportChange | ImportRejection): string {
   return sheet !== '' ? `${sheet} · ${table}` : table;
 }
 
-/** Назва аркуша-копії рядка переліку мовою інтерфейсу; порожньо — аркуш без копій. */
+/** Sheet-copy name of a list row in the interface language; empty — a sheet without copies. */
 function sheetOf(item: ImportChange | ImportRejection): string {
   return localized(item.sheetNameL10n);
 }
 
 /**
- * Причина відмови мовою інтерфейсу — за `messageKey` відмови.
+ * Rejection reason in the interface language — by the rejection's `messageKey`.
  *
- * ⛔ `V-10`: доти тут стояв `rejection.message` — готове українське речення
- * сервера («Правило доступу: лише читання.») незалежно від мови інтерфейсу.
- * `message` лишається діагностикою для журналу й тут більше не показується.
+ * ⛔ `V-10`: before that `rejection.message` stood here — a ready Ukrainian sentence
+ * from the server («Правило доступу: лише читання.») regardless of the interface language.
+ * `message` remains diagnostics for the journal and is no longer shown here.
  *
- * ⚠ Літерали, а не `t(rejection.messageKey)`: сторож
+ * ⚠ Literals, not `t(rejection.messageKey)`: the guard
  * `EndpointCoverageTests.Кожен_рядок_якого_просить_клієнт_є_в_каталозі`
- * перевіряє лише ключі-літерали. Відмова правами (`deny.<причина>`) бере
- * ТОЙ САМИЙ текст, що підказка сірої комірки сітки (`denyText`).
+ * checks only literal keys. A rights rejection (`deny.<reason>`) takes
+ * THE SAME text as the hint of a grey grid cell (`denyText`).
  */
 function rejectionText(rejection: ImportRejection): string {
   const key = rejection.messageKey ?? '';
@@ -798,10 +798,10 @@ function rejectionText(rejection: ImportRejection): string {
   switch (key) {
     case 'err.ECR-CELL-4221.importCalculated':
       return t('err.ECR-CELL-4221.importCalculated');
-    // ⚠ P3: комірку не змінювали — її перерахувала система після експорту.
+    // ⚠ P3: the cell was not changed — the system recalculated it after the export.
     case 'err.ECR-CELL-4221.importCalculatedStale':
       return t('err.ECR-CELL-4221.importCalculatedStale');
-    // ⛔ D1-02: рядок змінено в базі після експорту книги — конфлікт, а не перезапис.
+    // ⛔ D1-02: the row was changed in the database after the workbook export — a conflict, not an overwrite.
     case 'err.ECR-CELL-0409.importRowChangedSinceExport':
       return t('err.ECR-CELL-0409.importRowChangedSinceExport');
     case 'err.ECR-ROW-0404.importNoRow':
@@ -810,39 +810,39 @@ function rejectionText(rejection: ImportRejection): string {
       return t('err.ECR-ROW-0404.importOutsideRows');
     case 'err.ECR-CELL-0422.importIntegerDigits':
       return t('err.ECR-CELL-0422.importIntegerDigits');
-    // ⛔ ФВ-9.16b: після округлення до `Scale` число не вміщується в `Precision`.
+    // ⛔ ФВ-9.16b: after rounding to `Scale` the number does not fit in `Precision`.
     case 'err.ECR-CELL-0422.importPrecision':
       return t('err.ECR-CELL-0422.importPrecision');
-    // RC5: текст довший за стовпець сховища — у перегляді, а не 422 на Apply.
+    // RC5: text longer than the storage column — in the review, not a 422 on Apply.
     case 'err.ECR-CELL-0422.importValueTooLong':
       return t('err.ECR-CELL-0422.importValueTooLong');
     case 'err.ECR-IMP-0422.importInstanceMissing':
       return t('err.ECR-IMP-0422.importInstanceMissing');
     case 'err.ECR-IMP-0422.importTableMissing':
       return t('err.ECR-IMP-0422.importTableMissing');
-    // ⛔ Y5-04: аркуш таблиці перейменовано або видалено в Excel — відмова таблиці, а не 500.
+    // ⛔ Y5-04: the table sheet was renamed or deleted in Excel — a table rejection, not a 500.
     case 'err.ECR-IMP-0422.importSheetMissing':
       return t('err.ECR-IMP-0422.importSheetMissing');
-    // ⛔ Y5-01: рядки чи колонки таблиці в Excel відсортовано, вставлено чи видалено —
-    // значення лягли б у чужі рядки, тож таблицю відхилено цілком.
+    // ⛔ Y5-01: the table rows or columns were sorted, inserted or deleted in Excel —
+    // values would land in other rows, so the table is rejected entirely.
     case 'err.ECR-IMP-0422.importLayoutChanged':
       return t('err.ECR-IMP-0422.importLayoutChanged');
-    // ⛔ F-06: відмова типу — у перегляді, а не 422 на Apply.
+    // ⛔ F-06: a type rejection — in the review, not a 422 on Apply.
     case 'err.ECR-CELL-0422.importExpectsNumber':
       return t('err.ECR-CELL-0422.importExpectsNumber');
     case 'err.ECR-CELL-0422.importExpectsBoolean':
       return t('err.ECR-CELL-0422.importExpectsBoolean');
     case 'err.ECR-CELL-0422.importExpectsDate':
       return t('err.ECR-CELL-0422.importExpectsDate');
-    // ⛔ Z3-02: дата з днем або місяцем спереду (4/1/2024, 01-04-2024) — з порадою РРРР-ММ-ДД.
+    // ⛔ Z3-02: a date with the day or month first (4/1/2024, 01-04-2024) — with advice to use YYYY-MM-DD.
     case 'err.ECR-CELL-0422.importAmbiguousDate':
       return t('err.ECR-CELL-0422.importAmbiguousDate');
     case 'err.ECR-CELL-0422.importExpectsIdentifier':
       return t('err.ECR-CELL-0422.importExpectsIdentifier');
-    // Permits PRMG: номер дозволу збігається в кількох типах групи колонки - писати «номер — тип».
+    // Permits PRMG: the permit number coincides across several types of the column group - write «number — type».
     case 'err.ECR-CELL-0422.importAmbiguousPermitNumber':
       return t('err.ECR-CELL-0422.importAmbiguousPermitNumber');
-    // ⛔ Y5-03: запис довідника, який застосування відхилило б (C7), — у перегляді.
+    // ⛔ Y5-03: a reference-book record that the apply would reject (C7) — in the review.
     case 'err.ECR-CELL-4223.importDeletedEntry':
       return t('err.ECR-CELL-4223.importDeletedEntry');
     case 'err.ECR-CELL-4223.importInactiveEntry':

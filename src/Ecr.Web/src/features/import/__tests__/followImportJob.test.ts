@@ -3,12 +3,12 @@ import { QueryClient } from '@tanstack/react-query';
 import { followImportJob } from '../followImportJob';
 
 /**
- * `G1-07`: фоновий імпорт (`202` + `jobId`) після кінцевого стану задачі
- * перечитує зрізи документа/періоду. Доти гілка `202` інвалідувала лише
- * `['jobs']`, і сітка показувала дані до імпорту.
+ * `G1-07`: a background import (`202` + `jobId`) after the job's final state
+ * re-reads the document/period slices. Before that the `202` branch invalidated only
+ * `['jobs']`, and the grid showed data from before the import.
  *
- * ⚠ Детерміновано: очікування між опитуваннями підмінено (`wait`), стани задачі
- * віддає заглушка `fetch` у заданому порядку.
+ * ⚠ Deterministic: the waits between polls are replaced (`wait`), job states
+ * are given by the `fetch` stub in the given order.
  */
 
 function jobResponses(states: string[]): void {
@@ -40,7 +40,7 @@ describe('followImportJob (G1-07)', () => {
     jobResponses(['Running', 'Running', 'Succeeded']);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-    // Зріз таблиці цього документа в кеші (перелік таблиць — з `document-tables`).
+    // A table slice of this document in the cache (the list of tables — from `document-tables`).
     client.setQueryData(['document-tables', 1, 202609], [{ tableInstanceId: 70, sheetDefId: 1 }]);
     client.setQueryData(['table-slice', 70, 202609], { rows: [] });
     client.setQueryData(['table-slice', 71, 202610], { rows: [] });
@@ -51,7 +51,7 @@ describe('followImportJob (G1-07)', () => {
       pollMs: 5,
       wait: (ms) => {
         waits.push(ms);
-        // Поки задача йде, зріз НЕ інвалідовано.
+        // While the job runs, the slice is NOT invalidated.
         expect(client.getQueryState(['table-slice', 70, 202609])?.isInvalidated).toBe(false);
         return Promise.resolve();
       },
@@ -77,8 +77,8 @@ describe('followImportJob (G1-07)', () => {
   });
 
   /*
-   * ⛔ X2-04: один збій опитування (обрив мережі, 503) завершував стеження зі станом `unknown`, і
-   * зрізи позначались застарілими ДО завершення імпорту.
+   * ⛔ X2-04: one polling failure (network drop, 503) ended tracking with state `unknown`, and
+   * the slices were marked stale BEFORE the import finished.
    */
   it('минущий збій опитування (мережа, 503) не завершує стеження: далі Succeeded', async () => {
     const queue: ('network' | 'busy' | 'Running' | 'Succeeded')[] = ['network', 'busy', 'Running', 'Succeeded'];
@@ -102,7 +102,7 @@ describe('followImportJob (G1-07)', () => {
 
     const outcome = await followImportJob(client, 'job-1', 1, 202609, {
       wait: () => {
-        // Поки задача не завершилась, зріз не інвалідовано.
+        // While the job has not finished, the slice is not invalidated.
         expect(client.getQueryState(['table-slice', 70, 202609])?.isInvalidated).toBe(false);
 
         return Promise.resolve();
