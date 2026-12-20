@@ -9,9 +9,9 @@ import { ChannelsPanel } from '@/features/notifications/ChannelsPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * R-06/X-01 (четвертий раунд UX): зв'язок таблиць і канал сповіщень
- * видалялися одним натисканням, без питання; канал — ще й без жодного
- * відгуку, поки запит летів.
+ * R-06/X-01 (fourth UX round): the table link and the notification channel were
+ * deleted with a single click, with no question; the channel — also with no
+ * feedback at all while the request was in flight.
  */
 
 function json(body: unknown, status = 200): Response {

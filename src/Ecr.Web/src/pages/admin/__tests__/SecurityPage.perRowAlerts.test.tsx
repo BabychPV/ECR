@@ -8,17 +8,17 @@ import { SecurityPage } from '@/pages/admin/SecurityPage';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * Аудит 2026-09-16, §10.8: ОДИН спільний `useMutation` на весь перелік
- * керував станом «завантаження» для всіх рядків одночасно.
+ * Audit 2026-09-16, Â§10.8: ONE shared `useMutation` for the whole list
+ * controlled the "loading" state for all rows at once.
  *
- * ⛔ `disabled={… || alerts.isPending}` стоїть на перемикачі КОЖНОГО рядка, а
- * `alerts` — одна мутація на всю сторінку. Перемикання адресата алертів для
- * одного користувача блокувало перемикачі ВСІХ решти: адміну, що налаштовує
- * список адресатів (`D-125` — це ДАНІ, і їх міняють саме списком), доводилося
- * чекати кожен запит, не розуміючи, чому поля погасли.
+ * â›” `disabled={â€¦ || alerts.isPending}` sits on the toggle of EVERY row, while
+ * `alerts` is one mutation for the whole page. Switching the alert recipient for
+ * one user blocked the toggles of ALL the others: an admin configuring the
+ * recipient list (`D-125` â€” this is DATA, and it is changed precisely as a list) had to
+ * wait for each request without understanding why the fields went dim.
  *
- * ⚠ Запит навмисно лишається в дорозі: саме у цьому вікні й видно, чиї поля
- * заблоковані.
+ * âš  The request deliberately stays in flight: it is in this very window that you can see whose fields are
+ * blocked.
  */
 const Users = {
   items: [
@@ -112,16 +112,16 @@ function show(): void {
   );
 }
 
-/** Перемикач алертів у рядку названого користувача. */
+/** The alerts toggle in the named user's row. */
 function alertsSwitchOf(userName: string): HTMLInputElement {
   return screen.getByLabelText(new RegExp(`security\\.alerts.*${userName}`)) as HTMLInputElement;
 }
 
 /**
- * ⚠ Вкладка користувачів монтує поруч лінивий `GroupAssignmentsPanel`; його
- * холодний `import()` (30–130 мс у спокої, 300–540 мс під навантаженням)
- * інакше йшов усередині таймауту тесту. Прогрівається модуль, не обхід:
- * панель і далі монтується через `lazy()` сторінки.
+ * âš  The users tab mounts a lazy `GroupAssignmentsPanel` alongside; its
+ * cold `import()` (30â€“130 ms at rest, 300â€“540 ms under load)
+ * otherwise ran inside the test timeout. The module is warmed up; this is not a workaround:
+ * the panel is still mounted through the page's `lazy()`.
  */
 beforeAll(async () => {
   await import('@/features/security/GroupAssignmentsPanel');
@@ -141,12 +141,12 @@ describe('SecurityPage: перемикач алертів блокується �
 
     fireEvent.click(alertsSwitchOf('first.user'));
 
-    // Свій перемикач справді чекає на відповідь.
+    // Its own toggle really waits for the response.
     await waitFor(() => expect(alertsSwitchOf('first.user').disabled).toBe(true));
 
-    // ⛔ Мутаційний доказ (RED до фіксу): `alerts.isPending` — одне значення на
-    // всю сторінку, тож перемикач другого користувача теж гас, і налаштувати
-    // список адресатів можна було лише по одному, з паузою на кожен.
+    // â›” Mutation proof (RED before the fix): `alerts.isPending` is one value for the
+    // whole page, so the second user's toggle also went dim, and the recipient
+    // list could only be configured one at a time, with a pause for each.
     expect(alertsSwitchOf('second.user').disabled).toBe(false);
 
     settleAlerts?.();

@@ -6,20 +6,20 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SourcesPage } from '@/pages/admin/SourcesPage';
 
 /**
- * Неактивне джерело позначалося ЛИШЕ `opacity={0.5}` на рядку таблиці — суто
- * піксельна ознака. Зчитувач екрана не читає прозорість, тому рядок
- * неактивного джерела звучав так само, як активного (порушення ФВ-14,
- * доступність).
+ * An inactive source was marked ONLY by `opacity={0.5}` on the table row — a purely
+ * pixel-level sign. A screen reader does not read opacity, so the row
+ * of an inactive source sounded the same as an active one (violation of FV-14,
+ * accessibility).
  *
- * ⛔ Мутаційний доказ: тест шукає ДОСТУПНЕ ім'я (`aria-label`/текст бейджа),
- * що несе слово «Inactive» — не просто «рядок існує». Відкіт до голого
- * `opacity={0.5}` без жодного текстового/aria-носія залишає рядок без
- * доступного імені, що містить це слово, і тест падає.
+ * ⛔ Mutation proof: the test looks for an ACCESSIBLE name (`aria-label`/badge text)
+ * that carries the word «Inactive» — not merely «the row exists». Rolling back to a bare
+ * `opacity={0.5}` with no text/aria carrier leaves the row with no
+ * accessible name containing this word, and the test fails.
  */
-// ⚠ Назви НАВМИСНО не містять слова «Inactive» — інакше збіг зі словом у
-// власній назві джерела (а не з доданою позначкою) робив би цей тест
-// зеленим і без фіксу: перша версія тесту саме так і помилялась (назва
-// `'Inactive source'` сама по собі містила шукане слово).
+// ⚠ The names DELIBERATELY do not contain the word «Inactive» — otherwise a match with the word in
+// the source's own name (and not with the added marker) would make this test
+// green even without the fix: the first version of the test erred exactly that way (the name
+// `'Inactive source'` itself contained the searched word).
 const sources = [
   { id: 1, code: 'FLD-1', displayName: 'Field weather feed', entityPath: null, isActive: true, lastRun: null, oldestGap: null, transport: 'Rest' },
   { id: 2, code: 'FLD-2', displayName: 'Legacy soil sensor', entityPath: null, isActive: false, lastRun: null, oldestGap: null, transport: 'Rest' },
@@ -92,16 +92,16 @@ describe('SourcesPage: доступна позначка неактивного 
 
     await screen.findByText('Field weather feed');
 
-    // ⛔ Головне твердження: рядок неактивного джерела має доступне ім'я чи
-    // видимий бейдж, що прямо каже «неактивне» — не лише прозорість. Слово
-    // НЕ входить у власну назву джерела (див. коментар над фікстурою вище),
-    // тому збіг можливий ЛИШЕ через доданий бейдж/aria-label.
+    // ⛔ Main claim: the row of an inactive source has an accessible name or
+    // a visible badge that directly says «inactive» — not only opacity. The word
+    // is NOT part of the source's own name (see the comment above the fixture),
+    // so a match is possible ONLY through the added badge/aria-label.
     //
-    // ⚠ Без завантаженого каталогу перекладів `t('sources.inactive')`
-    // повертає позначений ключ `⟦sources.inactive⟧` (`shared/i18n/index.ts`,
-    // `Missing`), а не англійський текст «Inactive» — регістронезалежний
-    // `/inactive/i` ловить ОБИДВА варіанти (справжній переклад і позначений
-    // ключ у тесті), не прив'язуючись до конкретного рядка каталогу.
+    // ⚠ Without a loaded translation catalog `t('sources.inactive')`
+    // returns the marked key `⟦sources.inactive⟧` (`shared/i18n/index.ts`,
+    // `Missing`), not the English text «Inactive» — the case-insensitive
+    // `/inactive/i` catches BOTH variants (the real translation and the marked
+    // key in the test), without binding to a specific catalog string.
     const inactiveRow = (await screen.findByText('Legacy soil sensor')).closest('tr');
     expect(inactiveRow).not.toBeNull();
     expect(inactiveRow?.textContent ?? '').toMatch(/inactive/i);
@@ -111,10 +111,10 @@ describe('SourcesPage: доступна позначка неактивного 
     expect(activeRow?.getAttribute('aria-label')).toBeNull();
     expect(activeRow?.textContent ?? '').not.toMatch(/inactive/i);
 
-    // ⛔ Таблиця з'єднань заздалегідь тягне чанк шухляди (`void loadDataSourcePage()`, щойно є перелік). Без цього
-    // очікування файл міг завершитись раніше за той `import()`, і vitest закривав модульний раннер посеред нього:
-    // «Vite module runner has been closed» (`DataSourceDrawer.tsx`) — необроблена відмова, що червонить job `shuffle`
-    // (seed 23107). Спершу — перелік з'єднань на екрані (передзавантаження вже запущене), потім — той самий модуль.
+    // ⛔ The connections table preloads the drawer chunk in advance (`void loadDataSourcePage()` as soon as there is a list). Without this
+    // await the file could finish before that `import()`, and vitest closed the module runner in the middle of it:
+    // «Vite module runner has been closed» (`DataSourceDrawer.tsx`) — an unhandled rejection that turns the `shuffle` job red
+    // (seed 23107). First — the list of connections on screen (the preload is already started), then — the same module.
     await screen.findByText('⟦sources.connectionsEmpty⟧');
     await import('@/features/integration/DataSourcePage');
   });

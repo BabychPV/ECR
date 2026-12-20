@@ -9,18 +9,18 @@ import { SecurityPage } from '@/pages/admin/SecurityPage';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * UX-аудит `SecurityPage`, знахідка 2/3: неактивні ролі й користувачі
- * сигналізувалися ЛИШЕ `opacity={0.5}` на рядку — жодного тексту, жодного
- * `aria-label`. Непомітно на тьмяному екрані (низький контраст саме там,
- * де мало бути найпомітніше — «це вимкнено»), і зовсім невидимо для читалки:
- * `opacity` не входить у доступне ім'я жодного елемента.
+ * UX audit of `SecurityPage`, finding 2/3: inactive roles and users
+ * were signaled ONLY by `opacity={0.5}` on the row â€” no text, no
+ * `aria-label`. Unnoticeable on a dim screen (low contrast exactly where
+ * it should be most noticeable â€” "this is disabled"), and completely invisible to a screen reader:
+ * `opacity` is not part of any element's accessible name.
  *
- * Тест рендерить справжню сторінку (обидві вкладки через адресу — так само,
- * як обирає їх сам компонент, `useUrlState`) із мокованим каталогом і по
- * одному АКТИВНОМУ й ОДНОМУ НЕАКТИВНОМУ рядку в кожній таблиці — щоб довести
- * не лише «бейдж десь є», а що він з'являється РІВНО там, де isActive === false,
- * і відсутній там, де isActive === true (інакше «завжди показувати бейдж»
- * пройшов би так само, як і правильний фікс).
+ * The test renders the real page (both tabs via the address â€” the same way
+ * the component itself selects them, `useUrlState`) with a mocked catalog and
+ * one ACTIVE and ONE INACTIVE row in each table â€” to prove
+ * not only that "the badge is somewhere" but that it appears EXACTLY where isActive === false,
+ * and is absent where isActive === true (otherwise "always show the badge"
+ * would pass just like the correct fix).
  */
 
 const SeededStrings: Record<string, string> = {
@@ -162,9 +162,9 @@ function renderTab(tab: 'roles' | 'users') {
 
 
 /**
- * Рядок ролі в списку зліва (UI-37: вкладка — список ролей і права обраної, а
- * не таблиця). ⚠ Назва обраної ролі стоїть ще й у заголовку праворуч, тому
- * пошук за текстом неоднозначний — рядок береться за `data-role-item`.
+ * A role row in the left list (UI-37: the tab is a list of roles and the permissions of the selected one, not
+ * a table). âš  The selected role's name also appears in the heading on the right, so
+ * a text search is ambiguous â€” the row is taken by `data-role-item`.
  */
 async function roleRow(code: string): Promise<HTMLElement> {
   return waitFor(() => {
@@ -186,10 +186,10 @@ describe('SecurityPage: текстовий індикатор неактивно
     expect(retiredCell).not.toBeNull();
     expect(activeCell).not.toBeNull();
 
-    // ⛔ Мутаційний доказ: бейдж має стояти РІВНО в клітинці неактивної ролі.
+    // â›” Mutation proof: the badge must be EXACTLY in the inactive role's cell.
     expect(within(retiredCell as HTMLElement).getByText('inactive')).not.toBeNull();
-    // ⛔ І РІВНО НЕ стояти в клітинці активної — інакше «завжди показувати»
-    // теж пройшов би цей тест.
+    // â›” And EXACTLY not in the active one's â€” otherwise "always show"
+    // would pass this test too.
     expect(within(activeCell as HTMLElement).queryByText('inactive')).toBeNull();
   });
 

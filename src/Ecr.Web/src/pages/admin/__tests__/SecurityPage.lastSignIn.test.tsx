@@ -10,24 +10,24 @@ import { SecurityPage } from '@/pages/admin/SecurityPage';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * Колонка «Останній вхід» у переліку користувачів (`BE-12`).
+ * The "Last sign-in" column in the users list (`BE-12`).
  *
- * ⛔ Сервер віддає `lastSignInAt: string | null` — `null`, коли обліковий
- * запис ще ЖОДНОГО РАЗУ не входив. До цієї правки колонки не було взагалі:
- * `lastSignInAt` у відповіді ігнорувався мовчки.
+ * â›” The server returns `lastSignInAt: string | null` â€” `null` when the account
+ * has NEVER signed in yet. Before this change the column did not exist at all:
+ * `lastSignInAt` in the response was silently ignored.
  *
- * ⚠ `null` показується словом «never», а НЕ тире/порожнечею: «ніколи не
- * входив» — це відповідь, а не відсутність даних (`shared/ui/Timestamp`
- * дефолтить у тире саме для «ще не завантажилось», і тут його свідомо
- * перекрито через `fallback={t('sources.never')}` — той самий ключ, що вже
- * несе це значення для `CollectionScheduleTab`).
+ * âš  `null` is shown as the word "never", NOT a dash/emptiness: "never
+ * signed in" is an answer, not an absence of data (`shared/ui/Timestamp`
+ * defaults to a dash precisely for "not loaded yet", and here it is deliberately
+ * overridden via `fallback={t('sources.never')}` â€” the same key that already
+ * carries this value for `CollectionScheduleTab`).
  *
- * ⚠ Заголовок колонки йде через `t('security.lastSignIn')`. Сід
- * (`09-seed.sql`) заводить інтегратор, а не ця гілка, і ключа там ще немає:
- * тест НЕ заводить `security.lastSignIn` у `SeededStrings` навмисно — це
- * робить `t()` невирішеним, і компонент показує позначений ключ
- * (`⟦security.lastSignIn⟧`), рівно так само, як бачить це `EndpointCoverageTests`
- * до появи рядка в сіді.
+ * âš  The column header goes through `t('security.lastSignIn')`. The seed
+ * (`09-seed.sql`) is added by the integrator, not by this branch, and the key is not there yet:
+ * the test deliberately does NOT add `security.lastSignIn` to `SeededStrings` â€” this
+ * makes `t()` unresolved, and the component shows the marked key
+ * (`âŸ¦security.lastSignInâŸ§`), exactly as `EndpointCoverageTests` sees it
+ * before the row appears in the seed.
  */
 
 const SeededStrings: Record<string, string> = {
@@ -153,9 +153,9 @@ describe('SecurityPage: колонка «Останній вхід» (BE-12)', (
     expect(signedInRow).not.toBeNull();
     expect(neverRow).not.toBeNull();
 
-    // ⛔ Мутаційний доказ 1: значення показане через <time dateTime="…">, а не
-    // сирий рядок і не порожня клітинка. Якби компонент друкував порожнечу
-    // замість значення, цей вузол не знайшовся б.
+    // â›” Mutation proof 1: the value is shown via <time dateTime="â€¦">, not as a
+    // raw string and not as an empty cell. If the component printed emptiness
+    // instead of the value, this node would not be found.
     const timeNode = (signedInRow as HTMLElement).querySelector(
       `time[datetime="${SignedInAt}"]`,
     );
@@ -163,9 +163,9 @@ describe('SecurityPage: колонка «Останній вхід» (BE-12)', (
     expect(timeNode?.textContent).toBe(formatDateTime(SignedInAt));
     expect(timeNode?.textContent).not.toBe(SignedInAt);
 
-    // ⛔ Мутаційний доказ 2: `null` показано словом «never», а НЕ тире (`—`)
-    // і НЕ порожньою клітинкою. Якби `null` малювався порожнім рядком чи
-    // тире-дефолтом `Timestamp`, обидва наступні твердження впали б.
+    // â›” Mutation proof 2: `null` is shown as the word "never", NOT a dash (`â€”`)
+    // and NOT an empty cell. If `null` were drawn as an empty string or
+    // the `Timestamp` dash default, both following assertions would fail.
     expect(within(neverRow as HTMLElement).getByText('never')).not.toBeNull();
     expect(within(neverRow as HTMLElement).queryByText('—')).toBeNull();
   });
@@ -188,10 +188,10 @@ describe('SecurityPage: колонка «Останній вхід» (BE-12)', (
 
     const columnIndex = bodyCells.findIndex((cell) => cell.contains(neverCell));
     expect(columnIndex).toBeGreaterThan(-1);
-    // ⚠ Ключ `security.lastSignIn` навмисно ВІДСУТНІЙ у `SeededStrings` цього
-    // файлу: сід заводить інтегратор. Доти `t()` бачить невирішений ключ і
-    // повертає його позначеним — так само, як бачив би реальний каталог до
-    // появи рядка в 09-seed.sql.
+    // âš  The key `security.lastSignIn` is deliberately ABSENT from this file's
+    // `SeededStrings`: the seed is added by the integrator. Until then `t()` sees an unresolved key and
+    // returns it marked â€” the same way the real catalog would see it before
+    // the row appears in 09-seed.sql.
     expect(headerCells[columnIndex]?.textContent).toBe('⟦security.lastSignIn⟧');
   });
 });

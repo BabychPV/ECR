@@ -8,10 +8,10 @@ import { loadCatalog } from '@/shared/i18n';
 import { TemplateVersionPage } from '@/pages/admin/TemplateVersionPage';
 
 /**
- * fx-admin-polish AC-0 / AC-1 (B-11, B-12): «Publish» версії без аркушів вимкнено з поясненням (публікувати нічого);
- * блок «Rows excluded when» не стоїть над таблицею без колонок.
+ * fx-admin-polish AC-0 / AC-1 (B-11, B-12): "Publish" of a version without sheets is disabled with an explanation (nothing to publish);
+ * the "Rows excluded when" block is not shown above a table without columns.
  *
- * ⛔ Мутація: прибрати `disabled={noSheets}` — перший тест червоний; прибрати умову `table.columns.length > 0` — третій.
+ * ⛔ Mutation: remove `disabled={noSheets}` - the first test is red; remove the condition `table.columns.length > 0` - the third.
  */
 
 const SeededStrings: Record<string, string> = {
@@ -112,7 +112,7 @@ describe('TemplateVersionPage: fx-admin-polish', () => {
     await waitFor(() => {
       const publish = screen.getByTestId('version-publish') as HTMLButtonElement;
       expect(publish.disabled).toBe(true);
-      // Пояснення, чому вимкнено, — на обгортці (`title`).
+      // The explanation of why it is disabled is on the wrapper (`title`).
       expect(publish.parentElement?.getAttribute('title')).toBe('Add at least one sheet first.');
     });
   });

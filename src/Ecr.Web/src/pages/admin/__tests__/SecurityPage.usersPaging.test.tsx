@@ -11,9 +11,9 @@ import { withTestDefaults } from '@/test/render';
 configure({ asyncUtilTimeout: 20_000 });
 
 /**
- * `X-07`: перелік користувачів мовчки обрізався на 200 (`?limit=200`).
- * `X-06`: рядок неактивного користувача мав `opacity: 0.5` разом із кнопками —
- * контраст тексту й дій падав нижче AA.
+ * `X-07`: the user list silently truncated at 200 (`?limit=200`).
+ * `X-06`: the row of an inactive user had `opacity: 0.5` together with its buttons —
+ * the contrast of text and actions dropped below AA.
  */
 
 const user = (id: number, isActive = true) => ({
@@ -85,7 +85,7 @@ describe('SecurityPage: перелік користувачів', { timeout: 60_
 
     expect(await screen.findByText('user.1')).toBeTruthy();
 
-    // ⛔ Мутація «повернути одноразовий `?limit=200`» — ні підсумку, ні дії.
+    // ⛔ Mutation «bring back the one-off `?limit=200`» — neither a summary nor an action.
     expect(screen.getByText('⟦common.shownOf (shown=2, total=3)⟧')).toBeTruthy();
     expect(screen.queryByText('user.3')).toBeNull();
 
@@ -94,7 +94,7 @@ describe('SecurityPage: перелік користувачів', { timeout: 60_
     expect(await screen.findByText('user.3')).toBeTruthy();
     await waitFor(() => expect(requested.some((url) => url.includes('cursor=page2'))).toBe(true));
 
-    // Усе показано — кнопки більше немає.
+    // Everything is shown — there is no button any more.
     await waitFor(() => expect(screen.queryByRole('button', { name: '⟦documents.more⟧' })).toBeNull());
   });
 
@@ -105,7 +105,7 @@ describe('SecurityPage: перелік користувачів', { timeout: 60_
     const login = await screen.findByText('user.2');
     const row = login.closest('tr') as HTMLElement;
 
-    // ⛔ Мутація «повернути `opacity={isActive ? 1 : 0.5}`» дає тут `0.5`.
+    // ⛔ Mutation «bring back `opacity={isActive ? 1 : 0.5}`» gives `0.5` here.
     expect(row.style.opacity).toBe('');
     expect(row.getAttribute('data-inactive')).toBe('');
     expect(row.textContent).toContain('⟦security.inactive⟧');

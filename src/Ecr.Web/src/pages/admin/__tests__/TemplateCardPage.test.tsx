@@ -13,32 +13,32 @@ import { useSession } from '@/shared/session/useSession';
 import { testTheme } from '@/test/render';
 
 /**
- * Картка шаблону (`UI-09`, директива №15 §4).
+ * Template card (`UI-09`, directive no. 15 §4).
  *
- * ⛔ Тест написаний ДО сторінки й на порожньому дереві був червоний рівно
- * так: `Failed to resolve import "@/pages/admin/TemplateCardPage"` — файлу не
- * існувало, і жодне твердження нижче не виконувалося.
+ * ⛔ The test was written BEFORE the page and on an empty tree it was red in exactly
+ * this way: `Failed to resolve import "@/pages/admin/TemplateCardPage"` — the file
+ * did not exist, and none of the claims below was executed.
  *
- * ⛔ Що саме тут доводиться, а не ілюструється:
+ * ⛔ What exactly is proven here, not merely illustrated:
  *
- *  1. **Кнопка архівування не існує, доки не приїхало число залежних.** Дія,
- *     показана раніше за число, заради якого її натискають, — це рішення
- *     наосліп (`templateApi.ts`: «екран архівування не має показувати кнопку
- *     раніше, ніж число»). І ОБИДВА боки: коли число приїхало — кнопка Є,
- *     інакше «полагодити» можна було б назавжди схованою кнопкою.
- *  2. **Відмова ≠ порожньо** (`L10`): `404 ECR-TMPL-0404` дає `ErrorAlert` із
- *     кодом і «повторити», а не порожню картку з кнопками.
- *  3. **Код незмінний**: він на екрані як `CodeText`, і поля введення для
- *     нього немає ніде.
- *  4. **Архівування — через підтвердження** (`L6`): сам клік не шле нічого,
- *     у заголовку діалогу стоїть НАЗВА шаблону, фокус — на «Скасувати».
- *  5. **Undo не мовчазний**: після архівування «назад» справді кличе
- *     `POST …/restore` — сервер уміє цю дію, тому §6 її тут і дозволяє.
- *  6. **`L1`**: рівно одна `filled`-кнопка на екрані.
+ *  1. **The archive button does not exist until the dependents count has arrived.** An action
+ *     shown earlier than the number for the sake of which it is pressed is a blind
+ *     decision (`templateApi.ts`: «the archive screen must not show the button
+ *     earlier than the number»). And BOTH sides: when the number arrived — the button IS there,
+ *     otherwise one could «fix» it with a button hidden forever.
+ *  2. **Failure ≠ empty** (`L10`): `404 ECR-TMPL-0404` gives an `ErrorAlert` with
+ *     the code and «retry», not an empty card with buttons.
+ *  3. **The code is immutable**: it is on screen as `CodeText`, and there is no input field
+ *     for it anywhere.
+ *  4. **Archiving goes through confirmation** (`L6`): the click itself sends nothing,
+ *     the dialog title holds the template NAME, focus is on «Cancel».
+ *  5. **Undo is not silent**: after archiving, «undo» really calls
+ *     `POST …/restore` — the server can do this action, which is why §6 allows it here.
+ *  6. **`L1`**: exactly one `filled` button on the screen.
  *
- * ⚠ Підписи звіряються з КЛЮЧАМИ каталогу (`⟦templates.archive⟧`): каталог у
- * цьому наборі не завантажується, і `t()` повертає позначений ключ — той
- * самий прийом, що й у `PeriodsPage.archiveConfirm.test.tsx`.
+ * ⚠ Labels are matched against catalog KEYS (`⟦templates.archive⟧`): the catalog is
+ * not loaded in this suite, and `t()` returns the marked key — the same
+ * technique as in `PeriodsPage.archiveConfirm.test.tsx`.
  */
 const Card = {
   code: 'TPL-EMIS',
@@ -50,10 +50,10 @@ const Card = {
 };
 
 /**
- * ⛔ Сума залежних — 7, а `projects` — 2 і `documents` — 5: ЖОДНЕ зі
- * складових не дорівнює сумі. Інакше мутація `projects + documents` →
- * `projects` лишила б тест зеленим — тобто доказом він не був би (урок дня:
- * мутація, що не змінює шлях перевірюваного значення, нічого не доводить).
+ * ⛔ The sum of dependents is 7, while `projects` is 2 and `documents` is 5: NEITHER
+ * component equals the sum. Otherwise the mutation `projects + documents` →
+ * `projects` would have left the test green — i.e. it would not have been proof (lesson of the day:
+ * a mutation that does not change the path of the checked value proves nothing).
  */
 const DependentWorkTotal = '7';
 
@@ -62,9 +62,9 @@ interface Stub {
   archiveCalls: number;
   restoreCalls: number;
   renameBodies: string[];
-  /** Наступна відповідь на `GET /templates/{id}`: картка або відмова. */
+  /** The next response to `GET /templates/{id}`: a card or a failure. */
   cardFails: boolean;
-  /** Скільки запитів картки затримано (не розв'язано) — для стану «ще їде». */
+  /** How many card requests are held (not resolved) — for the «still in flight» state. */
   holdCard: boolean;
   archiveConflict: boolean;
 }
@@ -127,8 +127,8 @@ function respond(options?: Partial<Pick<Stub, 'cardFails' | 'holdCard' | 'archiv
       if (url.endsWith('/archive')) {
         state.archiveCalls += 1;
 
-        // ⚠ Код відмови — із каталогу `ErrorCodes.cs`: саме `ECR-TMPL-0409`
-        // сервер повертає на повторне архівування.
+        // ⚠ The failure code is from the `ErrorCodes.cs` catalog: it is `ECR-TMPL-0409`
+        // that the server returns on repeated archiving.
         if (state.archiveConflict) {
           return problem(
             409,
@@ -166,7 +166,7 @@ function respond(options?: Partial<Pick<Stub, 'cardFails' | 'holdCard' | 'archiv
           );
         }
 
-        // ⚠ Відповідь, що НЕ приходить ніколи: стан «число залежних ще їде».
+        // ⚠ A response that NEVER arrives: the state «the dependents count is still in flight».
         if (state.holdCard) return new Promise<Response>(() => {});
 
         return json({ ...Card, isActive: !archived });
@@ -184,13 +184,13 @@ function respond(options?: Partial<Pick<Stub, 'cardFails' | 'holdCard' | 'archiv
 }
 
 /**
- * Зонд сесії — видимий доказ того, що `/me` уже в кеші.
+ * The session probe is visible proof that `/me` is already in the cache.
  *
- * ⛔ Не зручність. Перевірка «кнопки архівування ще немає» БЕЗ нього зелена з
- * неправильної причини: доки `/me` не доїхав, `can(...)` віддає `false`, і
- * кнопки немає через брак ПРАВА, а не через брак числа залежних. Мутація
- * `showActions = data !== undefined && editable` → `= editable` це й показала:
- * та перевірка лишилася зеленою, тобто доказом не була.
+ * ⛔ Not a convenience. The check «the archive button is not there yet» WITHOUT it is green for
+ * the wrong reason: until `/me` arrived, `can(...)` returns `false`, and
+ * the button is absent for lack of a PERMISSION, not for lack of the dependents count. The mutation
+ * `showActions = data !== undefined && editable` → `= editable` showed this:
+ * that check stayed green, i.e. it was not proof.
  */
 function SessionProbe(): JSX.Element {
   const session = useSession();
@@ -203,9 +203,9 @@ function show(): void {
 
   render(
     <MantineProvider theme={testTheme}>
-      {/* ⚠ `Notifications` — не декорація набору: тост «назад» і є єдиним
-          місцем, де живе дія скасування, і без цього вузла перевірка
-          «Undo справді кличе restore» перевіряла б порожнечу. */}
+      {/* ⚠ `Notifications` is not decoration of the suite: the «undo» toast is the only
+          place where the cancel action lives, and without this node the check
+          «Undo really calls restore» would be checking emptiness. */}
       <Notifications />
       <MemoryRouter initialEntries={['/admin/templates/7']}>
         <QueryClientProvider client={client}>
@@ -228,10 +228,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// ⚠ Те саме, що в сусідніх наборах цієї теки: середовище прогону повільне.
+// ⚠ The same as in the neighbouring suites of this folder: the test environment is slow.
 const SlowEnvTimeout = 400_000;
 
-/** b4b (KIT §1.2): дії картки, крім головної, — у меню «More» шапки. */
+/** b4b (KIT §1.2): card actions, other than the main one, are in the «More» menu of the header. */
 async function findMoreItem(name: RegExp): Promise<HTMLElement> {
   const more = await screen.findByRole('button', { name: 'More' }, { timeout: SlowEnvTimeout });
   if (more.getAttribute('aria-expanded') !== 'true') fireEvent.click(more);
@@ -250,15 +250,15 @@ describe('TemplateCardPage: картка шаблону (UI-09)', () => {
         await screen.findByRole('heading', { name: 'Stationary sources' }, { timeout: SlowEnvTimeout }),
       ).toBeDefined();
 
-      // ⛔ Код — бізнес-ключ: він видимий і НЕ редагується. Поля введення з
-      // кодом на екрані немає взагалі.
+      // ⛔ The code is a business key: it is visible and NOT editable. There is no input field
+      // with the code on the screen at all.
       const code = document.querySelector('[data-code-text]');
       expect(code?.textContent).toBe('TPL-EMIS');
       expect(
         screen.queryAllByRole('textbox').some((field) => (field as HTMLInputElement).value === 'TPL-EMIS'),
       ).toBe(false);
 
-      // ⛔ Саме СУМА (2 + 5), а не будь-яка зі складових.
+      // ⛔ Exactly the SUM (2 + 5), not any of the components.
       expect(screen.getByText(DependentWorkTotal)).toBeDefined();
     },
     SlowEnvTimeout,
@@ -270,8 +270,8 @@ describe('TemplateCardPage: картка шаблону (UI-09)', () => {
       respond({ holdCard: true });
       show();
 
-      // Сторінка вже змонтована, і ПРАВО вже прочитане — кнопки немає рівно
-      // тому, що не приїхало число залежних, а не тому, що бракує права.
+      // The page is already mounted, and the PERMISSION is already read — the button is absent exactly
+      // because the dependents count has not arrived, not because the permission is missing.
       await screen.findByRole('status', {}, { timeout: SlowEnvTimeout });
       await waitFor(
         () => {
@@ -280,14 +280,14 @@ describe('TemplateCardPage: картка шаблону (UI-09)', () => {
         { timeout: SlowEnvTimeout },
       );
 
-      // b4b: перейменування й архівування — у меню «More»; без права меню немає зовсім.
+      // b4b: rename and archive are in the «More» menu; without the permission there is no menu at all.
       expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
 
       vi.unstubAllGlobals();
       respond();
       show();
 
-      // ⛔ Дзеркало: інакше «полагодити» можна було б назавжди схованою кнопкою.
+      // ⛔ Mirror: otherwise one could «fix» it with a button hidden forever.
       expect(
         await findMoreItem(/templates\.archive/i),
       ).toBeDefined();
@@ -306,7 +306,7 @@ describe('TemplateCardPage: картка шаблону (UI-09)', () => {
       expect(within(alert).getByText('ECR-TMPL-0404')).toBeDefined();
       expect(within(alert).getByRole('button', { name: /common\.retry/i })).toBeDefined();
 
-      // ⛔ Порожня картка була б гіршою за відмову: ані коду, ані дій.
+      // ⛔ An empty card would be worse than a failure: neither a code nor actions.
       expect(document.querySelector('[data-code-text]')).toBeNull();
       expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
     },
@@ -327,10 +327,10 @@ describe('TemplateCardPage: картка шаблону (UI-09)', () => {
 
       const dialog = await screen.findByRole('dialog', {}, { timeout: SlowEnvTimeout });
 
-      // ⛔ Назва об'єкта в заголовку, а не «ви впевнені?».
+      // ⛔ The object name in the title, not «are you sure?».
       expect(within(dialog).getByText(/Stationary sources/)).toBeDefined();
 
-      // ⛔ Фокус — на безпечній дії (`ConfirmModal`, правило L6).
+      // ⛔ Focus is on the safe action (`ConfirmModal`, rule L6).
       await waitFor(
         () => {
           expect(document.activeElement).toBe(within(dialog).getByTestId('confirm-cancel'));
@@ -357,7 +357,7 @@ describe('TemplateCardPage: картка шаблону (UI-09)', () => {
 
       await waitFor(() => expect(state.archiveCalls).toBe(1), { timeout: SlowEnvTimeout });
 
-      // ⛔ Undo не мовчазний: кнопка справді кличе серверну дію «назад».
+      // ⛔ Undo is not silent: the button really calls the server «undo» action.
       const undo = await screen.findByRole(
         'button',
         { name: /templates\.undo/i },
@@ -386,8 +386,8 @@ describe('TemplateCardPage: картка шаблону (UI-09)', () => {
 
       await waitFor(() => expect(state.archiveCalls).toBe(1), { timeout: SlowEnvTimeout });
 
-      // ⛔ Відмова — не «назад»: пропонувати скасування дії, якої не сталося,
-      // означало б обіцяти запит, що ніколи не мав сенсу.
+      // ⛔ A failure is not «undo»: offering to cancel an action that did not happen
+      // would mean promising a request that never made sense.
       expect(state.restoreCalls).toBe(0);
       expect(
         await findMoreItem(/templates\.archive/i),
@@ -422,17 +422,17 @@ describe('TemplateCardPage: картка шаблону (UI-09)', () => {
 
   it('маршрут `/admin/templates/:id` справді МОНТУЄ цю сторінку', () => {
     /*
-     * ⛔ Сторінка, не підвішена в роутері, проходить усі тести цього файлу:
-     * вони монтують компонент напряму. Сторож дрейфу (`app/__tests__/routes
-     * .test.ts`) теж мовчить — він відкидає шляхи з `:`. Тобто без цієї
-     * перевірки картка могла б лишитися недосяжною з продукту, і жоден гейт
-     * цього не побачив би — рівно той стан, у якому до цього PR жив сам
+     * ⛔ A page not hooked into the router passes all the tests of this file:
+     * they mount the component directly. The drift guard (`app/__tests__/routes
+     * .test.ts`) is silent too — it discards paths with `:`. That is, without this
+     * check the card could stay unreachable from the product, and no gate
+     * would see it — exactly the state in which, before this PR, lived
      * `templateApi.ts`.
      *
-     * ⚠ Джерело читається ТЕКСТОМ, а не імпортується — з тієї самої причини,
-     * що названа в `routes.test.ts`: `createBrowserRouter` виконується на
-     * рівні модуля й тягне `AppLayout` з усім його деревом, тож перевірка
-     * червоніла б від будь-якої несумісності в чужому компоненті.
+     * ⚠ The source is read as TEXT, not imported — for the same reason
+     * as named in `routes.test.ts`: `createBrowserRouter` runs at
+     * module level and pulls in `AppLayout` with its whole tree, so the check
+     * would go red from any incompatibility in someone else's component.
      */
     const router = readFileSync(path.resolve(process.cwd(), 'src/app/router.tsx'), 'utf8');
 

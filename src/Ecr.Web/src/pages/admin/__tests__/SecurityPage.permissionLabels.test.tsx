@@ -9,14 +9,14 @@ import { SecurityPage } from '@/pages/admin/SecurityPage';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * `U-11`: матриця `/admin/security` підписувала 41 колонку сирим кодом права.
+ * `U-11`: the `/admin/security` matrix labeled 41 columns with the raw permission code.
  *
- * ⚠ Тест тримає ОБИДВА боки рішення, і саме в цьому його сенс:
- * 1) підпис — людський, із каталогу (інакше це знову код сервера на екрані);
- * 2) код ЛИШАЄТЬСЯ на екрані (інакше адміністратор безпеки, який читає коди в
- *    журналі й у відмовах `Requires permission {permission}`, втрачає зв'язок
- *    між колонкою і тим, що написано в журналі).
- * Перевірка лише першого пункту пройшла б і тоді, коли код зник зовсім.
+ * âš  The test holds BOTH sides of the decision, and that is its whole point:
+ * 1) the label is human, from the catalog (otherwise it is a server code on screen again);
+ * 2) the code STAYS on screen (otherwise a security administrator who reads codes in
+ *    the log and in `Requires permission {permission}` failures loses the link
+ *    between the column and what is written in the log).
+ * Checking only the first point would pass even if the code vanished completely.
  */
 
 const SeededStrings: Record<string, string> = {
@@ -32,7 +32,7 @@ const SeededStrings: Record<string, string> = {
   'security.dangerous': '{count} dangerous permission(s)',
   'security.noPermissions': 'no permissions',
 
-  // ⚠ Рядок є лише під ДВА коди з трьох — третій навмисно лишається без назви.
+  // âš  A string exists for only TWO codes of three â€” the third is deliberately left without a name.
   'permission.Calculation.EditConstant': 'Edit methodology constants',
   'permission.Document.View': 'View documents',
 };
@@ -51,8 +51,8 @@ const RolesResponse = [
 const PermissionsResponse = [
   { code: 'Calculation.EditConstant', group: 'Calculation', isDangerous: false },
   { code: 'Document.View', group: 'Document', isDangerous: false },
-  // ⛔ Право, якого в `09-seed.sql` іще немає: рівно той випадок, заради якого
-  // `permissionLabel` не користується голим `t()`.
+  // â›” A permission that is not yet in `09-seed.sql`: exactly the case for which
+  // `permissionLabel` does not use a bare `t()`.
   { code: 'Future.NotSeededYet', group: 'Future', isDangerous: false },
 ];
 
@@ -110,7 +110,7 @@ async function renderRoles(): Promise<void> {
   );
 }
 
-/** Заголовок колонки, у якому стоїть саме цей код права. */
+/** The column header that holds exactly this permission code. */
 async function headerOf(code: string): Promise<HTMLElement> {
   const cell = (await screen.findByText(code)).closest('th');
 
@@ -125,15 +125,15 @@ describe('SecurityPage: матриця прав підписана назвам�
 
     const header = await headerOf('Calculation.EditConstant');
 
-    // ⛔ Це й ламається поверненням `<Text>{permission.code}</Text>`.
+    // â›” This is what breaks when `<Text>{permission.code}</Text>` is restored.
     expect(within(header).getByText('Edit methodology constants')).not.toBeNull();
 
-    // ⚠ А це ламається, якщо код «сховати зовсім»: другий рядок підпису.
+    // âš  And this breaks if the code is "hidden completely": the label's second line.
     expect(
       header.querySelector('[data-two-line-secondary=""]')?.textContent,
     ).toBe('Calculation.EditConstant');
 
-    // Повний код доступний і як підказка — колонок 41, вони вузькі.
+    // The full code is also available as a hint â€” there are 41 columns, and they are narrow.
     expect(header.querySelector('[data-two-line=""]')?.getAttribute('title')).toBe(
       'Calculation.EditConstant',
     );
@@ -147,7 +147,7 @@ describe('SecurityPage: матриця прав підписана назвам�
     expect(header.textContent).not.toContain('⟦');
     expect(header.textContent).not.toContain('permission.Future');
 
-    // ⚠ Верхній рядок — сам код: нижнього не буде, бо він той самий.
+    // âš  The top line is the code itself: there will be no bottom one, because it is the same.
     expect(header.querySelector('[data-two-line-primary=""]')?.textContent).toBe(
       'Future.NotSeededYet',
     );
