@@ -2191,7 +2191,6 @@
   "src/Ecr.Infrastructure/DependencyInjection.cs|comment": 334,
   "src/Ecr.Infrastructure/DependencyInjection.cs|exception": 1,
   "src/Ecr.Infrastructure/DependencyInjection.cs|literal": 1,
-  "src/Ecr.Infrastructure/DocumentDependencies/DependencyGraphProvider.cs|comment": 67,
   "src/Ecr.Infrastructure/DocumentDependencies/DependencyGraphProvider.cs|exception": 1,
   "src/Ecr.Infrastructure/Integration/DataSourceCredentialResolver.cs|comment": 10,
   "src/Ecr.Infrastructure/Integration/EndpointNetwork.cs|comment": 5,

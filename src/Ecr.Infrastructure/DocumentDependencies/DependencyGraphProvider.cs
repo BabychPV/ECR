@@ -15,27 +15,27 @@ using Microsoft.Extensions.Logging;
 namespace Ecr.Infrastructure.DocumentDependencies;
 
 /// <summary>
-/// B179 L1: <see cref="IDependencyGraphProvider"/> — читає ребра, які вже пише публікація, і кешує граф під ключем
-/// ревізії (D-16, як <see cref="MetadataCache"/>).
+/// B179 L1: <see cref="IDependencyGraphProvider"/> — reads the edges that publishing already writes, and caches the graph under the revision key
+/// (D-16, like <see cref="MetadataCache"/>).
 /// </summary>
 /// <remarks>
 /// <para>
-/// Версії шаблонів у графі — опубліковані плюс ті, що діють за незакритим періодом документа (<c>VersionOf</c> /
-/// <c>TemplateVersionOf</c>, без <c>doc.TableInstance</c>). Формули версії: <c>cfg.FormulaDependency</c> вид 2 без
-/// таблиці (RT-21, <c>RowKey</c> = код довідника) — лише вони; версія без жодного такого ребра (публікація до RT-21) —
-/// запасний шлях: розбір УСІХ її формул у пам'яті (AST, <see cref="RegistryReadScopes"/>). Обсяг за періодом —
-/// завжди з AST (рядки залежностей періоду не несуть).
+/// Template versions in the graph — published ones plus those effective for an unclosed document period (<c>VersionOf</c> /
+/// <c>TemplateVersionOf</c>, without <c>doc.TableInstance</c>). Version formulas: <c>cfg.FormulaDependency</c> kind 2 without a
+/// table (RT-21, <c>RowKey</c> = registry code) — only those; a version with no such edge at all (published before RT-21) takes the
+/// fallback path: parsing ALL its formulas in memory (AST, <see cref="RegistryReadScopes"/>). The period scope is
+/// always taken from the AST (period dependency rows do not carry it).
 /// </para>
 /// <para>
-/// ⛔ <c>cfg.DocumentSourceBindingConsumer</c> граф НЕ читає (дизайн §7: ручний перелік споживачів виводиться з ужитку).
-/// Таблиці методологій — лише через <see cref="IMethodologyRegistryEdges"/> (сторож
+/// ⛔ The graph does NOT read <c>cfg.DocumentSourceBindingConsumer</c> (design §7: the manual consumer list is being phased out).
+/// Methodology tables — only via <see cref="IMethodologyRegistryEdges"/> (guard
 /// <c>DependencyGraphMethodologyReadGuardTests</c>).
 /// </para>
 /// <para>
-/// ⚠ Інвалідація — ключем: ревізія охоплює публікацію/виведення версій шаблонів, документи й незакриті періоди,
-/// зв'язки джерел, визначення довідників і правила, публікацію версій методологій і прив'язки (адаптер). Читається
-/// не частіше за вікно ревізії (<see cref="CacheLifetimes.Revision"/>). Стеля життя запису — <see cref="GraphLifetime"/>
-/// (зміна шкали версій проєкту ревізію не зачіпає).
+/// ⚠ Invalidation is by key: the revision covers publishing/deprecating template versions, documents and unclosed periods,
+/// source links, registry definitions and rules, publishing methodology versions, and bindings (adapter). It is read
+/// no more often than the revision window (<see cref="CacheLifetimes.Revision"/>). The entry lifetime ceiling is <see cref="GraphLifetime"/>
+/// (a change of the project version scale does not affect the revision).
 /// </para>
 /// </remarks>
 public sealed partial class DependencyGraphProvider(
@@ -48,19 +48,19 @@ public sealed partial class DependencyGraphProvider(
     IServiceScopeFactory? scopes = null,
     ILogger<DependencyGraphProvider>? log = null) : IDependencyGraphProvider
 {
-    /// <summary>Стеля життя збудованого графа.</summary>
+    /// <summary>Lifetime ceiling of the built graph.</summary>
     public static readonly TimeSpan GraphLifetime = TimeSpan.FromMinutes(30);
 
     private const string RevisionKey = "dependency-graph:rev";
 
-    /// <summary>Скільки розборів формул тримати в пам'яті процесу; понад — кеш скидається цілком.</summary>
+    /// <summary>How many formula parses to keep in process memory; beyond that the cache is reset entirely.</summary>
     internal const int MaxParsedScopes = 50_000;
 
     private readonly FormulaMentionCache _mentions = mentions ?? new FormulaMentionCache();
 
     /// <summary>
-    /// b25: обсяги читань за ТЕКСТОМ формули (той самий текст — той самий розбір; рушій без стану): нова ревізія графа не
-    /// розбирає знову тисячі формул незмінних версій. <c>null</c> у значенні — не розібралось.
+    /// b25: read scopes by formula TEXT (same text — same parse; the engine is stateless): a new graph revision does not
+    /// re-parse thousands of formulas of unchanged versions. <c>null</c> as a value — failed to parse.
     /// </summary>
     internal static readonly Ecr.Application.Common.BoundedCache<(ExpressionDialect Dialect, string Expression), IReadOnlyDictionary<string, PeriodScope>?>
         ParsedScopes = new(MaxParsedScopes);
@@ -74,8 +74,8 @@ public sealed partial class DependencyGraphProvider(
     public Task<DependencyGraphSnapshot> GetFreshAsync(CancellationToken ct) => GetCoreAsync(fresh: true, ct);
 
     /// <summary>
-    /// ✎ b31 (graph-warm-refresh): скільки живе «останній добрий» граф тієї самої ревізії після спливу
-    /// <see cref="GraphLifetime"/>: його віддає <see cref="GetAsync"/>, поки у фоні будується заміна.
+    /// ✎ b31 (graph-warm-refresh): how long the "last good" graph of the same revision lives after
+    /// <see cref="GraphLifetime"/> expires: <see cref="GetAsync"/> returns it while a replacement is built in the background.
     /// </summary>
     public static readonly TimeSpan StaleLifetime = TimeSpan.FromHours(4);
 
@@ -90,10 +90,10 @@ public sealed partial class DependencyGraphProvider(
             return cached;
         }
 
-        // ✎ b31: stale-while-revalidate. Стеля життя минула, а ревізія та сама (структура не змінилась) — граф ще чинний:
-        // віддаємо його одразу, а перебудову веде фонова задача (одна на ревізію). Нова ревізія (публікація, ревізія
-        // методології, документи) ключа не знайде — збірка синхронна, як і доти. `GetFreshAsync` (цикли в транзакції) —
-        // завжди без «старого» графа.
+        // ✎ b31: stale-while-revalidate. The lifetime ceiling has passed but the revision is the same (the structure has not changed) — the graph is still valid:
+        // we return it immediately, and a background task (one per revision) rebuilds it. A new revision (publishing, methodology
+        // revision, documents) will not find the key — the build is synchronous, as before. `GetFreshAsync` (loops in a transaction) —
+        // always without the "old" graph.
         if (!fresh && scopes is not null && memory.TryGetValue(StaleKey(key), out DependencyGraphSnapshot? stale) && stale is not null)
         {
             StartRefresh(key, revision, structure);
@@ -118,7 +118,7 @@ public sealed partial class DependencyGraphProvider(
             },
             ct);
 
-    /// <summary>Фонова перебудова: власний scope (власний <c>DbContext</c>), одна на ключ; збій — у журнал, наступний виклик пробує знову.</summary>
+    /// <summary>Background rebuild: its own scope (its own <c>DbContext</c>), one per key; a failure goes to the log, the next call tries again.</summary>
     private void StartRefresh(string key, string revision, string structure)
     {
         if (!Refreshing.TryAdd(key, 0))
@@ -160,7 +160,7 @@ public sealed partial class DependencyGraphProvider(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Background dependency graph rebuild failed ({ExceptionType}); the previous graph is served, the next call retries.")]
     private static partial void LogRefreshFailed(ILogger logger, string exceptionType);
-    /// <summary>Ревізія графа: повна (ключ графа) і структурна — без документів і періодів (<see cref="ReadAsync"/>).</summary>
+    /// <summary>Graph revision: full (the graph key) and structural — without documents and periods (<see cref="ReadAsync"/>).</summary>
     private sealed record GraphRevision(string Full, string Structure);
 
     private async Task<GraphRevision> RevisionAsync(bool fresh, CancellationToken ct)
@@ -176,8 +176,8 @@ public sealed partial class DependencyGraphProvider(
             .GroupBy(_ => 1)
             .Select(g => new { Count = g.Count(), Published = g.Max(v => v.PublishedAt), Deprecated = g.Max(v => v.DeprecatedAt) })
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
-        // b30: версія-чернетка за незакритим періодом входить у граф (ReadAsync), але не в `versions` вище; її правка
-        // (TouchDraft → UpdatedAt) мусить міняти ключ, інакше граф лишається зі старими формулами чернетки.
+        // b30: a draft version for an unclosed period enters the graph (ReadAsync), but not the `versions` above; its edit
+        // (TouchDraft → UpdatedAt) must change the key, otherwise the graph keeps the draft's old formulas.
         var drafts = await db.TemplateVersions.AsNoTracking()
             .Where(v => v.Status == TemplateVersionStatus.Draft)
             .GroupBy(_ => 1)
@@ -208,8 +208,8 @@ public sealed partial class DependencyGraphProvider(
 
         if (fresh)
         {
-            // ⚠ Свіжа ревізія читається часто ВСЕРЕДИНІ транзакції викликача (відмова циклу її відкочує): її не мемоїзуємо,
-            // а стару мемоїзацію скидаємо — наступний `GetAsync` перерахує ревізію вже від зафіксованого стану.
+            // ⚠ A fresh revision is often read INSIDE the caller's transaction (a loop failure rolls it back): we do not memoize it,
+            // and we reset the old memoization — the next `GetAsync` recomputes the revision from the committed state.
             memory.Remove(RevisionKey);
         }
         else if (window > TimeSpan.Zero)
@@ -220,11 +220,11 @@ public sealed partial class DependencyGraphProvider(
         return revision;
     }
 
-    /// <summary>Входи графа й мить, до якої вони чинні (стеля <see cref="GraphLifetime"/> від читання).</summary>
+    /// <summary>Graph inputs and the moment until which they are valid (the <see cref="GraphLifetime"/> ceiling counted from reading).</summary>
     /// <remarks>
-    /// ⚠ b25: новий документ чи відкритий період міняє ревізію, але входи — лише коли змінився набір версій: ті самі версії тієї
-    /// самої структури беруться з пам'яті (наступна правка чи перерахунок не чекає нової збірки). Версія-чернетка незмінною не
-    /// є — з нею входи читаються щоразу, як доти.
+    /// ⚠ b25: a new document or an open period changes the revision, but the inputs only when the set of versions changed: the same versions of the same
+    /// structure are taken from memory (the next edit or recalculation does not wait for a new build). A draft version is not
+    /// immutable — its inputs are read every time, as before.
     /// </remarks>
     private async Task<(DependencyGraphInputs Inputs, DateTimeOffset Until)> ReadAsync(
         string revision, string structure, CancellationToken ct)
@@ -283,7 +283,7 @@ public sealed partial class DependencyGraphProvider(
         var scriptScopes = new Dictionary<int, IReadOnlyDictionary<string, PeriodScope>>();
         foreach (var row in await methodologies.ListReadsAsync(ct).ConfigureAwait(false))
         {
-            // Шляхи полів (FieldPath) однієї формули — один доказ.
+            // Field paths (FieldPath) of one formula — one piece of evidence.
             if (!methodologySeen.Add((row.MethodologyVersionId, row.FormulaCode, row.RegistryDefId)))
             {
                 continue;
@@ -293,7 +293,7 @@ public sealed partial class DependencyGraphProvider(
             var scope = PeriodScope.All;
             if (row.ScriptText is not null && registries.TryGetValue(row.RegistryDefId, out var scriptRegistry))
             {
-                // Скрипт: обсяг із AST скомпільованого тексту (REG* у виразах), невпевнено — All (ScriptRegistryScopes).
+                // Script: scope from the AST of the compiled text (REG* in expressions), if unsure — All (ScriptRegistryScopes).
                 scope = ScriptScope(row, scriptRegistry, scriptScopes);
             }
             else if (row.Expression is not null && registries.TryGetValue(row.RegistryDefId, out var code))
@@ -307,7 +307,7 @@ public sealed partial class DependencyGraphProvider(
             methodologyReads.Add(new MethodologyScopedRead(row.MethodologyId, row.MethodologyVersionId, row.RegistryDefId, row.FormulaCode, scope));
         }
 
-        // Читання результатів між методологіями (скрипт і формули): читач стає споживачем довідників джерела.
+        // Reading results between methodologies (script and formulas): the reader becomes a consumer of the source registries.
         var resultReads = new List<MethodologyResultRead>();
         foreach (var row in await methodologies.ListResultReadsAsync(ct).ConfigureAwait(false))
         {
@@ -334,7 +334,7 @@ public sealed partial class DependencyGraphProvider(
                 $"table {binding.TableDefId} column {binding.ColumnDefId} output {binding.OutputCode}"));
         }
 
-        // ✎ hse400-direct-ref P2: пряме посилання DOCVALUE — формули шаблонів (ребро виду 6, AST-запасний шлях) і методології.
+        // ✎ hse400-direct-ref P2: direct DOCVALUE reference — template formulas (an edge of kind 6, AST fallback path) and methodologies.
         var templateDocumentReads = await TemplateDocumentReadsAsync(versions, versionIds, diagnostics, ct).ConfigureAwait(false);
         var methodologyDocumentReads = await MethodologyDocumentReadsAsync(methodologyCodes, diagnostics, ct).ConfigureAwait(false);
 
@@ -358,12 +358,12 @@ public sealed partial class DependencyGraphProvider(
     }
 
     /// <summary>
-    /// Версії шаблонів, що діють хоч за одним незакритим періодом проєктів із документами (правило <c>doc.fn_VersionOf</c> /
-    /// <c>doc.fn_TemplateVersionOf</c>), — множинами: кроки шкали проєкту перетинаються з незакритими періодами в пам'яті.
+    /// Template versions effective for at least one unclosed period of projects with documents (rule <c>doc.fn_VersionOf</c> /
+    /// <c>doc.fn_TemplateVersionOf</c>), as sets: project scale steps are intersected with unclosed periods in memory.
     /// </summary>
     /// <remarks>
-    /// ⛔ Доти запит обчислював функцію на КОЖНУ пару «документ × період» і брав DISTINCT: 1 540 документів × 13 211 періодів —
-    /// 2,2 с CPU (22,8 с під навантаженням). Тепер — п'ять вибірок, функція — щонайбільше раз на проєкт; рівність наборів —
+    /// ⛔ Until then the query evaluated the function for EVERY "document × period" pair and took DISTINCT: 1,540 documents × 13,211 periods —
+    /// 2.2 s CPU (22.8 s under load). Now — five selects, the function at most once per project; equality of the sets —
     /// <c>DependencyGraphInUseVersionsTests</c>.
     /// </remarks>
     internal static async Task<List<int>> InUseVersionsAsync(EcrDbContext db, CancellationToken ct)
@@ -378,8 +378,8 @@ public sealed partial class DependencyGraphProvider(
             .GroupBy(d => new { d.ProjectId, d.TemplateId })
             .Select(g => new { g.Key.ProjectId, g.Key.TemplateId })
             .ToListAsync(ct).ConfigureAwait(false);
-        // Основний шаблон проєкту (документи без власного) і запасна версія пари без кроку й чинної — функцією ОДИН раз на
-        // такий проєкт, без періодів (за періодом 0 діє найперший крок — того самого шаблону).
+        // The project's main template (documents without their own) and the fallback version of a pair with no step and no effective one — via the function ONCE per
+        // such project, without periods (for period 0 the very first step of the same template applies).
         var owners = db.Documents
             .Where(d => d.TemplateId == null
                         || !db.ProjectTemplates.Any(x => x.ProjectId == d.ProjectId && x.TemplateId == d.TemplateId))
@@ -412,7 +412,7 @@ public sealed partial class DependencyGraphProvider(
             var timeline = steps[key].OrderBy(s => s.FromPeriodKey).ToList();
             if (timeline.Count > 0)
             {
-                // Крок діє від свого першого періоду до наступного кроку; найперший — і для періодів до нього.
+                // A step is effective from its first period until the next step; the very first one — also for periods before it.
                 foreach (var period in open[pair.ProjectId])
                 {
                     result.Add((timeline.FindLast(s => s.FromPeriodKey <= period) ?? timeline[0]).TemplateVersionId);
@@ -432,10 +432,10 @@ public sealed partial class DependencyGraphProvider(
     }
 
     /// <summary>
-    /// ✎ hse400-direct-ref P2: формули версій графа, що читають документ-джерело напряму (<c>DOCVALUE</c>): ребра
-    /// <c>cfg.FormulaDependency</c> виду 6 (публікація P2+), а для версії без жодного такого ребра — AST формул, текст яких
-    /// згадує <c>DOCVALUE</c> (без регістру). Обсяг — місяць колонки формули (<see cref="PeriodScope.FixedMonth"/>) або місяць
-    /// періоду (<see cref="PeriodScope.Month"/>); власник місяця — те саме правило, що для довідника (PERF-06b).
+    /// ✎ hse400-direct-ref P2: graph version formulas that read the source document directly (<c>DOCVALUE</c>): edges
+    /// <c>cfg.FormulaDependency</c> of kind 6 (publishing P2+), and for a version with no such edge — the AST of formulas whose text
+    /// mentions <c>DOCVALUE</c> (case-insensitive). The scope is the month of the formula column (<see cref="PeriodScope.FixedMonth"/>) or the month
+    /// of the period (<see cref="PeriodScope.Month"/>); the month owner follows the same rule as for a registry (PERF-06b).
     /// </summary>
     private async Task<List<TemplateDocumentRead>> TemplateDocumentReadsAsync(
         Dictionary<int, int> versions, List<int> versionIds, List<DependencyGraphDiagnostic> diagnostics, CancellationToken ct)
@@ -486,7 +486,7 @@ public sealed partial class DependencyGraphProvider(
                 .Where(b => ids.ContainsKey(b.Code))
                 .Select(b => (b.Id, b.VersionId, b.TableDefId, b.ColumnDefId, b.Expression, ids[b.Code], "ast")));
 
-            // Версія без збережених ребер — видно на екрані графа (те саме, що для читання довідника); без дубля.
+            // A version without stored edges — visible on the graph screen (same as for registry reading); without a duplicate.
             diagnostics.AddRange(byCode
                 .Where(b => ids.ContainsKey(b.Code))
                 .Select(b => b.VersionId)
@@ -535,8 +535,8 @@ public sealed partial class DependencyGraphProvider(
     }
 
     /// <summary>
-    /// ✎ hse400-direct-ref P2: методології, формули чи скрипт опублікованої версії яких читають документ-джерело напряму
-    /// (<c>DOCVALUE</c>); обсяг — місяць періоду (методологія бере місяць періоду, що рахується).
+    /// ✎ hse400-direct-ref P2: methodologies whose published version's formulas or script read the source document directly
+    /// (<c>DOCVALUE</c>); the scope is the month of the period (the methodology takes the month of the period being calculated).
     /// </summary>
     private async Task<List<MethodologyDocumentRead>> MethodologyDocumentReadsAsync(
         Dictionary<int, string> methodologyCodes, List<DependencyGraphDiagnostic> diagnostics, CancellationToken ct)
@@ -581,7 +581,7 @@ public sealed partial class DependencyGraphProvider(
         return [.. reads.Distinct()];
     }
 
-    /// <summary>Id шаблонів за кодами (без регістру); невідомий код — зауваження <c>unknownTemplate</c>.</summary>
+    /// <summary>Template ids by codes (case-insensitive); an unknown code — an <c>unknownTemplate</c> remark.</summary>
     private async Task<Dictionary<string, int>> TemplateIdsAsync(
         List<string> codes, List<DependencyGraphDiagnostic> diagnostics, CancellationToken ct)
     {
@@ -622,12 +622,12 @@ public sealed partial class DependencyGraphProvider(
             .Where(c => lookupColumns.Contains(c.Id) && c.LookupRegistryDefId != null)
             .ToDictionaryAsync(c => c.Id, c => c.LookupRegistryDefId!.Value, ct).ConfigureAwait(false);
 
-        // Запасний шлях: версія без жодного ребра «довідник за кодом» (публікація до RT-21) — AST усіх її формул.
+        // Fallback path: a version with no "registry by code" edge at all (published before RT-21) — the AST of all its formulas.
         var covered = rows.Where(r => r.TableDefId is null).Select(r => r.Formula.TemplateVersionId).ToHashSet();
         var fallbackIds = versionIds.Where(v => !covered.Contains(v)).ToList();
         var fallbackFormulas = await formulas.Where(f => fallbackIds.Contains(f.TemplateVersionId)).ToListAsync(ct).ConfigureAwait(false);
 
-        // Людські коди для доказів (один запит на таблиці й один на колонки — без N+1; граф кешується разом із ними).
+        // Human-readable codes for evidence (one query for tables and one for columns — no N+1; the graph is cached together with them).
         var evidenceFormulas = rows.Select(r => r.Formula).Concat(fallbackFormulas).ToList();
         var tableIds = evidenceFormulas.Select(f => f.TableDefId).Distinct().ToList();
         var tableCodes = await db.TableDefs.AsNoTracking()
@@ -658,7 +658,7 @@ public sealed partial class DependencyGraphProvider(
                     scopes[f.Id] = parsed = Scopes(f.Expression, f.Dialect, f.Id, diagnostics);
                 }
 
-                // Одна формула дає кілька ребер на той самий довідник (сам довідник і шляхи полів) — доказ один.
+                // One formula yields several edges to the same registry (the registry itself and field paths) — one piece of evidence.
                 if (Registry(row.RowKey, registryByCode, diagnostics) is { } registryId && seen.Add((f.Id, registryId)))
                 {
                     reads.Add(new TemplateRegistryRead(versions[f.TemplateVersionId], f.TemplateVersionId, registryId,
@@ -689,18 +689,18 @@ public sealed partial class DependencyGraphProvider(
         return await MarkMonthOwnedAsync(reads, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Місяць літерального обсягу (<see cref="PeriodScope.FixedMonth"/> одного місяця); інакше <c>null</c>.</summary>
+    /// <summary>Month of a literal scope (<see cref="PeriodScope.FixedMonth"/> of a single month); otherwise <c>null</c>.</summary>
     internal static int? SingleFixedMonth(PeriodScope scope)
         => scope.Kind == PeriodScopeKind.Year && scope.MonthMask != 0 && System.Numerics.BitOperations.IsPow2(scope.MonthMask)
             ? System.Numerics.BitOperations.Log2((uint)scope.MonthMask)
             : null;
 
     /// <summary>
-    /// ✎ PERF-06b (<c>D-572</c>, live Quartz): позначає читання, комірку якого рахує лише період-власник літерального місяця
-    /// (<see cref="TemplateRegistryRead.MonthOwned"/>): колонкова формула (без рядка) ОБЧИСЛЮВАНОЇ місячної колонки
-    /// <c>M{m}</c> (той самий m, що в <c>REGFIND(…, [Period].Year, m, …)</c>) таблиці «місяці в колонках» версії
-    /// <c>YearWithMonthColumns</c> — маршрутизація місячних колонок (D-474, LAND-YEAR L1) віддає таку комірку періоду m.
-    /// Усе інше — без позначки (увесь рік, як доти). Одне звернення — лише коли є читання з одним літеральним місяцем.
+    /// ✎ PERF-06b (<c>D-572</c>, live Quartz): marks a read whose cell is calculated only by the period that owns the literal month
+    /// (<see cref="TemplateRegistryRead.MonthOwned"/>): a column formula (without a row) of a CALCULATED monthly column
+    /// <c>M{m}</c> (the same m as in <c>REGFIND(…, [Period].Year, m, …)</c>) of a "months in columns" table of a
+    /// <c>YearWithMonthColumns</c> version — monthly column routing (D-474, LAND-YEAR L1) hands such a cell to period m.
+    /// Everything else — without the mark (the whole year, as before). One round trip — only when there is a read with a single literal month.
     /// </summary>
     private async Task<List<TemplateRegistryRead>> MarkMonthOwnedAsync(List<TemplateRegistryRead> reads, CancellationToken ct)
     {
@@ -721,8 +721,8 @@ public sealed partial class DependencyGraphProvider(
     }
 
     /// <summary>
-    /// Формули з <paramref name="formulaIds"/>, чию комірку рахує лише період-власник місяця (колонкова формула ОБЧИСЛЮВАНОЇ
-    /// місячної колонки таблиці «місяці в колонках» версії <c>YearWithMonthColumns</c>) → номер місяця колонки. Одне звернення.
+    /// Formulas from <paramref name="formulaIds"/> whose cell is calculated only by the month-owner period (a column formula of a CALCULATED
+    /// monthly column of a "months in columns" table of a <c>YearWithMonthColumns</c> version) → the column's month number. One round trip.
     /// </summary>
     private async Task<Dictionary<int, int?>> MonthOwnerShapesAsync(List<int> formulaIds, CancellationToken ct)
     {
@@ -747,12 +747,12 @@ public sealed partial class DependencyGraphProvider(
             .ConfigureAwait(false);
     }
 
-    /// <summary>Довжина уривка формули в доказі.</summary>
+    /// <summary>Length of the formula excerpt in the evidence.</summary>
     internal const int ExpressionSnippetLength = 60;
 
     /// <summary>
-    /// Доказ формули шаблону для людини: <c>КодТаблиці/КодКолонки: уривок формули</c> (колонки може не бути — формула рядка).
-    /// Службові id не показуються (T-25).
+    /// Template formula evidence for a human: <c>TableCode/ColumnCode: formula excerpt</c> (there may be no column — a row formula).
+    /// Internal ids are not shown (T-25).
     /// </summary>
     internal static string FormulaEvidenceDetail(string? tableCode, string? columnCode, string expression)
     {
@@ -766,7 +766,7 @@ public sealed partial class DependencyGraphProvider(
         return snippet.Length == 0 ? where : $"{where}: {snippet}";
     }
 
-    /// <summary>Обсяг довідника для скрипта версії; текст розбирається раз на версію.</summary>
+    /// <summary>Registry scope for a version's script; the text is parsed once per version.</summary>
     private static PeriodScope ScriptScope(
         MethodologyRegistryReadRow row, string registryCode, Dictionary<int, IReadOnlyDictionary<string, PeriodScope>> cache)
     {
