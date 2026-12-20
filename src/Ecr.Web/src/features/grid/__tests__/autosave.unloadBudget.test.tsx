@@ -13,11 +13,11 @@ import { putPendingEdit, putPendingEdits, resetPending } from '../pendingStore';
 import type { PendingEdit } from '../useCellPatch';
 
 /**
- * `G1-03`: закриття вкладки, коли маячок НЕ доїде, — рідне питання браузера,
- * а не мовчазна втрата:
- * - пакет більший за ліміт `keepalive` (64 КиБ): запит падає одразу;
- * - останнє збереження зрізу впало мережею/`5xx`: маячок пішов би до того
- *   самого недоступного сервера.
+ * `G1-03`: closing the tab when the beacon will NOT arrive is a native browser question,
+ * not a silent loss:
+ * - the batch is larger than the `keepalive` limit (64 KiB): the request fails at once;
+ * - the last slice save failed on network/`5xx`: the beacon would go to the same
+ *   unreachable server.
  */
 
 function wrapper({ children }: { children: ReactNode }): JSX.Element {
@@ -72,7 +72,7 @@ describe('G1-03: beforeunload, коли маячок не доїде', () => {
     expect(failed.defaultPrevented).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
 
-    // Наступне збереження зрізу дійшло (правка лишилась — скажімо, новіша).
+    // The next slice save went through (the edit remained — say, a newer one).
     noteSaveSucceeded(4, 202609);
 
     const ok = unloadEvent();

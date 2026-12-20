@@ -3,9 +3,9 @@ import { act, render, screen } from '@testing-library/react';
 import { GridHScroll, GridScrollSelector, mapScroll, spacerWidth } from '../GridHScroll';
 
 /**
- * ✎ ui-sheet-bottom: горизонтальна прокрутка таблиці в нижньому рядку — нативна смуга, синхронізована зі
- * штатним скролом RevoGrid (`revogr-scroll-virtual.horizontal`). У jsdom розкладки немає, тож розміри й
- * `scrollLeft` підміняються на прототипі за класом елемента.
+ * ✎ ui-sheet-bottom: horizontal scrolling of the table in the bottom row — a native bar synchronized with
+ * RevoGrid's own scroll (`revogr-scroll-virtual.horizontal`). jsdom has no layout, so sizes and
+ * `scrollLeft` are substituted on the prototype by element class.
  */
 const store = new WeakMap<Element, number>();
 const sizes = new WeakMap<Element, { client: number; scroll: number }>();
@@ -103,7 +103,7 @@ describe('GridHScroll: синхронізація scrollLeft', () => {
     });
     expect(track.scrollLeft).toBe(200);
 
-    // Браузер повертає подію scroll і для програмного виставлення смуги — сітка лишається де була.
+    // The browser returns a scroll event even for a programmatic setting of the bar — the grid stays where it was.
     act(() => {
       track.dispatchEvent(new Event('scroll'));
     });
@@ -145,13 +145,13 @@ describe('GridHScroll: синхронізація scrollLeft', () => {
     const rail = screen.getByTestId('grid-hscroll-rail');
     const thumb = screen.getByTestId('grid-hscroll-thumb');
 
-    // 800 px вмісту смуги при 200 px видимих → повзунок 25 % доріжки (50 px), на початку зліва.
+    // 800 px of bar content at 200 px visible → thumb 25% of the track (50 px), at the start on the left.
     expect(rail).toBeTruthy();
     expect(Number.parseFloat(thumb.style.width)).toBeCloseTo(66.67, 1);
     expect(thumb.style.display).toBe('block');
     expect(thumb.style.transform).toBe('translateX(0px)');
 
-    // Сітка прокручена до кінця (діапазон 2000) → повзунок у крайньому правому положенні.
+    // The grid is scrolled to the end (range 2000) → the thumb is in the far right position.
     act(() => {
       source.scrollLeft = 2000;
       source.dispatchEvent(new Event('scroll'));

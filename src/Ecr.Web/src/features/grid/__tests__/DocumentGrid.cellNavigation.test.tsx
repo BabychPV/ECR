@@ -17,14 +17,14 @@ import {
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * `ФВ-5.6`: сітка, отримавши запит переходу, прокручує до комірки, ставить на
- * неї фокус RevoGrid і підсвічує її.
+ * `ФВ-5.6`: the grid, on receiving a jump request, scrolls to the cell, puts
+ * RevoGrid focus on it and highlights it.
  *
- * ⚠ RevoGrid підмінено, але так, щоб у DOM був справжній елемент `revo-grid`
- * з тими самими методами, що в бібліотеки (`scrollToCoordinate`,
- * `setCellsFocus`): сітка шукає його в контейнері так само, як у застосунку.
- * Опис колонок заглушка віддає назовні — підсвітка перевіряється через
- * `cellProperties`, тобто рівно тим шляхом, яким клас потрапляє на комірку.
+ * ⚠ RevoGrid is replaced, but so that the DOM has a real `revo-grid` element
+ * with the same methods as the library (`scrollToCoordinate`,
+ * `setCellsFocus`): the grid looks for it in the container the same way as in the app.
+ * The stub passes the column description outward — highlighting is checked via
+ * `cellProperties`, i.e. exactly the way the class reaches the cell.
  */
 const revo = {
   scrollToCoordinate: vi.fn(() => Promise.resolve()),
@@ -131,7 +131,7 @@ function show(navigateTo: CellNavigationRequest | null): {
   return { navigate: (target) => view.rerender(tree(target)) };
 }
 
-/** Клас, який `cellProperties` дає комірці (рядок, код колонки). */
+/** The class that `cellProperties` gives a cell (row, column code). */
 function classOf(rowKey: string, code: string): string {
   const found = lastColumns.find((candidate) => candidate.prop === code);
   const props = found?.cellProperties?.({
@@ -184,7 +184,7 @@ describe('перехід до комірки в сітці (ФВ-5.6)', () => {
     expect(revo.scrollToCoordinate).toHaveBeenCalledWith({ x: 1, y: 1 });
     expect(revo.setCellsFocus).toHaveBeenCalledWith({ x: 1, y: 1 }, { x: 1, y: 1 });
 
-    // ⛔ Підсвічена рівно адреса зауваження — не сусідня комірка й не рядок.
+    // ⛔ Exactly the issue's address is highlighted — not a neighboring cell or the row.
     await waitFor(() => expect(classOf('r2', 'C2')).toContain('ecr-cell-nav-target'));
     expect(classOf('r2', 'C1')).not.toContain('ecr-cell-nav-target');
     expect(classOf('r1', 'C2')).not.toContain('ecr-cell-nav-target');
@@ -196,7 +196,7 @@ describe('перехід до комірки в сітці (ФВ-5.6)', () => {
     labeled = true;
     show(request({ tableDefId: 9, rowKey: 'r1', columnCode: 'C1' }));
 
-    // x=1: колонка 0 — підпис рядка, C1 — перша колонка даних.
+    // x=1: column 0 is the row label, C1 is the first data column.
     await waitFor(() => expect(revo.setCellsFocus).toHaveBeenCalledWith({ x: 1, y: 0 }, { x: 1, y: 0 }));
     await waitFor(() => expect(classOf('r1', 'C1')).toContain('ecr-cell-nav-target'));
   });
@@ -218,8 +218,8 @@ describe('перехід до комірки в сітці (ФВ-5.6)', () => {
   });
 
   it('підсвітка згасає сама, а повторний перехід запалює її знову', async () => {
-    // ⚠ Годинник підмінено ДО переходу: таймер згасання ставиться в мить
-    // підсвітки, і справжній, поставлений раніше, фальшивий уже не прокрутить.
+    // ⚠ The clock is replaced BEFORE the jump: the fade timer is set at the moment
+    // of highlighting, and a real one set earlier will not be advanced by the fake one.
     vi.useFakeTimers({ shouldAdvanceTime: true });
 
     const view = show(request({ tableDefId: 9, rowKey: 'r1', columnCode: 'C2' }));

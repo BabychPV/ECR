@@ -9,24 +9,24 @@ import type { PatchNotice } from './patchNotices';
 import { SaveErrorReasonsLimit, type RejectedCellReason } from './saveErrors';
 
 /*
- * ⛔ Бюджет чанка сітки (`check-bundle-budget.mjs`): повні блоки повідомлень сітки, що з'являються лише після збою
- * збереження чи вставки з округленням, — ЛІНИВИЙ модуль. Коротка позначка в рядку повідомлень (`NoticeRow`) і стан
- * комірок лишаються в `DocumentGrid` і з'являються одразу.
+ * ⛔ Grid chunk budget (`check-bundle-budget.mjs`): the full grid message blocks that appear only after a save failure
+ * or a paste with rounding are a LAZY module. The short mark in the message row (`NoticeRow`) and the cell state
+ * stay in `DocumentGrid` and appear immediately.
  */
 
 export interface SaveErrorAlertProps {
   readonly text: string;
   readonly data: TableSliceDto | undefined;
-  /** Відмова розщеплення місяця дозволами (✎ (j) j3); `null` — немає. */
+  /** Rejection of a month split by permits (✎ (j) j3); `null` — none. */
   readonly splitRefusal: SplitRefusal | null;
-  /** Ціль розщеплення без рядка/колонки; `null` — розщеплення недоступне (немає шаблону таблиці). */
+  /** Split target without a row/column; `null` — the split is unavailable (no table template). */
   readonly splitTarget: Omit<SplitTarget, 'rowKey' | 'columnCode'> | null;
   readonly reasons: readonly RejectedCellReason[];
 }
 
 /**
- * ⛔ Q-30x (High): ЄДИНЕ місце, де сказано, ЧОМУ не збереглося. Текст — рівно той, що назвав сервер (ФВ-14.24).
- * ✎ `U-17`: одна відмова — одне повідомлення.
+ * ⛔ Q-30x (High): the ONLY place that says WHY it was not saved. The text is exactly what the server named (ФВ-14.24).
+ * ✎ `U-17`: one rejection — one message.
  */
 export function SaveErrorAlert({ text, data, splitRefusal, splitTarget, reasons }: SaveErrorAlertProps): JSX.Element {
   return (
@@ -50,11 +50,11 @@ export function SaveErrorAlert({ text, data, splitRefusal, splitTarget, reasons 
         </Group>
       )}
       {reasons.length > 0 && (
-        // ✎ D2: правило, що відхилило запис, — з посиланням на комірку (колонка · рядок).
+        // ✎ D2: the rule that rejected the write — with a link to the cell (column · row).
         <Stack gap="xs" mt="xs" data-testid="save-error-reasons">
           {reasons.slice(0, SaveErrorReasonsLimit).map((reason) => {
             const header = data?.columns.find((column) => column.code === reason.columnCode)?.header ?? reason.columnCode;
-            // ✎ Живий прохід 10.11: рядок без підпису (динамічний) — «row N», а не шістнадцятковий ключ.
+            // ✎ Live pass 10.11: a row without a label (dynamic) — "row N", not a hexadecimal key.
             const known = reason.rowKey.length > 0 && data?.rows.some((candidate) => candidate.rowKey === reason.rowKey);
             const place = known ? `${header} · ${rowDisplayName(data, reason.rowKey)}` : header;
 
@@ -78,7 +78,7 @@ export interface RoundedNoticeProps {
 }
 
 /**
- * ⛔ Повідомлення, а не діалог підтвердження (ФВ-9.16c): діалог на кожну вставку з Excel закривали б не читаючи.
+ * ⛔ A message, not a confirmation dialog (ФВ-9.16c): a dialog on every paste from Excel would be closed without reading.
  */
 export function RoundedNotice({ count, onClose, onShow }: RoundedNoticeProps): JSX.Element {
   return (
@@ -106,8 +106,8 @@ export interface PatchNoticesAlertProps {
 }
 
 /**
- * ⚠ Та сама розкладка, що й у блоку «обов'язкові вхідні» (`Alert`, роль
- * `alert` Mantine): блок з'являється лише після патчу з зауваженнями.
+ * ⚠ The same layout as in the "required inputs" block (`Alert`, Mantine
+ * `alert` role): the block appears only after a patch with remarks.
  */
 export function PatchNoticesAlert({ notices, onDismiss }: PatchNoticesAlertProps): JSX.Element | null {
   if (notices.length === 0) return null;

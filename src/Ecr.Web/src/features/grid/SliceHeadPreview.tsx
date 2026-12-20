@@ -11,9 +11,9 @@ import { t } from '@/shared/i18n';
 import './sliceHeadPreview.css';
 
 /**
- * ✎ perf-doc93: перший екран великої таблиці, поки читається весь зріз (HSE401, 6 430 рядків: перші рядки за ~0,6 с
- * замість ~2,7 с зрізу цілком). Лише ПОКАЗ: сітка тільки для читання, без підсумків, рядка стану, пошуку й вставки —
- * усе це з'являється разом зі зрізом цілком у `DocumentGrid` (кеш `table-slice`), тож завжди рахується по ВСІХ рядках.
+ * ✎ perf-doc93: the first screen of a large table while the whole slice is being read (HSE401, 6 430 rows: the first rows in ~0.6 s
+ * instead of ~2.7 s for the whole slice). DISPLAY only: a read-only grid, without totals, status line, search and paste —
+ * all of this appears together with the whole slice in `DocumentGrid` (cache `table-slice`), so it is always computed over ALL rows.
  */
 export function SliceHeadPreview({ slice, totalRows }: { slice: TableSliceDto; totalRows: number }): JSX.Element {
   const columns = useMemo<ColumnRegular[]>(

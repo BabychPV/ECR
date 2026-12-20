@@ -7,8 +7,8 @@ import { lastSavedAtOf, noteSavedCells } from '@/features/documents/issues/saved
 import type { DocumentCalcStatus } from '@/features/documents/calcStatus/calcStatusModel';
 
 /**
- * N-1 (RC15): після правки на одному аркуші зрізи ІНШИХ таблиць документа (Rollup на «Contract») не
- * лишаються зі значеннями до перерахунку, навіть коли сітка, що поставила задачу, вже розмонтована.
+ * N-1 (RC15): after an edit on one sheet, the slices of the document's OTHER tables (Rollup on "Contract") do not
+ * stay with pre-recalculation values, even when the grid that started the job is already unmounted.
  */
 const other = queryKeys.slices.one(900, 202609);
 const foreignPeriod = queryKeys.slices.one(901, 202610);
@@ -24,8 +24,8 @@ const stale = (client: QueryClient, key: readonly unknown[]): boolean =>
   client.getQueryState(key)?.isInvalidated === true;
 
 /**
- * ✎ integ-issues-stale-header-2: кінець задачі правки, що нічого не записала, перечитує лише `calc-status` (автоперерахунок
- * методологій ставить сама задача формул) — ні зрізів, ні переліків.
+ * ✎ integ-issues-stale-header-2: the end of an edit job that wrote nothing re-reads only `calc-status` (the methodology
+ * auto-recalculation is started by the formula job itself) — no slices, no lists.
  */
 const invalidatedKeys = (spy: { mock: { calls: unknown[][] } }): unknown[] =>
   spy.mock.calls.map(([filters]) => (filters as { queryKey?: unknown } | undefined)?.queryKey);
@@ -78,12 +78,12 @@ describe('перерахунок скидає зрізи документа', ()
     const invalidate = vi.spyOn(client, 'invalidateQueries');
     for (let i = 1; i <= 5; i += 1) followRecalculation(client, `burst#${i}`, 11, 202609);
 
-    // Усі п'ять задач, крім останньої, завершились - зрізи скидати рано.
+    // All five jobs except the last have finished - too early to reset the slices.
     for (let i = 1; i <= 4; i += 1) finished.add(`burst#${i}`);
     await vi.advanceTimersByTimeAsync(RecalculationPollMs * 3);
     expect(invalidate).not.toHaveBeenCalled();
-    // Один слідкувач: за кожен тік - один запит, і лише про останню задачу.
-    // (перший запит іде синхронно зі стартом слідкувача, до решти правок)
+    // One watcher: one request per tick, and only about the last job.
+    // (the first request goes out synchronously at watcher start, before the remaining edits)
     expect(new Set(calls.slice(1))).toEqual(new Set(['burst#5']));
     expect(calls.length).toBeLessThanOrEqual(5);
 
@@ -93,13 +93,13 @@ describe('перерахунок скидає зрізи документа', ()
     expect(afterFinish).toBeGreaterThan(0);
     const polled = calls.length;
     await vi.advanceTimersByTimeAsync(RecalculationPollMs * 5);
-    expect(calls.length).toBe(polled); // слідкувач завершився
-    expect(invalidate.mock.calls.length).toBe(afterFinish); // друга інвалідація не з'явилась
+    expect(calls.length).toBe(polled); // the watcher finished
+    expect(invalidate.mock.calls.length).toBe(afterFinish); // no second invalidation appeared
     expect(stale(client, other)).toBe(true);
   });
 });
 
-/** Сервер, що відповідає «ще виконується» і рахує запити стану задач. */
+/** A server that answers "still running" and counts job-status requests. */
 function stubRunning(): string[] {
   const calls: string[] = [];
   vi.stubGlobal(
@@ -120,7 +120,7 @@ describe('AN-108 / P2-03: слідкувач не опитує даремно', 
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
   });
 
-  // ⛔ Мутаційний доказ: прибери очікування видимості в `followRecalculation` — запити підуть і з прихованої вкладки.
+  // ⛔ Mutation proof: remove the visibility wait in `followRecalculation` — requests will go out from a hidden tab too.
   it('прихована вкладка — нуль запитів; повернення у вкладку відновлює опитування', async () => {
     vi.useFakeTimers();
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
@@ -144,8 +144,8 @@ describe('AN-108 / P2-03: слідкувач не опитує даремно', 
     const client = clientWithSlices();
 
     followRecalculation(client, 'cap#0', 22, 202609);
-    // Нова задача кожні 3 с скидає лічильник спроб (останню ставимо на 597-й секунді); стеля в 10 хв мусить
-    // спрацювати однаково — без неї слідкувач жив би ще 2 хв після останньої задачі.
+    // A new job every 3 s resets the attempt counter (the last one is placed at second 597); the 10-minute ceiling must
+    // fire all the same — without it the watcher would live 2 more minutes after the last job.
     for (let i = 1; i <= 199; i += 1) {
       followRecalculation(client, `cap#${String(i)}`, 22, 202609);
       await vi.advanceTimersByTimeAsync(3_000);
@@ -164,8 +164,8 @@ describe('AN-108 / P2-03: слідкувач не опитує даремно', 
     const invalidate = vi.spyOn(client, 'invalidateQueries');
 
     followRecalculation(client, 'gone#1', 23, 202609);
-    // PERF-08: пауза між опитуваннями розкидана ±20 %, тож 60 спроб займають до 60 * 1,2 * RecalculationPollMs;
-    // беремо запас (75 пауз), лишаючись далеко під загальною стелею FollowMaxMs.
+    // PERF-08: the pause between polls is spread ±20 %, so 60 attempts take up to 60 * 1.2 * RecalculationPollMs;
+    // we take a margin (75 pauses), staying well under the overall FollowMaxMs ceiling.
     await vi.advanceTimersByTimeAsync(RecalculationPollMs * 75);
 
     expect(isFollowedJob('gone#1')).toBe(false);
@@ -173,7 +173,7 @@ describe('AN-108 / P2-03: слідкувач не опитує даремно', 
   });
 });
 
-/** Сервер, що відповідає «виконано» з указаним `writtenCount` і рахує запити зрізів. */
+/** A server that answers "done" with the given `writtenCount` and counts slice requests. */
 function stubSucceeded(writtenCount: number | null): string[] {
   const slices: string[] = [];
   vi.stubGlobal(
@@ -191,7 +191,7 @@ function stubSucceeded(writtenCount: number | null): string[] {
 }
 
 describe('AN-108 / P2-02: перерахунок, що нічого не записав, зрізів не чіпає', () => {
-  // ⛔ Мутаційний доказ: прибери гілку `nothingWritten` у `settleRecalculation` — зріз стане застарілим.
+  // ⛔ Mutation proof: remove the `nothingWritten` branch in `settleRecalculation` — the slice becomes stale.
   it('settleRecalculation з writtenCount = 0 — зрізи не застарівають; з null чи > 0 — застарівають', async () => {
     const zero = clientWithSlices();
     const invalidate = vi.spyOn(zero, 'invalidateQueries');
@@ -209,14 +209,14 @@ describe('AN-108 / P2-02: перерахунок, що нічого не зап�
     await vi.waitFor(() => expect(stale(some, other)).toBe(true));
   });
 
-  // L3: задача формул одна на документ і пише в кілька періодів.
-  // ⛔ Мутаційний доказ: поверни `[periodKey]` замість `writtenPeriods` - тести 1 і 2 червоніють.
+  // L3: the formula job is one per document and writes to several periods.
+  // ⛔ Mutation proof: return `[periodKey]` instead of `writtenPeriods` - tests 1 and 2 turn red.
   describe('L3: writtenPeriods', () => {
     const p1 = queryKeys.slices.one(910, 202609);
     const p2 = queryKeys.slices.one(911, 202610);
     const p3 = queryKeys.slices.one(912, 202611);
 
-    /** Які зрізи охоплює ПЕРШИЙ (перезапитувальний) виклик інвалідації - синхронно, без гонки з другим проходом. */
+    /** Which slices the FIRST (re-requesting) invalidation call covers - synchronously, without racing the second pass. */
     function firstPassScope(client: QueryClient, run: () => void): Set<readonly unknown[]> {
       const spy = vi.spyOn(client, 'invalidateQueries');
       run();
@@ -313,7 +313,7 @@ describe('AN-108 / P2-02: перерахунок, що нічого не зап�
     );
     const client = clientWithSlices();
 
-    // Перша задача (могла записати) лишилась без кінцевого стану: слідкувач перейшов на другу.
+    // The first job (could have written) was left without a final state: the watcher moved to the second.
     followRecalculation(client, 'older#1', 33, 202609);
     followRecalculation(client, 'newer#2', 33, 202609);
     finished.add('newer#2');
@@ -324,14 +324,14 @@ describe('AN-108 / P2-02: перерахунок, що нічого не зап�
   });
 });
 
-/** P2-07: пам'ять про враховані задачі не росте безмежно протягом життя вкладки. */
+/** P2-07: the memory of accounted jobs does not grow without bound over the tab's lifetime. */
 describe('P2-07: settledJobs обмежено', () => {
   it('300 задач: найстаріша забута (її повтор знову враховується), найсвіжіша пам’ятається', () => {
     const client = new QueryClient();
 
     for (let i = 0; i < 300; i += 1) expect(settleRecalculation(client, `cap#${String(i)}`, 77, 202609, 3)).toBe(true);
 
-    // ⛔ Мутація: прибрати обрізання — `cap#0` досі в карті, повтор дає `false`.
+    // ⛔ Mutation: remove the truncation — `cap#0` is still in the map, the repeat gives `false`.
     expect(settleRecalculation(client, 'cap#0', 77, 202609, 3)).toBe(true);
     expect(settleRecalculation(client, 'cap#299', 77, 202609, 3)).toBe(false);
   });
@@ -363,7 +363,7 @@ describe('✎ perf phase 2: слідкувач правки чекає зада�
     expect(invalidatedKeys(invalidate)).not.toContainEqual(['document', 31, 202609, 'calc-status']);
   });
 
-  // ⛔ Мутаційний доказ: прибери виклик `markRecalcSeenAfterSave` у `settleJob` — чип ще 20 с опитує calc-status кожні 3 с.
+  // ⛔ Mutation proof: remove the `markRecalcSeenAfterSave` call in `settleJob` — the chip polls calc-status every 3 s for 20 s more.
   it('після …/settle чип не чекає задачу правки: вікно «після збереження» закрито, calc-status не опитується', async () => {
     const quiet = { calculatedAt: '2026-09-01T00:00:00Z', resultsStale: false, activeJobs: [], staleMonths: [] };
     vi.stubGlobal(
@@ -408,7 +408,7 @@ describe('✎ perf phase 2: слідкувач правки чекає зада�
 });
 
 describe('✎ огляд #1078: settle — відкладання в черзі, позначка лише свого збереження, порядок знімків', () => {
-  // ⛔ Мутація: повернути `if (settle && Date.now() - askedAt >= 1_000) continue;` (без `!lastQueued`) — другий запит одразу.
+  // ⛔ Mutation: return `if (settle && Date.now() - askedAt >= 1_000) continue;` (without `!lastQueued`) — the second request goes out at once.
   it('задача в черзі: наступний …/settle не раніше ніж за ~2 с, навіть якщо сервер чекав', async () => {
     const realNow = Date.now.bind(Date);
     let shift = 0;
@@ -419,7 +419,7 @@ describe('✎ огляд #1078: settle — відкладання в черзі,
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
         urls.push(String(input));
-        shift += 1_500; // сервер «чекав» 1,5 с
+        shift += 1_500; // the server "waited" 1.5 s
         return new Response(JSON.stringify({ job: { jobId: 'q#1', state: 'Queued', percent: 0 }, calcStatus }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
@@ -435,7 +435,7 @@ describe('✎ огляд #1078: settle — відкладання в черзі,
     vi.mocked(Date.now).mockRestore();
   });
 
-  // ⛔ Мутація: у `markRecalcSeenAfterSave` позначати `lastSavedAtOf(documentId)` без звірки — червоний.
+  // ⛔ Mutation: in `markRecalcSeenAfterSave` mark `lastSavedAtOf(documentId)` without checking — red.
   it('задача СТАРШОГО збереження дочекалась — новіше збереження далі чекає свою задачу', async () => {
     let release: (value: Response) => void = () => undefined;
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { release = resolve; })));
@@ -455,7 +455,7 @@ describe('✎ огляд #1078: settle — відкладання в черзі,
     expect(jobSeenAfterSaveOf(36)).not.toBe(newer);
   });
 
-  // ⛔ Мутація: прибрати `if (updatedAt > askedAt) return false;` — старіший знімок перезаписує новіший.
+  // ⛔ Mutation: remove `if (updatedAt > askedAt) return false;` — the older snapshot overwrites the newer one.
   it('стан розрахунку з відповіді не перезаписує знімок, оновлений після старту запиту', () => {
     const client = new QueryClient();
     const older = { calculatedAt: null, resultsStale: true, activeJobs: [], staleMonths: [] } as unknown as DocumentCalcStatus;

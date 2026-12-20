@@ -1,53 +1,53 @@
 /**
- * Стек команд для Undo/Redo (критерій FQ-1 №6).
+ * Command stack for Undo/Redo (criterion FQ-1 #6).
  *
- * ⚠ **Власна модель команд**, а не «історія станів» бібліотеки. Копіювати
- * весь зріз на кожне натискання клавіші означало б тримати в пам'яті
- * п'ятдесят копій таблиці 500×60 — і саме на важкій таблиці, заради якої все
- * це й робиться. Команда зберігає лише те, що змінилося.
+ * ⚠ **Own command model**, not the library's "state history". Copying
+ * the whole slice on every keypress would mean keeping in memory
+ * fifty copies of a 500×60 table — and precisely on the heavy table this
+ * whole thing is done for. A command stores only what changed.
  */
 
-/** Зміна однієї комірки: що було і що стало. */
+/** Change of one cell: what was and what became. */
 export interface CellEdit {
   rowKey: string;
   columnCode: string;
   before: unknown;
   after: unknown;
   /**
-   * ✎ D-461: стан «ручне значення замість формули» ДО і ПІСЛЯ кроку — лише для комірок формул, які людина може
-   * замінювати: `{ reason }` — ручне значення з цією причиною, `null` — комірку рахує формула. Відсутнє — звичайна
-   * комірка. Undo/Redo відтворюють САМЕ стан: повернення до `null` — це повернення формули (значення `null`), а не
-   * запис колишнього обчисленого числа як ручного; повернення до `{ reason }` — ручне значення з тією самою причиною.
+   * ✎ D-461: the "manual value instead of formula" state BEFORE and AFTER the step — only for formula cells a person can
+   * replace: `{ reason }` — a manual value with this reason, `null` — the cell is calculated by the formula. Absent — an ordinary
+   * cell. Undo/Redo restore EXACTLY the state: going back to `null` is returning the formula (value `null`), not
+   * writing the former computed number as manual; going back to `{ reason }` — a manual value with the same reason.
    */
   manualBefore?: ManualState;
   manualAfter?: ManualState;
 }
 
-/** ✎ D-461: ручне значення з причиною або `null` — комірку рахує формула. */
+/** ✎ D-461: a manual value with a reason, or `null` — the cell is calculated by the formula. */
 export type ManualState = { readonly reason: string } | null;
 
 /**
- * Крок історії.
+ * History step.
  *
- * ⚠ Вставка діапазону — це **один** крок, а не сотні. Інакше одне Ctrl+V
- * з'їдало б усю глибину історії, і Ctrl+Z відкочував би вставку по комірці —
- * тобто робив би саме те, чого користувач не просив.
+ * ⚠ A range paste is **one** step, not hundreds. Otherwise a single Ctrl+V
+ * would eat the entire history depth, and Ctrl+Z would roll the paste back cell by cell —
+ * i.e. would do exactly what the user did not ask for.
  */
 interface HistoryStep {
-  /** Що саме сталося; показується користувачеві. */
+  /** What exactly happened; shown to the user. */
   label: string;
   edits: CellEdit[];
 }
 
-/** Скільки кроків історії тримати. */
+/** How many history steps to keep. */
 export const HistoryLimit = 50;
 
 /**
- * Стек скасування в межах ОДНІЄЇ таблиці.
+ * Undo stack within ONE table.
  *
- * ⛔ Історія скидається при переході на іншу таблицю. Крок, застосований до
- * чужого зрізу, писав би значення в комірки з тими самими кодами, але іншого
- * документа — і виглядало б це як звичайне редагування.
+ * ⛔ History is reset on switching to another table. A step applied to
+ * a foreign slice would write values into cells with the same codes but of another
+ * document — and it would look like ordinary editing.
  */
 export class UndoStack {
   private readonly done: HistoryStep[] = [];
@@ -58,25 +58,25 @@ export class UndoStack {
     this.scope = scope;
   }
 
-  /** Скільки кроків можна скасувати. */
+  /** How many steps can be undone. */
   get depth(): number {
     return this.done.length;
   }
 
-  /** Чи є що скасовувати. */
+  /** Whether there is anything to undo. */
   get canUndo(): boolean {
     return this.done.length > 0;
   }
 
-  /** Чи є що повторювати. */
+  /** Whether there is anything to redo. */
   get canRedo(): boolean {
     return this.undone.length > 0;
   }
 
   /**
-   * Переводить стек на іншу таблицю.
+   * Switches the stack to another table.
    *
-   * Повертає <c>true</c>, якщо історію скинуто.
+   * Returns <c>true</c> if the history was reset.
    */
   rescope(scope: string): boolean {
     if (scope === this.scope) return false;
@@ -89,11 +89,11 @@ export class UndoStack {
   }
 
   /**
-   * Записує крок.
+   * Records a step.
    *
-   * ⚠ Новий крок стирає гілку redo — як у будь-якому редакторі: після
-   * скасування і нової правки «повторити» не має сенсу, а лишене redo
-   * застосувало б зміну поверх іншої історії.
+   * ⚠ A new step erases the redo branch — as in any editor: after
+   * undo and a new edit "redo" makes no sense, and a leftover redo
+   * would apply a change on top of a different history.
    */
   push(step: HistoryStep): void {
     if (step.edits.length === 0) return;
@@ -101,29 +101,29 @@ export class UndoStack {
     this.done.push(step);
     this.undone.length = 0;
 
-    // Найстаріший крок витісняється: п'ятдесят — це вимога, а не стеля
-    // пам'яті, і тримати більше означало б платити за те, чим не
-    // користуються.
+    // The oldest step is evicted: fifty is a requirement, not a memory
+    // ceiling, and keeping more would mean paying for something nobody
+    // uses.
     while (this.done.length > HistoryLimit) {
       this.done.shift();
     }
   }
 
-  /** Скасовує останній крок і повертає зміни, які треба застосувати. */
+  /** Undoes the last step and returns the changes that must be applied. */
   undo(): CellEdit[] | null {
     const step = this.done.pop();
     if (step === undefined) return null;
 
     this.undone.push(step);
 
-    // Скасування йде у ЗВОРОТНОМУ порядку: дві правки однієї комірки в
-    // одному кроці інакше відкотилися б до проміжного значення.
+    // Undo goes in REVERSE order: two edits of the same cell in
+    // one step would otherwise roll back to the intermediate value.
     return [...step.edits]
       .reverse()
       .map((edit) => swapped(edit));
   }
 
-  /** Повторює скасований крок. */
+  /** Repeats the undone step. */
   redo(): CellEdit[] | null {
     const step = this.undone.pop();
     if (step === undefined) return null;
@@ -134,7 +134,7 @@ export class UndoStack {
   }
 }
 
-/** Зворотний крок: значення й стан ручного значення (D-461) міняються місцями. */
+/** Inverse step: the value and the manual-value state (D-461) are swapped. */
 function swapped(edit: CellEdit): CellEdit {
   const { manualBefore, manualAfter, ...rest } = edit;
 
