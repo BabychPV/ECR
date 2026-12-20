@@ -7,7 +7,7 @@ import { PipelinePage } from '@/pages/admin/PipelinePage';
 import { testTheme } from '@/test/render';
 
 /**
- * fx-admin-polish AC-5 (LOW): «Pipeline» без опису — тепер під заголовком одне речення, що це. Мутація: прибрати `meta` — червоне.
+ * fx-admin-polish AC-5 (LOW): "Pipeline" had no description — now there is one sentence under the heading saying what it is. Mutation: remove `meta` — red.
  */
 afterEach(() => vi.unstubAllGlobals());
 

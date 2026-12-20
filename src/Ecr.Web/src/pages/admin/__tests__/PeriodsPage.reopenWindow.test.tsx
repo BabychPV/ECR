@@ -9,44 +9,44 @@ import { testTheme } from '@/test/render';
 import { openPeriodDetails } from './periodDetailsOpen';
 
 /**
- * Строк перевідкриття періоду: обіцянка, якої сервер не виконував.
+ * Period reopen deadline: a promise the server did not keep.
  *
- * ⛔ Кнопка «Відкрити період» слала жорсткий `until: null` із коментарем
- * «Безстроково». Сервер так не робить НІКОЛИ: за порожнього `until`
- * `ReopenPeriodHandler` бере `EndOfSiteDay` (`D-68`), тобто період закривається
- * сам опівночі в поясі майданчика. Людина натискала «відкрити», думала, що
- * відкрила назавжди, і дізнавалася про межу наступного ранку.
+ * ⛔ The "Reopen period" button sent a hard-coded `until: null` with the comment
+ * "Indefinitely". The server NEVER does that: with an empty `until`
+ * `ReopenPeriodHandler` takes `EndOfSiteDay` (`D-68`), i.e. the period closes
+ * by itself at midnight in the site's time zone. A person clicked "reopen", thought they
+ * had opened it forever, and learned about the boundary the next morning.
  *
- * ⚠ Перевіряється ТІЛО запиту, а не факт виклику: дефект був саме в тілі, і
- * тест на «запит пішов» лишався б зеленим на зламаному коді.
+ * ⚠ The request BODY is checked, not the fact of the call: the defect was exactly in the body, and
+ * a test for "the request went out" would stay green on broken code.
  *
- * ⚠ Каталог у прогоні не вантажиться, тож `t()` віддає `⟦ключ⟧`. У регекспах
- * стоїть закриваюча дужка — без неї `⟦periods.reopenUntil` збігається і з
+ * ⚠ The catalog is not loaded in the run, so `t()` returns `⟦key⟧`. In the regexes
+ * there is a closing bracket — without it `⟦periods.reopenUntil` matches both
  * `⟦periods.reopenUntilHint⟧`.
  */
 
 /**
- * Пояс майданчика — `Asia/Aqtau` (+05:00, без переходу на літній час).
+ * The site's time zone is `Asia/Aqtau` (+05:00, no daylight saving).
  *
- * ⛔ Не `Europe/Kyiv` і не пояс машини, що жене тест: очікуваний момент нижче
- * порахований РУКАМИ з цього зсуву, і зона з переходом зробила б це число
- * залежним від пори року.
+ * ⛔ Not `Europe/Kyiv` and not the time zone of the machine running the test: the expected moment below
+ * is computed BY HAND from this offset, and a zone with a transition would make this number
+ * depend on the time of year.
  */
 const SiteZone = 'Asia/Aqtau';
 
-/** Дата, яку набирає користувач: майбутня, тож саму дію нічого не блокує. */
+/** The date typed by the user: in the future, so nothing blocks the action itself. */
 const FutureDay = '2030-06-15';
 
 /**
- * Що має поїхати в тілі за `FutureDay`.
+ * What should go in the body for `FutureDay`.
  *
- * ⚠ Число порахувало не наше ж перетворення, а рука: кінець доби майданчика для
- * 15 червня — це північ 16 червня за `+05:00`, тобто `2030-06-15T19:00:00Z`.
- * Очікування, зібране тим самим кодом, який воно перевіряє, не доводить нічого.
+ * ⚠ The number was computed by hand, not by our own transformation: the end of the site's day for
+ * 15 June is midnight of 16 June at `+05:00`, i.e. `2030-06-15T19:00:00Z`.
+ * An expectation built with the same code it verifies proves nothing.
  */
 const FutureDeadline = '2030-06-15T19:00:00.000Z';
 
-/** Дата, що вже минула: 2020 рік не настане вдруге за жодного зсуву. */
+/** A date that has already passed: the year 2020 will not come a second time with any offset. */
 const PastDay = '2020-01-01';
 
 const project = {
@@ -82,16 +82,16 @@ const calendar = {
       state: 'Closed',
       graceEndsAt: null,
 
-      // ⚠ `null` навмисно: інакше рядок таблиці малює бейдж тим самим ключем
-      // (`periods.reopenedUntil`), яким діалог називає причину відмови, і
-      // твердження про видиму причину стало б неоднозначним.
+      // ⚠ `null` on purpose: otherwise the table row draws the badge with the same key
+      // (`periods.reopenedUntil`) that the dialog uses to name the reason for refusal, and
+      // the assertion about the visible reason would become ambiguous.
       reopenedUntil: null,
       isCurrent: false,
     },
   ],
 };
 
-/** Тіла запитів на перевідкриття — саме те, заради чого цей файл існує. */
+/** Reopen request bodies — exactly what this file exists for. */
 function respond(
   grants: Record<string, string> = { 'Project:7': 'Manage' },
 ): { bodies: Record<string, unknown>[] } {
@@ -172,11 +172,11 @@ type Session = {
 };
 
 /**
- * Відкриває діалог перевідкриття і заповнює обов'язкову причину.
+ * Opens the reopen dialog and fills in the required reason.
  *
- * ⚠ Поле строку чекається через `find*`: воно їде окремим чанком
- * (`lazy(() => import('@mantine/dates'))`), тобто в першому кадрі діалогу його
- * ще немає.
+ * ⚠ The deadline field is awaited via `find*`: it ships as a separate chunk
+ * (`lazy(() => import('@mantine/dates'))`), i.e. in the dialog's first frame it
+ * is not there yet.
  */
 async function openReopen(): Promise<Session> {
   const user = userEvent.setup();
@@ -209,10 +209,10 @@ async function openReopen(): Promise<Session> {
 }
 
 /**
- * ⛔ Прогрів чанка поля дати. Холодний `import('@mantine/dates')` — 200–280 мс
- * у спокої й 440–560 мс під навантаженням (заміряно 2026-09-21), і перший
- * тест файлу платив за нього всередині власного таймауту. Поле й далі
- * монтується через `lazy()` сторінки — прогрівається модуль, не обхід.
+ * ⛔ Warm-up of the date field chunk. A cold `import('@mantine/dates')` takes 200–280 ms
+ * idle and 440–560 ms under load (measured 2026-09-21), and the first
+ * test of the file paid for it inside its own timeout. The field is still
+ * mounted via the page's `lazy()` — the module is warmed up, not bypassed.
  */
 beforeAll(async () => {
   await import('@/shared/dates/DateInputWithStyles');
@@ -229,7 +229,7 @@ describe('PeriodsPage: строк перевідкриття періоду', ()
       respond();
       const { dialog } = await openReopen();
 
-      // ⛔ Без фіксу заголовок — `⟦periods.reopen⟧`, без місяця.
+      // ⛔ Without the fix the heading is `⟦periods.reopen⟧`, without the month.
       const heading = within(dialog).getByRole('heading');
       expect(heading.textContent).toMatch(/^⟦periods\.reopenTitle \(period=.+ \d{4}\)⟧$/);
     },
@@ -242,15 +242,15 @@ describe('PeriodsPage: строк перевідкриття періоду', ()
       const state = respond();
       const { user, dialog, confirm } = await openReopen();
 
-      // ⛔ Підпис під полем каже те, що СПРАВДІ зробить сервер за порожнього
-      // `until`. Слова «безстроково» на екрані немає і бути не може.
+      // ⛔ The label under the field says what the server will ACTUALLY do with an empty
+      // `until`. The word "indefinitely" is not on the screen and cannot be.
       expect(within(dialog).getByText(/⟦periods\.reopenUntilHint⟧/)).toBeDefined();
 
       await user.click(confirm);
 
       await waitFor(() => expect(state.bodies).toHaveLength(1), { timeout: Ceiling });
 
-      // ⛔ Саме ТІЛО. `null` тут — значення, а не замовчування, про яке мовчать.
+      // ⛔ Exactly the BODY. `null` here is a value, not a default that goes unmentioned.
       expect(state.bodies[0]).toHaveProperty('until', null);
       expect(state.bodies[0]).toHaveProperty('reason', 'Уточнення даних за січень');
     },
@@ -272,11 +272,11 @@ describe('PeriodsPage: строк перевідкриття періоду', ()
       await waitFor(() => expect(state.bodies).toHaveLength(1), { timeout: Ceiling });
 
       /*
-       * ⛔ Головне твердження файлу. Жорсткий `until: null` у коді робить його
-       * червоним; `getDate()` замість `getDate() + 1` у перетворенні — теж
-       * (вийшло б `2030-06-14T19:00:00.000Z`, тобто вікно коротше на добу);
-       * північ у поясі ГЛЯДАЧА замість поясу майданчика — теж, бо прогін не
-       * зобов'язаний іти на `+05:00`.
+       * ⛔ The main assertion of the file. A hard-coded `until: null` in the code makes it
+       * red; `getDate()` instead of `getDate() + 1` in the transformation does too
+       * (it would give `2030-06-14T19:00:00.000Z`, i.e. a window shorter by a day);
+       * midnight in the VIEWER's time zone instead of the site's time zone does too, because the run is not
+       * obliged to be on `+05:00`.
        */
       expect(state.bodies[0]).toHaveProperty('until', FutureDeadline);
     },
@@ -292,15 +292,15 @@ describe('PeriodsPage: строк перевідкриття періоду', ()
       await user.type(until, PastDay);
       await user.tab();
 
-      // ⛔ Кнопка вимкнена. Сервер такий строк не відхиляє — він прийме його й
-      // закриє період наступним прогоном `PeriodStateJob`, тобто мовчки.
+      // ⛔ The button is disabled. The server does not reject such a deadline — it would accept it and
+      // close the period on the next `PeriodStateJob` run, i.e. silently.
       await waitFor(() => expect(confirm.disabled).toBe(true), { timeout: Ceiling });
 
       /*
-       * ⛔ Причина ВИДИМА, і це власний рядок каталогу, а не підпис стану:
-       * `periods.reopenedUntil` («open until …») читався б як «період уже
-       * відкрито до», хоча його ще не відкривали — опис наслідку замість
-       * причини відмови. Прибрати `error={…}` — і цей рядок падає.
+       * ⛔ The reason is VISIBLE, and it is a dedicated catalog string, not a state label:
+       * `periods.reopenedUntil` ("open until …") would read as "the period is already
+       * open until", although it has not been opened yet — a description of the consequence instead of
+       * the reason for refusal. Remove `error={…}` — and this line fails.
        */
       expect(within(dialog).getByText('⟦periods.reopenUntilPast⟧')).toBeDefined();
 
@@ -318,8 +318,8 @@ describe('PeriodsPage: строк перевідкриття періоду', ()
       const { user, dialog, until, confirm } = await openReopen();
 
       /*
-       * ⚠ Без цього випадку «полагодити» В можна було б назавжди вимкненою
-       * кнопкою: заборона, яка не вмикається назад, не є запобіжником.
+       * ⚠ Without this case "fixing" it could be a permanently disabled
+       * button: a prohibition that does not turn back on is not a safeguard.
        */
       await user.type(until, FutureDay);
       await user.tab();
@@ -334,13 +334,13 @@ describe('PeriodsPage: строк перевідкриття періоду', ()
   it(
     'Д: право Period.Reopen без гранта Manage на проєкт — кнопки немає',
     async () => {
-      // ⛔ Сервер відмовляє 403 без гранта Manage (`ReopenPeriodHandler`).
-      // Грант Write навмисно: межа саме Manage, а не «хоч якийсь грант».
+      // ⛔ The server refuses with 403 without the Manage grant (`ReopenPeriodHandler`).
+      // The Write grant is deliberate: the boundary is exactly Manage, not "any grant at all".
       respond({ 'Project:7': 'Write' });
       show();
 
-      // Рядок закритого періоду вже намальовано — інакше «кнопки немає»
-      // означало б лише «сторінка ще не завантажилася».
+      // The closed period row is already drawn — otherwise "no button"
+      // would mean only "the page has not loaded yet".
       await screen.findByText((_, el) => el?.getAttribute('data-period-key') === '202601', {}, { timeout: Ceiling });
 
       expect(screen.queryByRole('button', { name: /⟦periods\.reopen⟧/ })).toBeNull();

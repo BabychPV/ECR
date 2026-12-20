@@ -8,14 +8,14 @@ import { RegistryConstructorPage } from '@/pages/admin/RegistryConstructorPage';
 import { testTheme } from '@/test/render';
 
 /**
- * Вкладка «Зв'язки» конструктора й право `Registry.EditDefinition` (`ФВ-8.12`, порція 1).
+ * The constructor's "Relations" tab and the `Registry.EditDefinition` permission (`FV-8.12`, portion 1).
  *
- * ⛔ Це перевірка на РІВНІ СТОРІНКИ: компонент `RegistryRelations` сам лише слухняно слідує
- * `canEdit`, а що саме йому передають, вирішує сторінка. Без права на опис вибір цілі зв'язку
- * (`select`) бути не повинен — сервер однаково відмовив би `403`.
+ * â›” This is a PAGE-LEVEL check: the `RegistryRelations` component itself merely obediently follows
+ * `canEdit`, and what exactly is passed to it is decided by the page. Without the definition permission the relation target picker
+ * (`select`) must not exist â€” the server would reject with `403` anyway.
  *
- * Мутаційний доказ: `canEdit={true}` на `RegistryRelations` у сторінці робить червоним тест
- * «без права — лише читання».
+ * Mutation proof: `canEdit={true}` on `RegistryRelations` in the page turns the test
+ * "without the permission â€” read-only" red.
  */
 const Definition: RegistryDefinitionDto = {
   id: 4,
@@ -104,7 +104,7 @@ async function openRelations(): Promise<void> {
     </MantineProvider>,
   );
 
-  // ⚠ Каталог рядків тут порожній — вкладка шукається за ключем, а не за перекладом.
+  // âš  The string catalog here is empty â€” the tab is looked up by key, not by translation.
   await screen.findByText('Permit number');
   fireEvent.click(await screen.findByRole('tab', { name: /registries\.tabRelations/ }));
 }
@@ -127,19 +127,19 @@ describe('RegistryConstructorPage: вкладка «Зв\'язки» й прав
     mockServer(['Registry.View']);
     await openRelations();
 
-    // ⚠ Спершу дочекатися самої цілі: порожній екран зробив би «немає select» зеленим на будь-якому коді.
+    // âš  First wait for the target itself: an empty screen would make "no select" green on any code.
     await screen.findByText('SUBSTANCE');
 
     expect(screen.queryByRole('textbox', { name: /registries.relationTargetFor/ })).toBeNull();
   });
 
   it('L9-18: під симуляцією — лише читання, хоч права цілі є; вкладка «Використання» лишається', async () => {
-    // ⛔ Мутаційний доказ: поверни `mayEdit = can(...)` без `isSimulation` — з'являється вибір цілі, тест червоніє.
+    // â›” Mutation proof: restore `mayEdit = can(...)` without `isSimulation` â€” the target picker appears, the test goes red.
     mockServer(['Registry.View', 'Registry.EditDefinition'], true);
     await openRelations();
 
     await screen.findByText('SUBSTANCE');
-    // ⚠ Профіль (`/me`) мав встигнути: до нього права немає й «немає вибору» було б зеленим на будь-якому коді.
+    // âš  The profile (`/me`) must have had time to load: before it there is no permission and "no picker" would be green on any code.
     await screen.findByRole('tab', { name: /registries\.tabUsage/ });
 
     expect(screen.queryByRole('textbox', { name: /registries.relationTargetFor/ })).toBeNull();

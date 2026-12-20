@@ -8,18 +8,18 @@ import { testTheme } from '@/test/render';
 import { openPeriodDetails } from './periodDetailsOpen';
 
 /**
- * Аудит-пас 5: `Badge` стану періоду (`periods.state`) обтинався еліпсисом,
- * щойно сторінка звужувалась — Mantine `Badge .label` (`overflow: hidden;
- * text-overflow: ellipsis`) реагує на будь-яке звуження предка. `SecurityPage.tsx`
- * уже впіймала й виправила той самий дефект для матриці ролей, обгорнувши
- * `<Table>` у `<ScrollArea>`: контейнер прокрутки бере на себе звуження
- * замість самої таблиці/бейджа.
+ * Audit pass 5: the period state `Badge` (`periods.state`) was truncated with an ellipsis
+ * as soon as the page narrowed — Mantine `Badge .label` (`overflow: hidden;
+ * text-overflow: ellipsis`) reacts to any narrowing of an ancestor. `SecurityPage.tsx`
+ * already caught and fixed the same defect for the roles matrix by wrapping
+ * the `<Table>` in `<ScrollArea>`: the scroll container takes the narrowing on itself
+ * instead of the table/badge itself.
  *
- * ⛔ Мутаційний доказ структурний, не візуальний: jsdom не рахує layout, тому
- * тест не може виміряти сам ellipsis. Натомість перевіряється те, що ЛІКУЄ
- * дефект, — таблиця справді всередині `ScrollArea` (Mantine позначає його
- * стабільним класом `mantine-ScrollArea-root`, не лише хешем), а не голою
- * `<div>`/сторінкою.
+ * ⛔ The mutation proof is structural, not visual: jsdom does not compute layout, so
+ * the test cannot measure the ellipsis itself. Instead it checks what CURES
+ * the defect — the table really is inside `ScrollArea` (Mantine marks it
+ * with the stable class `mantine-ScrollArea-root`, not only a hash), and not a bare
+ * `<div>`/the page.
  */
 const project = {
   id: 7,
@@ -36,8 +36,8 @@ const calendar = {
   periodKind: 'Monthly' as const,
   currentPeriodMode: 'Auto' as const,
   timeZoneId: 'Europe/Kyiv',
-  // Q-337, lane 2: `PeriodCalendarDto.Policy` — тултипи заголовків «Range»/
-  // «Grace until» тепер підставляють ці числа.
+  // Q-337, lane 2: `PeriodCalendarDto.Policy` — the tooltips of the "Range"/
+  // "Grace until" headings now substitute these numbers.
   policy: { id: 1, code: 'ECR-Standard', openOffsetDays: 0, graceOffsetDays: 15, hardCloseOffsetDays: 45, yearGraceOffsetDays: 45 },
   periods: [
     {

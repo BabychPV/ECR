@@ -8,9 +8,9 @@ import { PeriodsPage } from '@/pages/admin/PeriodsPage';
 import { testTheme } from '@/test/render';
 
 /**
- * Reopen на плитці місяця (людина 27.11): таблиця згорнута в «Details», тож дія «Reopen» з'явилась і на плитці — лише на
- * закритому місяці, лише з правом (`Period.Reopen` + грант Manage), через ТОЙ САМИЙ діалог, без кліку по самій плитці.
- * ⚠ Каталог не завантажується: `t()` повертає `⟦ключ (param=val)⟧`.
+ * Reopen on the month tile (human 27.11): the table is collapsed into "Details", so the "Reopen" action also appeared on the tile — only on a
+ * closed month, only with the right (`Period.Reopen` + the Manage grant), via THE SAME dialog, without clicking the tile itself.
+ * ⚠ The catalog is not loaded: `t()` returns `⟦key (param=val)⟧`.
  */
 
 const project = { id: 7, code: 'PRJ-7', status: 'Active' as const, periodKind: 'Monthly' as const, periodCount: 2, currentPeriodId: null, timeZoneId: 'Europe/Kyiv' };
@@ -84,7 +84,7 @@ describe('PeriodsPage: Reopen on month tiles', () => {
       expect(buttons[0]?.textContent).toBe('⟦periods.tile.reopen⟧');
       expect(document.querySelectorAll('[data-tile-reopen]')).toHaveLength(1);
       expect(document.querySelector('[data-tile-reopen="202602"]')).toBeNull();
-      // Дія — сестра плитки, а не нащадок: `<button>` у `<button>` недопустимий.
+      // The action is a sibling of the tile, not a descendant: a `<button>` inside a `<button>` is invalid.
       expect(buttons[0]?.closest('[data-period-tile]')).toBeNull();
     },
     Slow,
@@ -123,7 +123,7 @@ describe('PeriodsPage: Reopen on month tiles', () => {
 
       const dialog = await screen.findByRole('dialog');
       expect(dialog.textContent).toContain('⟦periods.reopenTitle (period=');
-      // Плитку не «натиснуто» (onPick розгорнув би Details і виділив рядок).
+      // The tile was not "clicked" (onPick would have expanded Details and highlighted the row).
       expect(jan.getAttribute('aria-pressed')).toBe('false');
       expect(document.querySelector('[data-note="periods-details"]')?.getAttribute('data-collapsed')).toBe('true');
     },

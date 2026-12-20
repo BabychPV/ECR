@@ -9,21 +9,21 @@ import { statusTable } from '@/shared/ui/StatusBadge';
 import { openPeriodDetails } from './periodDetailsOpen';
 
 /**
- * Стан періоду фарбує набір, а не сама сторінка.
+ * The period state is colored by the set, not by the page itself.
  *
- * ⛔ Тут стояла власна `stateColor(state)` з `default: 'blue'`, і під цей
- * `default` потрапляв `Scheduled` — стан, який у переліку домену Є
- * (`PeriodState`). Тобто «ще не відкрито, робити нічого» малювалося тим самим
- * кольором, що й стан, про який сторінка нічого не знає: на екрані ці два
- * випадки були нерозрізненні. У наборі `Scheduled` — `muted` («стан є, але
- * робити в ньому нічого»), невідоме — `warning` («розберіться»).
+ * ⛔ There was a custom `stateColor(state)` with `default: 'blue'`, and this
+ * `default` caught `Scheduled` — a state that EXISTS in the domain list
+ * (`PeriodState`). So "not open yet, nothing to do" was drawn in the same
+ * color as a state the page knows nothing about: on the screen these two
+ * cases were indistinguishable. In the set `Scheduled` is `muted` ("the state exists, but
+ * there is nothing to do in it"), an unknown one is `warning` ("look into it").
  *
- * ⚠ `Grace` лишається окремим тоном, і це те саме рішення, що стояло в
- * помічнику: правка в пільговому строку позначається як пізня (`D-70`) і
- * виглядає в аудиті інакше, тож зводити її до «відкрито» не можна.
+ * ⚠ `Grace` stays a separate tone, and this is the same decision that was in
+ * the helper: an edit in the grace period is marked as late (`D-70`) and
+ * looks different in the audit, so it cannot be reduced to "open".
  *
- * ⚠ Тон читається з розмітки (`data-status-tone`), а не з кольору CSS.
- * Контраст самих тонів стереже `shared/ui/__tests__/statusBadgeContrast.test.ts`.
+ * ⚠ The tone is read from the markup (`data-status-tone`), not from the CSS color.
+ * The contrast of the tones themselves is guarded by `shared/ui/__tests__/statusBadgeContrast.test.ts`.
  */
 const project = {
   id: 7,
@@ -41,7 +41,7 @@ function periodWith(state: string, n: number) {
     periodKey: 202600 + n,
     sequence: n,
     startsAt: '2026-01-01',
-    // ✎ lane A (ефективний стан): межа в майбутньому — інакше Open/Grace після минулої межі показуються як Closed.
+    // ✎ lane A (effective state): the boundary is in the future — otherwise Open/Grace after a past boundary are shown as Closed.
     endsAt: '2099-02-01',
     state,
     graceEndsAt: null,
@@ -51,9 +51,9 @@ function periodWith(state: string, n: number) {
 }
 
 /*
- * ⚠ ВСІ чотири стани `PeriodState` одночасно, плюс п'ятий — невідомий. Тест на
- * одному `Open` лишався б зеленим і тоді, коли всі стани стали однаковими:
- * доказ — саме розрізнення.
+ * ⚠ ALL four `PeriodState` states at once, plus a fifth — an unknown one. A test on
+ * a single `Open` would stay green even when all states became identical:
+ * the proof is exactly the distinction.
  */
 const states = ['Scheduled', 'Open', 'Grace', 'Closed', 'Frozen'];
 
@@ -138,7 +138,7 @@ function toneOf(state: string): string | null {
   return badgeOf(state)?.getAttribute('data-status-tone') ?? null;
 }
 
-/** ⚠ Та сама межа, що в решті тестів цієї сторінки: вона важка в jsdom. */
+/** ⚠ The same boundary as in the rest of this page's tests: it is heavy in jsdom. */
 const SlowEnvTimeout = 400_000;
 
 async function ready(): Promise<void> {
@@ -149,8 +149,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// ✎ Projects (08.11): вибору проєкту на вкладці Periods більше немає — статус у переліку /projects малює
-// StatusBadge (ключ каталогу), див. pages/projects/__tests__/ProjectsPage.test.tsx.
+// ✎ Projects (08.11): there is no project picker on the Periods tab anymore — the status in the /projects list is drawn by
+// StatusBadge (catalog key), see pages/projects/__tests__/ProjectsPage.test.tsx.
 
 describe('PeriodsPage: тон стану періоду приходить із набору', () => {
   it(
@@ -160,9 +160,9 @@ describe('PeriodsPage: тон стану періоду приходить із 
       show();
       await ready();
 
-      // ⛔ Мутаційний доказ (RED, якщо повернути `stateColor`): локальний
-      // помічник не лишає в розмітці ані `data-status-tone`, ані
-      // `data-status-state`, тож кожен рядок нижче стає `expected null to be …`.
+      // ⛔ Mutation proof (RED, if `stateColor` is brought back): the local
+      // helper leaves neither `data-status-tone` nor
+      // `data-status-state` in the markup, so each line below becomes `expected null to be …`.
       expect(toneOf('Grace')).toBe('warning');
       expect(toneOf('Scheduled')).toBe('muted');
       expect(toneOf('Open')).toBe('neutral');
@@ -175,9 +175,9 @@ describe('PeriodsPage: тон стану періоду приходить із 
     '«ще не відкрито» відрізняється від стану, якого набір не знає',
     async () => {
       /*
-       * ⛔ Головне твердження цього файлу. `Scheduled` — повноцінний член
-       * `PeriodState`, і старий `default: 'blue'` звів його з невідомим станом
-       * в один колір.
+       * ⛔ The main assertion of this file. `Scheduled` is a full member of
+       * `PeriodState`, and the old `default: 'blue'` merged it with an unknown state
+       * into one color.
        */
       expect(statusTable.period['Frozen'], 'фікстура має бути СПРАВДІ невідомим станом').toBeUndefined();
       expect(statusTable.period['Scheduled'], '`Scheduled` — відомий стан домену').toBeDefined();
@@ -203,11 +203,11 @@ describe('PeriodsPage: тон стану періоду приходить із 
       await ready();
 
       /*
-       * ⚠ Цей файл каталогу не завантажує, тож `t()` віддає позначений ключ
-       * (`D-138`) — і саме ключ є доказом, що підпис пройшов через `t()`, а не
-       * через `{period.state}`. У сіді `status.period.Scheduled` — це
-       * «Not open yet», а не «Scheduled»: підпис на екрані змінюється, і це
-       * навмисно (код сервера не є текстом інтерфейсу).
+       * ⚠ This file does not load the catalog, so `t()` returns the marked key
+       * (`D-138`) — and the key is the proof that the label went through `t()`, and not
+       * through `{period.state}`. In the seed `status.period.Scheduled` is
+       * "Not open yet", not "Scheduled": the label on the screen changes, and this is
+       * deliberate (a server code is not UI text).
        */
       expect(badgeOf('Scheduled')?.textContent).toBe('⟦status.period.Scheduled⟧');
       expect(badgeOf('Scheduled')?.textContent).not.toBe('Scheduled');
