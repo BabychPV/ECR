@@ -48,8 +48,3 @@
   max-height: 14rem;
   overflow-y: auto;
 }
-
-/* Рядок, що перестав відповідати умові після правки (штрихування + підпис у смузі). */
-.ecr-row-stale {
-  background-image: repeating-linear-gradient(135deg, transparent 0 6px, var(--mantine-color-yellow-light) 6px 8px);
-}

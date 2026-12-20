@@ -16,6 +16,7 @@ async function type(page: Page, row: number, value: string): Promise<void> {
   await cell(page, 1, row).click();
   await page.keyboard.type(value);
   await page.keyboard.press('Enter');
+  await expect(cell(page, 1, row)).toHaveText(value);
 }
 
 for (const width of [1366, 1600]) {
@@ -29,7 +30,8 @@ for (const width of [1366, 1600]) {
     await type(page, 1, '5'); // R2
     await type(page, 2, '9'); // R3
     await type(page, 3, '1'); // R4
-    await page.waitForTimeout(1200); // автозбереження (стаб у браузері)
+    // автозбереження (стаб у браузері): чекаємо умову, а не час
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __standPatches?: unknown[] }).__standPatches?.length ?? 0)).toBeGreaterThanOrEqual(3);
 
     const bar = page.locator('[data-table-query-bar]');
     await expect(bar).toBeVisible();
