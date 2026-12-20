@@ -12,11 +12,11 @@ import { ExternalCalculationsPage } from '../ExternalCalculationsPage';
 import { FlaringPage } from '../FlaringPage';
 
 /**
- * «Зовнішні розрахунки» (✎ integ-calc-pi-4): перелік із міні-ланцюгом, ланцюг стану, «Синхронізувати», дії періодів,
- * редактор потоку з помилкою валідації біля поля і редирект зі старого «Факели». Дані вигадані.
+ * "External calculations" (✎ integ-calc-pi-4): the list with a mini-chain, the state chain, "Synchronize", period actions,
+ * the stream editor with a validation error next to the field and a redirect from the old "Flares". The data is invented.
  *
- * ⛔ Доказ: у `streamModel.chainOf` прибрати гілку `stored === 0 ? 'zero'` — «крок без рядків: zero» червоний; у
- * `StreamEditor.errorOf` прибрати порівняння `field` — «помилка біля поля» червоний.
+ * ⛔ Proof: in `streamModel.chainOf` remove the `stored === 0 ? 'zero'` branch — "step without rows: zero" is red; in
+ * `StreamEditor.errorOf` remove the `field` comparison — "error next to the field" is red.
  */
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -38,8 +38,8 @@ function show(path = '/admin/external-calculations'): void {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  // Трекер задач синку живе в sessionStorage (переживає перезавантаження) — між тестами не переносимо: інакше під
-  // перемішуванням «Синхронізувати» бачить задачу попереднього тесту й не шле POST (shuffle, сід 29825).
+  // The sync job tracker lives in sessionStorage (survives reload) — do not carry it between tests: otherwise under
+  // shuffling "Synchronize" sees the previous test's job and does not send POST (shuffle, seed 29825).
   sessionStorage.clear();
 });
 
@@ -95,8 +95,8 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
   });
 
   it('лічильники вікна проєкту (4d): видно лише коли сервер віддає withoutProject / frozenPeriods / deferredChanges', async () => {
-    // ⛔ Доказ: у `StreamPipeline` прибрати умову `stepOf(...) !== undefined` — перша половина тесту червона (лічильники з нулем
-    // під старими правилами); прибрати самі лічильники — друга.
+    // ⛔ Proof: in `StreamPipeline` remove the `stepOf(...) !== undefined` condition — the first half of the test is red (counters with zero
+    // under the old rules); remove the counters themselves — the second half.
     serve();
     await loadCatalog('en', 'private');
     show('/admin/external-calculations?panel=subject-7');
@@ -152,7 +152,7 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
     const urls = fetchMock.mock.calls.map((c) => String(c[0]));
     expect(urls.some((u) => u.endsWith('/calc-subjects/7/sync-state'))).toBe(false);
     expect(urls.some((u) => u.endsWith('/calc-subjects/7/stream'))).toBe(false);
-    // Вкладка «Налаштування» теж не питає /stream (інакше 404 у консолі).
+    // The "Settings" tab does not query /stream either (otherwise a 404 in the console).
     fireEvent.click(await screen.findByRole('tab', { name: Catalog['extcalc.tab.settings']! }));
     expect(await screen.findByTestId('extcalc-not-stream')).toBeTruthy();
     expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith('/calc-subjects/7/stream'))).toBe(false);
@@ -199,7 +199,7 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
         ),
       ).toBe(true),
     );
-    // Стан задачі опитується: екран не забуває про неї після 202.
+    // The job state is polled: the screen does not forget about it after 202.
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes('/api/v1/jobs/job-sync'))).toBe(true));
   });
 
@@ -254,7 +254,7 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
     expect(cron.getAttribute('aria-invalid')).toBe('true');
   });
 
-  // ✎ fx-calc-streams-live-ready (AC-1): запит потоку редагується тут і йде в тілі PUT; помилка сервера — біля поля.
+  // ✎ fx-calc-streams-live-ready (AC-1): the stream query is edited here and goes in the PUT body; a server error — next to the field.
   it('запит потоку: збережений показано, змінений іде в PUT, помилка «query» — біля поля', async () => {
     const saved = 'SELECT ID AS EFID, StartTime FROM V WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd';
     const fetchMock = serve({
@@ -277,7 +277,7 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
     expect(query.getAttribute('aria-invalid')).toBe('true');
   });
 
-  // ✎ огляд #1118 LOW-3: перевизначення запиту налаштуваннями сервера видно біля поля; без нього — підказки немає.
+  // ✎ review #1118 LOW-3: the query override by server settings is visible next to the field; without it there is no hint.
   it('запит, перевизначений налаштуваннями сервера: попередження біля поля з кодом потоку', async () => {
     serve({ streamOverride: { query: 'SELECT 1', queryOverridden: true } });
     await loadCatalog('en', 'private');
@@ -304,9 +304,9 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
   });
 
   it('«Синхронізувати»: крок «Джерело» одразу показує, що синк іде (стан задачі з сервера), а не останній результат', async () => {
-    // ✎ integ-pi-sync-b71 (AC-3; live b71: після кліку шторка показувала «failed» минулого синку, тестер клікнув удруге).
-    // ⛔ Доказ: у `syncStatusText` не брати стан активної задачі — червоне.
-    sessionStorage.removeItem('extcalc-jobs'); // задача з попереднього тесту файлу — не наша
+    // ✎ integ-pi-sync-b71 (AC-3; live b71: after the click the drawer showed the previous sync's "failed", the tester clicked a second time).
+    // ⛔ Proof: in `syncStatusText` do not take the active job state — red.
+    sessionStorage.removeItem('extcalc-jobs'); // a job from the previous test in the file — not ours
     serve();
     await loadCatalog('en', 'private');
     show('/admin/external-calculations?panel=subject-7');

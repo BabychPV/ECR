@@ -26,40 +26,40 @@ import { derivedBaseSymbol, unitName, unitSymbol } from '@/features/units/unitFo
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 
 /*
- * ⚠ Шторка й конвертор — ЛІНИВІ чанки (UI-21): обидва закриті за
- * замовчуванням, і маршрут переліку не має за них платити.
+ * ⚠ The drawer and the converter are LAZY chunks (UI-21): both are closed by
+ * default, and the list route should not pay for them.
  */
 const UnitDetailBody = lazy(() => import('@/features/units/UnitDetailBody'));
 const UnitConvertModal = lazy(() => import('@/features/units/UnitConvertModal'));
 
-/** Значення `?panel=` шторки одиниці. */
+/** Value of the unit drawer's `?panel=`. */
 export function unitPanelId(unitId: number): string {
   return `unit-${String(unitId)}`;
 }
 
-/** Значущих цифр множника в переліку; повне значення — у підказці. */
+/** Significant digits of the multiplier in the list; the full value is in the tooltip. */
 const MultiplierSignificantDigits = 10;
 
-/** Показник смуги, що фільтрує: одиниці зі зсувом (температура). */
+/** Strip indicator that filters: units with an offset (temperature). */
 const OffsetStat = 'offset';
 
-/** Показник смуги, що фільтрує: одиниці, яких не тримає жодна колонка чи поле. */
+/** Strip indicator that filters: units that no column or field holds. */
 const UnusedStat = 'unused';
 
-/** Позначення одиниці — див. `unitFormat.ts` (раніше жило тут; ім'я лишається експортом сторінки). */
+/** Unit label — see `unitFormat.ts` (used to live here; the name remains a page export). */
 export { unitSymbol };
 
 /**
- * Базова одиниця кожної розмірності.
+ * Base unit of each dimension.
  *
- * ⚠ Спершу — прапорець сервера `isBase` (LS, `UnitRef.isBase`): це він каже,
- * через яку одиницю йде конверсія. Розмірність без позначеної базової
- * (старий сервер, тест-дублер) — за значенням: множник 1 і зсув 0.
+ * ⚠ First — the server flag `isBase` (LS, `UnitRef.isBase`): it says
+ * through which unit the conversion goes. A dimension without a marked base
+ * (an old server, a test double) — by value: multiplier 1 and offset 0.
  *
- * ⛔ `decimalEquals`, не `Number(x) === 1`: множник приходить із масштабом
- * колонки (`"1.0000000000"`), а `Number` не відрізнив би базову одиницю від
- * такої, що відходить від неї на 17-му знаку. Кілька кандидатів (не мало б
- * статися) — перший за кодом, щоб відповідь не залежала від порядку масиву.
+ * ⛔ `decimalEquals`, not `Number(x) === 1`: the multiplier arrives with the column
+ * scale (`"1.0000000000"`), and `Number` would not distinguish the base unit from
+ * one that deviates from it at the 17th digit. Several candidates (should not
+ * happen) — the first by code, so that the answer does not depend on array order.
  */
 export function baseUnits(units: readonly UnitRef[]): ReadonlyMap<number, string> {
   const bases = new Map<number, string>();
@@ -80,23 +80,23 @@ export function baseUnits(units: readonly UnitRef[]): ReadonlyMap<number, string
 }
 
 /**
- * Довідник одиниць і конвертор (`ФВ-16.1`, `ФВ-16.2`, `ФВ-16.5`).
+ * Units reference and converter (`FV-16.1`, `FV-16.2`, `FV-16.5`).
  *
- * ⛔ Ані переліку, ані конвертора в інтерфейсі не було. `GET /api/v1/units` не
- * викликав ніхто, а `POST /api/v1/units/convert` стояв у переліку звільнень
- * сторожа з поясненням «числа конвертуються там, де їх вводять» — і це було
- * **неправдою**: жодне місце клієнта нічого не конвертувало. Звільнення, яке
- * стверджує неіснуючу поведінку, гірше за відсутність кнопки: воно закриває
- * питання замість відповіді.
+ * ⛔ There was neither a list nor a converter in the interface. `GET /api/v1/units` was
+ * called by nobody, and `POST /api/v1/units/convert` sat in the guard's
+ * exemption list with the explanation "numbers are converted where they are entered" — and this was
+ * **untrue**: no place in the client converted anything. An exemption that
+ * asserts nonexistent behavior is worse than a missing button: it closes
+ * the question instead of answering it.
  *
- * ⚠ Питання «в яких одиницях можна писати формулу» виникає щоразу, коли її
- * пишуть, і відповіді на нього не було ніде, крім SQL по `uom.Unit`.
+ * ⚠ The question "in which units can a formula be written" arises every time one
+ * is written, and there was no answer to it anywhere except SQL against `uom.Unit`.
  *
- * ⛔ Конверсія можлива **лише в межах однієї розмірності**. Перехід
- * «маса ↔ об'єм» — не конверсія, а контекстний коефіцієнт (щільність), і він
- * живе в константах методології (`ФВ-16.5`, `D-75`). Тому вибір цільової
- * одиниці звужений до тієї самої розмірності: пропонувати перехід, який
- * сервер відхилить, означало б обіцяти неможливе.
+ * ⛔ Conversion is possible **only within a single dimension**. A switch
+ * «mass ↔ volume» is not a conversion but a contextual coefficient (density), and it
+ * lives in the methodology constants (`FV-16.5`, `D-75`). Therefore the choice of target
+ * unit is narrowed to the same dimension: offering a switch that the
+ * server would reject would mean promising the impossible.
  */
 export function UnitsPage(): JSX.Element {
   const session = useSession();
@@ -106,29 +106,29 @@ export function UnitsPage(): JSX.Element {
     queryKey: queryKeys.units.all(),
     queryFn: () => apiFetch<UnitRef[]>('/api/v1/units'),
 
-    // Довідник одиниць міняється раз на роки — новою розмірністю, не правкою.
+    // The unit catalog changes once in years — by a new dimension, not by editing.
     staleTime: 60 * 60 * 1000,
   });
 
   const all = useMemo(() => units.data ?? [], [units.data]);
   const [panel, setPanel] = useDetailPanel();
 
-  // UI-21: «Check a conversion» — друга дія шапки, діалогом; `null` — закритий,
-  // рядок — одиниця «From», з якої його відкрили (шторка), `''` — без неї.
+  // UI-21: «Check a conversion» — the second header action, as a dialog; `null` — closed,
+  // a string — the «From» unit it was opened from (drawer), `''` — without one.
   const [converting, setConverting] = useState<string | null>(null);
 
-  // ⛔ UI-аудит, lane 4: жоден обліковий запис, включно з повноправним
-  // адміністратором, не мав шляху додати одиницю виміру — той самий клас
-  // дефекту, що вже виправлений для довідників (`Q-200`).
+  // ⛔ UI audit, lane 4: no account, including a full-rights
+  // administrator, had a way to add a unit of measure — the same class of
+  // defect already fixed for registries (`Q-200`).
   //
-  // ⚠ Розмірність вибирається зі СПИСКУ, отриманого з уже завантажених
-  // одиниць (унікальні пари `dimensionId`/`dimensionCode`), а не окремим
-  // запитом: `GET /api/v1/dimensions` не існує в системі взагалі —
-  // розмірності ніде не віддаються самі по собі, лише вкладені в кожну
-  // одиницю. Судження виконавця: усі 11 розмінностей seed-у вже
-  // представлені хоч однією одиницею, тож цього списку досить для форми;
-  // заводити новий ендпоінт лише заради випадаючого списку означало б
-  // розширювати контракт заради поля, яке й так має звідки взятися.
+  // ⚠ The dimension is chosen from a LIST derived from the already loaded
+  // units (unique `dimensionId`/`dimensionCode` pairs), not by a separate
+  // request: `GET /api/v1/dimensions` does not exist in the system at all —
+  // dimensions are never returned on their own, only nested in each
+  // unit. Implementer's judgment: all 11 dimensions of the seed are already
+  // represented by at least one unit, so this list is enough for the form;
+  // adding a new endpoint just for a dropdown would mean
+  // widening the contract for a field that already has a source.
   const [creating, setCreating] = useState(false);
   const [newCode, setNewCode] = useState('');
   const [newSymbol, setNewSymbol] = useState('');
@@ -149,9 +149,9 @@ export function UnitsPage(): JSX.Element {
         nameL10n: { en: newName },
         dimensionId: Number(newDimensionId ?? 0),
 
-        // ⚠ Рядок іде як є (після `trim`). `Number(newFactor)` тут коштував
-        // би 16-го знака множника, а саме він і відрізняє точний коефіцієнт
-        // від округленого.
+        // ⚠ The string goes as is (after `trim`). `Number(newFactor)` here would cost
+        // the 16th digit of the factor, and that is exactly what distinguishes an exact coefficient
+        // from a rounded one.
         factorToBase: newFactor.trim(),
         offsetToBase: newOffset.trim(),
       }),
@@ -171,9 +171,9 @@ export function UnitsPage(): JSX.Element {
 
   const createLoading = usePendingLoading(create.isPending);
 
-  // Директива №15, BE-15: діалог видалення СПЕРШУ показує залежних, а на
-  // відмову `ECR-UOM-0409` — перелік із самої відмови замість «повторити»:
-  // повтор дав би ту саму відповідь.
+  // Directive No.15, BE-15: the delete dialog FIRST shows dependents, and on
+  // the `ECR-UOM-0409` refusal — the list from the refusal itself instead of «retry»:
+  // a retry would give the same answer.
   const canEdit = can(session.data, 'Uom.EditCatalog');
   const [deleting, setDeleting] = useState<UnitRef | null>(null);
   const [editing, setEditing] = useState<UnitRef | null>(null);
@@ -186,26 +186,26 @@ export function UnitsPage(): JSX.Element {
   });
 
   const remove = useMutation({
-    // Відмову показує діалог, читаючи `remove.error` у рендері.
+    // The dialog shows the refusal by reading `remove.error` in render.
     meta: { handled: true },
     mutationFn: (unitId: number) => deleteUnit(unitId),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.units.all() });
       setDeleting(null);
 
-      // Шторка видаленої одиниці не має що показувати — і `?panel=` теж.
+      // The drawer of a deleted unit has nothing to show — and neither does `?panel=`.
       setPanel(null);
       showDone(t('units.deleted'));
     },
   });
 
-  // ⚠ Відмова свіжіша за перелік, прочитаний при відкритті: посилання могло
-  // з'явитися, поки діалог стояв відкритий.
+  // ⚠ The refusal is fresher than the list read on open: a reference could
+  // appear while the dialog stood open.
   const dependents = unitReferences(remove.error) ?? usage.data;
 
   const bases = baseUnits(all);
   const byCode = new Map(all.map((unit) => [unit.code, unit]));
-  // Базова одиниця — тим самим позначенням, що й у першій колонці (`°C`, а не `degC`).
+  // The base unit — with the same notation as in the first column (`°C`, not `degC`).
   const baseSymbol = (dimensionId: number): string | null => {
     const code = bases.get(dimensionId);
     if (code === undefined) return null;
@@ -223,7 +223,7 @@ export function UnitsPage(): JSX.Element {
     .sort((a, b) => a.localeCompare(b))
     .map((code) => ({ value: code, label: dimensionLabel(code) }));
 
-  // ⚠ Фільтр — на клієнті: `GET /units` віддає весь довідник одним масивом.
+  // ⚠ The filter is on the client: `GET /units` returns the whole catalog as one array.
   const shown =
     units.data === undefined
       ? undefined
@@ -242,10 +242,10 @@ export function UnitsPage(): JSX.Element {
   const filtered = query.length > 0 || dimension !== null || stat !== null;
 
   /*
-   * ⚠ `usedIn` — лише для того, хто має `Uom.EditCatalog`; інакше `null`
-   * («не знаю», а не «ніде»). Тому колонка «Used in» і показник «not used
-   * anywhere» з'являються, лише коли сервер віддав число КОЖНІЙ одиниці:
-   * лічба по частині видавала б невідоме за нуль (`D15-06`).
+   * ⚠ `usedIn` — only for whoever has `Uom.EditCatalog`; otherwise `null`
+   * («don't know», not «nowhere»). Therefore the «Used in» column and the «not used
+   * anywhere» indicator appear only when the server returned a number for EVERY unit:
+   * counting over a part would present the unknown as zero (`D15-06`).
    */
   const usageKnown = all.length > 0 && all.every((unit) => unit.usedIn !== null && unit.usedIn !== undefined);
 
@@ -266,18 +266,18 @@ export function UnitsPage(): JSX.Element {
   const openUnit = all.find((unit) => unitPanelId(unit.id) === panel);
 
   /*
-   * ⛔ Обидві десяткові колонки — `num` + `formatDecimal` БЕЗ стелі (UI-21):
-   * хвостові нулі масштабу колонки (`1000.000000000000000000`) зрізані,
-   * тисячі розділені мовою інтерфейсу, а значущі знаки — ВСІ. Стеля дробової
-   * частини переліку (три знаки, `CellFractionCeiling`) тут не годиться:
-   * множник `0.4535923700` поїхав би на екран як `0.454`, а він і є
-   * відповіддю, по яку сюди приходять (`e470777a`). Рядок не проходить через
-   * `Number` ніде.
+   * ⛔ Both decimal columns — `num` + `formatDecimal` WITHOUT a ceiling (UI-21):
+   * trailing zeros of the column scale (`1000.000000000000000000`) are trimmed,
+   * thousands are separated per the interface language, and the significant digits are ALL kept. The ceiling on the fractional
+   * part of the list (three digits, `CellFractionCeiling`) is not suitable here:
+   * the factor `0.4535923700` would go to the screen as `0.454`, yet it is
+   * the very answer people come here for (`e470777a`). The string never passes through
+   * `Number`.
    *
-   * ⚠ Сам `num` лишається, і не заради вирівнювання: він вмикає ЧИСЛОВЕ
-   * порівняння десяткових рядків (`compareDecimals`). Без нього колонка
-   * сортувалася б колатором, тобто `'0.001'` стояло б після `'0.0001'`, а
-   * `'10'` — перед `'9'`.
+   * ⚠ `num` itself stays, and not for alignment: it enables NUMERIC
+   * comparison of decimal strings (`compareDecimals`). Without it the column
+   * would be sorted by collator, i.e. `'0.001'` would come after `'0.0001'`, and
+   * `'10'` — before `'9'`.
    */
   const columns: readonly DataTableColumn<UnitRef>[] = [
     {
@@ -285,10 +285,10 @@ export function UnitsPage(): JSX.Element {
       label: t('units.code'),
       sortValue: (unit) => unitSymbol(unit),
 
-      // ⚠ Код — ще й ПОСИЛАННЯ на шторку: клац по рядку (`onRowClick`) не має
-      // клавіатурного шляху, а кнопка в першій клітинці — має (`Tab`, `Enter`).
-      // Назва одиниці другим рядком (макет: `twoLine(symbol, name)`) —
-      // `nameL10n` мовою інтерфейсу; немає назви — другого рядка немає.
+      // ⚠ The code is also a LINK to the drawer: a click on the row (`onRowClick`) has no
+      // keyboard path, while the button in the first cell does (`Tab`, `Enter`).
+      // The unit name on the second line (mockup: `twoLine(symbol, name)`) —
+      // `nameL10n` in the interface language; no name — no second line.
       render: (unit) => (
         <TwoLine
           primary={
@@ -310,32 +310,32 @@ export function UnitsPage(): JSX.Element {
       ),
     },
     {
-      // Q-297: до фіксу тут був голий `unit.dimensionId` — число без жодного
-      // сенсу для людини, що дивиться на екран.
+      // Q-297: before the fix a bare `unit.dimensionId` stood here — a number with no
+      // meaning for a person looking at the screen.
       key: 'dimensionCode',
       label: t('units.dimension'),
       render: (unit) => dimensionLabel(unit.dimensionCode),
 
-      // ⚠ Розмірність ГРУПУЄ, а всередині групи порядок задає код — і при
-      // відкритті (`defaultSort` нижче), і після клацання по шапці.
+      // ⚠ The dimension GROUPS, and within a group the order is set by code — both on
+      // open (`defaultSort` below) and after a click on the header.
       sortValue: (unit) => [unit.dimensionCode, unit.code],
     },
     {
-      // UI-21: базова одиниця розмірності — окремою колонкою (макет «Base
-      // unit»), а не значком у коді: саме через неї йде кожна конверсія, і
-      // множник решти — це множник ДО НЕЇ.
+      // UI-21: the dimension's base unit — as a separate column (mockup «Base
+      // unit»), not a badge in the code: every conversion goes through it, and
+      // the factor of the rest is the factor TO IT.
       key: 'base',
       label: t('units.baseUnit'),
       sortValue: (unit) => derivedBaseSymbol(unit, byCode, bases)?.symbol ?? bases.get(unit.dimensionId) ?? null,
       render: (unit) => {
-        // ⛔ AC-23: у похідних розмірностей (маса/час…) бази в каталозі немає — колонка була порожньою; тут вона
-        // складається з бази чисельника й бази знаменника (`g_per_s` → `kg/s`).
+        // ⛔ AC-23: derived dimensions (mass/time…) have no base in the catalog — the column was empty; here it is
+        // composed from the numerator base and the denominator base (`g_per_s` → `kg/s`).
         const derived = derivedBaseSymbol(unit, byCode, bases);
         if (derived !== null && !derived.isSelf) return derived.symbol;
 
         return derived?.isSelf === true || bases.get(unit.dimensionId) === unit.code ? (
-          // ⚠ Макет: приглушене слово («is the base»), а не капітельний бейдж «BASE» (звірка
-          // batch-4 з макетом, п.19): це не стан, а відповідь на питання колонки.
+          // ⚠ Mockup: a muted word («is the base»), not a capitalized «BASE» badge (check of
+          // batch-4 against the mockup, item 19): it is not a state but an answer to the column's question.
           <Text span size="sm" c="dimmed" data-unit-base="">
             {t('units.base')}
           </Text>
@@ -348,7 +348,7 @@ export function UnitsPage(): JSX.Element {
       key: 'factorToBase',
       label: t('units.factor'),
       num: true,
-      // ⛔ AC-23: `0.016666666666666667` у клітинці — шум; 10 значущих цифр, повне значення — у підказці.
+      // ⛔ AC-23: `0.016666666666666667` in a cell is noise; 10 significant digits, the full value — in the tooltip.
       render: (unit) => {
         const readable = formatDecimalReadable(unit.factorToBase, MultiplierSignificantDigits, undefined, 'always');
         if (readable === null) return unit.factorToBase;
@@ -368,7 +368,7 @@ export function UnitsPage(): JSX.Element {
       key: 'offsetToBase',
       label: t('units.offset'),
       num: true,
-      // ⚠ Нульовий зсув — не дані, а відсутність: клітинка порожня (макет).
+      // ⚠ A zero offset is not data but an absence: the cell is empty (mockup).
       render: (unit) =>
         decimalEquals(unit.offsetToBase, '0') ? null : (formatDecimal(unit.offsetToBase) ?? unit.offsetToBase),
     },
@@ -378,7 +378,7 @@ export function UnitsPage(): JSX.Element {
             key: 'usedIn',
             label: t('units.usedIn'),
             num: true,
-            // ⚠ Скільки колонок шаблонів і полів довідників тримає одиницю.
+            // ⚠ How many template columns and registry fields hold the unit.
             render: (unit: UnitRef) => (unit.usedIn === null || unit.usedIn === undefined ? '—' : String(unit.usedIn)),
             sortValue: (unit: UnitRef) => unit.usedIn ?? -1,
           } satisfies DataTableColumn<UnitRef>,
@@ -390,7 +390,7 @@ export function UnitsPage(): JSX.Element {
     <ListPage
       header={{
         title: t('units.title'),
-        // Пояснення сторінки ЗАМІСТЬ пояснення маршруту, а не другим рядком під ним (batch-2-a, дефект 3).
+        // The page explanation INSTEAD OF the route explanation, not a second line under it (batch-2-a, defect 3).
         description: t('units.description'),
         primary: canEdit ? { label: t('units.new'), onClick: () => setCreating(true) } : undefined,
         secondary: [{ label: t('units.checkConversion'), onClick: () => setConverting('') }],
@@ -409,14 +409,14 @@ export function UnitsPage(): JSX.Element {
       }
       table={
         /*
-         * ⛔ `DataTable` тримає стани (завантаження, відмова, порожньо) сам —
-         * зовнішньої обгортки станів тут немає.
+         * ⛔ `DataTable` holds the states (loading, refusal, empty) itself —
+         * there is no outer states wrapper here.
          *
-         * ⛔ `rows` — відфільтрований `units.data`: `undefined` лишається
-         * `undefined` («запиту ще не робили» ≠ «порожньо»).
+         * ⛔ `rows` — the filtered `units.data`: `undefined` stays
+         * `undefined` («request not made yet» ≠ «empty»).
          *
-         * ⚠ Порядок при відкритті — розмірність, усередині неї код
-         * (`defaultSort`), тож шапка «Dimension» на старті каже правду
+         * ⚠ The order on open — dimension, within it the code
+         * (`defaultSort`), so the «Dimension» header at start tells the truth
          * `aria-sort="ascending"`.
          */
         <DataTable<UnitRef>
@@ -431,8 +431,8 @@ export function UnitsPage(): JSX.Element {
           emptyHint={t('units.emptyHint')}
           filtered={filtered}
           noMatchTitle={t('units.noMatch')}
-          // ⛔ ОДИН перехід на всі параметри: кілька `setSearchParams` поспіль
-          // в одному обробнику губили зміни (`useUrlState.ts`).
+          // ⛔ ONE transition for all parameters: several `setSearchParams` in a row
+          // in one handler lost changes (`useUrlState.ts`).
           onClearFilters={() => setParams({ q: null, dimension: null, stat: null })}
           clearFiltersLabel={t('filters.clear')}
           onRetry={() => void units.refetch()}
@@ -448,13 +448,13 @@ export function UnitsPage(): JSX.Element {
               title: openUnit.code,
               subtitle: dimensionLabel(openUnit.dimensionCode),
               closeLabel: t('common.close'),
-              // ⚠ Правка й видалення — тут, а не кнопками в рядку (UI-21,
-              // макет: `Delete…` ліворуч, `Convert…`, `Edit` головною).
+              // ⚠ Edit and delete — here, not as buttons in the row (UI-21,
+              // mockup: `Delete…` on the left, `Convert…`, `Edit` as primary).
               footer: (
                 <>
                   {canEdit && (
                     <Button
-                      // Руйнівна дія панелі — обвідна (`docs/design/ui-conventions.md`).
+                      // The panel's destructive action is outlined (`docs/design/ui-conventions.md`).
                       variant="outline"
                       color="statusError"
                       mr="auto"
@@ -485,14 +485,14 @@ export function UnitsPage(): JSX.Element {
       }
     >
       {/*
-       * ⛔ X-23: тут стояв голий `<Modal>` — фокус падав на хрестик (Enter
-       * закривав, а не скасовував, і навпаки), заголовок «Remove kg» не казав,
-       * що саме це одиниця, а доки йшла перевірка «де використано», діалог
-       * ~2 с стояв ПОРОЖНІМ. Тепер — `ConfirmModal` (фокус на «Cancel», назва
-       * об'єкта в заголовку) і видимий стан перевірки.
+       * ⛔ X-23: a bare `<Modal>` stood here — focus fell on the close cross (Enter
+       * closed instead of cancelling, and vice versa), the title «Remove kg» did not say
+       * that this is a unit, and while the «where used» check ran the dialog
+       * stood EMPTY for ~2 s. Now — `ConfirmModal` (focus on «Cancel», the object
+       * name in the title) and a visible check state.
        *
-       * ⚠ Кнопка підтвердження недоступна, доки не відомо, що залежних немає:
-       * вона вела б у відому відмову `409`.
+       * ⚠ The confirm button is unavailable until it is known that there are no dependents:
+       * it would lead to a known `409` refusal.
        */}
       <ConfirmModal
         opened={deleting !== null}
@@ -527,8 +527,8 @@ export function UnitsPage(): JSX.Element {
               <>
                 <Text size="sm">{t('units.deleteUsedIn', { total: dependents.total })}</Text>
                 <Stack gap="xs" data-testid="unit-references">
-                  {/* ⛔ R-20: рядок був `<Text>` (тобто `<p>`) з `<Badge>` (`<div>`)
-                      усередині — недійсна розмітка, про яку React кричав у консоль. */}
+                  {/* ⛔ R-20: the row was a `<Text>` (i.e. `<p>`) with a `<Badge>` (`<div>`)
+                      inside — invalid markup that React complained about in the console. */}
                   {dependents.items.map((item) => (
                     <Group gap="xs" wrap="nowrap" key={`${item.kind}:${item.id}`}>
                       <Badge size="xs" variant="light">
@@ -541,8 +541,8 @@ export function UnitsPage(): JSX.Element {
               </>
             ))}
 
-          {/* Відмова іншого роду (403, 404, мережа) — текстом сервера, якщо він
-              локалізований, інакше назвою з каталогу (`ФВ-14.9a`). */}
+          {/* A refusal of another kind (403, 404, network) — with the server text, if it
+              is localized, otherwise with the catalog name (`FV-14.9a`). */}
           {remove.error !== null && unitReferences(remove.error) === null && (
             <Text size="sm" c="statusError">
               {problemText(remove.error).detail ?? problemText(remove.error).title}
@@ -609,15 +609,15 @@ export function UnitsPage(): JSX.Element {
                 newSymbol.trim().length === 0 ||
                 newName.trim().length === 0 ||
                 newDimensionId === null ||
-                // ⚠ Наслідок переходу на текстове поле: те, що `NumberInput`
-                // не давав ввести взагалі, тепер треба перевірити самому.
+                // ⚠ A consequence of switching to a text field: what `NumberInput`
+                // did not allow to enter at all, now has to be checked by hand.
                 normalizeDecimal(newFactor) === null ||
                 normalizeDecimal(newOffset) === null
               }
               loading={createLoading}
               onClick={() => {
-                // ⛔ B149 (KIT §6.9): діалог змонтований завжди, «Cancel» форму не скидає — кнопка закритого `Modal`
-                // (~200 мс у DOM) заводила одиницю вже після відмови.
+                // ⛔ B149 (KIT §6.9): the dialog is always mounted, «Cancel» does not reset the form — the button of a closed `Modal`
+                // (~200 ms in the DOM) created the unit even after the refusal.
                 if (!creating || create.isPending) return;
                 create.mutate();
               }}

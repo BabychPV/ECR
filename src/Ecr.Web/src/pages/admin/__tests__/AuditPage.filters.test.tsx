@@ -8,18 +8,18 @@ import { cellChangesQuery, isSingleCell, structureChangesQuery } from '@/feature
 import { testTheme } from '@/test/render';
 
 /**
- * `BE-03`: фільтри журналу аудиту доїжджають до сервера.
+ * `BE-03`: audit log filters reach the server.
  *
- * ⛔ Предмет перевірки — САМЕ АДРЕСА запиту, а не вигляд полів. Фільтр, який
- * намальований на екрані й не потрапив у запит, виглядає працюючим: список
- * просто не змінюється, і це читається як «таких змін немає». Рівно цей клас
- * дефекту вже ловили на `DocumentsPage` (`useUrlParamsSetter`): поле набирало
- * значення, а жоден запит його не бачив.
+ * ⛔ The subject of the check is EXACTLY THE REQUEST ADDRESS, not how the fields look. A filter that
+ * is drawn on screen and did not make it into the request looks like it works: the list
+ * just does not change, and that reads as «there are no such changes». Exactly this class of
+ * defect was already caught on `DocumentsPage` (`useUrlParamsSetter`): the field accumulated
+ * a value, but no request saw it.
  */
 /*
- * ⚠ Рівно один рядок, а не порожня сторінка: на порожній `AsyncBoundary`
- * показує стан «нічого не знайдено» БЕЗ таблиці, і тест чекав би на `table`
- * до самого таймауту — падав би на зовсім іншій причині, ніж перевіряє.
+ * ⚠ Exactly one row, not an empty page: on an empty one `AsyncBoundary`
+ * shows the «nothing found» state WITHOUT a table, and the test would wait for `table`
+ * until the timeout - failing for a completely different reason than it checks.
  */
 const page = {
   items: [
@@ -40,7 +40,7 @@ const page = {
   totalCount: null,
 };
 
-/** Адреси журналу, які клієнт справді запитав. */
+/** Log addresses the client actually requested. */
 function mockFetch(): string[] {
   const seen: string[] = [];
 
@@ -106,33 +106,33 @@ describe('cellChangesQuery — рядок запиту журналу', () => {
   it('несе вікно завжди, а решту — лише коли задано', () => {
     const query = new URLSearchParams(cellChangesQuery({ from: '2026-01-01', to: '2026-01-08' }));
 
-    // ⚠ Межа їде миттєвостями, а не датами: сервер порівнює `ChangedAt` з
-    // миттєвостями UTC. Сама рівність тут нічого не доводить про втрачену
-    // добу — це робить окремий `describe` нижче.
+    // ⚠ The boundary travels as instants, not dates: the server compares `ChangedAt` with
+    // UTC instants. Equality alone proves nothing here about the lost
+    // day - that is done by the separate `describe` below.
     expect(query.get('from')).toBe(new Date(2026, 0, 1).toISOString());
     expect(query.get('to')).toBe(new Date(2026, 0, 9).toISOString());
 
     /*
-     * ⛔ Порожні фільтри НЕ надсилаються зовсім. `?rowKey=` сервер трактує як
-     * відсутній фільтр, але адреса з порожніми хвостами накопичує їх і стає
-     * нечитабельною — а саме її людина надсилає колезі.
+     * ⛔ Empty filters are NOT sent at all. The server treats `?rowKey=` as a
+     * missing filter, but an address with empty tails accumulates them and becomes
+     * unreadable - and it is exactly what a person sends to a colleague.
      */
     expect(query.has('rowKey')).toBe(false);
     expect(query.has('author')).toBe(false);
     expect(query.has('origin')).toBe(false);
     expect(query.has('documentId')).toBe(false);
 
-    // ⚠ `lateOnly=false` теж відсутній: булеве за замовчуванням і так `false`,
-    // а параметр у адресі виглядав би як свідомо обраний фільтр.
+    // ⚠ `lateOnly=false` is absent too: a boolean defaults to `false` anyway,
+    // and the parameter in the URL would look like a deliberately chosen filter.
     expect(query.has('lateOnly')).toBe(false);
   });
 
   it('кодує ключ рядка, а не обриває адресу на ньому', () => {
     /*
-     * ⛔ `#` в URL починає фрагмент — усе після нього на сервер НЕ їде. Саме
-     * на цьому падав `smoke.ps1` на кроці 17 (ідентифікатор фонової задачі з
-     * `#`), і шістнадцять кроків перед ним проходили. `RowKey` — довільний
-     * текст із шаблону, тож сюди той самий дефект приходить тим самим шляхом.
+     * ⛔ `#` in a URL starts a fragment - everything after it does NOT go to the server. That is exactly
+     * what `smoke.ps1` failed on at step 17 (a background job identifier with
+     * `#`), while the sixteen steps before it passed. `RowKey` is arbitrary
+     * text from a template, so the same defect arrives here by the same path.
      */
     const query = cellChangesQuery({
       from: '2026-01-01',
@@ -149,14 +149,14 @@ describe('cellChangesQuery — рядок запиту журналу', () => {
   it('повна адреса комірки впізнається, неповна — ні', () => {
     const window = { from: '2026-01-01', to: '2026-01-08' };
 
-    // ⚠ Межа доступу, не косметика: на повну адресу сервер приймає
-    // `Document.View` і вікно в 13 місяців, на будь-яку неповну — ні.
+    // ⚠ An access boundary, not cosmetics: for a full address the server accepts
+    // `Document.View` and a 13-month window, for any incomplete one - not.
     expect(isSingleCell({ ...window, documentId: 7, rowKey: 'R1', columnDefId: 11 })).toBe(true);
     expect(isSingleCell({ ...window, documentId: 7, rowKey: 'R1' })).toBe(false);
     expect(isSingleCell({ ...window, documentId: 7, columnDefId: 11 })).toBe(false);
     expect(isSingleCell({ ...window, rowKey: 'R1', columnDefId: 11 })).toBe(false);
 
-    // Порожній рядок — це НЕ ключ рядка: поле щойно очистили.
+    // An empty string is NOT a row key: the field has just been cleared.
     expect(isSingleCell({ ...window, documentId: 7, rowKey: '', columnDefId: 11 })).toBe(false);
   });
 });
@@ -176,8 +176,8 @@ describe('AuditPage: фільтри з адреси доїжджають до с
       expect(seen.length).toBeGreaterThan(0);
       const query = new URLSearchParams(seen[0]!.split('?')[1]);
 
-      // ⛔ Мутація: прибрати `params.set('author', …)` у `cellChangesQuery` —
-      // падає саме цей рядок, а не «таблиця порожня».
+      // ⛔ Mutation: remove `params.set('author', …)` in `cellChangesQuery` -
+      // exactly this line fails, not «the table is empty».
       expect(query.get('author')).toBe('41');
       expect(query.get('origin')).toBe('Import');
       expect(query.get('lateOnly')).toBe('true');
@@ -185,9 +185,9 @@ describe('AuditPage: фільтри з адреси доїжджають до с
       expect(query.get('columnDefId')).toBe('11');
       expect(query.get('documentId')).toBe('7');
 
-      // ⛔ Вікно лишається ОБОВ'ЯЗКОВИМ у кожному запиті: таблиця
-      // партиційована за `ChangedAt`, і запит без меж пішов би по всіх
-      // партиціях. Це не оптимізація — це «сервер зайнятий».
+      // ⛔ The window stays MANDATORY in every request: the table
+      // is partitioned by `ChangedAt`, and a request without bounds would go through all
+      // partitions. This is not an optimization - it is «the server is busy».
       expect(query.get('from')).toBe(new Date(2026, 0, 1).toISOString());
       expect(query.get('to')).toBe(new Date(2026, 0, 9).toISOString());
     },
@@ -211,25 +211,25 @@ describe('AuditPage: фільтри з адреси доїжджають до с
 });
 
 /**
- * `U-20`: журнал ніколи не показував СЬОГОДНІШНІХ змін.
+ * `U-20`: the log never showed TODAY's changes.
  *
- * ⛔ Що було. Вікно за замовчуванням — `from = сьогодні−7`, `to = сьогодні`, і
- * клієнт надсилав ці дати як є. Сервер порівнює `ChangedAt < @to`, тож
- * `to = 2026-09-23` означало «до півночі, з якої 23-тє тільки почалося» —
- * увесь поточний день випадав. На екрані стояло «No changes in this window»
- * при трьох рядках у `aud.CellChange` о 17:19–17:20 того самого дня. Той
- * самий запит із `to=2026-09-24` повертав усі три.
+ * ⛔ What it was. The default window is `from = today−7`, `to = today`, and
+ * the client sent these dates as is. The server compares `ChangedAt < @to`, so
+ * `to = 2026-09-23` meant «up to midnight at which the 23rd had only just started» -
+ * the whole current day dropped out. The screen showed «No changes in this window»
+ * with three rows in `aud.CellChange` at 17:19–17:20 of that same day. The same
+ * request with `to=2026-09-24` returned all three.
  *
- * ⛔ Чому це найгірший різновид відмови: журнал дивляться передусім СЬОГОДНІ
- * («хто щойно це змінив»), і він відповідав «змін не було» — тобто неправдою,
- * без жодної ознаки, що щось не так.
+ * ⛔ Why this is the worst kind of failure: the log is looked at first of all TODAY
+ * («who just changed this»), and it answered «there were no changes» - i.e. a falsehood,
+ * with no sign that anything was wrong.
  *
- * ⛔ **Мутаційний доказ.** Повернути `windowEnd` до `instant(value, 0)` —
- * і обидва `describe` нижче червоніють на `toBeLessThan(to)`: зміна о 17:19
- * опиняється поза вікном, яке людина набрала включно з цим днем.
+ * ⛔ **Mutation proof.** Put `windowEnd` back to `instant(value, 0)` -
+ * and both `describe`s below go red on `toBeLessThan(to)`: the change at 17:19
+ * ends up outside the window that the person typed inclusive of this day.
  */
 describe('U-20: вікно, що закінчується сьогоднішньою датою, включає сьогоднішні зміни', () => {
-  /** Дата з `<input type="date">` для моменту в поясі браузера. */
+  /** A date from `<input type="date">` for a moment in the browser time zone. */
   function dateField(at: Date): string {
     return [
       String(at.getFullYear()),
@@ -238,7 +238,7 @@ describe('U-20: вікно, що закінчується сьогоднішнь
     ].join('-');
   }
 
-  /** Те саме порівняння, що в `AuditReader`: `ChangedAt >= @from AND ChangedAt < @to`. */
+  /** The same comparison as in `AuditReader`: `ChangedAt >= @from AND ChangedAt < @to`. */
   function covers(query: string, changedAt: Date): boolean {
     const params = new URLSearchParams(query);
     const from = Date.parse(params.get('from') ?? '');
@@ -250,8 +250,8 @@ describe('U-20: вікно, що закінчується сьогоднішнь
     return changedAt.getTime() >= from && changedAt.getTime() < to;
   }
 
-  // Рівно той випадок зі стенда: зміни о 17:19–17:20 того дня, яким
-  // закінчується вікно за замовчуванням.
+  // Exactly the case from the stand: changes at 17:19–17:20 of the day on which
+  // the default window ends.
   const today = new Date(2026, 8, 23, 17, 20, 0);
   const changedAt = new Date(2026, 8, 23, 17, 19, 0);
   const to = dateField(today);
@@ -262,18 +262,18 @@ describe('U-20: вікно, що закінчується сьогоднішнь
 
     expect(covers(query, changedAt)).toBe(true);
 
-    // ⛔ І межа НЕ їде далі, ніж на одну добу: зміна завтрашнього ранку у
-    // вікно не входить. Без цього рядка «плюс доба» можна було б замінити
-    // на «плюс рік» і тест лишився б зеленим.
+    // ⛔ And the boundary does NOT go further than one day: a change of tomorrow morning is not
+    // in the window. Without this line «plus a day» could be replaced
+    // with «plus a year» and the test would stay green.
     expect(covers(query, new Date(2026, 8, 24, 0, 1, 0))).toBe(false);
   });
 
   it('початок вікна не втрачає перших годин першої доби', () => {
     /*
-     * ⚠ Дзеркальний бік того самого дефекту. Гола дата `2026-09-16` читалася
-     * сервером як ПІВНІЧ UTC; у поясі UTC+3 це 03:00 місцевого, тож зміна о
-     * 00:30 першого дня вікна теж випадала. Тепер обидві межі — місцева
-     * північ, у тому самому поясі, у якому `Timestamp` друкує `changedAt`.
+     * ⚠ The mirror side of the same defect. The bare date `2026-09-16` was read
+     * by the server as UTC MIDNIGHT; in the UTC+3 zone that is 03:00 local, so a change at
+     * 00:30 of the first day of the window also dropped out. Now both boundaries are local
+     * midnight, in the same zone in which `Timestamp` prints `changedAt`.
      */
     expect(covers(cellChangesQuery({ from, to }), new Date(2026, 8, 16, 0, 30, 0))).toBe(true);
     expect(covers(cellChangesQuery({ from, to }), new Date(2026, 8, 15, 23, 30, 0))).toBe(false);
@@ -281,9 +281,9 @@ describe('U-20: вікно, що закінчується сьогоднішнь
 
   it('вкладка структурних змін має ту саму межу, а не свою', () => {
     /*
-     * ⛔ Дві вкладки одного екрана ділять ОДНУ пару дат. Полагодити лише
-     * журнал комірок означало б, що одна вкладка каже правду, а сусідня — ні,
-     * і розбіжність між ними читалася б як факт про дані.
+     * ⛔ Two tabs of one screen share ONE pair of dates. Fixing only
+     * the cell log would mean one tab tells the truth and the neighboring one does not,
+     * and the discrepancy between them would be read as a fact about the data.
      */
     expect(covers(structureChangesQuery({ from, to }), changedAt)).toBe(true);
     expect(covers(structureChangesQuery({ from, to }), new Date(2026, 8, 24, 0, 1, 0))).toBe(false);
@@ -291,9 +291,9 @@ describe('U-20: вікно, що закінчується сьогоднішнь
 
   it('готову миттєвість ISO не зсуває вдруге', () => {
     /*
-     * ⚠ Історія ОДНІЄЇ комірки й наскрізні тести надсилають не дату, а
-     * миттєвість. Додати їй добу означало б зсунути їхнє вікно на добу
-     * вперед — тобто зламати їх тим самим способом, яким тут лагодять екран.
+     * ⚠ The history of ONE cell and the end-to-end tests send not a date but an
+     * instant. Adding a day to it would shift their window a day
+     * forward - i.e. break them in the same way that the screen is being fixed here.
      */
     const query = new URLSearchParams(
       cellChangesQuery({ from: '2026-09-16T00:00:00.000Z', to: '2026-09-23T17:20:00.000Z' }),

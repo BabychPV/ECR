@@ -9,17 +9,17 @@ import { FilterDebounceMs } from '@/shared/ui/useDebouncedFilter';
 import { testTheme } from '@/test/render';
 
 /**
- * «Row key»/«Column» без «Document» у запит не йдуть.
+ * «Row key»/«Column» without «Document» do not go into the request.
  *
- * ⛔ Живий стенд (2026-09-24): після debounce набір `R12345` без документа
- * лишав рівно один запит — і той гарантовано `422 ECR-REQ-0422`: ключ рядка
- * унікальний лише в межах документа (`AuditController.Cells`). Тепер такого
- * запиту немає, а причину видно: пояснення `audit.cellHint` під рядом
- * фільтрів виділяється.
+ * ⛔ Live stand (2026-09-24): after the debounce, typing `R12345` without a document
+ * left exactly one request - and it was guaranteed `422 ECR-REQ-0422`: the row key is
+ * unique only within a document (`AuditController.Cells`). Now there is no such
+ * request, and the reason is visible: the explanation `audit.cellHint` under the row of
+ * filters is highlighted.
  *
- * ⛔ Мутаційний доказ: у `AuditPage` поставити `cellNeedsDocument = false` —
- * перший тест бачить запит із `rowKey=R12345` і червоніє; прибрати `active`
- * у `FilterHints` — червоніє перевірка видимої причини.
+ * ⛔ Mutation proof: in `AuditPage` set `cellNeedsDocument = false` -
+ * the first test sees a request with `rowKey=R12345` and goes red; remove `active`
+ * in `FilterHints` - the visible-reason check goes red.
  */
 
 afterEach(() => {
@@ -32,7 +32,7 @@ const SlowEnvTimeout = 400_000;
 const json = (body: unknown): Response =>
   new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
-/** Кожен запит журналу комірок як `URLSearchParams`. */
+/** Every cell log request as `URLSearchParams`. */
 function count(): URLSearchParams[] {
   const seen: URLSearchParams[] = [];
 
@@ -43,7 +43,7 @@ function count(): URLSearchParams[] {
 
       if (url.pathname === '/api/v1/audit/cells') seen.push(url.searchParams);
       if (url.pathname === '/api/v1/me') return json({ permissions: [], denies: [], grants: {} });
-      // audit-filters-live D2: «Document» — вибір із переліку документів за назвою/кодом.
+      // audit-filters-live D2: «Document» - a choice from the document list by name/code.
       if (url.pathname === '/api/v1/documents') return json({ items: [{ id: 7, projectId: 1, businessKey: 'DOC-7' }], nextCursor: null });
 
       return json({ items: [], nextCursor: null, totalCount: 0 });
@@ -97,7 +97,7 @@ describe('AuditPage: адреса комірки без документа', () 
   it(
     '«Column» без «Document» — теж 0 запитів',
     async () => {
-      // ✎ audit-filters-live D3: «Column» — вибір, а не число; колонка без документа приходить адресою.
+      // ✎ audit-filters-live D3: «Column» - a choice, not a number; a column without a document arrives via the URL.
       const seen = count();
       show('/admin/audit?columnDefId=11');
 
@@ -123,7 +123,7 @@ describe('AuditPage: адреса комірки без документа', () 
       await waitFor(() => expect(seen).toHaveLength(1));
       expect(seen[0]?.has('rowKey')).toBe(false);
 
-      // ✎ audit-filters-live D2: код документа шукає, документ обирається пунктом переліку.
+      // ✎ audit-filters-live D2: the document code searches, the document is chosen by a list item.
       await user.type(documentField, 'DOC-7');
       await user.click(await screen.findByRole('option', { name: 'DOC-7' }, { timeout: SlowEnvTimeout }));
       await waitFor(() => expect(seen).toHaveLength(2));

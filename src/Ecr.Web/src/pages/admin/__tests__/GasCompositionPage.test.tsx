@@ -9,11 +9,11 @@ import { testTheme } from '@/test/render';
 import { GasCompositionPage } from '../GasCompositionPage';
 
 /**
- * Сторінка «Склад газу» (D-NEW): перелік, пошук, смуга разового імпорту FLERT (лише поки потоків немає) і шторка потоку зі
- * шкалою версій.
+ * The "Gas composition" page (D-NEW): list, search, one-time FLERT import band (only while there are no streams) and the stream drawer with
+ * the version scale.
  *
- * ⛔ Доказ: прибрати умову ``import.available`` у ``GasCompositionPage.tsx`` — «смуги імпорту немає, коли потоки є»
- * червоний; прибрати ``canImport`` з дій смуги — «без права імпорту кнопки немає» червоний.
+ * ⛔ Proof: remove the ``import.available`` condition in ``GasCompositionPage.tsx`` — "no import band when streams exist"
+ * is red; remove ``canImport`` from the band actions — "no button without import permission" is red.
  */
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -136,7 +136,7 @@ describe('D-NEW: сторінка «Склад газу»', () => {
 
     const name = await screen.findByRole('button', { name: Stream.name });
     const row = name.closest('tr')!;
-    // ⛔ LUX AC-18: Stream_ID — технічне число, не колонка (лишається в пошуку й підзаголовку шторки).
+    // ⛔ LUX AC-18: Stream_ID is a technical number, not a column (stays in the search and the drawer subtitle).
     expect(within(row).queryByText('317')).toBeNull();
     expect(screen.queryByRole('columnheader', { name: 'Id' })).toBeNull();
     expect(within(row).getByText('416')).toBeTruthy();
@@ -145,7 +145,7 @@ describe('D-NEW: сторінка «Склад газу»', () => {
   });
 
   it('номер «NULL» (літерал з імпорту) показується прочерком, а не словом NULL', async () => {
-    // ⛔ LUX AC-17: у даних лежить рядок «NULL»; джерело виправлено в імпортері, а показ захищено і для вже збережених.
+    // ⛔ LUX AC-17: the data holds the string "NULL"; the source is fixed in the importer, and the display is protected for already stored ones too.
     serve({ streams: [{ ...Stream, number: 'NULL' }] });
     await loadCatalog('en', 'private');
     show();
@@ -179,8 +179,8 @@ describe('D-NEW: сторінка «Склад газу»', () => {
   });
 
   it('B30 AC-3: причина відмови імпорту — текст каталогу за кодом, а не сире речення журналу сервера (FlertSyncRunDto.message)', async () => {
-    // ⛔ `message` — перше зауваження журналу (`FlertMappingIssue.Detail`, написане українською для оператора); сторінка його
-    // не показує: мовою читача говорить лише `reason` через ключ `gasComposition.import.reason.*`.
+    // ⛔ `message` is the first note of the log (`FlertMappingIssue.Detail`, written in Ukrainian for the operator); the page does not
+    // show it: only `reason` speaks in the reader's language via the key `gasComposition.import.reason.*`.
     const raw = 'Рядок відхилено writer-ом — пропущено.';
     serve({
       streams: [],
@@ -253,7 +253,7 @@ describe('D-NEW: сторінка «Склад газу»', () => {
     const detail = await screen.findByTestId('gas-stream-detail');
     expect(within(detail).getByText('Units 900-901 - SOR Rev A')).toBeTruthy();
     const row = within(detail).getByTestId('gas-version-row');
-    // Місяць дії мовою інтерфейсу, а не ISO-дата.
+    // The action month in the interface language, not an ISO date.
     expect(within(row).getByText(/January 2022/)).toBeTruthy();
     expect(within(row).getByText(Catalog['gasComposition.current']!)).toBeTruthy();
 

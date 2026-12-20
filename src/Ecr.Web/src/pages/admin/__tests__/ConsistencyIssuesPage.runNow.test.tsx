@@ -7,18 +7,18 @@ import { ConsistencyIssuesPage } from '@/pages/admin/ConsistencyIssuesPage';
 import { testTheme } from '@/test/render';
 
 /**
- * Дія «перевірити зараз» на журналі узгодженості.
+ * The "check now" action on the consistency log.
  *
- * ⛔ Чому вона існує: знахідку НЕ МОЖНА «взяти до відома» (`Q15-03`) — вона
- * зникає, лише коли наступна перевірка проходить. `POST /consistency/run`
- * існував, `runConsistencyCheck` існував, але споживачем виклику був тільки
- * власний тест: полагоджене вранці лишалося в переліку до наступної ночі.
+ * ⛔ Why it exists: a finding CANNOT be "acknowledged" (`Q15-03`) — it
+ * disappears only when the next check passes. `POST /consistency/run`
+ * existed, `runConsistencyCheck` existed, but the only consumer of the call was
+ * its own test: what was fixed in the morning stayed in the list until the next night.
  *
- * ⚠ Каталог рядків тут не вантажиться, тож `t()` дає `⟦ключ⟧` — підписи
- * шукаються саме так.
+ * ⚠ The string catalog is not loaded here, so `t()` yields `⟦key⟧` — labels
+ * are found exactly that way.
  *
- * ⚠ Код відмови в заглушках — лише з `ErrorCodes.cs` (`ECR-AUTH-0403` =
- * `ErrorCodes.Forbidden`): вигаданий код валить сторожів у чужому пуші.
+ * ⚠ The refusal code in stubs — only from `ErrorCodes.cs` (`ECR-AUTH-0403` =
+ * `ErrorCodes.Forbidden`): an invented code breaks the guards in someone else's push.
  */
 
 const RunNow = '⟦consistency.runNow⟧';
@@ -42,7 +42,7 @@ type JobReply = { status: number; body: unknown };
 interface Scenario {
   permissions: string[];
   enqueue?: JobReply;
-  /** Відповіді на `GET /jobs/{id}` по черзі; остання повторюється. */
+  /** Responses to `GET /jobs/{id}` in turn; the last one repeats. */
   job?: JobReply[];
 }
 
@@ -54,8 +54,8 @@ interface Recorder {
 }
 
 /*
- * ✎ W-3c: підвал переліку теж несе `role="status"` (live-регіон «показано N»), тож рядок стану прогону шукаємо за
- * `data-outcome`, а не за роллю.
+ * ✎ W-3c: the list footer also carries `role="status"` (the "showing N" live region), so the run status row is found by
+ * `data-outcome`, not by role.
  */
 function runStatus(): HTMLElement | null {
   return document.querySelector<HTMLElement>('[data-outcome]');
@@ -80,16 +80,16 @@ function problem(status: number, errorCode: string): unknown {
   };
 }
 
-/** Задача, яку поставив хтось інший (або нічний розклад) раніше за нас. */
+/** A job that someone else (or the nightly schedule) queued before us. */
 const RunningJobId = 'IConsistencyCheckJob#41';
 
 /**
- * `409` «перевірка вже йде» — у тій формі, яку пише сервер.
+ * `409` "check already running" — in the form the server writes it.
  *
- * ⚠ Розширення лежать ПЛОСКО на верхньому рівні тіла (RFC 9457 §3.2):
- * `ExceptionHandlingMiddleware` копіює `Details` обробника
- * (`RunConsistencyCheckHandler`: `jobId`, `state`, `messageKey`) у
- * `problem.Extensions`. `jobId === undefined` — сервер задачу не назвав.
+ * ⚠ Extensions lie FLAT at the top level of the body (RFC 9457 §3.2):
+ * `ExceptionHandlingMiddleware` copies the handler's `Details`
+ * (`RunConsistencyCheckHandler`: `jobId`, `state`, `messageKey`) into
+ * `problem.Extensions`. `jobId === undefined` — the server did not name the job.
  */
 function alreadyRunning(jobId: string | undefined): JobReply {
   return {
@@ -151,8 +151,8 @@ function mockApi(scenario: Scenario): Recorder {
       if (url.includes('/api/v1/consistency/issues')) {
         issuesCalls += 1;
 
-        // ⚠ Після успішного прогону знахідки вже немає — саме це й має
-        // побачити адміністратор без перезавантаження сторінки.
+        // ⚠ After a successful run the finding is gone — exactly this is what the
+        // administrator must see without reloading the page.
         return json({ items: resolved ? [] : [Finding], nextCursor: null, totalCount: null });
       }
 
@@ -195,7 +195,7 @@ function show(): void {
   );
 }
 
-/** Натискає «перевірити зараз», вводить причину й підтверджує. */
+/** Presses "check now", enters a reason and confirms. */
 async function runWithReason(reason: string): Promise<void> {
   fireEvent.click(await screen.findByRole('button', { name: RunNow }));
 
@@ -222,26 +222,26 @@ describe('ConsistencyIssuesPage: «перевірити зараз»', () => {
 
     await runWithReason('Полагодили довідник');
 
-    // Причина їде в тілі — без неї сервер відповідає `422` на кожне натискання.
+    // The reason travels in the body — without it the server answers `422` on every press.
     await waitFor(() => expect(api.sentBodies).toHaveLength(1));
     expect(JSON.parse(api.sentBodies[0]!)).toEqual({ reason: 'Полагодили довідник' });
 
-    // Спершу — «виконується», таким, яким його каже сервер.
+    // First — "running", as the server states it.
     const status = await findRunStatus();
     await waitFor(() => expect(status.getAttribute('data-outcome')).toBe('running'));
     expect(within(status).getByText('⟦consistency.runRunning⟧')).toBeTruthy();
 
-    // `#` у ідентифікаторі закодований: інакше шлях обрізався б фрагментом.
+    // `#` in the identifier is encoded: otherwise the path would be cut off by a fragment.
     expect(api.jobUrls[0]).toBe('/api/v1/jobs/IConsistencyCheckJob%2342');
 
-    // Далі спільне опитування (`pollInterval`, 1.5 с) доводить до кінцевого стану.
+    // Then the shared polling (`pollInterval`, 1.5 s) brings it to the final state.
     await waitFor(
       () => expect(runStatus()?.getAttribute('data-outcome')).toBe('succeeded'),
       { timeout: 5000 },
     );
     expect(screen.getByText('⟦consistency.runSucceeded⟧')).toBeTruthy();
 
-    // ⛔ Головне: перелік ПЕРЕЧИТАНО, і полагоджена знахідка зникла з очей.
+    // ⛔ Main point: the list is RE-READ, and the fixed finding vanished from sight.
     await waitFor(() => expect(api.issuesCalls()).toBeGreaterThan(before));
     await waitFor(() => expect(screen.queryByText(Finding.message)).toBeNull());
     expect(await screen.findByText('⟦consistency.empty⟧')).toBeTruthy();
@@ -262,7 +262,7 @@ describe('ConsistencyIssuesPage: «перевірити зараз»', () => {
     expect(within(status).getByText('⟦consistency.runFailed⟧')).toBeTruthy();
     expect(within(status).getByText('Партиція 202601 недоступна.')).toBeTruthy();
 
-    // Знахідка лишається: невдалий прогін нічого не знімає.
+    // The finding stays: a failed run clears nothing.
     expect(screen.getByText(Finding.message)).toBeTruthy();
   });
 
@@ -279,11 +279,11 @@ describe('ConsistencyIssuesPage: «перевірити зараз»', () => {
     const alert = await screen.findByRole('alert');
     expect(within(alert).getByText('ECR-AUTH-0403')).toBeTruthy();
 
-    // Задачі немає — стежити нема за чим, і рядка стану теж немає.
+    // There is no job — nothing to watch, and no status row either.
     expect(runStatus()).toBeNull();
     expect(api.jobUrls).toHaveLength(0);
 
-    // Перелік не підмінено ні порожнечею, ні відмовою.
+    // The list is replaced neither by emptiness nor by a refusal.
     expect(screen.getByText(Finding.message)).toBeTruthy();
   });
 
@@ -300,15 +300,15 @@ describe('ConsistencyIssuesPage: «перевірити зараз»', () => {
 
     await runWithReason('Полагодили довідник');
 
-    // Стан — «виконується», і рядок пояснює, чому ми стежимо за чужою задачею.
+    // State — "running", and the row explains why we are watching someone else's job.
     const status = await findRunStatus();
     await waitFor(() => expect(status.getAttribute('data-outcome')).toBe('running'));
     expect(within(status).getByText('⟦consistency.runJoined⟧')).toBeTruthy();
 
-    // ⛔ Стежимо саме за задачею з відповіді `409`, а не за нічим.
+    // ⛔ We watch exactly the job from the `409` response, not nothing.
     expect(api.jobUrls[0]).toBe('/api/v1/jobs/IConsistencyCheckJob%2341');
 
-    // І це не відмова: червоної панелі немає.
+    // And this is not a refusal: there is no red panel.
     expect(screen.queryByRole('alert')).toBeNull();
 
     await waitFor(
@@ -316,7 +316,7 @@ describe('ConsistencyIssuesPage: «перевірити зараз»', () => {
       { timeout: 5000 },
     );
 
-    // Перелік перечитано — так само, як після власної задачі.
+    // The list is re-read — the same as after our own job.
     await waitFor(() => expect(api.issuesCalls()).toBeGreaterThan(before));
     await waitFor(() => expect(screen.queryByText(Finding.message)).toBeNull());
     expect(screen.queryByRole('alert')).toBeNull();
@@ -356,12 +356,12 @@ describe('ConsistencyIssuesPage: «перевірити зараз»', () => {
     expect(within(status).getByText('⟦consistency.runUnknown⟧')).toBeTruthy();
     expect(within(status).queryByText('⟦consistency.runRunning⟧')).toBeNull();
 
-    // ⚠ Стан не читається, отже й «успіху» немає: перелік не перечитували
-    // як після завершення, а кнопка знову доступна.
+    // ⚠ The state is not read, hence no "success" either: the list was not re-read
+    // as after completion, and the button is available again.
     expect(api.jobUrls).toHaveLength(1);
 
-    // ⚠ `waitFor`: доки діалог причини закривається, решта сторінки прихована
-    // від дерева доступності, і кнопку не знайти за роллю.
+    // ⚠ `waitFor`: while the reason dialog is closing, the rest of the page is hidden
+    // from the accessibility tree, and the button cannot be found by role.
     await waitFor(() =>
       expect(
         (screen.getByRole('button', { name: RunNow }) as HTMLButtonElement).disabled,
@@ -384,8 +384,8 @@ describe('ConsistencyIssuesPage: «перевірити зараз»', () => {
       await screen.findByText(Finding.message);
       await waitFor(() => expect(api.meAnswered()).toBe(true));
 
-      // ⚠ Профіль отримано, і перелік відмальовано тим самим рендером: кнопка,
-      // якби мала з'явитися, вже була б тут — див. сусідній випадок.
+      // ⚠ The profile is received, and the list is rendered by the same render: the button,
+      // if it were to appear, would already be here — see the neighboring case.
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(screen.queryByRole('button', { name: RunNow })).toBeNull();
     });

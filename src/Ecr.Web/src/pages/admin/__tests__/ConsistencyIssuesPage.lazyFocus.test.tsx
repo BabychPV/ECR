@@ -7,25 +7,25 @@ import { ConsistencyIssuesPage } from '@/pages/admin/ConsistencyIssuesPage';
 import { testTheme } from '@/test/render';
 
 /**
- * WCAG 2.4.3: причина «Run now» (`ReasonModalChunk` у `ConsistencyIssuesPage`, D-132) — натиснули РАНІШЕ, ніж приїхав
- * чанк діалогу.
+ * WCAG 2.4.3: the "Run now" reason (`ReasonModalChunk` in `ConsistencyIssuesPage`, D-132) — pressed EARLIER than the
+ * dialog chunk arrived.
  *
- * ⛔ Діалог монтується ВЖЕ відкритим посеред очікування. Фокус повертає власний `useRestoreFocus` `ReasonModal`: він
- * запам'ятовує відкривача на першому відкритому коміті, коли кнопка «Run now» досі у фокусі.
+ * ⛔ The dialog mounts ALREADY open in the middle of the wait. Focus is returned by `ReasonModal`'s own `useRestoreFocus`: it
+ * remembers the opener on the first open commit, when the "Run now" button still has focus.
  *
- * ⚠ Ворота — внутрішній `lazy()` у підміненому компоненті, а НЕ `await` у фабриці `vi.mock`, і клік — лише після
- * `loaded`: другий `import()` того самого модуля, поки async-фабрика ще працює, vitest віддавав би справжнім модулем.
+ * ⚠ The gate is an internal `lazy()` in the mocked component, NOT an `await` in the `vi.mock` factory, and the click happens only after
+ * `loaded`: a second `import()` of the same module while the async factory is still running would make vitest return the real module.
  *
- * ⛔ x6 (10.11): НЕ `use(promise)`, як у `VersionDiffButton.lateChunk.test.tsx`. Тут обгортка змонтована ЗАВЖДИ, тож
- * перше `use()` спрацьовувало вже в рендері-повторі після холодного `import()` чанка сторінки (лінь `ReasonModalChunk`).
- * Після `open()` React у такому разі повтору НЕ планував: діалог не з'являвся ніколи (не таймаут — 15 с теж червоне,
- * компонент більше не рендерився). Детерміновано червоне локально (Windows, холодний імпорт ~2.8 с), зелене на CI (там
- * інший порядок холодного імпорту — припущення); прогрів `import()` перед `render` теж робив `use()` зеленим. `lazy()` — той самий механізм,
- * що в продукті, і повтор межі за ним React планує завжди.
+ * ⛔ x6 (10.11): NOT `use(promise)`, as in `VersionDiffButton.lateChunk.test.tsx`. Here the wrapper is ALWAYS mounted, so
+ * the first `use()` fired already in the retry render after the cold `import()` of the page chunk (the `ReasonModalChunk` lazy).
+ * After `open()` React did NOT schedule a retry in that case: the dialog never appeared (not a timeout — 15 s is red too,
+ * the component was no longer rendered). Deterministically red locally (Windows, cold import ~2.8 s), green on CI (there
+ * a different cold-import order — an assumption); warming up `import()` before `render` also made `use()` green. `lazy()` is the same mechanism
+ * as in the product, and React always schedules a retry of the boundary behind it.
  *
- * Мутаційний доказ: прибрати `useRestoreFocus(opened, returnFocusTo)` з `ReasonModal` — тест червоний.
+ * Mutation proof: remove `useRestoreFocus(opened, returnFocusTo)` from `ReasonModal` — the test is red.
  *
- * ⚠ Каталог не вантажиться: `t()` дає `⟦ключ⟧`.
+ * ⚠ The catalog is not loaded: `t()` yields `⟦key⟧`.
  */
 const chunk = vi.hoisted(() => {
   let release: () => void = () => undefined;
@@ -118,7 +118,7 @@ describe('ConsistencyIssuesPage: фокус після закриття прич
     const trigger = await screen.findByRole('button', { name: RunNow });
     await screen.findByText(Finding.message);
 
-    // Обгортка змонтована завжди — чанк вантажиться разом зі сторінкою; клікаємо, коли фабрика вже доробила.
+    // The wrapper is always mounted — the chunk loads together with the page; click once the factory has finished.
     await waitFor(() => expect(chunk.loaded).toBe(true));
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -129,7 +129,7 @@ describe('ConsistencyIssuesPage: фокус після закриття прич
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    // Діалогу ще немає: чанк «у дорозі», а `opened` уже `true`.
+    // The dialog is not there yet: the chunk is "in flight", while `opened` is already `true`.
     expect(screen.queryByRole('dialog')).toBeNull();
 
     chunk.open();

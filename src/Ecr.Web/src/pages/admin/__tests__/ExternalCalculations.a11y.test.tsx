@@ -8,8 +8,8 @@ import { ExternalCalculationsPage } from '../ExternalCalculationsPage';
 import { serve } from './externalCalculationsFixtures';
 
 /**
- * WCAG 2.1 AA на екрані «Зовнішні розрахунки» (✎ integ-calc-pi-4): перелік із міні-ланцюгом, шторка потоку — ланцюг, періоди
- * з рядками, редактор. Власний файл, бо шторка й вкладки відкриваються лише з параметром адреси і кліком.
+ * WCAG 2.1 AA on the "External calculations" screen (✎ integ-calc-pi-4): the list with a mini-chain, the stream drawer — chain, periods
+ * with rows, editor. A separate file, because the drawer and tabs open only with an address parameter and a click.
  */
 afterEach(() => {
   cleanup();

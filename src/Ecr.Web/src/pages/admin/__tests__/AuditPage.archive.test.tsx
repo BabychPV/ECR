@@ -10,9 +10,9 @@ import { testTheme } from '@/test/render';
 configure({ asyncUtilTimeout: 20_000 });
 
 /**
- * НФ-8.9.6 / D-247: журнал змін комірок читає й архів аудиту; людині треба дати спосіб потрапити в
- * період за межею «гарячого» журналу. Кнопка «Archive» ставить вікно на 90 днів перед цією межею, а
- * рядок із архіву показується з позначкою.
+ * NF-8.9.6 / D-247: the cell change log also reads the audit archive; a person needs a way to get into a
+ * period beyond the «hot» log boundary. The «Archive» button sets a 90-day window before this boundary, and
+ * a row from the archive is shown with a mark.
  */
 
 const Hot = {
@@ -45,7 +45,7 @@ const Archived = {
   fromArchive: true,
 };
 
-/** Початок вікна «Archive» як миттєвість запиту: північ названої дати в поясі браузера. */
+/** Start of the «Archive» window as a request instant: midnight of the named date in the browser time zone. */
 function windowStartInstant(): string {
   const [y, m, d] = archiveWindow().from.split('-').map(Number) as [number, number, number];
 
@@ -91,19 +91,19 @@ describe('AuditPage: архів аудиту (НФ-8.9.6)', { timeout: 60_000 },
     mockFetch(urls);
     show();
 
-    // Початково — гаряче вікно (останній тиждень), рядок без позначки.
+    // Initially - the hot window (the last week), the row without a mark.
     const hotRow = (await screen.findByText('R1 · CO2 emissions (CO2)')).closest('tr') as HTMLElement;
     expect(hotRow.querySelector('[data-audit-archive]')).toBeNull();
 
-    // ✎ AC-3 (C-10): «показати архів» — не в рядку фільтрів (там її читали як руйнівну дію), а окремим рядком; нічого
-    // не архівує й не видаляє, тож діалогу підтвердження немає. Мутація: повернути кнопку в `FilterRow` — червоне.
+    // ✎ AC-3 (C-10): «show archive» is not in the filter row (it was read there as a destructive action), but a separate row; it does
+    // not archive or delete anything, so there is no confirmation dialog. Mutation: put the button back into `FilterRow` - red.
     const archiveButton = screen.getByText('⟦audit.archiveWindow⟧');
     expect(archiveButton.closest('[data-audit-filter-row]')).toBeNull();
     expect(archiveButton.closest('[data-audit-archive-row]')).not.toBeNull();
     fireEvent.click(archiveButton);
     expect(screen.queryByRole('dialog')).toBeNull();
 
-    // Запит пішов саме за вікном «90 днів перед межею»: північ `from` і північ доби після `to` у поясі браузера.
+    // The request went exactly for the «90 days before the boundary» window: midnight of `from` and midnight of the day after `to` in the browser time zone.
     const { to } = archiveWindow();
     const [ty, tm, td] = to.split('-').map(Number) as [number, number, number];
     const expectedFrom = windowStartInstant();
@@ -116,7 +116,7 @@ describe('AuditPage: архів аудиту (НФ-8.9.6)', { timeout: 60_000 },
       expect(last.searchParams.get('to')).toBe(expectedTo);
     });
 
-    // Рядок з архіву — з позначкою; мутація «прибрати fromArchive у CellChangesTable» лишає його без неї.
+    // A row from the archive - with a mark; the mutation «remove fromArchive in CellChangesTable» leaves it without one.
     const archivedRow = (await screen.findByText('R-ARC · CO2 emissions (CO2)')).closest('tr') as HTMLElement;
     expect(archivedRow.querySelector('[data-audit-archive]')).not.toBeNull();
   });

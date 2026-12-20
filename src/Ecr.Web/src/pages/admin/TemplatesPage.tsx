@@ -37,19 +37,19 @@ import { versionLabel } from '@/features/templates/versionLabel';
 import { useTemplateImport } from '@/features/templates/TemplateImportLauncher';
 
 /**
- * Перелік шаблонів (`UI-34`): поточна версія, чернетка, стан.
+ * Template list (`UI-34`): current version, draft, state.
  *
- * Макет: `docs/design/hybrid/screens-templates.js` → «1. /admin/templates —
- * перелік» (`ListPage + StatStrip`, `KIT.md` §1.5 і §3): шапка з поясненням і
- * однією головною дією, смуга показників, один рядок фільтрів, таблиця; клац
- * по рядку веде на картку шаблону.
+ * Mockup: `docs/design/hybrid/screens-templates.js` → "1. /admin/templates —
+ * list" (`ListPage + StatStrip`, `KIT.md` §1.5 and §3): header with an explanation and
+ * one main action, a metrics strip, one filter row, a table; a click
+ * on a row leads to the template card.
  *
- * ⚠ Ланцюжок бейджів УСІХ версій і кнопка «New version» у рядку прибрані за
- * макетом: історія версій і клон живуть на картці шаблону
- * (`TemplateVersionsSection`, `NewTemplateVersionModal`), а перелік відповідає
- * на «що зараз чинне і що в роботі». Ревізія вигляду (`PresentationRevision`,
- * D-16) лишається біля поточної версії — без неї незрозуміло, чому кеш
- * оновився без нової версії.
+ * ⚠ The chain of badges of ALL versions and the "New version" button in the row are removed per the
+ * mockup: version history and clone live on the template card
+ * (`TemplateVersionsSection`, `NewTemplateVersionModal`), while the list answers
+ * "what is in force now and what is in progress". The presentation revision (`PresentationRevision`,
+ * D-16) stays next to the current version — without it it is unclear why the cache
+ * updated without a new version.
  */
 export function TemplatesPage(): JSX.Element {
   const queryClient = useQueryClient();
@@ -60,26 +60,26 @@ export function TemplatesPage(): JSX.Element {
   const [name, setName] = useState<LocalizedValue>({});
   const [codeError, setCodeError] = useState<string | null>(null);
 
-  // ⛔ PSS-19c: усі шаблони, а не перші 100 мовчки (`templatesListQuery` — спільний опис ключа й читання).
+  // ⛔ PSS-19c: all templates, not the first 100 silently (`templatesListQuery` — shared description of the key and the read).
   const templates = useQuery(templatesListQuery);
 
   const items = templates.data?.items ?? [];
   const templateIds = items.map((template) => template.id);
 
   /*
-   * ⛔ BR-07: до цього тут стояв `useQueries` — ОКРЕМИЙ HTTP-запит версій на
-   * КОЖЕН шаблон переліку (N шаблонів → N запитів; підтверджений 2026-09-25
-   * пробіл продуктивності). Версії читалися ПО ШАБЛОНУ:
-   * `GET /api/v1/templates/{id}/versions` (до аудиту сторінка била в
-   * `/api/v1/template-versions`, якого не існує, — `A7-03`).
+   * ⛔ BR-07: before this there stood `useQueries` — a SEPARATE HTTP versions request for
+   * EACH template in the list (N templates → N requests; a performance gap confirmed on 2026-09-25).
+   * Versions were read PER TEMPLATE:
+   * `GET /api/v1/templates/{id}/versions` (before the audit the page hit
+   * `/api/v1/template-versions`, which does not exist — `A7-03`).
    *
-   * Тепер — ОДИН запит на весь видимий перелік:
+   * Now — ONE request for the whole visible list:
    * `GET /api/v1/templates/versions?ids=...` (`TemplatesController.
    * ListVersionsForTemplates` → `ListTemplateVersionsHandler.HandleBatchAsync`).
    *
-   * ⚠ Ключ кешу — `queryKeys.templates.versionsBatch(ids)`: навмисно НЕ
-   * префікс і не суфікс `versionsOf(id)`/`allVersionsOf()` — ті лишаються
-   * ОКРЕМИМ записом, бо на них і далі спираються ІНШІ екрани
+   * ⚠ The cache key is `queryKeys.templates.versionsBatch(ids)`: deliberately NOT
+   * a prefix nor a suffix of `versionsOf(id)`/`allVersionsOf()` — those stay
+   * a SEPARATE entry, because OTHER screens still rely on them
    * (`TemplateVersionsSection`, `ExpressionsPage`, `TemplateVersionPage`,
    * `CreateProjectModal`, `breadcrumbResolvers`).
    */
@@ -97,12 +97,12 @@ export function TemplatesPage(): JSX.Element {
   const versionsError = versionsBatch.error;
 
   /**
-   * Створення шаблону (`ФВ-2.1`).
+   * Template creation (`FV-2.1`).
    *
-   * ⛔ Дії не було в інтерфейсі зовсім: сторож вважав `POST /templates`
-   * досяжним лише тому, що клієнт читає `GET /templates` тією ж адресою
-   * (`A7-42`). Тобто перший шаблон системи неможливо було завести інакше, як
-   * запитом повз інтерфейс.
+   * ⛔ The action was not in the interface at all: the guard considered `POST /templates`
+   * reachable only because the client reads `GET /templates` at the same address
+   * (`A7-42`). That is, the system's first template could not be created other than by
+   * a request bypassing the interface.
    */
   const create = useMutation({
     mutationFn: () =>
@@ -117,7 +117,7 @@ export function TemplatesPage(): JSX.Element {
       setName({});
       showDone(t('templates.created'));
     },
-    // ✎ AC-2 (тестер 06.12, «тост перекриває підпис»): відмова про введене (код зайнятий, недопустимий) — під полем коду.
+    // ✎ AC-2 (tester 06.12, "toast covers the caption"): a refusal about the entered value (code taken, invalid) — under the code field.
     onError: (error) => {
       const problem = fieldProblem(error);
       if (problem === null) showApiError(error);
@@ -126,7 +126,7 @@ export function TemplatesPage(): JSX.Element {
   });
 
   const editable = can(session.data, 'Template.Edit');
-  // Імпорт пакета шаблону (`Template.Import`): другорядна дія шапки; діалог — ледачий чанк.
+  // Template package import (`Template.Import`): a secondary header action; the dialog — a lazy chunk.
   const templateImport = useTemplateImport();
 
   const navigate = useNavigate();
@@ -135,21 +135,21 @@ export function TemplatesPage(): JSX.Element {
   const setParams = useUrlParamsSetter();
 
   /*
-   * Версії РЯДКА — за ідентифікатором шаблону, а не за позицією рядка.
+   * Versions of a ROW — by template identifier, not by row position.
    *
-   * ⛔ Доти тут стояло `versionQueries[index]`, де `index` — позиція в
-   * `page.items.map(...)`. Поки порядок рядків збігався з порядком відповіді
-   * сервера, формула працювала; шапка `DataTable` цей порядок ПЕРЕСТАВЛЯЄ, і та
-   * сама формула віддала б рядку ЧУЖИЙ перелік версій — посилання вело б на
-   * версію іншого шаблону, лишаючись при цьому цілком правдоподібним на вигляд.
+   * ⛔ Until then there stood `versionQueries[index]`, where `index` is the position in
+   * `page.items.map(...)`. While the row order matched the server response
+   * order, the formula worked; the `DataTable` header REORDERS this order, and the same
+   * formula would give a row SOMEONE ELSE'S version list — the link would lead to a
+   * version of another template, while remaining entirely plausible-looking.
    *
-   * ⚠ Тепер джерело — Map за `templateId` із ОДНІЄЇ пакетної відповіді, а не
-   * позиція в масиві паралельних запитів: те саме правило, новий носій.
+   * ⚠ Now the source is a Map by `templateId` from ONE batch response, not
+   * a position in an array of parallel requests: the same rule, a new carrier.
    */
   /*
-   * ⚠ Рядки будуються лише коли прийшли І шаблони, І версії: рядок без версій
-   * показав би «Not published yet» там, де версії просто ще вантажаться.
-   * `undefined` — це «ще не знаємо» для `DataTable` (скелет), не «порожньо».
+   * ⚠ Rows are built only when BOTH templates AND versions have arrived: a row without versions
+   * would show "Not published yet" where versions are simply still loading.
+   * `undefined` is "not known yet" for `DataTable` (skeleton), not "empty".
    */
   const rows = useMemo<readonly TemplateListRow[] | undefined>(() => {
     if (templates.data === undefined) return undefined;
@@ -179,8 +179,8 @@ export function TemplatesPage(): JSX.Element {
       size="sm"
       ff="monospace"
       to={`/admin/templates/${String(templateId)}/versions/${String(version.id)}`}
-      // ⛔ Посилання на версію живе в рядку, що сам веде на картку шаблону:
-      // без цього клац по версії відкрив би версію і тут-таки картку.
+      // ⛔ The version link lives in a row that itself leads to the template card:
+      // without this a click on the version would open the version and the card right there too.
       onClick={(event) => event.stopPropagation()}
     >
       {versionLabel(version)}
@@ -188,14 +188,14 @@ export function TemplatesPage(): JSX.Element {
   );
 
   /*
-   * ⚠ Шість колонок макета: Template · Current version · Draft · Documents ·
-   * Updated · State. Чого сервер не віддає (момент правки чернетки), того в
-   * клітинках немає (`D15-06`): під чернеткою — хто і коли її СТВОРИВ.
+   * ⚠ Six mockup columns: Template · Current version · Draft · Documents ·
+   * Updated · State. What the server does not return (the moment the draft was edited) is absent from the
+   * cells (`D15-06`): under the draft — who and when CREATED it.
    */
   /*
-   * ⚠ Поля нового контракту (`TemplateListSummary`) необов'язкові: до нього
-   * сервер їх не віддає, і тоді колонки «Documents»/«Updated» і показник
-   * «documents using them» не малюються взагалі (`D15-06`), а не стоять нулями.
+   * ⚠ The fields of the new contract (`TemplateListSummary`) are optional: before it
+   * the server does not return them, and then the "Documents"/"Updated" columns and the metric
+   * "documents using them" are not drawn at all (`D15-06`), rather than shown as zeros.
    */
   const hasDocuments = rows?.some((row) => row.template.documentCount !== undefined) ?? false;
   const hasUpdated = rows?.some((row) => row.template.updatedAt !== undefined) ?? false;
@@ -207,12 +207,12 @@ export function TemplatesPage(): JSX.Element {
       minWidth: 200,
 
       /*
-       * ⛔ `UI-09`: код — ПОСИЛАННЯ на картку шаблону; без нього з переліку не
-       * було входу на сам шаблон. Два рядки, як у макеті: назва-посилання і
-       * код під нею; без назви посиланням стає сам код.
+       * ⛔ `UI-09`: the code is a LINK to the template card; without it there was no
+       * entry to the template itself from the list. Two lines, as in the mockup: name-link and
+       * the code under it; without a name the code itself becomes the link.
        *
-       * ⚠ `sortValue` явно: `render` дає вузол, сортувати треба за тим, що
-       * людина бачить першим рядком.
+       * ⚠ `sortValue` explicitly: `render` gives a node, and sorting must be by what
+       * the person sees as the first line.
        */
       render: (row) => {
         const link = (
@@ -243,7 +243,7 @@ export function TemplatesPage(): JSX.Element {
           return (
             <Group gap="xs" wrap="nowrap">
               {versionLink(row.template.id, row.current)}
-              {/* ✎ AC-14: «Appearance revision N» — технічний лічильник; у переліку його немає (лишається в деталях версії). */}
+              {/* ✎ AC-14: "Appearance revision N" — a technical counter; it is not in the list (it stays in the version details). */}
             </Group>
           );
         }
@@ -303,8 +303,8 @@ export function TemplatesPage(): JSX.Element {
       sortValue: (row) => row.state ?? '',
       render: (row) =>
         row.state === null ? null : row.state === 'Archived' ? (
-          // ⚠ Архів — стан ШАБЛОНУ, не версії: словник `project` має той самий
-          // `Archived` (muted), а в `version` його немає.
+          // ⚠ Archive is a TEMPLATE state, not a version one: the `project` dictionary has the same
+          // `Archived` (muted), while `version` does not have it.
           <StatusBadge kind="project" state="Archived" quiet />
         ) : (
           <StatusBadge kind="version" state={row.state} quiet />
@@ -318,9 +318,9 @@ export function TemplatesPage(): JSX.Element {
   const documents = rows === undefined ? null : documentCount(rows);
 
   /*
-   * ⚠ Смуга — лише з повних даних: показник «0 drafts», порахований до приходу
-   * версій, був би неправдою, а не нулем (`StatStrip`: нуль — це дані).
-   * «documents using them» — лише документи проєктів, видимих читачеві
+   * ⚠ The strip is only from complete data: a metric "0 drafts" computed before versions
+   * arrive would be untrue, not zero (`StatStrip`: zero is data).
+   * "documents using them" — only documents of projects visible to the reader
    * (`TemplateSummary.documentCount`).
    */
   const stats =
@@ -353,7 +353,7 @@ export function TemplatesPage(): JSX.Element {
         header={{
           title: t('templates.title'),
           count: rows?.length,
-          // Пояснення сторінки ЗАМІСТЬ пояснення маршруту; `<p>` у `<p>` теж зник (batch-2-a, дефект 3).
+          // Page explanation INSTEAD of the route explanation; `<p>` inside `<p>` also disappeared (batch-2-a, defect 3).
           description: t('templates.subtitle'),
           primary: editable
             ? { label: t('templates.create'), onClick: () => setCreating(true) }
@@ -375,8 +375,8 @@ export function TemplatesPage(): JSX.Element {
                   id: 'state',
                   label: t('templates.state'),
                   placeholder: t('templates.stateAll'),
-                  // ⚠ Ключі літералами: сторож `EndpointCoverageTests` має
-                  // бачити, які рядки каталогу доходять до екрана.
+                  // ⚠ Keys as literals: the `EndpointCoverageTests` guard must
+                  // see which catalog strings reach the screen.
                   options: [
                     { value: 'Published', label: t('status.version.Published') },
                     { value: 'Draft', label: t('status.version.Draft') },
@@ -391,12 +391,12 @@ export function TemplatesPage(): JSX.Element {
         }
         table={
           /*
-           * ⛔ Помилка версій підмішана до помилки переліку навмисно: інакше
-           * шаблони показувалися б без поточних версій — тобто «не
-           * опубліковано» замість «версії не завантажилися» (ФВ-14.22).
+           * ⛔ The versions error is deliberately mixed into the list error: otherwise
+           * templates would be shown without current versions — i.e. "not
+           * published" instead of "versions failed to load" (FV-14.22).
            *
-           * ⚠ `rows` — `undefined`, доки дані не прийшли: `?? []` перетворило б
-           * «ще не питали» на «порожньо» (`DataTable` тримає стани сам).
+           * ⚠ `rows` is `undefined` until data arrives: `?? []` would turn
+           * "not asked yet" into "empty" (`DataTable` holds the states itself).
            */
           <>
           <DataTable<TemplateListRow>
@@ -418,15 +418,15 @@ export function TemplatesPage(): JSX.Element {
               void versionsBatch.refetch();
             }}
           />
-          {/* PSS-19c / L4: перелік дочитано лише до запобіжника — сказано прямо. */}
+          {/* PSS-19c / L4: the list was read only up to the safety limit — stated outright. */}
           <TruncatedListNote list={templates.data} />
           </>
         }
       />
 
       <FormModal opened={creating} onClose={() => setCreating(false)} title={t('templates.create')}>
-        {/* ⚠ Код — це бізнес-ключ шаблону: за ним на нього посилаються
-            проєкти, і змінити його потім не можна. */}
+        {/* ⚠ The code is the template's business key: projects reference
+            the template by it, and it cannot be changed afterwards. */}
         <TextInput
           label={t('templates.code')}
           description={t('templates.codeHint')}
@@ -455,8 +455,8 @@ export function TemplatesPage(): JSX.Element {
             disabled={code.trim().length === 0 || !hasAnyText(name)}
             loading={create.isPending}
             onClick={() => {
-              // ⛔ B149 (KIT §6.9): діалог змонтований завжди, «Cancel» форму не скидає — кнопка закритого `Modal`
-              // (~200 мс у DOM) заводила шаблон уже після відмови.
+              // ⛔ B149 (KIT §6.9): the dialog is always mounted, "Cancel" does not reset the form — the button of the closed `Modal`
+              // (~200 ms in the DOM) created a template even after the cancel.
               if (!creating || create.isPending) return;
               create.mutate();
             }}
@@ -472,10 +472,10 @@ export function TemplatesPage(): JSX.Element {
 }
 
 /**
- * Четвертий показник смуги — лише коли сервер віддає лічильник документів.
+ * The fourth strip metric — only when the server returns the documents counter.
  *
- * ⚠ Окрема функція, а не умовний елемент масиву: `StatStripItems` — союз
- * кортежів (`L4` у типі), і масив із `null` у нього не вкладається.
+ * ⚠ A separate function, not a conditional array element: `StatStripItems` is a union
+ * of tuples (`L4` in the type), and an array with `null` does not fit it.
  */
 function withDocuments(
   documents: number | null,

@@ -8,11 +8,11 @@ import { securityEventsQuery } from '@/features/audit/api';
 import { testTheme } from '@/test/render';
 
 /**
- * ФВ-5.24: вкладка подій безпеки питає СВІЙ маршрут `/audit/security` із вікном сторінки й показує
- * відмову в доступі (`AccessDenied`) — читач журналу, якого раніше не було.
+ * FV-5.24: the security events tab asks for ITS OWN route `/audit/security` with the page window and shows
+ * an access denial (`AccessDenied`) - a log reader that did not exist before.
  *
- * ⛔ Предмет — адреса запиту (як у `AuditPage.structure.test.tsx`): вкладка, що намальована, але питає
- * не те, виглядає як «подій не було».
+ * ⛔ The subject is the request address (as in `AuditPage.structure.test.tsx`): a tab that is drawn but asks
+ * for the wrong thing looks like «there were no events».
  */
 const page = {
   items: [
@@ -101,16 +101,16 @@ describe('AuditPage: вкладка подій безпеки', () => {
       await screen.findByText('corr-123', {}, { timeout: SlowEnvTimeout });
       expect(screen.getAllByText('Access denied').length).toBeGreaterThan(0);
       expect(screen.getByText('Intruder')).toBeTruthy();
-      // ✎ debt-1109 x10: «Details» — читабельні пари, не сирий JSON (мутація: показати `detailsJson` — червоне).
+      // ✎ debt-1109 x10: «Details» - readable pairs, not raw JSON (mutation: show `detailsJson` - red).
       expect([...document.querySelectorAll('[data-audit-detail-row]')].map((row) => row.textContent)).toStrictEqual([
         'Code: ECR-AUTH-0403',
         'Method: GET',
         'Route: api/v1/audit/security',
       ]);
 
-      // ⛔ Мутація: у `AuditPage` замінити `!other` на `!structure` в `useCellChangePages(applied, !other)` —
-      // з'явиться другий запит (по партиціях `aud.CellChange`) заради невидимої таблиці.
-      // ✎ P-1124-4: варіанти фільтра типу події (`/audit/security/event-types`) — окремий легкий запит; журналів — рівно один.
+      // ⛔ Mutation: in `AuditPage` replace `!other` with `!structure` in `useCellChangePages(applied, !other)` -
+      // a second request appears (over the `aud.CellChange` partitions) for the sake of an invisible table.
+      // ✎ P-1124-4: event type filter options (`/audit/security/event-types`) - a separate light request; log requests - exactly one.
       const journals = seen.filter((url) => !url.includes('/event-types') && !url.includes('/audit/authors'));
       expect(journals).toHaveLength(1);
       expect(journals[0]).toContain('/api/v1/audit/security?');

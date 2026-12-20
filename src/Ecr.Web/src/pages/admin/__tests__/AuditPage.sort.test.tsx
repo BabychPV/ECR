@@ -10,12 +10,12 @@ import { clippedComment, CommentCellMaxChars } from '@/features/audit/WorkflowEv
 import { testTheme } from '@/test/render';
 
 /**
- * Журнали аудиту: порядок — серверний. Типово найновіші першими (параметра `sort` у запиті немає), заголовки
- * «Changed at» і «By user» перемикають порядок через `?sort=` і запит, `aria-sort` стоїть на активній колонці,
- * «показати ще» несе курсор того самого порядку, зміна порядку скидає курсор. Експорт CSV є на всіх вкладках.
+ * Audit logs: order is server-side. By default newest first (no `sort` parameter in the request), the headers
+ * «Changed at» and «By user» switch the order via `?sort=` and the request, `aria-sort` sits on the active column,
+ * «show more» carries the cursor of the same order, changing the order resets the cursor. CSV export is on all tabs.
  *
- * ⛔ Мутація: прибрати `sort` з `applied` у `AuditPage` — червоніє «заголовок перемикає порядок у запиті»;
- * прибрати `aria-sort` у `SortableTh` — червоніє перевірка доступності.
+ * ⛔ Mutation: remove `sort` from `applied` in `AuditPage` - «the header switches the order in the request» goes red;
+ * remove `aria-sort` in `SortableTh` - the accessibility check goes red.
  */
 const SlowEnvTimeout = 400_000;
 
@@ -285,7 +285,7 @@ describe('AuditPage: журнал комірок', () => {
       const withCursor = seen.find((u) => u.includes('cursor=CURSOR-1'))!;
       expect(new URLSearchParams(withCursor.split('?')[1]).get('sort')).toBe('UserAsc');
 
-      // Зміна порядку: наступний запит — без старого курсора.
+      // Order change: the next request - without the old cursor.
       const before = seen.length;
       fireEvent.click(within(header(/audit\.when/)).getByRole('button'));
       await waitFor(() => expect(seen.length).toBeGreaterThan(before));
@@ -362,11 +362,11 @@ describe('AuditPage: решта вкладок', () => {
       renderPage(`/admin/audit?view=workflow&${Base}`);
       await screen.findByText(/audit\.workflowAction\.Reject/, {}, { timeout: SlowEnvTimeout });
 
-      // Коментар — звичайний текст: розмітка не інтерпретується.
+      // The comment is plain text: markup is not interpreted.
       expect(screen.getByText('<b>not html</b>')).toBeTruthy();
       expect(document.querySelector('b')).toBeNull();
 
-      // Довгий — обрізаний у клітинці, повний у title.
+      // A long one - truncated in the cell, full in the title.
       const clipped = screen.getByText(`${'x'.repeat(CommentCellMaxChars)}…`);
       expect(clipped.closest('td')?.getAttribute('title')).toHaveLength(CommentCellMaxChars + 30);
 
