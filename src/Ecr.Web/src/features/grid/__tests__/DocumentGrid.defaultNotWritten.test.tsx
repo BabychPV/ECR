@@ -12,13 +12,13 @@ import { pendingSlice, resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * AN-39 / L8-15 (Q10=A / D-283). `defaultValue` порожньої комірки лише ПОКАЗУЄТЬСЯ: клік повз
- * редактор БЕЗ вводу (T4-03 повертає в `afteredit` саме його) нічого не пише й не відкриває
- * модалку підтвердження. Але ЯВНИЙ ввід значення, рівного default (`0` при default `0`), -
- * писати ТРЕБА: інакше це тиха незбережена правка.
+ * AN-39 / L8-15 (Q10=A / D-283). The `defaultValue` of an empty cell is only DISPLAYED: a click beside the
+ * editor WITHOUT input (T4-03 returns exactly that in `afteredit`) writes nothing and does not open the
+ * confirmation modal. But an EXPLICIT input of a value equal to the default (`0` with default `0`) -
+ * MUST be written: otherwise it is a silent unsaved edit.
  *
- * Заглушка сітки несе обгортку редактора: фокус на полі = відкриття редактора, подія `input` =
- * людина друкує.
+ * The grid stub carries the editor wrapper: focus on the field = editor opening, an `input` event =
+ * the person is typing.
  */
 
 let edited = '5';
@@ -77,7 +77,7 @@ function column(): ColumnDto {
   };
 }
 
-/** `C1` порожня на сервері, є default. */
+/** `C1` is empty on the server, has a default. */
 function sliceFixture(): TableSliceDto {
   return {
     cellConfirmations: withConfirmation ? { 'r1:C1': 'Outside the permit window' } : {},
@@ -153,7 +153,7 @@ async function show(options: { val: string; def: string; type?: string; confirm?
   await screen.findByTestId('revogrid-stub');
 }
 
-/** Відкриття редактора: фокус на його полі. */
+/** Editor opening: focus on its field. */
 function openEditor(): HTMLElement {
   const input = screen.getByTestId('editor-input');
   fireEvent.focusIn(input);
@@ -166,8 +166,8 @@ function clickAway(): void {
 }
 
 /*
- * ⛔ Знімок колонки — змінні модуля, і `show()` їх переписує. Без скидання тест `captureEdit`
- * під `--sequence.shuffle` після сусіда з default `0`/`N/A` читав чужий default і червонів.
+ * ⛔ The column snapshot is module variables, and `show()` overwrites them. Without a reset the `captureEdit` test
+ * under `--sequence.shuffle`, after a neighbour with default `0`/`N/A`, read a foreign default and went red.
  */
 beforeEach(() => {
   edited = '5';
@@ -215,7 +215,7 @@ describe('L8-15: default порожньої комірки', () => {
   });
 
   it('список: клік повз без вибору - не записано; явний вибір значення, рівного default, - записано', async () => {
-    // Без вибору: те саме, що «відкрив і клік повз» (редактор списку подій вводу не шле).
+    // Without a choice: the same as "opened and clicked beside" (the list editor sends no input events).
     await show({ val: '5', def: '5', confirm: false });
     openEditor();
     clickAway();
@@ -224,7 +224,7 @@ describe('L8-15: default порожньої комірки', () => {
     cleanup();
     resetPending();
 
-    // Явний вибір: редактор списку шле `ExplicitCommitEvent` перед save().
+    // Explicit choice: the list editor sends `ExplicitCommitEvent` before save().
     await show({ val: '5', def: '5', confirm: false });
     fireEvent(openEditor(), new CustomEvent(ExplicitCommitEvent, { bubbles: true }));
     clickAway();

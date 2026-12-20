@@ -5,11 +5,11 @@ import { renderWithMantine } from '@/test/render';
 import { ConflictPanel } from '../ConflictPanel';
 
 /**
- * doc-flow-ui-polish AC-1: у діалозі конфлікту рядок названо людською мовою, а не службовим ключем (GUID), чуже значення
- * стоїть поруч із автором і часом.
+ * doc-flow-ui-polish AC-1: in the conflict dialog the row is named in human language, not by the service key (GUID), the other's value
+ * stands next to the author and time.
  *
- * ⛔ Рядок, доданий користувачем, має ключ-GUID, а підпису (`label`) не має: сітка віддавала панелі сам ключ, і людина
- * читала «32 символи hex» замість «Row N».
+ * ⛔ A row added by a user has a GUID key and no label (`label`): the grid gave the panel the key itself, and the person
+ * read "32 hex characters" instead of "Row N".
  */
 
 const Guid = '3f2a9c1b7d4e48a6b5c0d1e2f3a4b5c6';

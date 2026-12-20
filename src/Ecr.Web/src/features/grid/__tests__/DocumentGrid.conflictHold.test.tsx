@@ -10,13 +10,13 @@ import { pendingSlice, resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * Конфлікт версії рядка (`409`) більше не блокує наступні пакети.
+ * A row version conflict (`409`) no longer blocks the following batches.
  *
- * ⛔ Правка, що отримала `409`, не утримувалась: автозбереження везло її з
- * кожним наступним пакетом, сервер відхиляв його цілком — той самий клас, що
- * `V-01`, лише з іншим кодом. Тепер конфліктна правка тримається, доки людина
- * її не розв'яже (Retry або нова правка комірки). Перелік розбіжностей
- * (`grid.conflictTitle`) показується як і раніше.
+ * ⛔ An edit that got `409` was not held: autosave carried it with
+ * every following batch, the server rejected it entirely — the same class as
+ * `V-01`, only with a different code. Now the conflicting edit is held until the person
+ * resolves it (Retry or a new edit of the cell). The list of discrepancies
+ * (`grid.conflictTitle`) is shown as before.
  */
 
 type CellProps = { class?: string; title?: string; 'data-cell-state'?: string };
@@ -80,7 +80,7 @@ const Table = 1;
 const Period = 202609;
 const Refusal = 'Комірку вже змінив інший користувач.';
 
-/** Людина розв'язала конфлікт — сервер більше не відхиляє `r1:C1`. */
+/** The person resolved the conflict — the server no longer rejects `r1:C1`. */
 let allowC1 = false;
 
 function column(code: string, ordinal: number): ColumnDto {
@@ -126,7 +126,7 @@ interface SentCell {
   value: unknown;
 }
 
-/** Кожен PATCH: що в ньому було і що відповів «сервер». */
+/** Each PATCH: what was in it and what the "server" replied. */
 const patches: { cells: SentCell[]; status: number }[] = [];
 
 function cellsOf(body: string): SentCell[] {
@@ -148,8 +148,8 @@ function mockServer(): void {
       if (init?.method === 'PATCH') {
         const cells = cellsOf(String(init.body));
 
-        // ⛔ Конфлікт версії: чужа правка вже змінила `r1:C1` — пакет, що несе
-        // цю комірку, відхиляється ЦІЛКОМ (`ECR-CELL-0409`) з переліком розбіжностей.
+        // ⛔ Version conflict: someone else's edit already changed `r1:C1` — a batch carrying
+        // this cell is rejected ENTIRELY (`ECR-CELL-0409`) with a list of discrepancies.
         if (cells.some((cell) => cell.rowKey === 'r1' && cell.columnCode === 'C1') && !allowC1) {
           patches.push({ cells, status: 409 });
 
@@ -219,7 +219,7 @@ async function wait(ms: number): Promise<void> {
   });
 }
 
-/** Дебаунс 500 мс + оберт до мок-сервера. */
+/** 500 ms debounce + a round trip to the mock server. */
 const passDebounce = (): Promise<void> => wait(900);
 
 
@@ -241,7 +241,7 @@ describe('409: конфліктна правка не їде з наступни
 
     expect(patches[0]?.status).toBe(409);
 
-    // Поведінка конфлікту для людини — та сама: перелік розбіжностей.
+    // The conflict behaviour for the person is the same: the list of discrepancies.
     expect(screen.getByText(/grid.conflictTitle/)).toBeTruthy();
     expect(screen.getByTestId('cell-r1:C1').dataset['class']).toContain('ecr-cell-save-error');
 

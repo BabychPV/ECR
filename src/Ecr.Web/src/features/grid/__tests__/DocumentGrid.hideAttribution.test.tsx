@@ -10,9 +10,9 @@ import { DocumentGrid } from '../DocumentGrid';
 import { RevoGridDefaults } from '../revoGridDefaults';
 
 /**
- * ✎ Рішення людини 24.11 («прибери цей атрибут також»): позначка «RevoGrid» (посилання rv-grid.com/guide/attribution)
- * під сіткою документа прибирається штатною властивістю бібліотеки `hideAttribution` (MIT, @revolist/revogrid 4.11) —
- * не CSS. Спільні умовчання `RevoGridDefaults` несуть її для КОЖНОЇ сітки (документ і стенди).
+ * ✎ Human decision 24.11 ("remove this attribute too"): the "RevoGrid" mark (link rv-grid.com/guide/attribution)
+ * under the document grid is removed by the library's standard property `hideAttribution` (MIT, @revolist/revogrid 4.11) —
+ * not CSS. The shared defaults `RevoGridDefaults` carry it for EVERY grid (document and stands).
  */
 
 vi.mock('@revolist/react-datagrid', () => ({
@@ -72,7 +72,7 @@ describe('позначка RevoGrid прибрана штатною власти
       import: 'default',
       eager: true,
     });
-    // Монтування — `<RevoGrid` з атрибутами (пробіл/перенос); згадки в коментарях — `<RevoGrid>`.
+    // Mounting is `<RevoGrid` with attributes (space/newline); mentions in comments are `<RevoGrid>`.
     const grids = Object.entries(sources).filter(([, text]) => /<RevoGrid\s/.test(text));
 
     expect(grids.length).toBeGreaterThanOrEqual(3);

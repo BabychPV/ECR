@@ -1,63 +1,63 @@
 import type { PatchCellsRequest, PatchCellsResponse, RowDto, TableSliceDto } from '@/api/types';
 
 /**
- * Застосування відповіді `PATCH` до вже прочитаного зрізу (`CL-01`,
+ * Applying a `PATCH` response to an already-read slice (`CL-01`,
  * `DIRECTIVE-14-ARCH.md` §3.5).
  *
- * ⛔ Що тут виправляється. `useCellPatch` після **кожного** успішного
- * збереження робив `invalidateQueries(['table-slice', id, period])` — тобто
- * автозбереження коштувало `PATCH` **плюс найважчий `GET` системи**
- * (`GetTableSliceHandler`, бюджет p95 1.5 с на 500×60). При автозбереженні
- * раз на 500 мс один оператор давав до двох повних читань зрізу на секунду.
+ * ⛔ What is fixed here. After **every** successful save `useCellPatch`
+ * did `invalidateQueries(['table-slice', id, period])` — so
+ * autosave cost a `PATCH` **plus the heaviest `GET` of the system**
+ * (`GetTableSliceHandler`, budget p95 1.5 s at 500×60). With autosave
+ * every 500 ms a single operator caused up to two full slice reads per second.
  *
- * ⛔ І цей `GET` навіть не досягав мети. Перерахунок ставиться в чергу й іде
- * АСИНХРОННО (`PatchCellsHandler` → `EnqueueAsync`), тож відповідь на
- * негайний перезапит приходила здебільшого РАНІШЕ за нього — зі старими
- * обчисленими значеннями. Тобто платили найдорожчим запитом системи за дані,
- * які й так доведеться перечитувати.
+ * ⛔ And that `GET` did not even reach its goal. Recalculation is queued and runs
+ * ASYNCHRONOUSLY (`PatchCellsHandler` → `EnqueueAsync`), so the response to the
+ * immediate refetch mostly arrived EARLIER than it — with the old
+ * computed values. That is, we paid the most expensive request of the system for data
+ * that has to be re-read anyway.
  *
- * ⚠ Все, що потрібно показати одразу, вже є у відповіді й у самому запиті:
- * власні значення оператора (їх він і ввів) і нові `rowVersions`. Округлення
- * при вставці теж уже враховане — `rounding.ts` округлює ДО надсилання, тож у
- * запиті лежить саме те число, що пішло на сервер (`ФВ-9.16c`, `D-116`).
+ * ⚠ Everything that must be shown at once is already in the response and in the request itself:
+ * the operator's own values (what they typed) and the new `rowVersions`. Rounding
+ * on paste is also already accounted for — `rounding.ts` rounds BEFORE sending, so the
+ * request holds exactly the number that went to the server (`ФВ-9.16c`, `D-116`).
  *
- * ⚠ Обчислені колонки цим шляхом НЕ оновлюються, і це чесно названо, а не
- * приховано: їх приносить перерахунок, за яким клієнт зможе стежити лише
- * тоді, коли `PatchCellsResponse` понесе ідентифікатор задачі. Зараз контракт
- * його не має (`schema.d.ts`: `appliedCells`, `rowVersions`, `validation` — і
- * все), тож друга половина `CL-01` — серверна зміна й окремий рядок плану.
+ * ⚠ Computed columns are NOT updated this way, and this is stated honestly, not
+ * hidden: they are brought by the recalculation, which the client can follow only
+ * when `PatchCellsResponse` carries a job identifier. Currently the contract
+ * does not have it (`schema.d.ts`: `appliedCells`, `rowVersions`, `validation` — and
+ * nothing else), so the second half of `CL-01` is a server change and a separate plan item.
  */
 
 /**
- * Новий зріз із застосованими правками батчу.
+ * A new slice with the batch's edits applied.
  *
- * ⚠ Повертає **новий** об'єкт (і нові об'єкти лише для зачеплених рядків):
- * TanStack Query порівнює посилання, і мутація на місці лишила б сітку з
- * тими самими даними на екрані.
+ * ⚠ Returns a **new** object (and new objects only for the affected rows):
+ * TanStack Query compares references, and an in-place mutation would leave the grid with
+ * the same data on screen.
  *
- * ⚠ Рядок, якого в зрізі немає (створення рядка динамічної таблиці), мовчки
- * пропускається: у відповіді немає ні `ordinal`, ні `rowKind`, ні підпису, а
- * вигаданий рядок у сітці — гірше за рядок, який з'явиться після
- * перечитування (`DocumentGrid` робить його сам, `addRow.onSuccess`).
+ * ⚠ A row that is not in the slice (creating a dynamic-table row) is silently
+ * skipped: the response has no `ordinal`, `rowKind` or label, and
+ * an invented row in the grid is worse than a row that appears after
+ * re-reading (`DocumentGrid` does it itself, `addRow.onSuccess`).
  */
 export function applyPatchToSlice(
   slice: TableSliceDto,
   request: PatchCellsRequest,
   response: PatchCellsResponse,
-  // ✎ D-461: хто поставив ручне значення (ім'я з `/me`) і коли — для підказки до перечитування зрізу.
+  // ✎ D-461: who set the manual value (name from `/me`) and when — for the tooltip until the slice is re-read.
   author: string | null = null,
   now: Date = new Date(),
 ): TableSliceDto {
-  // ⚠ Чужий зріз не чіпаємо: батч адресується екземпляру таблиці, і
-  // застосувати його до сусіднього означало б показати числа не в тій
-  // таблиці. Дешева перевірка, яка ловить помилку виклику, а не даних.
+  // ⚠ We do not touch a foreign slice: the batch is addressed to a table instance, and
+  // applying it to a neighbouring one would show numbers in the wrong
+  // table. A cheap check that catches a call error, not a data error.
   if (slice.tableInstanceId !== request.tableInstanceId) return slice;
 
   const byRowKey = new Map(request.rows.map((row) => [row.rowKey, row] as const));
   if (byRowKey.size === 0) return slice;
 
-  // HSE401: перегляд рядково-локальних формул (`computedCells`) - похідні колонки (Компонент/Фаза за кодом) з'являються
-  // одразу; фоновий перерахунок лишається істиною і перепише їх тим самим значенням.
+  // HSE401: preview of row-local formulas (`computedCells`) - derived columns (Component/Phase by code) appear
+  // at once; the background recalculation remains the truth and will overwrite them with the same value.
   const computedByRow = new Map<string, NonNullable<PatchCellsResponse['computedCells']>>();
   for (const cell of response.computedCells ?? []) {
     const list = computedByRow.get(cell.rowKey) ?? [];
@@ -65,8 +65,8 @@ export function applyPatchToSlice(
     computedByRow.set(cell.rowKey, list);
   }
 
-  // ✎ D-603: повернення до PI сервер записує в ТІЙ САМІЙ транзакції останнім значенням PI (`SourceRestored`), тож
-  // комірка одразу показує його (воно вже є в зрізі, `sourceCells`), а не порожнечу до перечитування.
+  // ✎ D-603: on returning to PI the server writes, in the SAME transaction, the last PI value (`SourceRestored`), so
+  // the cell shows it at once (it is already in the slice, `sourceCells`), not emptiness until the re-read.
   const piRestored = piRestoresOf(slice, request);
 
   let changed = false;
@@ -84,10 +84,10 @@ export function applyPatchToSlice(
         piRestored.get(row.rowKey),
       ),
 
-      // ⚠ Версія — З ВІДПОВІДІ, і лише якщо сервер її назвав. Лишити стару
-      // означало б, що наступний патч того самого рядка піде зі старим
-      // `baseVersion` і дістане 409 на власних змінах — той самий конфлікт
-      // із самим собою, від якого застерігає `useCellPatch`.
+      // ⚠ The version is FROM THE RESPONSE, and only if the server named it. Keeping the old one
+      // would mean the next patch of the same row goes with the old
+      // `baseVersion` and gets 409 on its own changes — the same conflict
+      // with itself that `useCellPatch` warns about.
       rowVersion: response.rowVersions[row.rowKey] ?? row.rowVersion,
     } satisfies RowDto;
   });
@@ -101,8 +101,8 @@ export function applyPatchToSlice(
 }
 
 /**
- * ✎ D-603: комірки батчу, що повертаються до PI (видалення в ручній комірці з прив'язкою), → значення PI з зрізу.
- * Значення PI ще немає — комірки тут немає (лишається порожньою, як і на сервері).
+ * ✎ D-603: batch cells that return to PI (deleting in a manual cell with a binding) → the PI value from the slice.
+ * There is no PI value yet — there is no cell here (it stays empty, as on the server).
  */
 function piRestoresOf(
   slice: TableSliceDto,
@@ -131,8 +131,8 @@ function piRestoresOf(
 }
 
 /**
- * ✎ D-461: позначки ручних значень після батчу — те саме, що записав сервер: значення з причиною — ручне,
- * видалення в ручній комірці — формулу повернуто (позначка знімається; число принесе перерахунок).
+ * ✎ D-461: manual-value marks after the batch — the same as what the server wrote: a value with a reason is manual,
+ * deleting in a manual cell — the formula is restored (the mark is removed; the number comes with the recalculation).
  */
 function withManualCells(
   info: NonNullable<TableSliceDto['formulaOverride']>,
@@ -149,7 +149,7 @@ function withManualCells(
 
       if (typeof reason === 'string' && !cell.isEmpty && cell.value !== null && cell.value !== undefined) {
         manual ??= { ...info.manualCells };
-        // ✎ D-603: ручне замість PI сітка впізнає за прив'язкою (`sourceCells`); `source`/`piValue` принесе перечитаний зріз.
+        // ✎ D-603: the grid recognises manual-instead-of-PI by the binding (`sourceCells`); `source`/`piValue` come with the re-read slice.
         manual[key] = { reason, setBy: author, setAt: now.toISOString() };
         continue;
       }
@@ -164,7 +164,7 @@ function withManualCells(
   return manual === null ? info : { ...info, manualCells: manual };
 }
 
-/** HSE401: значення обчислених комірок перегляду поверх рядка (`null` - комірку очищено). */
+/** HSE401: values of the view's computed cells over the row (`null` - the cell is cleared). */
 function applyComputed(
   cells: Record<string, unknown>,
   computed: readonly { columnCode: string; value?: unknown }[] | undefined,
@@ -178,15 +178,15 @@ function applyComputed(
 }
 
 /**
- * Значення комірок рядка після батчу.
+ * Cell values of the row after the batch.
  *
- * ⛔ Три різні наміри `R-B4` розрізняються й тут, бо інакше локальне
- * застосування розійшлося б із тим, що записав сервер:
- *   • `isEmpty: true` — **явна порожнеча**: ключ присутній зі значенням `null`;
- *   • `value: null` без `isEmpty` — **стерти**: ключа немає взагалі;
- *   • решта — значення як є.
- * Різниця між «тут свідомо порожньо» і «не заповнювали» видима в сітці
- * (`emptiness.ts`) і в подачі аркуша, тож злити їх не можна навіть у кеші.
+ * ⛔ The three different `R-B4` intents are distinguished here too, because otherwise local
+ * application would diverge from what the server wrote:
+ *   • `isEmpty: true` — **explicit emptiness**: the key is present with value `null`;
+ *   • `value: null` without `isEmpty` — **erase**: no key at all;
+ *   • the rest — the value as is.
+ * The difference between "deliberately empty here" and "not filled in" is visible in the grid
+ * (`emptiness.ts`) and in the sheet output, so they cannot be merged even in the cache.
  */
 function applyCells(
   current: Record<string, unknown>,
