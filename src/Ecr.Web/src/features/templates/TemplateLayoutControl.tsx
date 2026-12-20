@@ -8,20 +8,20 @@ import { t } from '@/shared/i18n';
 import { Hint } from '@/shared/ui/Hint';
 import { showApiError, showDone } from '@/shared/ui/notify';
 
-/** Розкладка версії шаблону (D-474): копія на місяць або рік із місяцями в колонках. */
+/** The template version layout (D-474): a copy per month or year with months in columns. */
 export type TemplateLayout = components['schemas']['TemplateLayout'];
 
 type SetTemplateLayoutRequest = components['schemas']['SetTemplateLayoutRequest'];
 type TemplateLayoutDto = components['schemas']['TemplateLayoutDto'];
 
-/** Порядок варіантів у списку: наявна поведінка першою. */
+/** The order of options in the list: the existing behaviour first. */
 const Layouts: readonly TemplateLayout[] = ['PerMonthCopies', 'YearWithMonthColumns'];
 
 /**
- * ✎ D-474: `PUT /template-versions/{id}/layout` `{ layout }`, право `Template.Edit`.
+ * ✎ D-474: `PUT /template-versions/{id}/layout` `{ layout }`, the `Template.Edit` right.
  *
- * ⛔ Лише чернетка без документів: інакше сервер відповідає `409 ECR-SCHM-0409`
- * (`err.ECR-SCHM-0409.templateLayoutBreaking`) — текст відмови показує загальний шлях `showApiError`.
+ * ⛔ Only a draft without documents: otherwise the server answers `409 ECR-SCHM-0409`
+ * (`err.ECR-SCHM-0409.templateLayoutBreaking`) — the refusal text is shown by the general `showApiError` path.
  */
 export function setTemplateLayout(templateVersionId: number, layout: TemplateLayout): Promise<TemplateLayoutDto> {
   return apiFetch<TemplateLayoutDto>(`/api/v1/template-versions/${String(templateVersionId)}/layout`, {
@@ -32,7 +32,7 @@ export function setTemplateLayout(templateVersionId: number, layout: TemplateLay
 }
 
 /**
- * Підпис розкладки — ЛІТЕРАЛАМИ ключів (сторож каталогу `EndpointCoverageTests` читає лише літерали).
+ * The layout label — as LITERALS of keys (the catalog guard `EndpointCoverageTests` reads only literals).
  */
 export function templateLayoutLabel(layout: TemplateLayout): string {
   return layout === 'YearWithMonthColumns'
@@ -41,14 +41,14 @@ export function templateLayoutLabel(layout: TemplateLayout): string {
 }
 
 /**
- * «Layout» версії шаблону в конструкторі (D-474, п. 2).
+ * The "Layout" of a template version in the constructor (D-474, item 2).
  *
- * ⚠ Чернетка з правом `Template.Edit` (`editable`) — список із двох варіантів, запис одразу при виборі (як решта
- * властивостей версії, окремої кнопки «Зберегти» немає). Опублікована / виведена з обігу версія — значок лише для
- * читання з підказкою (розкладка змінюється лише новою версією).
+ * ⚠ A draft with the `Template.Edit` right (`editable`) — a list of two options, written at once on choosing (like the other
+ * version properties, there is no separate "Save" button). A published / retired version — a read-only
+ * badge with a hint (the layout changes only with a new version).
  *
- * ⚠ Після запису перечитуються структура версії (`templates.version`) і обидва переліки версій
- * (`allVersionsOf`, `allVersionsBatch`): рядок переліку теж несе `layout`. Другого ключа кешу немає.
+ * ⚠ After the write the version structure (`templates.version`) and both version lists
+ * (`allVersionsOf`, `allVersionsBatch`) are re-read: a list row carries `layout` too. There is no second cache key.
  */
 export function TemplateLayoutControl({
   templateVersionId,
@@ -83,8 +83,8 @@ export function TemplateLayoutControl({
         <Text size="sm" c="dimmed">
           {t('template.layout.label')}
         </Text>
-        {/* ⛔ `Hint`, не `Tooltip` Mantine: той тягне `@floating-ui/react` у вхідний чанк (+4.5 КБ gzip на КОЖЕН
-            маршрут; CI 43021468537 — `DocumentsPage` 253.0 КБ при межі 250, D-132). */}
+        {/* ⛔ `Hint`, not Mantine `Tooltip`: that one pulls `@floating-ui/react` into the entry chunk (+4.5 KB gzip on EVERY
+            route; CI 43021468537 — `DocumentsPage` 253.0 KB with the 250 limit, D-132). */}
         <Hint label={t('template.layout.hint')} focusable>
           <Badge variant="light" color="gray" data-template-layout-value={layout}>
             {templateLayoutLabel(layout)}
@@ -94,7 +94,7 @@ export function TemplateLayoutControl({
     );
   }
 
-  // ⚠ Поки запис іде — показуємо щойно вибране; відмова повертає значення сервера (`layout` не змінився).
+  // ⚠ While the write is in flight — we show the just chosen value; a refusal returns the server value (`layout` did not change).
   const shown = save.isPending ? (save.variables ?? layout) : layout;
 
   return (

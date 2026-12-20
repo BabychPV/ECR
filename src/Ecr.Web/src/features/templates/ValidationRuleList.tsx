@@ -6,14 +6,14 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { listValidationRules, validationRulesKey } from './validationRuleApi';
 
 /**
- * Наявні правила валідації таблиці — з кнопкою видалення на кожному (X-15).
+ * Existing table validation rules — with a delete button on each (X-15).
  *
- * ⛔ Доти діалог видаляв правило КОДОМ, введеним у текстове поле: перелік
- * правил не віддавав жоден маршрут, і людина мала пам'ятати код, якого екран
- * ніде не показував. Саме видалення підтверджує викликач (`ConfirmModal`).
+ * ⛔ Before this the dialog deleted a rule by a CODE entered in a text field: no route
+ * returned the rule list, and a person had to remember a code that the screen
+ * never showed. The deletion itself is confirmed by the caller (`ConfirmModal`).
  *
- * ⚠ Порядок гілок той самий, що в `AsyncBoundary`: `error` → `isPending` →
- * дані; порожній перелік — окреме речення, а не порожня таблиця.
+ * ⚠ The branch order is the same as in `AsyncBoundary`: `error` → `isPending` →
+ * data; an empty list is a separate sentence, not an empty table.
  */
 export function ValidationRuleList({
   templateVersionId,
@@ -26,7 +26,7 @@ export function ValidationRuleList({
   tableDefId: number;
   disabled: boolean;
 
-  /** Код правила, видалення якого зараз іде; `null` — жодного. */
+  /** The code of the rule being deleted now; `null` — none. */
   deletingCode: string | null;
   onDelete: (code: string) => void;
 }): JSX.Element {

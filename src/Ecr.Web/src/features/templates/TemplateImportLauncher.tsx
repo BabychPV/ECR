@@ -1,17 +1,17 @@
 import { lazy, Suspense, useState, type JSX } from 'react';
 import { can, useSession } from '@/shared/session/useSession';
 
-// ⚠ Діалог — ледачим `import()`: він потрібен лише після кліку «Імпортувати шаблон» і не має ваги в чанку сторінки (D-132).
+// ⚠ The dialog is a lazy `import()`: it is needed only after the click "Import template" and has no weight in the page chunk (D-132).
 const TemplateImportDialog = lazy(async () => ({
   default: (await import('./TemplateImportDialog')).TemplateImportDialog,
 }));
 
 /**
- * Керування діалогом імпорту пакета шаблону: `open()` відкриває, `dialog` — вузол для сторінки.
+ * The template package import dialog control: `open()` opens, `dialog` — the node for the page.
  *
- * ⛔ Дія видима лише з `Template.Import` (`allowed`); сервер перевіряє право сам і ДО читання тіла.
+ * ⛔ The action is visible only with `Template.Import` (`allowed`); the server checks the right itself and BEFORE reading the body.
  *
- * ⚠ Діалог монтується заново на кожне відкриття: файл, вибір згод і звіт щоразу з нуля.
+ * ⚠ The dialog is mounted anew on every opening: the file, consent choice and report start from scratch each time.
  */
 export function useTemplateImport(): {
   readonly allowed: boolean;

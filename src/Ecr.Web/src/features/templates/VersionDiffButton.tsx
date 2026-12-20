@@ -10,17 +10,17 @@ const loadDialog = () => import('./VersionDiff');
 const VersionDiffDialog = lazy(async () => ({ default: (await loadDialog()).VersionDiffDialog }));
 
 /**
- * Кнопка «Порівняти» шапки конструктора версії — та сама, що в `VersionDiff`, але діалог за `import()`.
+ * The "Compare" button of the version constructor header — the same as in `VersionDiff`, but the dialog is behind `import()`.
  *
- * ⛔ Причина — бюджет маршруту (`D-132`): діалог тягнув `Select` (Combobox, опції, `CheckIcon` — ~6 КБ gzip),
- * а відкривають його одиниці з тих, хто відкриває версію. Поведінка та сама, що у `VersionDiff`:
+ * ⛔ The reason is the route budget (`D-132`): the dialog pulled `Select` (Combobox, options, `CheckIcon` — ~6 KB gzip),
+ * and only a few of those who open a version open it. The behaviour is the same as in `VersionDiff`:
  *
- * - прапорець `mounted` односторонній — доки не відкривали, діалогу в дереві немає (закрита `Modal` і так
- *   нічого не малює); відкрили раз — далі він стоїть, як і доти: анімація закриття ціла, обрана друга версія
- *   переживає закриття;
- * - `fallback={null}`: чанк із того самого походження приходить за десятки мілісекунд, а заглушка-копія
- *   діалогу перемонтувала б його посеред вводу;
- * - чанк вантажиться заздалегідь, щойно курсор чи фокус на кнопці, — до натискання він уже в кеші.
+ * - the `mounted` flag is one-way — until opened, the dialog is not in the tree (a closed `Modal` draws
+ *   nothing anyway); once opened — it stays, as before: the closing animation is intact, the chosen second version
+ *   survives closing;
+ * - `fallback={null}`: the chunk from the same origin arrives in tens of milliseconds, and a placeholder copy of
+ *   the dialog would remount it in the middle of input;
+ * - the chunk is loaded in advance, as soon as the cursor or focus is on the button — by the press it is already in the cache.
  */
 export function VersionDiffButton({
   templateVersionId,
@@ -31,7 +31,7 @@ export function VersionDiffButton({
 }): JSX.Element {
   const [opened, setOpened] = useState(false);
   const [mounted, setMounted] = useState(false);
-  // ⚠ Невдале передзавантаження мовчить: `lazy` при відкритті спробує сам і покаже помилку межі.
+  // ⚠ A failed preload stays silent: `lazy` will try itself on opening and show the boundary error.
   const preload = (): void => void loadDialog().catch(() => undefined);
 
   return (

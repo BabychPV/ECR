@@ -8,9 +8,9 @@ import { rowKindLabel } from './enumLabels';
 import { type RowBlocker, type RowDraft, RowKindOptions, whyCannotSaveRow } from './row';
 
 /**
- * Форма рядка фіксованої таблиці — третій вертикальний зріз авторства
+ * The fixed table row form — the third vertical slice of template structure
  * структури шаблону (`W5.2`), за зразком `SheetEditor.tsx` (`ФВ-2.1`,
- * `W5.0`) і `ColumnEditor.tsx`.
+ * `W5.0`) and `ColumnEditor.tsx`.
  */
 export function RowEditor({
   draft,
@@ -27,15 +27,15 @@ export function RowEditor({
   onChange: (next: RowDraft) => void;
   onSubmit: () => void;
   onCancel: () => void;
-  /** Рядки тієї самої таблиці — кандидати в батьківські (B-13); сам рядок відкидається тут. */
+  /** Rows of the same table — parent candidates (B-13); the row itself is dropped here. */
   parentRows?: readonly { readonly rowKey: string; readonly label: string | null; readonly parentRowKey?: string | null | undefined }[];
 }): JSX.Element {
   const blocker = whyCannotSaveRow(draft);
 
-  // ✎ B-13 (P-1206-FULL-UI-PASS): батьківський рядок — вибір зі списку рядків таблиці, а не вільний текст ключа, який
-  // треба було пам'ятати напам'ять. Ключ, якого вже немає серед рядків (старі дані), лишається варіантом — щоб його
-  // було видно й можна було зняти.
-  // ✎ fx-native-selects-rest AC-2: нащадки рядка теж відкидаються — батько-нащадок дав би цикл.
+  // ✎ B-13 (P-1206-FULL-UI-PASS): the parent row is a choice from the table row list, not a free-text key that
+  // had to be remembered by heart. A key that is no longer among the rows (old data) stays an option — so that it
+  // is visible and can be cleared.
+  // ✎ fx-native-selects-rest AC-2: the row's descendants are dropped too — a parent-descendant would make a cycle.
   const descendants = new Set<string>([draft.rowKey]);
   for (let grew = true; grew; ) {
     grew = false;
@@ -54,7 +54,7 @@ export function RowEditor({
     parentOptions.push({ value: parentKey, label: parentKey });
   }
   const parentValue = parentKey.length === 0 ? null : parentKey;
-  // Перелік рядків — на клієнті: Enter бере єдиний збіг, Esc повертає пошук до обраного (`useSearchSelect`).
+  // The row list is on the client: Enter takes the single match, Esc returns the search to the chosen one (`useSearchSelect`).
   const parentSearch = useSearchSelect(parentOptions, parentValue);
 
   return (
@@ -131,7 +131,7 @@ export function RowEditor({
   );
 }
 
-/** Підпис причини, з якої зберегти ще не можна. */
+/** The label of the reason why saving is not possible yet. */
 function blockerLabel(blocker: RowBlocker): string {
   switch (blocker) {
     case 'RowKey':

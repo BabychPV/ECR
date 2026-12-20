@@ -4,18 +4,18 @@ import type { ValidationRuleDraft } from './validationRule';
 
 /**
  * Звернення редактора правил валідації (W5.4, продовження `ФВ-2.1` на
- * `ValidationRule`, за зразком `sheetApi.ts`).
+ * `ValidationRule`, modelled on `sheetApi.ts`).
  *
- * ⚠ Правило адресується ТАБЛИЦЕЮ (`tableDefId`) і кодом, а не лише кодом:
- * код правила унікальний лише в межах однієї таблиці
- * (`UQ_ValidationRule` на `(TableDefId, Code)`).
+ * ⚠ A rule is addressed by the TABLE (`tableDefId`) and the code, not by the code alone:
+ * a rule code is unique only within one table
+ * (`UQ_ValidationRule` on `(TableDefId, Code)`).
  */
 
 /**
- * Записує правило; створює його, якщо коду в цій таблиці ще немає.
+ * Writes a rule; creates it if the code does not exist in this table yet.
  *
- * ⚠ `PUT`, а не `POST`: адресою правила є код у межах таблиці, і задає його
- * викликач (`D2-147`) — та сама форма, що й `saveSheet`.
+ * ⚠ `PUT`, not `POST`: the rule address is the code within a table, and the
+ * caller sets it (`D2-147`) — the same shape as `saveSheet`.
  */
 export function saveValidationRule(
   templateVersionId: number,
@@ -33,8 +33,8 @@ export function saveValidationRule(
 }
 
 /**
- * Правила таблиці (X-15): діалог показує їх переліком і видаляє вибране —
- * доти видалення йшло введеним з пам'яті кодом, якого екран не показував.
+ * Table rules (X-15): the dialog shows them as a list and deletes the chosen one —
+ * before that deletion went by a code typed from memory that the screen did not show.
  */
 export function listValidationRules(templateVersionId: number, tableDefId: number): Promise<ValidationRuleDto[]> {
   return apiFetch<ValidationRuleDto[]>(
@@ -42,7 +42,7 @@ export function listValidationRules(templateVersionId: number, tableDefId: numbe
   );
 }
 
-/** Ключ запиту {@link listValidationRules} — локальний, єдиний споживач поруч. */
+/** The {@link listValidationRules} query key — local, the only consumer is next to it. */
 export function validationRulesKey(
   templateVersionId: number,
   tableDefId: number,
@@ -50,7 +50,7 @@ export function validationRulesKey(
   return ['templates', 'validationRules', templateVersionId, tableDefId] as const;
 }
 
-/** Прибирає правило з таблиці чернетки (фізично). */
+/** Removes a rule from a draft table (physically). */
 export function deleteValidationRule(
   templateVersionId: number,
   tableDefId: number,
@@ -62,7 +62,7 @@ export function deleteValidationRule(
   );
 }
 
-/** Тіло запиту `PUT …/validation-rules/{code}`. */
+/** Body of the request `PUT …/validation-rules/{code}`. */
 function ruleBody(draft: ValidationRuleDraft): SaveValidationRuleRequest {
   return {
     severity: draft.severity,

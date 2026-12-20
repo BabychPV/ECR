@@ -2,24 +2,24 @@ import { apiFetch } from '@/api/client';
 import type { RenameTemplateRequest, SetTemplateDocumentPolicyRequest, TemplateCard } from '@/api/types';
 
 /**
- * Картка шаблону: читання, перейменування, архівування (директива №15,
+ * The template card: reading, renaming, archiving (directive №15,
  * `BE-26`).
  *
- * ⚠ Коду шаблону тут немає жодною дією: це бізнес-ключ, за яким на шаблон
- * посилаються проєкти, і змінити його не можна (`templates.codeHint`).
+ * ⚠ There is no template code in any action here: it is the business key by which projects
+ * refer to the template, and it cannot be changed (`templates.codeHint`).
  *
- * ⛔ Лічильник залежних приходить ТІЄЮ САМОЮ відповіддю, що й картка
- * (`TemplateCard.dependents`), і окремого запиту за ним немає навмисно: екран
- * архівування не має показувати кнопку раніше, ніж число, заради якого її
- * натискають.
+ * ⛔ The dependants counter comes in THE SAME response as the card
+ * (`TemplateCard.dependents`), and there is deliberately no separate request for it: the archiving
+ * screen must not show the button before the number for the sake of which it is
+ * pressed.
  */
 
-/** Картка шаблону разом із лічильником залежних. */
+/** The template card together with the dependants counter. */
 export function fetchTemplateCard(templateId: number): Promise<TemplateCard> {
   return apiFetch<TemplateCard>(`/api/v1/templates/${String(templateId)}`);
 }
 
-/** Змінює назву шаблону; повертає оновлену картку. */
+/** Changes the template name; returns the updated card. */
 export function renameTemplate(
   templateId: number,
   nameL10n: Record<string, string>,
@@ -31,10 +31,10 @@ export function renameTemplate(
 }
 
 /**
- * Архівує шаблон: для нових документів він більше не пропонується.
+ * Archives a template: it is no longer offered for new documents.
  *
- * ⚠ Наявні документи працюють далі — архів не зупиняє заповнення вже заведених
- * форм. Повторне архівування сервер відхиляє з `409 ECR-TMPL-0409`.
+ * ⚠ Existing documents keep working — the archive does not stop filling in already created
+ * forms. The server rejects a repeated archiving with `409 ECR-TMPL-0409`.
  */
 export function archiveTemplate(templateId: number): Promise<TemplateCard> {
   return apiFetch<TemplateCard>(`/api/v1/templates/${String(templateId)}/archive`, {
@@ -42,7 +42,7 @@ export function archiveTemplate(templateId: number): Promise<TemplateCard> {
   });
 }
 
-/** Повертає архівований шаблон в обіг. */
+/** Returns an archived template into circulation. */
 export function restoreTemplate(templateId: number): Promise<TemplateCard> {
   return apiFetch<TemplateCard>(`/api/v1/templates/${String(templateId)}/restore`, {
     method: 'POST',
@@ -50,10 +50,10 @@ export function restoreTemplate(templateId: number): Promise<TemplateCard> {
 }
 
 /**
- * ✎ P-1129-ACCESS (AC-7): ліміт документів шаблону на проєкт (`null` — без ліміту); повертає оновлену картку.
+ * ✎ P-1129-ACCESS (AC-7): the template document limit per project (`null` — no limit); returns the updated card.
  *
- * ⚠ Ліміт, менший за наявну кількість документів у якомусь проєкті, сервер відхиляє з `409 ECR-TMPL-0409`
- * (`documentLimitBelowExisting`, для 1 — `singleDocumentDuplicates`) і нічого не змінює.
+ * ⚠ A limit lower than the existing number of documents in some project is rejected by the server with `409 ECR-TMPL-0409`
+ * (`documentLimitBelowExisting`, for 1 — `singleDocumentDuplicates`) and changes nothing.
  */
 export function setTemplateDocumentLimit(templateId: number, maxDocumentsPerProject: number | null): Promise<TemplateCard> {
   return apiFetch<TemplateCard>(`/api/v1/templates/${String(templateId)}/document-policy`, {
@@ -63,8 +63,8 @@ export function setTemplateDocumentLimit(templateId: number, maxDocumentsPerProj
 }
 
 /**
- * ✎ b14 (D-579): «вікно редагування = рік проєкту + зміщення» для річних даних шаблону (`true`) або стан періоду
- * (`false`). Ліміт документів передається поточним — той самий ендпоінт, без зміни ліміту.
+ * ✎ b14 (D-579): "editing window = project year + offset" for annual template data (`true`) or the period
+ * state (`false`). The document limit is passed as the current one — the same endpoint, without changing the limit.
  */
 export function setTemplateYearEditWindow(card: TemplateCard, yearEditWindow: boolean): Promise<TemplateCard> {
   return apiFetch<TemplateCard>(`/api/v1/templates/${String(card.id)}/document-policy`, {
@@ -77,10 +77,10 @@ export function setTemplateYearEditWindow(card: TemplateCard, yearEditWindow: bo
 }
 
 /**
- * Скільки всього роботи зачепить архівування — одне число для попередження.
+ * How much work archiving will touch in total — one number for the warning.
  *
- * ⚠ Версії в суму НЕ входять: вони належать самому шаблону, а питання перед
- * архівуванням — «скільки чужого на нього спирається».
+ * ⚠ Versions are NOT in the sum: they belong to the template itself, while the question before
+ * archiving is "how much of someone else's depends on it".
  */
 export function dependentWorkCount(card: TemplateCard): number {
   return card.dependents.projects + card.dependents.documents;

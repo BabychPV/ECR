@@ -15,20 +15,20 @@ import {
 } from './headerField';
 
 /**
- * Форма поля шапки документа версії шаблону — за зразком `ColumnEditor.tsx`
- * (`W5.2`), той самий вибір довідника для типу `Lookup` (`GET
- * /api/v1/registries`, лінивий запит лише коли форма відкрита на полі
+ * The form of a document header field of a template version — modelled on `ColumnEditor.tsx`
+ * (`W5.2`), the same registry choice for the `Lookup` type (`GET
+ * /api/v1/registries`, a lazy request only when the form is open on a field
  * Lookup).
  *
- * ⚠ Без стилю, точності/масштабу, формату показу, значення за замовчуванням
- * і одиниці виміру — жодного з них шапка документа не носить
- * (`HeaderFieldDef.cs`): у колонки вони існують заради презентаційного шару
- * й числових типів таблиці, а поле шапки — це один запис на документ, не
- * клітинка.
+ * ⚠ Without style, precision/scale, display format, default value
+ * and unit of measure — a document header carries none of them
+ * (`HeaderFieldDef.cs`): for columns they exist for the sake of the presentation layer
+ * and the numeric types of a table, while a header field is one record per document, not
+ * a cell.
  *
- * ⚠ Форма нічого не вирішує про стан версії — так само, як `ColumnEditor`:
- * `disabled` лише заважає заповнювати те, що однаково не збережеться
- * (`isEditable` рахує сервер, відхиляє домен, `ECR-TMPL-0409`).
+ * ⚠ The form decides nothing about the version state — just like `ColumnEditor`:
+ * `disabled` only prevents filling in what will not be saved anyway
+ * (`isEditable` is computed by the server, rejected by the domain, `ECR-TMPL-0409`).
  */
 export function HeaderFieldEditor({
   draft,
@@ -48,10 +48,10 @@ export function HeaderFieldEditor({
   const blocker = whyCannotSaveHeaderField(draft);
   const isLookup = draft.dataType === 'Lookup';
 
-  // ✎ Permits: ціль Lookup може бути й шапкою типу дозволу (`PRM_<TYPE>`) — звичайний перелік їх ховає.
+  // ✎ Permits: a Lookup target may also be a permit type header (`PRM_<TYPE>`) — the ordinary list hides them.
   const registries = useQuery({ ...lookupTargetsQuery(), enabled: isLookup });
 
-  // Поточна ціль поза переліком: назва/опис/неактивність - з GET /registries/by-id/{id} (відмова - підпис з id).
+  // The current target outside the list: name/description/inactivity - from GET /registries/by-id/{id} (a refusal - the label with the id).
   const unlistedTarget = useUnlistedTarget(draft.lookupRegistryDefId, registries.data);
   const registryOptions = useMemo(
     () => lookupTargetSelectData(registries.data ?? [], draft.lookupRegistryDefId, unlistedTarget),
@@ -105,10 +105,10 @@ export function HeaderFieldEditor({
       />
 
       {/*
-        ⛔ Директива D15 §0, правило L10 (та сама, що в `ColumnEditor.tsx`):
-        відмова `GET /api/v1/registries` не повинна виглядати як «довідників
-        не завели» — порожній `Select` тут не малюється взагалі, коли даних
-        немає.
+        ⛔ The D15 §0 directive, rule L10 (the same as in `ColumnEditor.tsx`):
+        a refusal of `GET /api/v1/registries` must not look like "no registries
+        were created" — an empty `Select` is not drawn here at all when there is
+        no data.
       */}
       {isLookup && registries.error !== null && (
         <ErrorAlert error={registries.error} onRetry={() => void registries.refetch()} />
@@ -119,10 +119,10 @@ export function HeaderFieldEditor({
       )}
 
       {/*
-        ⚠ Поле вибору довідника показується ЛИШЕ для типу Lookup — той самий
-        мутаційний доказ, що й у `headerFieldBody` (`headerField.ts`): якщо
-        цю умову прибрати, поле з'явиться для решти типів, для яких сервер
-        `SetLookup` однаково відхилив би.
+        ⚠ The registry choice field is shown ONLY for the Lookup type — the same
+        mutation proof as in `headerFieldBody` (`headerField.ts`): if
+        this condition is removed, the field would appear for other types, for which the server
+        `SetLookup` would reject anyway.
       */}
       {isLookup && registries.error === null && !registries.isPending && (
         <LookupTargetSelect
@@ -150,7 +150,7 @@ export function HeaderFieldEditor({
   );
 }
 
-/** Підпис причини, з якої зберегти ще не можна. */
+/** The label of the reason why saving is not possible yet. */
 function blockerLabel(blocker: HeaderFieldBlocker): string {
   switch (blocker) {
     case 'CodeEmpty':

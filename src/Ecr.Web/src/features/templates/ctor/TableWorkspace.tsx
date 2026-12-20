@@ -43,20 +43,20 @@ export interface TableWorkspaceProps {
   readonly deletingRuleCode: string | null;
   readonly onProperties: () => void;
   readonly onConditionalFormat: () => void;
-  /** Діалог «Групи колонок» (презентаційна операція — доступна й на опублікованій версії). */
+  /** The "Column groups" dialog (a presentation operation — available on a published version too). */
   readonly onManageGroups: () => void;
   readonly canEditPresentation: boolean;
   /**
-   * ✎ D-461: право `Template.Edit` — перемикач «Дозволити ручне значення» (діє й на опублікованій версії).
-   * Відсутній — як `canEditPresentation`.
+   * ✎ D-461: the `Template.Edit` right — the "Allow manual value" switch (works on a published version too).
+   * Absent — like `canEditPresentation`.
    */
   readonly canToggleManualOverride?: boolean;
   /**
-   * ✎ D-603 крок 8: право бачити прив'язки комірок до PI (`Integration.View` або `Integration.Manage`) — вкладка «PI».
-   * Відсутнє — вкладки немає.
+   * ✎ D-603 step 8: the right to see cell bindings to PI (`Integration.View` or `Integration.Manage`) — the "PI" tab.
+   * Absent — no tab.
    */
   readonly canViewPiBindings?: boolean;
-  /** ✎ D-603 крок 8: `Integration.Manage` — «Прив'язати до PI…», правка й зняття прив'язки. */
+  /** ✎ D-603 step 8: `Integration.Manage` — "Bind to PI…", editing and unbinding. */
   readonly canManagePiBindings?: boolean;
   readonly onDelete: () => void;
   readonly onAddColumn: () => void;
@@ -66,16 +66,16 @@ export interface TableWorkspaceProps {
 }
 
 /**
- * Робоча область вибраної таблиці (`UI-36`): шапка «1.1 Назва · аркуш» з діями
- * таблиці й вкладки Columns / Rows / Formulas / Validation rules / Preview
- * (макет `screens-templates.js`, `ctor-columns` … `ctor-preview`).
+ * The workspace of the chosen table (`UI-36`): the header "1.1 Name · sheet" with the table
+ * actions and the tabs Columns / Rows / Formulas / Validation rules / Preview
+ * (mockup `screens-templates.js`, `ctor-columns` … `ctor-preview`).
  *
- * ⚠ Монтується ОДНА таблиця: на версії з 91 таблицею й ~3000 колонок дерево
- * плюс одна таблиця замінює стос згорток (`LazyTableSlots` тут більше не потрібен).
+ * ⚠ ONE table is mounted: on a version with 91 tables and ~3000 columns the tree
+ * plus one table replaces a stack of collapsed items (`LazyTableSlots` is no longer needed here).
  */
 export function TableWorkspace(props: TableWorkspaceProps): JSX.Element {
   const { templateVersionId, located, onTab, canEditStructure } = props;
-  // PERMIT-USAGE п. 1 (людина 30.10): вкладку «Permit binding» сховано прапорцем; `?tab=permit` тоді показує «Columns».
+  // PERMIT-USAGE item 1 (human 30.10): the "Permit binding" tab is hidden by a flag; `?tab=permit` then shows "Columns".
   const permitTab = permitSheetBindingsEnabled();
   const piTab = props.canViewPiBindings === true || props.canManagePiBindings === true;
   const tab: CtorTab =
@@ -85,8 +85,8 @@ export function TableWorkspace(props: TableWorkspaceProps): JSX.Element {
   const cellFormulas = cellFormulasOf(table);
   const canToggleOverride = props.canToggleManualOverride ?? props.canEditPresentation;
 
-  // Лічильник правил — лише коли перелік уже завантажено (відкрита вкладка або кеш):
-  // окремий запит на кожен вибір таблиці заради числа не потрібен.
+  // The rule counter — only when the list is already loaded (an open tab or the cache):
+  // a separate request on every table choice for the sake of a number is not needed.
   const rules = useQuery({
     queryKey: validationRulesKey(templateVersionId, table.id),
     queryFn: () => listValidationRules(templateVersionId, table.id),
@@ -211,8 +211,8 @@ export function TableWorkspace(props: TableWorkspaceProps): JSX.Element {
                           <Code>{target.expression}</Code>
                         </Table.Td>
                         <Table.Td>
-                          {/* ✎ D-461: лише формули колонки й комірки — формула рядка в колонках вводу редагується
-                              й без прапорця (рішення людини 30.10), перемикач там нічого б не змінив. */}
+                          {/* ✎ D-461: only column and cell formulas — a row formula in input columns is edited
+                              even without the flag (human decision 30.10), the switch there would change nothing. */}
                           {target.kind === 'Column' &&
                             target.column.formulaId !== null &&
                             target.column.formulaId !== undefined && (

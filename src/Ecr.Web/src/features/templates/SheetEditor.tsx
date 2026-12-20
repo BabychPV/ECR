@@ -6,16 +6,16 @@ import { LocalizedInput } from '@/shared/ui/LocalizedInput';
 import { type SheetBlocker, type SheetDraft, whyCannotSave } from './sheet';
 
 /**
- * Форма аркуша — перший вертикальний зріз авторства структури шаблону
+ * The sheet form — the first vertical slice of template structure authoring
  * (`ФВ-2.1`).
  *
- * ⛔ До цього зрізу `SheetDef` створював лише офлайновий генератор тестових
- * даних (`Ecr.DataGen`): у веб-інтерфейсі не було жодного способу завести
- * аркуш, не кажучи вже про таблицю, колонку чи рядок.
+ * ⛔ Before this slice `SheetDef` was created only by the offline test data
+ * generator (`Ecr.DataGen`): in the web UI there was no way to create a
+ * sheet, let alone a table, column or row.
  *
- * ⚠ Форма нічого не вирішує про стан версії. Чи можна правити — каже сервер
- * (`isEditable` у структурі версії), а відхиляє домен (`ECR-TMPL-0409`); тут
- * лише `disabled`, щоб людина не заповнювала те, що однаково не збережеться.
+ * ⚠ The form decides nothing about the version state. Whether editing is allowed is told by the server
+ * (`isEditable` in the version structure), and rejected by the domain (`ECR-TMPL-0409`); here is
+ * only `disabled`, so the person does not fill in what will not be saved anyway.
  */
 export function SheetEditor({
   draft,
@@ -107,7 +107,7 @@ export function SheetEditor({
   );
 }
 
-/** Підпис причини, з якої зберегти ще не можна. */
+/** The label of the reason why saving is not possible yet. */
 function blockerLabel(blocker: SheetBlocker): string {
   switch (blocker) {
     case 'CodeEmpty':

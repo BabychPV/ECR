@@ -3,23 +3,23 @@ import type { FormulaDraft, FormulaDto, FormulaScope } from './formula';
 import { formulaBody } from './formula';
 
 /**
- * Звернення редактора формул (`W5.3`).
+ * Calls of the formula editor (`W5.3`).
  *
- * ⛔ Наступний вертикальний зріз авторства структури шаблону через API, за
- * зразком `sheetApi.ts` (W5.0). До цього формулу колонки чи рядка міг завести
- * лише офлайновий генератор тестових даних чи тест напряму через конструктор
- * домену: у веб-інтерфейсі не було жодного способу прив'язати вираз до
- * колонки чи рядка, лише перевірити його ІЗОЛЬОВАНО (`/expressions/validate`,
+ * ⛔ The next vertical slice of template structure authoring via the API, modelled
+ * on `sheetApi.ts` (W5.0). Before this a column or row formula could be created
+ * only by an offline test data generator or a test directly through the domain
+ * constructor: in the web UI there was no way to bind an expression to a
+ * column or row, only to check it ISOLATED (`/expressions/validate`,
  * `ExpressionsPage`).
  *
- * ⚠ Адреса — `(tableDefId, scope, target)`, а не код: формула не має власної
- * ідентичності окремо від колонки чи рядка, який обчислює. `target` означає
- * РІЗНЕ залежно від `scope`: `ColumnDefId` числом при `Column`, `RowKey`
- * текстом при `Row` — `RowDef.Id` не годиться, бо структура версії його
- * взагалі не показує клієнту (`FormulaDefHandlers.cs`).
+ * ⚠ The address is `(tableDefId, scope, target)`, not a code: a formula has no own
+ * identity apart from the column or row it computes. `target` means
+ * DIFFERENT things depending on `scope`: `ColumnDefId` as a number for `Column`, `RowKey`
+ * as text for `Row` — `RowDef.Id` is not suitable, because the version structure does not
+ * show it to the client at all (`FormulaDefHandlers.cs`).
  */
 
-/** Записує формулу; створює її, якщо на цілі ще немає. */
+/** Writes a formula; creates it if the target has none yet. */
 export function saveFormula(templateVersionId: number, draft: FormulaDraft): Promise<FormulaDto> {
   return apiFetch<FormulaDto>(
     `/api/v1/template-versions/${String(templateVersionId)}/tables/${String(draft.tableDefId)}/formulas/${routeScope(draft.scope)}/${encodeURIComponent(draft.target)}`,
@@ -45,13 +45,13 @@ export function deleteFormula(
 }
 
 /**
- * Сегмент маршруту для області формули.
+ * The route segment for the formula scope.
  *
- * ⚠ Сервер приймає лише нижній регістр (`tables/{tableDefId}/formulas/{scope}/{target}`,
- * обмежено `regex(^(column|row)$)` у `TemplateVersionsController`), а DTO
- * `FormulaScope` — `PascalCase` (`Column`/`Row`/`Cell`), бо це той самий
- * тип, що й у C#-переліку. Двох стилів для одного значення тут не уникнути:
- * один живе в адресі URL, другий — у формі даних.
+ * ⚠ The server accepts only lower case (`tables/{tableDefId}/formulas/{scope}/{target}`,
+ * restricted by `regex(^(column|row)$)` in `TemplateVersionsController`), while the DTO
+ * `FormulaScope` is `PascalCase` (`Column`/`Row`/`Cell`), because it is the same
+ * type as in the C# enum. Two styles for one value cannot be avoided here:
+ * one lives in the URL address, the other — in the data form.
  */
 function routeScope(scope: FormulaScope): 'column' | 'row' {
   return scope === 'Column' ? 'column' : 'row';
