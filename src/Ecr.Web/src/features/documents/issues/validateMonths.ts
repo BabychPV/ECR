@@ -1,17 +1,17 @@
 /*
- * ⚠ Окремим модулем без React (`D-132`): `DocumentPage` потребує лише цих функцій, а статичний імпорт хука тягнув би в чанк
- * маршруту й сховище збережень.
+ * ⚠ A separate module without React (`D-132`): `DocumentPage` needs only these functions, and a static import of the hook would pull the saves store
+ * into the route chunk as well.
  */
 
-/** Збережена комірка (підмножина `SavedCell`): що потрібно, щоб назвати її МІСЯЦЬ. */
+/** /** A saved cell (subset of `SavedCell`): what is needed to name its MONTH. */
 export interface SavedCellRef {
   readonly tableInstanceId: number;
   readonly columnCode: string;
-  /** Період збереження (PATCH): у документі «рік» — якір екрана, а не місяць колонки. */
+  /** Save period (PATCH): in a "year" document — the screen anchor, not the column's month. */
   readonly periodKey: number;
 }
 
-/** Таблиця сторінки (підмножина `DocumentTableDto`). */
+/** /** A page table (subset of `DocumentTableDto`). */
 export interface TableRef {
   readonly tableInstanceId: number;
   readonly tableDefId: number;
@@ -19,7 +19,7 @@ export interface TableRef {
   readonly sheetCopyId?: number | null | undefined;
 }
 
-/** Місячна колонка аркуша (підмножина `MonthColumnStatusDto`). */
+/** /** A sheet monthly column (subset of `MonthColumnStatusDto`). */
 export interface MonthColumnRef {
   readonly tableDefId: number;
   readonly columnCode: string;
@@ -27,10 +27,10 @@ export interface MonthColumnRef {
 }
 
 /**
- * ✎ P-1204-ISSUES-FINAL (issues-year-actions AC-0): МІСЯЦЬ збереженої комірки документа «рік» — період її місячної колонки
- * (`monthColumns` відповіді `submission-target` аркуша, вже в кеші сітки). PATCH іде в період ЯКОРЯ екрана, а результат
- * перевірки сервер пише по місяцях, тож правка грудня перевіряється груднем. `null` — колонка не місячна або відповіді ще
- * немає (тоді лишається період збереження).
+ * ✎ P-1204-ISSUES-FINAL (issues-year-actions AC-0): the MONTH of a saved cell of a "year" document — the period of its monthly column
+ * (`monthColumns` of the sheet's `submission-target` response, already in the grid cache). PATCH goes to the screen ANCHOR period, and the validation
+ * result the server writes per month, so a December edit is validated for December. `null` — the column is not monthly or the response is not
+ * there yet (then the save period stays).
  */
 export function ownerMonthOf(
   cell: Pick<SavedCellRef, 'tableInstanceId' | 'columnCode'>,
@@ -44,20 +44,20 @@ export function ownerMonthOf(
   return months.find((month) => month.tableDefId === table.tableDefId && month.columnCode === cell.columnCode)?.periodKey ?? null;
 }
 
-/** Місяці збережених комірок без повторів, за зростанням: власний місяць колонки, інакше період збереження. */
+/** /** Months of saved cells without repeats, ascending: the column's own month, otherwise the save period. */
 export function monthsOfSaved(cells: readonly SavedCellRef[], monthOf: (cell: SavedCellRef) => number | null): number[] {
   return [...new Set(cells.map((cell) => monthOf(cell) ?? cell.periodKey))].sort((a, b) => a - b);
 }
 
 /**
- * ✎ P-1204-ISSUES-FINAL (issues-year-actions AC-0): тиха перевірка — ТИХ місяців, у яких збережено комірки.
+ * ✎ P-1204-ISSUES-FINAL (issues-year-actions AC-0): silent validation — OF THOSE months in which cells were saved.
  *
- * ⛔ Річний вигляд: сервер пише результат перевірки по МІСЯЦЯХ, а сторінка раніше перевіряла лише період екрана (якір),
- * тож виправлена знахідка грудня лишалась у збереженому результаті грудня, і її читання знову показувало.
- * Тут — по одному запиту на місяць (≤ 12), послідовно: перевірка важка (бюджет 3 с p95), а паралельні прогони одного
- * документа не пришвидшують, а лише впираються в ліміт 100/хв.
+ * ⛔ Yearly view: the server writes the validation result per MONTH, while the page used to validate only the screen period (anchor),
+ * so a fixed December finding stayed in December's saved result, and reading it showed it again.
+ * Here — one request per month (≤ 12), sequentially: validation is heavy (budget 3 s p95), and parallel runs of one
+ * document do not speed it up but only hit the 100/min limit.
  *
- * Помилка одного місяця не зупиняє решту (їх теж треба перевірити); перша помилка кидається після всіх.
+ * An error in one month does not stop the rest (they also need validating); the first error is thrown after all of them.
  */
 export async function validateMonths(months: readonly number[], validateOne: (month: number) => Promise<void>): Promise<void> {
   const unique = [...new Set(months)].sort((a, b) => a - b);

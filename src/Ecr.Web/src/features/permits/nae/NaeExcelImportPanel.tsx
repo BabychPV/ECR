@@ -21,7 +21,7 @@ export interface NaeExcelImportPanelProps {
 
 const TemplateFileName = 'nae-tree-template.xlsx';
 
-/** Текст знахідки за кодом: ключі - літерали в `t(...)` (сторож каталогу); невідомий код показується як є. */
+/** /** Finding text by code: keys are literals in `t(...)` (catalog guard); an unknown code is shown as is. */
 function issueText(issue: NaeTreeImportIssue): string {
   switch (issue.code) {
     case 'headerNotFound':
@@ -53,17 +53,17 @@ function isPlanChanged(error: unknown): boolean {
   return error instanceof EcrApiError && error.problem.extensions2?.['messageKey'] === PlanChangedKey;
 }
 
-/** Є що застосовувати: нові вузли (рівні з `create > 0`) і жодної помилки. */
+/** /** There is something to apply: new nodes (levels with `create > 0`) and no errors. */
 export function canApplyReport(report: NaeTreeImportReport): boolean {
   return report.canApply && report.levels.some((level) => level.create > 0);
 }
 
 /**
- * Імпорт дерева НВ з Excel (без AF): шаблон -> файл -> «Перегляд» (нічого не пишеться) -> «Застосувати» (все або нічого).
+ * NAE tree import from Excel (without AF): template -> file -> "Preview" (nothing is written) -> "Apply" (all or nothing).
  *
- * ⛔ Застосувати можна лише ту саму пару «файл + відбиток перегляду»: інший файл скидає перегляд, а відбиток
- * (`fingerprint`) іде на сервер як `expectedFingerprint` - якщо дерево змінилося після перегляду, сервер відмовить і
- * перегляд доведеться повторити (а не застосувати не те, що бачила людина).
+ * ⛔ Applying is possible only for the same pair "file + preview fingerprint": another file resets the preview, and the fingerprint
+ * (`fingerprint`) goes to the server as `expectedFingerprint` - if the tree changed after the preview, the server refuses and
+ * the preview must be repeated (rather than applying something other than what the person saw).
  */
 export function NaeExcelImportPanel({ onClose }: NaeExcelImportPanelProps): JSX.Element {
   const queryClient = useQueryClient();
@@ -87,8 +87,8 @@ export function NaeExcelImportPanel({ onClose }: NaeExcelImportPanelProps): JSX.
       await queryClient.invalidateQueries({ queryKey: queryKeys.registries.all() });
     },
     onError: (error: unknown) => {
-      // Відбиток не збігся (дерево чи файл змінилися): 422 ECR-IMP-0422 з ключем regPlanChanged - перегляд застарів.
-      // ⛔ Лише за цим ключем: інші 422 застосування (напр. ECR-REG-0422) показують власний текст сервера.
+      // The fingerprint did not match (the tree or the file changed): 422 ECR-IMP-0422 with the key regPlanChanged - the preview is stale.
+      // ⛔ Only for this key: other apply 422s (e.g. ECR-REG-0422) show the server's own text.
       if (isPlanChanged(error)) {
         setReport(null);
         setStale(true);

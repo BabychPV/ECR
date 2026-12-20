@@ -3,20 +3,20 @@ import { Badge } from '@mantine/core';
 import { StatusBadge, badgeLook } from '@/shared/ui/StatusBadge';
 import { t } from '@/shared/i18n';
 
-/** ✎ B147: стан документа «без погодження» (`documentState` / `periodStates[].state` / фільтр `state`). */
+/** /** ✎ B147: the document state "no approval" (`documentState` / `periodStates[].state` / the `state` filter). */
 export const NoApprovalState = 'NoApproval';
 
 /**
- * Позначка «No approval» (B143, B75): шаблон працює без подання й затвердження, тож стан аркуша
- * (Draft/Submitted/…) тут нічого не означає — значення доступні звітності одразу після збереження, рядки
- * захищають блокування рядків (пояснення — у підказці).
+ * "No approval" marker (B143, B75): the template works without submission and approval, so the sheet state
+ * (Draft/Submitted/…) means nothing here — values are available to reporting right after saving, rows are
+ * protected by row locks (explained in the hint).
  *
- * ⛔ Власна плашка, а не `StatusBadge`: «без погодження» — не стан аркуша сервера, і рядка в закритій таблиці
- * `kind × state` (`shared/ui/**`) для нього немає; невідомий стан там малюється «увагою». Вигляд — ті самі
- * токени нейтрального тону (`badgeLook`), що й у чипа стану, який вона заміняє (той самий прийом —
- * `AssignmentBadge`, `PermitStateBadge`). Зміст несе слово; риска — декоративна.
+ * ⛔ A custom badge, not `StatusBadge`: "no approval" is not a server sheet state, and the closed
+ * `kind × state` table (`shared/ui/**`) has no row for it; an unknown state is drawn there as "attention". The look is the same
+ * neutral-tone tokens (`badgeLook`) as the state chip it replaces (the same technique —
+ * `AssignmentBadge`, `PermitStateBadge`). The meaning is carried by the word; the dash is decorative.
  *
- * ✎ B147: винесено з `DocumentProgress` — ту саму плашку показують дошка й швидкий перегляд переліку.
+ * ✎ B147: extracted from `DocumentProgress` — the same badge is shown by the board and the list quick view.
  */
 export function NoApprovalChip(): JSX.Element {
   const look = badgeLook('neutral');
@@ -69,8 +69,8 @@ export function NoApprovalChip(): JSX.Element {
 }
 
 /**
- * ✎ B147: стан ДОКУМЕНТА в переліку (дошка, швидкий перегляд): «без погодження» — `NoApprovalChip`, решта —
- * `StatusBadge kind="sheet"` як і доти.
+ * ✎ B147: the DOCUMENT state in the list (board, quick view): "no approval" — `NoApprovalChip`, the rest —
+ * `StatusBadge kind="sheet"` as before.
  */
 export function DocumentStateBadge({ state, quiet = false }: { readonly state: string; readonly quiet?: boolean }): JSX.Element {
   return state === NoApprovalState ? <NoApprovalChip /> : <StatusBadge kind="sheet" state={state} quiet={quiet} />;

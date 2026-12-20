@@ -7,13 +7,13 @@ import { LazyConfirmModal } from '@/features/workflow/lazyDialogs';
 import { showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
 
-/** ✎ b18 D-132: мутація видалення документа й діалог підтвердження (чанк за першим відкриттям). */
+/** /** ✎ b18 D-132: the document delete mutation and the confirmation dialog (chunk on first open). */
 export interface DeleteDocumentHostProps {
   readonly documentId: number;
   readonly name: string;
   readonly opened: boolean;
   readonly onClose: () => void;
-  /** Відмова сервера (або `null`) — банер рисує власник. */
+  /** Server refusal (or `null`) — the banner is drawn by the owner. */
   readonly onError: (error: unknown) => void;
 }
 
@@ -27,7 +27,7 @@ export default function DeleteDocumentHost({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
-  // ✎ P-1129-ACCESS (R1): сервер назвав, чиї дані зникнуть, — діалог питає вдруге з переліком; `null` — ще не питав.
+  // ✎ P-1129-ACCESS (R1): the server named whose data will disappear — the dialog asks a second time with the list; `null` — has not asked yet.
   const [lost, setLost] = useState<readonly LostDataRow[] | null>(null);
 
   const remove = useMutation({
@@ -35,16 +35,16 @@ export default function DeleteDocumentHost({
     onSuccess: async () => {
       onClose();
 
-      // ⚠ Спершу перелік, потім перехід: людина має прийти на перелік, де
-      // видаленого документа вже немає, а не побачити його там ще раз.
-      // Ключ `['documents']` — префікс і переліку, і зведення над ним.
+      // ⚠ First the list, then the navigation: the person must arrive at the list where
+      // the deleted document is already gone, not see it there once more.
+      // The key `['documents']` is a prefix of both the list and the summary above it.
       await queryClient.invalidateQueries({ queryKey: ['documents'] });
 
       showDone(t('documents.deleted', { name }));
       await navigate('/');
 
-      // ⚠ Після переходу: доки сторінка змонтована, прибраний кеш вона
-      // перезапитала б — і отримала б `404` на документ, якого вже немає.
+      // ⚠ After navigation: while the page is mounted, it would refetch the removed
+      // cache — and get a `404` for a document that is already gone.
       queryClient.removeQueries({ queryKey: ['document', documentId] });
       queryClient.removeQueries({ queryKey: ['document-tables', documentId] });
     },
@@ -58,9 +58,9 @@ export default function DeleteDocumentHost({
 
       onClose();
 
-      // ⚠ Відмова могла статися тому, що стан документа змінився за спиною
-      // (аркуш подали з іншої вкладки). Перечитаний стан сховає кнопку, якщо
-      // документ уже не чернетка, — банер із причиною лишається.
+      // ⚠ The refusal could have happened because the document state changed behind the back
+      // (a sheet submitted from another tab). The reread state hides the button if the
+      // document is no longer a draft — the banner with the reason stays.
       await queryClient.invalidateQueries({ queryKey: ['document', documentId] });
     },
   });
@@ -74,7 +74,7 @@ export default function DeleteDocumentHost({
   }, [opened, reset]);
 
   useEffect(() => {
-    // Перша відмова «є чужі дані» — не помилка, а друге питання (`lost`).
+    // The first "other people's data exists" refusal is not an error but a second question (`lost`).
     onError(lostDataLines(remove.error) === null ? remove.error : null);
   }, [remove.error, onError]);
 
@@ -86,9 +86,9 @@ export default function DeleteDocumentHost({
       consequences={[
         ...(lost ?? []).map((row) => t('documents.deleteLostRow', { name: row.name, place: row.place, edits: row.edits })),
         { text: t('documents.deleteNote'), note: true },
-        // ⛔ P1 «прихований аркуш»: клієнт бачить лише видимі аркуші, тож
-        // «чернетка» тут — здогад, а не факт. Перевіряє сервер (усі аркуші,
-        // зокрема приховані від цієї ролі); його відмову показує `refusal`.
+        // ⛔ P1 "hidden sheet": the client sees only visible sheets, so
+        // "draft" here is a guess, not a fact. The server verifies (all sheets,
+        // including those hidden from this role); its refusal is shown by `refusal`.
         { text: t('documents.deleteServerChecks'), note: true },
       ]}
       verb={lost === null ? t('documents.delete') : t('documents.deleteLostConfirm')}

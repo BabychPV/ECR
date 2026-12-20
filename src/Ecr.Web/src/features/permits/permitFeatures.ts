@@ -1,17 +1,17 @@
 /**
- * Прапорці розділу Permits.
+ * Permits section flags.
  *
- * `permitSheetBindings` — прив'язки таблиць аркушів до дозволу (PM-09/PM-11: вкладка «Permit binding» налаштувань
- * таблиці шаблону, розділ «Sheet bindings», «Read by» картки й переліку). Людина 30.10 (план PERMIT-USAGE, п. 1):
- * дозвіл пов'язується з даними ЛИШЕ значенням (поле шапки чи колонка Lookup на перелік дозволів), прив'язки не
- * потрібні. Тому прапорець ВИМКНЕНО: входи в інтерфейсі сховані, код, модель і міграції лишаються.
+ * `permitSheetBindings` — bindings of sheet tables to a permit (PM-09/PM-11: the "Permit binding" tab of the template
+ * table settings, the "Sheet bindings" section, "Read by" of the card and the list). Human 30.10 (plan PERMIT-USAGE, item 1):
+ * a permit is linked to data ONLY by value (a header field or a Lookup column to the permit list), bindings are not
+ * needed. Therefore the flag is OFF: UI entry points are hidden, the code, model and migrations remain.
  *
- * Увімкнути на одному браузері (перевірка старого шляху, e2e `permitBindings.spec.ts`):
+ * Enable in one browser (checking the old path, e2e `permitBindings.spec.ts`):
  * `localStorage.setItem('ecr.feature.permitSheetBindings', 'on')`.
  */
 export const PermitSheetBindingsFlag = 'ecr.feature.permitSheetBindings';
 
-/** Чи показувати входи в прив'язки аркушів. Типово — ні; сховище недоступне — теж ні. */
+/** /** Whether to show the sheet-binding entry points. By default — no; storage unavailable — also no. */
 export function permitSheetBindingsEnabled(): boolean {
   try {
     return globalThis.localStorage?.getItem(PermitSheetBindingsFlag) === 'on';

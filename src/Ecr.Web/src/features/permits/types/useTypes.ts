@@ -3,17 +3,17 @@ import { createPermitType, listPermitTypes } from '../api/typesApi';
 import type { CreatePermitTypeRequest, PermitTypeListItem } from '../api/types';
 import { typesKeys } from './typesKeys';
 
-/** Розмір сторінки перегляду: максимум, який дозволяє сервер (`limit` 1..500). */
+/** Scan page size: the maximum the server allows (`limit` 1..500). */
 export const TypesPageSize = 500;
 
-/** Запобіжник від курсору, що не рухається: більше сторінок за один перегляд не читаємо. */
+/** A safeguard against a cursor that does not move: we do not read more pages in one scan. */
 const MaxPages = 100;
 
 /**
- * Усі типи дозволів: сторінки читаються по черзі, доки сервер дає курсор.
+ * All permit types: pages are read in turn while the server gives a cursor.
  *
- * ⚠ Без фільтрів: статистика над таблицею («типів», «таблиць», «зі змінами») рахується по всьому
- * переліку, а пошук і категорія застосовуються на клієнті (`typesListModel`) — типів десятки, не тисячі.
+ * ⚠ Without filters: the statistics above the table («types», «tables», «with changes») are computed over the whole
+ * list, and search and category are applied on the client (`typesListModel`) — there are dozens of types, not thousands.
  */
 export async function fetchAllPermitTypes(): Promise<PermitTypeListItem[]> {
   const all: PermitTypeListItem[] = [];
@@ -33,12 +33,12 @@ export async function fetchAllPermitTypes(): Promise<PermitTypeListItem[]> {
   return all;
 }
 
-/** Перелік усіх типів дозволів (право `Registry.View` на сервері). */
+/** List of all permit types (the `Registry.View` right on the server). */
 export function useAllPermitTypes() {
   return useQuery({ queryKey: typesKeys.list(), queryFn: fetchAllPermitTypes });
 }
 
-/** Заводить тип чернеткою й скидає кеш типів; помилку (зокрема `409 ECR-PRM-4091`) віддає викликачу. */
+/** Creates a type as a draft and resets the type cache; returns the error (including `409 ECR-PRM-4091`) to the caller. */
 export function useCreatePermitType() {
   const client = useQueryClient();
 

@@ -12,7 +12,7 @@ export interface ApplyStepProps {
   readonly permitId: number;
 }
 
-/** Крок 4: підсумок застосованого імпорту — скільки джерел і речовин, що створено й що замінено. */
+/** Step 4: summary of the applied import — how many sources and substances, what was created and what was replaced. */
 export function ApplyStep({ result, permitId }: ApplyStepProps): JSX.Element {
   return (
     <div className="pi-page">

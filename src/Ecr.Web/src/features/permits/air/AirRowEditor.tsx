@@ -10,7 +10,7 @@ import { showErrorText } from '@/shared/ui/notify';
 import { changedValues, type EditField } from './airCardModel';
 import { useSaveAirRow } from './useAirLimits';
 
-/** Рядок, який править форма: таблиця (довідник), id, версія і початкові значення текстом. */
+/** The row the form edits: table (registry), id, version and initial values as text. */
 export interface AirEditTarget {
   readonly title: string;
   readonly registryCode: string;
@@ -21,10 +21,10 @@ export interface AirEditTarget {
 }
 
 /**
- * P1 07.11: форма правки одного рядка картки «Sources & parameters» (джерело або речовина) — усі поля, що правляться
- * (вбудовані й додані колонки), типізовано: число — `NumberInput`, текст — `TextInput`, дата — `TextInput type="date"`.
- * Пише загальним пакетним записом довідника з версією рядка; відмова рядка (`entryChanged` — рядок змінив хтось інший) —
- * текст сервера в банері, картка перечитується (`useSaveAirRow`).
+ * P1 07.11: the edit form of one row of the «Sources & parameters» card (a source or a substance) — all editable fields
+ * (built-in and added columns), typed: number — `NumberInput`, text — `TextInput`, date — `TextInput type="date"`.
+ * Writes with the registry's general batch write with the row version; a row refusal (`entryChanged` — the row was changed by someone else) —
+ * the server text in the banner, the card is reread (`useSaveAirRow`).
  */
 export function AirRowEditor({
   target,
@@ -42,7 +42,7 @@ export function AirRowEditor({
   const set = (code: string, value: string): void => setDraft((current) => ({ ...current, [code]: value }));
 
   const submit = (): void => {
-    // ⛔ B149 (KIT §6.9): спінер вмикається лише через 100 мс — другий сабміт слав другий запис рядка.
+    // ⛔ B149 (KIT §6.9): the spinner turns on only after 100 ms — the second submit sent a second write of the row.
     if (save.isPending) return;
     const values = changedValues(target.fields, target.initial, draft);
     if (Object.keys(values).length === 0) {

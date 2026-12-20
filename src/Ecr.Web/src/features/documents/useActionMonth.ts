@@ -2,16 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { pickDecisionMonth, useDecisionPicks } from '@/features/workflow/decisionTarget';
 import type { SheetActionsModel } from '@/features/workflow/SheetActions';
 
-/** Що з моделі дій потрібно для вибору місяця. */
+/** /** What of the action model is needed to choose a month. */
 type MonthActions = Pick<SheetActionsModel, 'submit' | 'approve' | 'reopen' | 'recall' | 'monthStates'>;
 
 /**
- * ✎ P-1204-ACTION-BAR-A: місяць за замовчуванням — НАЙСТАРІШИЙ, що чекає дії цієї людини (подати чи затвердити/
- * відхилити); немає таких — найранішій затверджений, який вона може повернути, далі — той, що можна відкликати.
- * Чисте правило (тест); `null` — над жодним місяцем дій немає.
+ * ✎ P-1204-ACTION-BAR-A: the default month is the OLDEST one waiting for this person's action (submit or approve/
+ * reject); if none — the earliest approved one she can return, then — the one that can be withdrawn.
+ * A pure rule (test); `null` — no actions over any month.
  */
 export function defaultActionMonth(actions: MonthActions, preferred: number | null = null): number | null {
-  // ✎ D-6: місяць із посилання черги погодження (`?decide=`), якщо людина може його вирішувати, — попереду решти.
+  // ✎ D-6: the month from the approval-queue link (`?decide=`), if the person can decide it, — ahead of the rest.
   if (preferred !== null && (actions.approve?.options ?? []).includes(preferred)) return preferred;
 
   const waiting = [...(actions.approve?.options ?? []), ...(actions.submit?.options ?? [])];
@@ -26,9 +26,9 @@ export function defaultActionMonth(actions: MonthActions, preferred: number | nu
 }
 
 /**
- * Вибраний місяць панелі дій річного документа: явний вибір людини (меню місяців, позначка в заголовку колонки,
- * посилання «Review» черги) або місяць за замовчуванням. Цілі дій (`submit`, `approve`/`reject`, `reopen`) моделі
- * наводяться на вибраний місяць тими самими `pick`, що й ▾ раніше, — права, запити й підтвердження не змінено.
+ * The selected month of the yearly document's action panel: an explicit person choice (month menu, marker in the column header,
+ * the queue's "Review" link) or the default month. The model's action targets (`submit`, `approve`/`reject`, `reopen`)
+ * are pointed at the selected month by the same `pick` as the ▾ before — permissions, requests and confirmations are unchanged.
  */
 export function useActionMonth(
   documentId: number,
@@ -49,7 +49,7 @@ export function useActionMonth(
   const submit = actions.submit;
   const submitOptions = (submit?.options ?? []).join(',');
 
-  // Ціль дій моделі — на вибраний місяць (лише там, де цей місяць узагалі доступний для дії).
+  // The model's action target — on the selected month (only where that month is available for the action at all).
   useEffect(() => {
     if (selected === null) return;
     if (decide.split(',').includes(String(selected))) pickDecisionMonth(documentId, sheetDefId, selected, 'Submitted');
@@ -59,7 +59,7 @@ export function useActionMonth(
     }
   }, [documentId, sheetDefId, selected, decide, reopen, submitOptions, submit?.periodKey, submit?.checking]);
 
-  // Позначка стану в заголовку колонки / `?decide` задають ціль ззовні — панель іде за нею.
+  // The state marker in the column header / `?decide` set the target from outside — the panel follows it.
   const last = useRef({ decide: picks.decide, reopen: picks.reopen });
   useEffect(() => {
     const before = last.current;

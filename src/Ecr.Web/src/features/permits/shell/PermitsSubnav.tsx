@@ -7,19 +7,19 @@ import { PermitTypesPermission } from '../permitRights';
 import { PermitsPaths } from './permitPaths';
 import './permitsShell.css';
 
-/** Розділ Permits, на якому стоїть людина. */
+/** The Permits section the person is on. */
 export type PermitsSection = 'permits' | 'types' | 'lists' | 'groups' | 'bindings' | 'nae';
 
 interface SubnavItem {
   readonly id: PermitsSection;
   readonly to: string;
   readonly label: () => string;
-  /** Посилання показується лише з цим правом (як і сам маршрут); без поля — з `Registry.View`. */
+  /** The link is shown only with this right (like the route itself); without the field — with `Registry.View`. */
   readonly permission?: string;
 }
 
-// ⚠ Ключі — літерали в `t(...)` усередині замикань: сторож каталогу (`EndpointCoverageTests`)
-// читає їх як текст, динамічний ключ він не бачить.
+// ⚠ Keys are literals in `t(...)` inside closures: the catalog guard (`EndpointCoverageTests`)
+// reads them as text, it does not see a dynamic key.
 const items: readonly SubnavItem[] = [
   { id: 'permits', to: PermitsPaths.permits, label: () => t('nav.permits') },
   { id: 'types', to: PermitsPaths.types, label: () => t('permits.types.title'), permission: PermitTypesPermission },
@@ -30,16 +30,16 @@ const items: readonly SubnavItem[] = [
 ];
 
 /**
- * Смуга посилань розділу Permits (макет `.pm-nav`): Permits · Permit types · Lists ·
- * Sheet bindings. Поточний розділ — `aria-current="page"`; усе решта — звичайні посилання,
- * тож клавіатурою вони досяжні Tab-ом без жодної додаткової розмітки.
+ * Link strip of the Permits section (layout `.pm-nav`): Permits · Permit types · Lists ·
+ * Sheet bindings. The current section is `aria-current="page"`; everything else is plain links,
+ * so they are reachable by Tab without any extra markup.
  *
- * PM-06b: посилання, яке людина не відкриє (немає права маршруту), не малюється — глядач не
- * бачить розділу, що завжди закінчується відмовою. Поточний розділ лишається завжди.
+ * PM-06b: a link the person cannot open (no route right) is not drawn — a viewer does not
+ * see a section that always ends in a refusal. The current section always stays.
  */
 export function PermitsSubnav({ current }: { readonly current: PermitsSection }): JSX.Element {
   const session = useSession();
-  // PERMIT-USAGE п. 1: «Sheet bindings» сховано прапорцем (поточний розділ лишається — на нього вже прийшли адресою).
+  // PERMIT-USAGE item 1: "Sheet bindings" is hidden by a flag (the current section stays — they already arrived there by address).
   const bindings = permitSheetBindingsEnabled();
   const visible = items.filter(
     (item) =>
