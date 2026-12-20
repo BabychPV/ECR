@@ -6,27 +6,27 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ project-window (етап 2): системне типове зміщення вікна проєктів і перемикач автоповернення місяців після кінця року.
-/// Право — глобальне <c>Project.Manage</c> (як створення проєктів і політик періодів).
+/// ✎ project-window (stage 2): system default project window offset and the switch for auto-returning months after the year ends.
+/// Right: global <c>Project.Manage</c> (like creating projects and period policies).
 /// </summary>
 [ApiController]
 [Route("api/v1/settings/project-window")]
 [Authorize]
 public sealed class ProjectWindowSettingsController(ProjectWindowSettingsHandlers handlers) : ControllerBase
 {
-    /// <summary>Поточні значення й межі.</summary>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Current values and limits.</summary>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet]
     [ProducesResponseType<ProjectWindowSettingsView>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Get(CancellationToken ct)
         => Ok(await handlers.GetAsync(ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Попередній перегляд: проєкти «як у системі», вікна яких зсунуться (рік не завершився), ті, чинне число яких стане
-    /// власним (рік завершився), і шаблони, що блокують зміну (ширші за нове вікно свого проєкту).
+    /// Preview: "as in the system" projects whose windows will shift (year not ended), those whose current number will become
+    /// their own (year ended), and templates that block the change (wider than the new window of their project).
     /// </summary>
-    /// <param name="request">Нові значення.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="request">New values.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpPost("preview")]
     [ProducesResponseType<ProjectWindowSettingsPreview>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
@@ -34,11 +34,11 @@ public sealed class ProjectWindowSettingsController(ProjectWindowSettingsHandler
         => Ok(await handlers.PreviewAsync(request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Зберігає з причиною; проєкти «як у системі» із завершеним роком отримують чинне число як власне. Шаблон, ширший
-    /// за нове вікно свого проєкту, — 409 з переліком. Станів періодів не веде — це робить задача станів.
+    /// Saves with a reason; "as in the system" projects with an ended year get the current number as their own. A template wider
+    /// than the new window of its project returns 409 with a list. Period states are not maintained here — the states job does that.
     /// </summary>
-    /// <param name="request">Нові значення й причина.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="request">New values and reason.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpPut]
     [ProducesResponseType<ProjectWindowSettingsPreview>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]

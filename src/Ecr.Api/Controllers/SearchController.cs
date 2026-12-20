@@ -7,16 +7,16 @@ using Microsoft.AspNetCore.RateLimiting;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Пошук даних для командної палітри (BE-19).</summary>
+/// <summary>Data search for the command palette (BE-19).</summary>
 [ApiController]
 [Route("api/v1/search")]
 [Authorize]
 public sealed class SearchController(SearchHandler search) : ControllerBase
 {
-    /// <summary>Документи, шаблони й довідники за підрядком коду чи назви — лише видимі користувачу.</summary>
-    /// <param name="q">Підрядок; коротший за 2 символи — порожня відповідь.</param>
-    /// <param name="limit">Стеля; <c>0</c> — 10, більше за 20 — обрізається до 20.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Documents, templates and registries by a substring of code or name — only those visible to the user.</summary>
+    /// <param name="q">Substring; shorter than 2 characters — empty response.</param>
+    /// <param name="limit">Ceiling; <c>0</c> — 10, more than 20 is truncated to 20.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet]
     [EnableRateLimiting(SearchRateLimitPolicy.PolicyName)]
     [ProducesResponseType<IReadOnlyList<SearchHitDto>>(StatusCodes.Status200OK)]

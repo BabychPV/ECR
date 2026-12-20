@@ -5,13 +5,13 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ B75 (рішення людини 13.11): блокування рядків таблиці документа на проміжок дат — поки блокування діє, рядок не
-/// змінює ніхто, крім того, хто заблокував; знімається само після кінцевої дати або власником чи носієм права.
+/// ✎ B75 (human decision 13.11): locking document table rows for a date range — while the lock is active, nobody but the one
+/// who locked changes the row; it is released automatically after the end date or by the owner or a holder of the right.
 /// </summary>
 /// <remarks>
-/// ⚠ Дати — у часовому поясі проєкту, кінцева включно. Правка заблокованого рядка відхиляється причиною
-/// <c>RowLocked</c> (<c>403</c>, <c>deny.RowLocked</c>) на всіх шляхах запису: комірки, книга, створення й видалення
-/// рядка. Перерахунок і збір (інтеграція) блокування не бачать.
+/// ⚠ Dates are in the project time zone, the end date inclusive. Editing a locked row is rejected with the reason
+/// <c>RowLocked</c> (<c>403</c>, <c>deny.RowLocked</c>) on all write paths: cells, workbook, row creation and
+/// deletion. Recalculation and collection (integration) do not see the lock.
 /// </remarks>
 [ApiController]
 [Route("api/v1/documents/{documentId:long}/row-locks")]
@@ -21,10 +21,10 @@ public sealed class RowLocksController(
     CreateRowLocksHandler create,
     ReleaseRowLockHandler release) : ControllerBase
 {
-    /// <summary>Незняті й не прострочені блокування документа за період (лише таблиці, які читач бачить).</summary>
-    /// <param name="documentId">Документ.</param>
-    /// <param name="periodKey">Період екземпляра таблиці.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Active (not released and not expired) document locks for a period (only tables the reader sees).</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period of the table instance.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<RowLockDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -33,16 +33,16 @@ public sealed class RowLocksController(
         => Ok(await get.HandleAsync(documentId, periodKey, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Блокує рядки таблиці (усе або нічого). Власник документа з рівнем Write на таблицю або носій права
-    /// <c>Document.RowLock</c>; той, хто блокує, стає власником блокування.
+    /// Locks table rows (all or nothing). The document owner with Write level on the table or a holder of the right
+    /// <c>Document.RowLock</c>; whoever locks becomes the lock owner.
     /// </summary>
-    /// <param name="documentId">Документ.</param>
-    /// <param name="request">Рядки, дати, примітка.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="request">Rows, dates, note.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// <c>403</c> — немає права, проєкт в архіві чи архівується, період закрито; <c>404</c> — документ, таблиця чи
-    /// рядок відсутні або невидимі; <c>409 rowAlreadyLocked</c> — рядок уже заблоковано на цей час;
-    /// <c>422 lockRangeInvalid</c> — проміжок порожній або минув.
+    /// <c>403</c> — no right, project archived or being archived, period closed; <c>404</c> — the document, table or
+    /// row is missing or invisible; <c>409 rowAlreadyLocked</c> — the row is already locked for this time;
+    /// <c>422 lockRangeInvalid</c> — the range is empty or has passed.
     /// </remarks>
     [HttpPost]
     [ProducesResponseType<IReadOnlyList<RowLockDto>>(StatusCodes.Status200OK)]
@@ -58,10 +58,10 @@ public sealed class RowLocksController(
         return Ok(await create.HandleAsync(documentId, request, ct).ConfigureAwait(false));
     }
 
-    /// <summary>Знімає блокування (власник блокування або носій права <c>Document.RowLock</c>); історія лишається.</summary>
-    /// <param name="documentId">Документ.</param>
-    /// <param name="lockId">Блокування.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Releases a lock (the lock owner or a holder of the <c>Document.RowLock</c> right); the history stays.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="lockId">Lock.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpDelete("{lockId:long}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

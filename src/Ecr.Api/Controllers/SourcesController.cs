@@ -6,16 +6,16 @@ using Ecr.Domain.Entities.External;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Зовнішні джерела даних.</summary>
+/// <summary>External data sources.</summary>
 /// <remarks>
-/// ⚠ Запису в зовнішнє джерело тут немає і не буде: PI AF — **виключно
-/// джерело** (<c>D-44</c>, ФВ-11.5). Парного ендпоінта «опублікувати в AF» не
-/// існує навіть як заглушки.
+/// ⚠ There is no write to an external source here and there will not be: PI AF is **exclusively
+/// a source** (<c>D-44</c>, FR-11.5). There is no paired "publish to AF" endpoint
+/// even as a stub.
 /// </remarks>
 [ApiController]
 [Route("api/v1/sources")]
 [Authorize]
-[RejectTrashedSource(SourceDeletionKind.SourceEntity)] // ✎ L-рев'ю #1300 MED-4: у кошику — не змінюється й не запускається
+[RejectTrashedSource(SourceDeletionKind.SourceEntity)] // ✎ L-review #1300 MED-4: in the trash — not changed and not run
 public sealed class SourcesController(
     ListSourceEntitiesHandler list,
     CollectFromSourceHandler collect,
@@ -31,15 +31,15 @@ public sealed class SourcesController(
     Ecr.Application.Sources.SetSourceEntityActiveHandler active) : ControllerBase
 {
     /// <summary>
-    /// Вмикає або вимикає окрему сутність збору (fx-source-entity-active-toggle). Право <c>Integration.Manage</c>.
+    /// Enables or disables a single collection entity (fx-source-entity-active-toggle). Right <c>Integration.Manage</c>.
     /// </summary>
-    /// <param name="id">Сутність збору.</param>
-    /// <param name="request">Новий стан.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Collection entity.</param>
+    /// <param name="request">New state.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⚠ Вимкнена сутність не збирається ні розкладом, ні кнопкою, ні синком подій, довідника чи потоку розрахунку, і не
-    /// рахується у прогалинах здоров'я джерел; розклад лишається в базі й повертається ввімкненням. Повтор того самого
-    /// стану — без запису (ідемпотентно). Зміна пишеться в журнал структурних змін.
+    /// ⚠ A disabled entity is not collected by the schedule, the button, or the sync of events, a registry or a calculation stream, and is not
+    /// counted in the source health gaps; the schedule stays in the database and returns on enabling. Repeating the same
+    /// state — no write (idempotent). The change is written to the structural change log.
     /// </remarks>
     [HttpPut("{id:int}/active")]
     [ProducesResponseType<Ecr.Application.Sources.SourceEntityDto>(StatusCodes.Status200OK)]
@@ -53,16 +53,16 @@ public sealed class SourcesController(
     }
 
     /// <summary>
-    /// Пробне читання сутності по місяцях (майстер PI, крок 4; integ-pi-source-wizard lane 4): подій, суми колонок ролі
-    /// Value, незіставлені значення колонок ролі Dimension. Нічого не зберігається. Право <c>Integration.Manage</c>.
+    /// Trial read of an entity by months (PI wizard, step 4; integ-pi-source-wizard lane 4): events, sums of Value
+    /// role columns, unmatched values of Dimension role columns. Nothing is stored. Right <c>Integration.Manage</c>.
     /// </summary>
-    /// <param name="id">Сутність збору з ролями колонок.</param>
-    /// <param name="request">Місяці <c>yyyy-MM</c> (не більше 12), проєкт для поясу, словники колонок Dimension.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Collection entity with column roles.</param>
+    /// <param name="request">Months <c>yyyy-MM</c> (at most 12), the project for the time zone, dictionaries of Dimension columns.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⚠ Місяць події — за роллю Start у поясі майданчика. PI читається по одному місяцю, зі стелею подій на місяць
-    /// (<c>truncated</c>) і межею очікування (<c>503 ECR-INT-0503</c>). Без ролей — <c>422</c> (<c>dryRunNoColumns</c>);
-    /// неправильні місяці чи словники — <c>422</c> (<c>dryRunInvalid</c>).
+    /// ⚠ The event month is by the Start role in the site time zone. PI is read one month at a time, with a ceiling of events per month
+    /// (<c>truncated</c>) and a wait limit (<c>503 ECR-INT-0503</c>). Without roles — <c>422</c> (<c>dryRunNoColumns</c>);
+    /// wrong months or dictionaries — <c>422</c> (<c>dryRunInvalid</c>).
     /// </remarks>
     [HttpPost("{id:int}/dry-run")]
     [ProducesResponseType<Ecr.Application.Sources.SourceDryRunDto>(StatusCodes.Status200OK)]
@@ -75,11 +75,11 @@ public sealed class SourcesController(
         => Ok(await dryRun.HandleAsync(id, request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Поля потоку розрахунку з ролей колонок сутності (призначення A майстра PI; integ-pi-source-wizard lane 5): ID події,
-    /// ключ, діапазон, дата, водяний знак, запит, колонки вигляду. Без запису. Право <c>Integration.Manage</c>.
+    /// Calculation stream fields from the entity's column roles (assignment A of the PI wizard; integ-pi-source-wizard lane 5): event ID,
+    /// key, range, date, watermark, query, view columns. No write. Right <c>Integration.Manage</c>.
     /// </summary>
-    /// <param name="id">Сутність збору.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Collection entity.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet("{id:int}/stream-config")]
     [ProducesResponseType<Ecr.Application.Sources.SourceStreamFromRolesDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -89,17 +89,17 @@ public sealed class SourcesController(
         => Ok(await streamFromRoles.GetAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Замінює спосіб читання й обрані колонки з ролями сутності збору (майстер PI, крок 3; integ-pi-source-wizard).
-    /// Право <c>Integration.Manage</c>.
+    /// Replaces the read method and the chosen columns with roles of a collection entity (PI wizard, step 3; integ-pi-source-wizard).
+    /// Right <c>Integration.Manage</c>.
     /// </summary>
-    /// <param name="id">Сутність збору.</param>
-    /// <param name="request">Спосіб читання, запит (лише <c>Sql</c>), колонки цілком.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Collection entity.</param>
+    /// <param name="request">Read method, query (<c>Sql</c> only), the columns in full.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⚠ Не обрані колонки не зберігаються. Рівно одна <c>Key</c> (пише й атрибут ключа), не більше однієї
-    /// <c>Start</c>/<c>End</c>/<c>ChangedAt</c>; вʼюсі, запиту й шаблону подій потрібен <c>Start</c> — інакше
-    /// <c>422 ECR-REQ-0422</c> (<c>sourceColumns*</c>). Запит — лише один SELECT (<c>querySelectOnly</c>). Зміна ключа, за
-    /// яким уже є синхронізовані записи, — <c>422</c> (<c>keyAttributeLocked</c>). До джерела не звертається.
+    /// ⚠ Columns that are not chosen are not stored. Exactly one <c>Key</c> (also writes the key attribute), at most one
+    /// <c>Start</c>/<c>End</c>/<c>ChangedAt</c>; a view, a query and an event template need <c>Start</c> — otherwise
+    /// <c>422 ECR-REQ-0422</c> (<c>sourceColumns*</c>). The query is a single SELECT only (<c>querySelectOnly</c>). Changing the key by
+    /// which synchronized records already exist — <c>422</c> (<c>keyAttributeLocked</c>). The source is not contacted.
     /// </remarks>
     [HttpPut("{id:int}/columns")]
     [ProducesResponseType<Ecr.Application.Sources.SourceEntityDto>(StatusCodes.Status200OK)]
@@ -117,14 +117,14 @@ public sealed class SourcesController(
     }
 
     /// <summary>
-    /// Задає або знімає атрибут бізнес-ключа сутності збору (PI-FLOW-C2, AC-8). Право <c>Integration.Manage</c>.
+    /// Sets or clears the business key attribute of a collection entity (PI-FLOW-C2, AC-8). Right <c>Integration.Manage</c>.
     /// </summary>
-    /// <param name="id">Сутність збору.</param>
-    /// <param name="request">Атрибут ключа; <c>null</c> — зіставлення за <c>ID</c> AF.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Collection entity.</param>
+    /// <param name="request">Key attribute; <c>null</c> — matching by AF <c>ID</c>.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⚠ Порожній чи довший за 128 символів атрибут — <c>422 ECR-REQ-0422</c> (<c>keyAttributeInvalid</c>).
-    /// Зміна пишеться в журнал структурних змін; повтор того самого значення — без запису.
+    /// ⚠ An empty attribute or one longer than 128 characters — <c>422 ECR-REQ-0422</c> (<c>keyAttributeInvalid</c>).
+    /// The change is written to the structural change log; repeating the same value — no write.
     /// </remarks>
     [HttpPut("{id:int}/key-attribute")]
     [ProducesResponseType<Ecr.Application.Sources.SourceEntityDto>(StatusCodes.Status200OK)]
@@ -140,12 +140,12 @@ public sealed class SourcesController(
     }
 
     /// <summary>
-    /// ✎ all1217-pi-data-flow: вибір адміністратора — ID елемента AF для сутності з неоднозначним іменем (лише з
-    /// кандидатів цього імені). Право <c>Integration.Manage</c>; запис у журнал структурних змін.
+    /// ✎ all1217-pi-data-flow: the administrator's choice — the AF element ID for an entity with an ambiguous name (only from
+    /// the candidates of this name). Right <c>Integration.Manage</c>; written to the structural change log.
     /// </summary>
-    /// <param name="id">Сутність збору.</param>
-    /// <param name="request">ID елемента.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Collection entity.</param>
+    /// <param name="request">Element ID.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpPut("{id:int}/element-id")]
     [ProducesResponseType<Ecr.Application.Sources.SourceElementIdItem>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -160,17 +160,17 @@ public sealed class SourcesController(
     }
 
     /// <summary>
-    /// Замінює політику синку довідника з цієї сутності збору (<c>D-212</c>).
-    /// Право <c>Integration.Manage</c> і право на дані прив'язаного довідника —
-    /// <c>Registry.EditData</c> або грант <c>Write</c>.
+    /// Replaces the registry sync policy from this collection entity (<c>D-212</c>).
+    /// Right <c>Integration.Manage</c> and the right to the data of the bound registry —
+    /// <c>Registry.EditData</c> or the <c>Write</c> grant.
     /// </summary>
-    /// <param name="id">Сутність збору.</param>
-    /// <param name="request">Політика цілком.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Collection entity.</param>
+    /// <param name="request">The whole policy.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⚠ Сутність не прив'язана до довідника — <c>422 ECR-REQ-0422</c>
-    /// (<c>registrySyncPolicyNotBound</c>); невалідне тіло — <c>422 ECR-REQ-0422</c>
-    /// (<c>registrySyncPolicyInvalid</c>). Зміна пишеться в журнал структурних змін.
+    /// ⚠ The entity is not bound to a registry — <c>422 ECR-REQ-0422</c>
+    /// (<c>registrySyncPolicyNotBound</c>); an invalid body — <c>422 ECR-REQ-0422</c>
+    /// (<c>registrySyncPolicyInvalid</c>). The change is written to the structural change log.
     /// </remarks>
     [HttpPut("{id:int}/registry/policy")]
     [ProducesResponseType<Ecr.Application.Sources.SourceEntityDto>(StatusCodes.Status200OK)]
@@ -192,14 +192,14 @@ public sealed class SourcesController(
     }
 
     /// <summary>
-    /// Заводить сутність збору з позиції каталогу джерела (<c>ФВ-13.11</c>).
-    /// Право <c>Integration.Manage</c>.
+    /// Creates a collection entity from a source catalog position (<c>FR-13.11</c>).
+    /// Right <c>Integration.Manage</c>.
     /// </summary>
-    /// <param name="request">З'єднання й позиція каталогу.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="request">Connection and catalog position.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⚠ Код уже зайнятий у цьому з'єднанні — <c>409 ECR-INT-0409</c>
-    /// (<c>err.ECR-INT-0409.sourceEntityDuplicate</c>), а не другий рядок.
+    /// ⚠ The code is already taken in this connection — <c>409 ECR-INT-0409</c>
+    /// (<c>err.ECR-INT-0409.sourceEntityDuplicate</c>), not a second row.
     /// </remarks>
     [RejectTrashedSource(SourceDeletionKind.DataSource, Body = "DataSourceId")]
     [HttpPost]
@@ -223,22 +223,22 @@ public sealed class SourcesController(
     }
 
     /// <summary>
-    /// Прив'язує сутність збору до довідника або відв'язує її (<c>ФВ-8.11</c>).
-    /// Право <c>Integration.Manage</c> і, крім того, право редагувати дані
-    /// довідника — <c>Registry.EditData</c> або грант <c>Write</c> на цей довідник.
+    /// Binds a collection entity to a registry or unbinds it (<c>FR-8.11</c>).
+    /// Right <c>Integration.Manage</c> and, in addition, the right to edit the data of the
+    /// registry — <c>Registry.EditData</c> or the <c>Write</c> grant on this registry.
     /// </summary>
-    /// <param name="id">Сутність збору.</param>
-    /// <param name="request">Довідник; <c>null</c> — відв'язати.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Collection entity.</param>
+    /// <param name="request">Registry; <c>null</c> — unbind.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⚠ Право на дані перевіряється для цільового довідника, а при відв'язці чи
-    /// переприв'язці — і для поточного: після прив'язки синк пише в довідник від
-    /// <c>svc-integration</c>, тож прив'язка — делегування права на його дані.
-    /// Без права — <c>403 ECR-AUTH-0403</c>. <c>D-202</c>, доповнення 2026-09-29
-    /// (<c>docs/tz/10-decisions.md</c> §1.19) — судження розробки, на підтвердження.
-    /// Одна сутність на довідник у з'єднанні (AN-34 L4-01): довідник, який уже тримає
-    /// інша сутність цього з'єднання (активна чи вимкнена), — <c>409 ECR-INT-0409</c>
-    /// (<c>err.ECR-INT-0409.registryAlreadyBound</c>); відв'язка першої звільняє довідник.
+    /// ⚠ The data right is checked for the target registry, and on unbinding or
+    /// rebinding — for the current one too: after binding, sync writes to the registry as
+    /// <c>svc-integration</c>, so binding is a delegation of the right to its data.
+    /// Without the right — <c>403 ECR-AUTH-0403</c>. <c>D-202</c>, addendum 2026-09-29
+    /// (<c>docs/tz/10-decisions.md</c> §1.19) — a development judgment, pending confirmation.
+    /// One entity per registry in a connection (AN-34 L4-01): a registry already held by
+    /// another entity of this connection (active or disabled) — <c>409 ECR-INT-0409</c>
+    /// (<c>err.ECR-INT-0409.registryAlreadyBound</c>); unbinding the first frees the registry.
     /// </remarks>
     [HttpPut("{id:int}/registry")]
     [ProducesResponseType<Ecr.Application.Sources.SourceEntityDto>(StatusCodes.Status200OK)]
@@ -254,13 +254,13 @@ public sealed class SourcesController(
     }
 
     /// <summary>
-    /// Перелік сутностей збору. Право <c>Integration.View</c> або <c>Integration.Manage</c> (D9).
+    /// List of collection entities. Right <c>Integration.View</c> or <c>Integration.Manage</c> (D9).
     /// </summary>
     /// <remarks>
-    /// ⚠ Разом із кожною сутністю віддається найстаріша непокрита прогалина.
-    /// Ознака здоров'я інтеграції — журнал покриття, а не тиша (ІНТ-3.3):
-    /// джерело, яке щоночі успішно віддає нуль точок, і джерело, яке віддає
-    /// дані, у переліку прогонів виглядають однаково.
+    /// ⚠ The oldest uncovered gap is returned together with each entity.
+    /// The sign of integration health is the coverage log, not silence (INT-3.3):
+    /// a source that successfully returns zero points every night and a source that returns
+    /// data look the same in the list of runs.
     /// </remarks>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<Ecr.Application.Ports.SourceEntityStatus>>(StatusCodes.Status200OK)]
@@ -268,12 +268,12 @@ public sealed class SourcesController(
         => Ok(await list.HandleAsync(ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Запускає збір для сутності джерела. Право <c>Integration.Manage</c>.
+    /// Starts collection for a source entity. Right <c>Integration.Manage</c>.
     /// </summary>
     /// <remarks>
-    /// Збір ідемпотентний за природним ключем: повторний запуск того самого
-    /// діапазону не дублює даних (ФВ-11.3). Відмова джерела — не збій операції:
-    /// діапазон іде в catch-up, а прогін завершується успішно.
+    /// Collection is idempotent by the natural key: re-running the same
+    /// range does not duplicate data (FR-11.3). A source refusal is not an operation failure:
+    /// the range goes to catch-up, and the run finishes successfully.
     /// </remarks>
     [HttpPost("{id:int}/collect")]
     [ProducesResponseType<Contracts.JobAcceptedResponse>(StatusCodes.Status202Accepted)]
@@ -282,12 +282,12 @@ public sealed class SourcesController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // ⚠ Межі йдуть як є: приведення до UTC і відмову на порожньому
-        // проміжку (422) робить обробник — ПІСЛЯ перевірки права (аудит B7).
+        // ⚠ The bounds go as is: conversion to UTC and rejection of an empty
+        // range (422) is done by the handler — AFTER the right check (audit B7).
 
-        // ⚠ 202 з jobId, а не 200 з даними: збір ходить по мережі до чужої
-        // системи, і його тривалість визначає не наш код. Синхронна відповідь
-        // тут — це таймаут проксі рівно тоді, коли джерело повільне.
+        // ⚠ 202 with a jobId, not 200 with data: collection goes over the network to someone else's
+        // system, and its duration is not determined by our code. A synchronous response
+        // here is a proxy timeout exactly when the source is slow.
         var jobId = await collect
             .HandleAsync(id, request.FromUtc, request.ToUtc, ct)
             .ConfigureAwait(false);
@@ -296,22 +296,22 @@ public sealed class SourcesController(
     }
 
     /// <summary>
-    /// Перегляд мапінгу на реальних рядках джерела (<c>ФВ-13.14</c>).
-    /// Право <c>Integration.Manage</c>.
+    /// Preview of the mapping on real source rows (<c>FR-13.14</c>).
+    /// Right <c>Integration.Manage</c>.
     /// </summary>
-    /// <param name="id">Сутність джерела.</param>
-    /// <param name="fromUtc">Початок вікна; <c>null</c> — тиждень назад.</param>
-    /// <param name="toUtc">Кінець вікна; <c>null</c> — «зараз».</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Source entity.</param>
+    /// <param name="fromUtc">Window start; <c>null</c> — a week back.</param>
+    /// <param name="toUtc">Window end; <c>null</c> — "now".</param>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⛔ Відповідь несе не лише зв'язки, що зійшлися, а й **розриви**: поле
-    /// джерела, яке не лягає нікуди; мапінг, під який у джерелі немає жодного
-    /// рядка; колонку документа, за якою не стоїть нічого. Перегляд самих лише
-    /// успішних зв'язків відповідав би на питання, якого ніхто не ставить.
+    /// ⛔ The response carries not only the links that matched but also the **gaps**: a source
+    /// field that fits nowhere; a mapping for which the source has no
+    /// row at all; a document column with nothing behind it. A preview of successful
+    /// links alone would answer a question nobody asks.
     ///
-    /// ⚠ Реальні рядки — це вже зібране (<c>ext.RawDataPoint</c>), а не
-    /// читання з джерела наживо: перегляд не має падати разом із мережею до
-    /// чужої системи.
+    /// ⚠ The real rows are what has already been collected (<c>ext.RawDataPoint</c>), not
+    /// a live read from the source: the preview must not fail together with the network to
+    /// someone else's system.
     /// </remarks>
     [HttpGet("{id:int}/mapping/preview")]
     [ProducesResponseType<Ecr.Application.Sources.MappingPreview>(StatusCodes.Status200OK)]
@@ -323,19 +323,19 @@ public sealed class SourcesController(
         => Ok(await preview.HandleAsync(id, fromUtc, toUtc, ct).ConfigureAwait(false));
 }
 
-/// <summary>Запит на збір.</summary>
-/// <param name="FromUtc">Початок діапазону.</param>
-/// <param name="ToUtc">Кінець діапазону.</param>
+/// <summary>Request to collect.</summary>
+/// <param name="FromUtc">Range start.</param>
+/// <param name="ToUtc">Range end.</param>
 public sealed record CollectRequest(DateTime FromUtc, DateTime ToUtc);
 
-/// <summary>Нова сутність збору — позиція каталогу джерела.</summary>
-/// <param name="DataSourceId">З'єднання.</param>
-/// <param name="Code">Код у джерелі.</param>
-/// <param name="DisplayName">Підпис із каталогу.</param>
-/// <param name="EntityPath">Шлях в ієрархії джерела.</param>
-/// <param name="SourceKind">Хто master (ФВ-8.9); <c>null</c> — <c>External</c>.</param>
-/// <param name="Kind">Вид сутності в джерелі (D-597); <c>null</c> — за кодом.</param>
-/// <param name="KeyAttribute">Атрибут бізнес-ключа рядка вʼюхи чи шаблону (AC-8); <c>null</c> — зіставлення за <c>ID</c> AF.</param>
+/// <summary>New collection entity — a source catalog position.</summary>
+/// <param name="DataSourceId">Connection.</param>
+/// <param name="Code">Code in the source.</param>
+/// <param name="DisplayName">Label from the catalog.</param>
+/// <param name="EntityPath">Path in the source hierarchy.</param>
+/// <param name="SourceKind">Who is master (FR-8.9); <c>null</c> — <c>External</c>.</param>
+/// <param name="Kind">Entity kind in the source (D-597); <c>null</c> — by code.</param>
+/// <param name="KeyAttribute">Business key attribute of a view or template row (AC-8); <c>null</c> — matching by AF <c>ID</c>.</param>
 public sealed record CreateSourceEntityRequest(
     int DataSourceId,
     string? Code,
@@ -345,37 +345,37 @@ public sealed record CreateSourceEntityRequest(
     Ecr.Domain.Enums.SourceEntityKind? Kind = null,
     string? KeyAttribute = null);
 
-/// <summary>Прив'язка сутності збору до довідника.</summary>
-/// <param name="RegistryDefId">Довідник; <c>null</c> — відв'язати.</param>
+/// <summary>Binding of a collection entity to a registry.</summary>
+/// <param name="RegistryDefId">Registry; <c>null</c> — unbind.</param>
 public sealed record BindSourceEntityRegistryRequest(int? RegistryDefId);
 
-/// <summary>Політика синку довідника з AF (<c>D-212</c>).</summary>
-/// <param name="OnMissingInSource">Що робити з записом, чий елемент зник у джерелі.</param>
-/// <param name="ValidFromAttribute">Атрибут початку чинності; <c>null</c> — не синхронізувати.</param>
-/// <param name="ValidToAttribute">Атрибут кінця чинності; <c>null</c> — не синхронізувати.</param>
-/// <param name="ValidToInclusive">Кінець у джерелі — останній чинний день.</param>
+/// <summary>Registry sync policy from AF (<c>D-212</c>).</summary>
+/// <param name="OnMissingInSource">What to do with an entry whose element disappeared in the source.</param>
+/// <param name="ValidFromAttribute">Validity start attribute; <c>null</c> — do not synchronize.</param>
+/// <param name="ValidToAttribute">Validity end attribute; <c>null</c> — do not synchronize.</param>
+/// <param name="ValidToInclusive">The end in the source is the last valid day.</param>
 public sealed record SetRegistrySyncPolicyRequest(
     Ecr.Domain.Enums.RegistryMissingPolicy OnMissingInSource,
     string? ValidFromAttribute,
     string? ValidToAttribute,
     bool ValidToInclusive);
 
-/// <summary>Стан сутності збору: увімкнено чи вимкнено (fx-source-entity-active-toggle).</summary>
-/// <param name="IsActive">Чи збирати з сутності.</param>
+/// <summary>State of a collection entity: enabled or disabled (fx-source-entity-active-toggle).</summary>
+/// <param name="IsActive">Whether to collect from the entity.</param>
 public sealed record SetSourceEntityActiveRequest(bool IsActive);
 
-/// <summary>Атрибут бізнес-ключа сутності збору (PI-FLOW-C2, AC-8).</summary>
-/// <param name="KeyAttribute">Атрибут ключа; <c>null</c> — зіставлення за <c>ID</c> AF.</param>
+/// <summary>Business key attribute of a collection entity (PI-FLOW-C2, AC-8).</summary>
+/// <param name="KeyAttribute">Key attribute; <c>null</c> — matching by AF <c>ID</c>.</param>
 public sealed record SetSourceEntityKeyAttributeRequest(string? KeyAttribute);
 
-/// <summary>✎ all1217-pi-data-flow: тіло <c>PUT /sources/{id}/element-id</c>.</summary>
-/// <param name="ElementId">ID елемента AF з кандидатів імені.</param>
+/// <summary>✎ all1217-pi-data-flow: body of <c>PUT /sources/{id}/element-id</c>.</summary>
+/// <param name="ElementId">AF element ID from the name candidates.</param>
 public sealed record SetSourceEntityElementIdRequest(string? ElementId);
 
-/// <summary>Спосіб читання й обрані колонки сутності збору цілком (integ-pi-source-wizard lane 2).</summary>
-/// <param name="ReadMethod">Спосіб читання.</param>
-/// <param name="Sql">Власний запит — лише для <c>Sql</c>.</param>
-/// <param name="Columns">Обрані колонки в порядку показу.</param>
+/// <summary>Read method and the chosen columns of a collection entity in full (integ-pi-source-wizard lane 2).</summary>
+/// <param name="ReadMethod">Read method.</param>
+/// <param name="Sql">Custom query — for <c>Sql</c> only.</param>
+/// <param name="Columns">Chosen columns in display order.</param>
 public sealed record SetSourceEntityColumnsRequest(
     Ecr.Domain.Enums.SourceReadMethod ReadMethod,
     string? Sql,

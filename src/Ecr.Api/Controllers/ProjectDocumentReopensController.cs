@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Діючі винятки «закритий місяць відкрито для одного документа» в проєкті — для вкладки Periods (приймальна i4:
+/// Active exceptions "closed month opened for one document" in a project — for the Periods tab (acceptance i4:
 /// «January shows "Locked · 1 document reopened until …" with the document name and a "Close now" action»).
 /// </summary>
 [ApiController]
@@ -14,10 +14,10 @@ namespace Ecr.Api.Controllers;
 public sealed class ProjectDocumentReopensController(ListProjectDocumentReopensHandler list) : ControllerBase
 {
     /// <summary>
-    /// Діючі винятки видимих документів проєкту (за місяцем і номером документа) і чи може викликач закрити їх.
+    /// Active exceptions of the project's visible documents (by month and document number) and whether the caller can close them.
     /// </summary>
     /// <remarks>
-    /// <c>404</c> — проєкт невидимий або відсутній. Документи, яких викликач не бачить, у відповідь не потрапляють.
+    /// <c>404</c> — the project is invisible or missing. Documents the caller cannot see are not included in the response.
     /// </remarks>
     [HttpGet]
     [ProducesResponseType<ProjectDocumentReopens>(StatusCodes.Status200OK)]

@@ -6,10 +6,10 @@ using Microsoft.AspNetCore.RateLimiting;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Пакет шаблону <c>ecr-template-package</c>: експорт версії з залежностями.</summary>
+/// <summary>Template package <c>ecr-template-package</c>: export of a version with dependencies.</summary>
 /// <remarks>
-/// ⚠ Окремий контролер, а не ще одна дія в <see cref="TemplateVersionsController"/>: той уже тримає кілька десятків
-/// обробників, а пакет — окрема функція (експорт тут, імпорт — наступним кроком).
+/// ⚠ A separate controller, not one more action in <see cref="TemplateVersionsController"/>: that one already holds several dozen
+/// handlers, while the package is a separate function (export here, import — as the next step).
 /// </remarks>
 [ApiController]
 [Route("api/v1/template-versions/{id:int}")]
@@ -17,14 +17,14 @@ namespace Ecr.Api.Controllers;
 public sealed class TemplatePackageController(ExportTemplatePackageHandler export) : ControllerBase
 {
     /// <summary>
-    /// Вивантажує версію шаблону пакетом <c>ecr-template-package</c> v1 (JSON-файл, без Id бази). Право
+    /// Exports a template version as an <c>ecr-template-package</c> v1 package (a JSON file, without database Ids). Right
     /// <c>Template.View</c>.
     /// </summary>
-    /// <param name="id">Версія шаблону.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="id">Template version.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet("export")]
-    [EnableRateLimiting(DocumentExportRateLimitPolicy.PolicyName)] // той самий кошик, що й експорт документа (PT-6)
-    // ⚠ Відповідь — ФАЙЛ (як `GET /documents/{id}/export/{exportId}`): схеми тіла в OpenAPI немає навмисно.
+    [EnableRateLimiting(DocumentExportRateLimitPolicy.PolicyName)] // the same bucket as document export (PT-6)
+    // ⚠ The response is a FILE (like `GET /documents/{id}/export/{exportId}`): there is deliberately no body schema in OpenAPI.
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(FileResult))]
     [Produces(ExportTemplatePackageHandler.ContentType)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -33,7 +33,7 @@ public sealed class TemplatePackageController(ExportTemplatePackageHandler expor
     {
         var file = await export.HandleAsync(id, ct).ConfigureAwait(false);
 
-        // ⛔ X-1: ім'я — явним заголовком (`filename*=UTF-8''…` + ASCII-запасне), як у експорті документа.
+        // ⛔ X-1: the name is given by an explicit header (`filename*=UTF-8''…` + an ASCII fallback), as in document export.
         Response.Headers.ContentDisposition =
             ExportAttachment.Header(file.FileBaseName, "template", ExportTemplatePackageHandler.FileExtension);
 

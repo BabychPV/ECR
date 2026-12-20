@@ -6,17 +6,17 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ project-window (план 12.12, етап 5, §8.3, §8.5): перехід проєкту на наступний рік — стан і дія «Створити чернетку
-/// наступного року». Права перевіряють обробники.
+/// ✎ project-window (plan 12.12, stage 5, §8.3, §8.5): rolling a project over to the next year — state and the "Create a draft
+/// of the next year" action. Rights are checked by the handlers.
 /// </summary>
 [ApiController]
 [Route("api/v1/projects")]
 [Authorize]
 public sealed class ProjectRolloverController(ProjectRolloverHandlers handlers) : ControllerBase
 {
-    /// <summary>Стан переходу року: попередній і наступний рік, чи створено чернетку, пропонований код.</summary>
-    /// <param name="id">Проєкт.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Year rollover state: previous and next year, whether a draft was created, the proposed code.</summary>
+    /// <param name="id">Project.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet("{id:int}/rollover")]
     [ProducesResponseType<ProjectRolloverView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -25,12 +25,12 @@ public sealed class ProjectRolloverController(ProjectRolloverHandlers handlers) 
         => Ok(await handlers.GetAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Створює проєкт наступного року чернеткою: налаштування, шаблони, маршрути, доступи, прив'язки потоків — як у
-    /// цього проєкту; документи й дані не переносяться.
+    /// Creates the next-year project as a draft: settings, templates, routes, accesses, stream bindings — same as in
+    /// this project; documents and data are not carried over.
     /// </summary>
-    /// <param name="id">Проєкт-попередник.</param>
-    /// <param name="request">Код наступника (необов'язковий).</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="id">Predecessor project.</param>
+    /// <param name="request">Successor code (optional).</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpPost("{id:int}/rollover")]
     [ProducesResponseType<ProjectRolloverView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -40,10 +40,10 @@ public sealed class ProjectRolloverController(ProjectRolloverHandlers handlers) 
     public async Task<IActionResult> Create(int id, [FromBody] CreateNextYearProjectRequest? request, CancellationToken ct)
         => Ok(await handlers.CreateAsync(id, request, ct).ConfigureAwait(false));
 
-    /// <summary>Зберігає налаштування переходу року на проєкті (<c>null</c> — як у системі).</summary>
-    /// <param name="id">Проєкт.</param>
-    /// <param name="request">Нові значення.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Saves the year rollover settings on the project (<c>null</c> — as in the system).</summary>
+    /// <param name="id">Project.</param>
+    /// <param name="request">New values.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpPut("{id:int}/rollover/settings")]
     [ProducesResponseType<ProjectRolloverView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

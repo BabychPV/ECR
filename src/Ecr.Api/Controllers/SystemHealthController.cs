@@ -10,11 +10,11 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Факти про піднятий процес і команда для DBA (<c>BE-18</c>).</summary>
+/// <summary>Facts about the running process and a command for the DBA (<c>BE-18</c>).</summary>
 /// <remarks>
-/// ⚠ Префікс <c>/api/v1/health</c>, а не <c>/health</c>: <c>/health/*</c> —
-/// middleware перевірок для моніторингу (<c>Program.cs</c>), яке не знає про
-/// функціональні права. Тут право перевіряє обробник, як у решті API.
+/// ⚠ The prefix is <c>/api/v1/health</c>, not <c>/health</c>: <c>/health/*</c> is the
+/// monitoring checks middleware (<c>Program.cs</c>), which knows nothing about
+/// functional rights. Here the handler checks the right, as in the rest of the API.
 /// </remarks>
 [ApiController]
 [Route("api/v1/health")]
@@ -29,9 +29,9 @@ public sealed class SystemHealthController(
     IAuthenticationSchemeProvider schemes) : ControllerBase
 {
     /// <summary>
-    /// Версія, час старту, середовище, транспорт сповіщень, тека журналу. Право <c>System.ViewHealth</c>.
+    /// Version, start time, environment, notification transport, log folder. Right <c>System.ViewHealth</c>.
     /// </summary>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet("facts")]
     [ProducesResponseType<SystemFactsResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -39,8 +39,8 @@ public sealed class SystemHealthController(
     {
         using var process = Process.GetCurrentProcess();
 
-        // Режим входу — за фактично зареєстрованими схемами, як в анонімному
-        // `/public/bootstrap`, а не за ключем конфігурації.
+        // The sign-in mode follows the actually registered schemes, as in the anonymous
+        // `/public/bootstrap`, not the configuration key.
         var registered = await schemes.GetAllSchemesAsync().ConfigureAwait(false);
         var names = registered.Select(scheme => scheme.Name).ToHashSet(StringComparer.Ordinal);
 
@@ -59,11 +59,11 @@ public sealed class SystemHealthController(
     }
 
     /// <summary>
-    /// Готова команда для DBA на створення наступних партицій. Право <c>System.ViewHealth</c>.
+    /// Ready-made command for the DBA to create the next partitions. Right <c>System.ViewHealth</c>.
     /// </summary>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ Лише ТЕКСТ (<c>D15-12</c>): застосунок не виконує DDL (<c>D-66</c>).
+    /// ⛔ TEXT only (<c>D15-12</c>): the application does not execute DDL (<c>D-66</c>).
     /// </remarks>
     [HttpGet("partitions/script")]
     [Produces("text/plain")]
@@ -73,10 +73,10 @@ public sealed class SystemHealthController(
         => Content(await partitionScript.HandleAsync(ct).ConfigureAwait(false), "text/plain");
 
     /// <summary>
-    /// ✎ access-gaps AC-19: передачі з вимкненим видавцем (за R7 не діють) — лічильник і перелік до 200. Право
+    /// ✎ access-gaps AC-19: transfers with a disabled issuer (not in force per R7) — a counter and a list of up to 200. Right
     /// <c>System.ViewHealth</c>.
     /// </summary>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet("orphaned-edit-assignments")]
     [ProducesResponseType<Ecr.Application.Documents.EditAssignments.OrphanedEditAssignmentsDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -84,10 +84,10 @@ public sealed class SystemHealthController(
         => Ok(await orphans.HandleAsync(ct).ConfigureAwait(false));
 
     /// <summary>
-    /// ✎ access-gaps AC-19: переприв'язати всі такі передачі (порцією до 200) до власників документів; вимкнений власник —
-    /// пропуск. Право <c>Document.AdministerAll</c>; кожна — подія аудиту <c>EditAssignmentIssuerReassigned</c>.
+    /// ✎ access-gaps AC-19: rebind all such transfers (in batches of up to 200) to the document owners; a disabled owner —
+    /// skipped. Right <c>Document.AdministerAll</c>; each is an audit event <c>EditAssignmentIssuerReassigned</c>.
     /// </summary>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpPost("orphaned-edit-assignments/reassign")]
     [ProducesResponseType<Ecr.Application.Documents.EditAssignments.OrphanedReassignResultDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

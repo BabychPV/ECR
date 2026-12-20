@@ -6,8 +6,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ project-window (етап 4, рішення людини 13.12): правила потоків PI на проєкті — «один потік — один об'єкт»
-/// (<c>doc.Project.StreamEnforcement</c>). Права — <c>Project.Manage</c> у проєкті й грант <c>Manage</c>.
+/// ✎ project-window (stage 4, human decision 13.12): PI stream rules on a project — "one stream, one object"
+/// (<c>doc.Project.StreamEnforcement</c>). Rights: <c>Project.Manage</c> in the project and the <c>Manage</c> grant.
 /// </summary>
 [ApiController]
 [Route("api/v1/projects")]
@@ -17,11 +17,11 @@ public sealed class ProjectStreamEnforcementController(
     ChangeStreamEnforcementHandler change) : ControllerBase
 {
     /// <summary>
-    /// Перегляд перед перемиканням: чинний рівень і порушення — потоки проєкту (крім довідкових), прив'язані ще й до проєкту
-    /// з перетином дат або в іншому часовому поясі. Нічого не змінює.
+    /// Preview before switching: the current level and violations — project streams (except reference ones) also bound to a project
+    /// with overlapping dates or in a different time zone. Changes nothing.
     /// </summary>
-    /// <param name="id">Проєкт.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="id">Project.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpPost("{id:int}/stream-enforcement/preview")]
     [ProducesResponseType<ProjectStreamEnforcementPreview>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -30,13 +30,13 @@ public sealed class ProjectStreamEnforcementController(
         => Ok(await preview.HandleAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Перемикає правила потоків на проєкті з обов'язковою причиною. Увімкнення (<c>Enforced</c>) відмовляє
-    /// <c>409 streamEnforcementViolations</c>, поки є порушення; вимкнення (<c>Legacy</c>) порушень не перевіряє. Архівований
-    /// проєкт — 409. Запис — у журнал структурних змін.
+    /// Switches the stream rules on the project with a mandatory reason. Enabling (<c>Enforced</c>) rejects with
+    /// <c>409 streamEnforcementViolations</c> while violations exist; disabling (<c>Legacy</c>) does not check violations. An archived
+    /// project returns 409. The change is recorded in the structural change log.
     /// </summary>
-    /// <param name="id">Проєкт.</param>
-    /// <param name="request">Рівень і причина.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="id">Project.</param>
+    /// <param name="request">Level and reason.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpPut("{id:int}/stream-enforcement")]
     [ProducesResponseType<ProjectStreamEnforcementView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
