@@ -17,14 +17,15 @@ namespace Ecr.Adapters.PiAf;
 /// <see cref="EventQueryTimeoutSeconds"/> плюс паузи.
 /// </remarks>
 /// <param name="TimestampZone">
-/// ✎ pi-sql-local-time: шкала часу драйвера (<c>PiSqlClient:TimestampZone</c>): <see cref="PiSqlClientTimestampZone.ClientLocal"/>
-/// (типово) — драйвер віддає й приймає місцевий час машини-клієнта; <see cref="PiSqlClientTimestampZone.Utc"/> — UTC.
+/// ✎ pi-sql-local-time: шкала часу драйвера (<c>PiSqlClient:TimestampZone</c>): <see cref="PiSqlClientTimestampZone.Utc"/>
+/// (типово, ✎ fx-pisql-timezone-utc) — рядок з'єднання отримує <c>Time Zone=UTC</c>, драйвер віддає й приймає UTC;
+/// <see cref="PiSqlClientTimestampZone.ClientLocal"/> — запасний режим без ключа (місцевий час машини-клієнта).
 /// Переведення — <see cref="PiSqlClientClock"/>.
 /// </param>
 public sealed record PiSqlClientOptions(
     int? CommandTimeoutSeconds,
     int? EventQueryTimeoutSeconds = null,
-    PiSqlClientTimestampZone TimestampZone = PiSqlClientTimestampZone.ClientLocal)
+    PiSqlClientTimestampZone TimestampZone = PiSqlClientTimestampZone.Utc)
 {
     /// <summary>Ключ конфігурації шкали часу драйвера (✎ pi-sql-local-time).</summary>
     public const string TimestampZoneKey = "PiSqlClient:TimestampZone";

@@ -63,7 +63,7 @@ public sealed class SourceCredentialAdapterTests
         Assert.Equal(user, Unbrace(odbc["UID"]));
         Assert.Equal(password, Unbrace(odbc["PWD"]));
         Assert.Equal("af01", odbc["AF Server"]);
-        Assert.Equal(5, odbc.Count);
+        Assert.Equal(6, odbc.Count); // + Time Zone=UTC (fx-pisql-timezone-utc)
 
         var sql = new SqlConnectionStringBuilder(SqlDataSource.BuildConnectionString(
             new SqlConnectionStringBuilder("Server=flert;Database=Vol"), new ResolvedCredentials(user, new SecretString(password)), null));
@@ -89,11 +89,12 @@ public sealed class SourceCredentialAdapterTests
     [Fact]
     public void AC5_Windows_рядок_байтово_той_самий_що_до_змін_разом_із_секретом_середовища()
     {
-        // Знімок поведінки до P-1126-SRCCRED: builder(endpoint) [+ PWD/Password = секрет середовища].
+        // Знімок поведінки до P-1126-SRCCRED: builder(endpoint) [+ PWD/Password = секрет середовища]. Режим ClientLocal (без
+        // ключа пояса, fx-pisql-timezone-utc) — байтово той самий; типовий UTC додає лише `Time Zone=UTC` (тест нижче).
         var odbcBefore = new OdbcConnectionStringBuilder(PiEndpoint + ";Integrated Security=SSPI");
-        Assert.Equal(odbcBefore.ConnectionString, PiSqlClientDataSource.BuildConnectionString(PiEndpoint + ";Integrated Security=SSPI", null, null));
+        Assert.Equal(odbcBefore.ConnectionString, PiSqlClientDataSource.BuildConnectionString(PiEndpoint + ";Integrated Security=SSPI", null, null, null));
         odbcBefore["PWD"] = "env";
-        Assert.Equal(odbcBefore.ConnectionString, PiSqlClientDataSource.BuildConnectionString(PiEndpoint + ";Integrated Security=SSPI", null, "env"));
+        Assert.Equal(odbcBefore.ConnectionString, PiSqlClientDataSource.BuildConnectionString(PiEndpoint + ";Integrated Security=SSPI", null, "env", null));
 
         var sqlBefore = new SqlConnectionStringBuilder("Server=flert;Database=Vol;Integrated Security=true");
         Assert.Equal(sqlBefore.ConnectionString, SqlDataSource.BuildConnectionString(new SqlConnectionStringBuilder(sqlBefore.ConnectionString), null, null));

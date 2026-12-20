@@ -37,6 +37,10 @@ public sealed partial class PiSqlClientDataSource(
     /// <inheritdoc />
     public TimeZoneInfo? DriverZone => clock.Zone;
 
+    /// <inheritdoc />
+    /// <remarks>✎ fx-pisql-timezone-utc: пояс машини-клієнта — у ньому записані форми часу до 12.12, хоч сесія тепер у UTC.</remarks>
+    public TimeZoneInfo? LegacyDriverZone => clock.LegacyZone;
+
     /// <summary>Тайм-аут команди ODBC (D-462); без налаштування — <see cref="PiSqlClientOptions.DefaultCommandTimeoutSeconds"/>.</summary>
     private readonly int commandTimeoutSeconds = options?.CommandTimeoutSeconds is > 0 and var seconds
         ? seconds
@@ -1304,10 +1308,24 @@ public sealed partial class PiSqlClientDataSource(
     /// <c>Persist Security Info</c>) прибираються, потім ставляться <c>UID</c>/<c>PWD</c> — builder бере значення в
     /// фігурні дужки, тож <c>;</c>/<c>}</c>/<c>=</c> у логіні чи паролі не додають ключів. Windows — як до змін: секрет
     /// середовища в <c>PWD</c>, якщо заданий.
+    /// <para>
+    /// ✎ fx-pisql-timezone-utc: <paramref name="driverTimeZone"/> (типово <c>UTC</c>) — ключ <c>Time Zone</c> сесії драйвера:
+    /// без нього PI SQL Client віддає й приймає час у поясі машини-клієнта. Ставиться рівно один раз: наявний ключ (будь-який
+    /// регістр, будь-яке значення) замінюється, тож повторна збірка рядок не змінює (той самий пул ODBC). Жодної додаткової
+    /// команди до джерела. <c>null</c> — рядок без ключа (режим <see cref="PiSqlClientTimestampZone.ClientLocal"/>).
+    /// </para>
     /// </remarks>
-    internal static string BuildConnectionString(string endpoint, ResolvedCredentials? credentials, string? envSecret)
+    internal static string BuildConnectionString(
+        string endpoint, ResolvedCredentials? credentials, string? envSecret,
+        string? driverTimeZone = PiSqlClientClock.DriverTimeZoneUtc)
     {
         var builder = new OdbcConnectionStringBuilder(endpoint);
+
+        if (driverTimeZone is not null)
+        {
+            builder.Remove(DriverTimeZoneKey);
+            builder[DriverTimeZoneKey] = driverTimeZone;
+        }
 
         if (credentials is not null)
         {
@@ -1333,6 +1351,9 @@ public sealed partial class PiSqlClientDataSource(
 
         return builder.ConnectionString;
     }
+
+    /// <summary>Ключ ODBC пояса сесії драйвера PI SQL Client (саме з пробілом: <c>TimeZone</c> драйвер ігнорує — виміряно 20.12).</summary>
+    private const string DriverTimeZoneKey = "Time Zone";
 
     /// <summary>Значення ODBC у фігурних дужках: читається драйвером дослівно, з пробілами, <c>;</c> і <c>}</c>.</summary>
     private static string Braced(string value) => "{" + value.Replace("}", "}}", StringComparison.Ordinal) + "}";
@@ -1394,7 +1415,7 @@ public sealed partial class PiSqlClientDataSource(
             : null;
         string?[] known = [resolved?.Password.Reveal(), resolved?.UserName, envSecret];
 
-        var connection = new OdbcConnection(BuildConnectionString(endpoint, resolved, envSecret));
+        var connection = new OdbcConnection(BuildConnectionString(endpoint, resolved, envSecret, clock.DriverTimeZone));
 
         // ⛔ Q-222 (аудит): раніше диспозилось лише в `catch (OdbcException)`
         // — будь-яка ІНША помилка `OpenAsync` (скасування токена, таймаут,

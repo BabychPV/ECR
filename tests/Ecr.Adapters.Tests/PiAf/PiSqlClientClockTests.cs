@@ -27,7 +27,9 @@ public sealed class PiSqlClientClockTests
     /// <summary>Пояс об'єкта: UTC+5 без DST.</summary>
     private static readonly TimeZoneInfo Site = TimeZoneInfo.CreateCustomTimeZone("Test +5", TimeSpan.FromHours(5), "Test +5", "Test +5");
 
-    private static PiSqlClientClock Clock(TimeZoneInfo zone) => new(new PiSqlClientOptions(null) { ClientZone = zone });
+    /// <summary>Запасний режим ClientLocal (сесія без <c>Time Zone</c>): переведення поясом клієнта.</summary>
+    private static PiSqlClientClock Clock(TimeZoneInfo zone)
+        => new(new PiSqlClientOptions(null, null, PiSqlClientTimestampZone.ClientLocal) { ClientZone = zone });
 
     private static DateTime Utc(int month, int day, int hour) => new(2026, month, day, hour, 0, 0, DateTimeKind.Utc);
 
@@ -166,16 +168,22 @@ public sealed class PiSqlClientClockTests
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    public void Режим_Utc_не_зсуває_а_типовий_бере_пояс_машини()
+    public void Режим_Utc_типовий_ставить_ключ_а_ClientLocal_бере_пояс_машини_без_ключа()
     {
         var utc = new PiSqlClientClock(new PiSqlClientOptions(null, null, PiSqlClientTimestampZone.Utc) { ClientZone = Kyiv });
 
         Assert.Same(TimeZoneInfo.Utc, utc.Zone);
+        Assert.Equal("UTC", utc.DriverTimeZone);
+        Assert.Same(Kyiv, utc.LegacyZone);
         Assert.Equal(Utc(11, 9, 21), utc.FromClient(Raw(11, 9, 21)));
         Assert.Equal(Raw(11, 9, 19), utc.ToClient(Utc(11, 9, 19)));
-        Assert.Same(TimeZoneInfo.Local, new PiSqlClientClock(null).Zone);
-        Assert.Same(TimeZoneInfo.Local, new PiSqlClientClock(new PiSqlClientOptions(null)).Zone);
-        Assert.Equal(PiSqlClientTimestampZone.ClientLocal, new PiSqlClientOptions(null).TimestampZone);
+        Assert.Same(TimeZoneInfo.Utc, new PiSqlClientClock(null).Zone);
+        Assert.Same(TimeZoneInfo.Local, new PiSqlClientClock(null).LegacyZone);
+        Assert.Equal(PiSqlClientTimestampZone.Utc, new PiSqlClientOptions(null).TimestampZone);
+
+        var local = new PiSqlClientClock(new PiSqlClientOptions(null, null, PiSqlClientTimestampZone.ClientLocal));
+        Assert.Same(TimeZoneInfo.Local, local.Zone);
+        Assert.Null(local.DriverTimeZone);
     }
 
     /// <summary>

@@ -106,7 +106,11 @@ public sealed record StreamQueryMode(
 /// <param name="Mode">Режим читання запиту.</param>
 /// <param name="DriverZone">Пояс драйвера транспорту (час переводиться в UTC); <c>null</c> — транспорт часу не переводить.</param>
 /// <param name="ConfigHash">Відбиток конфігурації (<see cref="SyncSignature.ConfigHash"/>).</param>
-public sealed record StreamSyncSetup(StreamQueryMode Mode, TimeZoneInfo? DriverZone, string ConfigHash)
+/// <param name="LegacyZone">
+/// ✎ fx-pisql-timezone-utc: пояс форм часу до переведення (<see cref="IExternalTableSource.LegacyDriverZone"/>); <c>null</c> —
+/// <paramref name="DriverZone"/>.
+/// </param>
+public sealed record StreamSyncSetup(StreamQueryMode Mode, TimeZoneInfo? DriverZone, string ConfigHash, TimeZoneInfo? LegacyZone = null)
 {
     /// <summary>Чистий підпис стану синку для діапазону.</summary>
     /// <param name="intervals">Обʼєднання інтервалів проєктів.</param>
@@ -209,9 +213,11 @@ public static class SyncSignature
         var stamp = idSource is null
             ? null
             : await idSource.QueryOverrideStampAsync(subject.DataSourceId, RunCalcSubjectHandler.QueryKeyPrefix + subject.Code, ct).ConfigureAwait(false);
+        var table = tables.FirstOrDefault(t => t.Transport == subject.Transport);
         return new StreamSyncSetup(
             StreamQueryMode.Of(subject.SourceQuery, rangeColumn, config.Stream.ModifiedColumn, stamp is not null),
-            tables.FirstOrDefault(t => t.Transport == subject.Transport)?.DriverZone,
-            ConfigHash(config, rangeColumn, stamp));
+            table?.DriverZone,
+            ConfigHash(config, rangeColumn, stamp),
+            table?.LegacyDriverZone);
     }
 }

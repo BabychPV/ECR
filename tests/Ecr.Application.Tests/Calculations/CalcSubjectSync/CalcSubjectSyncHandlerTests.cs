@@ -274,14 +274,21 @@ public sealed partial class CalcSubjectSyncHandlerTests
     /// часу клієнта з позначкою UTC (до #1123) або його «місцевої» форми (#1123). Те саме джерело після переведення — без змін,
     /// а не «змінено після погодження» на кожному рядку.
     /// </summary>
-    /// <remarks>Мутація: SyncPlan без колишніх форм — два конфлікти.</remarks>
-    [Fact]
+    /// <remarks>
+    /// Мутація: SyncPlan без колишніх форм — два конфлікти. ✎ fx-pisql-timezone-utc: <paramref name="utcSession"/> — сесія драйвера
+    /// вже в UTC (<c>DriverZone</c> = UTC), а старі форми — у поясі клієнта (<c>LegacyDriverZone</c>); мутація «LegacyHashes з
+    /// DriverZone» — два конфлікти у випадку true.
+    /// </remarks>
+    [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
-    public async Task Рядки_погодженого_періоду_в_старих_формах_часу_не_є_змінами()
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Рядки_погодженого_періоду_в_старих_формах_часу_не_є_змінами(bool utcSession)
     {
         var site = new CalcSubjectProjectLink(1, "P26", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), "Asia/Atyrau", 0, 0, 0, []);
         var (handler, store, source, _) = Create(links: [site]);
-        source.DriverZone = Client;
+        source.DriverZone = utcSession ? TimeZoneInfo.Utc : Client;
+        source.LegacyDriverZone = utcSession ? Client : null;
         source.Rows =
         [
             ["E1", new DateTime(2026, 11, 9, 19, 0, 0, DateTimeKind.Utc), null, 1m],
@@ -2049,6 +2056,8 @@ public sealed partial class CalcSubjectSyncHandlerTests
         public ExternalTransport Transport { get; set; } = ExternalTransport.PiSqlClient;
 
         public TimeZoneInfo? DriverZone { get; set; }
+
+        public TimeZoneInfo? LegacyDriverZone { get; set; }
 
         public string DefaultRangeColumn => "StartTime";
 
