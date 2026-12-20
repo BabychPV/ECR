@@ -9,15 +9,15 @@ import type { IssueRecalcAction } from './issueRecalcAction';
 import { issueOnSheet, type DocumentIssues, type IssueItem, type IssueKind, type IssueTarget, type IssueTotals } from './documentIssuesModel';
 import './issues.css';
 
-/** Технічні панелі причин розрахунку (формули, коди, кроки) — лише в «Details» і лише на запит (`D-132`). */
+/** Technical calculation-cause panels (formulas, codes, steps) — only in "Details" and only on request (`D-132`). */
 const CalculationIssuesPanel = lazy(async () => ({
   default: (await import('../CalculationIssuesPanel')).CalculationIssuesPanel,
 }));
 
-/** ✎ (j): правило «місяць поділено між двома дозволами» — пункт має дію «Split <month>». */
+/** ✎ (j): rule "month split between two permits" — the item has the action "Split <month>". */
 export const PermitSplitRule = 'PERMIT-SPLIT';
 
-/** Скільки пунктів розділу й рядків пункту малювати одразу (`C1-02`: тисячі вузлів DOM — секунди зависання). */
+/** How many section items and item rows to draw at once (`C1-02`: thousands of DOM nodes — seconds of freezing). */
 export const IssuesPageSize = 100;
 export const ItemsPageSize = 50;
 
@@ -30,26 +30,26 @@ export interface IssuesPanelProps {
   readonly activeSheetName: string;
   readonly onGo: (target: IssueTarget) => void;
   /**
-   * ✎ P-1204-ISSUES-FINAL (issues-year-actions AC-2): відкрити аркуш пункту (ключ вкладки). Кожен показаний пункт має ≥ 1 дію:
-   * пункт ІНШОГО аркуша без переходу в комірку й без «Перерахувати» (дія — активного аркуша) веде на свій аркуш.
+   * ✎ P-1204-ISSUES-FINAL (issues-year-actions AC-2): open the item's sheet (tab key). Every shown item has ≥ 1 action:
+   * an item of ANOTHER sheet without a jump to a cell and without "Recalculate" (the action belongs to the active sheet) leads to its own sheet.
    */
   readonly onGoSheet?: ((sheetKey: string) => void) | undefined;
   readonly onSplit: (finding: ValidationFindingDto) => void;
   /**
-   * ✎ issue-recalc-action: «Перерахувати» для пункту «результати застаріли» — дія рядка дій сторінки; null/немає — права немає,
-   * кнопки немає (як і в рядку дій).
+   * ✎ issue-recalc-action: "Recalculate" for the item "results are stale" — an action of the page action bar; null/absent — no right,
+   * no button (as in the action bar).
    */
   readonly recalc?: IssueRecalcAction | null | undefined;
-  /** «Check document» — перевірити документ зараз; немає — кнопки немає. */
+  /** "Check document" — check the document now; absent — no button. */
   readonly onValidate?: (() => void) | undefined;
   readonly checkedPeriod: string;
   readonly checkedAt: Date | null;
   /**
-   * ✎ fx-issues-counters-1215: місяць активного аркуша ПОДАНО чи ЗАТВЕРДЖЕНО — порожні входи не рахуються (рішення людини
-   * 02.12), і порожній «This sheet» каже це, а не голе «Nothing to fix» поруч із порожніми «*».
+   * ✎ fx-issues-counters-1215: the month of the active sheet is SUBMITTED or APPROVED — empty inputs are not counted (decision of the person
+   * 02.12), and an empty "This sheet" says so, not a bare "Nothing to fix" next to empty "*".
    */
   readonly lockedSheet?: boolean | undefined;
-  /** Технічні деталі розрахунку (право `Calculation.View`): `documentId` для кроків; немає — лише рядки деталей. */
+  /** Technical calculation details (right `Calculation.View`): `documentId` for steps; absent — only the detail rows. */
   readonly technical?:
     | {
         readonly documentId: number;
@@ -62,7 +62,7 @@ export interface IssuesPanelProps {
     | undefined;
 }
 
-/** Заголовок розділу — ключі літералами (сторож каталогу). */
+/** Section title — keys as literals (catalog guard). */
 function kindTitle(kind: IssueKind): string {
   switch (kind) {
     case 'header':
@@ -87,7 +87,7 @@ function countText(item: IssueItem): string {
   const params = count === undefined ? undefined : { count };
   switch (item.unit) {
     case 'rows':
-      // ✎ validation-after-recalc AC-3: один рядок у кількох місяцях рахується по місяцях — це «рядко-місяці», не «N рядків».
+      // ✎ validation-after-recalc AC-3: one row in several months is counted per month — these are "row-months", not "N rows".
       if (item.kind === 'calc' && item.calcMonths.length > 1) return formatCount(item.count, 'inspector.issues.rowMonths', params);
       return formatCount(item.count, 'inspector.issues.rows', params);
     case 'cells':
@@ -100,11 +100,11 @@ function countText(item: IssueItem): string {
 }
 
 /**
- * ✎ D-584 (людина 28.11): вкладка Issues — «що виправити» одним переліком: перемикач «This sheet (N) | Whole document
- * (M)», розділи (аркуш → вид), кожен пункт — ЩО · ДЕ · ЧОМУ і «Перейти». Однакові причини багатьох рядків — один пункт
- * «N rows» з розгортанням; технічне — лише в «Details». Виправили — пункт зникає сам (живі дані, тиха перевірка).
+ * ✎ D-584 (person 28.11): the Issues tab — "what to fix" as one list: toggle "This sheet (N) | Whole document
+ * (M)", sections (sheet → kind), each item — WHAT · WHERE · WHY and "Go to". Identical causes of many rows — one item
+ * "N rows" with expansion; technical — only in "Details". Fixed — the item disappears by itself (live data, silent check).
  *
- * ⛔ `memo` (`C1-02`): інспектор рендериться на кожен рух курсора в сітці; пропи тут між ними стабільні.
+ * ⛔ `memo` (`C1-02`): the inspector renders on every cursor move in the grid; the props here are stable between them.
  */
 export const IssuesPanel = memo(function IssuesPanel({
   issues,
@@ -121,7 +121,7 @@ export const IssuesPanel = memo(function IssuesPanel({
   lockedSheet = false,
   technical,
 }: IssuesPanelProps): JSX.Element {
-  // Умовчання — цей аркуш; на ньому чисто, а в документі є — увесь документ (людина не бачить «0» поруч із проблемами).
+  // Default — this sheet; if it is clean but the document has issues — the whole document (the person does not see "0" next to problems).
   const [chosen, setChosen] = useState<IssuesScope | null>(null);
   const scope: IssuesScope = chosen ?? (totals.sheet === 0 && totals.document > 0 ? 'document' : 'sheet');
   const shown = issues.items.filter((item) => scope === 'document' || issueOnSheet(item, activeSheet));
@@ -146,8 +146,8 @@ export const IssuesPanel = memo(function IssuesPanel({
         </div>
       )}
 
-      {/* ✎ integ-issues-freshness AC-0/AC-3: проблеми розрахунку — з останнього прогону; поки він іде або застарів, перелік
-          позначений, а не мовчки старий. */}
+      {/* ✎ integ-issues-freshness AC-0/AC-3: calculation problems — from the last run; while it is running or stale, the list
+          is marked, not silently old. */}
       {(issues.calcState ?? null) !== null && (
         <div className="ecr-issues-note" role="status" aria-live="polite" data-issues-calc-state={issues.calcState}>
           <Text size="xs" c="dimmed">
@@ -203,11 +203,11 @@ function EmptyIssues({
   checkedPeriod: string;
   checkedAt: Date | null;
   lockedSheet: boolean;
-  /** Лічильники документа, коли показано аркуш (`null` — показано документ). */
+  /** Document counters when the sheet is shown (`null` — the document is shown). */
   elsewhere: IssueTotals | null;
   onShowDocument: () => void;
 }): JSX.Element {
-  // ✎ UAT 08.11 (d4): порожній перелік каже, ЩО перевірено і КОЛИ.
+  // ✎ UAT 08.11 (d4): an empty list says WHAT was checked and WHEN.
   const hint = checked
     ? [
         t('inspector.noIssuesHint'),
@@ -222,13 +222,13 @@ function EmptyIssues({
     <div className="ecr-insp-empty" data-issues-empty={scope}>
       <b>{scope === 'sheet' ? t('inspector.issues.noneOnSheet', { sheet: sheetName }) : t('inspector.noIssuesTitle')}</b>
       <span>{hint}</span>
-      {/* ✎ fx-issues-counters-1215: чому порожні «*» аркуша тут не пункти — місяць подано (рішення людини 02.12). */}
+      {/* ✎ fx-issues-counters-1215: why the empty "*" of the sheet are not items here — the month is submitted (decision of the person 02.12). */}
       {scope === 'sheet' && lockedSheet && (
         <span className="ecr-issues-note" data-issues-sheet-locked="">
           {t('inspector.issues.sheetLocked')}
         </span>
       )}
-      {/* ✎ fx-issues-counters-1215: «0» аркуша поруч із проблемами деінде — названо, скільки їх у документі, і як до них дійти. */}
+      {/* ✎ fx-issues-counters-1215: the sheet's "0" next to problems elsewhere — it is named how many there are in the document and how to reach them. */}
       {elsewhere !== null && elsewhere.document > 0 && (
         <span data-issues-document-still="">
           {t('inspector.issues.documentStill', { errors: elsewhere.documentErrors, warnings: elsewhere.document - elsewhere.documentErrors })}{' '}
@@ -248,7 +248,7 @@ interface Section {
   readonly count: number;
 }
 
-/** Розділи: (увесь документ) аркуш → вид; (аркуш) лише вид. Порядок — як у моделі. */
+/** Sections: (whole document) sheet → kind; (sheet) only kind. Order — as in the model. */
 function sectionsOf(items: readonly IssueItem[], bySheet: boolean): Section[] {
   const sections: { key: string; sheetName: string | null; kinds: Map<IssueKind, IssueItem[]>; count: number }[] = [];
   for (const item of items) {
@@ -357,10 +357,10 @@ function IssueRow({
 }: {
   item: IssueItem;
   onGo: (target: IssueTarget) => void;
-  /** Перехід на аркуш пункту; `undefined` — пункт цього аркуша (чи рівня документа) або переходу немає. */
+  /** Jump to the item's sheet; `undefined` — the item of this sheet (or document level) or there is no jump. */
   onGoSheet: ((sheetKey: string) => void) | undefined;
   onSplit: (finding: ValidationFindingDto) => void;
-  /** Дія перерахунку цього аркуша; null — немає права або пункт не активного аркуша. */
+  /** Recalculation action of this sheet; null — no right or the item is not of the active sheet. */
   recalc: IssueRecalcAction | null;
   technical: IssuesPanelProps['technical'];
 }): JSX.Element {
@@ -370,7 +370,7 @@ function IssueRow({
   const rowsId = useId();
   const detailsId = useId();
   const pendingAll = item.count === 0 && item.entries.length > 0 && item.entries.every((entry) => entry.pending);
-  // Одне місце — розгортати нічого: «Перейти» веде саме туди.
+  // One place — nothing to expand: "Go to" leads exactly there.
   const expandable = item.entries.length > 1 || (item.entries.length === 1 && item.entries[0]!.text !== null);
   const months = technical === undefined ? [] : item.technical;
   const hasDetails = item.details.length > 0 || months.length > 0;
@@ -494,7 +494,7 @@ function IssueRow({
           </ul>
         )}
 
-        {/* ✎ (j): одне місце правила PERMIT-SPLIT — «Split <month>» одразу, без розгортання. */}
+        {/* ✎ (j): one place of the PERMIT-SPLIT rule — "Split <month>" right away, without expansion. */}
         {!expandable &&
           item.entries.length === 1 &&
           item.entries[0]!.finding?.ruleCode === PermitSplitRule &&
@@ -540,7 +540,7 @@ function IssueRow({
   );
 }
 
-/** Підпис кнопки над сіткою: «3 on this sheet · 12 in document», «12 issues», «No issues», «Issues» (не перевіряли). */
+/** Button caption above the grid: "3 on this sheet · 12 in document", "12 issues", "No issues", "Issues" (not checked). */
 export function triggerLabel(totals: IssueTotals, checked: boolean, single: boolean): string {
   if (totals.document === 0) return checked ? t('inspector.noIssues') : t('inspector.tabIssues');
   if (single || totals.sheet === totals.document) return formatCount(totals.document, 'document.issuesCount');

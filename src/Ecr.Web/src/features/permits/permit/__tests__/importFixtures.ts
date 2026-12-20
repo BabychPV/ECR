@@ -1,11 +1,11 @@
 import { LimitsRegistry } from './permitFixtures';
 
 /*
- * Сервер вставки/імпорту для тестів екрана дозволу (людина 06.11): збережене зіставлення стовпців і розв'язання значень
- * посилань за кодом чи назвою (`POST …/import/lookups`). Дані - з `rowsFor` (`permitFixtures.ts`).
+ * Paste/import server for permit screen tests (person 06.11): saved column mapping and resolving reference values
+ * by code or name (`POST …/import/lookups`). Data - from `rowsFor` (`permitFixtures.ts`).
  */
 
-/** Записи спільного довідника й списку типу таблиці Limits: id, код, назва. */
+/** Entries of a shared registry and a type list of the Limits table: id, code, name. */
 const Entries: Readonly<Record<string, readonly { id: number; code: string; name: string }[]>> = {
   Use: [
     { id: 21, code: 'COOL', name: 'Cooling' },
@@ -20,15 +20,15 @@ const Entries: Readonly<Record<string, readonly { id: number; code: string; name
 };
 
 export interface FakeImportServer {
-  /** Збережене зіставлення (`columns`) і його токен. */
+  /** Saved mapping (`columns`) and its token. */
   mapping: { columns: Record<string, string>; rowVersion: string | null; derivable: string[]; naeColumns: string[] };
-  /** Тіла `PUT …/import-mapping` з `If-Match`. */
+  /** Bodies of `PUT …/import-mapping` with `If-Match`. */
   readonly saves: { columns: Record<string, string>; ifMatch: string | null }[];
-  /** Тіла `POST …/import/lookups`. */
+  /** Bodies of `POST …/import/lookups`. */
   readonly lookups: unknown[];
-  /** Аркуші книги `.xlsx`: назва → рядки (перший - заголовок). */
+  /** Sheets of the `.xlsx` workbook: name → rows (the first is the header). */
   workbook: Record<string, string[][]>;
-  /** Які аркуші просив діалог (`null` - перший видимий). */
+  /** Which sheets the dialog requested (`null` - the first visible). */
   readonly sheetsRead: (string | null)[];
 }
 
@@ -38,7 +38,7 @@ export function fakeImportServer(): FakeImportServer {
 
 const key = (text: string): string => text.trim().replace(/\s+/g, ' ').toUpperCase();
 
-/** Відповідь фейкового сервера на адресу вставки/імпорту; `undefined` - адреса не його. */
+/** Response of the fake server to a paste/import address; `undefined` - the address is not its own. */
 export function importResponse(server: FakeImportServer, path: string, init?: RequestInit): unknown {
   const base = `/api/v1/permit-tables/${LimitsRegistry}`;
   if (path === `${base}/import-mapping`) {

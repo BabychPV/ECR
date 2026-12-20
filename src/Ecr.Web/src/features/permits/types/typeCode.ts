@@ -1,15 +1,15 @@
 /**
- * Код типу дозволу з його назви (майстер «New permit type», PM-08a).
+ * Permit type code from its name (wizard "New permit type", PM-08a).
  *
- * Макет (`screens-permits.js`, `onApply`): прибрати все, крім латинських літер, цифр і пробілів, і
- * зробити кожне слово з великої літери. Сервер вимагає `^[A-Za-z][A-Za-z0-9_]{0,63}$`
- * (`CreatePermitTypeRequest.code`), тому пробіли між словами зникають (`Noise permit` → `NoisePermit`).
+ * Mockup (`screens-permits.js`, `onApply`): remove everything except Latin letters, digits, and spaces, and
+ * capitalize each word. The server requires `^[A-Za-z][A-Za-z0-9_]{0,63}$`
+ * (`CreatePermitTypeRequest.code`), so spaces between words disappear (`Noise permit` → `NoisePermit`).
  */
 
-/** Допустимий код типу (дзеркало серверного правила). */
+/** Valid type code (a mirror of the server rule). */
 export const TypeCodePattern = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
-/** Код із назви; порожній рядок, якщо в назві немає жодної латинської літери чи цифри. */
+/** Code from a name; an empty string if the name has no Latin letter or digit. */
 export function deriveTypeCode(name: string): string {
   return name
     .replace(/[^A-Za-z0-9 ]/g, '')
@@ -17,24 +17,24 @@ export function deriveTypeCode(name: string): string {
     .replace(/ +/g, '');
 }
 
-/** Чи підходить код серверу. */
+/** Whether the code suits the server. */
 export function isValidTypeCode(code: string): boolean {
   return TypeCodePattern.test(code);
 }
 
-/** Що не так з назвою нового типу; `null` — все гаразд. */
+/** What is wrong with the name of a new type; `null` — all fine. */
 export type NewTypeProblem = 'required' | 'codeInvalid' | 'nameTaken' | 'codeTaken';
 
-/** Тип, який уже є: код і назви всіма мовами. */
+/** An already existing type: code and names in all languages. */
 export interface ExistingType {
   readonly code: string;
   readonly nameL10n: Readonly<Record<string, string>>;
 }
 
 /**
- * Перевірка назви перед заведенням типу (макет: назва обов'язкова, дубль назви — «A type with this name
- * exists»). Додатково: код з назви мусить підходити серверу й бути вільним — інакше сервер відповів би
- * `409 ECR-PRM-4091` уже на кроці підсумку.
+ * Validation of the name before creating a type (mockup: name is required, a duplicate name — "A type with this name
+ * exists"). Additionally: the code from the name must suit the server and be free — otherwise the server would answer
+ * `409 ECR-PRM-4091` already at the summary step.
  */
 export function checkNewTypeName(name: string, existing: readonly ExistingType[]): NewTypeProblem | null {
   const trimmed = name.trim();
@@ -51,7 +51,7 @@ export function checkNewTypeName(name: string, existing: readonly ExistingType[]
   return existing.some((item) => item.code.toLocaleLowerCase() === code.toLocaleLowerCase()) ? 'codeTaken' : null;
 }
 
-/** Назва для порівняння «така вже є»: без крайніх пробілів і регістру. */
+/** Name for the "already exists" comparison: without surrounding spaces and case. */
 export function normalizeTypeName(name: string): string {
   return name.trim().toLocaleLowerCase();
 }

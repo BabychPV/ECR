@@ -2,15 +2,15 @@ import type { MeDto } from '@/shared/session/useSession';
 import { meetsGrant, type GrantLevelName } from '@/features/workflow/grantLevels';
 
 /*
- * Перевірка гранта на проєкт — окремо від `BusinessKeyChangeAction.tsx` (D-132): адміністративні сторінки
- * (`PeriodsPage`, погодження перерахунку) беруть лише її, а модуль дії тягнув за собою весь `SheetActions`.
- * `BusinessKeyChangeAction.tsx` реекспортує функцію — наявні імпорти не змінюються.
+ * Project grant check — separate from `BusinessKeyChangeAction.tsx` (D-132): administrative pages
+ * (`PeriodsPage`, recalculation approval) take only it, while the action module dragged in the whole `SheetActions`.
+ * `BusinessKeyChangeAction.tsx` re-exports the function — existing imports do not change.
  */
 
 /**
- * Чи має користувач на проєкт грант щонайменше `required` — дзеркало
- * `profile.LevelFor(ResourceKind.Project, id) < required` на сервері.
- * Заборона виграє на будь-якому рівні (ФВ-6.6).
+ * Whether the user has a grant of at least `required` on the project — a mirror of
+ * `profile.LevelFor(ResourceKind.Project, id) < required` on the server.
+ * A deny wins at any level (ФВ-6.6).
  */
 export function hasProjectGrant(
   me: MeDto | undefined,
@@ -27,9 +27,9 @@ export function hasProjectGrant(
 }
 
 /**
- * ✎ P-1129-ACCESS: те саме для дії над КОНКРЕТНИМ документом — дзеркало `AccessProfile.ProjectLevelForDocument`: у режимі
- * власника ролі діють лише у власному документі або з `Document.ViewAll` (`myAccess` картки — рішення сервера); виконавцеві
- * роль на проєкт у чужому документі нічого не дає. Legacy — рівно `hasProjectGrant`.
+ * ✎ P-1129-ACCESS: the same for an action on a SPECIFIC document — a mirror of `AccessProfile.ProjectLevelForDocument`: in owner
+ * mode roles apply only in one's own document or with `Document.ViewAll` (`myAccess` of the card — a server decision); for an assignee
+ * a project role in someone else's document gives nothing. Legacy — exactly `hasProjectGrant`.
  */
 export function hasDocumentGrant(
   me: MeDto | undefined,
@@ -39,7 +39,7 @@ export function hasDocumentGrant(
   return roleGrantsApply(document) && hasProjectGrant(me, document.projectId, required);
 }
 
-/** Чи діють рольові гранти людини в цьому документі (за карткою). */
+/** Whether the person's role grants apply in this document (per the card). */
 export function roleGrantsApply(document: {
   readonly documentAccessMode?: string | null;
   readonly myAccess?: string | null;

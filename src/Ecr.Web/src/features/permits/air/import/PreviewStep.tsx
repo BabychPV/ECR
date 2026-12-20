@@ -29,7 +29,7 @@ export interface PreviewStepProps {
   readonly preview: AirPreview;
   readonly draft: ImportDraft;
   readonly onDraft: (patch: Partial<ImportDraft>) => void;
-  /** Параметри змінились після перегляду: застосувати не можна, поки його не повторено. */
+  /** Parameters changed after the preview: cannot apply until it is repeated. */
   readonly stale: boolean;
   readonly onRerun: () => void;
   readonly rerunning: boolean;
@@ -297,9 +297,9 @@ const ReasonText = {
 } as const;
 
 /**
- * Крок 3: перегляд імпорту в дозвіл. Лічильники, знахідки (помилки блокують, попередження ні), відсутні НАЕ з
- * рішенням «створити під вузлом / пропустити», обсяг заміни (рядки ІНШИХ дозволів — лише з явним підтвердженням) і
- * «Apply import (all or nothing)». Застосувати можна лише свіжий перегляд: відбиток плану їде в `apply`.
+ * Step 3: import preview into a permit. Counters, findings (errors block, warnings do not), missing NAE with the
+ * decision "create under node / skip", replacement scope (rows of OTHER permits — only with explicit confirmation) and
+ * "Apply import (all or nothing)". Only a fresh preview can be applied: the plan fingerprint goes into `apply`.
  */
 export function PreviewStep(props: PreviewStepProps): JSX.Element {
   const { preview, draft, onDraft, stale, onRerun, rerunning, onApply, applying, mayApply } = props;

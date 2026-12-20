@@ -22,7 +22,7 @@ import {
   whereSecondary,
 } from './usageModel';
 
-/** Ключ кешу під `['permits', …]`: дії над дозволом скидають увесь піддомен (`permitKeys.scope`). */
+/** Cache key under `['permits', …]`: actions on a permit reset the whole subdomain (`permitKeys.scope`). */
 export function permitUsagesKey(permitId: number, periodKey: number | null) {
   return ['permits', 'usages', permitId, periodKey ?? 'all'] as const;
 }
@@ -74,14 +74,14 @@ export interface PermitUsageTabProps {
 }
 
 /**
- * Вкладка «Used in» картки дозволу (PERMIT-USAGE, п. 3 плану; макет `screens-data.js` — вкладка «Where used» запису
- * довідника з лічильником і переліком місць): документи, період, аркуш · таблиця · рядок або шапка, де дозвіл обрано
- * значенням. Дані — `GET /permits/{id}/usages`; фільтр періоду — `?period=` в адресі (сервер фільтрує сам, лічильники
- * рахують усе під фільтром).
+ * Tab "Used in" of the permit card (PERMIT-USAGE, item 3 of the plan; mockup `screens-data.js` — tab "Where used" of a registry
+ * entry with a counter and a list of places): documents, period, sheet · table · row or header where the permit is chosen
+ * as a value. Data — `GET /permits/{id}/usages`; the period filter — `?period=` in the address (the server filters itself, the counters
+ * count everything under the filter).
  *
- * ⚠ Варіанти фільтра — періоди з переліку БЕЗ фільтра (окремий запит, той самий кеш, що й початковий показ): після
- * вибору періоду перелік містить лише його, і решта варіантів інакше зникла б. Якщо перелік обрізано (`truncated`),
- * варіанти можуть бути неповні — про це каже смуга над таблицею.
+ * ⚠ Filter options are periods from the list WITHOUT the filter (a separate query, the same cache as the initial display): after
+ * choosing a period the list contains only it, and the other options would otherwise vanish. If the list is truncated (`truncated`),
+ * the options may be incomplete — the strip above the table says so.
  */
 export function PermitUsageTab({ permitId }: PermitUsageTabProps): JSX.Element {
   const [params, setParams] = useSearchParams();
