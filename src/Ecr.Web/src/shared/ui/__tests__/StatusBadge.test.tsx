@@ -18,40 +18,40 @@ import {
 } from '@/shared/ui/StatusBadge';
 
 /**
- * `UI-04`: статусний бейдж.
+ * `UI-04`: the status badge.
  *
- * ⛔ Очікування нижче виписані ДОСЛІВНО, а не взяті з `statusTable` компонента.
- * Тест, що ітерує ту саму таблицю, яку перевіряє, лишається зеленим після
- * будь-якої її зміни — він доводить лише те, що таблиця дорівнює сама собі.
+ * ⛔ The expectations below are written out VERBATIM, not taken from the component's `statusTable`.
+ * A test that iterates the same table it checks stays green after
+ * any change to it — it proves only that the table equals itself.
  *
- * ⛔ Джерело очікувань — КОД СЕРВЕРА, а не `KIT.md`: макет називає стани,
- * яких у домені немає (`sheet/Returned`, `job/Done`, `version/Archived`,
- * `severity/Critical`, увесь `user`). Кожен рядок нижче супроводжується
- * переліком, з якого він узятий.
+ * ⛔ The source of the expectations is the SERVER CODE, not `KIT.md`: the mockup names states
+ * that do not exist in the domain (`sheet/Returned`, `job/Done`, `version/Archived`,
+ * `severity/Critical`, the whole `user`). Each row below is accompanied by
+ * the enumeration it was taken from.
  */
 
 /**
- * Каталог рядків інтерфейсу — `09-seed.sql`, ЄДИНЕ джерело написів.
+ * The catalog of interface strings is `09-seed.sql`, the SINGLE source of captions.
  *
- * ⛔ Рядки-коментарі відкидаються ДО розбору, і це не охайність. Перша
- * редакція цього файлу читала сирий текст — і мутаційна проба «закоментувати
- * рядок `status.period.Grace`» пройшла ЗЕЛЕНОЮ: вимкнений рядок каталогу
- * виглядав для тесту точнісінько як робочий. Тобто перевірка «кожна пара має
- * рядок» не перевіряла нічого, що можна вимкнути найприроднішим способом.
+ * ⛔ Comment lines are discarded BEFORE parsing, and this is not tidiness. The first
+ * revision of this file read raw text — and the mutation probe «comment out
+ * the `status.period.Grace` row» passed GREEN: a disabled catalog row
+ * looked to the test exactly like a working one. So the check «every pair has a
+ * row» checked nothing that can be disabled in the most natural way.
  *
- * ⚠ Відкидається саме РЯДОК, що ПОЧИНАЄТЬСЯ з `--`, а не будь-яке входження:
- * у значеннях каталогу дефіси трапляються (`ECR-AUTH-0401`), і вирізання
- * всього після першого `--` з'їло б їх разом із рядком.
+ * ⚠ Specifically a LINE that STARTS with `--` is discarded, not any occurrence:
+ * hyphens occur in catalog values (`ECR-AUTH-0401`), and cutting off
+ * everything after the first `--` would eat them together with the row.
  */
 const seed = readSeedSql()
   .split('\n')
   .filter((line) => !/^\s*--/.test(line))
   .join('\n');
 
-/** Рядок каталогу: `(N'ключ', N'en', N'текст', область)`. */
+/** A catalog row: `(N'key', N'en', N'text', scope)`. */
 const SeedRowRegex = /\(N'([^']+)',\s*N'([a-z]{2})',\s*N'((?:[^']|'')*)',\s*(\d)\)/g;
 
-/** Усі англійські рядки каталогу, ключ → текст. */
+/** All English catalog rows, key → text. */
 function seededStrings(): Map<string, { text: string; scope: string }> {
   const rows = new Map<string, { text: string; scope: string }>();
 
@@ -67,9 +67,9 @@ function seededStrings(): Map<string, { text: string; scope: string }> {
 const catalog = seededStrings();
 
 /**
- * ⚠ Вміст монтується у власний вузол-пробу: `MantineProvider` кладе поруч
- * `<style>` із усією темою, і `container.textContent` після цього містить
- * двадцять кілобайтів CSS, а не текст компонента.
+ * ⚠ The content is mounted into its own probe node: `MantineProvider` puts next to it
+ * a `<style>` with the whole theme, and `container.textContent` then contains
+ * twenty kilobytes of CSS, not the component's text.
  */
 function show(node: ReactNode): HTMLElement {
   const { container } = render(
@@ -85,12 +85,12 @@ function show(node: ReactNode): HTMLElement {
 }
 
 /**
- * Коренева розмітка бейджа.
+ * The badge's root markup.
  *
- * ⛔ Не `getByText`: Mantine малює підпис у ВКЛАДЕНОМУ `<span class="label">`,
- * тож знайдений за текстом вузол не має ні `data-*`, ні стилю тону — і тест,
- * що читав би атрибути з нього, завжди бачив би `null` і не відрізнив би
- * зламаний тон від правильного.
+ * ⛔ Not `getByText`: Mantine draws the label in a NESTED `<span class="label">`,
+ * so the node found by text has neither `data-*` nor the tone style — and a test
+ * reading attributes from it would always see `null` and could not tell
+ * a broken tone from a correct one.
  */
 function badge(probe: HTMLElement, state: string): HTMLElement {
   const root = probe.querySelector<HTMLElement>(`[data-status-state="${state}"]`);
@@ -100,12 +100,12 @@ function badge(probe: HTMLElement, state: string): HTMLElement {
 }
 
 /**
- * Завантажує в застосунок САМЕ ті рядки, що лежать у `09-seed.sql`.
+ * Loads into the app EXACTLY the rows that lie in `09-seed.sql`.
  *
- * ⛔ Не вигаданий словник. Підставивши свої рядки, тест довів би лише те, що
- * компонент уміє показувати передане йому — тобто рівно те, чого цей крок і
- * позбувається. Тут ланцюг перевіряється цілком: рядок у сіді → каталог →
- * `t(statusKey(...))` → текст на екрані.
+ * ⛔ Not an invented dictionary. By substituting its own rows, the test would prove only that
+ * the component can show what is passed to it — i.e. exactly what this step
+ * gets rid of. Here the chain is checked whole: row in the seed → catalog →
+ * `t(statusKey(...))` → text on screen.
  */
 beforeAll(async () => {
   vi.stubGlobal(
@@ -132,9 +132,9 @@ afterEach(() => {
 });
 
 /**
- * Усі пари `kind × state`, виписані вручну з переліків домену.
+ * All `kind × state` pairs, written out by hand from the domain enumerations.
  *
- * Джерела: `Ecr.Domain/Enums/Enums.cs` (`DocumentStatus`, `PeriodState`,
+ * Sources: `Ecr.Domain/Enums/Enums.cs` (`DocumentStatus`, `PeriodState`,
  * `TemplateVersionStatus`, `ProjectStatus`, `ValidationSeverity`),
  * `Ecr.Application/Integration/IntegrationHandlers.cs` (`KnownStates`),
  * `Ecr.Infrastructure/Jobs/QuartzJobScheduler.cs` (`Unknown`/`Unavailable`),
@@ -142,7 +142,7 @@ afterEach(() => {
  */
 const expected: readonly (readonly [StatusKind, string, StatusTone])[] = [
   ['sheet', 'Draft', 'neutral'],
-  // ✎ UAT-recalc-ux: стан документа «частково подано» (`documentState`).
+  // ✎ UAT-recalc-ux: the document state «partially submitted» (`documentState`).
   ['sheet', 'PartlySubmitted', 'info'],
   ['sheet', 'Submitted', 'info'],
   ['sheet', 'Approved', 'neutral'],
@@ -185,41 +185,41 @@ const expected: readonly (readonly [StatusKind, string, StatusTone])[] = [
   ['collectionRun', 'Degraded', 'warning'],
   ['collectionRun', 'Failed', 'danger'],
 
-  // Події журналу покриття (`D-118`): стеля точок — значення не лягло зовсім.
+  // Coverage log events (`D-118`): ceiling of points — the value was not stored at all.
   ['coverage', 'SkippedPointCeiling', 'danger'],
   ['coverage', 'SkippedPeriodClosed', 'warning'],
   ['coverage', 'ConflictKeptManual', 'info'],
-  // Не записано й не правка людини: конфлікт запису (повтор наступним
-  // прогоном) і потрібне підтвердження — обидва `warning`, не `info`.
+  // Not written and not a human edit: a write conflict (retry on the next
+  // run) and a required confirmation — both `warning`, not `info`.
   ['coverage', 'SkippedWriteConflict', 'warning'],
   ['coverage', 'SkippedNeedsConfirmation', 'warning'],
-  // Синк довідника (S5): відмова значення — `danger`; розбіжність, зниклий і
-  // неприв'язаний елемент потребують рішення людини — `warning`; ручне значення
-  // за правилом `D-118` і оновлення, яке синк лише звірив, — `info`.
+  // Reference sync (S5): value rejection — `danger`; mismatch, vanished and
+  // unbound item need a human decision — `warning`; a manual value
+  // by the `D-118` rule and an update that the sync only reconciled — `info`.
   ['coverage', 'RegistryDiverged', 'warning'],
   ['coverage', 'RegistryConflictKeptManual', 'info'],
   ['coverage', 'RegistrySourceMissing', 'warning'],
   ['coverage', 'RegistryElementUnlinked', 'warning'],
   ['coverage', 'RegistryValueRejected', 'danger'],
   ['coverage', 'RegistryPendingUpdate', 'info'],
-  // Збір: джерело відмовило віддати дані інтервалу — саме не мине, `danger`.
+  // Collection: the source refused to give the interval's data — it will not pass by itself, `danger`.
   ['coverage', 'SourceDataRefused', 'danger'],
-  // Синк за політикою `D-212`: автостворення — робота за правилом `External`
-  // (`info`); вимкнення, повернення, порушення правила й переприв'язка —
-  // довідник змінився без людини, `warning` (як `NotificationJob.SeverityOf`).
+  // Sync under policy `D-212`: auto-creation — work by the `External` rule
+  // (`info`); disabling, restoring, rule violation and rebinding —
+  // the reference changed without a human, `warning` (as `NotificationJob.SeverityOf`).
   ['coverage', 'RegistryAutoCreated', 'info'],
   ['coverage', 'RegistryDeactivated', 'warning'],
   ['coverage', 'RegistryReactivated', 'warning'],
   ['coverage', 'RegistryRuleViolation', 'warning'],
   ['coverage', 'RegistryExternalKeyRelinked', 'warning'],
-  // ФВ-13.15: пропуск планового збору за залежністю — затримка за правилом, `info`.
+  // FV-13.15: skipping a scheduled collection by dependency — a delay by rule, `info`.
   ['coverage', 'SkippedDependency', 'info'],
-  // D2-02 (AN-105): покриття скінченого періоду нижче порогу / без придатних точок — `warning`.
+  // D2-02 (AN-105): coverage of a finished period below the threshold / without usable points — `warning`.
   ['coverage', 'PartialCoverage', 'warning'],
   ['coverage', 'SkippedNoData', 'warning'],
 
-  // `NotificationDeliveryStatus` (`BE-33`): `Suppressed` — навмисно не
-  // надіслане (дедуплікація), тобто нормальна робота, а не привід розбиратися.
+  // `NotificationDeliveryStatus` (`BE-33`): `Suppressed` — deliberately not
+  // sent (deduplication), i.e. normal operation, not a reason to investigate.
   ['notificationDelivery', 'Sent', 'neutral'],
   ['notificationDelivery', 'Failed', 'danger'],
   ['notificationDelivery', 'Suppressed', 'muted'],
@@ -231,13 +231,13 @@ describe('StatusBadge: стан → тон', () => {
   });
 
   /*
-   * ⛔ Контроль самого набору очікувань, у ДВА боки. Без нього мутація
-   * «прибрати рядок із таблиці компонента» пройшла б непоміченою рівно тоді,
-   * коли й тут забули рядок: два переліки розійшлися б, а тест лишився б
-   * зеленим на тому, що від них лишилося.
+   * ⛔ A check of the expectation set itself, in BOTH directions. Without it the mutation
+   * «remove a row from the component's table» would go unnoticed exactly when
+   * the row is forgotten here too: the two lists would diverge, and the test would stay
+   * green on what is left of them.
    */
   it('перелік вичерпний: 58 пар, і таблиця компонента не має жодної зайвої', () => {
-    // ✎ P-1124-3: −3 пари різновиду `snapshot` (зрізи звітності прибрано).
+    // ✎ P-1124-3: −3 pairs of kind `snapshot` (the reporting snapshots were removed).
     expect(expected).toHaveLength(58);
     expect(expected.every(([kind, state]) => isKnownStatus(kind, state))).toBe(true);
 
@@ -251,10 +251,10 @@ describe('StatusBadge: стан → тон', () => {
   });
 
   /*
-   * ⛔ Мутаційний контроль у самому наборі: якби тон перестав розрізняти
-   * стани (напр. `statusTone` завжди повертав би одне значення), цей рядок
-   * показав би, що набір це ловить. Він же не дає звести таблицю до одного
-   * тону «щоб було простіше».
+   * ⛔ Mutation control inside the suite itself: if the tone stopped distinguishing
+   * states (e.g. `statusTone` always returned one value), this line
+   * would show that the suite catches it. It also prevents collapsing the table to a single
+   * tone «to keep it simpler».
    */
   it('таблиця РОЗРІЗНЯЄ стани: чотири змістовні тони, не один', () => {
     const loud = expected.filter(([, , tone]) => tone !== 'neutral');
@@ -271,20 +271,20 @@ describe('кожна пара має рядок у каталозі (дирек�
     const key = statusKey(kind, state);
     const row = catalog.get(key);
 
-    // ⛔ Названа причина, а не мовчазний `undefined`: «рядка немає» не повинно
-    // прочитатися як «рядок правильний».
+    // ⛔ A named reason, not a silent `undefined`: «no row» must not
+    // be read as «the row is correct».
     expect(row, `немає рядка ${key} у 09-seed.sql`).toBeDefined();
     expect(row?.text.trim().length ?? 0, `рядок ${key} порожній`).toBeGreaterThan(0);
 
-    // Область приватна: статуси видно лише після входу.
+    // The scope is private: statuses are visible only after login.
     expect(row?.scope, `рядок ${key} має бути приватним (1)`).toBe('1');
   });
 
   /*
-   * ⛔ Зворотний бік: у каталозі немає рядків `status.*` під стани, яких
-   * компонент не знає. Інакше туди тихо заїхали б підписи з макета
-   * (`status.sheet.Returned`, `status.user.Invited`) — мертві рядки, які
-   * ніхто ніколи не покаже, і які виглядали б як доказ, що стан підтримано.
+   * ⛔ The reverse side: the catalog has no `status.*` rows for states that
+   * the component does not know. Otherwise labels from the mockup would quietly slip in
+   * (`status.sheet.Returned`, `status.user.Invited`) — dead rows that
+   * nobody will ever show, and which would look like proof that the state is supported.
    */
   it('зайвих рядків `status.*` у каталозі немає', () => {
     const known = new Set(expected.map(([kind, state]) => statusKey(kind, state)));
@@ -296,13 +296,13 @@ describe('кожна пара має рядок у каталозі (дирек�
   it('підпис на екрані — саме той рядок каталогу, а не код стану', () => {
     const probe = show(<StatusBadge kind="period" state="Scheduled" />);
 
-    // `Not open yet` у сіді; код стану — `Scheduled`. Якби компонент малював
-    // код, цей рядок упав би.
+    // `Not open yet` in the seed; the state code is `Scheduled`. If the component drew
+    // the code, this line would fail.
     //
-    // ✎ 2026-09-19: раніше тут стояло «як `DocumentsPage` сьогодні» — сторінку
-    // переведено на набір, і прикладу більше немає. Твердження від цього не
-    // змінилося: різниця між кодом сервера й рядком каталогу лишається тим,
-    // що цей тест і стереже.
+    // ✎ 2026-09-19: previously this said «as `DocumentsPage` does today» — the page
+    // was moved to the suite, and the example is gone. The assertion has not
+    // changed because of this: the difference between the server code and the catalog row remains
+    // what this test guards.
     expect(badge(probe, 'Scheduled').textContent).toBe(catalog.get('status.period.Scheduled')?.text);
     expect(badge(probe, 'Scheduled').textContent).not.toBe('Scheduled');
   });
@@ -315,30 +315,30 @@ describe('кожна пара має рядок у каталозі (дирек�
 
 describe('StatusBadge: невідомий стан', () => {
   /*
-   * ⚠ Це не гіпотетичний випадок: половина словників доходить до клієнта
-   * нетипізованою — `sheetStates` як `{ [key: string]: string }`,
-   * `JobStatus.state` і `HealthReportDto.status` як `string`.
+   * ⚠ This is not a hypothetical case: half of the dictionaries reach the client
+   * untyped — `sheetStates` as `{ [key: string]: string }`,
+   * `JobStatus.state` and `HealthReportDto.status` as `string`.
    */
   it('тон — ПОПЕРЕДЖЕННЯ, не нейтральний: тихий читався б як «усе гаразд»', () => {
     expect(statusTone('job', 'Superseded')).toBe('warning');
     expect(statusTone('sheet', 'Returned')).toBe('warning');
 
-    // ⛔ І не відмова: невідомий стан не є проблемою самого документа.
+    // ⛔ And not a failure: an unknown state is not a problem of the document itself.
     expect(statusTone('job', 'Superseded')).not.toBe('danger');
   });
 
   it('помітність має три канали, і колір — лише один із них', () => {
     const root = badge(show(<StatusBadge kind="job" state="Superseded" />), 'Superseded');
 
-    // 1. Тон.
+    // 1. Tone.
     expect(root.getAttribute('data-status-tone')).toBe('warning');
     expect(root.getAttribute('style') ?? '').toContain('var(--ecr-warning)');
 
-    // 2. Підпис: рядка в каталозі немає, тож `t()` віддає позначений ключ
-    //    (`D-138`) — пропуск видно з першого погляду, а не лише в DevTools.
+    // 2. Label: there is no row in the catalog, so `t()` returns the marked key
+    //    (`D-138`) — the omission is visible at first glance, not only in DevTools.
     expect(root.textContent).toBe('⟦status.job.Superseded⟧');
 
-    // 3. Розмітка — для тестів і прогонів e2e.
+    // 3. Markup — for tests and e2e runs.
     expect(root.getAttribute('data-status-known')).toBe('false');
   });
 
@@ -361,8 +361,8 @@ describe('StatusBadge: тон доходить до розмітки', () => {
     const probe = show(<StatusBadge kind="sheet" state="Rejected" />);
     const style = badge(probe, 'Rejected').getAttribute('style') ?? '';
 
-    // ⛔ Саме токени, а не «якийсь колір»: мутація «завжди нейтральний» дала б
-    // тут прозоре тло з рамкою `var(--ecr-border)`, і обидва рядки нижче впали б.
+    // ⛔ Exactly the tokens, not «some colour»: the mutation «always neutral» would give
+    // a transparent background with a `var(--ecr-border)` border here, and both rows below would fail.
     expect(style).toContain('var(--ecr-danger-soft)');
     expect(style).toContain('var(--ecr-danger)');
     expect(style).not.toContain('var(--ecr-border)');
@@ -435,12 +435,12 @@ describe('StatusBadge: тон доходить до розмітки', () => {
 });
 
 /**
- * `UI-27`: вигляд макета — звичайний регістр і піктограма стану.
+ * `UI-27`: the mockup look — normal case and a state icon.
  *
- * ⛔ Капітель («APPROVED») кричала навіть у нейтральному стані; макет пише
- * стан звичайним регістром і ставить піктограму ліворуч (`kit.js` → `BADGES`).
- * jsdom не застосовує CSS Mantine, тож перевіряється саме інлайн-перебиття
- * `text-transform`, яке й робить підпис звичайним.
+ * ⛔ Small caps («APPROVED») shouted even in the neutral state; the mockup writes
+ * the state in normal case and puts the icon on the left (`kit.js` → `BADGES`).
+ * jsdom does not apply Mantine CSS, so what is checked is the inline override of
+ * `text-transform` that makes the label normal case.
  */
 describe('StatusBadge: вигляд макета (UI-27)', () => {
   it('підпис — звичайним регістром, не капітеллю', () => {
@@ -465,7 +465,7 @@ describe('StatusBadge: вигляд макета (UI-27)', () => {
   });
 
   it('невідомий стан — піктограма «увага», навіть якщо слово відоме іншому різновиду', () => {
-    // `Approved` є в `sheet`, але не в `job` — піктограма не має казати «гаразд».
+    // `Approved` exists in `sheet` but not in `job` — the icon must not say «ok».
     expect(statusIconName('job', 'Approved')).toBe('alert');
     expect(statusIconName('sheet', 'Returned')).toBe('alert');
   });
@@ -479,23 +479,23 @@ describe('StatusBadge: вигляд макета (UI-27)', () => {
 });
 
 /**
- * Підпис не обрізається до першої літери (UI-аудит, lane 8).
+ * The label is not truncated to the first letter (UI audit, lane 8).
  *
- * ⛔ Вимір живий, не здогад: `table-layout: auto` бере ширину стовпця з того,
- * що РЕНДЕРИТЬСЯ, а власний `overflow:hidden` у `.mantine-Badge-label` дозволяє
- * бейджу «поміститись» у будь-яку ширину замість того, щоб увімкнути
- * горизонтальну прокрутку таблиці. На ~554px «Scheduled» ставало «S…»:
- * `clientWidth` мітки 9px проти `scrollWidth` 65px.
+ * ⛔ The measurement is live, not a guess: `table-layout: auto` takes the column width from
+ * what is RENDERED, and the own `overflow:hidden` in `.mantine-Badge-label` lets
+ * the badge «fit» into any width instead of enabling
+ * the table's horizontal scroll. At ~554px «Scheduled» became «S…»:
+ * label `clientWidth` 9px versus `scrollWidth` 65px.
  *
- * ⚠ Доказ структурний — jsdom не рахує розкладку взагалі
- * (`getBoundingClientRect` завжди нулі), тож будь-яке «виміряне» твердження
- * тут було б вигадкою. Перевіряється САМЕ той інлайн-стиль, який лікує дефект,
- * і саме на корені бейджа.
+ * ⚠ The proof is structural — jsdom does not compute layout at all
+ * (`getBoundingClientRect` is always zeros), so any «measured» assertion
+ * here would be fiction. EXACTLY the inline style that cures the defect is checked,
+ * and exactly on the badge root.
  *
- * ⛔ Перевіряється на КІЛЬКОХ різновидах і в ОБОХ варіантах заливки. Тест на
- * одному `period/Scheduled` лишався б зеленим і тоді, коли стиль повернули б
- * на сторінку — тобто доводив би не властивість набору, а один виклик; а тест
- * лише на `default` пропустив би `quiet`, де інша гілка складає пропи.
+ * ⛔ It is checked on SEVERAL kinds and in BOTH fill variants. A test on
+ * a single `period/Scheduled` would stay green even if the style were moved back
+ * to the page — i.e. it would prove not a property of the suite but one call; and a test
+ * only on `default` would miss `quiet`, where another branch composes the props.
  */
 describe('StatusBadge: підпис не стискається нижче власного тексту', () => {
   it.each([
@@ -517,27 +517,27 @@ describe('StatusBadge: підпис не стискається нижче вл�
   });
 
   /*
-   * ⛔ **Двослівний підпис, не односкладовий.** Тест вище ловив би регрес на
-   * `miw` і лишався б зеленим, навіть якби фікс на довшому тексті знову
-   * зламався — `min-width: fit-content` для «Scheduled» (без пробілу)
-   * правильний завжди, тому що для нього `min-content == max-content` (див.
-   * коментар над `w="max-content"` у `StatusBadge.tsx`). Дефект жив саме на
-   * ДВОСЛІВНИХ підписах («Grace period», «Not open yet»), де `min-content`
-   * (найдовше слово) менше за `max-content` (увесь текст) — тож перевірка
-   * мусить брати саме такий рядок, інакше вона не ловить того самого
-   * дефекту, який знайшов живий вимір на `/admin/periods`.
+   * ⛔ **A two-word label, not a one-word one.** The test above would catch a regression on
+   * `miw` and stay green even if the fix broke again on longer text
+   * — `min-width: fit-content` for «Scheduled» (no space) is
+   * always right, because for it `min-content == max-content` (see
+   * the comment above `w="max-content"` in `StatusBadge.tsx`). The defect lived precisely on
+   * TWO-WORD labels («Grace period», «Not open yet»), where `min-content`
+   * (the longest word) is less than `max-content` (the whole text) — so the check
+   * must take exactly such a string, otherwise it does not catch the same
+   * defect that the live measurement found on `/admin/periods`.
    *
-   * ⛔ jsdom не рахує розкладку (`scrollWidth`/`clientWidth` там завжди 0),
-   * тож пряме порівняння цих чисел тут було б вигаданим доказом — той самий
-   * принцип, що й у сусідньому наборі вище. Перевіряється структурно: САМЕ
-   * `width` кореня дорівнює `max-content` (а не лишається на самій лише
-   * `min-width: fit-content`, якої для двослівного тексту недостатньо —
-   * див. коментар над фіксом).
+   * ⛔ jsdom does not compute layout (`scrollWidth`/`clientWidth` are always 0 there),
+   * so a direct comparison of those numbers here would be a fictitious proof — the same
+   * principle as in the neighbouring suite above. It is checked structurally: EXACTLY
+   * the root's `width` equals `max-content` (and does not rest on `min-width: fit-content`
+   * alone, which is not enough for two-word text —
+   * see the comment above the fix).
    *
-   * ⚠ Мутаційний доказ (зроблено вручну, не лишається в тесті): прибрати
-   * `w="max-content"` з `StatusBadge.tsx`, лишивши тільки
-   * `miw="fit-content"`, — цей тест червоніє (`root.style.width` порожній).
-   * Повернути проп — тест знову зелений.
+   * ⚠ Mutation proof (done manually, not kept in the test): remove
+   * `w="max-content"` from `StatusBadge.tsx`, leaving only
+   * `miw="fit-content"` — this test turns red (`root.style.width` is empty).
+   * Restore the prop — the test is green again.
    */
   it.each(expected)(
     '%s/%s — width: max-content на корені бейджа',
@@ -549,28 +549,28 @@ describe('StatusBadge: підпис не стискається нижче вл�
   );
 
   /*
-   * ⛔ Контроль, що перелік вище справді містить довгі, БАГАТОСЛІВНІ підписи
-   * — інакше параметризований тест над усіма 36 парами міг би пройти зелено
-   * випадково, не торкнувшись жодного разу того самого випадку, який зламав
-   * дефект (`min-content < max-content` через пробіл). Джерело — сам
-   * `09-seed.sql`, не вигадка тут: усі підписи довші за одне слово,
-   * присутні в каталозі станів компонента.
+   * ⛔ A control that the list above really contains long, MULTI-WORD labels
+   * — otherwise the parameterized test over all 36 pairs could pass green
+   * by accident, without ever touching the very case that the defect
+   * broke (`min-content < max-content` because of a space). The source is
+   * `09-seed.sql` itself, not an invention here: all labels longer than one word
+   * are present in the component's state catalog.
    */
   it('перелік вище справді ловить багатослівні підписи — не лише односкладові', () => {
     const multiWord = expected.filter(([kind, state]) => /\s/.test(t(statusKey(kind, state))));
 
     // «Grace period», «Not open yet», «Unknown job», «Scheduler unavailable»,
-    // «Completed with warnings» — щонайменше ці п'ять.
+    // «Completed with warnings» — at least these five.
     expect(multiWord.length).toBeGreaterThanOrEqual(5);
   });
 });
 
 describe('StatusBadge: один словник на різновид', () => {
   /*
-   * ⛔ Те саме слово в різних різновидах — РІЗНІ словники. `Degraded` у
-   * `health` і в `collectionRun` збігається випадково, а `Succeeded` у
-   * `collectionRun` не має нічого спільного з `health`. Звести їх означало б,
-   * що зміна одного мовчки перефарбує інший.
+   * ⛔ The same word in different kinds is a DIFFERENT dictionary. `Degraded` in
+   * `health` and in `collectionRun` coincides by chance, and `Succeeded` in
+   * `collectionRun` has nothing in common with `health`. Merging them would mean
+   * that changing one silently recolours the other.
    */
   it('«Degraded» відомий обом різновидам, але кожен має власний рядок', () => {
     expect(isKnownStatus('health', 'Degraded')).toBe(true);

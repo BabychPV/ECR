@@ -3,12 +3,12 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { MantineProvider, Modal, PasswordInput } from '@mantine/core';
 
 /**
- * `X-26`: доступні імена службових кнопок ішли англійськими ЛІТЕРАЛАМИ в
- * обхід каталогу — російський і казахський інтерфейс озвучував «Close
- * notification» і «Toggle password visibility» англійською.
+ * `X-26`: accessible names of utility buttons were English LITERALS in
+ * a catalog bypass — the Russian and Kazakh UI announced «Close
+ * notification» and «Toggle password visibility» in English.
  *
- * ⚠ Каталог тут завантажується насправді: без нього відрізнити «з каталогу»
- * від «запасний літерал» неможливо.
+ * ⚠ The catalog is really loaded here: without it, telling «from the catalog»
+ * from «fallback literal» is impossible.
  */
 
 type Fresh = {
@@ -18,9 +18,9 @@ type Fresh = {
 };
 
 /**
- * ⛔ Каталог i18n живе в стані модуля й не скидається: тест, що завантажив ru,
- * ламав б «до каталогу» в іншому порядку (--sequence.shuffle). Тому кожен тест
- * бере СВІЖІ копії модулів після vi.resetModules().
+ * ⛔ The i18n catalog lives in module state and is not reset: a test that loaded ru
+ * would break «before the catalog» in a different order (--sequence.shuffle). So every test
+ * takes FRESH copies of the modules after vi.resetModules().
  */
 let fresh: Fresh;
 
@@ -61,7 +61,7 @@ describe('a11yLabels: доступні імена — з каталогу', () =
   });
 
   it('з каталогом — текст каталогу, і геттер читає його в момент звернення', async () => {
-    // Об'єкт узято ДО завантаження каталогу — так його імпортують тема й тости.
+    // The object is taken BEFORE the catalog loads — this is how the theme and toasts import it.
     const props = fresh.labels.closeNotificationButtonProps;
 
     catalog({
@@ -71,7 +71,7 @@ describe('a11yLabels: доступні імена — з каталогу', () =
     });
     await fresh.loadCatalog('ru', 'public');
 
-    // ⛔ Мутація «повернути літерал» (стара поведінка) дає тут англійську.
+    // ⛔ The mutation «return the literal» (old behaviour) gives English here.
     expect({ ...props }).toEqual({ 'aria-label': 'Закрыть уведомление' });
     expect(fresh.labels.undoLabel()).toBe('Отменить');
 
@@ -84,8 +84,8 @@ describe('a11yLabels: доступні імена — з каталогу', () =
     expect(screen.getByRole('button', { name: 'Показать или скрыть пароль' })).toBeTruthy();
   });
 
-  // P3-N6: хрестик модалки в ru - «Закрыть», а не англійський літерал теми. Мутація (вручну, відновлено): повернути
-  // `closeButtonProps: { 'aria-label': 'Close' }` у `theme.ts` - тест червоний.
+  // P3-N6: the modal's close cross in ru is the Russian «Close», not the theme's English literal. Mutation (manual, restored): return
+  // `closeButtonProps: { 'aria-label': 'Close' }` in `theme.ts` - the test is red.
   it('хрестик модалки: до каталогу - Close, з каталогом ru - Закрыть', async () => {
     const open = (): void => {
       render(

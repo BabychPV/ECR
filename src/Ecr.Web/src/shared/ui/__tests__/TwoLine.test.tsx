@@ -6,14 +6,14 @@ import { theme } from '@/shared/theme/theme';
 import { TwoLine, hasContent } from '@/shared/ui/TwoLine';
 
 /**
- * `UI-04`: два рядки в комірці, і `D15-06` — елемент без даних не малюється.
+ * `UI-04`: two lines in a cell, and `D15-06` - an element without data is not rendered.
  */
 
 /**
- * ⚠ Вміст монтується у власний вузол-пробу: `MantineProvider` кладе поруч
- * `<style>` із усією темою, і `container.textContent` після цього містить
- * двадцять кілобайтів CSS, а не текст компонента — саме те, що цей файл
- * перевіряє на порожнечу.
+ * ⚠ The content is mounted into its own probe node: `MantineProvider` puts next to it
+ * a `<style>` with the entire theme, and `container.textContent` then contains
+ * twenty kilobytes of CSS, not the component text - exactly what this file
+ * checks for emptiness.
  */
 function show(node: ReactNode): HTMLElement {
   const { container } = render(
@@ -55,9 +55,9 @@ describe('TwoLine малює те, що є', () => {
 
 describe('D15-06: елемент без даних не малюється', () => {
   /*
-   * ⛔ Перевіряється НЕ «прочерк на місці», а ВІДСУТНІСТЬ вузла. Прочерк —
-   * теж заглушка: він займає рядок, читається скрінрідером і не
-   * відрізняється від справжнього значення «—» у даних.
+   * ⛔ What is checked is NOT "a dash in place" but the ABSENCE of the node. A dash is
+   * also a placeholder: it takes up a line, is read by a screen reader, and
+   * is indistinguishable from a real value "—" in the data.
    */
   it('порожній другий рядок не лишає ні «—», ні порожнього вузла', () => {
     const container = show(<TwoLine primary="Excel export" secondary="" />);
@@ -94,9 +94,9 @@ describe('hasContent: що вважається порожнечею (D15-06)', 
   });
 
   /*
-   * ⛔ `0` — це ДАНІ, а не порожнеча. Зворотне трактування і є тим дефектом,
-   * від якого застерігає `D15-06`: «0 зауважень» у перевіреного документа —
-   * змістовна відповідь, і сховати її означає збрехати мовчанням.
+   * ⛔ `0` is DATA, not emptiness. The opposite interpretation is the very defect
+   * that `D15-06` warns against: "0 issues" for a reviewed document is
+   * a meaningful answer, and hiding it means lying by silence.
    */
   it.each([0, '0', 'x', ['a']])('не порожнє: %o', (value) => {
     expect(hasContent(value as ReactNode)).toBe(true);

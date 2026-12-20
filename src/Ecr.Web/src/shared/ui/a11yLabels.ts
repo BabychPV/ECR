@@ -1,45 +1,45 @@
 import { hasText, t } from '@/shared/i18n';
 
 /**
- * Доступні імена службових кнопок — із каталогу, з англійським запасним
- * текстом (`X-26`).
+ * Accessible names of utility buttons - from the catalog, with an English fallback
+ * text (`X-26`).
  *
- * ⛔ Досі це були англійські ЛІТЕРАЛИ в обхід каталогу («Close notification»,
- * «Toggle password visibility», «Undo»): ключів у `09-seed.sql` не було, а
- * голий `t()` показав би читалці `⟦ключ⟧`. Тож російський і казахський
- * інтерфейс озвучував ці кнопки англійською.
+ * ⛔ Until now these were English LITERALS bypassing the catalog («Close notification»,
+ * «Toggle password visibility», «Undo»): there were no keys in `09-seed.sql`, and
+ * a bare `t()` would have shown the screen reader `⟦key⟧`. So the Russian and Kazakh
+ * interface announced these buttons in English.
  *
- * ⚠ Запасний літерал лишається — і це не половинчастість. Хрестик тоста й
- * тумблер пароля живуть і ДО завантаження каталогу (сторінка входу, тост
- * відмови самого каталогу), і там `⟦…⟧` був би гіршим за англійську.
+ * ⚠ The fallback literal stays - and this is not half-heartedness. The toast close button and
+ * the password toggle live also BEFORE the catalog is loaded (login page, the toast for
+ * the catalog's own failure), and there `⟦…⟧` would be worse than English.
  *
- * ⚠ Функції, а не константи: текст береться в МОМЕНТ рендера, тобто вже
- * мовою, яку людина обрала, а не мовою модуля на час імпорту.
+ * ⚠ Functions, not constants: the text is taken at RENDER time, i.e. already in
+ * the language the person chose, not the language of the module at import time.
  */
 
-/** Хрестик сповіщення. */
+/** Notification close button. */
 export function closeNotificationLabel(): string {
   return hasText('common.closeNotification') ? t('common.closeNotification') : 'Close notification';
 }
 
-/** Хрестик модалки (`common.close`): раніше тема тримала англійський літерал `Close` і в ru/kz читалка озвучувала його англійською (P3-N6). */
+/** Modal close button (`common.close`): the theme used to hold the English literal `Close` and in ru/kz the screen reader announced it in English (P3-N6). */
 function closeModalLabel(): string {
   return hasText('common.close') ? t('common.close') : 'Close';
 }
 
-/** Геттер - як у `closeNotificationButtonProps`: каталог читається в момент рендера, а не імпорту теми. */
+/** Getter - as in `closeNotificationButtonProps`: the catalog is read at render time, not at theme import time. */
 export const closeModalButtonProps: { readonly 'aria-label': string } = {
   get 'aria-label'(): string {
     return closeModalLabel();
   },
 };
 
-/** Дія «назад» у тості скасування. */
+/** The "undo" action in the cancel toast. */
 export function undoLabel(): string {
   return hasText('common.undo') ? t('common.undo') : 'Undo';
 }
 
-/** Тумблер видимості пароля. */
+/** Password visibility toggle. */
 function passwordToggleLabel(): string {
   return hasText('common.togglePasswordVisibility')
     ? t('common.togglePasswordVisibility')
@@ -47,22 +47,22 @@ function passwordToggleLabel(): string {
 }
 
 /**
- * Пропи тумблера видимості пароля (`Q-260`).
+ * Props of the password visibility toggle (`Q-260`).
  *
- * ⛔ Mantine ставить на цю кнопку `aria-hidden="true"` і `tabIndex={-1}` за
- * замовчуванням; сама наявність об'єкта знімає `aria-hidden`, а явний
- * `tabIndex: 0` повертає зупинку табом.
+ * ⛔ Mantine puts `aria-hidden="true"` and `tabIndex={-1}` on this button by
+ * default; the mere presence of the object removes `aria-hidden`, and an explicit
+ * `tabIndex: 0` restores the tab stop.
  */
 export function passwordToggleProps(): { 'aria-label': string; tabIndex: 0 } {
   return { 'aria-label': passwordToggleLabel(), tabIndex: 0 };
 }
 
 /**
- * Пропи хрестика сповіщення для `notifications.show(...)` і `theme.ts`.
+ * Props of the notification close button for `notifications.show(...)` and `theme.ts`.
  *
- * ⚠ Геттер, а не значення: об'єкт лишається тим самим (його імпортують
- * одинадцять місць і тема), а Mantine розгортає його (`{...closeButtonProps}`)
- * під час рендера — саме тоді й читається поточний каталог.
+ * ⚠ A getter, not a value: the object stays the same (it is imported by
+ * eleven places and the theme), and Mantine spreads it (`{...closeButtonProps}`)
+ * during render - which is exactly when the current catalog is read.
  */
 export const closeNotificationButtonProps: { readonly 'aria-label': string } = {
   get 'aria-label'(): string {

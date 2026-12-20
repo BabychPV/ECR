@@ -5,19 +5,19 @@ import { Notifications, notifications } from '@mantine/notifications';
 import { showUndo } from '@/shared/ui/notify';
 
 /**
- * Тост із дією «назад» (директива №15, §2, Шар 2: `notify.undo(message,
- * onUndo, ms = 8000)`; правило `L7`).
+ * A toast with an "undo" action (directive №15, §2, Layer 2: `notify.undo(message,
+ * onUndo, ms = 8000)`; rule `L7`).
  *
- * ⛔ Що саме тут доводиться і чому обома боками:
- *   • натиснули «назад» → `onUndo` викликано, обіцянка `true`;
- *   • вікно збігло → `onUndo` НЕ викликано, обіцянка `false`.
- * Половина цього доказу без другої нічого не варта: компонент, який кличе
- * `onUndo` завжди, і компонент, який не кличе його ніколи, кожен пройшов би
- * рівно одну половину.
+ * ⛔ What exactly is proven here and why from both sides:
+ *   • "undo" pressed → `onUndo` called, promise `true`;
+ *   • window elapsed → `onUndo` NOT called, promise `false`.
+ * Half of this proof without the other is worth nothing: a component that calls
+ * `onUndo` always, and a component that never calls it, would each pass
+ * exactly one half.
  *
- * ⚠ Обидва механізми з директиви («після спливу таймера» і «одразу з
- * компенсацією») тримаються на ОДНОМУ факті — на тому, ЩО повертає обіцянка;
- * тому вона тут і перевіряється значенням, а не фактом розв'язання.
+ * ⚠ Both mechanisms from the directive ("after the timer expires" and "immediately with
+ * compensation") rest on ONE fact - WHAT the promise returns;
+ * so it is checked here by value, not by the fact of resolution.
  */
 function mount(): void {
   render(
@@ -45,8 +45,8 @@ describe('showUndo: натиснута дія «назад»', () => {
     let result: boolean | undefined;
 
     await act(async () => {
-      // ⚠ Вікно навмисно довге: цей тест — про НАТИСКАННЯ, і таймер не має
-      // права втрутитися в його результат.
+      // ⚠ The window is deliberately long: this test is about the PRESS, and the timer must not
+      // be able to interfere with its result.
       void showUndo('Аркуш видалено.', onUndo, 100_000).then((value) => {
         result = value;
       });
@@ -62,19 +62,19 @@ describe('showUndo: натиснута дія «назад»', () => {
     expect(result).toBe(true);
 
     /*
-     * Тост після скасування зникає: вікно рішення закрите.
+     * The toast disappears after cancelling: the decision window is closed.
      *
-     * ✎ Тут стояло синхронне `expect(...).toBeNull()` одразу після кліку, і
-     * воно ЗЕЛЕНІЛО локально, а на раннері CI дало
-     * `expected <p …(3)></p> to be null`. Причина не в продукті: `notifications
-     * .hide()` знімає тост через ВИХІДНИЙ ПЕРЕХІД, тобто вузол живе ще кадр-два
-     * після виклику. Локально він встигав зникнути всередині того самого
-     * `act()`, на повільнішій машині — ні.
+     * ✎ There was a synchronous `expect(...).toBeNull()` right after the click, and
+     * it was GREEN locally, but on the CI runner it gave
+     * `expected <p …(3)></p> to be null`. The cause is not the product: `notifications
+     * .hide()` removes the toast via an EXIT TRANSITION, i.e. the node lives a frame or two
+     * after the call. Locally it managed to disappear inside the same
+     * `act()`, on a slower machine - it did not.
      *
-     * ⛔ Твердження НЕ ослаблене: тост і далі мусить зникнути, і
-     * `autoClose: 100_000` унеможливлює зелень «сам згорнувся за таймером».
-     * Змінилося лише те, що перевіряється ОБІЦЯНКА («зникає»), а не
-     * незадокументований момент («зникає в межах одного синхронного зливу»).
+     * ⛔ The assertion is NOT weakened: the toast must still disappear, and
+     * `autoClose: 100_000` rules out a green from "collapsed by itself on the timer".
+     * Only what is checked changed: the PROMISE ("disappears"), not
+     * an undocumented moment ("disappears within one synchronous flush").
      */
     await waitFor(() => expect(screen.queryByText('Аркуш видалено.')).toBeNull());
   });
@@ -88,8 +88,8 @@ describe('showUndo: натиснута дія «назад»', () => {
 
     expect(screen.getByRole('button', { name: 'Undo' })).toBeDefined();
 
-    // ⚠ Той самий хрестик, що й у решти тостів (`notify.test.tsx`, F8):
-    // додавання дії «назад» не мало права його загубити.
+    // ⚠ The same cross as on the other toasts (`notify.test.tsx`, F8):
+    // adding the "undo" action had no right to lose it.
     expect(screen.getByRole('button', { name: 'Close notification' })).toBeDefined();
   });
 
@@ -126,9 +126,9 @@ describe('showUndo: натиснута дія «назад»', () => {
 });
 
 /**
- * ⛔ Другий бік доказу. Рендер тут не потрібен навмисно: обіцянка — контракт
- * ФУНКЦІЇ, і вона не сміє залежати від того, чи змонтований
- * `<Notifications />` (екран міг бути вже розмонтований, коли вікно збігло).
+ * ⛔ The other side of the proof. Rendering is deliberately not needed here: the promise is a contract
+ * of the FUNCTION, and it must not depend on whether
+ * `<Notifications />` is mounted (the screen may already have been unmounted when the window elapsed).
  */
 describe('showUndo: вікно збігло', () => {
   it('onUndo не викликається, обіцянка — false', async () => {
@@ -146,12 +146,12 @@ describe('showUndo: вікно збігло', () => {
   });
 
   /**
-   * ⛔ Саме це число з директиви — 8000, і воно перевіряється МЕЖЕЮ, а не
-   * читанням константи. Мутаційний доказ обома боками: зменште дефолт (4000)
-   * — падає перша перевірка (обіцянка розв'язалася раніше 8 с); збільште
-   * (12000) — падає друга (на 8 с іще не розв'язалася). Приберіть дефолт
-   * зовсім — `ms` стане `undefined`, `setTimeout` спрацює негайно, і падає
-   * знову перша.
+   * ⛔ This exact number from the directive - 8000, and it is checked by a BOUNDARY, not by
+   * reading the constant. Mutation proof from both sides: decrease the default (4000)
+   * - the first check fails (the promise resolved before 8 s); increase it
+   * (12000) - the second fails (at 8 s it had not yet resolved). Remove the default
+   * entirely - `ms` becomes `undefined`, `setTimeout` fires immediately, and the
+   * first fails again.
    */
   it('вікно за замовчуванням — рівно 8000 мс', async () => {
     vi.useFakeTimers();
@@ -177,9 +177,9 @@ describe('showUndo: вікно збігло', () => {
 
     await vi.advanceTimersByTimeAsync(5000);
 
-    // ⚠ П'ять секунд — це п'ять спрацювань, якби таймер був циклічним, і
-    // щонайменше два шляхи закриття (власний таймер плюс `autoClose`
-    // Mantine). Відповідь мусить лишитися ОДНА.
+    // ⚠ Five seconds is five firings if the timer were cyclic, and
+    // at least two close paths (its own timer plus Mantine's `autoClose`).
+    // The answer must remain ONE.
     expect(settled).toHaveBeenCalledTimes(1);
     expect(onUndo).not.toHaveBeenCalled();
   });

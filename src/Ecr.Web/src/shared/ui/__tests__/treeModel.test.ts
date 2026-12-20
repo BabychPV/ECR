@@ -17,8 +17,8 @@ import {
 } from '@/shared/ui/TreeEditor/treeModel';
 
 /**
- * Модель редактора дерева: видимі рядки, пошук, правила рівнів, перенос, клавіатура.
- * Чисті функції - без DOM, тож перевіряються на малому, але повному зразку (регіон > зона > майданчик > група > NAE).
+ * Tree editor model: visible rows, search, level rules, move, keyboard.
+ * Pure functions - no DOM, so they are verified on a small but complete sample (region > zone > site > group > NAE).
  */
 
 const levels: TreeLevel[] = [
@@ -129,16 +129,16 @@ describe('splitMatch', () => {
 describe('правила рівнів', () => {
   it('canPlace: глибше за батька, пропущені рівні - необов\'язкові', () => {
     expect(canPlace(levels, 'region', 'area')).toBe(true);
-    expect(canPlace(levels, 'region', 'site')).toBe(true); // area необов'язкова
-    expect(canPlace(levels, 'area', 'equip')).toBe(false); // site обов'язковий між ними
-    expect(canPlace(levels, 'site', 'nae')).toBe(true); // equip необов'язковий
+    expect(canPlace(levels, 'region', 'site')).toBe(true); // area is optional
+    expect(canPlace(levels, 'area', 'equip')).toBe(false); // site is required between them
+    expect(canPlace(levels, 'site', 'nae')).toBe(true); // equip is optional
     expect(canPlace(levels, 'site', 'site')).toBe(false);
     expect(canPlace(levels, 'nae', 'site')).toBe(false);
   });
 
   it('canPlace: корінь - лише якщо всі вищі рівні необов\'язкові; невідомий рівень не блокує', () => {
     expect(canPlace(levels, null, 'region')).toBe(true);
-    expect(canPlace(levels, null, 'site')).toBe(false); // region обов'язковий
+    expect(canPlace(levels, null, 'site')).toBe(false); // region is required
     expect(canPlace(levels, 'mystery', 'site')).toBe(true);
     expect(canPlace(levels, 'region', null)).toBe(true);
   });
@@ -177,11 +177,11 @@ describe('moveTargets', () => {
     const result = moveTargets(index, levels, barges, '', 50);
     const labels = result.items.map((item) => item.node.label);
 
-    // Порядок - за шляхом: «Atyrau», «Atyrau › Offshore», «Mangistau».
+    // Order - by path: «Atyrau», «Atyrau › Offshore», «Mangistau».
     expect(labels).toEqual(['Atyrau', 'Offshore', 'Mangistau']);
     expect(labels).not.toContain('Barges');
     expect(labels).not.toContain('Generator');
-    expect(result.rootAllowed).toBe(false); // site не може бути коренем: region обов'язковий
+    expect(result.rootAllowed).toBe(false); // site cannot be a root: region is required
   });
 
   it('region може стати коренем, але не може стати дитиною свого нащадка', () => {
@@ -233,7 +233,7 @@ describe('resolveTreeKey', () => {
   it('←: згорнути розгорнуте, інакше - до батька', () => {
     expect(press('Atyrau', 'ArrowLeft')).toEqual({ type: 'collapse', id: 1 });
     expect(press('1085', 'ArrowLeft')).toEqual({ type: 'focus', id: 4 });
-    // Згорнутий корінь: ні згортати, ні йти нікуди.
+    // Collapsed root: nothing to collapse and nowhere to go.
     expect(press('Mangistau', 'ArrowLeft')).toEqual({ type: 'none' });
   });
 
@@ -260,7 +260,7 @@ describe('resolveTreeKey', () => {
   });
 
   it('Alt+↑/↓ - порядок серед сусідів: перед яким стати', () => {
-    // 1085(1) 1086(2) 1087(3) під Generator
+    // 1085(1) 1086(2) 1087(3) under Generator
     expect(press('1086', 'ArrowUp', { altKey: true })).toMatchObject({ type: 'reorder', id: 6, parentId: 4, beforeId: 5, position: 1, total: 3 });
     expect(press('1085', 'ArrowDown', { altKey: true })).toMatchObject({ type: 'reorder', id: 5, beforeId: 7, position: 2 });
     expect(press('1086', 'ArrowDown', { altKey: true })).toMatchObject({ type: 'reorder', id: 6, beforeId: null, position: 3 });
