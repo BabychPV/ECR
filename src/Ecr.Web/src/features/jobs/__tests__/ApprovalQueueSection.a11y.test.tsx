@@ -5,16 +5,16 @@ import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { ApprovalQueueSection } from '../ApprovalQueueSection';
 
 /**
- * ✎ B79 (Q13): черга «До погодження» з рядками — одиночний рядок із позначкою «перераховано після подання», рядок без
- * неї і група місяців (розгорнута кнопкою) — в обох темах без блокуючих порушень axe (імена посилань і кнопок,
- * `aria-expanded`/`aria-controls` групи).
+ * ✎ B79 (Q13): the "Awaiting approval" queue with rows - a single row with the mark "recalculated after submission", a row without
+ * it and a month group (expanded by a button) - in both themes without blocking axe violations (link and button names,
+ * the group's `aria-expanded`/`aria-controls`).
  *
- * ⚠ Контраст axe у jsdom НЕ рахує (`src/test/a11y.ts`): позначка — текст токеном `--ecr-warning`
- * (`toneFills.warning`), а його контраст на кожній поверхні в обох темах стереже
- * `shared/theme/__tests__/contrast.test.ts` («статусні кольори: текст … статусного відтінку»).
+ * ⚠ axe does NOT compute contrast in jsdom (`src/test/a11y.ts`): the mark is text with the `--ecr-warning` token
+ * (`toneFills.warning`), and its contrast on every surface in both themes is guarded by
+ * `shared/theme/__tests__/contrast.test.ts` ("status colours: text … of the status shade").
  *
- * Загальний набір маршрутів черги з рядками не бачив: `a11yFixtures.emptyBodyFor` віддає порожню чергу, а шухляда
- * «My tasks» там закрита. Тому тут власний мок відповіді.
+ * The general route suite did not see the queue with rows: `a11yFixtures.emptyBodyFor` returns an empty queue, and the
+ * "My tasks" drawer is closed there. So here is an own response mock.
  */
 const row = {
   documentId: 11,
@@ -65,7 +65,7 @@ describe('Черга «До погодження» з рядками і позн
 
       await waitFor(() => expect(document.querySelector('[data-approval-document="11"]')).not.toBeNull());
 
-      // Фікстура справді несе позначку: один рядок поза групою і один усередині групи.
+      // The fixture really carries the mark: one row outside the group and one inside the group.
       expect(document.querySelectorAll('[data-recalculated-after-submission]').length).toBe(2);
       expect(document.querySelector('[data-approval-document="12"] [data-recalculated-after-submission]')).toBeNull();
       expect(document.querySelector('[data-approval-group="13:5"]')).not.toBeNull();

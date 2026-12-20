@@ -6,42 +6,42 @@ import { jittered, jitteredUp, stepOf, streakOf } from '@/shared/polling/pollBac
 import { pollingJobCount } from './myTasks';
 
 /*
- * ⛔ Адреса НЕ набирається тут іще раз: вона береться з `myTasksUrl`
- * (`features/jobs/api.ts`), де живуть і решта клієнтських літералів `/api/v1/jobs`.
- * Друга копія рядка — це друге місце, яке треба не забути правити, і перший же
- * привід для розбіжності між шапкою й екраном черги.
+ * ⛔ The address is NOT typed again here: it is taken from `myTasksUrl`
+ * (`features/jobs/api.ts`), where the rest of the client `/api/v1/jobs` literals live.
+ * A second copy of the string is a second place to remember to edit, and the first
+ * reason for a divergence between the header and the queue screen.
  */
 
-/** Опитування, доки серед ВЛАСНИХ задач є `Queued`/`Running`. */
+/** Polling while there are `Queued`/`Running` among the OWN jobs. */
 export const MyTasksActivePollMs = 3_000;
 
 /**
- * Опитування, коли активних задач немає.
+ * Polling when there are no active jobs.
  *
- * ⛔ Не `false`, і це не марнотратство, а саме те, заради чого індикатор
- * існує. `useRecentJobs` зупиняє опитування на порожньому переліку — і має
- * рацію: екран `#/admin/jobs` відкривають, щоб подивитися на чергу ЗАРАЗ.
- * Шапка ж мусить ПОМІТИТИ появу задачі, якої ще секунду тому не було, —
- * зокрема поставленої з іншої вкладки або іншим пристроєм (`UX-09`: джерело —
- * сервер, тож індикатор переживає і вкладку, і рестарт). Зупинене опитування
- * означало б, що позначка з'явиться лише після наступної навігації.
+ * ⛔ Not `false`, and this is not wastefulness but exactly what the indicator
+ * exists for. `useRecentJobs` stops polling on an empty list — and is
+ * right: the `#/admin/jobs` screen is opened to look at the queue NOW.
+ * The header, however, must NOTICE the appearance of a job that did not exist a second ago —
+ * including one queued from another tab or another device (`UX-09`: the source is
+ * the server, so the indicator survives both the tab and a restart). Stopped polling
+ * would mean the badge appears only after the next navigation.
  *
- * ⚠ 30 с — це той самий `staleTime` глобального клієнта запитів
- * (`app/queryClient.ts:52`), тобто в простої шапка не ходить на сервер
- * частіше, ніж будь-який інший запит застосунку вже вважає своє значення
- * застарілим.
+ * ⚠ 30 s is the same `staleTime` as the global query client
+ * (`app/queryClient.ts:52`), i.e. when idle the header goes to the server no
+ * more often than any other app query already considers its value
+ * stale.
  */
 export const MyTasksIdlePollMs = 30_000;
 
-/** Темп опитування шапки за переліком власних задач (P2-05: перерахунок формул його не прискорює). */
+/** Header polling pace over the list of own jobs (P2-05: formula recalculation does not speed it up). */
 export function myTasksPollMs(jobs: readonly JobSummary[] | undefined): number {
   return pollingJobCount(jobs) > 0 ? MyTasksActivePollMs : MyTasksIdlePollMs;
 }
 
 /**
- * PERF-08: поки серед власних задач щось активне, але відповідь НЕ міняється (задача стоїть у черзі або крок
- * довгий) — шапка рідшає: 3 → 5 → 8 → 12 → 15 с. Щойно щось змінилось (новий рядок, стан, відсоток,
- * повідомлення) — знову 3 с, тож прогрес лишається живим.
+ * PERF-08: while something among the own jobs is active but the response does NOT change (the job is queued or a step
+ * is long) — the header slows down: 3 → 5 → 8 → 12 → 15 s. As soon as something changes (a new row, state, percent,
+ * message) — 3 s again, so progress stays live.
  */
 export const MyTasksBackoffSteps: readonly number[] = [
   MyTasksActivePollMs,
@@ -52,11 +52,11 @@ export const MyTasksBackoffSteps: readonly number[] = [
   15_000,
   15_000,
   15_000,
-  // ✎ fx-live-b88-meds: «активна» задача, що довго стоїть без змін, фактично простій — далі темп простою (≥ 30 с).
+  // ✎ fx-live-b88-meds: an "active" job that stands unchanged for long is effectively idle — then the idle pace (≥ 30 s).
   MyTasksIdlePollMs,
 ];
 
-/** Підпис активних рядків: рівність двох підписів — «нічого не змінилось між двома відповідями». */
+/** Signature of the active rows: equality of two signatures means "nothing changed between two responses". */
 function activeSignature(jobs: readonly JobSummary[] | undefined): string | null {
   const active = (jobs ?? []).filter((job) => pollingJobCount([job]) > 0);
 
@@ -64,9 +64,9 @@ function activeSignature(jobs: readonly JobSummary[] | undefined): string | null
 }
 
 /**
- * `refetchInterval` шухляди: темп `myTasksPollMs` + відкладання на незмінній відповіді + розкид ±20 % (у простої — лише вгору: 30–36 с, ≤ 2 запити на хвилину).
+ * `refetchInterval` of the drawer: pace `myTasksPollMs` + backoff on an unchanged response + ±20 % jitter (when idle — upward only: 30–36 s, ≤ 2 requests per minute).
  *
- * ⚠ Розкид потрібен і в простої (30 с): інакше тисяча вкладок, відкритих о 09:00, б'є на сервер в один момент.
+ * ⚠ Jitter is needed when idle (30 s) too: otherwise a thousand tabs opened at 09:00 hit the server at one moment.
  */
 export function myTasksRefetchInterval(query: {
   readonly state: { readonly data: readonly JobSummary[] | undefined; readonly dataUpdatedAt: number };
@@ -82,18 +82,18 @@ export function myTasksRefetchInterval(query: {
 }
 
 /**
- * Власні фонові задачі для шухляди «My tasks» у шапці (`UI-07`, `BE-08`).
+ * Own background jobs for the "My tasks" drawer in the header (`UI-07`, `BE-08`).
  *
- * ⛔ `mine=true` — НЕ клієнтський фільтр. Сервер бере власника з сеансу
- * (`JobsController.List`), і саме тому перелік власних задач доступний БЕЗ
- * права `System.ViewHealth` (`Q-156`). Фільтрування вже отриманого масиву за
- * `createdByUserId` не лише зайве — воно неможливе: без `mine` користувач без
- * права отримав би `403` ще до будь-якої фільтрації.
+ * ⛔ `mine=true` is NOT a client filter. The server takes the owner from the session
+ * (`JobsController.List`), and that is exactly why the list of own jobs is available WITHOUT
+ * the `System.ViewHealth` right (`Q-156`). Filtering the already received array by
+ * `createdByUserId` is not only redundant — it is impossible: without `mine` a user without
+ * the right would get `403` before any filtering.
  *
- * ⚠ Ключ запиту — ВЛАСНИЙ (`['jobs', 'my-tasks']`), а не `['jobs', true]` екрана черги:
- * з F4-01 шапка питає сервер про ІНШЕ (`hideRoutine=true` — без успішних перерахунків
- * формул), і спільний ключ показував би одну відповідь під виглядом другої. Префікс
- * `['jobs']` той самий, тож інвалідації `['jobs']` (імпорт, повтор, скасування) зачіпають обидва.
+ * ⚠ The query key is its OWN (`['jobs', 'my-tasks']`), not the queue screen's `['jobs', true]`:
+ * since F4-01 the header asks the server for something DIFFERENT (`hideRoutine=true` — without successful formula
+ * recalculations), and a shared key would show one response disguised as another. The prefix
+ * `['jobs']` is the same, so invalidations of `['jobs']` (import, retry, cancel) affect both.
  */
 export function useMyTasks(): UseQueryResult<JobSummary[]> {
   return useQuery({

@@ -7,15 +7,15 @@ import { testTheme } from '@/test/render';
 import { canRestartJob, ForeignJobPermission, isOwnJobOf, JobResultLink, JobRetry } from '@/features/jobs/JobFacts';
 
 /**
- * «Повторити» і посилання на результат — юніт-рівень (`UX-09`, директива
+ * "Retry" and the link to the result — unit level (`UX-09`, directive
  * №11, T10 #40).
  *
- * ⛔ `canRestartJob` перевіряється ОКРЕМО від дерева: саме вона несе рішення
- * «чужа задача без ViewHealth» і «не-Failed стан», і чиста функція ловить
- * мутацію в цій умові дешевше й точніше, ніж рендер з мокнутою мережею.
+ * ⛔ `canRestartJob` is checked SEPARATELY from the tree: it carries the decision
+ * "someone else's task without ViewHealth" and "non-Failed state", and a pure function catches a
+ * mutation in this condition more cheaply and precisely than a render with a mocked network.
  *
- * ⚠ `JobRetry` кличе `useRestartJob` (тобто `useMutation`) БЕЗУМОВНО, до
- * власної перевірки видимості — тому навіть тест «кнопки немає» потребує
+ * ⚠ `JobRetry` calls `useRestartJob` (i.e. `useMutation`) UNCONDITIONALLY, before
+ * its own visibility check — so even the "no button" test needs
  * `QueryClientProvider`.
  */
 
@@ -67,7 +67,7 @@ describe('isOwnJobOf — власність задачі (S-2)', () => {
     expect(isOwnJobOf(8, 7)).toBe(false);
     expect(isOwnJobOf(null, 7)).toBe(false);
     expect(isOwnJobOf(undefined, 7)).toBe(false);
-    // ⛔ `undefined === undefined` не має зробити системну задачу «власною», доки профіль летить.
+    // ⛔ `undefined === undefined` must not make a system task "own" while the profile is in flight.
     expect(isOwnJobOf(undefined, undefined)).toBe(false);
     expect(isOwnJobOf(7, undefined)).toBe(false);
   });

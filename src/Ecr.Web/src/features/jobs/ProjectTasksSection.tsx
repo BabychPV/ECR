@@ -6,19 +6,19 @@ import { MyTasksSection } from './MyTasksSection';
 import { projectTaskHref, projectTaskItems, useProjectTasks, type ProjectTaskItem } from './useProjectTasks';
 
 /**
- * ✎ project-window (етап 6, §9 п.5): блок «Завдання проєктів» у шухляді «My tasks» - активувати чернетку наступного
- * року, подати/погодити аркуші для архівації, призначити проєкт-джерело на рік (також коли торішній проєкт-джерело
- * потоку не має наступника, §7.7).
+ * ✎ project-window (stage 6, §9 p.5): the "Project tasks" block in the "My tasks" drawer - activate the next
+ * year's draft, submit/approve sheets for archiving, assign a source project for the year (also when last year's source project
+ * of the flow has no successor, §7.7).
  *
- * Прецедент - `ReturnedSheetsSection`: порожній і завантажувальний стани мовчать, відмова видима з повтором. Рядок
- * зникає сам, щойно умову виконано (живий запит на сервері).
+ * Precedent - `ReturnedSheetsSection`: the empty and loading states are silent, a failure is visible with a retry. The row
+ * disappears by itself once the condition is met (a live request on the server).
  */
 export function ProjectTasksSection({
   opened,
   onNavigate,
 }: {
   readonly opened: boolean;
-  /** Перехід на сторінку завдання: шухляда закривається. */
+  /** Navigation to the task page: the drawer closes. */
   readonly onNavigate?: () => void;
 }): JSX.Element | null {
   const query = useProjectTasks(opened);
@@ -114,7 +114,7 @@ function describe(item: ProjectTaskItem, year: string): { title: string; details
         action: t('myTasks.projectTasks.openReadiness'),
       };
     case 'SourceProjectNoSuccessor':
-      // ✎ §7.7: projectCode - торішній проєкт-джерело без наступника, year - новий рік без джерела.
+      // ✎ §7.7: projectCode - last year's source project without a successor, year - a new year without a source.
       return {
         title: t('myTasks.projectTasks.noSuccessor', { year }),
         details:

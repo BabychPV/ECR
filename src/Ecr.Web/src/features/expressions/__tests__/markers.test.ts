@@ -5,12 +5,12 @@ import { loadCatalog } from '@/shared/i18n';
 import { markersFor, positionAt } from '../markers';
 
 /**
- * Позиція зауваження в редакторі (`ФВ-9.15a`).
+ * Position of a remark in the editor (`ФВ-9.15a`).
  *
- * ⛔ Тут сходяться три системи координат: сервер рахує ЗМІЩЕННЯ в символах від
- * нуля, Monaco адресує рядком і колонкою від одиниці. Помилка на одиницю не
- * падає нічим — вона підкреслює сусідній символ, і людина шукає помилку не
- * там, де вона є.
+ * ⛔ Three coordinate systems meet here: the server counts an OFFSET in characters from
+ * zero, Monaco addresses by line and column from one. An off-by-one error
+ * fails nothing: it underlines the neighbouring character, and the person looks for the error not
+ * where it is.
  */
 
 const diagnostic = (position: number, length: number): DiagnosticInfo => ({
@@ -26,16 +26,16 @@ describe('зміщення в позицію', () => {
   });
 
   it('колонка рахується від початку СВОГО рядка', () => {
-    // ⚠ Не від початку тексту: інакше кожен наступний рядок зсувався б на
-    // довжину всіх попередніх, і підкреслення поїхало б за правий край.
+    // ⚠ Not from the start of the text: otherwise every following line would be shifted by
+    // the length of all the previous ones, and the underline would run past the right edge.
     expect(positionAt('SUM(\n[Jan])', 6)).toEqual({ lineNumber: 2, column: 2 });
   });
 
   it('зміщення за кінцем тексту не обрізається', () => {
-    // ⛔ «Неочікуваний кінець виразу» приходить із позицією, що дорівнює
-    // ДОВЖИНІ тексту — синтетична лексема `EndOfInput`. Обрізати її означало б
-    // підкреслювати останній набраний символ замість порожнього місця за ним,
-    // тобто вказувати на правильний текст як на помилку.
+    // ⛔ "Unexpected end of expression" arrives with a position equal to
+    // the text LENGTH: the synthetic `EndOfInput` token. Clipping it would mean
+    // underlining the last typed character instead of the empty place after it,
+    // i.e. pointing at correct text as if it were the error.
     expect(positionAt('SUM(', 4)).toEqual({ lineNumber: 1, column: 5 });
   });
 });
@@ -54,10 +54,10 @@ describe('підкреслення', () => {
   });
 
   it('нульова довжина все одно щось підкреслює', () => {
-    // ⛔ Усі зауваження рівня зв'язування сервер віддає з `Length = 1`
-    // жорстко (`ReferenceResolver`, `TypeChecker`, `UnitChecker`), але нуль
-    // прийти може. Підкреслення шириною в нуль пікселів означало б: зауваження
-    // є, а на екрані немає нічого.
+    // ⛔ The server returns all binding-level remarks with a hard-coded
+    // `Length = 1` (`ReferenceResolver`, `TypeChecker`, `UnitChecker`), but zero
+    // can arrive. An underline zero pixels wide would mean: the remark
+    // exists, but there is nothing on screen.
     const [marker] = markersFor('SUM([Apr])', [diagnostic(5, 0)]);
 
     expect(marker?.endColumn).toBe(7);
@@ -73,13 +73,13 @@ describe('підкреслення', () => {
 });
 
 /**
- * Локалізація тексту зауваження (`Q-303`).
+ * Localisation of the remark text (`Q-303`).
  *
- * ⛔ `diagnostic.message` сервера — англійський запасний варіант, не готовий
- * текст: `Ecr.Expressions` не має доступу до каталогу рядків, тож
- * локалізує клієнт за `messageKey`/`messageParams` через `t()`. До цієї
- * картки підкреслення несло `diagnostic.message` напряму — те саме
- * СИРЕ УКРАЇНСЬКЕ речення парсера, незалежно від обраної мови інтерфейсу.
+ * ⛔ The server's `diagnostic.message` is an English fallback, not ready
+ * text: `Ecr.Expressions` has no access to the string catalogue, so
+ * the client localises by `messageKey`/`messageParams` via `t()`. Before this
+ * card the underline carried `diagnostic.message` directly: the same
+ * RAW UKRAINIAN parser sentence, regardless of the selected interface language.
  */
 describe('локалізація тексту зауваження (Q-303)', () => {
   afterEach(() => {
@@ -123,10 +123,10 @@ describe('локалізація тексту зауваження (Q-303)', () 
   });
 
   it('зауваження БЕЗ messageKey (звірка типів/одиниць/посилань) лишає message сервера як є', () => {
-    // ⚠ `ReferenceResolver`/`TypeChecker`/`UnitChecker` ця картка свідомо не
-    // торкнулася (`docs/build/questions/Q-303.md`) — їхні зауваження досі не
-    // несуть ключа, і показ їхнього `message` без змін — БАЖАНА поведінка,
-    // не пропуск.
+    // ⚠ This card deliberately did not touch `ReferenceResolver`/`TypeChecker`/`UnitChecker`
+    // (`docs/build/questions/Q-303.md`): their remarks still do not
+    // carry a key, and showing their `message` unchanged is the DESIRED behaviour,
+    // not an omission.
     const withoutKey: DiagnosticInfo = {
       code: 'ECR-TMPL-4223',
       message: 'Incompatible units.',

@@ -6,25 +6,25 @@ import { ExpressionEditor } from '../ExpressionEditor';
 import { testTheme } from '@/test/render';
 
 /**
- * UI-аудит, lane 5: «Formula dialog silently wipes the "Code" field the
+ * UI audit, lane 5: «Formula dialog silently wipes the "Code" field the
  * moment you edit the expression» (`docs/build/audit-drafts/lane5-formula-
  * code-field-cleared-on-expression-edit.md`).
  *
- * ⛔ Корінь — ефект створення редактора (`ExpressionEditor.tsx`, useEffect із
- * порожнім переліком залежностей) реєструє `onDidChangeModelContent`
- * ОДИН раз. Замикання цього слухача захоплювало САМ `onChange`, переданий
- * пропом, — а виклики форми типово передають інлайн-стрілку
- * (`(value) => setEditing({ ...editing, expression: value })`), що читає
- * ЗІ СВОГО замикання поточний `editing` НА МОМЕНТ монтування редактора
- * (порожній чернетковий код). Кожен наступний символ, набраний у виразі,
- * викликав ЦЮ застарілу стрілку — і вона переписувала актуальний стан
- * (з уже введеним кодом) застарілим (без коду), стираючи код мовчки.
+ * ⛔ The root — the editor creation effect (`ExpressionEditor.tsx`, a useEffect with an
+ * empty dependency list) registers `onDidChangeModelContent`
+ * ONCE. The closure of that listener captured `onChange` ITSELF, passed as a
+ * prop — and form calls typically pass an inline arrow
+ * (`(value) => setEditing({ ...editing, expression: value })`), which reads
+ * FROM ITS OWN CLOSURE the current `editing` AT THE MOMENT the editor was mounted
+ * (an empty draft code). Every next character typed in the expression
+ * called THIS stale arrow — and it overwrote the current state
+ * (with the already entered code) with the stale one (without the code), erasing the code silently.
  *
- * ⚠ Monaco мокнуто — jsdom не рендерить його canvas/contentEditable
- * (`D1-12`, той самий прийом, що й `ExpressionEditor.test.tsx`). Тестовий
- * гачок `__typeIntoEditor`, доданий у мокнутий модуль, викликає САМЕ ТОЙ
- * `onDidChangeModelContent`-слухач, що його реєструє компонент, — тобто ту
- * саму гілку коду, що й реальне натискання клавіші в Monaco.
+ * ⚠ Monaco is mocked — jsdom does not render its canvas/contentEditable
+ * (`D1-12`, the same technique as `ExpressionEditor.test.tsx`). The test
+ * hook `__typeIntoEditor`, added to the mocked module, calls EXACTLY THE SAME
+ * `onDidChangeModelContent` listener that the component registers — i.e. the same
+ * code branch as a real key press in Monaco.
  */
 vi.mock('@/features/expressions/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/expressions/api')>();
@@ -60,7 +60,7 @@ vi.mock('@/features/expressions/monaco', () => {
       },
       dispose: () => {},
     }),
-    // Тестовий гачок: імітує фізичне натискання клавіші в редакторі.
+    // Test hook: imitates a physical key press in the editor.
     __typeIntoEditor: (text: string) => {
       internalValue = text;
       changeHandler?.();
@@ -74,10 +74,10 @@ interface Draft {
 }
 
 /**
- * Той самий рисунок, що й діалог формули методології
- * (`MethodologyVersionsPage.tsx`): поле "Code" над `ExpressionEditor`,
- * обидва — частини одного об'єкта стану `editing`, `onChange` кожного
- * поля — інлайн-стрілка, що спредить поточний `editing`.
+ * The same pattern as the methodology formula dialog
+ * (`MethodologyVersionsPage.tsx`): a "Code" field above `ExpressionEditor`,
+ * both are parts of one `editing` state object, and the `onChange` of each
+ * field is an inline arrow that spreads the current `editing`.
  */
 function FormulaDialog(): JSX.Element {
   const [editing, setEditing] = useState<Draft>({ code: '', expression: '' });
@@ -108,7 +108,7 @@ describe('ExpressionEditor: правка виразу не стирає інші
       </MantineProvider>,
     );
 
-    // Дати редактору змонтуватися (мокнутий `await import('./monaco')`).
+    // Let the editor mount (the mocked `await import('./monaco')`).
     await act(async () => {
       await Promise.resolve();
     });
@@ -116,7 +116,7 @@ describe('ExpressionEditor: правка виразу не стирає інші
     fireEvent.change(screen.getByLabelText('Code'), { target: { value: 'LANE5_F2' } });
     expect(screen.getByLabelText('code-echo').textContent).toBe('LANE5_F2');
 
-    // Користувач клікає в редактор виразу й тисне один символ.
+    // The user clicks into the expression editor and presses one character.
     const monaco = (await import('../monaco')) as unknown as {
       __typeIntoEditor: (text: string) => void;
     };
@@ -124,9 +124,9 @@ describe('ExpressionEditor: правка виразу не стирає інші
       monaco.__typeIntoEditor(')');
     });
 
-    // ⛔ Мутаційний доказ (RED на невиправленому коді): без `onChangeRef`
-    // тут повернулося б '' — застаріле замикання, зафіксоване на монтуванні
-    // редактора (коли `editing.code` ще був порожній), переписало б код.
+    // ⛔ Mutation proof (RED on the unfixed code): without `onChangeRef`
+    // '' would come back here — a stale closure captured at the mounting
+    // of the editor (when `editing.code` was still empty) would have overwritten the code.
     expect(screen.getByLabelText('code-echo').textContent).toBe('LANE5_F2');
   });
 });

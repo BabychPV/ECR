@@ -7,29 +7,29 @@ import { t } from '@/shared/i18n';
 import { showApiError } from '@/shared/ui/notify';
 
 /**
- * Прогін золотого набору просто з редактора (`ФВ-9.15a`, `ФВ-13.7`).
+ * Running the golden set straight from the editor (`ФВ-9.15a`, `ФВ-13.7`).
  *
- * ⛔ До цього побачити «зійшлося чи ні» можна було лише СПРОБУВАВШИ
- * опублікувати: порівняння з очікуваними числами жило приватним методом
- * усередині публікації. Прогін «без запису» проганяв ті самі тести і мовчав
- * про результат — показував числа й різницю з чинною версією, але не те
- * єдине, заради чого його відкривають.
+ * ⛔ Before this, "matched or not" could be seen only by TRYING
+ * to publish: the comparison with expected numbers lived in a private method
+ * inside publication. A "no write" run ran the same tests and stayed silent
+ * about the result — it showed the numbers and the difference from the current version, but not the
+ * one thing it is opened for.
  *
- * ⚠ Прогін нічого не записує: ані в `calc.CalculationResult`, ані в історію
- * прогонів. Інакше кожне натискання «Прогнати» засмічувало б журнал, за яким
- * відновлюють числа, і питання «яким прогоном пораховано цей звіт» отримало б
- * відповіді, яких ніхто не запускав.
+ * ⚠ The run writes nothing: neither to `calc.CalculationResult` nor to the history
+ * of runs. Otherwise every press of "Run" would clutter the journal from which
+ * the numbers are restored, and the question "by which run was this report computed" would get
+ * answers nobody launched.
  */
 interface TestCaseRunnerProps {
-  /** Методологія, чиї тести проганяємо. */
+  /** Methodology whose tests we run. */
   readonly methodologyId: number;
-  /** Версія методології. */
+  /** Methodology version. */
   readonly methodologyVersionId: number;
-  /** Період, на даних якого проганяємо. */
+  /** Period on whose data we run. */
   readonly periodKey: number;
 }
 
-/** Кнопка прогону і вердикти золотого набору. */
+/** Run button and verdicts of the golden set. */
 export function TestCaseRunner(props: TestCaseRunnerProps): JSX.Element {
   const { methodologyId, methodologyVersionId, periodKey } = props;
   const [result, setResult] = useState<SimulationResultDto | null>(null);
@@ -56,17 +56,17 @@ export function TestCaseRunner(props: TestCaseRunnerProps): JSX.Element {
       </Group>
 
       {result !== null && result.testCases.length === 0 && (
-        // ⛔ «Тестів немає» — це НЕ «все гаразд». Публікація без зеленого
-        // набору заборонена (`ФВ-9.12`), і мовчазна порожнеча тут читалася б
-        // як успіх — рівно до відмови публікації.
+        // ⛔ "No tests" does NOT mean "all is well". Publishing without a green
+        // set is forbidden (`ФВ-9.12`), and silent emptiness here would read
+        // as success — exactly until the publication is refused.
         <Alert color="statusWarning" title={t('expressions.noTestCases')}>
           {t('expressions.noTestCasesHint')}
         </Alert>
       )}
 
       {result !== null && isRedBecauseEmpty(result) && (
-        // B54: набір червоний, хоч жоден випадок не розійшовся: жоден не має очікуваних значень. Без підказки
-        // червоний бейдж поруч із суцільно зеленими рядками виглядає як помилка інтерфейсу.
+        // B54: the set is red although no case diverged: none has expected values. Without a hint
+        // a red badge next to all-green rows looks like an interface error.
         <Alert color="statusWarning">{t('expressions.noExpectationsHint')}</Alert>
       )}
 
@@ -75,7 +75,7 @@ export function TestCaseRunner(props: TestCaseRunnerProps): JSX.Element {
   );
 }
 
-/** Набір червоний, а кожен випадок окремо зелений — єдина причина: нічого не очікується (B21/B54). */
+/** The set is red while every case individually is green — the only cause: nothing is expected (B21/B54). */
 function isRedBecauseEmpty(result: SimulationResultDto): boolean {
   return !result.isGreen && result.testCases.length > 0 && result.testCases.every((verdict) => verdict.isGreen);
 }
@@ -89,10 +89,10 @@ function Verdict({ result }: { readonly result: SimulationResultDto }): JSX.Elem
 }
 
 /**
- * Перелік тестів із розбіжностями.
+ * List of tests with discrepancies.
  *
- * ⚠ Розбіжність показує ОБИДВА числа і допуск. «Тест не пройшов» без них
- * означає, що методолог відкриває вираз і гадає, у який бік помилка.
+ * ⚠ A discrepancy shows BOTH numbers and the tolerance. "Test failed" without them
+ * means the methodologist opens the expression and guesses which way the error goes.
  */
 function Verdicts({ result }: { readonly result: SimulationResultDto }): JSX.Element {
   return (
@@ -112,8 +112,8 @@ function Verdicts({ result }: { readonly result: SimulationResultDto }): JSX.Ele
             <Table.Tr key={verdict.code}>
               <Table.Td>{verdict.code}</Table.Td>
               <Table.Td colSpan={4}>
-                {/* ⛔ B21: колір — з вердикту сервера, а не з довжини переліку
-                    розбіжностей: «розбіжностей немає» і «зелений» — різні твердження. */}
+                {/* ⛔ B21: the color comes from the server's verdict, not from the length of the list
+                    of discrepancies: "no discrepancies" and "green" are different statements. */}
                 {verdict.isGreen ? (
                   <Badge color="statusSuccess">{t('expressions.testsGreen')}</Badge>
                 ) : (
@@ -127,9 +127,9 @@ function Verdicts({ result }: { readonly result: SimulationResultDto }): JSX.Ele
                 <Table.Td>{verdict.code}</Table.Td>
                 <Table.Td>{mismatch.outputCode}</Table.Td>
                 <Table.Td>
-                  {/* ⛔ Відсутній вихід — не порожня клітинка, а названа
-                      відсутність: методологія, яка перестала рахувати
-                      оголошений вихід, інакше виглядала б як «майже зійшлося». */}
+                  {/* ⛔ A missing output is not an empty cell but a named
+                      absence: a methodology that stopped computing
+                      a declared output would otherwise look like "almost matched". */}
                   {mismatch.actual === null ? (
                     <Text span c="statusError">
                       {t('expressions.testMissing')}

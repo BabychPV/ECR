@@ -7,35 +7,35 @@ import { EcrApiError } from '@/api/client';
 import { testTheme } from '@/test/render';
 
 /**
- * Директива №15 §0, правило `L10`: **відмова ≠ порожньо** — тепер для другого
- * запиту редактора.
+ * Directive No. 15 §0, rule `L10`: **refusal ≠ empty** — now for the editor's
+ * second request.
  *
- * ⛔ Сценарій дефекту. Ефект «Перевірка при введенні» (`ExpressionEditor.tsx`)
- * ловив помилку `validateExpression` і робив із нею `throw error` — усередині
- * `void (async () => { … })()`. Кинуте звідти не доходить до ЖОДНОЇ межі
- * помилок React: async-IIFE нікому не віддає свій проміс, тож це неопрацьоване
- * відхилення (`unhandledrejection` у браузері; у тестах — «шум», який нічого
- * не валить). На екрані — рівно ніщо.
+ * ⛔ The defect scenario. The "Validation on input" effect (`ExpressionEditor.tsx`)
+ * caught the `validateExpression` error and did `throw error` with it — inside
+ * `void (async () => { … })()`. What is thrown from there reaches NO React
+ * error boundary: the async IIFE hands its promise to nobody, so this is an unhandled
+ * rejection (`unhandledrejection` in the browser; in tests — "noise" that fails
+ * nothing). On screen — exactly nothing.
  *
- * ⚠ І це «ніщо» гірше за порожній екран: `POST /expressions/validate` —
- * ЄДИНЕ джерело підкреслень. Відповіді немає → `showDiagnostics` не
- * викликано → поле виглядає точнісінько так, як на бездоганній формулі. Автор
- * читає чисте поле як «помилок немає», хоча насправді ніхто нічого не
- * перевіряв, і дізнається правду аж на збереженні версії.
+ * ⚠ And this "nothing" is worse than an empty screen: `POST /expressions/validate` is the
+ * ONLY source of underlines. No response → `showDiagnostics` was not
+ * called → the field looks exactly as it does for a flawless formula. The author
+ * reads a clean field as "no errors", although in fact nobody checked
+ * anything, and learns the truth only when saving the version.
  *
- * ⚠ Дзеркало (випадок Б) обов'язкове: «полагодити» це можна було б банером на
- * будь-яку відмову промісу — а скасування (`AbortError`) тут не виняткова
- * подія, а НОРМА швидкого набору (кожна зміна тексту скасовує попередній
- * запит). Такий «фікс» давав би банер на кожне натискання клавіші, і випадок Б
- * його валить.
+ * ⚠ The mirror (case B) is mandatory: this could be "fixed" with a banner on
+ * any promise rejection — but cancellation (`AbortError`) is not an exceptional
+ * event here, it is the NORM of fast typing (each text change cancels the previous
+ * request). Such a "fix" would give a banner on every keystroke, and case B
+ * fails it.
  */
 
 /**
- * Відмова сервера на `POST /api/v1/expressions/validate`.
+ * Server refusal on `POST /api/v1/expressions/validate`.
  *
- * ⚠ `messageKey` обов'язковий: без нього `problemText` ховає `detail`
- * (`shared/ui/problemText.ts`). Прив'язуємось усе одно до КОДУ — він
- * показується завжди і не залежить від зібраного каталогу рядків.
+ * ⚠ `messageKey` is mandatory: without it `problemText` hides `detail`
+ * (`shared/ui/problemText.ts`). We anchor on the CODE regardless — it
+ * is always shown and does not depend on the assembled string catalogue.
  */
 const RefusalCode = 'ECR-SYS-0500';
 
@@ -52,21 +52,21 @@ function validationRefusal(): EcrApiError {
 }
 
 /**
- * Скасування запиту — те, що `fetch` кидає на `AbortController.abort()`.
+ * Request cancellation — what `fetch` throws on `AbortController.abort()`.
  *
- * ⛔ Код відмови тут — НАВМИСНА принада, а не реалізм. Сам продукт відрізняє
- * скасування від відмови ЛИШЕ за `error.name === 'AbortError'`
- * (`isAbortError`), тож для предиката ця помилка невідрізненна від справжнього
- * `DOMException`. А код дає дзеркалу прив'язатися до банера точно: `role`
- * `alert` у Mantine носить не лише потрібний банер, і шукати за роллю означало
- * б твердження, яке не відрізняє один банер від іншого.
+ * ⛔ The refusal code here is a DELIBERATE decoy, not realism. The product itself distinguishes
+ * cancellation from refusal ONLY by `error.name === 'AbortError'`
+ * (`isAbortError`), so for the predicate this error is indistinguishable from a real
+ * `DOMException`. The code lets the mirror anchor to the banner precisely: the `alert`
+ * `role` in Mantine is carried by more than the needed banner, and searching by role would mean
+ * an assertion that does not distinguish one banner from another.
  *
- * ⚠ Код мусить бути з КАТАЛОГУ (`ErrorCodes.cs`), хоч він тут і принада:
- * сторож `ClientErrorCodeTests.Клієнт_не_згадує_кодів_яких_немає_в_каталозі`
- * читає ВЕСЬ `src/Ecr.Web/src`, не розрізняючи продукт і тест. Вигаданий
- * `ECR-SYS-0499` червонив гейти `test` і `server` на спільній гілці. Беремо
- * `ECR-SYS-0503` — чинний код, і саме тому, що він НЕ той, що в `refusal()`:
- * дзеркало й далі відрізняє скасування від відмови.
+ * ⚠ The code must come from the CATALOGUE (`ErrorCodes.cs`), even though it is a decoy here:
+ * the guard `ClientErrorCodeTests.Клієнт_не_згадує_кодів_яких_немає_в_каталозі`
+ * reads ALL of `src/Ecr.Web/src`, not distinguishing product from test. The invented
+ * `ECR-SYS-0499` turned the `test` and `server` gates red on the shared branch. We take
+ * `ECR-SYS-0503` — a valid code, precisely because it is NOT the one in `refusal()`:
+ * the mirror still distinguishes cancellation from refusal.
  */
 const AbortDecoyCode = 'ECR-SYS-0503';
 
@@ -104,7 +104,7 @@ vi.mock('@/features/expressions/api', async (importOriginal) => {
   };
 });
 
-/** Мінімальна фейкова Monaco — та сама форма, що в сусідніх файлах (`D1-12`). */
+/** Minimal fake Monaco — the same shape as in the neighbouring files (`D1-12`). */
 vi.mock('@/features/expressions/monaco', () => {
   const model = { getValue: () => '', dispose: () => {} };
 
@@ -116,10 +116,10 @@ vi.mock('@/features/expressions/monaco', () => {
     setTheme: () => {},
     showDiagnostics: vi.fn(),
     /*
-     * ⚠ Фейк САДИТЬ у вузол справжню `<textarea>` з тією ж доступною назвою,
-     * що й Monaco. Без цього твердження «редактор лишився на екрані» було б
-     * зеленим навіть тоді, коли вузол-господар не змонтовано зовсім, і
-     * мутація «сховати редактор за банером» не червоніла б.
+     * ⚠ The fake PLANTS a real `<textarea>` into the node with the same accessible name
+     * as Monaco. Without this the assertion "the editor stayed on screen" would be
+     * green even when the host node is not mounted at all, and the
+     * mutation "hide the editor behind the banner" would not turn red.
      */
     create: (host: HTMLElement, options: { value: string; ariaLabel: string }) => {
       let value = options.value;
@@ -158,7 +158,7 @@ function editorFor(value: string): JSX.Element {
   );
 }
 
-/** Пауза, довша за `ValidateDelay` (400 мс) — щоб відкладена перевірка пішла. */
+/** A pause longer than `ValidateDelay` (400 ms) — so the deferred validation fires. */
 async function pastValidateDelay(): Promise<void> {
   await act(async () => {
     await new Promise((r) => setTimeout(r, 450));
@@ -177,30 +177,30 @@ describe('ExpressionEditor: відмова перевірки ≠ «помило
     await pastValidateDelay();
 
     /*
-     * ⛔ Банер — ПЕРШЕ твердження. Якби спершу перевірявся редактор, тест був
-     * би зеленим і на невиправленому коді: поле там теж на місці — мовчки і
-     * без підкреслень.
+     * ⛔ The banner is the FIRST assertion. If the editor were checked first, the test would be
+     * green even on unfixed code: the field is in place there too — silently and
+     * without underlines.
      *
-     * ⚠ Пошук за КОДОМ, а не за `role="alert"`: цю роль носять й інші банери.
+     * ⚠ Search by CODE, not by `role="alert"`: other banners carry this role too.
      */
-    // ⚠ Стеля 2 с, а не типова: на робочому коді банер з'являється за
-    // мікрозадачі після відповіді, і довга стеля лише сповільнювала б ЧЕРВОНИЙ
-    // прогін — ба більше, перевищивши дефолтні 5 с тесту, вона перетворила б
-    // зрозуміле «елемента з таким текстом немає» на глухе «Test timed out».
+    // ⚠ A 2 s ceiling, not the default: on working code the banner appears within
+    // microtasks after the response, and a long ceiling would only slow the RED
+    // run — moreover, exceeding the default 5 s of the test, it would turn
+    // the clear "no element with such text" into an opaque "Test timed out".
     const code = await screen.findByText(RefusalCode, undefined, { timeout: 2000 });
     expect(code).not.toBeNull();
     expect(screen.getByText('cid-expr-validate-1')).not.toBeNull();
 
-    // ⛔ Писати вираз без перевірки законно: банер стоїть ПОРУЧ із полем, а не
-    // замість нього. Сховати чи заблокувати редактор через недоступну
-    // перевірку означало б відібрати роботу замість того, щоб назвати причину.
+    // ⛔ Writing an expression without validation is legitimate: the banner sits NEXT TO the field, not
+    // instead of it. Hiding or blocking the editor because validation is
+    // unavailable would take away work instead of naming the reason.
     expect(screen.getByLabelText('вираз')).not.toBeNull();
   });
 
   it('Б: запит скасовано (звичайний стан швидкого набору) — банера НЕМАЄ', async () => {
     /*
-     * Мок поводиться як справжній `fetch` із сигналом: не завершується сам, а
-     * відхиляється рівно тоді, коли редактор скасує запит зі свого прибирання.
+     * The mock behaves like a real `fetch` with a signal: it does not complete on its own, but
+     * rejects exactly when the editor cancels the request from its cleanup.
      */
     validateMock.mockImplementation(
       (_expression: string, _dialect: string, _placement: unknown, signal: AbortSignal) =>
@@ -215,7 +215,7 @@ describe('ExpressionEditor: відмова перевірки ≠ «помило
     await pastValidateDelay();
     await waitFor(() => expect(validateMock).toHaveBeenCalledTimes(1), { timeout: 2000 });
 
-    // Користувач допечатує — попередній запит скасовується прибиранням ефекту.
+    // The user keeps typing — the previous request is cancelled by the effect cleanup.
     rerender(editorFor('AB'));
 
     await act(async () => {
@@ -225,8 +225,8 @@ describe('ExpressionEditor: відмова перевірки ≠ «помило
     });
 
     /*
-     * ⛔ Дзеркало: банер на кожне натискання клавіші — не фікс, а друга
-     * неправда замість першої. Скасування — норма, а не відмова.
+     * ⛔ The mirror: a banner on every keystroke is not a fix but a second
+     * lie in place of the first. Cancellation is the norm, not a refusal.
      */
     expect(screen.queryByText(AbortDecoyCode)).toBeNull();
     expect(screen.getByLabelText('вираз')).not.toBeNull();
@@ -240,8 +240,8 @@ describe('ExpressionEditor: відмова перевірки ≠ «помило
     await pastValidateDelay();
     await screen.findByText(RefusalCode, undefined, { timeout: 2000 });
 
-    // ⛔ Тупикових екранів не буває (`ФВ-14.24`): «повторити» має перезапускати
-    // САМЕ цей запит, а не бути написом на банері.
+    // ⛔ There are no dead-end screens (`ФВ-14.24`): "retry" must restart
+    // EXACTLY this request, not be a caption on the banner.
     await act(async () => {
       fireEvent.click(screen.getByRole('button'));
     });

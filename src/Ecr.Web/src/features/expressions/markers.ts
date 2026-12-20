@@ -2,41 +2,41 @@ import type { DiagnosticInfo } from '@/api/types';
 import { t } from '@/shared/i18n';
 
 /**
- * Перетворення зауважень сервера на підкреслення в редакторі.
+ * Converting server remarks into underlines in the editor.
  *
- * ⛔ Сервер віддає позицію ЗМІЩЕННЯМ у символах від початку виразу
- * (`ExpressionDiagnostic.Position`), а Monaco адресує текст рядком і колонкою,
- * і обидва — з ОДИНИЦІ. Три різні системи координат в одному переході: якщо
- * помилитися на одиницю, підкреслення поїде на сусідній символ, і користувач
- * шукатиме помилку не там, де вона є.
+ * ⛔ The server returns the position as an OFFSET in characters from the start of the expression
+ * (`ExpressionDiagnostic.Position`), while Monaco addresses text by line and column,
+ * and both start from ONE. Three different coordinate systems in one conversion: if
+ * you are off by one, the underline moves to a neighbouring character, and the user
+ * will look for the error not where it is.
  *
- * ⚠ Чиста функція, окремо від Monaco: рендер редактора в jsdom неможливий за
- * прийнятний час, а ламається саме ця арифметика.
+ * ⚠ A pure function, separate from Monaco: rendering the editor in jsdom is impossible in
+ * acceptable time, and it is exactly this arithmetic that breaks.
  */
 
-/** Підкреслення в редакторі — координати Monaco, всі з одиниці. */
+/** Underline in the editor - Monaco coordinates, all starting from one. */
 export interface EditorMarker {
   readonly startLineNumber: number;
   readonly startColumn: number;
   readonly endLineNumber: number;
   readonly endColumn: number;
   readonly message: string;
-  /** Код помилки — показується поруч і шукається в документації. */
+    /** Error code - shown alongside and searched for in the documentation. */
   readonly code: string;
 }
 
-/** Позиція в тексті: рядок і колонка, обидва з одиниці. */
+/** Position in the text: line and column, both starting from one. */
 interface Position {
   readonly lineNumber: number;
   readonly column: number;
 }
 
 /**
- * Будує підкреслення для всіх зауважень.
+ * Builds underlines for all remarks.
  *
- * @param text Текст виразу — за ним рахуються рядки й колонки.
- * @param diagnostics Зауваження сервера зі зміщеннями в символах.
- * @returns Підкреслення в координатах Monaco.
+ * @param text Expression text - lines and columns are counted from it.
+ * @param diagnostics Server remarks with offsets in characters.
+ * @returns Underlines in Monaco coordinates.
  */
 export function markersFor(
   text: string,
@@ -45,10 +45,10 @@ export function markersFor(
   return diagnostics.map((diagnostic) => {
     const start = positionAt(text, diagnostic.position);
 
-    // ⚠ Довжина щонайменше один символ. Сервер повідомляє `Length = 1` для
-    // всіх зауважень рівня зв'язування (`ReferenceResolver`, `TypeChecker`,
-    // `UnitChecker` — усі три жорстко), а нульова довжина дала б підкреслення
-    // шириною в нуль пікселів: зауваження є, а на екрані нічого немає.
+        // ⚠ Length is at least one character. The server reports `Length = 1` for
+        // all binding-level remarks (`ReferenceResolver`, `TypeChecker`,
+        // `UnitChecker` - all three hard-coded), while a zero length would give an underline
+        // zero pixels wide: the remark exists, but nothing is on the screen.
     const end = positionAt(text, diagnostic.position + Math.max(1, diagnostic.length));
 
     return {
@@ -63,17 +63,17 @@ export function markersFor(
 }
 
 /**
- * Текст зауваження мовою інтерфейсу (`Q-303`).
+ * Remark text in the interface language (`Q-303`).
  *
- * ⛔ `diagnostic.message` — англійський запасний варіант сервера, а не
- * готовий текст для показу: `Ecr.Expressions` — окрема бібліотека без
- * доступу до каталогу рядків (`IUiStringCatalog`), тож локалізує не сервер,
- * а клієнт за ключем, тим самим `t()`, яким читається решта інтерфейсу.
+ * ⛔ `diagnostic.message` is the server's English fallback, not
+ * the finished text to display: `Ecr.Expressions` is a separate library without
+ * access to the string catalog (`IUiStringCatalog`), so localization is done not by the server
+ * but by the client by key, with the same `t()` that reads the rest of the interface.
  *
- * ⚠ `messageKey` є не в кожної діагностики: зауваження рівня зв'язування
- * (`ReferenceResolver`, `TypeChecker`, `UnitChecker`) цю картку свідомо не
- * торкнулася (`docs/build/questions/Q-303.md`) — для них ключа немає, і
- * `diagnostic.message` лишається єдиним текстом, який є.
+ * ⚠ `messageKey` is not present on every diagnostic: binding-level remarks
+ * (`ReferenceResolver`, `TypeChecker`, `UnitChecker`) were deliberately not touched
+ * by this card (`docs/build/questions/Q-303.md`) - they have no key, and
+ * `diagnostic.message` remains the only text there is.
  */
 export function localizedMessage(diagnostic: DiagnosticInfo): string {
   if (diagnostic.messageKey === null || diagnostic.messageKey === undefined) {
@@ -84,13 +84,13 @@ export function localizedMessage(diagnostic: DiagnosticInfo): string {
 }
 
 /**
- * Зміщення в символах → рядок і колонка Monaco.
+ * Offset in characters → Monaco line and column.
  *
- * ⚠ Зміщення за межами тексту не є помилкою і не обрізається до останнього
- * символа: «неочікуваний кінець виразу» приходить із позицією, що дорівнює
- * ДОВЖИНІ тексту (синтетична лексема `EndOfInput`). Обрізати її означало б
- * підкреслювати останній набраний символ замість порожнього місця за ним —
- * тобто вказувати на правильний текст як на помилку.
+ * ⚠ An offset beyond the text is not an error and is not clamped to the last
+ * character: "unexpected end of expression" comes with a position equal to the
+ * LENGTH of the text (the synthetic `EndOfInput` token). Clamping it would mean
+ * underlining the last typed character instead of the empty place after it -
+ * i.e. pointing at correct text as an error.
  */
 export function positionAt(text: string, offset: number): Position {
   const safe = Math.max(0, Math.min(offset, text.length));

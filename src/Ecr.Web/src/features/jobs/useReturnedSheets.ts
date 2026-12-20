@@ -5,22 +5,22 @@ import type { components } from '@/api/schema';
 export type ReturnedSheets = components['schemas']['ReturnedSheetsDto'];
 export type ReturnedSheetItem = components['schemas']['ReturnedSheetItemDto'];
 
-/** Розмір сторінки: шухляда показує початок переліку, решту - кнопкою «Показати ще». */
+/** Page size: the drawer shows the start of the list, the rest via the «Показати ще» button. */
 export const ReturnedSheetsPageSize = 50;
 
-/** Опитування, поки шухляда відкрита: повертає інша людина. Закрита - лише на фокус. */
+/** Polling while the drawer is open: another person returns. When closed, only on focus. */
 const OpenedPollMs = 60_000;
 
-/** Свіжість, поки шухляда закрита (лічильник кнопки): не частіше разу на хвилину, крім дій робочого процесу. */
+/** Freshness while the drawer is closed (the button counter): no more than once a minute, except for workflow actions. */
 const ClosedStaleMs = 60_000;
 
 /**
- * ✎ D-449: «Повернуто на доопрацювання» - аркуші, які погоджувач повернув і над якими працюю я
+ * ✎ D-449: «Повернуто на доопрацювання» - sheets that an approver returned and that I am working on
  * (`GET /api/v1/me/returned-sheets`).
  *
- * ⛔ Чия задача, вирішує сервер (власник документа або учасник із наданням Write/Submit, видимий аркуш); клієнт не
- * фільтрує. Повторне подання прибирає рядок на сервері - тут лише перезапит (ключ скидає `SheetActions`).
- * ⚠ Ключ `['returned-sheets', 'mine']` спільний для блоку шухляди й лічильника кнопки: один запит на обидва.
+ * ⛔ Whose task it is is decided by the server (document owner or a participant with Write/Submit granted, visible sheet); the client does not
+ * filter. A resubmission removes the row on the server; here there is only a refetch (the key is reset by `SheetActions`).
+ * ⚠ The key `['returned-sheets', 'mine']` is shared by the drawer block and the button counter: one request for both.
  */
 export function useReturnedSheets(opened: boolean): UseInfiniteQueryResult<InfiniteData<ReturnedSheets, string | null>> {
   return useInfiniteQuery({
@@ -35,14 +35,14 @@ export function useReturnedSheets(opened: boolean): UseInfiniteQueryResult<Infin
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     refetchOnWindowFocus: true,
     refetchInterval: opened ? OpenedPollMs : false,
-    // ✎ D-449: той самий ключ читає лічильник кнопки «My tasks» у шапці КОЖНОГО маршруту. Закрита шухляда: свіже
-    // 60 с, без опитування - перезапит лише на фокус вікна (якщо минуло 60 с) і після дій робочого процесу
-    // (`SheetActions.refresh` скидає ключ). Перехід між маршрутами нового запиту не робить. Відкрита - опитування.
+    // ✎ D-449: the same key is read by the "My tasks" button counter in the header of EVERY route. Drawer closed: fresh
+    // 60 s, no polling: refetch only on window focus (if 60 s have passed) and after workflow actions
+    // (`SheetActions.refresh` resets the key). Navigating between routes makes no new request. Open: polling.
     staleTime: opened ? 0 : ClosedStaleMs,
   });
 }
 
-/** Усі завантажені рядки підряд (порядок сервера: найдавніші повернення першими). */
+/** All loaded rows in a row (server order: oldest returns first). */
 export function returnedSheetItems(data: InfiniteData<ReturnedSheets, string | null> | undefined): readonly ReturnedSheetItem[] {
   return data?.pages.flatMap((page) => page.items) ?? [];
 }

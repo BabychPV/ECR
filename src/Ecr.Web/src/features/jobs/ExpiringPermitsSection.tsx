@@ -9,14 +9,14 @@ import { isEndingSoon, permitHref, permitTypeName } from '@/features/permits/lis
 import { fetchAllPermits, permitsListKeys } from '@/features/permits/list/usePermits';
 import { MyTasksSection } from './MyTasksSection';
 
-/** Право читати перелік дозволів — те саме, що відкриває `/admin/permits` (`routes.ts`, `PermitsController`). */
+/** The permission to read the permits list — the same one that opens `/admin/permits` (`routes.ts`, `PermitsController`). */
 export const PermitsViewPermission = 'Registry.View';
 
 /**
- * ✎ AC-22: дозволи, що закінчуються, — найближчі зверху.
+ * ✎ AC-22: permits that are expiring — the nearest on top.
  *
- * ⛔ Вікно — те саме `isEndingSoon` (`EndingSoonDays`), що малює «Ends in N days» і показник «ending within N days»
- * на сторінці Permits: другий поріг тут розійшовся б із ними. `endsInDays` рахує сервер на сьогодні.
+ * ⛔ The window is the same `isEndingSoon` (`EndingSoonDays`) that draws "Ends in N days" and the "ending within N days" indicator
+ * on the Permits page: a second threshold here would diverge from them. `endsInDays` is computed by the server for today.
  */
 export function expiringPermits(items: readonly PermitListItem[] | undefined): PermitListItem[] {
   return (items ?? [])
@@ -25,24 +25,24 @@ export function expiringPermits(items: readonly PermitListItem[] | undefined): P
 }
 
 /**
- * ✎ AC-22: блок «Permits ending soon» у шухляді «My tasks».
+ * ✎ AC-22: the "Permits ending soon" block in the "My tasks" drawer.
  *
- * Дозвіл, що закінчується за 34 дні, ніде не попереджав власника: «Ends in N days» видно лише тому, хто сам відкрив
- * Permits. Тут — нагадування з посиланням на дозвіл.
+ * A permit that expires in 34 days warned the owner nowhere: "Ends in N days" is visible only to someone who opened
+ * Permits themselves. Here — a reminder with a link to the permit.
  *
- * ⛔ Лише тому, хто може бачити дозволи (`Registry.View`), і лише ті, що сервер йому віддає: запиту без права немає
- * взагалі (інакше `403` на кожне відкриття шухляди). Ключ кешу — спільний зі сторінкою Permits (`permitsListKeys`):
- * один перелік, одна відповідь.
+ * ⛔ Only for someone who can see permits (`Registry.View`), and only those the server gives them: there is no request
+ * without the permission at all (otherwise `403` on every opening of the drawer). The cache key is shared with the Permits page (`permitsListKeys`):
+ * one list, one response.
  *
- * Порожній, завантажувальний і провалений стани мовчать: нагадування — не основний вміст шухляди, а його відмова
- * не має закривати фонові задачі під ним.
+ * Empty, loading and failed states stay silent: the reminder is not the main content of the drawer, and its failure
+ * must not hide the background tasks beneath it.
  */
 export function ExpiringPermitsSection({
   opened,
   onNavigate,
 }: {
   readonly opened: boolean;
-  /** Перехід на дозвіл: шухляда закривається. */
+  /** Navigate to the permit: the drawer closes. */
   readonly onNavigate?: (() => void) | undefined;
 }): JSX.Element | null {
   const session = useSession();

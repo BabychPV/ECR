@@ -2,14 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cancelJob } from '@/features/jobs/api';
 
 /**
- * Скасування задачі: адреса й метод.
+ * Job cancellation: address and method.
  *
- * ⛔ Головне твердження файлу — ЕКРАНУВАННЯ `jobId`. Ідентифікатор фонової
- * задачі має вигляд `IRecalculationJob#42`, а `#` в URL починає фрагмент:
- * незакодований він обрізає шлях до `/api/v1/jobs/IRecalculationJob`, і сервер
- * чесно відповідає `404`. Саме цей дефект прожив у `smoke.ps1` до кроку 17 —
- * шістнадцять кроків перед ним проходили, бо ламався рівно один сегмент шляху,
- * а жоден із 1800+ тестів і жоден із семи гейтів його не бачив.
+ * ⛔ The main assertion of the file is the ESCAPING of `jobId`. A background
+ * job identifier looks like `IRecalculationJob#42`, and `#` in a URL starts a fragment:
+ * unencoded it truncates the path to `/api/v1/jobs/IRecalculationJob`, and the server
+ * honestly answers `404`. This very defect lived in `smoke.ps1` until step 17:
+ * sixteen steps before it passed, because exactly one path segment broke,
+ * and none of the 1800+ tests and none of the seven gates saw it.
  */
 
 const original = globalThis.fetch;
@@ -18,7 +18,7 @@ afterEach(() => {
   globalThis.fetch = original;
 });
 
-/** Перехоплює запит і повертає надіслані адресу й метод. */
+/** Intercepts the request and returns the address and method that were sent. */
 function capture(): { url: () => string; method: () => string | undefined } {
   let url = '';
   let method: string | undefined;
@@ -44,16 +44,16 @@ describe('скасування фонової задачі', () => {
 
     expect(sent.url()).toBe('/api/v1/jobs/IRecalculationJob%2342/cancel');
 
-    // ⚠ Окреме твердження, а не лише збіг рядка вище: воно падає з читабельною
-    // причиною, якщо хтось «спростить» адресу назад до шаблону без кодування.
+    // ⚠ A separate assertion, not just the string match above: it fails with a readable
+    // reason if someone "simplifies" the address back to a template without encoding.
     expect(sent.url()).not.toContain('#');
   });
 
   it('кодує і решту небезпечних символів сегмента', async () => {
     const sent = capture();
 
-    // Косу риску кодувати обов'язково: інакше один сегмент шляху
-    // перетворюється на два, і маршрут не збігається взагалі.
+    // The slash must be encoded: otherwise one path segment
+    // turns into two, and the route does not match at all.
     await cancelJob('Excel Export/2026#7');
 
     expect(sent.url()).toBe('/api/v1/jobs/Excel%20Export%2F2026%237/cancel');
@@ -72,8 +72,8 @@ describe('скасування фонової задачі', () => {
 
     const accepted = await cancelJob('IRecalculationJob#42');
 
-    // ⚠ 202 — це обіцянка, не результат: стан `Cancelled` клієнт дочитує
-    // окремим `GET /jobs/{jobId}`, і саме тому ідентифікатор має дожити.
+    // ⚠ 202 is a promise, not a result: the client reads the `Cancelled` state afterwards
+    // with a separate `GET /jobs/{jobId}`, and that is why the identifier must survive.
     expect(accepted.jobId).toBe('IRecalculationJob#42');
   });
 });

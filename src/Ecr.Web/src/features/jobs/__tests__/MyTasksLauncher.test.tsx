@@ -7,19 +7,19 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { testTheme } from '@/test/render';
 
 /**
- * Кнопка «My tasks» у шапці: бюджет, `L2`, межа доступу, позначка (`UI-07`).
+ * The "My tasks" button in the header: budget, `L2`, access boundary, badge (`UI-07`).
  *
- * ⛔ Чим ловиться лінивість. Фабрика `vi.doMock` виконується тоді, коли модуль
- * ІМПОРТУЮТЬ уперше. Статичний `import { MyTasksDrawer }` у
- * `MyTasksLauncher.tsx` обчислив би її разом із самим лаунчером — ще до
- * рендера, — і перша перевірка нижче почервоніла б. Той самий прийом і та
- * сама причина, що в `features/search/__tests__/SearchLauncher.lazy.test.tsx`.
+ * ⛔ How laziness is caught. The `vi.doMock` factory runs when the module is
+ * IMPORTED for the first time. A static `import { MyTasksDrawer }` in
+ * `MyTasksLauncher.tsx` would evaluate it together with the launcher itself - before
+ * rendering - and the first check below would go red. The same approach and the same
+ * reason as in `features/search/__tests__/SearchLauncher.lazy.test.tsx`.
  *
- * ⛔ Порядок тестів не значущий: `beforeEach` скидає реєстр модулів і прапорець,
- * заново реєструє заглушку (`vi.doMock`) та імпортує `MyTasksLauncher`, тож
- * кожен тест бачить «шухляду ще не обчислено». Раніше модуль обчислювався один
- * раз на файл, і перемішаний прогін (`--sequence.shuffle`, job `shuffle`)
- * червонів, коли тест відкриття йшов раніше за перевірки «ще не обчислено».
+ * ⛔ Test order is not significant: `beforeEach` resets the module registry and the flag,
+ * re-registers the stub (`vi.doMock`) and imports `MyTasksLauncher`, so
+ * each test sees "the drawer is not evaluated yet". Previously the module was evaluated once
+ * per file, and a shuffled run (`--sequence.shuffle`, job `shuffle`)
+ * went red when the open test ran before the "not evaluated yet" checks.
  */
 const probe = vi.hoisted(() => ({ evaluated: false }));
 
@@ -69,7 +69,7 @@ function drawerStub(): Record<string, unknown> {
   };
 }
 
-/** Власна задача користувача — рівно те, що віддав би сервер на `mine=true`. */
+/** The user's own job - exactly what the server would return for `mine=true`. */
 const mine = [
   {
     jobCode: 'Ecr.Application.Ports.IExcelExportJob',
@@ -90,8 +90,8 @@ const mine = [
 ];
 
 /**
- * Чужа задача. Сервер віддав би її ЛИШЕ на запит без `mine`, і лише тому, хто
- * має `System.ViewHealth`.
+ * Someone else's job. The server would return it ONLY for a request without `mine`, and only to someone who
+ * has `System.ViewHealth`.
  */
 const everyones = [
   ...mine,
@@ -223,19 +223,19 @@ describe('кнопка «My tasks» у шапці', () => {
     mount();
 
     /*
-     * ⛔ Дзеркало вимоги «усі ролі» (директива №15, бекенд, §BE-08: «шухляда
-     * «My tasks» у шапці (усі ролі)»). Компонент навмисно не звертається ані
-     * до `useSession`, ані до `can(...)`: додайте сюди умову права — і кнопка
-     * зникне для того, у кого профілю в тесті взагалі немає, тобто цей рядок
-     * почервоніє.
+          * ⛔ A mirror of the "all roles" requirement (directive No. 15, backend, §BE-08: "the
+          * "My tasks" drawer in the header (all roles)"). The component deliberately does not touch either
+          * `useSession` or `can(...)`: add a permission condition here - and the button
+          * will disappear for someone who has no profile in the test at all, i.e. this line
+          * will go red.
      */
     const button = await screen.findByRole('button', { name: '⟦jobs.myTasks⟧' });
     expect(button.getAttribute('aria-haspopup')).toBe('dialog');
 
-    // `L2`: після рендера шухляди немає в дереві зовсім.
+        // `L2`: after rendering the drawer is not in the tree at all.
     expect(screen.queryByRole('dialog')).toBeNull();
 
-    // І її модуль навіть не обчислено — бюджет `D-132`.
+        // And its module is not even evaluated - the `D-132` budget.
     expect(probe.evaluated).toBe(false);
   });
 
@@ -244,19 +244,19 @@ describe('кнопка «My tasks» у шапці', () => {
     mount();
 
     /*
-     * ⛔ Мутаційний доказ «шухляда показує чужі задачі». Приберіть `mine=true`
-     * (перемкніть `useMyTasks` на `recentJobsUrl(false)` або зберіть адресу
-     * тут самостійно) — і заглушка віддасть `everyones`, де активних задач
-     * ДВІ, а не одна. Обидва твердження нижче падають.
+          * ⛔ Mutation proof "the drawer shows other people's jobs". Remove `mine=true`
+          * (switch `useMyTasks` to `recentJobsUrl(false)` or build the URL
+          * here yourself) - and the stub returns `everyones`, where there are
+          * TWO active jobs, not one. Both assertions below fail.
      */
     await waitFor(() => expect(requested.length).toBeGreaterThan(0));
     expect(requested.every((url) => url.includes('mine=true'))).toBe(true);
-    // ⛔ F4-01: рутина відсікається на сервері, ДО стелі в 50 рядків. Приберіть `hideRoutine`
-    // з `myTasksUrl` — і після ~50 автозбережень готовий експорт знову випаде зі шухляди.
+        // ⛔ F4-01: routine is cut off on the server, BEFORE the 50-row ceiling. Remove `hideRoutine`
+        // from `myTasksUrl` - and after ~50 autosaves a finished export drops out of the drawer again.
     expect(requested.every((url) => url.includes('hideRoutine=true'))).toBe(true);
 
-    // ⚠ Ключа ще немає в каталозі (`09-seed.sql` — сусідній PR), і `t()`
-    // навмисно НЕ губить параметрів: позначка відсутнього рядка несе `n=1`.
+        // ⚠ The key is not in the catalog yet (`09-seed.sql` - a neighbouring PR), and `t()`
+        // deliberately does NOT lose parameters: the missing-string marker carries `n=1`.
     const badge = await screen.findByLabelText('⟦jobs.myTasksActive (n=1)⟧');
     expect(badge.getAttribute('data-my-tasks-active')).toBe('1');
     expect(badge.textContent).toBe('1');
@@ -267,13 +267,13 @@ describe('кнопка «My tasks» у шапці', () => {
     mount();
 
     /*
-     * ✎ D-449: одне число «чекають на вас» = передані місяці (2) + «До погодження» (1) + «Повернуто на
-     * доопрацювання» (1). Мутація: прибрати будь-який доданок у `MyTasksLauncher` - число не 4, тест червоний.
+          * ✎ D-449: one number "waiting for you" = submitted months (2) + "Pending approval" (1) + "Returned for
+          * rework" (1). Mutation: remove any addend in `MyTasksLauncher` - the number is not 4, the test is red.
      */
     const waiting = await screen.findByLabelText('⟦myTasks.waitingBadge (n=4)⟧');
     expect(waiting.getAttribute('data-my-tasks-waiting')).toBe('4');
     expect(waiting.textContent).toBe('4');
-    // Позначка активних фонових задач лишилась зі своїм смислом (1 активна), число передач її не змінило.
+        // The badge of active background jobs kept its meaning (1 active), the handover count did not change it.
     expect((await screen.findByLabelText('⟦jobs.myTasksActive (n=1)⟧')).textContent).toBe('1');
   });
 
@@ -285,21 +285,21 @@ describe('кнопка «My tasks» у шапці', () => {
     expect(probe.evaluated).toBe(false);
 
     /*
-     * ⚠ `fireEvent`, а не `userEvent` — і це не стиль, а вимушено. Під
-     * `userEvent.setup()` у цьому наборі підміна модуля (`vi.mock`) до
-     * динамічного `import()` усередині `MyTasksLauncher` НЕ доїжджає: у дереві
-     * опиняється справжня шухляда замість заглушки, і перевірка бюджету
-     * перевіряє не те, що написано. Перевірено А/Б на ОДНОМУ файлі: той самий
-     * клік через `fireEvent` дає заглушку, через `userEvent` — справжній
-     * модуль. Той самий прийом і з тієї ж причини вживає сусідній сторож
-     * `features/search/__tests__/SearchLauncher.lazy.test.tsx`.
+          * ⚠ `fireEvent`, not `userEvent` - and this is not style but forced. Under
+          * `userEvent.setup()` in this suite the module substitution (`vi.mock`) does NOT reach the
+          * dynamic `import()` inside `MyTasksLauncher`: the real drawer ends up in the tree
+          * instead of the stub, and the budget check
+          * checks something other than what is written. Verified A/B on ONE file: the same
+          * click through `fireEvent` gives the stub, through `userEvent` - the real
+          * module. The same approach and for the same reason is used by the neighbouring guard
+          * `SearchLauncher.lazy.test.tsx`.
      */
     fireEvent.click(button);
 
     expect(await screen.findByRole('dialog', { name: 'my-tasks-stub' })).toBeTruthy();
     expect(probe.evaluated).toBe(true);
 
-    // У шухляду доїхали рівно власні задачі — чужої серед них немає.
+        // Exactly the user's own jobs reached the drawer - there is no one else's among them.
     await waitFor(() => expect(document.querySelectorAll('[data-stub-job]')).toHaveLength(2));
     expect(document.querySelector('[data-stub-job="IExcelImportJob#alien"]')).toBeNull();
   });
@@ -314,7 +314,7 @@ describe('фокус після закриття шухляди (RC15-E, WCAG 2.
     fireEvent.click(button);
     const dialog = await screen.findByRole('dialog');
 
-    // Фокус пішов у шухляду: інакше перевірка нижче вакуумна.
+        // Focus went into the drawer: otherwise the check below is vacuous.
     const close = dialog.querySelector('[data-stub-close]') as HTMLElement;
     close.focus();
     expect(document.activeElement).not.toBe(button);
@@ -375,7 +375,7 @@ describe('лічильник: завдання проєктів (project-window,
     );
     mount();
 
-    // 4 (передачі, погодження, повернуті) + 2 завдання проєктів.
+        // 4 (handovers, approvals, returned) + 2 project tasks.
     expect(await screen.findByLabelText('⟦myTasks.waitingBadge (n=6)⟧')).toBeTruthy();
     expect(calls.filter((url) => url.includes('/api/v1/me/project-tasks'))).toHaveLength(1);
   });

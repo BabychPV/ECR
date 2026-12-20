@@ -17,78 +17,78 @@ import { useInResizableModal } from '@/shared/ui/resizableModalContext';
 import type { MonacoModule } from './monaco';
 
 /**
- * Редактор виразів (`ФВ-9.15a`, `D-113`).
+ * Expression editor (`ФВ-9.15a`, `D-113`).
  *
- * ⛔ Monaco вантажиться `await import()` і НІКОЛИ статично. Один статичний
- * імпорт вкинув би 782 КБ gzip у спільний вхідний чанк і зламав би бюджет
- * `D-132` одразу для всіх маршрутів, а не лише для цього.
+ * ⛔ Monaco is loaded via `await import()` and NEVER statically. One static
+ * import would drop 782 KB gzip into the shared entry chunk and break the
+ * `D-132` budget at once for all routes, not just this one.
  *
- * ⚠ Компонент навмисно тонкий: уся логіка — токенізатор, доповнення,
- * підкреслення — живе в чистих модулях поруч. Рендер Mantine у jsdom іде
- * хвилинами (`D1-12`), і те, що можна перевірити лише через цей файл, було б
- * практично неперевіреним.
+ * ⚠ The component is deliberately thin: all the logic — tokenizer, completion,
+ * underlining — lives in pure modules next to it. Rendering Mantine in jsdom takes
+ * minutes (`D1-12`), and anything that can only be checked through this file would be
+ * practically unverifiable.
  */
 
-/** Затримка перед перевіркою на сервері, мс. */
+/** Delay before server-side validation, ms. */
 const ValidateDelay = 400;
 
 /**
- * Чи це відмова через `AbortController.abort()`, а не справжня помилка.
+ * Whether this is a rejection caused by `AbortController.abort()`, not a real error.
  *
- * ⚠ `fetch` кидає `DOMException` з `name === 'AbortError'` (стандарт
- * `AbortSignal`); `apiFetch` (`api/client.ts`) нічого тут не перехоплює й не
- * підміняє — відмова доходить до викликача як є.
+ * ⚠ `fetch` throws a `DOMException` with `name === 'AbortError'` (the
+ * `AbortSignal` standard); `apiFetch` (`api/client.ts`) neither intercepts nor
+ * substitutes anything here — the rejection reaches the caller as is.
  */
 function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === 'AbortError';
 }
 
-/** Властивості редактора. */
+/** Editor props. */
 interface ExpressionEditorProps {
-  /** Текст виразу. */
+  /** Expression text. */
   readonly value: string;
-  /** Викликається на кожну зміну тексту. */
+  /** Called on every text change. */
   readonly onChange: (value: string) => void;
   /**
-   * Діалект — **параметр**, а не зашита константа (`D-113`): один компонент
-   * обслуговує методології, правила валідації і формули шаблону.
+   * The dialect is a **parameter**, not a hard-coded constant (`D-113`): one component
+   * serves methodologies, validation rules and template formulas.
    */
   readonly dialect: ExpressionDialect;
-  /** Де живе вираз — визначає повноту перевірки й склад підказок. */
+  /** Where the expression lives — determines the completeness of validation and the set of hints. */
   readonly placement?: ExpressionPlacement | undefined;
   /**
-   * Доступна назва поля.
+   * Accessible field name.
    *
-   * ⛔ Обов'язкова. Monaco малює власне текстове поле без підпису, і жоден
-   * `label` Mantine його не накриває: без цього рядка користувач екранного
-   * читача чує «редагування тексту» і нічого більше (`ФВ-14.16`).
+   * ⛔ Required. Monaco draws its own text field without a label, and no Mantine
+   * `label` covers it: without this line a screen reader user
+   * hears "text editing" and nothing more (`ФВ-14.16`).
    */
   readonly ariaLabel: string;
-  /** Висота поля; за замовчуванням — під однорядкову формулу з запасом. */
+  /** Field height; by default — sized for a one-line formula with some headroom. */
   readonly height?: string | undefined;
   /**
-   * Повідомляє результат перевірки — щоб показати його поруч.
+   * Reports the validation result — so it can be shown alongside.
    *
-   * ⚠ `null` — «перевіряти нічого»: вираз порожній (або з одних пробілів), і
-   * запит на сервер не йшов (`U-07`). Це НЕ «перевірено, порушень немає»:
-   * викликач не має малювати на `null` ні червоного, ні зеленого — лише
-   * нейтральний стан.
+   * ⚠ `null` means "nothing to validate": the expression is empty (or only whitespace), and
+   * no request went to the server (`U-07`). This is NOT "checked, no findings":
+   * the caller must not draw red or green for `null` — only a
+   * neutral state.
    */
   readonly onValidated?: ((result: ExpressionValidationDto | null) => void) | undefined;
   /**
-   * Структура версії шаблону — джерело підказок після `[` (колонки, рядки,
-   * таблиці).
+   * Template version structure — the source of hints after `[` (columns, rows,
+   * tables).
    *
-   * ⛔ Передається ВИКЛИКАЧЕМ, а не запитується тут: сторінка версії вже тримає
-   * її в кеші (`queryKeys.templates.version`), і другий запит за тією самою
-   * структурою був би мережею заради того, що вже лежить у пам'яті.
+   * ⛔ Passed in by the CALLER, not requested here: the version page already keeps
+   * it in the cache (`queryKeys.templates.version`), and a second request for the same
+   * structure would be network traffic for something already sitting in memory.
    */
   readonly structure?: TemplateStructureDto | undefined;
-  /** Лише читання — коли редагувати версію не можна. */
+  /** Read-only — when the version cannot be edited. */
   readonly readOnly?: boolean | undefined;
 }
 
-/** Редактор виразів із підсвічуванням, підказками і перевіркою при введенні. */
+/** Expression editor with highlighting, hints and validation on input. */
 export function ExpressionEditor(props: ExpressionEditorProps): JSX.Element {
   const { value, onChange, dialect, placement, ariaLabel, height, onValidated, structure, readOnly } =
     props;
@@ -97,21 +97,21 @@ export function ExpressionEditor(props: ExpressionEditorProps): JSX.Element {
   const editor = useRef<ReturnType<MonacoModule['editor']['create']> | null>(null);
   const api = useRef<typeof import('./monaco') | null>(null);
 
-  // ⚠ Метадані в ref, а не в стані: провайдери Monaco замикають ФУНКЦІЮ
-  // читання, і перерендер їх не переставляє. Стан тут означав би, що перелік
-  // назавжди лишається тим, який був у мить реєстрації.
+  // ⚠ Metadata lives in a ref, not in state: Monaco providers close over the read
+  // FUNCTION, and a rerender does not re-register them. State here would mean the list
+  // forever stays what it was at registration time.
   const metadata = useRef<ExpressionMetadataDto | undefined>(undefined);
 
-  // ⚠ Індекс структури будується раз на структуру, а не на кожне натискання:
-  // провайдер доповнення викликається на кожну літеру, і розбір сотень колонок
-  // там був би відчутною затримкою друку.
+  // ⚠ The structure index is built once per structure, not on every keystroke:
+  // the completion provider is called on every letter, and parsing hundreds of columns
+  // there would be a noticeable typing delay.
   const structureIndex = useMemo(
     () => (structure === undefined ? undefined : indexStructure(structure, (text) => localized(text))),
     [structure],
   );
 
-  // ⛔ Усе, що бачать провайдери, — у ref з тієї самої причини, що й метадані:
-  // провайдери замикають функцію читання, а не значення.
+  // ⛔ Everything the providers see lives in a ref for the same reason as the metadata:
+  // providers close over the read function, not the values.
   const symbols = useRef<EditorSymbols>({ metadata: undefined });
   symbols.current = {
     dialect,
@@ -122,60 +122,60 @@ export function ExpressionEditor(props: ExpressionEditorProps): JSX.Element {
     hasMethodologyVersion: placement?.methodologyVersionId !== undefined,
   };
 
-  // Мова і режим, з якими редактор створено, — щоб їх зміна дійшла до нього.
+  // Language and mode the editor was created with — so that their change reaches it.
   const createdDialect = useRef(dialect);
   const createdReadOnly = useRef(readOnly);
 
-  // ⛔ Ефект створення редактора (нижче) виконується ОДИН раз і ніколи не
-  // перезапускається — тож `onDidChangeModelContent`, зареєстрований
-  // усередині нього, замкнув би саме ТОЙ `onChange`, що існував на момент
-  // монтування, назавжди. Викликач (наприклад, форма формули) типово передає
-  // інлайн-стрілку, що читає поточний стан ЗІ СВОГО замикання (`editing`) —
-  // застаріла версія такої стрілки записувала б назад застарілий стан,
-  // стираючи все, що змінилося в інших полях після монтування редактора.
-  // Ref завжди тримає НАЙСВІЖІШУ функцію, без цього ефект мусив би або
-  // перестворювати редактор на кожен рендер (скидаючи курсор), або взагалі
-  // не міг би обійтися без застарілого замикання.
+  // ⛔ The editor creation effect (below) runs ONCE and is never
+  // restarted — so `onDidChangeModelContent`, registered
+  // inside it, would close over exactly THAT `onChange` that existed at the moment of
+  // mounting, forever. The caller (for example, the formula form) typically passes an
+  // inline arrow that reads the current state FROM ITS OWN closure (`editing`) —
+  // a stale version of such an arrow would write stale state back,
+  // wiping everything that changed in other fields after the editor was mounted.
+  // The ref always holds the LATEST function; without it the effect would have to either
+  // recreate the editor on every render (resetting the cursor), or could not
+  // avoid a stale closure at all.
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
-  // ⛔ Аудит 2026-09-16 §10.3: те саме, і з тієї самої причини, для ТЕКСТУ.
-  // Ефект створення (нижче) читав `value` зі свого замикання, тобто значення
-  // НА МОМЕНТ МОНТУВАННЯ, а створює редактор асинхронно — після
-  // `await import('./monaco')`. Чанк Monaco важить ~818 КБ gzip і через
-  // корпоративний канал легко приходить ПІЗНІШЕ за короткий запит формули:
-  // форма відкривається з `value=""`, текст доїжджає, редактор створюється з
-  // застарілою порожнечею — і перший же натиск клавіші віддає батькові майже
-  // порожній рядок, стираючи правильну формулу. Ref завжди тримає найсвіжіший
-  // текст, тож `create` сідується тим, що є ЗАРАЗ, а не тим, що було.
+  // ⛔ Audit 2026-09-16 §10.3: the same, for the same reason, for the TEXT.
+  // The creation effect (below) read `value` from its closure, i.e. the value
+  // AT MOUNT TIME, yet it creates the editor asynchronously — after
+  // `await import('./monaco')`. The Monaco chunk weighs ~818 KB gzip and over a
+  // corporate channel easily arrives LATER than a short formula request:
+  // the form opens with `value=""`, the text arrives, the editor is created with
+  // a stale emptiness — and the very first keypress hands the parent an almost
+  // empty string, wiping the correct formula. The ref always holds the latest
+  // text, so `create` is seeded with what exists NOW, not what used to be.
   const valueRef = useRef(value);
   valueRef.current = value;
 
   const scheme = useComputedColorScheme('light');
 
-  // P44: у вікні, яке розгортають чи тягнуть за кут, поле росте разом із вікном.
+  // P44: in a window that is expanded or dragged by a corner, the field grows along with the window.
   const grow = useInResizableModal();
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  // ── Відмова запиту складу мови ────────────────────────────────────────────
+  // ── Language composition request failure ──────────────────────────────────
   //
-  // ⛔ Директива №15 §0, правило `L10`: **відмова ≠ порожньо**. Відповідь на
-  // `GET /api/v1/expressions/metadata` — це ЄДИНЕ джерело переліку функцій,
-  // констант, аргументів і формул. Доки її немає, `metadata.current` лишається
-  // `undefined`, а `completionsFor` на `undefined` повертає ПОРОЖНІЙ перелік —
-  // тобто той самий екран, що й у діалекті, де функцій справді нема. Автор
-  // формули тисне `Ctrl+Space`, не бачить нічого й робить єдиний можливий
-  // висновок: підказок тут не буває. Далі він пише імена напам'ять, а
-  // підсвічування невідомих імен теж не вмикається (`applyGrammar` не
-  // викликано) — отже навіть друкарська помилка в імені лишається без ознаки.
+  // ⛔ Directive №15 §0, rule `L10`: **failure ≠ empty**. The response to
+  // `GET /api/v1/expressions/metadata` is the ONLY source of the list of functions,
+  // constants, arguments and formulas. Until it arrives, `metadata.current` stays
+  // `undefined`, and `completionsFor` on `undefined` returns an EMPTY list —
+  // i.e. the same screen as in a dialect that truly has no functions. The formula
+  // author presses `Ctrl+Space`, sees nothing and draws the only possible
+  // conclusion: there are no hints here. Then he writes names from memory, and
+  // highlighting of unknown names is not enabled either (`applyGrammar` was not
+  // called) — so even a typo in a name stays without any sign.
   //
-  // ⚠ Помилка тримається як `unknown`, а не як прапорець: `ErrorAlert` показує
-  // код відмови й кореляцію, а `403` (немає доступу до версії методології) і
-  // `500` — різні розмови з підтримкою.
+  // ⚠ The error is kept as `unknown`, not as a flag: `ErrorAlert` shows the
+  // failure code and correlation, and `403` (no access to the methodology version) and
+  // `500` are different conversations with support.
   const [metadataError, setMetadataError] = useState<unknown>(null);
 
-  // Лічильник спроб: зміна значення перезапускає ефект складу мови.
+  // Attempt counter: changing the value restarts the language composition effect.
   const [metadataAttempt, setMetadataAttempt] = useState(0);
 
   const retryMetadata = useCallback(() => {
@@ -183,27 +183,27 @@ export function ExpressionEditor(props: ExpressionEditorProps): JSX.Element {
     setMetadataAttempt((n) => n + 1);
   }, []);
 
-  // ── Відмова запиту перевірки ──────────────────────────────────────────────
+  // ── Validation request failure ────────────────────────────────────────────
   //
-  // ⛔ Те саме правило `L10` (**відмова ≠ порожньо**) і для другого запиту.
-  // `POST /api/v1/expressions/validate` — ЄДИНЕ джерело підкреслень: доки
-  // відповіді немає, `showDiagnostics` не викликано, і редактор виглядає
-  // точнісінько так, як на бездоганній формулі. Автор бачить чисте поле й
-  // робить єдиний можливий висновок — «помилок немає», — тоді як насправді
-  // ніхто нічого не перевіряв.
+  // ⛔ The same rule `L10` (**failure ≠ empty**) applies to the second request.
+  // `POST /api/v1/expressions/validate` is the ONLY source of underlines: until
+  // the response arrives, `showDiagnostics` is not called, and the editor looks
+  // exactly like it does on a flawless formula. The author sees a clean field and
+  // draws the only possible conclusion — "no errors" — whereas in fact
+  // nobody checked anything.
   //
-  // ⛔ До цього тут стояв `throw error` усередині `void (async () => …)()`.
-  // Кинуте звідти не доходить до ЖОДНОЇ межі помилок React: async-IIFE нікому
-  // не віддає свій проміс, тож це просто неопрацьоване відхилення
-  // (`unhandledrejection` у браузері, «шум», що нічого не валить, у тестах).
-  // На екрані — рівно ніщо, як і до сусіднього фіксу складу мови.
+  // ⛔ Before this, `throw error` stood here inside `void (async () => …)()`.
+  // Anything thrown from there reaches NO React error boundary: the async IIFE
+  // gives its promise to nobody, so it is simply an unhandled rejection
+  // (`unhandledrejection` in the browser, "noise" that breaks nothing, in tests).
+  // On screen — exactly nothing, as before the neighbouring language-composition fix.
   //
-  // ⚠ `prev ?? error` — з тієї ж причини, що й у складі мови: новий об'єкт
-  // помилки в стані дає новий рендер, а рендер перезапускає цей самий ефект.
-  // Тотожне значення React відкидає без рендера, і цикл не починається.
+  // ⚠ `prev ?? error` — for the same reason as in the language composition: a new error
+  // object in state gives a new render, and a render restarts this same effect.
+  // An identical value is dropped by React without a render, and the loop does not start.
   const [validateError, setValidateError] = useState<unknown>(null);
 
-  // Лічильник спроб: зміна значення перезапускає ефект перевірки.
+  // Attempt counter: changing the value restarts the validation effect.
   const [validateAttempt, setValidateAttempt] = useState(0);
 
   const retryValidate = useCallback(() => {
@@ -211,7 +211,7 @@ export function ExpressionEditor(props: ExpressionEditorProps): JSX.Element {
     setValidateAttempt((n) => n + 1);
   }, []);
 
-  // ── Створення редактора ───────────────────────────────────────────────────
+  // ── Editor creation ───────────────────────────────────────────────────────
   useEffect(() => {
     let disposed = false;
 
@@ -224,15 +224,15 @@ export function ExpressionEditor(props: ExpressionEditorProps): JSX.Element {
         const languageId = monaco.prepare(dialect, () => metadata.current);
 
         editor.current = monaco.create(host.current, {
-          // ⛔ З ref, не із замикання (§10.3): між монтуванням і цим рядком
-          // проходить усе завантаження чанка редактора, і текст за цей час
-          // цілком міг приїхати з сервера.
+          // ⛔ From the ref, not from the closure (§10.3): the whole loading of the
+          // editor chunk passes between mounting and this line, and the text in that time
+          // could well have arrived from the server.
           value: valueRef.current,
           language: languageId,
           theme: scheme === 'dark' ? monaco.DarkTheme : monaco.LightTheme,
           ariaLabel,
-          // ⚠ Метадані читаються з ref у мить запиту: вони приходять ПІСЛЯ
-          // створення редактора.
+          // ⚠ Metadata is read from the ref at request time: it arrives AFTER
+          // the editor is created.
           symbols: () => ({ ...symbols.current, metadata: metadata.current }),
           readOnly,
         });
@@ -245,15 +245,15 @@ export function ExpressionEditor(props: ExpressionEditorProps): JSX.Element {
 
         setReady(true);
       } catch {
-        // ⛔ Чанк редактора важить 818 КБ gzip, і через корпоративний канал він
-        // може не дійти. Порожній прямокутник у цьому місці — найгірше з
-        // можливого: людина бачить поле, друкує в нього і не розуміє, чому
-        // нічого не відбувається.
+        // ⛔ The editor chunk weighs 818 KB gzip, and over a corporate channel it
+        // may fail to arrive. An empty rectangle in this place is the worst
+        // possible outcome: the person sees a field, types into it and does not understand why
+        // nothing happens.
         //
-        // ⚠ Запасного поля вводу тут НЕМАЄ навмисно. Звичайна textarea
-        // виглядала б як той самий редактор і мовчки приймала б текст без
-        // підсвічування, підказок і перевірки — тобто обіцяла б перевірку,
-        // якої не сталося.
+        // ⚠ There is deliberately NO fallback input field here. A plain textarea
+        // would look like the same editor and silently accept text without
+        // highlighting, hints and validation — i.e. it would promise validation
+        // that did not happen.
         if (!disposed) setFailed(true);
       }
     })();
@@ -264,21 +264,21 @@ export function ExpressionEditor(props: ExpressionEditorProps): JSX.Element {
       editor.current = null;
     };
 
-    // ⛔ Порожній перелік залежностей навмисно: редактор створюється ОДИН раз.
-    // Перестворення на зміну тексту скидало б курсор на початок після кожної
-    // набраної літери — тобто зробило б поле непридатним для введення.
+    // ⛔ The dependency list is deliberately empty: the editor is created ONCE.
+    // Recreating it on text change would reset the cursor to the start after every
+    // typed letter — i.e. make the field unusable for input.
   }, []);
 
-  // ── Зовнішня зміна тексту ─────────────────────────────────────────────────
+  // ── External text change ──────────────────────────────────────────────────
   //
-  // ⛔ `ready` у залежностях — не про перестраховку (§10.3). Доки Monaco не
-  // завантажено, `editor.current === null`, і цей ефект тихо не робить нічого:
-  // без `ready` він більше не перезапускався б НІКОЛИ (`value` після
-  // завантаження вже не змінюється сам), і текст, що приїхав під час
-  // завантаження чанка, лишався б невидимим назавжди. Сідування `create` з
-  // `valueRef` вище закриває цю саму щілину з іншого боку; обидва разом
-  // означають, що показане завжди дорівнює переданому — незалежно від того,
-  // хто прийшов першим.
+  // ⛔ `ready` in the dependencies is not overcaution (§10.3). Until Monaco is
+  // loaded, `editor.current === null`, and this effect quietly does nothing:
+  // without `ready` it would never be restarted again (`value` after
+  // loading does not change by itself), and text that arrived while the chunk
+  // was loading would stay invisible forever. Seeding `create` from
+  // `valueRef` above closes this same gap from the other side; together they
+  // mean that what is shown always equals what was passed — regardless of
+  // who came first.
   useEffect(() => {
     const current = editor.current;
     if (current === null || current.getValue() === value) return;
@@ -286,11 +286,11 @@ export function ExpressionEditor(props: ExpressionEditorProps): JSX.Element {
     current.setValue(value);
   }, [value, ready]);
 
-  // ── Діалект ───────────────────────────────────────────────────────────────
+  // ── Dialect ───────────────────────────────────────────────────────────────
   //
-  // ⛔ Редактор створюється один раз, а діалект на `/admin/expressions`
-  // перемикають. Без цього ефекту модель лишалася мовою ПЕРШОГО діалекту:
-  // підсвічування й підказки шаблону в полі, де пишуть методологію.
+  // ⛔ The editor is created once, but the dialect on `/admin/expressions`
+  // is switched. Without this effect the model stayed in the language of the FIRST dialect:
+  // highlighting and template hints in the field where a methodology is written.
   useEffect(() => {
     const monaco = api.current;
     const current = editor.current;
@@ -300,7 +300,7 @@ export function ExpressionEditor(props: ExpressionEditorProps): JSX.Element {
     monaco.switchLanguage(current, monaco.prepare(dialect, () => metadata.current));
   }, [dialect, ready]);
 
-  // ── Лише читання ──────────────────────────────────────────────────────────
+  // ── Read-only ─────────────────────────────────────────────────────────────
   useEffect(() => {
     const current = editor.current;
     if (current === null || createdReadOnly.current === readOnly) return;
@@ -309,7 +309,7 @@ export function ExpressionEditor(props: ExpressionEditorProps): JSX.Element {
     current.updateOptions({ readOnly: readOnly ?? false });
   }, [readOnly, ready]);
 
-  // ── Тема ──────────────────────────────────────────────────────────────────
+  // ── Theme ─────────────────────────────────────────────────────────────────
   useEffect(() => {
     const monaco = api.current;
     if (monaco === null) return;
@@ -317,7 +317,7 @@ export function ExpressionEditor(props: ExpressionEditorProps): JSX.Element {
     monaco.setTheme(scheme === 'dark' ? monaco.DarkTheme : monaco.LightTheme);
   }, [scheme, ready]);
 
-  // ── Склад мови ────────────────────────────────────────────────────────────
+  // ── Language composition ──────────────────────────────────────────────────
   useEffect(() => {
     if (!ready) return;
     let disposed = false;
@@ -330,28 +330,28 @@ export function ExpressionEditor(props: ExpressionEditorProps): JSX.Element {
         metadata.current = loaded;
         setMetadataError(null);
 
-        // ⛔ Підсвічування перезадається лише ТЕПЕР, коли перелік функцій
-        // відомий. Доти жодне ім'я не позначається невідомим: червоне через
-        // ненадісланий запит виглядає як помилка в тексті, і користувач
-        // починає правити те, що правильне.
+        // ⛔ Highlighting is re-applied only NOW, once the list of functions
+        // is known. Before that no name is marked unknown: red caused by an
+        // unsent request looks like an error in the text, and the user
+        // starts fixing what is correct.
         const monaco = api.current;
         if (monaco === null) return;
 
         monaco.applyGrammar(languageIdOf(dialect), dialect, () => metadata.current);
       } catch (error) {
-        // ⛔ Без цього `catch` відмова була НЕОПРАЦЬОВАНИМ відхиленням
-        // проміса: у браузері це `unhandledrejection` (а в тестах — «шум»,
-        // який нічого не валить), на екрані — рівно ніщо.
+        // ⛔ Without this `catch` the failure was an UNHANDLED promise
+        // rejection: in the browser it is `unhandledrejection` (and in tests — "noise"
+        // that breaks nothing), on screen — exactly nothing.
         if (disposed) return;
 
-        // ⚠ `prev ?? error`, а не просте присвоєння. `placement` прилітає
-        // об'єктним літералом принаймні з одного виклику
-        // (`features/templates/FormulaEditor.tsx`), тобто НОВИМ посиланням на
-        // кожен перерендер, і цей ефект там перезапускається щоразу. Запис
-        // нового об'єкта помилки в стан давав би новий рендер → новий запит →
-        // нову помилку, тобто нескінченний цикл із запитом на кожному оберті.
-        // Тотожне значення React відкидає без рендера, і цикл не починається;
-        // зняти прапорець може лише «повторити» (`retryMetadata`).
+        // ⚠ `prev ?? error`, not a plain assignment. `placement` arrives as
+        // an object literal from at least one call site
+        // (`features/templates/FormulaEditor.tsx`), i.e. as a NEW reference on
+        // every rerender, and this effect restarts there each time. Writing
+        // a new error object into state would give a new render → a new request →
+        // a new error, i.e. an infinite loop with a request on every turn.
+        // An identical value is dropped by React without a render, and the loop does not start;
+        // the flag can only be cleared by "retry" (`retryMetadata`).
         setMetadataError((prev: unknown) => prev ?? error);
       }
     })();
@@ -361,17 +361,17 @@ export function ExpressionEditor(props: ExpressionEditorProps): JSX.Element {
     };
   }, [ready, dialect, placement, metadataAttempt]);
 
-  // ── Перевірка при введенні ────────────────────────────────────────────────
+  // ── Validation on input ───────────────────────────────────────────────────
   useEffect(() => {
     if (!ready) return;
 
-    // ⛔ `U-07`: порожній рядок — не хибне введення, а ВІДСУТНІСТЬ введення.
-    // Сервер на `""` відповідає `ECR-TMPL-0422 Unexpected token ""`, і
-    // `/admin/expressions` щойно відкритий показував червоне «Findings: 1» до
-    // першої ж набраної літери. Тому: запиту немає (ні на відкритті, ні коли
-    // текст стерли), підкреслення знімаються, а викликач отримує `null` —
-    // «перевіряти нічого», а не зелене «перевірено, порушень немає» (те саме
-    // розрізнення, що `A7-28` у `SheetFillSummary.tsx`).
+    // ⛔ `U-07`: an empty string is not wrong input but the ABSENCE of input.
+    // The server answers `""` with `ECR-TMPL-0422 Unexpected token ""`, and
+    // a freshly opened `/admin/expressions` showed a red "Findings: 1" until the
+    // first typed letter. Hence: no request (neither on open nor when the
+    // text was erased), underlines are cleared, and the caller receives `null` —
+    // "nothing to validate", not a green "checked, no findings" (the same
+    // distinction as `A7-28` in `SheetFillSummary.tsx`).
     if (value.trim().length === 0) {
       const monaco = api.current;
       const model = editor.current?.getModel();
@@ -387,20 +387,20 @@ export function ExpressionEditor(props: ExpressionEditorProps): JSX.Element {
 
     const controller = new AbortController();
 
-    // ⚠ Затримка, а не запит на кожен натиск: перевірка ходить на сервер, і
-    // без неї кожна літера довгої формули коштувала б окремого звернення.
+    // ⚠ A delay, not a request per keystroke: validation goes to the server, and
+    // without it every letter of a long formula would cost a separate call.
     const timer = globalThis.setTimeout(() => {
       void (async () => {
         try {
           const result = await validateExpression(value, dialect, placement ?? {}, controller.signal);
 
-          // ⛔ Без цієї перевірки старіша відповідь (сервер повільніший саме
-          // на ній) могла прийти ПІСЛЯ новішої і мовчки переписати
-          // підкреслення та `onValidated` застарілим результатом — щойно
-          // введений текст показував би висновок про текст, який користувач
-          // уже змінив. `AbortController` тут — не оптимізація мережі, а
-          // єдиний спосіб дізнатися, що саме ЦЕЙ запит більше нікому не
-          // потрібен.
+          // ⛔ Without this check an older response (the server is slower specifically
+          // on it) could arrive AFTER a newer one and silently overwrite
+          // the underlines and `onValidated` with a stale result — the just
+          // entered text would show a conclusion about text the user
+          // has already changed. `AbortController` here is not a network
+          // optimization but the only way to learn that THIS request is no longer
+          // needed by anyone.
           if (controller.signal.aborted) return;
 
           const monaco = api.current;
@@ -413,15 +413,15 @@ export function ExpressionEditor(props: ExpressionEditorProps): JSX.Element {
           setValidateError(null);
           onValidated?.(result);
         } catch (error) {
-          // ⚠ Скасований запит — не помилка перевірки, а очікуваний наслідок
-          // того, що текст змінився знову: користувача нема чим повідомляти.
-          // Це НОРМАЛЬНИЙ стан при швидкому введенні — банер на кожне
-          // натискання клавіші був би другою неправдою замість першої.
+          // ⚠ A cancelled request is not a validation error but the expected consequence
+          // of the text changing again: there is nothing to tell the user.
+          // This is a NORMAL state during fast typing — a banner on every
+          // keypress would be a second lie instead of the first.
           if (isAbortError(error)) return;
 
-          // ⛔ Справжня відмова стає ВИДИМОЮ: причина з кодом поруч із
-          // редактором. Тихе `throw` у цьому місці означало, що перевірка не
-          // відбулася, а екран про це не сказав нічого.
+          // ⛔ A real failure becomes VISIBLE: the cause with its code next to the
+          // editor. A silent `throw` in this place meant that validation did not
+          // happen, and the screen said nothing about it.
           setValidateError((prev: unknown) => prev ?? error);
         }
       })();
@@ -432,9 +432,9 @@ export function ExpressionEditor(props: ExpressionEditorProps): JSX.Element {
       controller.abort();
     };
 
-    // ⚠ `onValidated` навмисно поза переліком: викликач найчастіше передає
-    // стрілку, і залежність від неї перезапускала б перевірку на кожен
-    // перерендер батька — тобто перетворила б затримку на ніщо.
+    // ⚠ `onValidated` is deliberately outside the list: the caller most often passes
+    // an arrow, and depending on it would restart validation on every
+    // rerender of the parent — i.e. reduce the delay to nothing.
   }, [ready, value, dialect, placement, validateAttempt]);
 
   if (failed) {
@@ -448,32 +448,32 @@ export function ExpressionEditor(props: ExpressionEditorProps): JSX.Element {
   return (
     <Stack gap="xs" data-rm-grow={grow || undefined}>
       {/*
-        ⛔ Банер стоїть ПОРУЧ із редактором, а не ЗАМІСТЬ нього. Писати вираз
-        без підказок законно — склад мови їх лише пропонує, перевіряє все одно
-        сервер (`validateExpression`). Сховати чи заблокувати поле означало б
-        через недоступність довідника відібрати саму можливість роботи.
+        ⛔ The banner sits ALONGSIDE the editor, not INSTEAD of it. Writing an expression
+        without hints is legitimate — the language composition only offers them, the server validates
+        everything anyway (`validateExpression`). Hiding or blocking the field would mean
+        taking away the very ability to work because the reference is unavailable.
 
-        ⚠ `AsyncBoundary` тут не взято навмисно: вона малює власний
-        `<Title order={4}>`, що рве `heading-order` і валить гейти
+        ⚠ `AsyncBoundary` is deliberately not used here: it draws its own
+        `<Title order={4}>`, which breaks `heading-order` and fails the gates
         `a11y (dark)`/`a11y (light)`.
       */}
       {metadataError !== null && <ErrorAlert error={metadataError} onRetry={retryMetadata} />}
 
       {/*
-        ⛔ Так само ПОРУЧ, а не ЗАМІСТЬ: писати вираз без перевірки законно —
-        остаточне слово однаково за сервером у мить збереження, а редактор без
-        підкреслень лишається придатним для введення. Сховати чи заблокувати
-        поле через недоступну перевірку означало б відібрати роботу замість
-        того, щоб назвати причину.
+        ⛔ Likewise ALONGSIDE, not INSTEAD: writing an expression without validation is legitimate —
+        the final word is the server's at save time anyway, and an editor without
+        underlines stays usable for input. Hiding or blocking
+        the field because validation is unavailable would mean taking away work instead of
+        naming the cause.
       */}
       {validateError !== null && <ErrorAlert error={validateError} onRetry={retryValidate} />}
 
       {/*
-        ⚠ P44: у вікні, що змінює розмір, висота — НИЖНЯ межа, а решту добирає `flex`. Основа
-        `0` і явний `minHeight` — не дрібниця: з основою `auto` у розмір поля входив би вже
-        розкладений вміст Monaco (його внутрішні блоки мають висоту в пікселях), і поле ніколи
-        не зменшувалося б назад, коли вікно стискають. Перерозкладку робить сам Monaco
-        (`automaticLayout` у `monaco.ts` стежить за розміром цього блоку).
+        ⚠ P44: in a window that changes size, the height is the LOWER bound, and the rest is taken up by `flex`. Basis
+        `0` and an explicit `minHeight` are not a detail: with basis `auto` the size of the field would include the already
+        laid-out Monaco content (its inner blocks have a height in pixels), and the field would never
+        shrink back when the window is narrowed. Re-layout is done by Monaco itself
+        (`automaticLayout` in `monaco.ts` watches the size of this block).
       */}
       <div
         ref={host}

@@ -11,16 +11,16 @@ import { hoverAt } from '../hover';
 import { bracketAt, indexStructure, slotAfter } from '../references';
 
 /**
- * IntelliSense редактора виразів: що пропонується ПІД ЧАС НАБОРУ для кожного
- * тригера і що показує наведення.
+ * IntelliSense of the expression editor: what is suggested WHILE TYPING for each
+ * trigger and what hovering shows.
  *
- * ⚠ Перевіряються чисті модулі — ті самі, що кличе провайдер Monaco
- * (`monaco.ts` лише перекладає їхні варіанти у формат редактора). Сам Monaco
- * в jsdom не піднімається (`D1-12`); те, що віджет справді відкривається
- * сам, перевірено живим прогоном Playwright на стенді (опис коміту).
+ * ⚠ Pure modules are tested, the same ones the Monaco provider calls
+ * (`monaco.ts` only translates their options into the editor format). Monaco itself
+ * is not brought up in jsdom (`D1-12`); that the widget really opens
+ * by itself was verified by a live Playwright run on the stand (commit description).
  *
- * ⚠ Структура — копія форми стенда (`FTPL01`, таблиці `FT1` фіксована і `FT2`
- * динамічна), а не вигадана: саме на ній контролер бачив, що `[` не дає нічого.
+ * ⚠ The structure is a copy of the stand's form (`FTPL01`, tables `FT1` fixed and `FT2`
+ * dynamic), not an invented one: it is exactly where the controller saw that `[` gives nothing.
  */
 
 const structureDto: TemplateStructureDto = {
@@ -97,7 +97,7 @@ const methodologyMetadata: ExpressionMetadataDto = {
   sources: [],
 };
 
-/** Формула колонки таблиці `FT1` версії з обраною структурою. */
+/** Formula of a column of table `FT1` of a version with the selected structure. */
 const inTable: EditorSymbols = {
   dialect: 'Template',
   metadata: templateMetadata,
@@ -112,7 +112,7 @@ const methodology: EditorSymbols = {
   hasMethodologyVersion: true,
 };
 
-/** Що пропонується, якщо курсор у кінці `text` (або на `|`). */
+/** What is suggested if the cursor is at the end of `text` (or at `|`). */
 function labels(text: string, symbols: EditorSymbols): string[] {
   const offset = text.includes('|') ? text.indexOf('|') : text.length;
   const clean = text.replace('|', '');
@@ -121,9 +121,9 @@ function labels(text: string, symbols: EditorSymbols): string[] {
 
 describe('тригери відкривають перелік самі', () => {
   it('перелік тригерів — квадратна дужка, крапка, собака, знак оклику', () => {
-    // ⛔ Без `[` у цьому переліку посилання на колонку підказувалося лише по
-    // Ctrl+Space — саме це контролер і виміряв: `[` → нічого.
-    // ✎ hse400-direct-ref P1 (AC-5): `'` — літерал аргументу DOCVALUE (вибір шаблону-джерела, таблиці, рядка).
+    // ⛔ Without `[` in this list, a column reference was suggested only by
+    // Ctrl+Space, which is exactly what the controller measured: `[` → nothing.
+    // ✎ hse400-direct-ref P1 (AC-5): `'` is the DOCVALUE argument literal (choice of source template, table, row).
     expect([...TriggerCharacters].sort()).toEqual(['!', '.', '@', '[', "'"].sort());
   });
 });
@@ -135,8 +135,8 @@ describe('`[` — посилання на структуру шаблону', ()
     expect(items.slice(0, 2)).toEqual(['CDEC', 'CSTR']);
     expect(items).toEqual(expect.arrayContaining(['R1', 'R2', 'RTOT', 'FT1', 'FT2', 'FSM', 'Period']));
 
-    // ⛔ Жодної функції: всередині `[…]` пишуть код, а не вираз. До цього `[R`
-    // пропонував `REGFIELD` і `ROUND`.
+    // ⛔ No functions at all: code is written inside `[…]`, not an expression. Before this `[R`
+    // suggested `REGFIELD` and `ROUND`.
     expect(items).not.toContain('ROUND');
   });
 
@@ -184,7 +184,7 @@ describe('`[` — посилання на структуру шаблону', ()
   });
 
   it('без версії шаблону — пояснення, а не порожнеча', () => {
-    // ⛔ Порожній перелік читається як «підказок тут немає взагалі».
+    // ⛔ An empty list reads as "there are no hints here at all".
     const items = labels('[|]', { dialect: 'Template', metadata: templateMetadata });
 
     expect(items[0]).toBe('pickTemplateVersion');
@@ -206,7 +206,7 @@ describe('`[` — посилання на структуру шаблону', ()
     expect(slotAfter(structure, ['R1'], 185).kind).toBe('column');
     expect(slotAfter(structure, ['FT1'], 185).kind).toBe('row');
     expect(slotAfter(structure, ['Period:-1', 'FT1'], 185).kind).toBe('row');
-    // WW-03: абсолютний період року — теж ланка періоду, а не частина адреси.
+    // WW-03: the absolute year period is also a period segment, not part of the address.
     expect(slotAfter(structure, ['Period:#3', 'FT1'], 185).kind).toBe('row');
     expect(slotAfter(structure, ['NOPE'], 185).kind).toBe('none');
   });
@@ -251,7 +251,7 @@ describe('префікси символів', () => {
   });
 
   it('крапка в числі перелік не відкриває', () => {
-    // ⛔ Крапка — тригер. Без цього `1.` відкривав би перелік функцій сам.
+    // ⛔ A dot is a trigger. Without it `1.` would open the function list by itself.
     expect(suggestionsAt('1.', 2, inTable)).toBeNull();
     expect(suggestionsAt('[R1].', 5, inTable)).toBeNull();
   });
@@ -285,7 +285,7 @@ describe('наведення', () => {
   });
 
   it('невідоме ім’я довідки не отримує', () => {
-    // ⛔ Довідка на невідоме ім'я виглядала б як підтвердження, що воно правильне.
+    // ⛔ Help for an unknown name would look like confirmation that it is correct.
     expect(hoverAt('NOPE(1)', 2, inTable)).toBeNull();
     expect(hoverAt('[R1].[XX]', 7, inTable)).toBeNull();
     expect(hoverAt('1 + 2', 2, inTable)).toBeNull();
