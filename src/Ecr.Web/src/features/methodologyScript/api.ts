@@ -12,14 +12,14 @@ import type {
 } from './types';
 
 /*
- * ⛔ Адреса в кожній функції записана повністю (разом із методом): сторож
- * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` шукає в клієнті саме
- * літерали `/api/v1/…`, а не збираний з помічника префікс.
+ * ⛔ The URL is written out in full in every function (including the method): the guard
+ * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` looks in the client for exactly the
+ * `/api/v1/…` literals, not a prefix assembled by a helper.
  */
 
 const JsonHeaders = { 'Content-Type': 'application/json' } as const;
 
-/** Скрипт версії: текст, діагностика, схема. */
+/** Version script: text, diagnostics, schema. */
 export function methodologyScript(
   methodologyId: number,
   versionId: number,
@@ -30,8 +30,8 @@ export function methodologyScript(
 }
 
 /**
- * Зберігає текст. Лише чернетка зі `Script`-рушієм; `expectedHash` ловить
- * правку з іншої вкладки (`409 ECR-CALC-0409.scriptChanged`).
+ * Saves the text. Draft with the `Script` engine only; `expectedHash` catches an
+ * edit from another tab (`409 ECR-CALC-0409.scriptChanged`).
  */
 export function saveMethodologyScript(
   methodologyId: number,
@@ -44,7 +44,7 @@ export function saveMethodologyScript(
   );
 }
 
-/** Перевірка тексту без збереження. */
+/** Checks the text without saving. */
 export function validateMethodologyScript(
   methodologyId: number,
   versionId: number,
@@ -62,7 +62,7 @@ export function validateMethodologyScript(
   );
 }
 
-/** Пробний розрахунок на документі; нічого не записує. */
+/** Trial calculation on a document; writes nothing. */
 export function previewMethodologyScript(
   methodologyId: number,
   versionId: number,
@@ -74,7 +74,7 @@ export function previewMethodologyScript(
   );
 }
 
-/** Канонічне форматування літерала `const`-мапи сервером (`text = null` — не розібрано). */
+/** Canonical formatting of a `const` map literal by the server (`text = null` means unparsed). */
 export function formatMethodologyScriptConst(
   methodologyId: number,
   versionId: number,
@@ -86,7 +86,7 @@ export function formatMethodologyScriptConst(
   );
 }
 
-/** Склад речовин версії: код речовини → Id запису довідника (для `OUT@<id>` у тестах). */
+/** Substance composition of a version: substance code → reference record Id (for `OUT@<id>` in tests). */
 export function methodologyScriptSubstances(
   methodologyId: number,
   versionId: number,
@@ -97,8 +97,8 @@ export function methodologyScriptSubstances(
 }
 
 /**
- * Живі таблиці з колонками за кодами (`Таблиця` або `Шаблон.Таблиця`) для підказок редактора: один запит замість
- * читання структур усіх шаблонів. Код без живої таблиці у відповіді відсутній.
+ * Live tables with columns by code (`Table` or `Template.Table`) for editor completion: one request instead of
+ * reading the structures of all templates. A code without a live table is absent from the response.
  */
 export function methodologyScriptTables(codes: readonly string[]): Promise<ScriptTableDto[]> {
   return apiFetch<ScriptTableDto[]>(

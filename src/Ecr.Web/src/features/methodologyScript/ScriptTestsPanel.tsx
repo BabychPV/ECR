@@ -37,7 +37,7 @@ import {
 import { parseTestCase, type TestCaseForm, type TestInputField } from './testCases';
 import type { MethodologySubstancesDto, ScriptOutlineDto } from './types';
 
-/** Тест, який зараз правлять або створюють. */
+/** The test currently being edited or created. */
 export interface ScriptTestEditing {
   readonly code: string;
   readonly isNew: boolean;
@@ -50,7 +50,7 @@ export interface ScriptTestsPanelProps {
   readonly editable: boolean;
   readonly outline: ScriptOutlineDto | null;
   readonly substances: MethodologySubstancesDto | undefined;
-  /** Період для «Прогнати набір»: з перегляду, інакше — період першого тесту. */
+  /** Period for "Run set": from the preview, otherwise the first test's period. */
   readonly periodKey: number | null;
   readonly editing: ScriptTestEditing | null;
   readonly onEditingChange: (editing: ScriptTestEditing | null) => void;
@@ -60,7 +60,7 @@ function issueText(issue: TestFormIssue): string {
   return t(`methodologyScript.tests.issue.${issue}`);
 }
 
-/** Підпис джерела тесту: документ за бізнес-ключем, а не за Id. */
+/** Test source label: the document by business key, not by Id. */
 function SourceLine({ form }: { readonly form: TestCaseForm }): JSX.Element | null {
   const documentId = form.documentId;
   const document = useQuery({
@@ -83,8 +83,8 @@ function SourceLine({ form }: { readonly form: TestCaseForm }): JSX.Element | nu
 }
 
 /**
- * Поле значення входу тесту. ⛔ Текст, який друкує людина, не підміняється канонічним виглядом значення: інакше
- * `1.0` ставало `1` посеред набору, і `1.05` неможливо було набрати (виходило `15`).
+ * Test input value field. ⛔ Text typed by the person is not replaced by the canonical form of the value: otherwise
+ * `1.0` became `1` mid-typing, and `1.05` could not be typed (it came out as `15`).
  */
 function ValueTextInput(props: {
   readonly value: number | string | null;
@@ -179,7 +179,7 @@ export function TestFormBody(props: {
             </Table.Thead>
             <Table.Tbody>
               {inputs.map((input, index) => (
-                // ⚠ Ключ — лише індекс: з іменем у ключі поле імені перемонтовувалося на кожен символ і губило фокус.
+                // ⚠ The key is only the index: with the name in the key the name field remounted on every character and lost focus.
                 <Table.Tr key={index}>
                   <Table.Td>
                     <TextInput
@@ -299,7 +299,7 @@ export function TestFormBody(props: {
         </Group>
       </Stack>
 
-      {/* ⛔ `TextInput`, а не `NumberInput`: допуск — `decimal` контракту, знаки мають дійти до сервера як надруковані. */}
+      {/* ⛔ `TextInput`, not `NumberInput`: tolerance is the contract's `decimal`, signs must reach the server as typed. */}
       <TextInput
         label={t('methodologies.tolerance')}
         description={t('methodologies.toleranceHint')}
@@ -334,9 +334,9 @@ export function TestFormBody(props: {
 }
 
 /**
- * Золотий набір скрипта: перелік тестів, структурована форма (поле → значення,
- * вихід → очікування, допуск) і прогін набору. Жодного JSON на екрані: форма
- * серіалізується в наявні `inputJson`/`expectedJson` (`testCases.ts`).
+ * Golden script set: list of tests, a structured form (field → value,
+ * output → expectation, tolerance) and a set run. No JSON on screen: the form
+ * is serialized into the existing `inputJson`/`expectedJson` (`testCases.ts`).
  */
 export function ScriptTestsPanel(props: ScriptTestsPanelProps): JSX.Element {
   const { methodologyId, versionId, editable, outline, substances, editing, onEditingChange } = props;
@@ -481,7 +481,7 @@ export function ScriptTestsPanel(props: ScriptTestsPanelProps): JSX.Element {
       >
         {editing !== null && (
           <TestFormBody
-            // ⚠ `key`: форма — локальний стан, і новий тест не успадковує чужі рядки.
+            // ⚠ `key`: the form is local state, and a new test does not inherit foreign rows.
             key={`${editing.isNew ? 'new' : 'edit'}:${editing.code}:${String(editing.form.rowKey)}`}
             editing={editing}
             existingCodes={existingCodes}

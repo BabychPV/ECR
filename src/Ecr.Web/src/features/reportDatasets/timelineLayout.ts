@@ -1,55 +1,55 @@
 import type { DatasetSpec } from './draftModel';
 
-/** Смуга одного джерела на спільній осі місяців: частки ширини осі (0..1). */
+/** A single source bar on the shared month axis: fractions of the axis width (0..1). */
 export interface TimelineBar {
   readonly ordinal: number;
-  /** Лівий край смуги, частка ширини осі. */
+  /** Bar left edge, fraction of the axis width. */
   readonly left: number;
-  /** Ширина смуги, частка ширини осі. */
+  /** Bar width, fraction of the axis width. */
   readonly width: number;
-  /** Межі «від» немає: джерело діє від початку — смуга тягнеться до лівого краю осі. */
+  /** There is no «from» bound: the source acts from the beginning — the bar extends to the left axis edge. */
   readonly openStart: boolean;
-  /** Межі «до» немає: джерело діє й далі — смуга тягнеться до правого краю осі. */
+  /** There is no «to» bound: the source acts onward — the bar extends to the right axis edge. */
   readonly openEnd: boolean;
 }
 
-/** Розкладка смуги часу: вісь у роках і смуга на кожне джерело. */
+/** Timeline layout: the axis in years and a bar for each source. */
 export interface TimelineLayout {
-  /** Роки, з яких починаються поділки осі, і їхнє місце (частка ширини осі). */
+  /** Years the axis ticks start from, and their position (fraction of the axis width). */
   readonly ticks: readonly { readonly year: number; readonly left: number }[];
   readonly bars: readonly TimelineBar[];
-  /** Перший місяць осі (суцільний номер, див. `monthIndex`) і її довжина в місяцях: щоб перевести місце на осі в місяць. */
+  /** The first axis month (a continuous number, see `monthIndex`) and its length in months: to convert a position on the axis into a month. */
   readonly first: number;
   readonly span: number;
 }
 
-/** Вісь, зафіксована на час перетягування межі: інакше вона стискалась би під курсором. */
+/** The axis fixed for the duration of a bound drag: otherwise it would shrink under the cursor. */
 export interface TimelineAxis {
   readonly first: number;
   readonly span: number;
 }
 
-/** Запас осі з відкритого боку, місяців: без нього відкрита смуга не відрізнялась би від закритої краєм осі. */
+/** Axis margin on the open side, months: without it an open bar would not differ from a closed one by the axis edge. */
 const OPEN_PAD_MONTHS = 6;
 
-/** Номер місяця на суцільній осі: `202607` → `2026 * 12 + 6`. */
+/** Month number on the continuous axis: `202607` → `2026 * 12 + 6`. */
 export function monthIndex(yearMonth: number): number {
   return Math.floor(yearMonth / 100) * 12 + (yearMonth % 100) - 1;
 }
 
-/** Обернене до {@link monthIndex}: суцільний номер місяця → `yyyymm`. */
+/** The inverse of {@link monthIndex}: the continuous month number → `yyyymm`. */
 export function yearMonthAt(index: number): number {
   return Math.floor(index / 12) * 100 + (index % 12) + 1;
 }
 
-/** Місяць під точкою осі (частка ширини 0..1), округлений до межі місяців. */
+/** The month under an axis point (a width fraction 0..1), rounded to the month boundary. */
 export function monthAtShare(axis: TimelineAxis, share: number): number {
   return axis.first + Math.round(Math.min(Math.max(share, 0), 1) * axis.span);
 }
 
 /**
- * Розкладає межі джерел на спільну вісь. Вісь — від найранішої до найпізнішої названої межі, із запасом з того боку, де
- * хоч одне джерело відкрите. Жодної межі не названо — `null`: малювати нічого, усі джерела діють завжди.
+ * Lays out the source bounds on a shared axis. The axis runs from the earliest to the latest named bound, with a margin on the side where
+ * at least one source is open. If no bound is named — `null`: nothing to draw, all sources act always.
  */
 export function timelineLayout(spec: DatasetSpec, axis?: TimelineAxis): TimelineLayout | null {
   const edges = spec.sources.flatMap((source) =>
@@ -62,7 +62,7 @@ export function timelineLayout(spec: DatasetSpec, axis?: TimelineAxis): Timeline
   const anyOpenStart = spec.sources.some((source) => source.fromYearMonth === null || source.fromYearMonth === undefined);
   const anyOpenEnd = spec.sources.some((source) => source.toYearMonth === null || source.toYearMonth === undefined);
   const first = axis?.first ?? Math.min(...edges.map(monthIndex)) - (anyOpenStart ? OPEN_PAD_MONTHS : 0);
-  // Місяць «до» входить у межу: кінець смуги — початок наступного місяця.
+  // The «to» month is inside the bound: the bar end is the start of the next month.
   const last = axis === undefined ? Math.max(...edges.map(monthIndex)) + 1 + (anyOpenEnd ? OPEN_PAD_MONTHS : 0) : axis.first + axis.span;
   const span = Math.max(last - first, 1);
 
@@ -76,7 +76,7 @@ export function timelineLayout(spec: DatasetSpec, axis?: TimelineAxis): Timeline
     return {
       ordinal: index + 1,
       left: (start - first) / span,
-      // Межі навиворіт («від» пізніше за «до») — ширини немає; про це каже перевірка опису, смуга просто порожня.
+      // Inverted bounds («from» later than «to») — no width; the description check says so, the bar is simply empty.
       width: Math.max(end - start, 0) / span,
       openStart,
       openEnd,

@@ -13,7 +13,7 @@ import { toggleActiveRequest, type VolumeMode } from './sourceEventMapForm';
 import { deleteSourceEventMap, updateSourceEventMap, type SourceEventMap } from './sourceEventsApi';
 import { SourceEventsKeys } from './sourceEventsData';
 
-/** Назва режиму об'єму — літералами, щоб сторож каталогу бачив кожен ключ. */
+/** Name of the volume mode as literals, so the catalog guard sees every key. */
 export function volumeModeLabel(mode: VolumeMode): string {
   switch (mode) {
     case 'None':
@@ -25,17 +25,17 @@ export function volumeModeLabel(mode: VolumeMode): string {
   }
 }
 
-/** Бізнес-ключ документа мапінгу; документа немає серед видимих — його номер. */
+/** Business key of the mapping document; if the document is not among the visible ones, its number. */
 export function documentLabel(documents: readonly DocumentSummary[], documentId: number): string {
   return documents.find((document) => document.id === documentId)?.businessKey ?? `#${documentId}`;
 }
 
 /**
- * Мапінги подій сутності: документ, режим об'єму, кількість полів, стан; для `Integration.Manage` — створення,
- * зміна, пауза/відновлення і видалення.
+ * Event mappings of an entity: document, volume mode, number of fields, state; for `Integration.Manage`: create,
+ * change, pause/resume and delete.
  *
- * ⛔ Видалення мапінгу, за яким уже синхронізовано події, сервер відхиляє (`409 eventMapHasLinks`): причина
- * показується тут текстом сервера, а вихід — пауза, кнопка якої стоїть поруч.
+ * ⛔ The server rejects deleting a mapping that already has synchronized events (`409 eventMapHasLinks`): the reason
+ * is shown here as the server text, and the way out is the pause, whose button is next to it.
  */
 export function SourceEventMapsPanel({
   maps,
@@ -61,15 +61,15 @@ export function SourceEventMapsPanel({
   };
 
   const toggle = useMutation({
-    // ⚠ Відмову показує `ErrorAlert` у рендері — без `handled` сітка додала б тост (L9-01).
+    // ⚠ The refusal is shown by `ErrorAlert` in the render: without `handled` the grid would add a toast (L9-01).
     meta: { handled: true },
     mutationFn: (map: SourceEventMap) => updateSourceEventMap(map.id, toggleActiveRequest(map)),
     onSuccess: (map) => {
       refresh();
       showDone(map.isActive ? t('sourceEvents.mapResumed') : t('sourceEvents.mapPaused'));
     },
-    // AN-40 / L9-06: `409` — мапінг змінили після того, як перелік його прочитав. Перечитуємо перелік, щоб наступне
-    // натискання пішло з чинною версією, а не впиралося в ту саму відмову до оновлення сторінки.
+    // AN-40 / L9-06: `409` means the mapping was changed after the list read it. We re-read the list so the next
+    // click goes with the current version and does not hit the same refusal until the page is refreshed.
     onError: (error) => {
       if (error instanceof EcrApiError && error.problem.status === 409) refresh();
     },
@@ -85,7 +85,7 @@ export function SourceEventMapsPanel({
     onError: () => setDeleting(null),
   });
 
-  // ⚠ «Пауза»/«Відновити» на час запиту `loading` (= `disabled`) — фокус повертається саме на натиснуту кнопку.
+  // ⚠ "Pause"/"Resume" is `loading` (= `disabled`) for the request duration: focus returns exactly to the pressed button.
   const toggleFocus = useFocusAfterBusy(toggle.isPending);
 
   return (
@@ -124,8 +124,8 @@ export function SourceEventMapsPanel({
           </Table.Thead>
           <Table.Tbody>
             {maps.data.map((map) => {
-              // ⚠ Кнопки рядка однакові в кожному рядку — доступне ім'я несе документ мапінгу (видимий текст
-              // лишається початком імені, WCAG 2.5.3).
+              // ⚠ Row buttons are identical in every row: the accessible name is carried by the mapping document (visible text
+              // stays the start of the name, WCAG 2.5.3).
               const documentName = documentLabel(documents, map.documentId);
 
               return (
@@ -138,7 +138,7 @@ export function SourceEventMapsPanel({
                       <Badge variant="light" color={map.isActive ? 'statusSuccess' : 'gray'}>
                         {map.isActive ? t('sourceEvents.mapActive') : t('sourceEvents.mapPausedState')}
                       </Badge>
-                      {/* D-465: поля на колонки місяця — попередження без автовиправлення (подія EF — окремий рядок). */}
+                      {/* D-465: fields on month columns: a warning without auto-fix (an EF event is a separate row). */}
                       {(map.monthColumnFieldIds?.length ?? 0) > 0 && (
                         <Badge
                           variant="light"

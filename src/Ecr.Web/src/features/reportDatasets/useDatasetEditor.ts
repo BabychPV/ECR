@@ -17,26 +17,26 @@ import type { DatasetSpec } from './draftModel';
 
 const UnsavedSourceId = 'report-dataset-editor';
 
-/** Результат останньої перевірки і чи відповідає він тому, що зараз на екрані. */
+/** The result of the last check and whether it corresponds to what is on screen now. */
 export interface DatasetCheckState {
   readonly diagnostics: readonly DatasetDiagnostic[];
   readonly canPublish: boolean;
-  /** Опис змінили після перевірки: зауваження можуть бути вже не про нього. */
+  /** The description changed after the check: the remarks may no longer be about it. */
   readonly stale: boolean;
 }
 
 export interface DatasetEditorState {
   readonly spec: DatasetSpec;
   readonly change: (update: (current: DatasetSpec) => DatasetSpec) => void;
-  /** Є правки, не збережені в чернетку. */
+  /** There are edits not saved to the draft. */
   readonly dirty: boolean;
-  /** На сервері є чернетка (інакше на екрані діюча редакція, і перше збереження створить чернетку). */
+  /** There is a draft on the server (otherwise the screen shows the active revision, and the first save will create a draft). */
   readonly hasDraft: boolean;
-  /** Відмітка збереженої чернетки — з нею чернетку публікують; `null`, поки чернетки немає. */
+  /** The saved draft marker — the draft is published with it; `null` while there is no draft. */
   readonly rowVersion: string | null;
   readonly save: () => void;
   readonly saving: boolean;
-  /** Чернетку тим часом змінив хтось інший: зберегти не можна, лише перечитати. */
+  /** Someone else changed the draft meanwhile: saving is not possible, only re-reading. */
   readonly conflict: boolean;
   readonly check: () => void;
   readonly checking: boolean;
@@ -44,11 +44,11 @@ export interface DatasetEditorState {
 }
 
 /**
- * Стан редактора набору: локальний опис, збереження чернетки цілком із `rowVersion`, перевірка правилами публікації.
+ * The dataset editor state: the local description, saving the whole draft with `rowVersion`, checking by publication rules.
  *
- * ⚠ Автозбереження немає свідомо: чернетка зберігається цілком, а напівзаповнена матриця — нормальний проміжний стан,
- * який людина зберігає сама. Незбережене стереже спільний `UnsavedGuard` (реєстрація джерела нижче).
- * ⛔ 409 (`ECR-RDS-0409`) не перезаписує чужу правку: стан `conflict`, далі лише явне перечитування сторінкою.
+ * ⚠ There is deliberately no autosave: the draft is saved whole, and a half-filled matrix is a normal intermediate state
+ * that a person saves themselves. Unsaved changes are guarded by the shared `UnsavedGuard` (the source registration below).
+ * ⛔ 409 (`ECR-RDS-0409`) does not overwrite someone else's edit: the `conflict` state, then only an explicit re-read by the page.
  */
 export function useDatasetEditor(initial: ReportDatasetEditor): DatasetEditorState {
   const queryClient = useQueryClient();
@@ -76,7 +76,7 @@ export function useDatasetEditor(initial: ReportDatasetEditor): DatasetEditorSta
     onSuccess: async (result, snapshot) => {
       setSaved({ json: snapshot.json, rowVersion: result.rowVersion, hasDraft: true });
       showDone(t('reportDatasets.editor.saved'));
-      // Перелік показує «є неопублікована правка»; сам редактор живе на локальному стані й не перечитується.
+      // The list shows «there is an unpublished edit»; the editor itself lives on local state and is not re-read.
       await queryClient.invalidateQueries({ queryKey: queryKeys.reportDatasets.all(), exact: true });
     },
     onError: (error) => {

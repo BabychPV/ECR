@@ -12,9 +12,9 @@ import type {
 
 export interface ScriptPreviewTableProps {
   readonly preview: ScriptPreviewDto;
-  /** Імена виходів (колонки таблиці); решта значень — у розгортанні рядка. */
+  /** Output names (table columns); the remaining values are in the row expansion. */
   readonly outputNames: readonly string[];
-  /** «Створити тест із рядка» — кнопка з'являється, лише коли передано. */
+  /** "Create test from row": the button appears only when passed. */
   readonly onCreateTest?: (row: ScriptPreviewRowDto, table: ScriptPreviewTableDto) => void;
 }
 
@@ -214,7 +214,7 @@ function PreviewRow(props: {
   );
 }
 
-/** Результат пробного розрахунку: підсумки таблиць і рядки зі значеннями. */
+/** Result of a trial calculation: table totals and rows with values. */
 export function ScriptPreviewTable({
   preview,
   outputNames,

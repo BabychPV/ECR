@@ -8,9 +8,9 @@ import { moveColumn, moveColumns, removeColumns, specFromTable, updateColumn, ty
 import { MappingMatrix } from '../MappingMatrix';
 
 /**
- * integ-rds-bulk-columns: масовий вибір колонок, видалення однією дією, переміщення, «Скасувати», клавіатура — і те, що
- * дія над однією колонкою не малює решту рядків (так «Test» з 532 колонками джерела T3_00 не замерзав на кожен клік).
- * Тексти справжні, із сіду; лічильник викликів `t` рахує малювання рядків (кожен рядок кличе `kindOf` один раз).
+ * integ-rds-bulk-columns: bulk column selection, deletion in one action, moving, «Undo», keyboard — and that
+ * an action on one column does not redraw the other rows (so «Test» with 532 columns of the T3_00 source did not freeze on every click).
+ * The texts are real, from the seed; the `t` call counter counts row renders (each row calls `kindOf` once).
  */
 const calls = vi.hoisted(() => ({ kindOf: 0, header: 0 }));
 vi.mock('@/shared/i18n', async (importOriginal) => ({
@@ -54,7 +54,7 @@ const spy = {
   removeColumns: vi.fn<(codes: readonly string[]) => void>(),
 };
 
-/** Те, що робить сторінка редактора: одна зміна чернетки на масову дію і «Скасувати» до наступної правки. */
+/** What the editor page does: one draft change per bulk action and «Undo» until the next edit. */
 function Harness({ count, readOnly = false }: { readonly count: number; readonly readOnly?: boolean }): JSX.Element {
   const [spec, setSpec] = useState(() => specOf(count));
   const [removal, setRemoval] = useState<{ before: DatasetSpec; after: DatasetSpec; count: number } | null>(null);
@@ -100,7 +100,7 @@ function Harness({ count, readOnly = false }: { readonly count: number; readonly
 const codesNow = (): string[] => (screen.getByTestId('codes').textContent ?? '').split(',').filter((code) => code.length > 0);
 const box = (code: string): HTMLInputElement => screen.getByRole('checkbox', { name: `Select column ${code}` });
 
-/** Панель масових дій вантажиться окремим чанком: чекаємо, поки зʼявиться. */
+/** The bulk actions panel loads as a separate chunk: we wait until it appears. */
 async function show(ui: JSX.Element, bar = true): Promise<void> {
   render(<TestProviders>{ui}</TestProviders>);
   if (bar) {
@@ -269,14 +269,14 @@ describe('швидкодія на 532 колонках', () => {
       calls.kindOf = 0;
       calls.header = 0;
       fireEvent.click(element);
-      // оболонка таблиці (шапка) не збирається заново: інакше контекст Table міняється і малюються всі комірки
+      // the table shell (header) is not rebuilt: otherwise the Table context changes and all cells are redrawn
       expect(calls.header).toBe(0);
       return calls.kindOf;
     };
     const buttons = (text: string): HTMLElement[] =>
       Array.from(document.querySelectorAll<HTMLElement>('button')).filter((button) => button.textContent === text);
 
-    // рядок малює себе один раз (по одному виклику `kindOf` на малювання)
+    // a row renders itself once (one `kindOf` call per render)
     expect(click(box('C300'))).toBe(0);
     expect(click(buttons('×')[299] as HTMLElement)).toBe(0);
     expect(codesNow()).toHaveLength(531);

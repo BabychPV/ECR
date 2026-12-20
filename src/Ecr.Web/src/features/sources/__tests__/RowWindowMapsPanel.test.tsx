@@ -8,9 +8,9 @@ import type { RowWindowMap } from '../rowWindowApi';
 import { RowWindowMapsPanel } from '../RowWindowMapsPanel';
 
 /**
- * Розділ «Прив'язки PI за вікном рядка» вкладки «Події з PI» (HSE301 A1) проти заглушки `fetch`: що пішло на
- * сервер (метод, адреса, тіло) і що з відповіді доїхало до людини — перелік із кодами колонок, пауза без зміни
- * решти, відмова видалення з текстом сервера, форма наявної й нової прив'язки.
+ * The "PI bindings by row window" section of the "PI events" tab (HSE301 A1) against a `fetch` stub: what went to the
+ * server (method, URL, body) and what from the response reached the person: a list with column codes, a pause without changing
+ * the rest, a delete refusal with the server text, the form of an existing and a new binding.
  */
 
 interface Sent {
@@ -148,8 +148,8 @@ async function row(id: number): Promise<HTMLElement> {
 
 async function pick(input: HTMLElement | null, option: string): Promise<void> {
   expect(input).not.toBeNull();
-  // Перелік колонок/документів приходить із запиту: поки його немає, поле disabled, і клік по ньому не відкриває список. «Запит
-  // надіслано» (sent) цього не гарантує — чекаємо, доки поле стане доступним, а не лише на indByRole('option') (5 с).
+  // The column/document list comes from a request: until it arrives, the field is disabled, and a click on it does not open the list. "Request
+  // sent" (sent) does not guarantee this: we wait until the field becomes available, not only for indByRole('option') (5 s).
   await waitFor(() => expect((input as HTMLInputElement).disabled).toBe(false));
   fireEvent.click(input as HTMLElement);
   fireEvent.click(await screen.findByRole('option', { name: option }));
@@ -218,8 +218,8 @@ describe('RowWindowMapsPanel', () => {
     await waitFor(() => expect(sent.filter((s) => s.method === 'GET' && s.path === '/api/v1/row-window-maps').length).toBeGreaterThan(1));
   });
 
-  // AN-40 / L9-06: 409 зі старим rowVersion повторювався на кожне натискання, доки людина не оновить сторінку.
-  // Мутація (лише локально): прибрати `onError` з `toggle` — перелік не перечитується, червоніє цей тест.
+  // AN-40 / L9-06: a 409 with a stale rowVersion repeated on every click until the person refreshed the page.
+  // Mutation (local only): remove `onError` from `toggle`: the list is not re-read, this test turns red.
   it('пауза зі застарілою версією (409) — причина в панелі, а перелік перечитується', async () => {
     respond({ toggle: () => problem(409, 'ECR-INT-0409', 'err.ECR-INT-0409.rowWindowConcurrency', { rowWindowMapId: '5' }) });
     show();
@@ -255,7 +255,7 @@ describe('RowWindowMapsPanel', () => {
 
     expect(save.hasAttribute('disabled')).toBe(true);
     expect(form.querySelector('[data-row-window-problem="documentRequired"]')).not.toBeNull();
-    // Таблиця й колонка-ціль у наявній прив'язці не змінюються.
+    // The table and target column of an existing binding do not change.
     expect(form.querySelector<HTMLInputElement>('[data-row-window-table]')?.disabled).toBe(true);
     expect(form.querySelector<HTMLInputElement>('[data-row-window-target]')?.disabled).toBe(true);
 
@@ -296,7 +296,7 @@ describe('RowWindowMapsPanel', () => {
 
     await waitFor(() => expect(save.hasAttribute('disabled')).toBe(false));
 
-    // Джерело без атрибута — зберегти не можна, доки воно не повне.
+    // A source without an attribute cannot be saved until it is complete.
     fireEvent.click(form.querySelector<HTMLElement>('[data-row-window-source-add]') as HTMLElement);
     expect(form.querySelector('[data-row-window-problem="sourceIncomplete"]')).not.toBeNull();
     expect(save.hasAttribute('disabled')).toBe(true);

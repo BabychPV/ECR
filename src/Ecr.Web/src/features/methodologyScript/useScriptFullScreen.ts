@@ -1,30 +1,30 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 
 /**
- * «Код на весь екран» редактора скрипта (✎ 24.11, вимога людини).
+ * "Code full screen" of the script editor (✎ 24.11, person's requirement).
  *
- * ⛔ Перемикається СТАН, а не розмітка: той самий екземпляр редактора лишається змонтованим (курсор, виділення,
- * прокрутка, незбережені правки й підкреслення проблем не губляться), змінюється лише його рамка.
+ * ⛔ The STATE is toggled, not the markup: the same editor instance stays mounted (cursor, selection,
+ * scrolling, unsaved edits and problem underlining are not lost), only its frame changes.
  *
- * Клавіші: `Ctrl+Shift+F` (`⌘+Shift+F`) — увімкнути/вимкнути; `Esc` — вийти. `Esc` не перехоплюється, коли його вже
- * обробив хтось інший (підказки Monaco, `defaultPrevented`) або коли фокус у відкритому діалозі — там `Esc` закриває
- * діалог, а не повноекранний режим.
+ * Keys: `Ctrl+Shift+F` (`⌘+Shift+F`) toggles; `Esc` exits. `Esc` is not intercepted when someone else has already
+ * handled it (Monaco suggestions, `defaultPrevented`) or when focus is in an open dialog, where `Esc` closes
+ * the dialog, not the full-screen mode.
  */
 export interface ScriptFullScreen {
   readonly full: boolean;
   readonly toggle: () => void;
-  /** Кнопка перемикача: на неї повертається фокус після виходу. */
+  /** Toggle button: focus returns to it after exit. */
   readonly button: RefObject<HTMLButtonElement | null>;
 }
 
 export interface ScriptFullScreenOptions {
-  /** Після входу: фокус у редактор і перерозкладка Monaco. */
+  /** After entering: focus into the editor and Monaco re-layout. */
   readonly onEnter?: () => void;
-  /** Після виходу: перерозкладка Monaco (фокус повертає сам хук — на кнопку). */
+  /** After exiting: Monaco re-layout (the hook itself returns focus to the button). */
   readonly onExit?: () => void;
 }
 
-/** Чи це клавіша перемикача `Ctrl+Shift+F`. */
+/** Whether this is the toggle key `Ctrl+Shift+F`. */
 export function isFullScreenShortcut(event: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey' | 'code' | 'key'>): boolean {
   return (
     (event.ctrlKey || event.metaKey) &&
@@ -68,13 +68,13 @@ export function useScriptFullScreen(options: ScriptFullScreenOptions = {}): Scri
     };
   }, []);
 
-  // Вхід/вихід: фокус і перерозкладка — ПІСЛЯ того, як рамка змінилася (кадр після коміту).
+  // Enter/exit: focus and re-layout AFTER the frame has changed (the frame after the commit).
   const previous = useRef(full);
   useEffect(() => {
     if (previous.current === full) return undefined;
     previous.current = full;
 
-    // ⚠ Сторінка під рамкою не прокручується, поки код на весь екран.
+    // ⚠ The page under the frame does not scroll while code is full screen.
     const overflow = document.body.style.overflow;
     if (full) document.body.style.overflow = 'hidden';
 

@@ -2,7 +2,7 @@ import { CloseButton, Tooltip } from '@mantine/core';
 import type { JSX, RefObject } from 'react';
 import { t } from '@/shared/i18n';
 
-/** Значок «розгорнути / згорнути» — той самий рисунок, що в `ResizableModal`. */
+/** "Expand / collapse" icon: the same drawing as in `ResizableModal`. */
 function Glyph({ full }: { readonly full: boolean }): JSX.Element {
   return (
     <svg
@@ -35,9 +35,9 @@ export interface ScriptFullScreenToggleProps {
 }
 
 /**
- * Кнопка «код на весь екран». Назва стала (стан несе `aria-pressed`), підказка каже, що станеться й якою клавішею.
+ * "Code full screen" button. The label is constant (state is carried by `aria-pressed`); the tooltip says what will happen and with which key.
  *
- * ⚠ `CloseButton` з власною іконкою, а не `ActionIcon` — той самий прийом, що в `ResizableModal` (без окремого чанка).
+ * ⚠ `CloseButton` with its own icon rather than `ActionIcon`: the same trick as in `ResizableModal` (no separate chunk).
  */
 export function ScriptFullScreenToggle({ full, onToggle, buttonRef }: ScriptFullScreenToggleProps): JSX.Element {
   const hint = full ? t('methodologyScript.fullScreen.exitHint') : t('methodologyScript.fullScreen.enterHint');

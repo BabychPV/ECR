@@ -5,11 +5,11 @@ import { CellChangesTable, type CellChange } from '@/features/audit/CellChangesT
 import { testTheme } from '@/test/render';
 
 /**
- * AN-115: «людина чи система» у колонці «Who» журналу змін комірок.
+ * AN-115: «person or system» in the «Who» column of the cell change journal.
  *
- * ⛔ Правка в сітці та імпорт книги Excel (`Import`, `ImportOverwrite`) — ім'я людини, яка їх
- * зробила; перерахунок, інтеграція, міграція — «Система». Ім'я того, хто запустив перерахунок,
- * біля числа, яке порахувала формула, читалося б як «це ввів він» — тому воно лише в підказці.
+ * ⛔ An edit in the grid and an Excel workbook import (`Import`, `ImportOverwrite`) — the name of the person who
+ * made them; recalculation, integration, migration — «System». The name of whoever launched the recalculation,
+ * next to a number computed by a formula, would read as «he entered this» — so it is only in the tooltip.
  */
 
 const Base: CellChange = {
@@ -47,7 +47,7 @@ function authorCell(origin: string): HTMLElement {
 }
 
 describe('CellChangesTable: автор — людина чи система (AN-115)', () => {
-  // ✎ D-442: правка погоджувача на поданому аркуші — теж людина.
+  // ✎ D-442: an approver's edit on a submitted sheet — also a person.
   it.each(['UserEdit', 'ApproverEdit', 'Import', 'ImportOverwrite'])('%s — ім’я того, хто змінив', (origin) => {
     const cell = authorCell(origin);
 

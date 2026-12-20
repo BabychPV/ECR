@@ -17,7 +17,7 @@ import {
 import { sourceTitle } from './MappingMatrix';
 import { neutralBadgeProps } from './neutralBadge';
 import { YearMonthInput } from './YearMonthInput';
-// Діалоги приєднань і відбору рядків відкриваються на вимогу — окремими чанками (бюджет маршруту D-132).
+// The join and row filter dialogs open on demand — as separate chunks (route budget D-132).
 const JoinsModal = lazy(async () => ({ default: (await import('./JoinsModal')).JoinsModal }));
 const AddSourceModal = lazy(async () => ({ default: (await import('./AddSourceModal')).AddSourceModal }));
 const SourceFilterModal = lazy(async () => ({ default: (await import('./SourceFilterModal')).SourceFilterModal }));
@@ -34,14 +34,14 @@ function issueText(issue: TimelineIssue): string {
 }
 
 /**
- * Джерела набору (PLAN.md 7.3, «смуга часу» у вигляді таблиці): таблиця шаблону, підпис, перший і останній місяць
- * (`yyyymm`, порожньо — межа відкрита), «продовжує джерело N». Перетин, дірка й незакрита межа наступника позначені
- * одразу — тим самим правилом, що перевіряє сервер.
+ * Dataset sources (PLAN.md 7.3, the «timeline» as a table): template table, label, first and last month
+ * (`yyyymm`, empty — the bound is open), «continues source N». An overlap, a gap and an unclosed successor bound are marked
+ * at once — by the same rule the server checks.
  *
- * Кнопка «Joins» відкриває приєднання джерела (дозвіл, таблиця дозволу, реєстр).
+ * The «Joins» button opens the source joins (permit, permit table, register).
  *
- * ⚠ Графічної смуги часу з перетягуванням меж цей зріз не має; відбір рядків і версії шаблону джерела редагуються файлом
- * опису і тут зберігаються без змін.
+ * ⚠ This slice has no graphical timeline with bound dragging; the row filter and the source template versions are edited by the description
+ * file and are kept here unchanged.
  */
 export function SourcesPanel({
   datasetId,
@@ -55,13 +55,13 @@ export function SourcesPanel({
 }: {
   readonly datasetId: number;
   readonly spec: DatasetSpec;
-  /** Колонки вʼюх джерел за місцем у переліку; `undefined` — ще не приїхали. */
+  /** Source view columns by position in the list; `undefined` — not arrived yet. */
   readonly schemas: readonly (DatasetSourceSchema | undefined)[];
-  /** Є збережена чернетка без незбережених правок: кратність приєднання лічиться на ній. */
+  /** There is a saved draft without unsaved edits: the join cardinality is counted on it. */
   readonly canCheckJoins: boolean;
   readonly readOnly: boolean;
   readonly onChange: (next: DatasetSpec) => void;
-  /** Джерело, виділене кліком по відрізку смуги часу: його стовпець підсвічено в матриці. */
+  /** The source selected by a click on a timeline segment: its column is highlighted in the matrix. */
   readonly pickedSource?: number | null;
   readonly onPickSource?: (ordinal: number) => void;
 }): JSX.Element {
@@ -96,11 +96,11 @@ export function SourcesPanel({
                 const ordinal = index + 1;
                 const mine = issues.filter((issue) => issue.source === ordinal);
                 const joins = source.joins?.length ?? 0;
-                // Колонки таблиці, яких джерело ще не читає (зазвичай — додані новою версією шаблону).
+                // Table columns that the source does not read yet (usually — added by a new template version).
                 const known = schemas[index];
                 const schema = known?.exists === true ? known : undefined;
                 const unread = schema === undefined ? 0 : unreadSourceColumns(spec, ordinal, schema).length;
-                // Відбір рядків: умови за колонками плюс, якщо задано, обмеження версіями шаблону — одним лічильником.
+                // Row filter: conditions by columns plus, if set, a template version restriction — as one counter.
                 const filters = (source.rowFilter?.length ?? 0) + ((source.templateVersions?.length ?? 0) > 0 ? 1 : 0);
                 return (
                   <Table.Tr key={index}>

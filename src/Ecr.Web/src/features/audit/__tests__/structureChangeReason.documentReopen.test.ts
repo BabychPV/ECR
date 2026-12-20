@@ -5,11 +5,11 @@ import { formatDateTime } from '@/shared/format/datetime';
 import { siteMomentText } from '@/shared/siteMoment';
 
 /**
- * F13-p213 (i5): журнал «Структура» для місяця, відкритого для одного документа.
+ * F13-p213 (i5): the «Structure» journal for a month opened for a single document.
  *
- * ⛔ Автозакриття задачею станів показувало «User #0 (no longer exists)» і сире «Expired»; запис відкриття не казав,
- * ДО КОЛИ. Тепер сервер пише конверти `document.reopen.audit.*`, строк — ISO, який клієнт показує в локалі читача;
- * автор `0` — умовний Id системи в задачах (`PeriodStateJob.SystemUserId`) — «Система».
+ * ⛔ Auto-close by the states job showed «User #0 (no longer exists)» and a raw «Expired»; the reopen record did not say
+ * UNTIL WHEN. Now the server writes `document.reopen.audit.*` envelopes, the deadline is ISO, which the client shows in the reader's locale;
+ * author `0` is the conventional system Id in jobs (`PeriodStateJob.SystemUserId`) — «System».
  */
 describe('журнал структури: місяць для одного документа', () => {
   it('відкриття — ключ каталогу зі строком у локалі читача і причиною', () => {
@@ -25,8 +25,8 @@ describe('журнал структури: місяць для одного до
   });
 
   /*
-   * ✎ debt-1109 i4-P3: строк — у часі МАЙДАНЧИКА, як рядок вкладки Periods (`siteMomentText`), а не в поясі читача.
-   * ⛔ Червоне без фіксу: показ ішов `formatDateTime` у поясі браузера, і `zone` потрапляв у параметри як є.
+   * ✎ debt-1109 i4-P3: the deadline — in SITE time, like the Periods tab row (`siteMomentText`), not in the reader's zone.
+   * ⛔ Red without the fix: display went through `formatDateTime` in the browser zone, and `zone` got into the parameters as is.
    */
   it('відкриття з поясом майданчика — строк у часі сайту', () => {
     const until = '2026-11-09T19:00:00Z';
@@ -35,7 +35,7 @@ describe('журнал структури: місяць для одного до
     );
 
     expect(shown).toContain(`until=${siteMomentText(until, 'Asia/Tokyo') ?? ''}`);
-    // 19:00Z у Токіо — уже наступна доба: дата сайту, а не читача (середовище тестів — UTC).
+    // 19:00Z in Tokyo is already the next day: the site's date, not the reader's (the test environment is UTC).
     expect(shown).toMatch(/Nov 10, 2026/u);
     expect(shown).not.toContain('zone=');
   });

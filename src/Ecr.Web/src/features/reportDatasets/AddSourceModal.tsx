@@ -14,9 +14,9 @@ import { EmptySourcePick, pickMissing, pickRef, SourceTablePicker, type SourcePi
 import { YearMonthInput } from './YearMonthInput';
 
 /**
- * Додавання джерела: таблиця шаблону, за бажанням — «продовжує джерело N з місяця»; тоді попередник закривається
- * місяцем раніше. Колонки набору мапляться автоматично (той самий код → перейменування → схожа назва); пропозиції
- * одразу стають відповідностями, решта клітинок лишається незаповненою і видна в матриці.
+ * Adding a source: a template table, optionally — «continues source N from month»; then the predecessor is closed
+ * a month earlier. Dataset columns are mapped automatically (same code → rename → similar name); suggestions
+ * immediately become mappings, the rest of the cells stay unfilled and visible in the matrix.
  */
 export function AddSourceModal({
   spec,
@@ -29,7 +29,7 @@ export function AddSourceModal({
   readonly onClose: () => void;
   readonly onAdd: (next: DatasetSpec) => void;
 }): JSX.Element {
-  // Діалог монтується вже відкритим і зникає з дерева при закритті: фокус повертає цей хук, не `returnFocus` Mantine.
+  // The dialog is mounted already open and disappears from the tree on close: focus is returned by this hook, not Mantine's `returnFocus`.
   useRestoreFocus(opened);
   const [pick, setPick] = useState<SourcePick>(EmptySourcePick);
   const [previous, setPrevious] = useState<number | null>(null);
@@ -67,7 +67,7 @@ export function AddSourceModal({
   });
   const addLoading = usePendingLoading(add.isPending);
 
-  // Перелік називає те, що справді не вибрано, підписами тих самих полів, що над ними.
+  // The list names what is really not selected, with the labels of the same fields as above them.
   const needed: string[] = pickMissing(pick);
 
   if (previous !== null && (from === null || !isYearMonth(from))) {

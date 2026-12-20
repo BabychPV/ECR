@@ -5,31 +5,31 @@ import { can, useSession } from '@/shared/session/useSession';
 import { t } from '@/shared/i18n';
 import { saveBlob } from '@/shared/download/saveBlob';
 
-/** Завантажений CSV: тіло й ім'я, яке запропонував сервер (або `null`). */
+/** Downloaded CSV: the body and the name suggested by the server (or `null`). */
 export interface AuditExportFile {
   readonly blob: Blob;
   readonly fileName: string | null;
 }
 
 /**
- * Вікно придатне для запиту: обидві дати задані й початок не пізніше кінця.
+ * The window is valid for a request: both dates are set and the start is not later than the end.
  *
- * ⚠ Ширину вікна (92 дні) клієнт свідомо НЕ перевіряє: межу знає сервер, і його відмова `auditWindowTooWide`
- * показується банером з його ж текстом.
+ * ⚠ The window width (92 days) is deliberately NOT checked by the client: the server knows the limit, and its refusal `auditWindowTooWide`
+ * is shown as a banner with its own text.
  */
 function isExportWindowValid(from: string, to: string): boolean {
   return from.length > 0 && to.length > 0 && from <= to;
 }
 
 /**
- * «Експорт CSV» будь-якої вкладки журналу аудиту (комірки, структура, безпека, погодження).
+ * «Export CSV» of any audit journal tab (cells, structure, security, approvals).
  *
- * ⛔ Фільтри й порядок — ті самі, що бачить людина: `load` будує запит з тих самих джерел (адреса сторінки), що й
- * таблиця; власна копія розійшлася б, і файл містив би не те, що на екрані. Експорт — серверний потік (не
- * вивантаження сторінок клієнтом): `fetch` → blob, бо за посиланням браузер показав би відмову (`422`, `403`)
- * сирим JSON; тут вона стає `EcrApiError` і показується `ErrorAlert`-ом із текстом сервера.
+ * ⛔ Filters and order are the same as the person sees: `load` builds the request from the same sources (page address) as
+ * the table; a separate copy would drift apart, and the file would not contain what is on screen. The export is a server stream (not
+ * client-side page fetching): `fetch` → blob, because via a link the browser would show a refusal (`422`, `403`)
+ * as raw JSON; here it becomes `EcrApiError` and is shown by `ErrorAlert` with the server's text.
  *
- * ⛔ Без `Security.ViewAudit` кнопки НЕМАЄ — сервер відповів би `403`.
+ * ⛔ Without `Security.ViewAudit` there is NO button — the server would answer `403`.
  */
 export function AuditExportButton({
   from,
@@ -42,7 +42,7 @@ export function AuditExportButton({
   readonly to: string;
   readonly fallbackName: string;
   readonly load: () => Promise<AuditExportFile>;
-  /** Позначка вкладки для тестів/e2e (`data-audit-export`). */
+  /** Tab marker for tests/e2e (`data-audit-export`). */
   readonly tab: string;
 }): JSX.Element | null {
   const session = useSession();

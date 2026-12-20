@@ -1,13 +1,13 @@
 import { ScriptKeywords } from './scriptLanguage';
 
 /**
- * Розбір і друк літерала `const`-мапи (граматика `constValue`/`mapLit`, план MS
- * 3.3) у сітку для `ConstTableDialog` (13.5). Чистий модуль без Monaco.
+ * Parsing and printing of a `const` map literal (grammar `constValue`/`mapLit`, MS plan
+ * 3.3) into a grid for `ConstTableDialog` (13.5). Pure module without Monaco.
  */
 
 /**
- * Число літерала зберігається ВИХІДНИМ ТЕКСТОМ (`1.0`, `0.10`, 28 значущих цифр): ні `Number`, ні `String` його не
- * чіпають; нормалізується лише десяткова кома → крапка.
+ * The literal's number is stored as its SOURCE TEXT (`1.0`, `0.10`, 28 significant digits): neither `Number` nor `String` touches
+ * it; only the decimal comma → dot is normalized.
  */
 export interface ConstNumber {
   readonly kind: 'number';
@@ -20,28 +20,28 @@ export function constNumber(num: string): ConstNumber {
   return { kind: 'number', num };
 }
 
-/** Коментарі й вихідний вигляд запису першого рівня — щоб «Застосувати» їх не губило. */
+/** Comments and original form of a first-level entry, so "Apply" does not lose them. */
 export interface RowNote {
-  /** Коментарі над записом (кожен — окремий, дослівно). */
+  /** Comments above the entry (each separate, verbatim). */
   readonly leading: readonly string[];
-  /** Коментар у кінці рядка запису (кілька — через пробіл). */
+  /** Comment at the end of the entry's line (several joined with a space). */
   readonly trailing: string;
-  /** Вихідний текст запису й підпис його вмісту: поки вміст не змінено, друкується байт-у-байт. */
+  /** Original entry text and signature of its content: while the content is unchanged, it is printed byte-for-byte. */
   readonly source: { readonly signature: string; readonly text: string } | null;
 }
 
 export interface ConstNotes {
-  /** Вирівняно з `rowKeys`. */
+  /** Aligned with `rowKeys`. */
   readonly rows: readonly RowNote[];
-  /** Коментарі після останнього запису. */
+  /** Comments after the last entry. */
   readonly end: readonly string[];
 }
 
 const EmptyRowNote: RowNote = { leading: [], trailing: '', source: null };
 
 /**
- * Сітка: рядки — ключі першого рівня. `columnKeys === null` — однорівнева мапа
- * (одна колонка значень, `cells[i][0]`).
+ * Grid: rows are first-level keys. `columnKeys === null` means a single-level map
+ * (one value column, `cells[i][0]`).
  */
 export interface ConstGrid {
   readonly rowKeys: readonly string[];
@@ -66,14 +66,14 @@ export type ConstParseResult =
     };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Лексер
+// Lexer
 // ─────────────────────────────────────────────────────────────────────────────
 
 type TokenKind = 'ident' | 'number' | 'string' | 'punct';
 
 interface Token {
   readonly kind: TokenKind;
-  /** Для рядка — розекранований вміст; інакше — вихідний текст. */
+  /** For a string, the unescaped content; otherwise the original text. */
   readonly text: string;
   readonly start: number;
   readonly end: number;
@@ -83,14 +83,14 @@ const IdentifierStart = /[A-Za-z_]/;
 const IdentifierPart = /[A-Za-z0-9_]/;
 const NumberRx = /\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
 
-/** Екранування як на сервері: `\n`, `\\`, `\"`, `\'`; невідоме лишається як є — разом зі скісною. */
+/** Escaping as on the server: `\n`, `\\`, `\"`, `\'`; an unknown one stays as is, together with the backslash. */
 function unescapeChar(e: string): string {
   if (e === 'n') return '\n';
   if (e === '"' || e === "'" || e === '\\') return e;
   return `\\${e}`;
 }
 
-/** Ключ-число так, як його читає сервер (`ScriptNumbers.KeyText`): без зайвих нулів (`1.50` → `1.5`, `007` → `7`). */
+/** A numeric key as the server reads it (`ScriptNumbers.KeyText`): without extra zeros (`1.50` → `1.5`, `007` → `7`). */
 function numberKeyText(raw: string): string {
   let text = raw.replace(/^0+(?=\d)/, '');
   if (/[eE]/.test(text)) return String(Number(text));
@@ -101,7 +101,7 @@ function numberKeyText(raw: string): string {
 interface Comment {
   readonly start: number;
   readonly end: number;
-  /** Дослівно, від `//` чи `/*`; без кінцевого переносу рядка. */
+  /** Verbatim, from `//` or `/*`; without the trailing line break. */
   readonly text: string;
 }
 
@@ -129,8 +129,8 @@ function tokenize(text: string): Lexed | { readonly error: number } {
       comments.push({ start: i, end: close + 2, text: text.slice(i, close + 2) });
       i = close + 2;
     } else if (c === '"' || c === "'") {
-      // ⛔ Рівно як `ScriptLexer.String`: перенос рядка (`\n`, `\r\n`) закриває рядок помилкою; `\` перед `\n` — не
-      // екранування; `\` перед `\r\n` екранує `\r` (далі `\n` усе одно помилка).
+      // ⛔ Exactly like `ScriptLexer.String`: a line break (`\n`, `\r\n`) closes the string with an error; `\` before `\n` is not
+      // an escape; `\` before `\r\n` escapes `\r` (then `\n` is still an error).
       let j = i + 1;
       let value = '';
       let closed = false;
@@ -180,22 +180,22 @@ function tokenize(text: string): Lexed | { readonly error: number } {
   return { tokens, comments };
 }
 
-/** Кількість коментарів у тексті (0, якщо текст не розбирається). */
+/** Number of comments in the text (0 if the text does not parse). */
 export function countComments(text: string): number {
   const lexed = tokenize(text);
   return 'error' in lexed ? 0 : lexed.comments.length;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Розбір
+// Parsing
 // ─────────────────────────────────────────────────────────────────────────────
 
 interface Entry {
   readonly key: string;
   readonly value: ValueNode;
-  /** Початок ключа. */
+  /** Start of the key. */
   readonly at: number;
-  /** Кінець значення, виключно. */
+  /** End of the value, exclusive. */
   readonly valueEnd: number;
 }
 
@@ -232,7 +232,7 @@ class Cursor {
     return this.peek()?.start ?? this.length;
   }
 
-  /** Кінець останнього спожитого токена. */
+  /** End of the last consumed token. */
   lastEnd(): number {
     return this.tokens[this.position - 1]?.end ?? this.length;
   }
@@ -300,7 +300,7 @@ function parseMap(cursor: Cursor): MapNode {
   return { entries };
 }
 
-/** Розбирає літерал мапи (`{ … }`) у сітку. */
+/** Parses a map literal (`{ … }`) into a grid. */
 export function parseConstLiteral(text: string): ConstParseResult {
   const lexed = tokenize(text);
   if ('error' in lexed) return { ok: false, code: 'syntax', offset: lexed.error };
@@ -348,15 +348,15 @@ function toGrid(root: MapNode, text: string, comments: readonly Comment[]): Cons
   return { rowKeys, columnKeys, cells, notes: buildNotes(root, text, comments) };
 }
 
-/** Підпис вмісту запису: збігається з тим, що рахує друк, лише поки запис не змінено. */
+/** Signature of the entry content: matches what printing computes only while the entry is unchanged. */
 function rowSignature(key: string, body: string | readonly (readonly [string, string])[]): string {
   return JSON.stringify([key, body]);
 }
 
 /**
- * Коментарі прив'язуються до записів першого рівня: у тому ж рядку після запису — до нього (trailing), інакше — до
- * наступного запису (leading), після останнього — в кінець. Коментарі всередині запису (`Key: { A: 1, // x … }`)
- * лишаються в його вихідному тексті (`source`), який друкується як був, поки запис не змінено.
+ * Comments attach to first-level entries: on the same line after an entry, to it (trailing); otherwise to
+ * the next entry (leading); after the last, to the end. Comments inside an entry (`Key: { A: 1, // x … }`)
+ * stay in its original text (`source`), which is printed as it was while the entry is unchanged.
  */
 function buildNotes(root: MapNode, text: string, comments: readonly Comment[]): ConstNotes {
   const leading: string[][] = root.entries.map(() => []);
@@ -400,12 +400,12 @@ function buildNotes(root: MapNode, text: string, comments: readonly Comment[]): 
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Друк
+// Printing
 // ─────────────────────────────────────────────────────────────────────────────
 
 const Reserved = new Set(ScriptKeywords);
 
-/** Ключ без лапок — лише коли це ідентифікатор і не ключове слово. */
+/** A key without quotes only when it is an identifier and not a keyword. */
 export function printKey(key: string): string {
   return /^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && !Reserved.has(key) ? key : printString(key);
 }
@@ -418,7 +418,7 @@ function printString(value: string): string {
   return `"${escaped}"`;
 }
 
-/** Друк значення комірки; `null` не друкується (запису немає). */
+/** Prints a cell value; `null` is not printed (no entry). */
 export function printCell(cell: ConstCell): string {
   if (cell === null) return '';
   if (typeof cell === 'object') return cell.num;
@@ -426,7 +426,7 @@ export function printCell(cell: ConstCell): string {
   return printString(cell);
 }
 
-/** Збирає тіло літерала: коментарі над записами, у кінці рядка й після останнього; `null`-рядок не друкується. */
+/** Builds the literal body: comments above entries, at line end and after the last; a `null` row is not printed. */
 function assemble(
   grid: ConstGrid,
   rowLines: readonly (string | null)[],
@@ -437,7 +437,7 @@ function assemble(
   rowLines.forEach((line, r) => {
     const note = grid.notes?.rows[r] ?? EmptyRowNote;
     if (line === null) {
-      // Запис не друкується — його коментарі лишаються, окремими рядками перед наступним записом.
+      // The entry is not printed; its comments stay, as separate lines before the next entry.
       pending.push(...note.leading, ...(note.trailing === '' ? [] : [note.trailing]));
       return;
     }
@@ -450,10 +450,10 @@ function assemble(
 }
 
 /**
- * Канонічний вигляд: рядок на ключ першого рівня, вкладена мапа в тому ж
- * рядку з вирівняними колонками, кінцеві коми. Порожні (`null`) комірки в
- * літерал не потрапляють. Коментарі друкуються на своїх місцях; запис, вміст
- * якого не змінено, друкується своїм вихідним текстом байт-у-байт.
+ * Canonical form: a line per first-level key, nested map on the same
+ * line with aligned columns, trailing commas. Empty (`null`) cells are
+ * not included in the literal. Comments are printed in their places; an entry whose content
+ * is unchanged is printed with its original text byte-for-byte.
  */
 export function printConstGrid(grid: ConstGrid, indent = '    '): string {
   const keyTexts = grid.rowKeys.map((k) => `${printKey(k)}:`);
@@ -463,7 +463,7 @@ export function printConstGrid(grid: ConstGrid, indent = '    '): string {
   };
 
   if (grid.columnKeys === null) {
-    // Однорівнева мапа: рядок без значення (`null`) у літерал не потрапляє.
+    // Single-level map: a row without a value (`null`) is not included in the literal.
     const values = grid.rowKeys.map((_, r) => printCell(grid.cells[r]?.[0] ?? null));
     const width = Math.max(0, ...keyTexts.filter((_, r) => values[r] !== '').map((k) => k.length));
     return assemble(
@@ -525,12 +525,12 @@ export function printConstGrid(grid: ConstGrid, indent = '    '): string {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Вставка з Excel (TSV)
+// Paste from Excel (TSV)
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * Нормалізований текст числа або `null`: лише десяткова кома → крапка, прибрані роздільники груп (пробіл) і `+`,
- * `.5` → `0.5`. ⛔ Цифри не чіпаються — без `Number`/`String`, тож `1.0` і 28 значущих цифр лишаються як є.
+ * Normalized number text or `null`: only decimal comma → dot, group separators (space) and `+` removed,
+ * `.5` → `0.5`. ⛔ Digits are not touched, no `Number`/`String`, so `1.0` and 28 significant digits stay as is.
  */
 function normalizeNumberText(text: string): string | null {
   const grouped = /^[+-]?\d{1,3}(?:[ \u00A0\u202F]\d{3})+(?:[.,]\d+)?$/.test(text)
@@ -545,8 +545,8 @@ function normalizeNumberText(text: string): string | null {
 }
 
 /**
- * Число, у якому кома чи крапка може бути і роздільником тисяч, і десятковим знаком (`1,234.56`, `1.234,56`,
- * `1,234,567`, `1.234.567`): мовчки вгадувати не можна — комірка дістає помилку, а рядок вводять у лапках.
+ * A number in which a comma or dot can be either a thousands separator or a decimal sign (`1,234.56`, `1.234,56`,
+ * `1,234,567`, `1.234.567`): it must not be guessed silently; the cell gets an error and the row is entered in quotes.
  */
 export function isAmbiguousNumberText(raw: string): boolean {
   const text = raw.trim();
@@ -557,11 +557,11 @@ export function isAmbiguousNumberText(raw: string): boolean {
   return false;
 }
 
-/** Текст комірки → значення: число (кома → крапка), `true`/`false`, рядок; порожнє — `null`. */
+/** Cell text → value: number (comma → dot), `true`/`false`, string; empty is `null`. */
 export function parseCellText(raw: string): ConstCell {
   const text = raw.trim();
   if (text === '') return null;
-  // Рядок у лапках — завжди рядок: так показується текст, який інакше прочитався б числом, булевим чи порожнім.
+  // A quoted string is always a string: this is how text that would otherwise read as a number, boolean or empty is shown.
   const quoted = /^"((?:[^"\\]|\\.)*)"$/.exec(text);
   if (quoted !== null) return (quoted[1] ?? '').replace(/\\(.)/gs, (_, e: string) => unescapeChar(e));
   const lower = text.toLowerCase();
@@ -573,9 +573,9 @@ export function parseCellText(raw: string): ConstCell {
 }
 
 /**
- * Значення комірки → текст для поля сітки. ⛔ Рядок, який `parseCellText` прочитав би інакше (`"007"`, `"1,5"`,
- * `"true"`, `""`, `"1,234.56"`, з пробілами по краях), показується в лапках — інакше «Застосувати» мовчки змінило б
- * його тип.
+ * Cell value → text for the grid field. ⛔ A string that `parseCellText` would read differently (`"007"`, `"1,5"`,
+ * `"true"`, `""`, `"1,234.56"`, with surrounding spaces) is shown in quotes; otherwise "Apply" would silently change
+ * its type.
  */
 export function cellToText(cell: ConstCell): string {
   if (cell === null) return '';
@@ -587,14 +587,14 @@ export function cellToText(cell: ConstCell): string {
 }
 
 /**
- * Текст поля, вставленого з Excel: те, що побачить користувач у комірці. Неоднозначне число лишається як є (комірка
- * покаже помилку), решта — як `cellToText(parseCellText(…))`.
+ * Text of a field pasted from Excel: what the user will see in the cell. An ambiguous number stays as is (the cell
+ * will show an error), the rest as `cellToText(parseCellText(…))`.
  */
 export function pastedCellText(field: string): string {
   return isAmbiguousNumberText(field) ? field.trim() : cellToText(parseCellText(field));
 }
 
-/** Комірки, текст яких не можна однозначно прочитати (див. `isAmbiguousNumberText`). */
+/** Cells whose text cannot be read unambiguously (see `isAmbiguousNumberText`). */
 export function ambiguousCells(
   cells: readonly (readonly string[])[],
 ): { readonly row: number; readonly column: number }[] {
@@ -607,12 +607,12 @@ export function ambiguousCells(
   return result;
 }
 
-/** Розбирає буфер обміну Excel у прямокутник комірок. */
+/** Parses the Excel clipboard into a rectangle of cells. */
 export function parseTsv(text: string): ConstCell[][] {
   return parseTsvRaw(text).map((row) => row.map((field) => parseCellText(field)));
 }
 
-/** Буфер Excel → прямокутник РЯДКІВ без перетворень (для ключів: `01` не стає `1`). */
+/** Excel clipboard → rectangle of ROWS without conversions (for keys: `01` does not become `1`). */
 export function parseTsvRaw(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -662,14 +662,14 @@ export function parseTsvRaw(text: string): string[][] {
   }
   if (field !== '' || row.length > 0) endRow();
 
-  // Excel завершує буфер порожнім рядком.
+  // Excel ends the buffer with an empty line.
   while (rows.length > 0 && (rows[rows.length - 1] ?? []).every((f) => f.trim() === '')) rows.pop();
 
   const width = Math.max(0, ...rows.map((r) => r.length));
   return rows.map((r) => Array.from({ length: width }, (_, c) => r[c] ?? ''));
 }
 
-/** Сітка з довільним типом комірки (у діалозі — текст поля вводу). */
+/** Grid with an arbitrary cell type (in the dialog, the input field text). */
 export interface GridOf<T> {
   readonly rowKeys: readonly string[];
   readonly columnKeys: readonly string[] | null;
@@ -677,7 +677,7 @@ export interface GridOf<T> {
   readonly notes?: ConstNotes | undefined;
 }
 
-/** Нотатки, вирівняні за кількістю рядків (нові рядки — без коментарів). */
+/** Notes aligned to the row count (new rows have no comments). */
 export function padNotes(notes: ConstNotes | undefined, rowCount: number): ConstNotes | undefined {
   if (notes === undefined) return undefined;
   const rows = notes.rows.slice(0, rowCount);
@@ -685,14 +685,14 @@ export function padNotes(notes: ConstNotes | undefined, rowCount: number): Const
   return { rows, end: notes.end };
 }
 
-/** Нотатки без рядка `index` (разом із його коментарями). */
+/** Notes without row `index` (together with its comments). */
 export function dropNotesRow(notes: ConstNotes | undefined, index: number): ConstNotes | undefined {
   return notes === undefined ? undefined : { rows: notes.rows.filter((_, i) => i !== index), end: notes.end };
 }
 
 /**
- * Нотатки для нової сітки зі вставленої таблиці: коментарі переходять до рядків із тим самим ключем, коментарі в
- * кінці лишаються; решта пропадає (рядка більше немає) — діалог попередить про це за лічильником коментарів.
+ * Notes for a new grid from a pasted table: comments move to rows with the same key, trailing comments
+ * stay; the rest are dropped (the row is gone), and the dialog warns about this via the comment counter.
  */
 export function carryNotes(
   notes: ConstNotes | undefined,
@@ -710,9 +710,9 @@ export function carryNotes(
 }
 
 /**
- * Вставляє прямокутник у сітку з клітинки `(row, col)`; нові рядки й колонки
- * дістають імена `Key{n}` / `Col{n}`, порожні клітинки — `empty`. Для
- * однорівневої сітки колонка лише одна.
+ * Pastes a rectangle into the grid from cell `(row, col)`; new rows and columns
+ * get names `Key{n}` / `Col{n}`, empty cells get `empty`. For
+ * a single-level grid there is only one column.
  */
 export function pasteBlock<T>(
   grid: GridOf<T>,
@@ -749,7 +749,7 @@ export function pasteBlock<T>(
   return { rowKeys, columnKeys, cells, notes: padNotes(grid.notes, rowKeys.length) };
 }
 
-/** `pasteBlock` для готової сітки значень. */
+/** `pasteBlock` for a ready grid of values. */
 export function pasteIntoGrid(
   grid: ConstGrid,
   block: readonly (readonly ConstCell[])[],
@@ -760,9 +760,9 @@ export function pasteIntoGrid(
 }
 
 /**
- * Усю таблицю з Excel: перший стовпець — ключі рядків; перший рядок — ключі
- * колонок, якщо `columnHeaders`; без заголовків колонок і з двома стовпцями —
- * однорівнева мапа.
+ * The whole table from Excel: the first column holds row keys; the first row holds
+ * column keys if `columnHeaders`; without column headers and with two columns,
+ * a single-level map.
  */
 export function gridFromTsv(text: string, columnHeaders: boolean): ConstGrid | null {
   const grid = textGridFromTsv(text, columnHeaders);
@@ -774,14 +774,14 @@ export function gridFromTsv(text: string, columnHeaders: boolean): ConstGrid | n
   };
 }
 
-/** `gridFromTsv` у вигляді тексту комірок — як їх бачить користувач (неоднозначні числа лишаються як є). */
+/** `gridFromTsv` as cell text, as the user sees it (ambiguous numbers stay as is). */
 export function textGridFromTsv(text: string, columnHeaders: boolean): GridOf<string> | null {
   const raw = parseTsvRaw(text);
   if (raw.length === 0) return null;
   const width = raw[0]?.length ?? 0;
   if (width < 2) return null;
 
-  // ⛔ Ключі беруться з сирого тексту: `01`, `1.50` лишаються такими, як у Excel, а не числом.
+  // ⛔ Keys are taken from the raw text: `01`, `1.50` stay as in Excel, not as a number.
   const block = raw.map((row) => row.map((field) => pastedCellText(field)));
   const keyOf = (field: string | undefined): string => (field ?? '').trim();
   const keys = raw.map((row) => keyOf(row[0]));
@@ -812,7 +812,7 @@ function freshKey(existing: readonly string[], prefix: string): string {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Перевірка сітки
+// Grid validation
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface ConstGridIssue {
@@ -821,7 +821,7 @@ export interface ConstGridIssue {
   readonly index: number;
 }
 
-/** Порожні й повторні ключі — літерал із ними не побудувати. */
+/** Empty and duplicate keys: a literal with them cannot be built. */
 export function gridIssues(grid: ConstGrid): ConstGridIssue[] {
   const issues: ConstGridIssue[] = [];
   const check = (keys: readonly string[], axis: 'row' | 'column'): void => {
@@ -838,23 +838,23 @@ export function gridIssues(grid: ConstGrid): ConstGridIssue[] {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Пошук літерала під курсором
+// Finding the literal under the cursor
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface ConstRange {
-  /** Ім'я константи. */
+  /** Constant name. */
   readonly name: string;
-  /** Початок `const`. */
+  /** Start of `const`. */
   readonly declarationStart: number;
-  /** Початок літерала (`{`). */
+  /** Start of the literal (`{`). */
   readonly start: number;
-  /** Кінець літерала (після `}`), виключно. */
+  /** End of the literal (after `}`), exclusive. */
   readonly end: number;
 }
 
 /**
- * Літерал `const`-мапи під курсором: курсор у межах оголошення від `const` до
- * `;` (включно). Скалярні константи й курсор поза ними дають `null`.
+ * The `const` map literal under the cursor: the cursor within a declaration from `const` to
+ * `;` (inclusive). Scalar constants and a cursor outside them yield `null`.
  */
 export function findConstAt(text: string, offset: number): ConstRange | null {
   const lexed = tokenize(text);

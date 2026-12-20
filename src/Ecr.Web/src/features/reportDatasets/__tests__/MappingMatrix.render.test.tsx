@@ -8,9 +8,9 @@ import { addSource, newSource, setMap, specFromTable, updateSource, type Dataset
 import { MappingMatrix } from '../MappingMatrix';
 
 /**
- * Швидкість вводу в редакторі набору. Знайдено людиною на стенді: у наборі з двох сотень колонок кожне натискання
- * клавіші в будь-якому полі перемальовувало всі рядки матриці. Тут рахується, скільки разів матриця малює напис
- * клітинки (`mapText` кличе лише рядок): незачеплений рядок не має малюватися знову.
+ * Input speed in the dataset editor. Found by a person on the stand: in a dataset of two hundred columns every key
+ * press in any field redrew all matrix rows. Here we count how many times the matrix draws a cell
+ * label (`mapText` is called only by a row): an untouched row must not be redrawn.
  */
 const drawn = vi.hoisted(() => ({ count: 0 }));
 
@@ -86,7 +86,7 @@ describe('MappingMatrix: що перемальовується', () => {
   it('поле поза матрицею і поле коду нової колонки не малюють рядки знову', async () => {
     const user = userEvent.setup();
     render(<Harness />);
-    // Три колонки, зіставлені в джерелі 1: по одному напису на рядок.
+    // Three columns mapped in source 1: one label per row.
     expect(drawn.count).toBe(3);
 
     drawn.count = 0;
@@ -102,13 +102,13 @@ describe('MappingMatrix: що перемальовується', () => {
     drawn.count = 0;
 
     await user.click(screen.getByRole('button', { name: 'map-one-cell' }));
-    // Рядок Volume: клітинка джерела 1 і щойно задана клітинка джерела 2.
+    // The Volume row: the source 1 cell and the just-set source 2 cell.
     expect(drawn.count).toBe(2);
     expect(screen.getByRole('button', { name: /^Volume, source 2\. Land\.Intake2: Volume$/ })).toBeTruthy();
 
     drawn.count = 0;
     await user.click(screen.getByRole('button', { name: 'type-in-label' }));
-    // Підпис джерела входить у назву кожної клітинки для читача екрана — тут рядки малюються знову, і це правильно.
+    // The source label is part of the name of each cell for the screen reader — rows are redrawn here, and that is correct.
     expect(drawn.count).toBe(4);
   });
 });

@@ -36,11 +36,11 @@ import {
 export interface ConstTableDialogProps {
   readonly opened: boolean;
   readonly onClose: () => void;
-  /** Літерал мапи (`{ … }`) під курсором. */
+  /** Map literal (`{ … }`) under the cursor. */
   readonly literal: string;
-  /** Ім'я константи — лише для заголовка. */
+  /** Constant name, used only for the title. */
   readonly constName?: string;
-  /** «Застосувати»: новий текст літерала в канонічному форматі. */
+  /** "Apply": the new literal text in canonical format. */
   readonly onApply: (literal: string) => void;
 }
 
@@ -81,7 +81,7 @@ function parseErrorText(code: ConstParseErrorCode): string {
 
 function Editor(props: {
   readonly initial: TextGrid;
-  /** Скільки коментарів було в літералі — щоб попередити, якщо «Застосувати» якісь прибере. */
+  /** How many comments the literal had, to warn if "Apply" removes any. */
   readonly initialComments: number;
   readonly onApply: (literal: string) => void;
   readonly onClose: () => void;
@@ -355,7 +355,7 @@ function Editor(props: {
   );
 }
 
-/** Редагування `const`-мапи сіткою (план 13.5). */
+/** Edits a `const` map as a grid (plan 13.5). */
 export function ConstTableDialog(props: ConstTableDialogProps): JSX.Element {
   const parsed = useMemo(
     () => (props.opened ? parseConstLiteral(props.literal) : null),

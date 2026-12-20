@@ -8,10 +8,10 @@ import { fetchSourceEventMaps } from '@/features/sources/sourceEventsApi';
 import { testTheme } from '@/test/render';
 
 /**
- * Мапінги подій сутності: стани «помилка», «порожньо», «завантаження»
- * (`ФВ-14.22`). Панель отримує ГОТОВИЙ результат запиту від вкладки, тож
- * обгортка нижче робить той самий запит, що й `SourceEventsTab`, а панель
- * перевіряється на справжньому `UseQueryResult`, а не на вигаданому об'єкті.
+ * Entity event mappings: "error", "empty", "loading" states
+ * (`ФВ-14.22`). The panel receives a READY query result from the tab, so
+ * the wrapper below makes the same request as `SourceEventsTab`, and the panel
+ * is checked on a real `UseQueryResult`, not on a made-up object.
  */
 configure({ asyncUtilTimeout: 10_000 });
 

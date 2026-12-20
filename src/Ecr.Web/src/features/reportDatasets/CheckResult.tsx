@@ -21,7 +21,7 @@ function levelLabel(level: DatasetDiagnostic['level']): string {
   }
 }
 
-/** Результат перевірки: зауваження з місцем; клік по зауваженню з джерелом і колонкою виділяє клітинку матриці. */
+/** Check result: remarks with a location; a click on a remark with a source and column selects the matrix cell. */
 export function CheckResult({ checked, onGoTo }: { readonly checked: DatasetCheckState; readonly onGoTo: (cell: CellRef) => void }): JSX.Element {
   const errors = checked.diagnostics.filter((diagnostic) => diagnostic.level === 'Error').length;
   const firstCell =

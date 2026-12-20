@@ -9,11 +9,11 @@ import { jobKindLabel } from '@/features/workflow/jobLabel';
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ P-1124-4 (слово людини 24.11: «перевір фільтри щоб вони дійсно працювали»): «Event type» був вільним текстом,
- * а сервер шукає ТОЧНИЙ код (`EventType = @eventType`) — набране «Access denied» давало порожній журнал. Тепер це
- * вибір із типів, що є у вікні (`/audit/security/event-types`), підписом мовою інтерфейсу; у запит іде код.
+ * ✎ P-1124-4 (human's word 24.11: «check the filters so that they really work»): «Event type» was free text,
+ * and the server searches for the EXACT code (`EventType = @eventType`) — a typed «Access denied» gave an empty journal. Now it is
+ * a select from the types present in the window (`/audit/security/event-types`), labelled in the interface language; the code goes into the request.
  *
- * Мутація (локально): повернути `TextInput` — тест червоніє (немає варіанта «Access denied» у переліку).
+ * Mutation (local): bring back `TextInput` — the test goes red (no «Access denied» option in the list).
  */
 function respond(seen: string[]): void {
   vi.stubGlobal(
@@ -67,7 +67,7 @@ describe('SecurityEventsPanel: фільтр «Event type» — вибір, а н
     );
 
     await screen.findByRole('table', {}, { timeout: 60_000 });
-    // ✎ AC-3 (C-10): «Details» — список «назва: значення» з назвами словами (мутація: рядок `key: value · …` — червоне).
+    // ✎ AC-3 (C-10): «Details» — a «name: value» list with names in words (mutation: a `key: value · …` string — red).
     expect([...document.querySelectorAll('[data-audit-detail-row]')].map((row) => row.textContent)).toStrictEqual([
       `Job: ${jobKindLabel('IConsistencyCheckJob')}`,
       'Reason: oji',
@@ -77,7 +77,7 @@ describe('SecurityEventsPanel: фільтр «Event type» — вибір, а н
     );
 
     const user = userEvent.setup();
-    // Поле — за рядом фільтрів журналу (тест каталогу не вантажить, тож підпис — позначка ключа).
+    // The field is behind the journal filter row (the catalog is not loaded in the test, so the label is the key marker).
     const field = document.querySelector<HTMLInputElement>('[data-audit-filter-row="security"] input');
     expect(field).not.toBeNull();
     expect(field?.readOnly === true || field?.getAttribute('aria-haspopup') === 'listbox').toBe(true);

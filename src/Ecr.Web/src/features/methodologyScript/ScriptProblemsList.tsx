@@ -6,11 +6,11 @@ import type { ScriptDiagnosticDto } from './types';
 
 export interface ScriptProblemsListProps {
   readonly diagnostics: readonly ScriptDiagnosticDto[];
-  /** Клік по проблемі: перейти до позиції в редакторі (1-базові рядок і колонка). */
+  /** Click on a problem: go to the position in the editor (1-based line and column). */
   readonly onJump: (line: number, column: number) => void;
 }
 
-/** Перелік діагностик скрипта; клік веде до рядка. */
+/** List of script diagnostics; a click leads to the line. */
 export function ScriptProblemsList({ diagnostics, onJump }: ScriptProblemsListProps): JSX.Element {
   if (diagnostics.length === 0) {
     return <Text c="dimmed">{t('methodologyScript.problems.none')}</Text>;

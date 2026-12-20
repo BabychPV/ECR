@@ -16,8 +16,8 @@ import {
 import type { SourceEventMap } from '../sourceEventsApi';
 
 /**
- * Модель форми мапінгу подій (HSE301 A6-UI): перевірки до надсилання дзеркалять правила обробника (§4.7.3), а
- * тіла `POST`/`PUT` — рівно ті поля, які читає сервер.
+ * Event mapping form model (HSE301 A6-UI): pre-submit checks mirror the handler rules (§4.7.3), and
+ * the `POST`/`PUT` bodies hold exactly the fields the server reads.
  */
 
 const Columns: MapColumn[] = [
@@ -28,7 +28,7 @@ const Columns: MapColumn[] = [
   { id: 5, code: 'Comment', header: 'Comment', dataType: 'String', lookupRegistryDefId: null, unitId: null },
 ];
 
-/** Мінімальна правильна форма: документ, таблиця, `$start`/`$end` на Date-колонки. */
+/** Minimal correct form: document, table, `$start`/`$end` on Date columns. */
 function valid(patch: Partial<MapFormState> = {}): MapFormState {
   return {
     ...emptyForm(),
@@ -227,8 +227,8 @@ describe('тіла запитів', () => {
     expect(toggleActiveRequest({ ...Stored, isActive: false }).isActive).toBe(true);
   });
 
-  // AN-40 / L9-06: пауза з рядка переліку несе версію цього рядка — застарілий кеш дає 409, а не мовчки відкочує
-  // чужу правку полів. Новий мапінг версії не має.
+  // AN-40 / L9-06: a pause from a list row carries that row's version: a stale cache gives 409 rather than silently rolling back
+  // someone else's field edit. A new mapping has no version.
   it('пауза й PUT несуть rowVersion мапінгу, новий мапінг — null', () => {
     expect(toggleActiveRequest(Stored).rowVersion).toBe('00000000000007D1');
     expect(toUpdateRequest(formFromMap({ ...Stored, rowVersion: 'ABCD' })).rowVersion).toBe('ABCD');

@@ -50,7 +50,7 @@ describe('контекст підказок із наявних API', () => {
     const named = outline({ tables: [outlineTable('T', null, 'OTHER')] });
     expect(templatesToRead(named, templates).map((t) => t.code)).toEqual(['OTHER']);
 
-    // Невідомий код шаблону не лишає редактор без колонок: беруться всі неархівні.
+    // An unknown template code does not leave the editor without columns: all non-archived ones are taken.
     const unknown = outline({ tables: [outlineTable('T', null, 'NOPE')] });
     expect(templatesToRead(unknown, templates)).toHaveLength(2);
     expect(namedTemplateCodes(named)).toEqual(['OTHER']);
