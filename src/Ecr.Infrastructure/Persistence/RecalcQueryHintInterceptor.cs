@@ -11,7 +11,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// <c>OPTION (MAXDOP n)</c>, with n from <see cref="MaxDopKey"/>, capped by the server/database MAXDOP (never raised above
 /// it; 0 — no hint). Batches, writes and commands that already carry <c>OPTION (</c> are left as they are.
 /// </summary>
-public sealed class RecalcQueryHintInterceptor(int maxDop) : DbCommandInterceptor
+public sealed partial class RecalcQueryHintInterceptor(int maxDop) : DbCommandInterceptor
 {
     /// <summary>Configuration key of the hint.</summary>
     public const string MaxDopKey = "Jobs:Recalculation:QueryMaxDop";
@@ -39,9 +39,26 @@ public sealed class RecalcQueryHintInterceptor(int maxDop) : DbCommandIntercepto
             span = end < 0 ? [] : span[(end + 1)..].TrimStart();
         }
 
-        return span.StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)
-               || span.StartsWith("WITH", StringComparison.OrdinalIgnoreCase);
+        if (!span.StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)
+            && !span.StartsWith("WITH", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        // #1358 review: a statement-level IF/BEGIN/WHILE/GOTO/EXEC (at the start of a line) makes it a batch even without ';'
+        // — no hint. CASE ... END is an expression and keeps the hint (END is not a keyword here). Bracketed identifiers
+        // ([If], [Exec]) are column names, not keywords.
+        var bare = BracketedIdentifier().Replace(commandText, string.Empty);
+        return !ControlFlowKeyword().IsMatch(bare);
     }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\[[^\]]*\]")]
+    private static partial System.Text.RegularExpressions.Regex BracketedIdentifier();
+
+    [System.Text.RegularExpressions.GeneratedRegex(
+        @"^\s*(BEGIN|IF|EXEC|EXECUTE|GOTO|WHILE)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Multiline)]
+    private static partial System.Text.RegularExpressions.Regex ControlFlowKeyword();
 
     /// <summary>Appends the hint when the command is a candidate and the effective DOP is positive.</summary>
     /// <param name="commandText">Command text.</param>

@@ -2236,7 +2236,9 @@ public sealed partial class RecalculationJob(
     /// PR4 (SQL profile Q1): the tables of a template version with their columns. The old single query with
     /// <c>Include(Columns)</c> produced a cartesian product (about 15 thousand rows per call, 495 thousand per press) and ran
     /// once per execution. Now split queries, cached per template version AND revision (a published change or a draft edit
-    /// bumps the revision, and <c>IMetadataCache.InvalidateAsync</c> drops it). The cached tables are read-only.
+    /// bumps the revision, and <c>IMetadataCache.InvalidateAsync</c> drops it).
+    /// ⚠ The cached TableDef/ColumnDef entities (AsNoTracking) are SHARED by all jobs of the process: read them, never
+    /// modify or attach them.
     /// </summary>
     private Task<List<Domain.Entities.Configuration.TableDef>> VersionTablesAsync(int templateVersionId, CancellationToken ct)
     {

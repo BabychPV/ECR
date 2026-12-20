@@ -135,7 +135,6 @@ public sealed class StaleMapQueryHintInterceptor(int maxDop) : DbCommandIntercep
         }
     }
 
-    /// <summary>Серверний не прочитався (каталог не видно) — межа невідома; MAXDOP бази без рядка — «не задано».</summary>
     /// <summary>Server/database MAXDOP of the connection, cached for <see cref="ServerDopTtl"/> (shared with the recalculation hint).</summary>
     internal static ServerDop? ServerDopOf(DbConnection connection, DbTransaction? transaction)
     {
@@ -162,6 +161,7 @@ public sealed class StaleMapQueryHintInterceptor(int maxDop) : DbCommandIntercep
         return dop;
     }
 
+    /// <summary>Серверний не прочитався (каталог не видно) — межа невідома; MAXDOP бази без рядка — «не задано».</summary>
     private static ServerDop? ToDop(DbDataReader reader)
         => reader.IsDBNull(0) ? null : new ServerDop(reader.GetInt32(0), reader.IsDBNull(1) ? 0 : reader.GetInt32(1));
 

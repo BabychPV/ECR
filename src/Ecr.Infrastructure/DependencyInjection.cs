@@ -282,7 +282,15 @@ public static class DependencyInjection
         services.AddScoped<IUnitStore, UnitStore>();
         services.AddScoped<IWhereUsedStore, WhereUsedStore>();
         services.AddScoped<IUserPreferenceStore, UserPreferenceStore>();
-        services.AddScoped<IMethodologyStore, MethodologyStore>();
+        // PR4b (W6): methodology reads of calculation jobs cached per methodology revision, bounded by configuration.
+        services.AddSingleton(_ => new MethodologyReadCache(
+            long.TryParse(configuration[MethodologyReadCache.MaxBytesKey], System.Globalization.CultureInfo.InvariantCulture, out var maxBytes)
+                ? maxBytes
+                : MethodologyReadCache.DefaultMaxBytes));
+        services.AddScoped<IMethodologyStore>(sp => new MethodologyStore(sp.GetRequiredService<EcrDbContext>())
+        {
+            ReadCache = sp.GetRequiredService<MethodologyReadCache>(),
+        });
         services.AddScoped<IRowActivityFilterSource, RowActivityFilterSource>();
         services.AddScoped<IRuleCoverageReader, RuleCoverageReader>();
         services.AddScoped<IColumnPathMapper, ColumnPathMapper>();
