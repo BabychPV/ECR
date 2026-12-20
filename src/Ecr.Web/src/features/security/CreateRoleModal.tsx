@@ -13,27 +13,27 @@ import { useOpenGeneration } from '@/features/security/useOpenGeneration';
 interface CreateRoleModalProps {
   opened: boolean;
   onClose: () => void;
-  /** Повний каталог прав, відсортований за кодом. */
+  /** The full rights catalog, sorted by code. */
   permissions: PermissionCatalogItem[];
   permissionCatalogError: Error | null;
   onRetry: () => void;
-  /** LOW: після створення сторінка обирає нову роль у списку (код — як введено, без пробілів по краях). */
+  /** LOW: after creation the page selects the new role in the list (the code — as entered, without surrounding spaces). */
   onCreated?: (code: string) => void;
 }
 
 /**
- * Діалог «New role» (`ФВ-6.3`).
+ * The "New role" dialog (`ФВ-6.3`).
  *
- * ⛔ Живий дефект (2026-09-24, замір на стенді): чернетка діалогу (код, назва
- * трьома мовами, права) була станом `SecurityPage`, тож КОЖЕН символ
- * перерендерював сторінку разом із матрицею ролей × 41 право — медіана
- * 97–120 мс на символ (dev) проти 28–52 мс у решті діалогів. Той самий клас
- * дефекту, що вже знятий на `TemplateVersionPage` (`LocalDraft.tsx`).
- * Тепер сторінка знає лише «відкрито/закрито», а чернетка живе в
- * `CreateRoleForm` нижче.
+ * ⛔ A live defect (2026-09-24, measured on the stand): the dialog draft (code, name
+ * in three languages, rights) was `SecurityPage` state, so EVERY character
+ * re-rendered the page together with the roles × 41 rights matrix — median
+ * 97–120 ms per character (dev) against 28–52 ms in the other dialogs. The same defect class
+ * that was already removed on `TemplateVersionPage` (`LocalDraft.tsx`).
+ * Now the page knows only "open/closed", and the draft lives in
+ * `CreateRoleForm` below.
  *
- * ⚠ Скидання чернетки при Cancel/закритті (аудит-пас 5) тепер структурне:
- * кожне відкриття монтує нову, порожню форму (`useOpenGeneration`).
+ * ⚠ Resetting the draft on Cancel/close (audit pass 5) is now structural:
+ * every opening mounts a new, empty form (`useOpenGeneration`).
  */
 export function CreateRoleModal({
   opened,
@@ -73,8 +73,8 @@ function CreateRoleForm({
   const [roleName, setRoleName] = useState<LocalizedValue>({});
   const [rolePermissions, setRolePermissions] = useState<string[]>([]);
 
-  // ⚠ Права обираються з тих, що вже оголошені: вигадати право на клієнті
-  // не можна, сервер приймає лише коди з каталогу.
+  // ⚠ Rights are chosen from those already declared: a right cannot be invented on the client,
+  // the server accepts only codes from the catalog.
   const createRole = useMutation({
     mutationFn: () =>
       apiFetch<RoleIdResponse>('/api/v1/roles', {
@@ -113,12 +113,12 @@ function CreateRoleForm({
         {t('security.permissionsHint')}
       </Text>
 
-      {/* ⚠ Перелік — це ПОВНИЙ каталог (директива №11, T2), а не перетин
-          того, що вже оголошено в наявних ролях: право без жодного носія
-          інакше не можна було б призначити НІКОМУ. */}
-      {/* ⛔ Каталог не приїхав — причина замість порожнього місця, і «Зберегти»
-          вимкнено: роль без прав, збережена тому, що прапорців не було, —
-          не вибір адміністратора. */}
+      {/* ⚠ The list is the FULL catalog (directive №11, T2), not an intersection
+          of what is already declared in the existing roles: a right with no holder
+          could otherwise not be assigned to ANYONE. */}
+      {/* ⛔ The catalog did not arrive — a reason instead of an empty space, and "Save"
+          disabled: a role without rights, saved because there were no checkboxes, is
+          not the administrator's choice. */}
       <ErrorAlert error={permissionCatalogError} onRetry={onRetry} />
       <ScrollArea h={220}>
         <Stack gap="xs">
@@ -127,9 +127,9 @@ function CreateRoleForm({
               key={permission.code}
               label={
                 <Group gap="xs" wrap="nowrap">
-                  {/* ⚠ Той самий підпис, що в матриці (`U-11`). */}
+                  {/* ⚠ The same label as in the matrix (`U-11`). */}
                   <PermissionCaption code={permission.code} />
-                  {/* ⚠ Небезпечні позначені ОКРЕМО (ФВ-6.12, D-40). */}
+                  {/* ⚠ Dangerous ones are marked SEPARATELY (ФВ-6.12, D-40). */}
                   {permission.isDangerous && (
                     <Badge size="xs" color="statusError" variant="light">
                       {t('security.dangerousMark')}
@@ -139,9 +139,9 @@ function CreateRoleForm({
               }
               checked={rolePermissions.includes(permission.code)}
               onChange={(event) => {
-                // ⛔ `event.currentTarget` React обнуляє одразу після
-                // обробника, а під `StrictMode` апдейтер кличеться ДВІЧІ —
-                // читати його ліниво в апдейтері означало `TypeError`.
+                // ⛔ React nulls `event.currentTarget` right after
+                // the handler, and under `StrictMode` the updater is called TWICE —
+                // reading it lazily in the updater meant a `TypeError`.
                 const checked = event.currentTarget.checked;
 
                 setRolePermissions((current) =>
@@ -165,8 +165,8 @@ function CreateRoleForm({
           }
           loading={createRole.isPending}
           onClick={() => {
-            // ⛔ B145b: діалог, що закривається (ще ~200 мс у DOM, форма з тими самими значеннями), і запит
-            // у польоті не створюють удруге — зонд: другий клік слав другий `POST /roles` з тим самим тілом.
+            // ⛔ B145b: a closing dialog (still ~200 ms in the DOM, the form with the same values) and a request
+            // in flight do not create it a second time — probe: the second click sent a second `POST /roles` with the same body.
             if (!opened || createRole.isPending) return;
 
             createRole.mutate();

@@ -2,10 +2,10 @@ import { describe, it, expect } from 'vitest';
 import { createUserBody } from '@/features/security/createUserBody';
 
 /**
- * Тіло запиту на створення користувача.
+ * Request body for creating a user.
  *
- * ⛔ Три дефекти жили саме тут, і всі три мовчазні. Перевіряється **склад
- * тіла** — те, що побачить сервер, — а не «форма відкрилася».
+ * ⛔ Three defects lived exactly here, and all three are silent. What is verified is the **composition
+ * of the body** — what the server will see — not "the form opened".
  */
 describe('Тіло запиту на створення користувача', () => {
   const local = {
@@ -14,22 +14,22 @@ describe('Тіло запиту на створення користувача',
     provider: 'Local',
     sid: '',
 
-    // Значення-заповнювач: тест перевіряє, що поле ДОЇЖДЖАЄ до сервера, а не
-    // якийсь конкретний пароль.
+    // Placeholder value: the test checks that the field REACHES the server, not
+    // some particular password.
     oneTimePassword: 'one-time-placeholder',
     email: ' ivanov@example.com ',
     roleCodes: ['DataEntry'],
   };
 
   it('A7-60: разовий пароль локального запису йде в запиті', () => {
-    // ⛔ До виправлення тут стояв жорсткий `null`, а обробник вимагає пароль
-    // для локального запису: вибір «Local» + «Зберегти» давав 422 ЗАВЖДИ.
+    // ⛔ Before the fix there was a hard `null` here, while the handler requires a password
+    // for a local account: choosing "Local" + "Save" ALWAYS gave 422.
     expect(createUserBody(local).initialPassword).toBe('one-time-placeholder');
   });
 
   it('A7-60: доменний запис пароля не несе', () => {
-    // ⚠ Пароль доменного користувача живе в каталозі; друга його копія тут
-    // була б і зайвою, і небезпечною.
+    // ⚠ The password of a domain user lives in the catalogue; a second copy of it here
+    // would be both superfluous and dangerous.
     const domain = { ...local, provider: 'Windows', sid: 'S-1-5-21-1' };
 
     expect(createUserBody(domain).initialPassword).toBeNull();
@@ -37,19 +37,19 @@ describe('Тіло запиту на створення користувача',
   });
 
   it('A7-61: ролі йдуть у запиті', () => {
-    // ⛔ `null` тут означав «створити без жодного права», а призначити роль
-    // потім не було чим.
+    // ⛔ `null` here meant "create without any right", and there was nothing to assign a role
+    // afterwards.
     expect(createUserBody(local).roleCodes).toEqual(['DataEntry']);
   });
 
   it('A7-62: адреса йде в запиті й обрізається від пробілів', () => {
-    // ⛔ Без адреси `NotificationJob` не має кому надсилати.
+    // ⛔ Without an address `NotificationJob` has nobody to send to.
     expect(createUserBody(local).email).toBe('ivanov@example.com');
   });
 
   it('порожні поля стають null, а не порожніми рядками', () => {
-    // ⚠ Порожній рядок і «не задано» — різні стани. Перший пройшов би
-    // перевірку «пошта є» і дав би адресата, якому нічого не надсилається.
+    // ⚠ An empty string and "not set" are different states. The first would pass
+    // the "email present" check and give a recipient to whom nothing is sent.
     const bare = { ...local, email: '   ', roleCodes: [], displayName: '  ' };
     const body = createUserBody(bare);
 

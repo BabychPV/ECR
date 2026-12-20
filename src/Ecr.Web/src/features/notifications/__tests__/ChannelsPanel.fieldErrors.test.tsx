@@ -6,8 +6,8 @@ import { ChannelsPanel } from '@/features/notifications/ChannelsPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * C-05 (тестер 06.12) і огляд b3716df70: відмова збереження каналу — під полем, яке назвав сервер; відмова БЕЗ
- * відомого поля — рядком над формою, а не під довільним полем «Name».
+ * C-05 (tester 06.12) and review b3716df70: a channel save failure — under the field the server named; a failure WITHOUT
+ * a known field — as a line above the form, not under an arbitrary "Name" field.
  */
 
 function json(body: unknown, status = 200): Response {

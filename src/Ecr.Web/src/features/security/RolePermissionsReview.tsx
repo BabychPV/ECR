@@ -12,18 +12,18 @@ import { permissionLabel } from './permissionLabel';
 import { roleLabel } from './roleLabel';
 import { SecurityIcon } from './securityIcons';
 
-/** Ключ `409`: набір прав ролі змінили після того, як його прочитали (`ReplaceRolePermissionsHandler`). */
+/** The `409` key: the role's permission set was changed after it was read (`ReplaceRolePermissionsHandler`). */
 const StaleKey = 'err.ECR-SEC-0409.permissionsStale';
 
 /**
- * Попередній перегляд і збереження нового набору прав власної ролі (рішення людини 08.11, (v)).
+ * Preview and saving of the new permission set of one's own role (human decision 08.11, (v)).
  *
- * ⛔ Спершу вплив, потім запис: хто з носіїв що отримає і що втратить (підсумковий доступ до → після, з
- * урахуванням інших ролей людини), які групи зачеплено. Додані небезпечні права — окремий прапорець
- * підтвердження: без нього «Save» вимкнено, а сервер однаково відмовить (409).
+ * ⛔ Impact first, then the write: who among the holders gets what and loses what (effective access before → after,
+ * taking the person's other roles into account), which groups are affected. Added dangerous permissions - a separate
+ * confirmation flag: without it "Save" is disabled, and the server will refuse anyway (409).
  *
- * ⚠ Версія для `If-Match` — з цього перегляду; а що перегляд показує САМЕ той набір, від якого почалася правка,
- * звіряє `base` (права ролі на момент натиску «Edit permissions»): інакше чужа правка між ними затерлася б мовчки.
+ * ⚠ The version for `If-Match` comes from this preview; and that the preview shows EXACTLY the set the edit started from
+ * is checked by `base` (the role's permissions at the moment "Edit permissions" was pressed): otherwise someone else's edit in between would be overwritten silently.
  */
 export function RolePermissionsReview({
   role,
@@ -33,9 +33,9 @@ export function RolePermissionsReview({
   onSaved,
 }: {
   role: RoleView;
-  /** Права ролі на момент початку правки. */
+    /** Role permissions at the moment the edit started. */
   base: readonly string[];
-  /** Новий повний набір. */
+    /** The new full set. */
   next: readonly string[];
   onClose: () => void;
   onSaved: () => void;
@@ -77,7 +77,7 @@ export function RolePermissionsReview({
     },
     onError: (error) => {
       if (error instanceof EcrApiError && error.problem.extensions2?.['messageKey'] === StaleKey) {
-        // ⚠ Каталожний текст із НАЗВОЮ ролі, а не кодом із подробиць сервера (свіжий погляд 09.11, P3).
+                // ⚠ A catalog text with the role NAME, not a code from the server details (fresh look 09.11, P3).
         setConflict(t('err.ECR-SEC-0409.permissionsStale', { code: roleLabel(role) }));
         return;
       }
@@ -85,7 +85,7 @@ export function RolePermissionsReview({
     },
   });
 
-  // ФВ-14.26: спінер «Save» — із затримкою, не з першого кадру (храповик pendingSpinner).
+    // ФВ-14.26: the "Save" spinner - with a delay, not from the first frame (pendingSpinner ratchet).
   const saving = usePendingLoading(save.isPending);
   const dangerous = preview.data?.addedDangerous ?? [];
   const blocked = changedMeanwhile || conflict !== null || (dangerous.length > 0 && !confirmed);
@@ -102,8 +102,8 @@ export function RolePermissionsReview({
         {(data) => (
           <Stack gap="md" data-testid="role-impact">
             {changedMeanwhile ? (
-              // ✎ debt-1109 v-P3 (F13 p216): застарілу чернетку порівнювати з НОВІШИМ серверним набором не можна —
-              // «1 added, 1 removed» читалось як «я прибрав Export». Тут — що змінив хтось інший (база → сервер).
+                            // ✎ debt-1109 v-P3 (F13 p216): a stale draft must not be compared with the NEWER server set -
+                            // "1 added, 1 removed" read as "I removed Export". Here - what someone else changed (base → server).
               <ChangeList
                 title={t('security.roleChangedMeanwhileTitle', {
                   added: data.current.filter((code) => !base.includes(code)).length,
@@ -249,7 +249,7 @@ export function RolePermissionsReview({
                 loading={saving}
                 disabled={blocked || (data.added.length === 0 && data.removed.length === 0)}
                 onClick={() => {
-                  // ⛔ B149 (KIT §6.9): спінер вмикається лише через 100 мс — другий клік слав другий PUT.
+                                    // ⛔ B149 (KIT §6.9): the spinner turns on only after 100 ms - the second click sent a second PUT.
                   if (save.isPending) return;
                   save.mutate(data.version);
                 }}

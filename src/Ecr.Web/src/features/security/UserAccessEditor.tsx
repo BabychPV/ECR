@@ -26,42 +26,42 @@ import { DatedRoleNotices } from './DatedRoleNotices';
 import { roleLabel } from './roleLabel';
 
 /*
- * ⛔ Не прибирати як «невживаний експорт» (D-132, замір 2026-10-24). Rollup кладе модуль у спільний чанк за НАБОРОМ
- * входів, що його тягнуть. Цей лінивий чанк — єдиний вхід, що бере ядро `Combobox` (через `MultiSelect`) без `Select`, і
- * через нього ядро виїжджало з чанка `Select` в окремий `OptionsDropdown-*.js`: +0.4…0.5 КБ gzip файлової ціни на ~25
- * маршрутах із `Select`. Експорт лінивого входу Rollup зберігає, тож `Select` тепер у графі цього чанка, набори входів
- * ядра й `Select` збігаються, і ядро лягає в чанк `Select` (−0.5 КБ на тих маршрутах, жоден не важчий). Ціна —
- * чанк `Select` (~1.4 КБ) довантажується разом із цим діалогом. `manualChunks` тут гірший — див. `vite.config.ts`.
- * Перевірка: після `npm run build` у `dist/assets` немає `OptionsDropdown-*.js`.
+ * ⛔ Do not remove as an "unused export" (D-132, measured 2026-10-24). Rollup places a module in a shared chunk by the SET of
+ * entries that pull it in. This lazy chunk is the only entry that takes the `Combobox` core (via `MultiSelect`) without `Select`, and
+ * because of it the core moved out of the `Select` chunk into a separate `OptionsDropdown-*.js`: +0.4…0.5 KB gzip of per-file cost on ~25
+ * routes with `Select`. Rollup keeps the export of a lazy entry, so `Select` is now in this chunk's graph, the entry sets
+ * of the core and `Select` match, and the core lands in the `Select` chunk (−0.5 KB on those routes, none heavier). The cost is that the
+ * `Select` chunk (~1.4 KB) is loaded together with this dialog. `manualChunks` is worse here — see `vite.config.ts`.
+ * Check: after `npm run build` there is no `OptionsDropdown-*.js` in `dist/assets`.
  */
 export { Select as SelectChunkAnchor } from '@mantine/core';
 
-// ⚠ Розріз ефективного доступу (ФВ-6.16) — окремий чанк: у діалозі його не видно, доки адміністратор
-// не натисне кнопку, тож сторінка безпеки не платить за нього ні байтом.
+// ⚠ The effective-access breakdown (ФВ-6.16) is a separate chunk: it is not visible in the dialog until the administrator
+// presses the button, so the security page does not pay a single byte for it.
 const EffectiveAccessPanel = lazy(async () => ({
   default: (await import('./EffectiveAccessPanel')).EffectiveAccessPanel,
 }));
 
-/** Ключ `409`: заміна ролей лишила б систему без активного адміністратора (`ReplaceUserRolesHandler`). */
+/** Key `409`: replacing roles would leave the system without an active administrator (`ReplaceUserRolesHandler`). */
 const LastAdministratorKey = 'err.ECR-SEC-0409.lastAdministrator';
 
-/** Ключ `409`: призначення цієї ролі щойно змінив хтось інший (`UQ_RoleAssignment_User`, P1 08.11). */
+/** Key `409`: someone else has just changed this role assignment (`UQ_RoleAssignment_User`, P1 08.11). */
 const RoleAssignmentConflictKey = 'err.ECR-SEC-0409.roleAssignmentConflict';
 
 /**
- * Ролі й адреса наявного користувача.
+ * Roles and email of an existing user.
  *
- * ⛔ Двох дефектів тут було два, і обидва мовчазні.
+ * ⛔ There were two defects here, and both were silent.
  *
- * `A7-61`: способу призначити роль наявному користувачеві не існувало
- * **взагалі**. Ролі видавалися лише при створенні, а форма створення
- * надсилала порожній перелік — обліковий запис виходив працездатним на
- * вигляд і безправним насправді, і виправити це було нічим.
+ * `A7-61`: there was no way at all to assign a role to an existing
+ * user. Roles were granted only at creation, and the creation form
+ * sent an empty list — the account came out looking functional
+ * but actually without rights, and there was nothing to fix it with.
  *
- * `A7-62`: `User.Email` не присвоювався ніде в системі. `NotificationJob`
- * завжди отримував порожній перелік адресатів, тобто сповіщення (`ФВ-12`)
- * не надходили нікому, а перемикач алертів був вічно неактивним і виглядав
- * як налаштування, яке просто вимкнули.
+ * `A7-62`: `User.Email` was assigned nowhere in the system. `NotificationJob`
+ * always received an empty recipient list, so notifications (`ФВ-12`)
+ * reached nobody, and the alert toggle was permanently inactive and looked
+ * like a setting that had simply been turned off.
  */
 export function UserAccessEditor({
   user,
@@ -76,32 +76,32 @@ export function UserAccessEditor({
   const [selected, setSelected] = useState<string[]>([]);
   const [email, setEmail] = useState('');
 
-  // ⛔ UI-аудит, lane 1 (`lane1-roles-dropdown-traps-clicks.md`): `Escape`,
-  // клік по власному шеврону мультиселекту й клік деінде в діалозі не
-  // закривали список опцій ролей — лишався відкритим ПОВЕРХ Save/Cancel і
-  // перехоплював кліки, призначені для них. Причина не одна: (1) стоковий
-  // `MultiSelect.onClick` для `searchable` ЗАВЖДИ викликає `openDropdown()`
-  // (ніколи `toggleDropdown()`), тож клік по власному тоглу не міг
-  // закрити його; (2) `Modal`'s Escape — це window-level capture-listener
-  // (`use-modal.cjs`), який спрацьовує РАНІШЕ за будь-який React-обробник
-  // на вкладеному полі, тож покладатися на те, що дропдаун сам «встигне»
-  // зупинити його — крихко. Рішення: керуємо станом дропдауна САМІ
-  // (`dropdownOpened`/`onDropdownOpen`/`onDropdownClose`), вимикаємо
-  // `Modal.closeOnEscape`, поки він відкритий, і власний capture-обробник
-  // на `Escape`/клік перехоплює обидва випадки ДО того, як вони дійдуть до
-  // Save/Cancel чи до `Modal`. Клік ВСЕРЕДИНІ самого дропдауна (реальні
-  // опції, позначені `role="listbox"`/`role="option"` — стандартний ARIA-
-  // патерн Mantine `Combobox`, не деталь реалізації, що могла б змінитися
-  // непомітно) не займаємо: Mantine продовжує сама вибирати опцію.
+  // ⛔ UI audit, lane 1 (`lane1-roles-dropdown-traps-clicks.md`): `Escape`,
+  // a click on the multiselect's own chevron and a click elsewhere in the dialog did not
+  // close the role options list — it stayed open OVER Save/Cancel and
+  // intercepted clicks meant for them. There is more than one cause: (1) the stock
+  // `MultiSelect.onClick` for `searchable` ALWAYS calls `openDropdown()`
+  // (never `toggleDropdown()`), so a click on its own toggle could not
+  // close it; (2) `Modal`'s Escape is a window-level capture listener
+  // (`use-modal.cjs`) that fires BEFORE any React handler
+  // on a nested field, so relying on the dropdown to "catch up" and
+  // stop it on its own is fragile. Solution: we control the dropdown state OURSELVES
+  // (`dropdownOpened`/`onDropdownOpen`/`onDropdownClose`), turn off
+  // `Modal.closeOnEscape` while it is open, and our own capture handler
+  // on `Escape`/click intercepts both cases BEFORE they reach
+  // Save/Cancel or `Modal`. A click INSIDE the dropdown itself (the real
+  // options marked `role="listbox"`/`role="option"` — the standard ARIA
+  // pattern of Mantine `Combobox`, not an implementation detail that could change
+  // unnoticed) is left alone: Mantine keeps selecting the option itself.
   const [rolesOpened, setRolesOpened] = useState(false);
   const [showEffective, setShowEffective] = useState(false);
   const rolesFieldRef = useRef<HTMLDivElement>(null);
 
-  // ⛔ UI-аудит, lane 1: обраний перелік МІГ бути непорожнім і водночас не
-  // давати жодного права — роль без прав `AsyncBoundary`'s «ролей немає»
-  // (нижче) не бачить узагалі, бо з погляду мультиселекту роль ПРИЗНАЧЕНА.
-  // Адмін, що зняв єдину змістовну роль і додав замість неї порожню, не
-  // отримував жодного натяку, чому обліковий запис і далі нічого не бачить.
+  // ⛔ UI audit, lane 1: the selected list COULD be non-empty and at the same time
+  // grant no right at all — a role without rights is not seen by `AsyncBoundary`'s "no roles"
+  // (below) at all, because from the multiselect's point of view the role is ASSIGNED.
+  // An admin who removed the only meaningful role and added an empty one in its place
+  // got no hint as to why the account still sees nothing.
   const grantsNothing =
     selected.length > 0 &&
     selected.every((code) => {
@@ -115,9 +115,9 @@ export function UserAccessEditor({
     enabled: user !== null,
   });
 
-  // ⚠ Форма наповнюється тим, що ВЖЕ призначено. Порожній перелік на
-  // відкритті виглядав би як «ролей немає», і збереження мовчки відібрало б
-  // усі права.
+  // ⚠ The form is filled with what is ALREADY assigned. An empty list on
+  // opening would look like "no roles", and saving would silently take away
+  // all rights.
   useEffect(() => {
     if (assigned.data !== undefined) {
       setSelected(assigned.data);
@@ -129,14 +129,14 @@ export function UserAccessEditor({
     setEmail(user?.email ?? '');
   }, [user]);
 
-  // ФВ-6.14: області дії ролей — чернетка поверх збережених.
+  // ФВ-6.14: role scopes — a draft on top of the saved ones.
   const scopes = useUserRoleScopes(user?.id ?? null);
   const [scopeDraft, setScopeDraft] = useState<ScopeDraft>({});
-  // ✎ P-1201-DEPUTY (AC-7): строк дії обраних ролей; збережені безстрокові — без дат.
+  // ✎ P-1201-DEPUTY (AC-7): validity period of the selected roles; saved open-ended ones have no dates.
   const [datesDraft, setDatesDraft] = useState<DatesDraft>({});
   const [scopeError, setScopeError] = useState<{ code: string; text: string } | null>(null);
-  // `409 lastAdministrator` (захист останнього адміністратора при заміні ролей): текст — ще й під
-  // полем ролей, а не лише в тості, що зникає; поле отримує `aria-invalid` і опис помилки.
+  // `409 lastAdministrator` (protection of the last administrator when replacing roles): the text is also under
+  // the roles field, not only in a toast that disappears; the field gets `aria-invalid` and an error description.
   const [rolesError, setRolesError] = useState<string | null>(null);
   const baselineKey = JSON.stringify(scopes.baseline);
 
@@ -145,23 +145,23 @@ export function UserAccessEditor({
   }, [baselineKey]);
 
   /**
-   * Збереження ролей і адреси — ДВА незалежні записи, і другий може відмовити
-   * після першого.
+   * Saving roles and email are TWO independent writes, and the second may fail
+   * after the first.
    *
-   * ⛔ Аудит 2026-09-16 §10.8: часткова відмова не називалася й не оновлювала
-   * кеш. `onSuccess` не виконується, коли `mutationFn` кинув, тож при відмові
-   * `PUT …/email` (а вона реальна: адреса може вже належати іншому обліковому
-   * запису) кеш `['users']`/`['user-roles', id]` лишався зі СТАРИМИ ролями,
-   * хоча сервер уже застосував нові, — а адмін бачив лише текст про пошту.
-   * Найдорожчий наслідок — повторна спроба: він «виправляв» уже збережене,
-   * дивлячись на застарілий перелік, а `PUT …/roles` тут ПОВНА заміна.
+   * ⛔ Audit 2026-09-16 §10.8: a partial failure was neither named nor refreshed the
+   * cache. `onSuccess` does not run when `mutationFn` threw, so on a failure of
+   * `PUT …/email` (and it is real: the address may already belong to another
+   * account) the `['users']`/`['user-roles', id]` cache stayed with the OLD roles,
+   * although the server had already applied the new ones — and the admin saw only text about the email.
+   * The costliest consequence is a retry: they "fixed" what was already saved,
+   * looking at a stale list, and `PUT …/roles` here is a FULL replacement.
    *
-   * ⚠ Тому: (1) інвалідація живе в `onSettled` — вона про те, що на сервері
-   * ЩОСЬ змінилося, а не про те, чи все вдалося; (2) повідомлення про часткову
-   * відмову називає обидва факти — що збережено і що ні, — і робить це
-   * наявними рядками каталогу (новий рядок живе в сіді БД, поза цим пакетом);
-   * (3) діалог НЕ закривається, бо закрити його означало б сховати те, що
-   * лишилося незбереженим.
+   * ⚠ Therefore: (1) invalidation lives in `onSettled` — it is about the fact that something
+   * CHANGED on the server, not about whether everything succeeded; (2) the partial-failure message
+   * names both facts — what was saved and what was not — and does so
+   * with existing catalog strings (a new string lives in the DB seed, outside this package);
+   * (3) the dialog is NOT closed, because closing it would hide what
+   * remained unsaved.
    */
   const save = useMutation({
     onMutate: () => setRolesError(null),
@@ -197,8 +197,8 @@ export function UserAccessEditor({
       return result;
     },
 
-    // ⚠ Кеш перечитується в ОБОХ випадках: ролі вже змінено на сервері навіть
-    // тоді, коли другий запис відмовив.
+    // ⚠ The cache is re-read in BOTH cases: the roles have already been changed on the server even
+    // when the second write failed.
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: ['users'] });
       await queryClient.invalidateQueries({ queryKey: ['user-roles', user?.id] });
@@ -210,8 +210,8 @@ export function UserAccessEditor({
     },
     onError: (error) => {
       if (error instanceof PartialAccessSaveError) {
-        // ⚠ `statusWarning`, не `statusError`: частина роботи ЗРОБЛЕНА, і
-        // червоне «не вдалося» тут читалося б як «нічого не сталося».
+        // ⚠ `statusWarning`, not `statusError`: part of the work is DONE, and
+        // a red "failed" here would read as "nothing happened".
         notifications.show({
           color: 'statusWarning',
           message: `${t('security.accessSaved', { count: error.savedRoles })} · ${messageOf(error.cause)}`,
@@ -230,8 +230,8 @@ export function UserAccessEditor({
         setRolesError(messageOf(error));
       }
 
-      // ФВ-6.14: `403 noProjectManageGrant` / `422` про область — ще й біля
-      // поля тієї ролі, щоб було видно, ЯКУ область відхилено.
+      // ФВ-6.14: `403 noProjectManageGrant` / `422` about the scope — also next to
+      // that role's field, so it is visible WHICH scope was rejected.
       const problem = scopeProblem(error);
       if (problem !== null) {
         const code =
@@ -251,20 +251,20 @@ export function UserAccessEditor({
       opened={user !== null}
       onClose={onClose}
       title={`${t('security.access')} · ${user?.userName ?? ''}`}
-      // ⛔ lane 1: доки список ролей відкритий, `Escape` має закрити ЛИШЕ
-      // його — не весь діалог (`Modal`'s власний Escape інакше спрацював
-      // би раніше за capture-обробник нижче, дивись коментар вище).
+      // ⛔ lane 1: while the roles list is open, `Escape` must close ONLY
+      // it — not the whole dialog (`Modal`'s own Escape would otherwise fire
+      // before the capture handler below, see the comment above).
       closeOnEscape={!rolesOpened}
-      // fx-security-ux AC-0: три поля ряду (аркуші, період від/до) вміщаються в одну лінію лише в широкому діалозі.
+      // fx-security-ux AC-0: the row's three fields (sheets, period from/to) fit on one line only in a wide dialog.
       size="lg"
     >
-      {/* ⛔ lane 1: capture-обробники на ОБГОРТЦІ — щоб побачити клік/Escape
-          РАНІШЕ за Save/Cancel і за сам `MultiSelect`. Клік усередині поля
-          ролей чи в самому дропдауні (реальні опції, `role="listbox"`)
-          проходить далі без змін; будь-який інший клік, поки список
-          відкритий, лише закриває його й НЕ доходить до Save/Cancel — це і
-          є фікс «клік по Save під час відкритого списку не повинен обрати
-          роль», без другого кліка список уже не заважає. */}
+      {/* ⛔ lane 1: capture handlers on the WRAPPER — to see the click/Escape
+          BEFORE Save/Cancel and `MultiSelect` itself. A click inside the roles
+          field or in the dropdown itself (the real options, `role="listbox"`)
+          passes through unchanged; any other click while the list is
+          open only closes it and does NOT reach Save/Cancel — this is
+          the fix for "a click on Save while the list is open must not select
+          a role": without a second click the list no longer gets in the way. */}
       <div
         onClickCapture={(event) => {
           if (!rolesOpened) {
@@ -288,26 +288,26 @@ export function UserAccessEditor({
         }}
       >
       {/*
-       * ⛔ Невдалий запит ролей і справді порожній перелік раніше виглядали
-       * ОДНАКОВО: обидва малювали ту саму жовту пересторогу «ролей немає», і
-       * причину збою побачити не можна було нізвідки (`Q-254`). `AsyncBoundary`
-       * малює помилку (`ErrorAlert`, `role="alert"`) окремо від порожнього
-       * стану — той самий клас дефекту, що й `A7-04`.
+       * ⛔ A failed roles request and a genuinely empty list used to look
+       * THE SAME: both drew the same yellow "no roles" warning, and
+       * the cause of the failure could not be seen anywhere (`Q-254`). `AsyncBoundary`
+       * draws the error (`ErrorAlert`, `role="alert"`) separately from the empty
+       * state — the same defect class as `A7-04`.
        *
-       * ⛔ УВАГА (аудит UI, lane 1): тут НАВМИСНО немає `isEmpty` —
-       * `AsyncBoundary` без нього ніколи не підмінює дітей порожнім станом.
-       * Раніше `isEmpty={() => selected.length === 0}` перевіряв ЖИВИЙ стан
-       * форми, а не відповідь сервера: щойно адмін знімав останню роль-чіп
-       * у `MultiSelect`, `AsyncBoundary` миттю ховав САМ `MultiSelect` і
-       * малював натомість нередаговуваний текст — без жодного контролю,
-       * щоб додати роль назад. Єдиний вихід був «Cancel», що відкидав і цю
-       * зміну, і будь-яку іншу зроблену в тому самому сеансі (наприклад,
-       * правку email). Попередження нижче (`security.noRolesTitle`/
-       * `security.noRolesWarning`) лишається — тим самим текстом — але
-       * ПОРЯД із контролем, а не ЗАМІСТЬ нього (той самий рисунок, що вже
-       * working «Add grant» у `GrantsPanel.tsx`: кнопка стоїть ПОЗА
-       * `AsyncBoundary`, тож порожній перелік грантів так само не ховає
-       * спосіб додати перший).
+       * ⛔ ATTENTION (UI audit, lane 1): there is DELIBERATELY no `isEmpty` here —
+       * without it `AsyncBoundary` never replaces the children with an empty state.
+       * Previously `isEmpty={() => selected.length === 0}` checked the LIVE state
+       * of the form, not the server response: as soon as the admin removed the last role chip
+       * in `MultiSelect`, `AsyncBoundary` instantly hid the `MultiSelect` ITSELF and
+       * drew non-editable text instead — without any control
+       * to add a role back. The only way out was "Cancel", which discarded both this
+       * change and any other made in the same session (for example,
+       * an email edit). The warning below (`security.noRolesTitle`/
+       * `security.noRolesWarning`) stays — with the same text — but
+       * ALONGSIDE the control, not INSTEAD of it (the same pattern as the already
+       * working "Add grant" in `GrantsPanel.tsx`: the button sits OUTSIDE
+       * `AsyncBoundary`, so an empty grants list likewise does not hide
+       * the way to add the first one).
        */}
       <AsyncBoundary<string[]>
         isPending={user !== null && assigned.isPending}
@@ -340,13 +340,13 @@ export function UserAccessEditor({
                     size="sm"
                     style={{ cursor: 'pointer' }}
                     data-testid="roles-dropdown-toggle"
-                    // ⛔ lane 1: стоковий `rightSection`-шеврон не реагує
-                    // на клік узагалі (`rightSectionPointerEvents` за
-                    // умовчанням "none", коли `clearable` вимкнено) — тож
-                    // «клік по власному шеврону» раніше не робив НІЧОГО.
-                    // `stopPropagation` тут не дає кліку дійти до
-                    // обгортки `PillsInput`, чий власний `onClick` для
-                    // `searchable` ЗАВЖДИ відкриває (ніколи не закриває).
+                    // ⛔ lane 1: the stock `rightSection` chevron does not react
+                    // to a click at all (`rightSectionPointerEvents` defaults
+                    // to "none" when `clearable` is off) — so
+                    // "a click on its own chevron" used to do NOTHING.
+                    // `stopPropagation` here keeps the click from reaching the
+                    // `PillsInput` wrapper, whose own `onClick` for
+                    // `searchable` ALWAYS opens (never closes).
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={(event) => {
                       event.stopPropagation();
@@ -357,7 +357,7 @@ export function UserAccessEditor({
               />
             </div>
 
-            {/* ⛔ P1 08.11: сплила строкова роль — не «відсутня», а «expired <дата>, re-assign?». */}
+            {/* ⛔ P1 08.11: an expired role surfaced — not "missing", but "expired <date>, re-assign?". */}
             <DatedRoleNotices
               userId={user?.id ?? null}
               selected={selected}
@@ -377,13 +377,13 @@ export function UserAccessEditor({
             />
 
             {/*
-             * ⛔ НЕ `<Alert>`: Mantine ставить йому `role="alert"` за
-             * умовчанням, а це саме той стан, від якого `Q-254` навмисно
-             * відрізняв «дійсно порожньо» (`AsyncBoundary.tsx`'s власний
-             * коментар про `NoPermissionState`/`EmptyState` — обидва
-             * СВІДОМО без `role="alert"`, щоб код помилки з кореляцією
-             * (`ErrorAlert`) лишався єдиним, що читач екрана чує як
-             * тривогу).
+             * ⛔ NOT `<Alert>`: Mantine gives it `role="alert"` by
+             * default, and that is exactly the state from which `Q-254` deliberately
+             * distinguished "really empty" (`AsyncBoundary.tsx`'s own
+             * comment about `NoPermissionState`/`EmptyState` — both
+             * DELIBERATELY without `role="alert"`, so that the error code with correlation
+             * (`ErrorAlert`) remains the only thing a screen reader user hears as an
+             * alarm).
              */}
             {selected.length === 0 && (
               <Stack gap="xs" mt="xs">
@@ -396,9 +396,9 @@ export function UserAccessEditor({
               </Stack>
             )}
 
-            {/* ⛔ UI-аудит, lane 1: роль(і) призначені, але жодна не несе
-                жодного права — та сама пастка, що й «ролей немає», лише
-                непомітна для самого мультиселекту. */}
+            {/* ⛔ UI audit, lane 1: the role(s) are assigned, but none carries
+                any right — the same trap as "no roles", only
+                invisible to the multiselect itself. */}
             {grantsNothing && (
               <Stack gap="xs" mt="xs">
                 <Text size="sm" fw={600} c="statusWarning">
@@ -456,15 +456,15 @@ export function UserAccessEditor({
         <Button variant="default" onClick={onClose}>
           {t('common.cancel')}
         </Button>
-        {/* ⛔ Заблоковано, поки `assigned` не підтвердив саме поточні ролі
-            користувача: PUT тут — повна заміна (`roleCodes: []` знімає
-            ВСІ ролі), і невдалий запит лишає `selected` порожнім — без
-            цього збереження мовчки забрало б усі права після звичайного
-            збою мережі. */}
+        {/* ⛔ Blocked until `assigned` has confirmed precisely the current roles
+            of the user: PUT here is a full replacement (`roleCodes: []` removes
+            ALL roles), and a failed request leaves `selected` empty — without
+            this, saving would silently take away all rights after an ordinary
+            network failure. */}
         <Button
           loading={save.isPending}
-          // D-214: межа періоду, що не є періодом, — поле вже каже про це;
-          // надіслати її було б нічим (сервер відповів би 422).
+          // D-214: a period boundary that is not a period — the field already says so;
+          // sending it would be pointless (the server would answer 422).
           disabled={assigned.isPending || Boolean(assigned.error) || !scopesValid(selected, scopeDraft) || !datesValid(selected, datesDraft)}
           onClick={() => save.mutate()}
         >
@@ -477,18 +477,18 @@ export function UserAccessEditor({
 }
 
 /**
- * Ролі збережено, адресу — ні (аудит §10.8).
+ * Roles saved, address not (audit §10.8).
  *
- * ⛔ Окремий тип, а не прапорець у повідомленні: обробник відмови мусить
- * РОЗРІЗНЯТИ «нічого не сталося» (упав перший запис) і «половина застосована»
- * — від цього залежить і колір, і те, чи закривати діалог. Розрізняти це за
- * текстом означало б порівнювати рядки каталогу.
+ * ⛔ A separate type, not a flag in the message: the failure handler must
+ * DISTINGUISH "nothing happened" (the first write failed) from "half applied"
+ * — both the colour and whether to close the dialog depend on this. Distinguishing by
+ * text would mean comparing catalog strings.
  */
 class PartialAccessSaveError extends Error {
-  /** Скільки ролей сервер справді застосував до того, як відмовив другий запис. */
+  /** How many roles the server actually applied before the second write failed. */
   readonly savedRoles: number;
 
-  /** Відмова ДРУГОГО запису — її текст і показуємо людині. */
+  /** Failure of the SECOND write — its text is what we show the person. */
   override readonly cause: unknown;
 
   constructor(savedRoles: number, cause: unknown) {
@@ -500,11 +500,11 @@ class PartialAccessSaveError extends Error {
 }
 
 /**
- * Текст відмови — тим самим розбором, що й `showApiError` (`problemText`).
+ * The failure text — by the same parsing as `showApiError` (`problemText`).
  *
- * ⛔ `X-08`: тут стояв `error.message` (`detail ?? title` без розбору мови) —
- * сирий `detail` сервера українською або `TypeError: …` для мережі. Тепер:
- * локалізована подробиця, а без неї — каталожна назва проблеми.
+ * ⛔ `X-08`: here stood `error.message` (`detail ?? title` without language parsing) —
+ * the server's raw `detail` in Ukrainian or `TypeError: …` for the network. Now:
+ * a localized detail, and without it — the catalog problem title.
  */
 function messageOf(error: unknown): string {
   const shown = problemText(error);

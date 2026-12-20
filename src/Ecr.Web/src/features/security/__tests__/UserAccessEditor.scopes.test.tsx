@@ -8,16 +8,16 @@ import { humanizeRoleCode } from '@/features/security/roleLabel';
 import { testTheme } from '@/test/render';
 
 /**
- * ФВ-6.14: область дії ролі у формі доступу користувача.
+ * ФВ-6.14: the scope of a role in the user access form.
  *
- * ⛔ `PUT …/roles` зі словником `scopes` — повна відповідь: роль без запису
- * діє скрізь. Тести тримають три речі: (1) змінену область форма шле повним
- * словником, разом з областями ІНШИХ ролей; (2) незмінену — не шле зовсім
- * (сервер зберігає як є); (3) порожня область показана як «усі проєкти».
+ * ⛔ `PUT …/roles` with a `scopes` dictionary is a full response: a role without an entry
+ * applies everywhere. The tests hold three things: (1) a changed scope is sent by the form as a full
+ * dictionary, together with the scopes of OTHER roles; (2) an unchanged one is not sent at all
+ * (the server keeps it as is); (3) an empty scope is shown as "all projects".
  *
- * ⚠ МУТАЦІЇ: `scopesToSend` → завжди `undefined` — червоніє (1); прибрати
- * порівняння з базою (слати завжди) — червоніє (2); у `useUserRoleScopes`
- * не класти збережені області в базу — червоніють (1) і показ області.
+ * ⚠ MUTATIONS: `scopesToSend` → always `undefined` - (1) goes red; remove the
+ * comparison with the baseline (always send) - (2) goes red; in `useUserRoleScopes`
+ * do not put stored scopes into the baseline - (1) and the scope display go red.
  */
 
 const user: UserView = {
@@ -53,7 +53,7 @@ const projects: GrantableProject[] = [
 const assignments: UserRoleAssignmentView[] = [
   { roleCode: 'DataEntry', validFrom: null, validTo: null, scope: { projects: [5] } },
   { roleCode: 'Approver', validFrom: null, validTo: null, scope: null },
-  // Строкова підміна — форма її не редагує, її область не входить у словник.
+    // A string substitution - the form does not edit it, its scope is not included in the dictionary.
   { roleCode: 'Approver', validFrom: '2026-01-01', validTo: '2026-01-31', scope: { projects: [6] } },
 ];
 
@@ -123,11 +123,11 @@ describe('UserAccessEditor: область дії ролі (ФВ-6.14)', () => {
     await projectsField('DataEntry');
     await waitFor(() => expect(screen.getByText('Flare north (P5)')).toBeTruthy());
 
-    // Одна роль без області — одна позначка «усі проєкти».
+        // One role without a scope - one "all projects" badge.
     expect(document.querySelectorAll('[data-scope="all"]')).toHaveLength(1);
     expect(screen.getByText('⟦security.scopeAllProjects⟧')).toBeTruthy();
 
-    // Роль з областю — попередження про глобальні права.
+        // A role with a scope - a warning about global permissions.
     expect(screen.getByText('⟦security.scopeGlobalWarning⟧')).toBeTruthy();
   });
 
@@ -153,7 +153,7 @@ describe('UserAccessEditor: область дії ролі (ФВ-6.14)', () => {
 
     await waitFor(() => expect(screen.getByText('Flare north (P5)')).toBeTruthy());
 
-    // Кнопка очищення поля DataEntry — єдина в поля з вибраним значенням.
+        // The clear button of the DataEntry field is the only one among fields with a selected value.
     const field = await projectsField('DataEntry');
     const clear = field.closest('.mantine-InputWrapper-root')?.querySelector('button');
     expect(clear).not.toBeNull();

@@ -7,10 +7,10 @@ import { EffectiveAccessPanel } from '@/features/security/EffectiveAccessPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * Розріз на аркуші, таблиці й колонці (`ФВ-6.16`): проєкт обов'язковий, застереження про стан документа
- * стоїть поруч із рівнем, внески несуть «успадковано від …».
+ * A cut on the sheet, table and column (`ФВ-6.16`): the project is required, the caveat about the document state
+ * stands next to the level, contributions carry "inherited from …".
  *
- * ⛔ Без застереження розріз без документа брехав би про те, що людина зможе зробити з коміркою зараз.
+ * ⛔ Without the caveat a cut without a document would lie about what the person can do with the cell right now.
  */
 const Column: EffectiveAccessView = {
   userId: 7,
@@ -61,7 +61,7 @@ describe('EffectiveAccessPanel: аркуш, таблиця, колонка', () 
     fireEvent.change(screen.getByLabelText(/effectiveAccess\.kind⟧/), { target: { value: 'Column' } });
     fireEvent.change(screen.getByLabelText(/effectiveAccess\.resourceId/), { target: { value: '9' } });
 
-    // Без проєкту питати не можна: id колонки спільний для проєктів шаблону.
+    // You cannot ask without a project: the column id is shared across the template's projects.
     const button = screen.getByRole('button', { name: /effectiveAccess\.explain/ });
     expect(button).toHaveProperty('disabled', true);
 

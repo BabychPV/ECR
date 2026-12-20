@@ -7,12 +7,12 @@ import { EffectiveAccessPanel } from '@/features/security/EffectiveAccessPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * Розріз на аркуші/таблиці/колонці (`ФВ-6.16`) — стани, яких не тримають `.template` і `.states`:
- * відмова для рівня з проєктом, порожній розріз рівня з застереженням, перемикання на довідник.
+ * Breakdown on a sheet/table/column (`ФВ-6.16`) - states not held by `.template` and `.states`:
+ * a refusal for a level with a project, an empty breakdown of a level with a caveat, switching to a reference.
  *
- * Мутаційні докази (лише локально): без `needsProject(kind) &&` у `setAsked` — запит довідника несе
- * проєкт, якого поле вже не показує; без `projectId < 1` у `projectMissing` — «Пояснити» доступне з
- * проєктом 0.
+ * Mutation proofs (local only): without `needsProject(kind) &&` in `setAsked` - the reference request carries a
+ * project the field no longer shows; without `projectId < 1` in `projectMissing` - "Explain" is available with
+ * project 0.
  */
 
 const EmptySheet: EffectiveAccessView = {
@@ -101,7 +101,7 @@ describe('EffectiveAccessPanel: аркуш — стани', () => {
     expect(screen.getByTestId('effective-access-caveat')).toBeDefined();
     expect(screen.getByText(/effectiveAccess\.noGrant/)).toBeDefined();
     expect(screen.getByText(/effectiveAccess\.noContributions/)).toBeDefined();
-    // Порожньо — без таблиці: голі заголовки колонок читалка оголосила б як дані.
+        // Empty - without a table: bare column headers would be announced by a screen reader as data.
     expect(screen.queryByRole('table')).toBeNull();
   });
 

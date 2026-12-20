@@ -5,11 +5,11 @@ import { CreateRoleModal } from '@/features/security/CreateRoleModal';
 import { holdWrites, renderKeepMounted } from '@/test/closedDialogProbe';
 
 /**
- * fx-admin-polish AC-5 (LOW): після створення роль ВИБРАНА — діалог повідомляє код сторінці (`onCreated`), а та ставить
- * `?role=`. Без цього створена роль губилася серед інших, а список лишався на першій.
+ * fx-admin-polish AC-5 (LOW): after creation the role is SELECTED — the dialog reports the code to the page (`onCreated`), and the page sets
+ * `?role=`. Without this the created role got lost among others, and the list stayed on the first one.
  *
- * ⛔ Мутація: прибрати `onCreated?.(roleCode.trim())` з `onSuccess` — червоний; віддавати код без `trim()` — червоний.
- * Також: бейдж небезпечного права — «Dangerous», а не «1 dangerous permission(s)» капсом (B-?/LOW).
+ * ⛔ Mutation: remove `onCreated?.(roleCode.trim())` from `onSuccess` — red; pass the code without `trim()` — red.
+ * Also: the badge of a dangerous right is "Dangerous", not "1 dangerous permission(s)" in caps (B-?/LOW).
  */
 const permissions = [{ code: 'Security.ManageRoles', group: 'Security', isDangerous: true }];
 
@@ -42,7 +42,7 @@ describe('CreateRoleModal: нова роль обирається після с�
     });
     renderKeepMounted(<Host onCreated={created} />);
 
-    // Лише «Dangerous» (див. `security.dangerousMark`): лічильник «{count} dangerous permission(s)» тут був би зайвим.
+    // Only "Dangerous" (see `security.dangerousMark`): the "{count} dangerous permission(s)" counter would be superfluous here.
     expect(await screen.findByText('⟦security.dangerousMark⟧')).toBeTruthy();
     expect(screen.queryByText(/security\.dangerous⟧/)).toBeNull();
 

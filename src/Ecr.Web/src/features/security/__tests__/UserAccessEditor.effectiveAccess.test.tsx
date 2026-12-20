@@ -7,8 +7,8 @@ import { UserAccessEditor } from '@/features/security/UserAccessEditor';
 import { testTheme } from '@/test/render';
 
 /**
- * ФВ-6.16: розріз ефективного доступу живе в діалозі доступу користувача й підвантажується ЛІНИВО —
- * лише після кнопки, щоб сторінка безпеки не платила за нього в чанку (бюджет `npm run budget`).
+ * ФВ-6.16: the effective access breakdown lives in the user access dialog and is loaded LAZILY —
+ * only after the button, so that the security page does not pay for it in the chunk (budget `npm run budget`).
  */
 const user: UserView = {
   id: 7,

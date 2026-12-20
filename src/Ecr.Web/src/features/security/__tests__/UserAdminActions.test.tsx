@@ -9,8 +9,8 @@ import { testTheme } from '@/test/render';
 import { UserAdminActions } from '@/features/security/UserAdminActions';
 
 /**
- * Дії адміністратора над обліковим записом (`BE-12`): хто бачить кнопки, що
- * йде на сервер і куди потрапляє відмова.
+ * Administrator actions on a user account (`BE-12`): who sees the buttons, what
+ * goes to the server and where a refusal ends up.
  */
 
 const Strings: Record<string, string> = {
@@ -153,7 +153,7 @@ describe('UserAdminActions: хто бачить дії', () => {
     renderActions(userView({ id: SelfId }));
 
     await waitFor(() => expect(calls.some((c) => c.url.includes('/me'))).toBe(true));
-    // Сесія приїхала — і кнопок однаково немає.
+    // The session arrived, and there are still no buttons.
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByRole('button', { name: /^Lock jdoe$/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Reset password jdoe$/ })).toBeNull();
@@ -302,7 +302,7 @@ describe('UserAdminActions: скидання пароля', () => {
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reset password' }));
 
     const message = await screen.findByText('At least 12 characters');
-    // Під САМИМ полем: та сама обгортка поля, і поле позначене невалідним.
+    // Right UNDER the field: the same field wrapper, and the field is marked invalid.
     expect(message.closest('.mantine-InputWrapper-root')?.contains(field)).toBe(true);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByText('ECR-PWD-0422')).toBeNull();

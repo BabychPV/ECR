@@ -7,11 +7,11 @@ import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
 
 /**
- * Ролі-адресати поштового каналу (`D-263`): лист іде активним користувачам цих ролей, що мають
- * адресу пошти, — кожному його мовою. Іменних осіб тут немає.
+ * Recipient roles of a mail channel (`D-263`): the email goes to active users of these roles who have
+ * a mail address, each in their own language. There are no named individuals here.
  *
- * ⚠ Перелік ролей — право `Security.ManageRoles`. Без нього (чи при відмові) вибору немає, але вже
- * задані ролі каналу ЛИШАЮТЬСЯ: форма повертає їх як є, а не стирає мовчки при збереженні.
+ * ⚠ The role list requires the `Security.ManageRoles` right. Without it (or on refusal) there is no choice, but the roles
+ * already set on the channel REMAIN: the form returns them as is, and does not silently erase them on save.
  */
 export function ChannelRolesField({
   value,

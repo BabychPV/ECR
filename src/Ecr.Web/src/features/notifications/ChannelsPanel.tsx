@@ -39,15 +39,15 @@ import { TransportSource } from './TransportSource';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 
 /**
- * Канали сповіщень (`BE-33`, екран `/admin/notifications`).
+ * Notification channels (`BE-33`, screen `/admin/notifications`).
  *
- * ⛔ Секрет каналу сюди не приходить НІКОЛИ — сервер віддає лише `hasSecret`
- * (`NotificationChannelView`). Тому й поле секрету тут не «редагування
- * значення», а ЗАМІНА: показати нічого, записати нове, або прибрати.
+ * ⛔ The channel secret NEVER comes here — the server returns only `hasSecret`
+ * (`NotificationChannelView`). That is why the secret field here is not "editing a
+ * value" but a REPLACEMENT: show nothing, write a new one, or remove it.
  *
- * ⚠ Канал без секрету показано попередженням, а не мовчазним порожнім місцем:
- * такий канал існує, ввімкнений і НЕ доставить нічого — а це рівно той стан,
- * про який дізнаються в момент, коли сповіщення були потрібні.
+ * ⚠ A channel without a secret is shown with a warning, not a silent empty place:
+ * such a channel exists, is enabled and will deliver NOTHING — and that is exactly the state
+ * people find out about at the moment the notifications were needed.
  */
 export function ChannelsPanel(): JSX.Element {
   const queryClient = useQueryClient();
@@ -55,8 +55,8 @@ export function ChannelsPanel(): JSX.Element {
   const [secretFor, setSecretFor] = useState<NotificationChannel | null>(null);
   const [secret, setSecret] = useState('');
 
-  // ✎ C-05 (тестер 06.12): відмова про введене — під полем каналу, а не тостом після Save.
-  // `form` — відмова без відомого поля: рядком над формою каналу, а не під довільним полем.
+  // ✎ C-05 (tester 06.12): a rejection about the entered value goes under the channel field, not a toast after Save.
+  // `form` — a rejection without a known field: a line above the channel form, not under an arbitrary field.
   const [draftErrors, setDraftErrors] = useState<Partial<Record<ChannelField | 'form', string | undefined>>>({});
   const [secretError, setSecretError] = useState<string | null>(null);
   const editDraft = (next: ChannelDraft | null, field?: ChannelField): void => {
@@ -65,12 +65,12 @@ export function ChannelsPanel(): JSX.Element {
     else if (field !== undefined) setDraftErrors((current) => ({ ...current, [field]: undefined, form: undefined }));
   };
 
-  // ⛔ R-06/X-01: канал видалявся одним натисканням, без питання й без
-  // відгуку. Видалений канал — це сповіщення, які перестають доходити, і
-  // людина дізнається про це не з екрана, а з тиші.
+  // ⛔ R-06/X-01: a channel used to be deleted with a single click, without a question and without
+  // feedback. A deleted channel means notifications that stop arriving, and
+  // a person learns about it not from the screen but from the silence.
   const [removing, setRemoving] = useState<NotificationChannel | null>(null);
-  // ⛔ U-3 (аудит 2026-11): стерти адресу вебхука — незворотно (сервер її не віддає), тож через підтвердження з назвою
-  // каналу, як і видалення каналу.
+  // ⛔ U-3 (audit 2026-11): erasing the webhook address is irreversible (the server does not return it), so it goes through a confirmation with the name of the
+  // channel, like channel deletion.
   const [clearingSecret, setClearingSecret] = useState(false);
 
   const channels = useQuery({
@@ -79,10 +79,10 @@ export function ChannelsPanel(): JSX.Element {
   });
 
   /*
-   * ⛔ Ключ — `NotificationChannelsKey` з `api.ts`, СПІЛЬНИЙ із
-   * `RulesMatrixPanel`: інвалідація за власним ключем цього компонента не
-   * зачепила б кеш іншого споживача тих самих даних, і той показував би старе
-   * до випадкового ремаунту (був дефект — див. коментар біля константи).
+   * ⛔ The key is `NotificationChannelsKey` from `api.ts`, SHARED with
+   * `RulesMatrixPanel`: invalidating by this component's own key would
+   * not touch the cache of the other consumer of the same data, and it would show stale data
+   * until a random remount (this was a defect — see the comment next to the constant).
    */
   const invalidate = async (): Promise<void> => {
     await queryClient.invalidateQueries({ queryKey: NotificationChannelsKey });
@@ -113,7 +113,7 @@ export function ChannelsPanel(): JSX.Element {
     },
   });
 
-  // ⚠ `ФВ-14.26`: спінер на кнопці — лише після 100 мс дії, не з першого кадру.
+  // ⚠ `ФВ-14.26`: the spinner on the button appears only after 100 ms of the action, not from the first frame.
   const saveLoading = usePendingLoading(save.isPending);
 
   const remove = useMutation({
@@ -151,10 +151,10 @@ export function ChannelsPanel(): JSX.Element {
     mutationFn: (id: number) => testNotificationChannel(id),
 
     /*
-     * ⛔ `ok: false` — це ВІДПОВІДЬ каналу, а не помилка запиту (сервер віддає
-     * `200` з причиною всередині), тож вона й показується як відповідь.
-     * Причину беремо з каталогу, коли сервер назвав `messageKey`, і сирим
-     * текстом сервера — коли ні: власного «не вдалося» тут бути не може
+     * ⛔ `ok: false` is the channel's ANSWER, not a request error (the server returns
+     * `200` with the reason inside), so it is shown as an answer.
+     * We take the reason from the catalog when the server named a `messageKey`, and as the server's raw
+     * text when not: there can be no "failed" of our own here
      * (`ФВ-14.24`).
      */
     onSuccess: showProbeResult,
@@ -176,10 +176,10 @@ export function ChannelsPanel(): JSX.Element {
       </Group>
 
       {/*
-        ⛔ Директива D15 §0, правило L10: відмова `GET …/channels` НЕ робить
-        таблицю порожньою. Порожній перелік каналів читається як «сповіщення не
-        налаштовані», і адміністратор заводить канал, який уже є, — а на
-        сусідній вкладці та сама відмова ще й забирає вісь матриці правил.
+        ⛔ Directive D15 §0, rule L10: a failure of `GET …/channels` does NOT make
+        the table empty. An empty channel list reads as "notifications are not
+        configured", and the administrator creates a channel that already exists — and on the
+        neighbouring tab the same failure also takes away the axis of the rules matrix.
       */}
       {channels.error !== null && (
         <ErrorAlert error={channels.error} onRetry={() => void channels.refetch()} />
@@ -199,12 +199,12 @@ export function ChannelsPanel(): JSX.Element {
       )}
 
       {channels.error === null && !channels.isPending && channels.data.length > 0 && (
-        // ⛔ `X-19`: п'ять колонок + чотири кнопки дій робили рядок ширшим за
-        // сторінку при 1280 px, і вона скролилась ГОРИЗОНТАЛЬНО ЦІЛКОМ — разом
-        // із заголовком і кнопкою «Add channel» над таблицею. `KIT.md` §6.5:
-        // сторінка не скролиться горизонтально, широке — у власному
-        // `overflow:auto` (той самий прийом, що й `SecurityPage`/`RoleMatrix`,
-        // `PeriodsPage` — аудит-пас 5).
+        // ⛔ `X-19`: five columns + four action buttons made the row wider than the
+        // page at 1280 px, and it scrolled HORIZONTALLY AS A WHOLE — together
+        // with the heading and the "Add channel" button above the table. `KIT.md` §6.5:
+        // the page does not scroll horizontally, wide content goes in its own
+        // `overflow:auto` (the same technique as `SecurityPage`/`RoleMatrix`,
+        // `PeriodsPage` — audit pass 5).
         <ScrollArea type="auto" offsetScrollbars>
           <Table striped highlightOnHover>
             <Table.Thead>
@@ -232,16 +232,16 @@ export function ChannelsPanel(): JSX.Element {
                   </Table.Td>
                   <Table.Td>
                     {/*
-                      ⛔ Секрет каналу читає РІВНО ОДИН відправник — `TeamsWebhookSender`,
-                      і для нього це сама адреса вебхука (без неї він відмовляє:
-                      «адресу вебхука не задано»). `SmtpChannelSender` секрету
-                      каналу не торкається взагалі — пароль бере транспорт процесу.
-                      Тому для пошти тут не «немає секрету» (це читалося б як
-                      незавершене налаштування), а «не застосовується».
+                      ⛔ The channel secret is read by EXACTLY ONE sender — `TeamsWebhookSender`,
+                      and for it this is the webhook address itself (without it it refuses:
+                      "webhook address is not set"). `SmtpChannelSender` does not touch the
+                      channel secret at all — the password is taken by the process transport.
+                      So for email here it is not "no secret" (that would read as an
+                      unfinished setup) but "not applicable".
 
-                      ⚠ Для Teams навпаки: відсутня адреса — саме попередження.
-                      Канал ввімкнений і не доставить нічого, а дізнаються про це
-                      тоді, коли сповіщення були потрібні.
+                      ⚠ For Teams it is the opposite: a missing address is exactly the warning.
+                      The channel is enabled and will deliver nothing, and people find out about it
+                      when the notifications were needed.
                     */}
                     {channel.kind !== 'TeamsWebhook' ? (
                       <Hint label={t('notifications.secretNotUsedSmtp')} focusable>
@@ -262,16 +262,16 @@ export function ChannelsPanel(): JSX.Element {
                   </Table.Td>
                   <Table.Td>
                     <Group gap="xs" justify="flex-end">
-                      {/* ⚠ `notifications.editChannel`, а не спільний
-                          `common.edit`: такого ключа в каталозі немає, і
-                          заводити спільний рядок заради одного екрана означало б
-                          вирішувати за всі інші, як у них зветься ця дія. */}
+                      {/* ⚠ `notifications.editChannel`, not the shared
+                          `common.edit`: there is no such key in the catalog, and
+                          adding a shared string for the sake of one screen would mean
+                          deciding for all the others what this action is called there. */}
                       <Button size="xs" variant="subtle" onClick={() => editDraft(draftOf(channel))}>
                         {t('notifications.editChannel')}
                       </Button>
-                      {/* ⚠ Дія є лише там, де секрет справді читають: для пошти
-                          збережене значення нікуди не піде, а кнопка обіцяла б
-                          налаштування. */}
+                      {/* ⚠ The action exists only where the secret is actually read: for email
+                          the stored value goes nowhere, and the button would promise
+                          a setting. */}
                       {channel.kind === 'TeamsWebhook' && (
                         <Button
                           size="xs"
@@ -334,9 +334,9 @@ export function ChannelsPanel(): JSX.Element {
               onChange={(event) => editDraft({ ...draft, name: event.currentTarget.value }, 'name')}
             />
 
-            {/* ⚠ Транспорт задається лише при створенні: сервер його не міняє
-                (`UpdateNotificationChannelRequest` цього поля не має), і
-                показаний вибір обіцяв би те, чого не станеться. */}
+            {/* ⚠ The transport is set only on creation: the server does not change it
+                (`UpdateNotificationChannelRequest` has no such field), and
+                the displayed choice would promise something that will not happen. */}
             <Select
               label={t('notifications.channelKind')}
               data={[
@@ -360,18 +360,18 @@ export function ChannelsPanel(): JSX.Element {
             )}
 
             {/*
-              ⛔ Форма показує РІВНО ті поля, які сервер справді читає, і це
-              перевірено в коді відправників, а не за назвами в контракті:
-              `SmtpChannelSender` бере з каналу `settings.Recipients` і
-              `settings.Title` (префікс теми), а транспорт — сервер, відправника
-              й пароль — із конфігурації ПРОЦЕСУ (`Smtp:Host`, `Smtp:From`).
-              Полів `host`/`port`/`from`/`useTls` немає ні тут, ні в контракті
-              видачі, а у вхідному вони дають `422` (`c3652cee`).
+              ⛔ The form shows EXACTLY the fields the server actually reads, and this
+              was verified in the sender code, not by names in the contract:
+              `SmtpChannelSender` takes `settings.Recipients` and
+              `settings.Title` (subject prefix) from the channel, while the transport — server, sender
+              and password — comes from the PROCESS configuration (`Smtp:Host`, `Smtp:From`).
+              The fields `host`/`port`/`from`/`useTls` are neither here nor in the
+              response contract, and in the request they give `422` (`c3652cee`).
 
-              ⚠ Звідки транспорт — каже сервер (`transportFromConfiguration`),
-              коли канал уже є. Для нового каналу відповіді ще немає, тож там
-              лишається статична підказка: вигадати ознаку наперед означало б
-              сказати за сервер.
+              ⚠ Where the transport comes from is told by the server (`transportFromConfiguration`)
+              when the channel already exists. For a new channel there is no response yet, so a
+              static hint stays there: inventing the flag in advance would mean
+              speaking for the server.
             */}
             {draft.kind === 'Smtp' && (
               <>
@@ -404,10 +404,10 @@ export function ChannelsPanel(): JSX.Element {
               </>
             )}
 
-            {/* ⚠ Поле одне (`settings.title`), а значить різне: у листі це
-                ПРЕФІКС теми (`SmtpChannelSender.SubjectOf`), у Teams —
-                заголовок картки (`TeamsWebhookSender.TitleOf`). Тому підпис і
-                підказка залежать від транспорту. */}
+            {/* ⚠ There is one field (`settings.title`), which means it differs: in an email it is
+                the subject PREFIX (`SmtpChannelSender.SubjectOf`), in Teams —
+                the card title (`TeamsWebhookSender.TitleOf`). So the label and
+                the hint depend on the transport. */}
             <TextInput
               label={
                 draft.kind === 'Smtp'
@@ -451,13 +451,13 @@ export function ChannelsPanel(): JSX.Element {
       >
         {secretFor !== null && (
           <Stack gap="sm">
-            {/* ⛔ Чинного значення тут не показано й показати нічим: сервер
-                адреси не віддає (лише ознаку `hasSecret`). Тому підпис
-                говорить про ЗАМІНУ, а не про правку.
+            {/* ⛔ The current value is not shown here and there is nothing to show it with: the server
+                does not return the address (only the `hasSecret` flag). So the label
+                speaks of REPLACEMENT, not editing.
 
-                ⚠ Названо й межу сервера: хост вебхука перевіряється переліком
-                дозволених суфіксів, і недозволений дає `422 ECR-REQ-0422` —
-                дізнатися про це з мовчазної відмови було б дорожче. */}
+                ⚠ The server's limit is also named: the webhook host is checked against a list of
+                allowed suffixes, and a disallowed one gives `422 ECR-REQ-0422` —
+                learning about this from a silent refusal would cost more. */}
             <Text size="sm" c="dimmed">
               {t('notifications.webhookHint')}
             </Text>
@@ -527,14 +527,14 @@ export function ChannelsPanel(): JSX.Element {
 }
 
 /**
- * Чернетка каналу у формі: рядки, бо форма працює з текстом, а не з `null`.
+ * Channel draft in the form: strings, because the form works with text, not with `null`.
  *
- * ⚠ Полів `host`/`port`/`from`/`useTls` тут НЕМАЄ навмисно: сервер відхиляє
- * їх `422 ECR-REQ-0422` (`notificationChannelTransportFromConfiguration`).
+ * ⚠ The fields `host`/`port`/`from`/`useTls` are deliberately ABSENT here: the server rejects
+ * them with `422 ECR-REQ-0422` (`notificationChannelTransportFromConfiguration`).
  *
- * ⚠ `transportFromConfiguration` і `transportConfigured` — ознаки з ВІДПОВІДІ
- * сервера, на сервер вони не їдуть; `null` — канал ще не створено, і сервер
- * про нього нічого не казав.
+ * ⚠ `transportFromConfiguration` and `transportConfigured` are flags from the server's
+ * RESPONSE, they do not go to the server; `null` — the channel is not yet created, and the server
+ * has said nothing about it.
  */
 interface ChannelDraft {
   readonly id: number | null;
@@ -577,14 +577,14 @@ function draftOf(channel: NotificationChannel): ChannelDraft {
 }
 
 /**
- * Чернетка → несекретні параметри.
+ * Draft → non-secret parameters.
  *
- * ⚠ Порожній рядок їде як `null`, а не як `''`: `''` у налаштуваннях означав
- * би «задано порожнім», і сервер зберіг би саме це.
+ * ⚠ An empty string goes as `null`, not as `''`: `''` in settings would mean
+ * "set to empty", and the server would store exactly that.
  *
- * ⛔ Тип повернення — `NotificationChannelSettings` (видача: лише `recipients`
- * і `title`), а не ширший `NotificationChannelSettingsInput`: так `host`,
- * доданий сюди, не скомпілюється, а не поїде на сервер по `422`.
+ * ⛔ The return type is `NotificationChannelSettings` (response: only `recipients`
+ * and `title`), not the wider `NotificationChannelSettingsInput`: so `host`,
+ * added here, will not compile instead of going to the server and getting `422`.
  */
 function settingsOf(draft: ChannelDraft): NotificationChannelSettings {
   if (draft.kind === 'Smtp') {
@@ -593,7 +593,7 @@ function settingsOf(draft: ChannelDraft): NotificationChannelSettings {
         .split(',')
         .map((one) => one.trim())
         .filter((one) => one.length > 0),
-      // ⚠ Ролі їдуть ЗАВЖДИ: PUT замінює їх цілком, тож без цього поля кожне збереження каналу стирало б їх.
+      // ⚠ Roles ALWAYS go: PUT replaces them entirely, so without this field every channel save would erase them.
       recipientRoleIds: [...draft.recipientRoleIds],
       title: blankToNull(draft.title),
     };
@@ -608,7 +608,7 @@ function blankToNull(value: string): string | null {
 
 type ChannelField = 'name' | 'recipients' | 'title';
 
-/** Під яке поле каналу лягає відмова сервера (поле чи ключ відмови); `null` — поле невідоме (рядок над формою). */
+/** Which channel field a server refusal lands under (field or refusal key); `null` — the field is unknown (the line above the form). */
 function channelFieldOf(field: string | null, messageKey: string | null): ChannelField | null {
   const hint = `${field ?? ''} ${messageKey ?? ''}`.toLowerCase();
   if (hint.includes('recipient') || hint.includes('role')) return 'recipients';

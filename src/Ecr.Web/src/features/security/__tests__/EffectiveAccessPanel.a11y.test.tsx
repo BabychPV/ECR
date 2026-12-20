@@ -6,14 +6,14 @@ import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { Shell, Themes, createScanClient, settleQueries } from '@/test/__tests__/a11yFixtures';
 
 /**
- * Розріз effective-access (`ФВ-6.16`, `D-220`) — axe без блокуючих порушень в обох темах (`ФВ-14.16`).
+ * The effective-access cross-section (`ФВ-6.16`, `D-220`) — axe with no blocking violations in both themes (`ФВ-14.16`).
  *
- * ⚠ Маршрут `/admin/security` сканується із закритим діалогом доступу, а розріз малюється лише після
- * «Пояснити» — тобто жоден наявний прогін його не бачив. Тут — найбагатший стан: аркуш із проєктом,
- * застереження про стан документа, заборона, групи невідомі і внески з «успадковано від».
+ * ⚠ The `/admin/security` route is scanned with the access dialog closed, and the cross-section is drawn only after
+ * "Explain" — i.e. no existing run has seen it. Here — the richest state: a sheet with a project,
+ * a warning about the document state, a denial, unknown groups and contributions with "inherited from".
  *
- * ⛔ Мутаційний доказ (локально, 2026-10-02): прибрати `label` у `NumberInput` «effectiveAccess.projectId»
- * → червоний `critical · label` в обох темах.
+ * ⛔ Mutation proof (locally, 2026-10-02): remove `label` in `NumberInput` "effectiveAccess.projectId"
+ * → red `critical · label` in both themes.
  */
 afterEach(() => {
   cleanup();
@@ -53,8 +53,8 @@ describe('Розріз effective-access — axe без блокуючих пор
       </Shell>,
     );
 
-    // ⚠ Поля — за порядком, а не за підписом: інакше мутація «без підпису» падала б на пошуку поля, а не
-    // на axe, і доказ був би не про те.
+    // ⚠ Fields by order, not by label: otherwise the "no label" mutation would fail on field lookup, not
+    // on axe, and the proof would not be about that.
     fireEvent.change(container.querySelector('select') as HTMLSelectElement, { target: { value: 'Sheet' } });
     const [resourceId, projectId] = Array.from(container.querySelectorAll('input'));
     fireEvent.change(resourceId as HTMLInputElement, { target: { value: '5' } });

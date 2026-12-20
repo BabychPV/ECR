@@ -6,26 +6,26 @@ import { ChannelsPanel } from '@/features/notifications/ChannelsPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * Транспорт поштового каналу — із налаштувань застосунку (`c3652cee`), і чи є
- * каналу чим доставляти (`208fb92e`, `transportConfigured`).
+ * The mail channel transport comes from the application settings (`c3652cee`), and whether the
+ * channel has anything to deliver with (`208fb92e`, `transportConfigured`).
  *
- * ⛔ Чотири твердження, заради яких цей файл існує:
- *   1. екран каже, ЗВІДКИ береться транспорт, і каже це за ознакою сервера
- *      `transportFromConfiguration`, а не за видом каналу;
- *   2. попередження «не надсилатиме» — за `transportConfigured === false`, А
- *      НЕ за `transportFromConfiguration`: сервер ніколи не віддає для пошти
- *      `transportFromConfiguration: false`, тож попередження на цій ознаці
- *      мертве (не показується НІКОЛИ) — саме це і виправлено;
- *   3. дві ознаки незалежні: канал може одночасно брати транспорт із
- *      налаштувань застосунку І не мати його налаштованим (порожній
- *      `Smtp:Host`) — обидва рядки на екрані тоді на місці разом;
- *   4. збереження не везе `host`/`port`/`useTls`/`from` — сервер відповів би
- *      на них `422 ECR-REQ-0422`.
+ * ⛔ Four assertions this file exists for:
+ *   1. the screen says WHERE the transport comes from, and says it by the server flag
+ *      `transportFromConfiguration`, not by the channel kind;
+ *   2. the "will not send" warning follows `transportConfigured === false`, AND
+ *      NOT `transportFromConfiguration`: the server never returns
+ *      `transportFromConfiguration: false` for mail, so a warning on that flag
+ *      is dead (NEVER shown), and this is exactly what was fixed;
+ *   3. the two flags are independent: a channel can at once take its transport from
+ *      the application settings AND have it unconfigured (empty
+ *      `Smtp:Host`); both lines are then on the screen together;
+ *   4. saving does not carry `host`/`port`/`useTls`/`from`: the server would answer
+ *      them with `422 ECR-REQ-0422`.
  */
 
 /**
- * Рядки каталогу, якими екран каже про транспорт. ⚠ Наявні ключі: новий без
- * рядка в `09-seed.sql` червонить `EndpointCoverageTests` і гейт `a11y`.
+ * Catalogue strings the screen uses to talk about the transport. ⚠ Existing keys: a new one without
+ * a row in `09-seed.sql` turns `EndpointCoverageTests` and the `a11y` gate red.
  */
 const FromConfiguration = 'notifications.smtpTransportHint';
 const NotConfigured = 'notifications.test.smtpNotConfigured';
@@ -73,7 +73,7 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
-/** Тіла запитів на запис каналу — у порядку надходження. */
+/** Request bodies for writing a channel, in order of arrival. */
 const sent: unknown[] = [];
 
 function mockServer(channels: readonly Channel[]): void {
@@ -122,7 +122,7 @@ describe('ChannelsPanel: транспорт пошти — з налаштува
     const text = row.textContent ?? '';
 
     expect(text).toContain(FromConfiguration);
-    // ⚠ Дзеркало попередження нижче: на тому самому рядку, але з `true`.
+    // ⚠ Mirror of the warning below: on the same line, but with `true`.
     expect(text).not.toContain(NotConfigured);
   }, 30_000);
 
@@ -134,14 +134,14 @@ describe('ChannelsPanel: транспорт пошти — з налаштува
     const text = row.textContent ?? '';
 
     /*
-     * ⛔ Ознака читається САМЕ з `transportConfigured`, а не з
-     * `transportFromConfiguration` (та лишається `true`) і не з
-     * `kind === 'Smtp'`: заміна на будь-яке з двох дала б тут «немає
-     * попередження» там, де сервер сказав «доставляти нічим».
+     * ⛔ The flag is read EXACTLY from `transportConfigured`, not from
+     * `transportFromConfiguration` (which stays `true`) and not from
+     * `kind === 'Smtp'`: replacing it with either would give "no
+     * warning" here where the server said "nothing to deliver with".
      */
     expect(text).toContain(NotConfigured);
-    // ⚠ Незалежний факт: канал усе одно бере транспорт із налаштувань
-    // застосунку — просто там порожньо. Обидва рядки на місці разом.
+    // ⚠ An independent fact: the channel still takes its transport from the application
+    // settings, it is just empty there. Both lines are on screen together.
     expect(text).toContain(FromConfiguration);
   }, 30_000);
 
@@ -152,8 +152,8 @@ describe('ChannelsPanel: транспорт пошти — з налаштува
     const row = await screen.findByRole('row', { name: /Ops mailbox/ });
     const text = row.textContent ?? '';
 
-    // ⛔ Тут і попередній тест відрізняються ЛИШЕ `transportConfigured`:
-    // мутація «показувати попередження завжди» червонить саме цей тест.
+    // ⛔ This and the previous test differ ONLY in `transportConfigured`:
+    // the mutation "always show the warning" turns exactly this test red.
     expect(text).toContain(FromConfiguration);
     expect(text).not.toContain(NotConfigured);
   }, 30_000);
@@ -162,7 +162,7 @@ describe('ChannelsPanel: транспорт пошти — з налаштува
     mockServer([Mail, Teams]);
     show();
 
-    // ⚠ Спершу дочекатися рядка пошти — інакше «немає» зелене до даних.
+    // ⚠ First wait for the mail row, otherwise "absent" is green before the data arrives.
     await screen.findByRole('row', { name: /Ops mailbox/ });
     const row = screen.getByRole('row', { name: /Duty channel/ });
     const text = row.textContent ?? '';
@@ -181,9 +181,9 @@ describe('ChannelsPanel: транспорт пошти — з налаштува
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findByLabelText(/notifications\.smtpRecipients/);
 
-    // ⚠ Попередження — за `transportConfigured` з відповіді сервера;
-    // підказка «з налаштувань застосунку» лишається (`transportFromConfiguration`
-    // не чіпали), і обидва рядки на формі не суперечать одне одному.
+    // ⚠ The warning follows `transportConfigured` from the server response;
+    // the hint "from application settings" stays (`transportFromConfiguration`
+    // was not touched), and both lines on the form do not contradict each other.
     expect(dialog.textContent ?? '').toContain(NotConfigured);
     expect(dialog.textContent ?? '').toContain(FromConfiguration);
   }, 30_000);
@@ -216,10 +216,10 @@ describe('ChannelsPanel: транспорт пошти — з налаштува
 
     const body = sent[0] as { settings?: Record<string, unknown> };
 
-    // ⛔ Точний перелік ключів, а не «немає host»: будь-яке з чотирьох полів
-    // транспорту дає `422 …notificationChannelTransportFromConfiguration`.
+    // ⛔ The exact list of keys, not "no host": any of the four transport
+    // fields gives `422 …notificationChannelTransportFromConfiguration`.
     expect(Object.keys(body.settings ?? {}).sort()).toEqual(['recipientRoleIds', 'recipients', 'title']);
-    // ⚠ Ролі-адресати (D-263) їдуть завжди: PUT замінює їх цілком, і без поля правка стирала б їх.
+    // ⚠ Recipient roles (D-263) are always sent: PUT replaces them wholesale, and without the field an edit would erase them.
     expect(body.settings).toEqual({ recipients: ['ops@example.org'], recipientRoleIds: [], title: 'ECR' });
   }, 30_000);
 });

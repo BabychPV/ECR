@@ -6,12 +6,12 @@ import { EffectiveAccessPanel } from '@/features/security/EffectiveAccessPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * Розріз ефективного доступу (`ФВ-6.16`): стани «помилка», «немає права»,
- * «завантаження» (`ФВ-14.22`).
+ * Effective access breakdown (`ФВ-6.16`): the "error", "no permission",
+ * "loading" states (`ФВ-14.22`).
  *
- * ⚠ Порожній розріз (жодного внеску) уже стереже `EffectiveAccessPanel.test.tsx`;
- * тут — те, що його не має: відмова чи запит у дорозі НЕ виглядають як
- * «жодного внеску / гранту немає».
+ * ⚠ The empty breakdown (no contribution at all) is already guarded by `EffectiveAccessPanel.test.tsx`;
+ * here is what it does not have: a refusal or a request in flight do NOT look like
+ * "no contribution / no grant".
  */
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -36,7 +36,7 @@ function serve(answer: () => Promise<Response>): void {
   );
 }
 
-/** Рендер і «Пояснити» для `Registry:5`: доти запиту немає зовсім. */
+/** Render and "Explain" for `Registry:5`: until then there is no request at all. */
 function showAndAsk(): void {
   render(
     <MantineProvider theme={testTheme}>
@@ -50,7 +50,7 @@ function showAndAsk(): void {
   fireEvent.click(screen.getByRole('button', { name: /effectiveAccess\.explain/ }));
 }
 
-/** Тексти стану «даних немає»: жоден не має з'явитися при відмові чи в дорозі. */
+/** Texts of the "no data" state: none of them must appear on a refusal or while in flight. */
 function noEmptyTexts(): void {
   expect(screen.queryByText(/effectiveAccess\.noContributions/)).toBeNull();
   expect(screen.queryByText(/effectiveAccess\.noGrant/)).toBeNull();
