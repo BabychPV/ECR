@@ -6,35 +6,35 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
-/// Читає комірки з гарячої схеми або з архіву — **прозоро для викликача**.
+/// Reads cells from the hot schema or from the archive — **transparently for the caller**.
 /// </summary>
 /// <remarks>
-/// ⚠ Викликач не знає, де лежать дані, і не повинен знати: питання «чи
-/// заархівований цей рік» не має жодного стосунку до питання «яке число в
-/// комірці». Перекласти вибір на викликача означало б, що кожне місце читання
-/// рано чи пізно забуде про архів — і покаже порожній звіт замість
-/// торішнього.
+/// ⚠ The caller does not know where the data lies, and must not: the question "is
+/// this year archived" has nothing to do with the question "what number is in
+/// the cell". Shifting the choice onto the caller would mean that every read site
+/// sooner or later forgets about the archive — and shows an empty report instead of
+/// last year's.
 /// <para>
-/// ⛔ Вибір робиться **за станом проєкту**, а не за датою. «Рік старший за
-/// два» — здогадка: проєкт може бути закритий і не заархівований, або
-/// заархівований достроково. Стан <c>doc.Project.Status</c> і прогони
-/// <c>itg.ArchiveRun</c> кажуть це напевно.
+/// ⛔ The choice is made **by project state**, not by date. "A year older than
+/// two" is a guess: a project may be closed and not archived, or
+/// archived early. The <c>doc.Project.Status</c> state and the runs of
+/// <c>itg.ArchiveRun</c> tell this for certain.
 /// </para>
 /// </remarks>
 public sealed class ArchiveAwareCellReader(EcrDbContext db)
 {
-    /// <summary>Стеля вибірки одного зрізу.</summary>
+    /// <summary>Selection ceiling of one slice.</summary>
     private const int MaxCells = 200_000;
 
-    /// <summary>Чи період уже перенесений в архів.</summary>
-    /// <param name="projectId">Проєкт.</param>
-    /// <param name="periodKey">Період.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Whether the period has already been moved to the archive.</summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="periodKey">Period.</param>
+    /// <param name="ct">Cancellation token.</param>
     public async Task<bool> IsArchivedAsync(int projectId, PeriodKey periodKey, CancellationToken ct)
     {
-        // ⚠ Останній ЗАВЕРШЕНИЙ прогін, що покрив цей період. Провалений
-        // прогін не рахується: він міг зупинитися на попередній партиції, і
-        // дані цього періоду ще в гарячій схемі.
+        // ⚠ The last COMPLETED run that covered this period. A failed
+        // run is not counted: it may have stopped at a previous partition, and
+        // this period's data is still in the hot schema.
         var archived = await db.ArchiveRuns
             .AsNoTracking()
             .Where(r => r.ProjectId == projectId
@@ -46,25 +46,25 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
 
-        // Напрям ОСТАННЬОГО прогону і вирішує: рік могли заархівувати, потім
-        // повернути для перерахунку, потім заархівувати знову.
+        // The direction of the LAST run decides: a year could be archived, then
+        // restored for recalculation, then archived again.
         return archived == Domain.Entities.Integration.ArchiveRun.ToArchive;
     }
 
     /// <summary>
-    /// Які з екземплярів, знайдених у ГАРЯЧІЙ схемі, за журналом прогонів зараз лежать в архіві
-    /// (останній завершений прогін їхнього проєкту й періоду — <c>ToArchive</c>).
+    /// Which of the instances found in the HOT schema currently lie in the archive according to the run log
+    /// (the last completed run of their project and period — <c>ToArchive</c>).
     /// </summary>
-    /// <param name="tableInstanceIds">Екземпляри з гарячої вибірки.</param>
-    /// <param name="periodKeys">Періоди цих екземплярів (для відсікання партицій).</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="tableInstanceIds">Instances from the hot selection.</param>
+    /// <param name="periodKeys">Periods of these instances (for partition elimination).</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ V8-02 (Z6-01). Гарячий рядок не доводить, що рік уже повернуто: КРОК 1
-    /// <c>arc.usp_RestoreYear</c> комітить пакети окремо (екземпляри, рядки, потім комірки), і збій
-    /// посередині лишає в <c>doc.*</c> частину року, журнал — <c>Failed</c>, а <c>arc.*</c> — цілим.
-    /// Доти читачі переходили на архів лише за порожньою гарячою вибіркою й показували цю частину як
-    /// повні дані. Той самий критерій, що <see cref="IsArchivedAsync"/>, — ОДНИМ запитом на весь пакет
-    /// (кількість звернень не росте з кількістю таблиць).
+    /// ⛔ V8-02 (Z6-01). A hot row does not prove that the year has already been restored: STEP 1 of
+    /// <c>arc.usp_RestoreYear</c> commits batches separately (instances, rows, then cells), and a failure
+    /// in the middle leaves part of the year in <c>doc.*</c>, the log — <c>Failed</c>, and <c>arc.*</c> — intact.
+    /// Until then readers switched to the archive only on an empty hot selection and showed this part as
+    /// complete data. The same criterion as <see cref="IsArchivedAsync"/> — in ONE query for the whole batch
+    /// (the number of round trips does not grow with the number of tables).
     /// </remarks>
     public async Task<IReadOnlySet<long>> ArchivedOfHotInstancesAsync(
         IReadOnlyCollection<long> tableInstanceIds, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
@@ -105,11 +105,11 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
             .ToHashSet();
     }
 
-    /// <summary>Читає комірки періоду звідти, де вони зараз лежать.</summary>
-    /// <param name="projectId">Проєкт.</param>
-    /// <param name="tableInstanceId">Екземпляр таблиці.</param>
-    /// <param name="periodKey">Період.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Reads the period's cells from where they currently lie.</summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="tableInstanceId">Table instance.</param>
+    /// <param name="periodKey">Period.</param>
+    /// <param name="ct">Cancellation token.</param>
     public async Task<IReadOnlyList<CellRecord>> ReadAsync(
         int projectId, long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
     {
@@ -121,7 +121,7 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
         return await ArchivedAsync(tableInstanceId, periodKey, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Комірки з гарячої схеми.</summary>
+    /// <summary>Cells from the hot schema.</summary>
     private async Task<List<CellRecord>> HotAsync(
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
     {
@@ -142,16 +142,16 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
     }
 
     /// <summary>
-    /// Комірки з архіву.
+    /// Cells from the archive.
     /// </summary>
     /// <remarks>
-    /// Читається сирим SQL: <c>arc.*</c> немає в моделі EF навмисно (різниця
-    /// фізична — columnstore і окрема файлова група), і заводити дзеркальні
-    /// сутності означало б мати два описи однієї структури, які розійдуться.
+    /// Read with raw SQL: <c>arc.*</c> is deliberately not in the EF model (the difference
+    /// is physical — columnstore and a separate filegroup), and creating mirror
+    /// entities would mean having two descriptions of one structure that would diverge.
     /// <para>
-    /// ⛔ <c>ValueRegistryEntryId</c> у <c>arc.CellValue</c> — <c>int</c>, а в
-    /// <see cref="ArchivedCell"/> — <c>long?</c>; сирий SQL не розширює тип сам
-    /// (<c>InvalidCastException</c> на першій довідниковій комірці), тому
+    /// ⛔ <c>ValueRegistryEntryId</c> in <c>arc.CellValue</c> is <c>int</c>, while in
+    /// <see cref="ArchivedCell"/> it is <c>long?</c>; raw SQL does not widen the type itself
+    /// (<c>InvalidCastException</c> on the first registry cell), so
     /// <c>CAST … AS bigint</c> (<c>ArchivedRegistryValueReadTests</c>).
     /// </para>
     /// </remarks>
@@ -180,18 +180,18 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
     }
 
     /// <summary>
-    /// Комірки зрізу з архіву за самим ідентифікатором екземпляра — без
-    /// відомого наперед періоду.
+    /// Slice cells from the archive by the instance identifier alone — without a
+    /// period known in advance.
     /// </summary>
     /// <remarks>
-    /// ⚠ На відміну від <see cref="ReadAsync"/>, викликач тут (F-13,
-    /// <c>NormalizedCellStore.ReadSliceAsync</c>) НЕ знає <c>PeriodKey</c>:
-    /// гарячий шлях бере його з <c>doc.TableInstance</c> через join, а той
-    /// рядок truncate'ний разом із партицією тим самим
-    /// <c>arc.usp_ArchiveYear</c>, що й <c>doc.CellValue</c>. Тому період
-    /// читається окремим дешевим запитом до <c>arc.TableInstance</c>, перш
-    /// ніж іти в <c>arc.CellValue</c> — а сам запит комірок УЖЕ є
-    /// (<see cref="ArchivedAsync"/>), і дублювати його тут не потрібно.
+    /// ⚠ Unlike <see cref="ReadAsync"/>, the caller here (F-13,
+    /// <c>NormalizedCellStore.ReadSliceAsync</c>) does NOT know the <c>PeriodKey</c>:
+    /// the hot path takes it from <c>doc.TableInstance</c> via a join, and that
+    /// row is truncated together with the partition by the same
+    /// <c>arc.usp_ArchiveYear</c> as <c>doc.CellValue</c>. So the period
+    /// is read by a separate cheap query to <c>arc.TableInstance</c> before
+    /// going into <c>arc.CellValue</c> — and the cell query itself ALREADY exists
+    /// (<see cref="ArchivedAsync"/>), and there is no need to duplicate it here.
     /// </remarks>
     public async Task<IReadOnlyList<CellRecord>> ReadArchivedSliceAsync(long tableInstanceId, CancellationToken ct)
     {
@@ -213,27 +213,27 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
     }
 
     /// <summary>
-    /// Те саме кількома екземплярами; екземпляр без жодного рядка в архіві в
-    /// результат не потрапляє — той самий контракт, що й у
+    /// The same for several instances; an instance without a single row in the archive does not get into
+    /// the result — the same contract as in
     /// <c>NormalizedCellStore.ReadSlicesAsync</c>.
     /// </summary>
     /// <remarks>
-    /// ✎ P3: ОДИН запит на весь пакет. Доти — <see cref="ReadArchivedSliceAsync"/>
-    /// у циклі: <c>SELECT TOP 1 PeriodKey FROM arc.TableInstance</c> і окремий
-    /// запит комірок на КОЖЕН екземпляр, тобто 2N звернень
-    /// (<c>ArchivedSlicesQueryCountTests</c>: 6 на 3 і 24 на 12 екземплярах).
+    /// ✎ P3: ONE query for the whole batch. Until then — <see cref="ReadArchivedSliceAsync"/>
+    /// in a loop: <c>SELECT TOP 1 PeriodKey FROM arc.TableInstance</c> and a separate
+    /// cell query for EACH instance, i.e. 2N round trips
+    /// (<c>ArchivedSlicesQueryCountTests</c>: 6 for 3 and 24 for 12 instances).
     /// <para>
-    /// ⚠ Результат той самий, що поштучний: період екземпляра — з
-    /// <c>arc.TableInstance</c> (<c>MIN</c> — детермінований вибір там, де
-    /// поштучний <c>TOP (1)</c> без порядку брав будь-який; <c>Id</c> береться з
-    /// послідовності, тож рядок на екземпляр один); ті самі поля й порядок
-    /// комірок; стеля <see cref="MaxCells"/> — на КОЖЕН екземпляр
-    /// (<c>ROW_NUMBER</c>), як і в поштучного.
+    /// ⚠ The result is the same as one-at-a-time: the instance's period — from
+    /// <c>arc.TableInstance</c> (<c>MIN</c> — a deterministic choice where
+    /// one-at-a-time <c>TOP (1)</c> without an order took any; <c>Id</c> comes from a
+    /// sequence, so there is one row per instance); the same fields and the cell
+    /// order; the <see cref="MaxCells"/> ceiling — per EACH instance
+    /// (<c>ROW_NUMBER</c>), as in one-at-a-time.
     /// </para>
     /// <para>
-    /// ⚠ Перелік ідентифікаторів — одним JSON-параметром (<c>OPENJSON</c>), як у
-    /// <c>MethodologyStore.GetCalculationFreshnessAsync</c>: ліміту в 2100
-    /// параметрів немає, порціонувати нічого.
+    /// ⚠ The list of identifiers — as one JSON parameter (<c>OPENJSON</c>), as in
+    /// <c>MethodologyStore.GetCalculationFreshnessAsync</c>: there is no 2100
+    /// parameter limit, nothing to portion.
     /// </para>
     /// </remarks>
     public async Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ReadArchivedSlicesAsync(
@@ -283,7 +283,7 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
             .GroupBy(r => r.TableInstanceId)
             .ToDictionary(g => g.Key, g => g.Select(r => Map(r.ToCell())).ToList());
 
-        // Порядок ключів — порядок запиту, як у поштучного циклу.
+        // The key order is the request order, as in the one-at-a-time loop.
         foreach (var tableInstanceId in tableInstanceIds)
         {
             if (byInstance.TryGetValue(tableInstanceId, out var cells) && cells.Count > 0)
@@ -295,13 +295,13 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
         return result;
     }
 
-    /// <summary>Екземпляри таблиць документа з архіву за період.</summary>
+    /// <summary>Document table instances from the archive for a period.</summary>
     /// <remarks>
-    /// ⚠ Сирий SQL, а не LINQ: <c>arc.*</c> немає в моделі EF навмисно (той
-    /// самий коментар, що й на <see cref="ArchivedAsync"/>). Джойн на
-    /// <c>doc.Document</c>/<c>doc.Project</c>, а не на <c>arc.*</c>-дзеркала
-    /// цих таблиць — їх і не існує: документ і проєкт не архівуються, лише
-    /// табличні дані (<c>12-archive-tables.sql</c>).
+    /// ⚠ Raw SQL, not LINQ: <c>arc.*</c> is deliberately not in the EF model (the same
+    /// comment as on <see cref="ArchivedAsync"/>). A join to
+    /// <c>doc.Document</c>/<c>doc.Project</c>, not to <c>arc.*</c> mirrors
+    /// of these tables — they do not exist: the document and project are not archived, only
+    /// table data (<c>12-archive-tables.sql</c>).
     /// </remarks>
     public async Task<IReadOnlyList<TableInstanceRef>> ReadArchivedTableInstancesAsync(
         long documentId, PeriodKey periodKey, CancellationToken ct)
@@ -324,13 +324,13 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
             .ConfigureAwait(false);
 
     /// <summary>
-    /// ✎ P6b (project-window §7a #5): екземпляри таблиць з архіву за ідентифікаторами — для
-    /// <c>RowStore.ResolveTableInstancesAsync</c>, коли гаряча схема екземпляра не має (рік перенесено).
+    /// ✎ P6b (project-window §7a #5): table instances from the archive by identifiers — for
+    /// <c>RowStore.ResolveTableInstancesAsync</c>, when the hot schema does not have the instance (the year was moved).
     /// </summary>
     /// <remarks>
-    /// Той самий вигляд <see cref="TableInstanceRef"/>, що й <see cref="ReadArchivedTableInstancesAsync"/>; ідентифікатор,
-    /// що трапився в кількох періодах архіву, — найменший період (як у <see cref="ReadArchivedSlicesAsync"/>).
-    /// Лише читання <c>arc.TableInstance</c>.
+    /// The same <see cref="TableInstanceRef"/> shape as <see cref="ReadArchivedTableInstancesAsync"/>; an identifier
+    /// found in several archive periods — the smallest period (as in <see cref="ReadArchivedSlicesAsync"/>).
+    /// Read-only <c>arc.TableInstance</c>.
     /// </remarks>
     public async Task<IReadOnlyList<TableInstanceRef>> ReadArchivedTableInstancesByIdAsync(
         IReadOnlyCollection<long> tableInstanceIds, CancellationToken ct)
@@ -365,12 +365,12 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
             .ConfigureAwait(false);
     }
 
-    /// <summary>Чи має документ хоч один архівний екземпляр таблиці в цьому періоді.</summary>
+    /// <summary>Whether the document has at least one archived table instance in this period.</summary>
     /// <remarks>
-    /// ⚠ Дешевий <c>EXISTS</c> (<c>TOP (1)</c>), а не повний
-    /// <see cref="ReadArchivedTableInstancesAsync"/>: викликач
-    /// (<c>RowStore.EnsureTableInstancesAsync</c>) хоче лише «архівовано чи
-    /// ні», а не самі рядки.
+    /// ⚠ A cheap <c>EXISTS</c> (<c>TOP (1)</c>), not the full
+    /// <see cref="ReadArchivedTableInstancesAsync"/>: the caller
+    /// (<c>RowStore.EnsureTableInstancesAsync</c>) wants only "archived or
+    /// not", not the rows themselves.
     /// </remarks>
     public async Task<bool> HasArchivedTableInstancesAsync(long documentId, PeriodKey periodKey, CancellationToken ct)
     {
@@ -387,17 +387,17 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
     }
 
     /// <summary>
-    /// ✎ CALC-ENGINE-PERF 18.12 (крок 6): чи може в архіві бути щось за цей період. У задачі перерахунку
-    /// (<see cref="Application.Ports.CalculationJobCache.Current"/>) — ОДИН <c>EXISTS</c> по <c>arc.TableRow</c> на період за
-    /// задачу, а не проба архіву на кожен порожній екземпляр таблиці; поза задачею — <c>true</c> без запиту (як було: кожна
-    /// проба питає архів сама).
+    /// ✎ CALC-ENGINE-PERF 18.12 (step 6): whether the archive can hold anything for this period. In a recalculation job
+    /// (<see cref="Application.Ports.CalculationJobCache.Current"/>) — ONE <c>EXISTS</c> over <c>arc.TableRow</c> per period per
+    /// job, not an archive probe for every empty table instance; outside a job — <c>true</c> without a query (as it was: each
+    /// probe asks the archive itself).
     /// </summary>
     /// <remarks>
-    /// ⚠ Архівують закритий рік цілком (F-13), і перерахунок архівованого періоду не йде одночасно з архівацією, тож відповідь
-    /// у межах однієї задачі стала.
+    /// ⚠ A closed year is archived as a whole (F-13), and the recalculation of an archived period does not run concurrently with archiving, so the answer
+    /// within one job is stable.
     /// </remarks>
-    /// <param name="periodKey">Період.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="periodKey">Period.</param>
+    /// <param name="ct">Cancellation token.</param>
     public async Task<bool> MayHaveArchivedAsync(PeriodKey periodKey, CancellationToken ct)
     {
         if (Application.Ports.CalculationJobCache.Current is not { } job)
@@ -420,12 +420,12 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
             .ConfigureAwait(false);
     }
 
-    /// <summary>Ключі й ідентифікатори рядків з архіву одного екземпляра таблиці.</summary>
+    /// <summary>Keys and row identifiers from the archive for one table instance.</summary>
     /// <remarks>
-    /// ⚠ Спільна точка для <see cref="ReadArchivedRowVersionsAsync"/> нижче:
-    /// той самий перелік рядків із дефолтним значенням замість поля, якого немає
-    /// в <c>arc.TableRow</c>. <see cref="ReadArchivedOrphanFlagsAsync"/> читає
-    /// власну колонку і тому має свій запит (D4 аудиту).
+    /// ⚠ A shared point for <see cref="ReadArchivedRowVersionsAsync"/> below:
+    /// the same row list with a default value in place of a field that does not exist
+    /// in <c>arc.TableRow</c>. <see cref="ReadArchivedOrphanFlagsAsync"/> reads
+    /// its own column and therefore has its own query (audit D4).
     /// </remarks>
     public async Task<IReadOnlyList<(string RowKey, long Id)>> ReadArchivedRowIdsAsync(
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
@@ -444,17 +444,17 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
         return [.. rows.Select(r => (r.RowKey, r.Id))];
     }
 
-    /// <summary>Версії рядків з архіву — завжди порожній рядок.</summary>
+    /// <summary>Row versions from the archive — always an empty string.</summary>
     /// <remarks>
-    /// ⚠ <c>arc.TableRow</c> НЕ МАЄ колонки <c>RowVersion</c>
-    /// (<c>12-archive-tables.sql</c>): архів копіює лише поля, потрібні для
-    /// читання даних, а не для оптимістичного блокування запису. Заархівовані
-    /// проєкти не редагуються (<c>EditRules.cs</c>,
-    /// <c>EditDenyReason.ProjectArchived</c>), тож версії рядка немає кому
-    /// звіряти. Порожній рядок — свідомий дефолт, а не забутий стовпець: він
-    /// НЕ є валідним Base64 <c>rowversion</c> (той завжди 8 байт і
-    /// непорожній), тож звірка <c>baseVersion</c> на архівному рядку
-    /// провалиться явно, а не збіжиться випадково.
+    /// ⚠ <c>arc.TableRow</c> HAS NO <c>RowVersion</c> column
+    /// (<c>12-archive-tables.sql</c>): the archive copies only the fields needed for
+    /// reading data, not for optimistic write locking. Archived
+    /// projects are not edited (<c>EditRules.cs</c>,
+    /// <c>EditDenyReason.ProjectArchived</c>), so there is nobody to check the row version.
+    /// An empty string is a deliberate default, not a forgotten column: it
+    /// is NOT a valid Base64 <c>rowversion</c> (which is always 8 bytes and
+    /// non-empty), so a <c>baseVersion</c> check on an archived row
+    /// will fail explicitly rather than match by accident.
     /// </remarks>
     public async Task<IReadOnlyList<(string RowKey, string RowVersion)>> ReadArchivedRowVersionsAsync(
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
@@ -463,13 +463,13 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
         return [.. rows.Select(r => (r.RowKey, string.Empty))];
     }
 
-    /// <summary>Ознаки «осиротілості» рядків з архіву — ті, що були в момент архівації.</summary>
+    /// <summary>The "orphaned" flags of archive rows — those that were there at archiving time.</summary>
     /// <remarks>
-    /// D4 аудиту: <c>arc.TableRow.IsOrphaned</c> — копія <c>doc.TableRow.IsOrphaned</c>
-    /// (<c>usp_ArchiveYear</c>), і розархівація повертає її назад. Раніше колонки не
-    /// було і тут стояв жорсткий <c>false</c> — архівний перегляд ховав позначку,
-    /// яку гарячий показав би. Нічний <c>OrphanScanJob</c> архіву не торкається,
-    /// тож значення «заморожене» на момент архівації.
+    /// Audit D4: <c>arc.TableRow.IsOrphaned</c> is a copy of <c>doc.TableRow.IsOrphaned</c>
+    /// (<c>usp_ArchiveYear</c>), and unarchiving returns it back. Previously the column
+    /// did not exist and a hard-coded <c>false</c> stood here — the archive view hid the mark
+    /// that the hot one would show. The nightly <c>OrphanScanJob</c> does not touch the archive,
+    /// so the value is "frozen" at archiving time.
     /// </remarks>
     public async Task<IReadOnlyList<(long Id, bool IsOrphaned)>> ReadArchivedOrphanFlagsAsync(
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
@@ -488,11 +488,11 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
         return [.. rows.Select(r => (r.Id, r.IsOrphaned))];
     }
 
-    /// <summary>Приводить рядок будь-якої зі схем до контрактного вигляду.</summary>
+    /// <summary>Brings a row from either schema to the contract shape.</summary>
     /// <remarks>
-    /// ⚠ Одна функція на обидва джерела — саме це й робить читання прозорим.
-    /// Дві копії розійшлися б на першому ж новому полі, і архівні числа
-    /// почали б відрізнятися від гарячих без жодного повідомлення.
+    /// ⚠ One function for both sources — this is what makes reading transparent.
+    /// Two copies would diverge at the very first new field, and archive numbers
+    /// would start to differ from hot ones without any message.
     /// </remarks>
     private static CellRecord Map(ArchivedCell cell)
         => new(
@@ -510,7 +510,7 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
                 IsEmpty = cell.IsEmpty,
             });
 
-    /// <summary>Комірка в тому вигляді, в якому вона лежить в обох схемах.</summary>
+    /// <summary>A cell in the shape in which it lies in both schemas.</summary>
     public sealed record ArchivedCell(
         int PeriodKey,
         long TableRowId,
@@ -525,7 +525,7 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
         bool IsCalculated,
         bool IsEmpty);
 
-    /// <summary>Комірка архівного пакета разом з екземпляром, якому належить.</summary>
+    /// <summary>A cell of an archive batch together with the instance it belongs to.</summary>
     private sealed record ArchivedSliceCell(
         long TableInstanceId,
         int PeriodKey,
@@ -541,15 +541,15 @@ public sealed class ArchiveAwareCellReader(EcrDbContext db)
         bool IsCalculated,
         bool IsEmpty)
     {
-        // ⚠ Метод, а не властивість: ad-hoc-тип `SqlQuery` мапить властивості.
+        // ⚠ A method, not a property: the ad-hoc `SqlQuery` type maps properties.
         public ArchivedCell ToCell() => new(
             PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString, ValueNumeric, ValueDate, ValueBool,
             ValueRegistryEntryId, ValueUnitId, IsCalculated, IsEmpty);
     }
 
-    /// <summary>Ключ і ідентифікатор рядка — форма проєкції архівного <c>arc.TableRow</c>.</summary>
+    /// <summary>The key and row identifier — the projection shape of the archive <c>arc.TableRow</c>.</summary>
     private sealed record ArchivedRowIdentity(string RowKey, long Id);
 
-    /// <summary>Ідентифікатор рядка й позначка осиротілості — проєкція <c>arc.TableRow</c>.</summary>
+    /// <summary>The row identifier and the orphan flag — a projection of <c>arc.TableRow</c>.</summary>
     private sealed record ArchivedRowOrphanFlag(long Id, bool IsOrphaned);
 }

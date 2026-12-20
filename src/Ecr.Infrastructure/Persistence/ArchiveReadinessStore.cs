@@ -9,26 +9,26 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
-/// Реалізація <see cref="IArchiveReadinessStore"/> і <see cref="IArchivedYearCheck"/> (✎ project-window, етап 7,
-/// §10.1–10.2, §10.6 п. 1).
+/// Implementation of <see cref="IArchiveReadinessStore"/> and <see cref="IArchivedYearCheck"/> (✎ project-window, stage 7,
+/// §10.1–10.2, §10.6 item 1).
 /// </summary>
 /// <remarks>
-/// ⛔ Лише читання <c>doc.*</c>/<c>wf.*</c>/<c>itg.*</c>/<c>calc.*</c> і запис <c>doc.SheetPeriodWaiver</c>; <c>arc.*</c> не
-/// чіпається. Правило «очікуваного аркуша» — те саме, що в <see cref="CampaignSummaryStore"/>: склад періоду
-/// (<see cref="PeriodSheetScope"/>), приєднання <c>nv</c> (версія без подання — фінальний аркуш), стан свого рядка складу.
+/// ⛔ Only reading of <c>doc.*</c>/<c>wf.*</c>/<c>itg.*</c>/<c>calc.*</c> and writing of <c>doc.SheetPeriodWaiver</c>; <c>arc.*</c> is not
+/// touched. The "expected sheet" rule is the same as in <see cref="CampaignSummaryStore"/>: the period composition
+/// (<see cref="PeriodSheetScope"/>), the <c>nv</c> join (a version without submission — a final sheet), the state of its own composition row.
 /// </remarks>
 public sealed class ArchiveReadinessStore(EcrDbContext db) : IArchiveReadinessStore, IArchivedYearCheck
 {
     /// <summary>
-    /// Аркуші×періоди проєкту: стан, «без подання» і «знято». <c>/*filter*/</c> — додаткова умова викликача.
+    /// Project sheets × periods: state, "no submission" and "waived". <c>/*filter*/</c> — an extra condition from the caller.
     /// </summary>
     /// <remarks>
-    /// ⚠ <c>PeriodKey</c> — у предикаті приєднання партиційованої <c>wf.ApprovalState</c> (урок <c>WR-05</c>). Назва аркуша —
-    /// власна назва копії, інакше назва аркуша версії періоду.
-    /// ✎ fx-archive-readiness-perf: версія періоду — раз на (шаблон, період) проєкту в <c>@pssVerY</c>
-    /// (<see cref="PeriodSheetScope.SqlProjectVersionTable"/>), а правило аркуша стану — раз на рядок (<c>CROSS APPLY st</c>):
-    /// доти SQL Server вбудовував <c>doc.fn_TemplateVersionOf</c> у сім місць запиту, і на копії live (10 документів,
-    /// 12 періодів) запит ішов ~82 с CPU. Правило й результат ті самі.
+    /// ⚠ <c>PeriodKey</c> — in the join predicate of the partitioned <c>wf.ApprovalState</c> (lesson <c>WR-05</c>). The sheet name is
+    /// the copy's own name, otherwise the name of the period-version sheet.
+    /// ✎ fx-archive-readiness-perf: the period version — once per (template, period) of the project in <c>@pssVerY</c>
+    /// (<see cref="PeriodSheetScope.SqlProjectVersionTable"/>), and the state sheet rule — once per row (<c>CROSS APPLY st</c>):
+    /// until then SQL Server inlined <c>doc.fn_TemplateVersionOf</c> into seven places of the query, and on the live copy (10 documents,
+    /// 12 periods) the query took ~82 s CPU. The rule and the result are the same.
     /// </remarks>
     private const string SheetsTemplate = """
         SET NOCOUNT ON;
@@ -61,23 +61,23 @@ public sealed class ArchiveReadinessStore(EcrDbContext db) : IArchiveReadinessSt
         .Replace("/*pss*/", PeriodSheetScope.SqlStateSheetDefIdYearTable("s", "d", "p.PeriodKey"), StringComparison.Ordinal)
         .Replace("/*waiver*/", SheetWaiverSql.OuterApply("wv", "s", "d", "p.PeriodKey"), StringComparison.Ordinal);
 
-    /// <summary>Не погоджені аркуші (погоджені й фінальні не потрібні готовності).</summary>
+    /// <summary>Unapproved sheets (approved and final ones are not needed for readiness).</summary>
     private static readonly string PendingSheetsSql = SheetsSql.Replace(
         "/*filter*/", "AND nv.Id IS NULL AND COALESCE(a.Status, 0) <> 2", StringComparison.Ordinal);
 
-    /// <summary>Усі аркуші одного документа.</summary>
+    /// <summary>All sheets of one document.</summary>
     private static readonly string DocumentSheetsSql = SheetsSql.Replace(
         "/*filter*/", "AND d.Id = @documentId", StringComparison.Ordinal);
 
     /// <summary>
-    /// Перерахунки й синхронізації проєкту в черзі чи в роботі — один агрегат.
+    /// Recalculations and syncs of the project queued or running — one aggregate.
     /// </summary>
     /// <remarks>
-    /// ⚠ Перерахунок — <c>JobCode</c> маркера перерахунку з документом проєкту або з ціллю/ідентифікатором проєкту
-    /// (<see cref="JobListKinds.ProjectTargetPrefix"/>). Синхронізація потоку — ціль черги
-    /// <c>ICalcSubjectSyncJob~calc-subject-sync:{id}</c> для потоків, прив'язаних до проєкту (<c>calc.CalcSubjectProject</c>).
-    /// Рекурентні синхронізації Quartz (ключ за відбитком) до проєкту не прив'язуються — обмеження, задокументоване в
-    /// примітках до випуску.
+    /// ⚠ A recalculation — the <c>JobCode</c> of the recalculation marker with the project's document or with the project target/identifier
+    /// (<see cref="JobListKinds.ProjectTargetPrefix"/>). A stream sync — the queue target
+    /// <c>ICalcSubjectSyncJob~calc-subject-sync:{id}</c> for streams bound to the project (<c>calc.CalcSubjectProject</c>).
+    /// Recurring Quartz syncs (a key by fingerprint) are not bound to a project — a limitation documented in the
+    /// release notes.
     /// </remarks>
     private const string JobsSql = """
         SELECT
@@ -227,8 +227,8 @@ public sealed class ArchiveReadinessStore(EcrDbContext db) : IArchiveReadinessSt
     /// <inheritdoc />
     public async Task<IReadOnlyList<int>> ArchivedPeriodKeysAsync(int fromPeriodKey, int toPeriodKey, CancellationToken ct)
     {
-        // ⚠ Партиція спільна для всіх проєктів: прогін БУДЬ-ЯКОГО проєкту, що покрив період, переніс і його дані. Рішення —
-        // за напрямом ОСТАННЬОГО завершеного прогону, що покрив період (повернення з архіву скасовує перенесення).
+        // ⚠ The partition is shared by all projects: a run of ANY project that covered the period moved its data too. The decision is
+        // by the direction of the LAST completed run that covered the period (a restore from the archive cancels the move).
         var runs = await db.ArchiveRuns.AsNoTracking()
             .Where(r => r.Status == "Completed" && r.FromPeriodKey <= toPeriodKey && r.ToPeriodKey >= fromPeriodKey)
             .Select(r => new { r.FromPeriodKey, r.ToPeriodKey, r.Direction, r.StartedAt, r.Id })
@@ -283,7 +283,7 @@ public sealed class ArchiveReadinessStore(EcrDbContext db) : IArchiveReadinessSt
             r.EverSubmitted));
     }
 
-    /// <summary>Рядок аркуша×періоду; імена колонок — імена властивостей.</summary>
+    /// <summary>A sheet × period row; column names are property names.</summary>
     public sealed record SheetRow(
         long DocumentId,
         string DocumentName,
@@ -297,6 +297,6 @@ public sealed class ArchiveReadinessStore(EcrDbContext db) : IArchiveReadinessSt
         bool Waived,
         bool EverSubmitted);
 
-    /// <summary>Рядок лічильників задач.</summary>
+    /// <summary>A row of job counters.</summary>
     public sealed record JobsRow(int Recalculations, int StreamSyncs);
 }

@@ -5,38 +5,38 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
-/// PSS-12: стратегія повторів EF для процесу Api — стандартна <see cref="SqlServerRetryingExecutionStrategy"/>,
-/// але БЕЗ повторів на тайм-ауті очікування пам'яті під запит (<c>8645</c>), тайм-ауті команди (<c>-2</c>) і <see cref="TimeoutException"/>.
+/// PSS-12: EF retry strategy for the Api process — the standard <see cref="SqlServerRetryingExecutionStrategy"/>,
+/// but WITHOUT retries on the query memory-grant wait timeout (<c>8645</c>), the command timeout (<c>-2</c>) and <see cref="TimeoutException"/>.
 /// </summary>
 /// <remarks>
-/// ⚠ Уточнення передумови аудиту (перевірено на EF 10.0.13): сам <c>-2</c> стандартна стратегія НЕ повторює —
-/// повторює <c>8645</c> (сервер не дочекався memory grant) і голий <see cref="TimeoutException"/>. GET, що
-/// стояв у черзі на grant, виконувався б до 4 разів і щоразу знову просив grant — тиснув на той самий дефіцит.
-/// Для інтерактивного запиту краще відразу віддати 503 (<c>Retry-After</c>, <c>ExceptionHandlingMiddleware</c>).
-/// <c>-2</c> лишено в забороненому списку як захист від зміни поведінки провайдера. Deadlock (1205) та обриви
-/// з'єднання повторюються як раніше. Воркер лишає стандартну стратегію (<see cref="DependencyInjection"/>).
+/// ⚠ A clarification of the audit premise (verified on EF 10.0.13): the standard strategy does NOT retry <c>-2</c> itself —
+/// it retries <c>8645</c> (the server did not wait for the memory grant) and a bare <see cref="TimeoutException"/>. A GET that
+/// queued for a grant would execute up to 4 times and ask for a grant again each time — pressing on the same shortage.
+/// For an interactive request it is better to return 503 at once (<c>Retry-After</c>, <c>ExceptionHandlingMiddleware</c>).
+/// <c>-2</c> is kept in the forbidden list as protection against a change of provider behaviour. Deadlock (1205) and connection
+/// drops are retried as before. The worker keeps the standard strategy (<see cref="DependencyInjection"/>).
 /// </remarks>
 public sealed class ApiSqlRetryingExecutionStrategy : SqlServerRetryingExecutionStrategy
 {
-    /// <summary>Тайм-аут команди клієнта (SqlClient).</summary>
+    /// <summary>Client command timeout (SqlClient).</summary>
     public const int CommandTimeoutNumber = -2;
 
-    /// <summary>Тайм-аут очікування пам'яті під запит (memory grant).</summary>
+    /// <summary>Query memory wait timeout (memory grant).</summary>
     public const int MemoryGrantTimeoutNumber = 8645;
 
-    /// <summary>Створює стратегію.</summary>
-    /// <param name="dependencies">Залежності стратегії від EF.</param>
-    /// <param name="maxRetryCount">Максимум повторів.</param>
-    /// <param name="maxRetryDelay">Максимальна затримка між повторами.</param>
+    /// <summary>Creates the strategy.</summary>
+    /// <param name="dependencies">The strategy's EF dependencies.</param>
+    /// <param name="maxRetryCount">Maximum retries.</param>
+    /// <param name="maxRetryDelay">Maximum delay between retries.</param>
     public ApiSqlRetryingExecutionStrategy(
         ExecutionStrategyDependencies dependencies, int maxRetryCount, TimeSpan maxRetryDelay)
         : base(dependencies, maxRetryCount, maxRetryDelay, errorNumbersToAdd: null)
     {
     }
 
-    /// <summary>Чи повторювати на цьому винятку (відкрито для тестів).</summary>
-    /// <param name="exception">Виняток виконання.</param>
-    /// <returns><c>true</c> — повторити.</returns>
+    /// <summary>Whether to retry on this exception (open for tests).</summary>
+    /// <param name="exception">The execution exception.</param>
+    /// <returns><c>true</c> — retry.</returns>
     public bool Retries(Exception exception) => ShouldRetryOn(exception);
 
     /// <inheritdoc />
@@ -53,7 +53,7 @@ public sealed class ApiSqlRetryingExecutionStrategy : SqlServerRetryingExecution
             }
         }
 
-        // ⚠ Голий TimeoutException стандартна стратегія теж повторює; тут це сам тайм-аут, а не обрив мережі.
+        // ⚠ A bare TimeoutException is also retried by the standard strategy; here it is the timeout itself, not a network drop.
         if (exception is TimeoutException)
         {
             return false;

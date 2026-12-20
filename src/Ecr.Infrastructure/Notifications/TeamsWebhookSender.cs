@@ -10,55 +10,55 @@ using Microsoft.AspNetCore.DataProtection;
 namespace Ecr.Infrastructure.Notifications;
 
 /// <summary>
-/// Доставка в Teams вебхуком Workflows (Power Automate) — тілом Adaptive Card
+/// Delivery to Teams via a Workflows (Power Automate) webhook — as an Adaptive Card body
 /// (<c>BE-34</c>).
 /// </summary>
 /// <remarks>
-/// ⛔ Класичні «Office 365 connectors» і їхній <c>MessageCard</c> Microsoft
-/// виводить з експлуатації, тому формат тут — Adaptive Card у конверті
-/// <c>message</c>, і ні на що інше відправник не спирається.
+/// ⛔ The classic "Office 365 connectors" and their <c>MessageCard</c> are being retired by Microsoft,
+/// so the format here is an Adaptive Card in a <c>message</c> envelope,
+/// and the sender relies on nothing else.
 ///
-/// ⛔ Ретраїв усередині НЕМАЄ і не буде: ретраєм є наступний прогін
-/// <c>NotificationJob</c>. Власний цикл повторів тут означав би, що одна
-/// недоступна адреса тримає розсилку по ВСІХ каналах у собі десятки секунд, а
-/// журнал доставок при цьому мовчить аж до кінця спроб.
+/// ⛔ There are NO retries inside and there will be none: the retry is the next run of
+/// <c>NotificationJob</c>. A retry loop of its own here would mean that a single
+/// unavailable address holds dispatching to ALL channels for tens of seconds, while
+/// the delivery log stays silent until the attempts end.
 ///
-/// ⚠ Адреса вебхука — це САМ СЕКРЕТ каналу (хто її знає, той пише в канал,
-/// `BE-33`), тому вона не потрапляє ні в текст відмови, ні в журнал.
+/// ⚠ The webhook address is the channel's SECRET ITSELF (whoever knows it writes to the channel,
+/// `BE-33`), so it goes neither into the failure text nor into the log.
 /// </remarks>
 public sealed class TeamsWebhookSender(
     IHttpClientFactory clients, IDataProtectionProvider protection, WebhookUrlPolicy webhooks)
     : INotificationChannelSender
 {
-    /// <summary>Ім'я клієнта у <see cref="IHttpClientFactory"/>.</summary>
+    /// <summary>The client name in <see cref="IHttpClientFactory"/>.</summary>
     /// <remarks>
-    /// ⚠ Іменований клієнт, а не власний <c>new HttpClient</c>: створений
-    /// вручну тримає з'єднання після зміни DNS, і розсилка йде на адресу, якої
-    /// вже немає.
+    /// ⚠ A named client, not a custom <c>new HttpClient</c>: one created
+    /// by hand keeps the connection after a DNS change, and dispatching goes to an address that
+    /// no longer exists.
     /// </remarks>
     public const string HttpClientName = "Ecr.Notifications.Teams";
 
-    /// <summary>Основний обробник клієнта вебхука: БЕЗ автоматичних редиректів.</summary>
+    /// <summary>The primary handler of the webhook client: WITHOUT automatic redirects.</summary>
     /// <remarks>
-    /// ⛔ Перелік хостів перевіряється лише для адреси з секрету; 302 на чужий хост (чи на внутрішню адресу)
-    /// обійшов би його, тому відповідь 3xx — звичайна відмова ("відповів 302"), а не перехід.
+    /// ⛔ The host allow list is checked only for the address from the secret; a 302 to a foreign host (or an internal address)
+    /// would bypass it, so a 3xx response is an ordinary failure ("responded 302"), not a transition.
     /// </remarks>
     public static HttpMessageHandler CreateHandler() => new SocketsHttpHandler { AllowAutoRedirect = false };
 
-    /// <summary>Версія схеми картки, яку розуміють Workflows.</summary>
+    /// <summary>The card schema version understood by Workflows.</summary>
     public const string CardVersion = "1.5";
 
     /// <summary>
-    /// Скільки чекати на вебхук, перш ніж вважати спробу невдалою.
+    /// How long to wait for the webhook before considering the attempt failed.
     /// </summary>
     /// <remarks>
-    /// Десять секунд: це HTTP до хмарного кінця, а не SMTP-сеанс (там 30 с).
-    /// Довше означало б, що один мовчазний канал з'їдає бюджет прогону, у
-    /// якому чекають своєї черги інші.
+    /// Ten seconds: this is HTTP to a cloud endpoint, not an SMTP session (there it is 30 s).
+    /// Longer would mean that one silent channel eats the budget of a run in
+    /// which others are waiting their turn.
     /// </remarks>
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
-    /// <summary>Той самий purpose, яким секрет захищався при збереженні (<c>BE-33</c>).</summary>
+    /// <summary>The same purpose the secret was protected with on save (<c>BE-33</c>).</summary>
     private readonly IDataProtector _protector =
         protection.CreateProtector(DataProtectionNotificationSecretProtector.Purpose);
 
@@ -75,10 +75,10 @@ public sealed class TeamsWebhookSender(
 
         var url = AddressOf(channel);
 
-        // ⛔ Перелік дозволених хостів перевіряється ЩЕ РАЗ, перед відправкою:
-        // перевірка на збереженні (`BE-33`) стосувалася тієї конфігурації
-        // процесу, що діяла ТОДІ. Без цього рядка звуження переліку не діяло б
-        // на вже збережені канали — тобто там, де воно й потрібне.
+        // ⛔ The allowed host list is checked ONE MORE time, before sending:
+        // the check on save (`BE-33`) concerned the process configuration that
+        // was in effect THEN. Without this line a narrowing of the list would not apply
+        // to already saved channels — that is, exactly where it is needed.
         if (!webhooks.IsAllowed(url))
         {
             throw new InvalidOperationException(
@@ -88,8 +88,8 @@ public sealed class TeamsWebhookSender(
 
         var client = clients.CreateClient(HttpClientName);
 
-        // ⚠ Межа належить ВІДПРАВНИКОВІ, а не реєстрації в контейнері: інакше
-        // забута лямбда в `AddHttpClient` мовчки повертала б типові 100 секунд.
+        // ⚠ The bound belongs to the SENDER, not to the container registration: otherwise
+        // a forgotten lambda in `AddHttpClient` would silently return the default 100 seconds.
         client.Timeout = Timeout;
 
         using var content = new StringContent(Card(channel, message), Encoding.UTF8, "application/json");
@@ -97,8 +97,8 @@ public sealed class TeamsWebhookSender(
 
         if (!response.IsSuccessStatusCode)
         {
-            // ⛔ Ні адреси, ні тіла відповіді: перше — секрет, друге вебхук
-            // може повернути з луною запиту. У журнал іде код і назва каналу.
+            // ⛔ Neither the address nor the response body: the first is a secret, the second the webhook
+            // may return with an echo of the request. The code and the channel name go to the log.
             throw new InvalidOperationException(string.Create(
                 CultureInfo.InvariantCulture,
                 $"Канал «{channel.Name}»: вебхук відповів {(int)response.StatusCode}."));
@@ -106,21 +106,21 @@ public sealed class TeamsWebhookSender(
     }
 
     /// <summary>
-    /// Сам виклик — із таймаутом, перетвореним на ЗВИЧАЙНУ відмову.
+    /// The call itself — with a timeout converted into an ORDINARY failure.
     /// </summary>
-    /// <param name="client">Клієнт із уже виставленою межею.</param>
-    /// <param name="url">Адреса вебхука.</param>
-    /// <param name="content">Тіло запиту.</param>
-    /// <param name="channel">Канал — лише заради назви у відмові.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="client">A client with the bound already set.</param>
+    /// <param name="url">The webhook address.</param>
+    /// <param name="content">The request body.</param>
+    /// <param name="channel">The channel — only for the name in the failure.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⛔ Найтонше місце відправника. Вичерпаний <see cref="HttpClient.Timeout"/>
-    /// кидає <see cref="TaskCanceledException"/>, тобто
-    /// <see cref="OperationCanceledException"/> — те саме, чим сигналізує
-    /// зупинка застосунку, яку диспетчер НАВМИСНЕ пропускає нагору. Без цього
-    /// перетворення мовчазний вебхук обривав би весь прогін розсилки, не
-    /// лишивши рядка <c>Failed</c> ні собі, ні каналам після себе. Відрізнити
-    /// одне від одного можна лише за <paramref name="ct"/>.
+    /// ⛔ The thinnest spot of the sender. An exhausted <see cref="HttpClient.Timeout"/>
+    /// throws <see cref="TaskCanceledException"/>, i.e.
+    /// <see cref="OperationCanceledException"/> — the same thing that an application stop
+    /// signals, which the dispatcher DELIBERATELY lets up. Without this
+    /// conversion a silent webhook would abort the whole dispatch run, not
+    /// leaving a <c>Failed</c> row for itself nor for the channels after it. The two can
+    /// be told apart only by <paramref name="ct"/>.
     /// </remarks>
     private static async Task<HttpResponseMessage> PostAsync(
         HttpClient client, string url, HttpContent content, NotificationChannel channel, CancellationToken ct)
@@ -139,8 +139,8 @@ public sealed class TeamsWebhookSender(
         }
     }
 
-    /// <summary>Розшифровує адресу вебхука із секрету каналу.</summary>
-    /// <param name="channel">Канал.</param>
+    /// <summary>Decrypts the webhook address from the channel secret.</summary>
+    /// <param name="channel">Channel.</param>
     private string AddressOf(NotificationChannel channel)
     {
         if (channel.SecretProtected is not { Length: > 0 })
@@ -155,9 +155,9 @@ public sealed class TeamsWebhookSender(
         }
         catch (System.Security.Cryptography.CryptographicException error)
         {
-            // ⚠ Кільце ключів DataProtection спільне і живе в базі (`MI-01`),
-            // але відновлення бази без нього робить блоб нечитабельним. Це
-            // стан конфігурації, а не дефект, і він має бути названий.
+            // ⚠ The DataProtection key ring is shared and lives in the database (`MI-01`),
+            // but restoring the database without it makes the blob unreadable. This is
+            // a configuration state, not a defect, and it must be named.
             throw new InvalidOperationException(
                 $"Channel '{channel.Name}': the webhook address could not be decrypted - "
                 + "the DataProtection key ring changed, set the address again.",
@@ -165,9 +165,9 @@ public sealed class TeamsWebhookSender(
         }
     }
 
-    /// <summary>Тіло запиту: конверт <c>message</c> з однією Adaptive Card.</summary>
-    /// <param name="channel">Канал — звідти заголовок картки.</param>
-    /// <param name="message">Тема й текст.</param>
+    /// <summary>The request body: a <c>message</c> envelope with one Adaptive Card.</summary>
+    /// <param name="channel">The channel — the card title comes from there.</param>
+    /// <param name="message">Subject and text.</param>
     internal static string Card(NotificationChannel channel, NotificationMessage message)
     {
         var title = TitleOf(channel);
@@ -205,11 +205,11 @@ public sealed class TeamsWebhookSender(
         return JsonSerializer.Serialize(envelope, Json);
     }
 
-    /// <summary>Заголовок картки з несекретних параметрів каналу.</summary>
-    /// <param name="channel">Канал.</param>
+    /// <summary>The card title from the channel's non-secret parameters.</summary>
+    /// <param name="channel">Channel.</param>
     /// <remarks>
-    /// ⚠ Зіпсований <c>SettingsJson</c> не має валити розсилку: заголовок —
-    /// оздоблення, а повідомлення про збій мусить дійти.
+    /// ⚠ A corrupted <c>SettingsJson</c> must not fail dispatching: the title is
+    /// decoration, while the failure message must get through.
     /// </remarks>
     private static string? TitleOf(NotificationChannel channel)
     {
@@ -224,15 +224,15 @@ public sealed class TeamsWebhookSender(
         }
     }
 
-    /// <summary>Розриває синтаксис посилання Markdown <c>[текст](адреса)</c>, не змінюючи видимого тексту.</summary>
-    /// <param name="text">Текст блоку.</param>
+    /// <summary>Breaks the Markdown link syntax <c>[text](address)</c> without changing the visible text.</summary>
+    /// <param name="text">The block text.</param>
     /// <remarks>
-    /// ⛔ CNT-3 (аудит 2026-12). <c>TextBlock</c> рендерить підмножину Markdown, і <c>[натисніть тут](https://…)</c> у темі
-    /// чи тексті (деталі збою несуть дані користувача: назви, коди, тексти помилок) ставав посиланням із підставним
-    /// текстом. Між <c>]</c> і <c>(</c> ставиться пробіл нульової ширини U+200B: посилання (і зображення <c>![…](…)</c>)
-    /// без суміжних <c>](</c> не розпізнає жоден рендерер — на відміну від екранування <c>\[</c>, підтримку якого в
-    /// клієнті Teams ми не можемо перевірити. Решту розмітки (<c>**</c>, <c>_</c>, списки) не чіпаємо: вона лише
-    /// оформлення, а екранування <c>_</c> зіпсувало б голі адреси, які продукт сам кладе в текст.
+    /// ⛔ CNT-3 (audit 2026-12). <c>TextBlock</c> renders a subset of Markdown, and <c>[click here](https://…)</c> in the subject
+    /// or text (failure details carry user data: names, codes, error texts) became a link with a spoofed
+    /// text. A zero-width space U+200B is placed between <c>]</c> and <c>(</c>: a link (and an image <c>![…](…)</c>)
+    /// without an adjacent <c>](</c> is not recognized by any renderer — unlike escaping with <c>\[</c>, whose support in the
+    /// Teams client we cannot verify. The rest of the markup (<c>**</c>, <c>_</c>, lists) is left alone: it is only
+    /// formatting, and escaping <c>_</c> would corrupt bare addresses that the product itself puts into the text.
     /// </remarks>
     internal static string WithoutMarkdownLinks(string text)
         => text.Replace("](", "]\u200B(", StringComparison.Ordinal);

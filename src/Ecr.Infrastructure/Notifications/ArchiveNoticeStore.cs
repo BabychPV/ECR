@@ -5,12 +5,12 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Notifications;
 
 /// <summary>
-/// ✎ project-window (етап 7, порція 2, P2): останні листи про архів над <c>sys_ecr.ArchiveNotice</c> (таблиця поза моделлю EF,
+/// ✎ project-window (stage 7, portion 2, P2): the latest archive emails over <c>sys_ecr.ArchiveNotice</c> (a table outside the EF model,
 /// <c>08-system-tables.sql</c>).
 /// </summary>
 /// <remarks>
-/// ⚠ Сирий SQL іде через <c>EcrDbContext.Database</c>: у транзакції викликача (позначка архіву), власного коміту немає.
-/// Прав окремо не треба — звичайна таблиця (<c>db_datareader</c>/<c>db_datawriter</c> служби).
+/// ⚠ Raw SQL goes through <c>EcrDbContext.Database</c>: in the caller's transaction (the archive mark), there is no commit of its own.
+/// Separate permissions are not needed — an ordinary table (<c>db_datareader</c>/<c>db_datawriter</c> of the service).
 /// </remarks>
 public sealed class ArchiveNoticeStore(EcrDbContext db) : IArchiveNoticeStore
 {
@@ -46,7 +46,7 @@ public sealed class ArchiveNoticeStore(EcrDbContext db) : IArchiveNoticeStore
     public Task ClearAsync(int projectId, CancellationToken ct)
         => db.Database.ExecuteSqlAsync($"DELETE FROM sys_ecr.ArchiveNotice WHERE ProjectId = {projectId}", ct);
 
-    /// <summary>Рядок таблиці (для <c>SqlQuery</c>).</summary>
+    /// <summary>Table row (for <c>SqlQuery</c>).</summary>
     private sealed class Row
     {
         public byte[] BlockersHash { get; set; } = [];

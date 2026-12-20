@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>Реалізація <see cref="IApprovalQueueStore"/> над <see cref="EcrDbContext"/>.</summary>
+/// <summary>Implementation of <see cref="IApprovalQueueStore"/> over <see cref="EcrDbContext"/>.</summary>
 public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
 {
     /// <inheritdoc />
@@ -19,9 +19,9 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
                 where p.Status != ProjectStatus.Archived && !p.IsArchiving
                 select new ApprovalQueueProject(
                     p.Id, p.Code, p.TemplateVersionId, t.Code, p.Status, p.IsArchiving,
-                    // ✎ RPT-STABLE B2: проєкт має періоди на інших версіях (шкала) - тим самим запитом, без зайвого звернення.
+                    // ✎ RPT-STABLE B2: the project has periods on other versions (scale) - in the same query, without an extra round trip.
                     db.ProjectTemplateVersions.Any(x => x.ProjectId == p.Id && x.TemplateVersionId != p.TemplateVersionId),
-                    // ✎ B74 P3 (D-576): основний шаблон — документи інших шаблонів беруть версію своєї пари.
+                    // ✎ B74 P3 (D-576): the main template — documents of other templates take the version of their pair.
                     v.TemplateId))
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -46,7 +46,7 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
                 .ToDictionaryAsync(r => r.Id, r => r.Code, ct)
                 .ConfigureAwait(false);
 
-        // ✎ B155: шаблон версії й загальний Approver потрібні лише маршрутам шаблону; немає жодного — без запитів.
+        // ✎ B155: the version's template and the general Approver are needed only for template routes; if there are none — no queries.
         if (!routes.Exists(r => r.TemplateId is not null))
         {
             return new ApprovalQueueRoutes(routes, codes);
@@ -74,9 +74,9 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ ОДИН запит на порцію (ім'я того, хто подав, — підзапитом у тому ж зверненні): без N+1. Порядок
-    /// «момент подання, ключ стану» детермінований; курсор — keyset, а не зсув, тож нове подання не зсуває
-    /// вже прочитане.
+    /// ⚠ ONE query per portion (the name of who submitted — as a subquery in the same round trip): no N+1. The order
+    /// "submission moment, state key" is deterministic; the cursor is keyset, not an offset, so a new submission does not shift
+    /// what has already been read.
     /// </remarks>
     public Task<IReadOnlyList<ApprovalQueueCandidate>> ListSubmittedAsync(
         IReadOnlyCollection<int> projectIds, bool requireIncludedSheet, ApprovalQueueCursor? after, int take,
@@ -99,7 +99,7 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
         ArgumentNullException.ThrowIfNull(projectIds);
         ArgumentNullException.ThrowIfNull(participatedDocumentIds);
 
-        // Масив, а не інтерфейс: Contains над масивом EF перекладає в IN (...).
+        // An array, not an interface: EF translates Contains over an array into IN (...).
         var participated = participatedDocumentIds.ToArray();
         var ownedProjects = owned?.ProjectIds.ToArray() ?? [];
         var ownerUserId = owned?.UserId ?? 0;
@@ -108,8 +108,8 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
             return [];
         }
 
-        // ✎ B138: стан версії без погодження (старий Submitted після переносу версії) у черзі не з'являється.
-        // ✎ B144 (замір): версії без погодження — заздалегідь; немає жодної — запит рівно той, що до B138.
+        // ✎ B138: a version-without-approval state (an old Submitted after a version move) does not appear in the queue.
+        // ✎ B144 (measurement): versions without approval — in advance; if there are none — the query is exactly the one before B138.
         var noneVersionIds = await db.NoneVersionIdsAsync(ct).ConfigureAwait(false);
         var submitted =
             from a in db.ApprovalStates.AsNoTracking().ExceptWorkflowNone(db, noneVersionIds)
@@ -117,9 +117,9 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
             where a.Status == DocumentStatus.Submitted
             select new { a, d };
 
-        // ✎ D-444 (AN-131): документи учасника — ДОДАТКОВО до проєктів; без надань — попередній предикат.
-        // ✎ P-1129-ACCESS (3a, AC-12): власні документи в проєктах режиму власника — тим самим запитом. Без них (Legacy) —
-        // рівно попередній предикат.
+        // ✎ D-444 (AN-131): participant documents — IN ADDITION to projects; without grants — the previous predicate.
+        // ✎ P-1129-ACCESS (3a, AC-12): own documents in owner-mode projects — in the same query. Without them (Legacy) —
+        // exactly the previous predicate.
         if (ownedProjects.Length == 0)
         {
             submitted = participated.Length == 0
@@ -153,10 +153,10 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
             DocumentNameL10n = x.d.NameL10n,
         });
 
-        // RS: у складі має бути САМЕ цей рядок — оригінал (без копій) або копія за її Id.
-        // ✎ B2 (L5, дефект 1): склад після переносу «з місяця X» — на аркушах ЧИННОЇ версії для всіх періодів, а стани
-        // періодів < X — на аркушах СТАРОЇ: рядок складу зіставляється зі станом за аркушем версії ПЕРІОДУ СТАНУ
-        // (`PeriodSheetRule.StateOf`), а не за `s.SheetDefId`. Тим самим запитом (правило — підзапит у SQL), без звернень на рядок.
+        // RS: the composition must contain EXACTLY this row — the original (without copies) or a copy by its Id.
+        // ✎ B2 (L5, defect 1): the composition after a "from month X" move is on the sheets of the CURRENT version for all periods, while the states of
+        // periods < X are on the sheets of the OLD one: a composition row is matched with the state by the sheet of the STATE PERIOD'S version
+        // (`PeriodSheetRule.StateOf`), not by `s.SheetDefId`. In the same query (the rule is a subquery in SQL), without per-row round trips.
         if (requireIncludedSheet)
         {
             query = query.Where(x => db.DocumentSheets.Any(
@@ -260,22 +260,22 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
 
     /// <inheritdoc />
     /// <remarks>
-    /// ✎ D-449. ⚠ ОДИН запит на порцію (ім'я того, хто повернув, — підзапитом у тому ж зверненні): без N+1.
+    /// ✎ D-449. ⚠ ONE query per portion (the name of who returned — as a subquery in the same round trip): no N+1.
     /// <para>
-    /// Два види повернення (рішення координатора, узгоджено з поштовими подіями lane C):
+    /// Two kinds of return (coordinator's decision, agreed with the mail events of lane C):
     /// <list type="bullet">
-    /// <item><c>Rejected</c> — відхилення погоджувачем: хто/коли — <c>ApprovedByUserId</c>/<c>ApprovedAt</c> (їх ставить
-    /// <c>ApprovalState.Reject</c>), причина — <c>RejectedReason</c>;</item>
-    /// <item><c>Draft</c>, чия ОСТАННЯ подія журналу (<c>wf.ApprovalEvent</c> аркуша й періоду) — <c>Reopen</c>: хто/коли/
-    /// причина — <c>ReopenedByUserId</c>/<c>ReopenedAt</c>/<c>ReopenReason</c> стану. Це ті самі значення, що й у цій
-    /// останній події: <c>ReopenDocumentHandler</c> пише їх обидва одним викликом в одній транзакції; поля стану дають
-    /// keyset без підзапиту в порядку. Відкликання автором (<c>Recall</c>) теж веде в <c>Draft</c>, але останньою подією
-    /// стає <c>Recall</c> — і рядок не потрапляє. Попередній фільтр <c>ReopenedAt != null</c> відсікає чернетки, яких
-    /// ніколи не повертали, ще до підзапиту журналу.</item>
+    /// <item><c>Rejected</c> — rejection by the approver: who/when — <c>ApprovedByUserId</c>/<c>ApprovedAt</c> (set by
+    /// <c>ApprovalState.Reject</c>), the reason — <c>RejectedReason</c>;</item>
+    /// <item><c>Draft</c> whose LAST journal event (<c>wf.ApprovalEvent</c> of the sheet and period) is <c>Reopen</c>: who/when/
+    /// reason — <c>ReopenedByUserId</c>/<c>ReopenedAt</c>/<c>ReopenReason</c> of the state. These are the same values as in that
+    /// last event: <c>ReopenDocumentHandler</c> writes both with one call in one transaction; the state fields give
+    /// a keyset without a subquery in the ordering. A recall by the author (<c>Recall</c>) also leads to <c>Draft</c>, but the last event
+    /// becomes <c>Recall</c> — and the row does not get in. The preliminary filter <c>ReopenedAt != null</c> cuts off drafts that
+    /// were never returned, even before the journal subquery.</item>
     /// </list>
-    /// Повторне подання переводить стан у <c>Submitted</c> — рядок випадає з вибірки сам.
+    /// A resubmission moves the state to <c>Submitted</c> — the row drops out of the selection by itself.
     /// </para>
-    /// Порядок «момент повернення, ключ стану» детермінований; курсор — keyset.
+    /// The order "return moment, state key" is deterministic; the cursor is keyset.
     /// </remarks>
     public async Task<IReadOnlyList<ReturnedSheetCandidate>> ListReturnedAsync(
         int userId,
@@ -289,7 +289,7 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
         ArgumentNullException.ThrowIfNull(ownedProjectIds);
         ArgumentNullException.ThrowIfNull(participatedDocumentIds);
 
-        // Масиви, а не інтерфейси: `Contains` над масивом EF перекладає в `IN (...)`.
+        // Arrays, not interfaces: `Contains` over an array is translated by EF into `IN (...)`.
         var projects = ownedProjectIds.ToArray();
         var participated = participatedDocumentIds.ToArray();
         if (projects.Length == 0 && participated.Length == 0)
@@ -297,8 +297,8 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
             return [];
         }
 
-        // ✎ B138: аркуш версії без погодження нікому не «повертається».
-        // ✎ B144 (замір): версії без погодження — заздалегідь; немає жодної — запит рівно той, що до B138.
+        // ✎ B138: a sheet of a version without approval is "returned" to nobody.
+        // ✎ B144 (measurement): versions without approval — in advance; if there are none — the query is exactly the one before B138.
         var noneVersionIds = await db.NoneVersionIdsAsync(ct).ConfigureAwait(false);
         var returned =
             from a in db.ApprovalStates.AsNoTracking().ExceptWorkflowNone(db, noneVersionIds)
@@ -308,14 +308,14 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
                       && a.ReopenedAt != null
                       && db.ApprovalEvents
                           .Where(e => e.DocumentId == a.DocumentId && e.SheetDefId == a.SheetDefId && e.PeriodKey == a.PeriodKey
-                                      && e.SheetCopyId == a.SheetCopyId) // RS: журнал тієї самої копії
+                                      && e.SheetCopyId == a.SheetCopyId) // RS: the journal of the same copy
                           .OrderByDescending(e => e.At)
                           .ThenByDescending(e => e.Id)
                           .Select(e => (ApprovalAction?)e.Action)
                           .FirstOrDefault() == ApprovalAction.Reopen)
             select new { a, d };
 
-        // Власник чи останній подавач — у видимих за ролями проєктах; учасник — у своїх документах.
+        // The owner or the last submitter — in projects visible by roles; a participant — in their own documents.
         returned = participated.Length == 0
             ? returned.Where(x => (x.d.CreatedByUserId == userId || x.a.SubmittedByUserId == userId)
                                   && projects.Contains(x.d.ProjectId))
@@ -342,7 +342,7 @@ public sealed class ApprovalQueueStore(EcrDbContext db) : IApprovalQueueStore
             Reason = x.a.Status == DocumentStatus.Rejected ? x.a.RejectedReason : x.a.ReopenReason,
         });
 
-        // ✎ B2 (L5, дефект 1): як у «На затвердження» — аркуш складу за версією періоду стану (`PeriodSheetRule.StateOf`).
+        // ✎ B2 (L5, defect 1): as in "For approval" — the composition sheet by the state period's version (`PeriodSheetRule.StateOf`).
         if (requireIncludedSheet)
         {
             query = query.Where(x => db.DocumentSheets.Any(
