@@ -7,13 +7,13 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 namespace Ecr.Api.Health;
 
 /// <summary>
-/// Стан БД: редакція, версія, RCSI, файлові групи, запас партицій.
+/// DB state: edition, version, RCSI, filegroups, partition reserve.
 /// </summary>
 /// <remarks>
-/// **Обов'язково повідомляє поточний режим редакції і що система в ньому
-/// втрачає** — наприклад «перебудова індексів потребує вікна обслуговування»
-/// (АРХ-7 п. 5). Health, який каже лише «healthy», не допомагає адміністратору
-/// зрозуміти, чому нічна операція поводиться інакше, ніж на тесті.
+/// **Must report the current edition mode and what the system
+/// loses in it** — for example "index rebuild requires a maintenance window"
+/// (ARCH-7 item 5). A health check that says only "healthy" does not help the administrator
+/// understand why the nightly operation behaves differently than in the test.
 /// </remarks>
 public sealed class DatabaseHealthCheck(
     ISqlCapabilities capabilities,
@@ -26,33 +26,33 @@ public sealed class DatabaseHealthCheck(
     Microsoft.Extensions.Configuration.IConfiguration? configuration = null,
     HealthResultCache? cache = null) : IHealthCheck
 {
-    /// <summary>Скільки вільних партицій попереду вважається достатнім.</summary>
+    /// <summary>How many free partitions ahead are considered sufficient.</summary>
     /// <remarks>
-    /// Менше двох — це Degraded, і дізнатися про це треба на старті, а не
-    /// вночі, коли архівація впреться у відсутню межу.
+    /// Fewer than two is Degraded, and this must be learned at startup, not
+    /// at night, when archiving runs into a missing boundary.
     /// </remarks>
     private const int MinimumPartitionsAhead = 2;
 
-    /// <summary>Запасний текст ключа <c>health.db.limitation.dataProtectionKeys</c>.</summary>
+    /// <summary>Fallback text for the key <c>health.db.limitation.dataProtectionKeys</c>.</summary>
     private const string UnprotectedKeysFallback =
         "Session keys are stored unencrypted in sec.DataProtectionKey: no certificate is configured "
         + "(Auth:DataProtection:CertificateThumbprint). Restrict the table to the service account with DENY for everyone else.";
 
-    /// <summary>Скрипт, що вмикає RCSI (розгортання виконує його ДО старту застосунку).</summary>
+    /// <summary>The script that enables RCSI (deployment runs it BEFORE the application starts).</summary>
     internal const string RcsiScript = "Sql/06-rcsi.sql";
 
-    /// <summary>Файлові групи, без яких фізична модель не працює.</summary>
+    /// <summary>Filegroups without which the physical model does not work.</summary>
     private static readonly string[] RequiredFilegroups =
         ["DATA_HOT", "DATA_ARCHIVE", "AUDIT", "INDEXES"];
 
     /// <inheritdoc />
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken)
     {
-        // ⛔ P1-03 (AUDIT-2026-10-09b): перевірка має тег `ready`, тобто біжить на кожну анонімну
-        // пробу: `sys.filegroups`, запас партицій, `sys.databases`, обмеження й усе кільце
-        // `DataProtectionKeys.Xml` — у власному scope і з'єднанні. Кеш той самий, що в
-        // `JobsHealthCheck` (TTL `HealthResultCache.Ttl`, single-flight); U18 не порушується:
-        // RCSI і далі читається живим запитом, лише не частіше ніж раз на TTL.
+        // ⛔ P1-03 (AUDIT-2026-10-09b): the check has the `ready` tag, i.e. it runs on every anonymous
+        // probe: `sys.filegroups`, the partition reserve, `sys.databases`, the limitations and the whole ring of
+        // `DataProtectionKeys.Xml` — in its own scope and connection. The cache is the same as in
+        // `JobsHealthCheck` (TTL `HealthResultCache.Ttl`, single-flight); U18 is not violated:
+        // RCSI is still read with a live query, just no more often than once per TTL.
         if (cache is null)
         {
             return await ComputeAsync(cancellationToken).ConfigureAwait(false);
@@ -89,26 +89,26 @@ public sealed class DatabaseHealthCheck(
             var partitionsAhead = await PartitionsAheadAsync(cancellationToken).ConfigureAwait(false);
             data["partitionsAhead"] = partitionsAhead;
 
-            // ✎ PSS-L6b: попередження нічної PartitionCheck про рядки в крайніх партиціях — лише дані для картки,
-            // статус не змінює (runbook §7.5).
+            // ✎ PSS-L6b: the nightly PartitionCheck warning about rows in the edge partitions — data for the card only,
+            // it does not change the status (runbook §7.5).
             await AddEdgeWarningAsync(data, cancellationToken).ConfigureAwait(false);
 
-            // ⛔ U18: RCSI — ЖИВИМ запитом, а не з проби старту. Проба читає його
-            // раз на процес, тож після `06-rcsi.sql` (runbook §5) перевірка
-            // лишалася червоною до перезапуску служби, а RCSI, вимкнений на ходу,
-            // показувала зеленим. Запит — один рядок `sys.databases`, дешевший за
-            // `sys.filegroups` вище.
+            // ⛔ U18: RCSI — by a LIVE query, not from the startup probe. The probe reads it
+            // once per process, so after `06-rcsi.sql` (runbook §5) the check
+            // stayed red until the service restarted, and RCSI switched off on the fly
+            // was shown as green. The query is one `sys.databases` row, cheaper than
+            // `sys.filegroups` above.
             var rcsi = await ReadCommittedSnapshotOnAsync(cancellationToken).ConfigureAwait(false);
             data["rcsi"] = rcsi;
             data["limitations"] = await LimitationsAsync(rcsi, cancellationToken).ConfigureAwait(false);
 
             if (!rcsi)
             {
-                // Не Degraded, а Unhealthy: без RCSI пік останнього дня періоду
-                // впирається в блокування (D-29), і це не «трохи гірше», а
-                // непрацездатність у той єдиний день, коли система потрібна.
-                // D-102/ФВ-7.9: адміністратор має одразу бачити, ЩО виконати. Посилання
-                // на скрипт — не переклад, тому дописується в коді до тексту з каталогу.
+                // Not Degraded but Unhealthy: without RCSI the peak of the last day of the period
+                // runs into locking (D-29), and this is not "slightly worse" but
+                // inoperability on the one day when the system is needed.
+                // D-102/FR-7.9: the administrator must immediately see WHAT to run. The link
+                // to the script is not a translation, so it is appended in code to the catalog text.
                 var message = await Text(
                     "health.db.rcsiDisabled", "RCSI is disabled.", null, cancellationToken)
                     .ConfigureAwait(false);
@@ -126,12 +126,12 @@ public sealed class DatabaseHealthCheck(
                 return HealthCheckResult.Unhealthy(message, data: data);
             }
 
-            // ⛔ S11: у Production незахищене кільце стартує лише з явною згодою
-            // `Auth:DataProtection:AllowUnprotectedKeys` (одноразові стенди, старт
-            // пише Critical). Degraded, а не Unhealthy (рішення координатора):
-            // стенд лишається робочим, але стан не зелений і причина названа.
-            // Після Unhealthy-перевірок — вони важливіші за цей стан. Текст — той
-            // самий ключ каталогу, що й обмеження: факт той самий.
+            // ⛔ S11: in Production an unprotected ring starts only with the explicit consent
+            // `Auth:DataProtection:AllowUnprotectedKeys` (one-off stands, startup
+            // writes Critical). Degraded, not Unhealthy (coordinator's decision):
+            // the stand stays operational, but the state is not green and the reason is named.
+            // After the Unhealthy checks — they matter more than this state. The text is the same
+            // catalog key as the limitation: the fact is the same.
             if (!keyProtection.IsProtected && environment?.IsProduction() == true)
             {
                 var message = await Text(
@@ -141,9 +141,9 @@ public sealed class DatabaseHealthCheck(
                 return HealthCheckResult.Degraded(message, data: data);
             }
 
-            // D-267: ключі кільця, зашифровані сертифікатом, якого служба не може
-            // використати (не поточний і не з PreviousCertificateThumbprints), —
-            // нечитабельні безповоротно, а відмова тиха. Лише відбитки, без секретів.
+            // D-267: ring keys encrypted with a certificate the service cannot
+            // use (neither the current one nor from PreviousCertificateThumbprints) are
+            // irrecoverably unreadable, while the failure is silent. Thumbprints only, no secrets.
             if (keyProtection.IsProtected)
             {
                 var xml = await db.DataProtectionKeys.AsNoTracking()
@@ -183,8 +183,8 @@ public sealed class DatabaseHealthCheck(
                 return HealthCheckResult.Degraded(message, data: data);
             }
 
-            // R2-rescope: розмір ext.RawDataPoint проти порога перегляду (sys.partitions, кеш 10 хв).
-            // Збій самої оцінки не робить БД Unhealthy — це довідковий показник.
+            // R2-rescope: size of ext.RawDataPoint against the review threshold (sys.partitions, 10 min cache).
+            // A failure of the estimate itself does not make the DB Unhealthy — it is a reference indicator.
             var threshold = configuration?.GetValue<long?>(RawDataPointHealth.ThresholdConfigKey)
                 ?? RawDataPointHealth.DefaultThreshold;
             long? rawRows = null;
@@ -193,7 +193,7 @@ public sealed class DatabaseHealthCheck(
                 rawRows = await RawDataPointHealth.ApproximateRowsAsync(db, clock.UtcNow, cancellationToken)
                     .ConfigureAwait(false);
             }
-#pragma warning disable CA1031 // довідковий показник: збій не псує перевірку БД
+#pragma warning disable CA1031 // reference indicator: a failure does not spoil the DB check
             catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
             {
@@ -239,7 +239,7 @@ public sealed class DatabaseHealthCheck(
         }
     }
 
-    /// <summary>Обгортка над <see cref="HealthCatalogText.ResolveAsync"/> із власними каталогом/користувачем.</summary>
+    /// <summary>Wrapper over <see cref="HealthCatalogText.ResolveAsync"/> with its own catalog/user.</summary>
     private Task<string> Text(
         string key, string fallback, IReadOnlyDictionary<string, string>? parameters, CancellationToken ct)
         => HealthCatalogText.ResolveAsync(catalog, currentUser, key, fallback, parameters, ct);
@@ -258,12 +258,12 @@ public sealed class DatabaseHealthCheck(
     }
 
     /// <summary>
-    /// Кладе в <paramref name="data"/> <c>edgeWarning</c> (і, якщо він є, <c>edgeRowsFirst</c>/<c>edgeRowsLast</c>)
-    /// з подробиць останнього завершеного прогону <c>partition-check</c>.
+    /// Puts into <paramref name="data"/> <c>edgeWarning</c> (and, if present, <c>edgeRowsFirst</c>/<c>edgeRowsLast</c>)
+    /// from the details of the last completed <c>partition-check</c> run.
     /// </summary>
     /// <remarks>
-    /// ⚠ Довідковий показник: відсутність прогону, нечитний JSON чи збій читання дають <c>edgeWarning = false</c> і
-    /// не псують перевірку БД. Один рядок за індексом <c>JobCode</c>/<c>StartedAt</c>; результат живе в кеші перевірки.
+    /// ⚠ A reference indicator: no run, unreadable JSON or a read failure yield <c>edgeWarning = false</c> and
+    /// do not spoil the DB check. One row by the <c>JobCode</c>/<c>StartedAt</c> index; the result lives in the check cache.
     /// </remarks>
     private async Task AddEdgeWarningAsync(Dictionary<string, object> data, CancellationToken cancellationToken)
     {
@@ -295,7 +295,7 @@ public sealed class DatabaseHealthCheck(
                 }
             }
         }
-#pragma warning disable CA1031 // довідковий показник: збій не псує перевірку БД
+#pragma warning disable CA1031 // reference indicator: a failure does not spoil the DB check
         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {
@@ -305,10 +305,10 @@ public sealed class DatabaseHealthCheck(
         data["edgeWarning"] = warning;
     }
 
-    /// <summary>Чи увімкнено RCSI для поточної бази — зараз, а не на старті процесу.</summary>
+    /// <summary>Whether RCSI is enabled for the current database — now, not at process start.</summary>
     /// <remarks>
-    /// ⚠ З <c>sys.databases</c>, як і проба старту (<c>SqlCapabilitiesProbe</c>, <c>Q-052</c>):
-    /// <c>DATABASEPROPERTYEX(…, 'IsReadCommittedSnapshotOn')</c> такої властивості не має.
+    /// ⚠ From <c>sys.databases</c>, like the startup probe (<c>SqlCapabilitiesProbe</c>, <c>Q-052</c>):
+    /// <c>DATABASEPROPERTYEX(…, 'IsReadCommittedSnapshotOn')</c> has no such property.
     /// </remarks>
     private async Task<bool> ReadCommittedSnapshotOnAsync(CancellationToken cancellationToken)
     {
@@ -320,7 +320,7 @@ public sealed class DatabaseHealthCheck(
         return flags.Count > 0 && flags[0] == 1;
     }
 
-    /// <summary>Скільки меж партиціонування лежить попереду поточного періоду.</summary>
+    /// <summary>How many partitioning boundaries lie ahead of the current period.</summary>
     private async Task<int> PartitionsAheadAsync(CancellationToken cancellationToken)
     {
         var now = clock.UtcNow;
@@ -341,20 +341,20 @@ public sealed class DatabaseHealthCheck(
     }
 
     /// <summary>
-    /// Що недоступне в поточному режимі — для показу в `/health/db`
+    /// What is unavailable in the current mode — for display in `/health/db`
     /// (`Q-304`).
     /// </summary>
     /// <remarks>
-    /// ⛔ Раніше йшло через `probe.Limitations()` — рядковий метод самого
-    /// `SqlCapabilitiesProbe` (`Ecr.Infrastructure`), готовий український
-    /// текст призначений для ЛОГУ (`StartupSequence.cs`, інший, легітимний
-    /// українськомовний споживач — залишений без змін). Той самий готовий
-    /// рядок ішов і сюди, у клієнтську відповідь — звідси й був сирий
-    /// український текст незалежно від мови інтерфейсу. `capabilities`
-    /// (`ISqlCapabilities`) уже несе прапорці напряму
+    /// ⛔ It used to go through `probe.Limitations()` — a string method of
+    /// `SqlCapabilitiesProbe` itself (`Ecr.Infrastructure`), whose ready-made Ukrainian
+    /// text is meant for the LOG (`StartupSequence.cs`, another, legitimate
+    /// Ukrainian-language consumer — left unchanged). The same ready-made
+    /// string went here too, into the client response — hence the raw
+    /// Ukrainian text regardless of the UI language. `capabilities`
+    /// (`ISqlCapabilities`) already carries the flags directly
     /// (`SupportsOnlineIndexRebuild`, `SupportsResourceGovernor`,
-    /// `IsReadCommittedSnapshotOn`, `ArchiveBatchSize`) — рантайм-перевірка
-    /// типу (`is SqlCapabilitiesProbe`) взагалі не потрібна.
+    /// `IsReadCommittedSnapshotOn`, `ArchiveBatchSize`) — a runtime type check
+    /// (`is SqlCapabilitiesProbe`) is not needed at all.
     /// </remarks>
     private async Task<IReadOnlyList<string>> LimitationsAsync(bool rcsi, CancellationToken ct)
     {
@@ -384,11 +384,11 @@ public sealed class DatabaseHealthCheck(
                 null, ct).ConfigureAwait(false));
         }
 
-        // ⛔ `MI-01`/`D14-08`: тимчасове рішення не має права стати невидимим
-        // постійним. Ключі, якими підписана сесія, лежать у `sec.DataProtectionKey`
-        // відкрито доти, доки немає сертифіката, і єдиний захист від їх читання —
-        // права в базі. Про це адміністратор має дізнатися з health, а не з
-        // аудиту.
+        // ⛔ `MI-01`/`D14-08`: a temporary decision must not become an invisible
+        // permanent one. The keys that sign the session sit in `sec.DataProtectionKey`
+        // in the open until there is a certificate, and the only protection against reading them is
+        // database permissions. The administrator must learn about this from health, not from
+        // an audit.
         if (!keyProtection.IsProtected)
         {
             list.Add(await Text(

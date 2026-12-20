@@ -3,55 +3,55 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 namespace Ecr.Api.Health;
 
 /// <summary>
-/// Коротка нейтральна причина стану для анонімного <c>/health/ready</c> (A2-11).
+/// Short neutral state reason for anonymous <c>/health/ready</c> (A2-11).
 /// </summary>
 /// <remarks>
-/// ⛔ L1-11/Q-221: повний опис перевірки <c>db</c> несе RCSI-скрипт, імена
-/// файлових груп, відбитки сертифікатів і ключі конфігурації — анонімно його не
-/// віддаємо. Але <c>description: null</c> при <c>Degraded</c> лишав моніторинг
-/// без причини (вона була видна лише в <c>/admin/health</c> з правом).
+/// ⛔ L1-11/Q-221: the full description of the <c>db</c> check carries the RCSI script, filegroup
+/// names, certificate thumbprints and configuration keys — we do not give it out anonymously. But
+/// <c>description: null</c> with <c>Degraded</c> left monitoring
+/// without a reason (it was visible only in <c>/admin/health</c> with permission).
 ///
-/// Тому перевірка кладе в <c>Data</c> під <see cref="DataKey"/> лише КОД
-/// причини, а писар перекладає його у фіксовану фразу з
-/// <see cref="Phrases"/> — але лише для кодів із <see cref="AnonymousReasons"/>
-/// (за замовчуванням порожній: усе дає <see cref="Generic"/>, рішення R1),
-/// а коди з <see cref="AdminOnly"/> (ключі сесій) — НІКОЛИ. Довільний текст із перевірки сюди не доходить за
-/// побудовою: невідомий код дає загальну фразу, а не сам код. Ключ
-/// <see cref="DataKey"/> службовий — писар не віддає його в жоден звіт.
+/// So the check puts only the reason CODE into <c>Data</c> under <see cref="DataKey"/>, and the writer
+/// translates it into a fixed phrase from
+/// <see cref="Phrases"/> — but only for codes from <see cref="AnonymousReasons"/>
+/// (empty by default: everything yields <see cref="Generic"/>, decision R1),
+/// and codes from <see cref="AdminOnly"/> (session keys) — NEVER. Arbitrary text from the check does not reach here by
+/// construction: an unknown code yields the generic phrase, not the code itself. The key
+/// <see cref="DataKey"/> is internal — the writer does not return it in any report.
 ///
-/// ⚠ Фрази англійською й без каталогу: це сигнал для моніторингу/інсталятора,
-/// а не текст інтерфейсу; людський локалізований опис — у <c>/health/db</c>.
+/// ⚠ Phrases are in English and without the catalog: this is a signal for monitoring/the installer,
+/// not UI text; the human localized description is in <c>/health/db</c>.
 /// </remarks>
 public static class PublicHealthReason
 {
-    /// <summary>Службовий ключ <c>Data</c>, під яким перевірка кладе код причини.</summary>
+    /// <summary>Internal <c>Data</c> key under which the check puts the reason code.</summary>
     public const string DataKey = "publicReason";
 
-    /// <summary>RCSI вимкнено.</summary>
+    /// <summary>RCSI is disabled.</summary>
     public const string RcsiDisabled = "rcsi-disabled";
 
-    /// <summary>Бракує обов'язкових файлових груп.</summary>
+    /// <summary>Required filegroups are missing.</summary>
     public const string FilegroupsMissing = "filegroups-missing";
 
-    /// <summary>Ключі сесій не захищені сертифікатом.</summary>
+    /// <summary>Session keys are not protected by a certificate.</summary>
     public const string SessionKeysUnprotected = "session-keys-unprotected";
 
-    /// <summary>У кільці ключів є ключі під недоступним сертифікатом.</summary>
+    /// <summary>The key ring has keys under an unavailable certificate.</summary>
     public const string KeyCertificateUnavailable = "key-certificate-unavailable";
 
-    /// <summary>Запас партицій нижче мінімуму.</summary>
+    /// <summary>Partition reserve is below the minimum.</summary>
     public const string PartitionsLow = "partitions-low";
 
-    /// <summary>Обсяг сирих точок вище порога перегляду.</summary>
+    /// <summary>Raw point volume is above the review threshold.</summary>
     public const string RawDataVolume = "raw-data-volume";
 
-    /// <summary>База недоступна.</summary>
+    /// <summary>Database unavailable.</summary>
     public const string DatabaseUnavailable = "database-unavailable";
 
-    /// <summary>Загальна фраза, коли причина не названа або невідома.</summary>
+    /// <summary>Generic phrase when the reason is not named or unknown.</summary>
     public const string Generic = "details are available to administrators";
 
-    /// <summary>Фраза на місці тексту винятку, який перевірка не перехопила сама.</summary>
+    /// <summary>Phrase in place of the exception text, which the check did not catch itself.</summary>
     public const string CheckFailed = "check failed; details are in the service log";
 
     private static readonly Dictionary<string, string> Phrases =
@@ -67,31 +67,31 @@ public static class PublicHealthReason
         };
 
     /// <summary>
-    /// ⛔ L1-11: коди, які НІКОЛИ не стають фразою для анонімного звіту — стан кільця ключів сесій
-    /// (відкрите кільце чи недоступний сертифікат) безпека не називає навіть у «загальному» вигляді.
-    /// Подробиця лишається в <c>/health/db</c> і <c>/admin/health</c> (за правом). Цей набір не залежить
-    /// від <see cref="AnonymousReasons"/>: його не можна «ввімкнути» перемикачем R1.
+    /// ⛔ L1-11: codes that NEVER become a phrase for the anonymous report — the state of the session key ring
+    /// (open ring or unavailable certificate) is not named by security even in a "generic" form.
+    /// The detail stays in <c>/health/db</c> and <c>/admin/health</c> (with permission). This set does not depend
+    /// on <see cref="AnonymousReasons"/>: it cannot be "switched on" with the R1 switch.
     /// </summary>
     private static readonly HashSet<string> AdminOnly =
         new HashSet<string>(StringComparer.Ordinal) { SessionKeysUnprotected, KeyCertificateUnavailable };
 
     /// <summary>
-    /// Рішення R1 (AUDIT-2026-10-09): які причини анонімний <c>/health/ready</c> може називати фразою.
-    /// Варіант A (за замовчуванням, до рішення людини) — жодної, усе дає <see cref="Generic"/>.
-    /// Варіант B — додати сюди <see cref="RcsiDisabled"/> і <see cref="FilegroupsMissing"/>
-    /// (<see cref="AdminOnly"/> усе одно переможе). Змінюється одним рядком; тести кільця ключів від R1 не залежать,
-    /// решта чекають <see cref="Generic"/> (варіант A) — за B їх оновити.
+    /// Decision R1 (AUDIT-2026-10-09): which reasons anonymous <c>/health/ready</c> may name with a phrase.
+    /// Option A (default, until the human decides) — none, everything yields <see cref="Generic"/>.
+    /// Option B — add <see cref="RcsiDisabled"/> and <see cref="FilegroupsMissing"/> here
+    /// (<see cref="AdminOnly"/> still wins). Changed with one line; the key ring tests do not depend on R1,
+    /// the rest expect <see cref="Generic"/> (option A) — update them for B.
     /// </summary>
     private static readonly HashSet<string> AnonymousReasons =
         new HashSet<string>(StringComparer.Ordinal);
 
-    /// <summary>Усі фрази, які може дати <see cref="Describe"/> (для сторожів витоку).</summary>
+    /// <summary>All phrases that <see cref="Describe"/> can produce (for leak guards).</summary>
     public static IReadOnlyCollection<string> KnownDescriptions { get; } =
         [.. Phrases.Where(p => AnonymousReasons.Contains(p.Key) && !AdminOnly.Contains(p.Key)).Select(p => p.Value), Generic];
 
     /// <summary>
-    /// Нейтральний опис для анонімного звіту: <c>null</c> для <c>Healthy</c>,
-    /// інакше фраза з білого списку (<see cref="AnonymousReasons"/>) або <see cref="Generic"/>.
+    /// Neutral description for the anonymous report: <c>null</c> for <c>Healthy</c>,
+    /// otherwise a phrase from the allow list (<see cref="AnonymousReasons"/>) or <see cref="Generic"/>.
     /// </summary>
     public static string? Describe(HealthReportEntry entry)
     {

@@ -5,41 +5,41 @@ using System.Xml.Linq;
 namespace Ecr.Api.Health;
 
 /// <summary>
-/// Чим захищені ключі кільця DataProtection — для показу в <c>/health/db</c>.
+/// What protects the DataProtection ring keys — for display in <c>/health/db</c>.
 /// </summary>
 /// <remarks>
-/// ⛔ Окремий тип, а не читання конфігурації всередині перевірки. Причина не
-/// стильова: <c>/health/db</c> має відповідати на питання «що застосунок
-/// зробив», а не «що в нього написано в налаштуваннях». Ці два факти
-/// розходяться рівно в найцікавішому випадку — відбиток заданий, сертифікат
-/// узятий, — і перевірка, яка дивиться в конфігурацію, показала б «захищено»
-/// навіть тоді, коли реєстрація впала б до незахищеного режиму.
+/// ⛔ A separate type, rather than reading configuration inside the check. The reason is not
+/// stylistic: <c>/health/db</c> must answer the question "what the application
+/// did", not "what is written in its settings". These two facts
+/// diverge in exactly the most interesting case — the thumbprint is set, the certificate
+/// is picked up — and a check that looks at configuration would show "protected"
+/// even when registration fell back to the unprotected mode.
 ///
-/// ⚠ Значення створює <c>AuthenticationSetup.AddEcrDataProtection</c> — те
-/// саме місце, де ухвалюється рішення. Іншого джерела цього факту немає.
+/// ⚠ The value is created by <c>AuthenticationSetup.AddEcrDataProtection</c> — the same
+/// place where the decision is made. There is no other source of this fact.
 /// </remarks>
-/// <param name="IsProtected">Чи шифруються ключі сертифікатом.</param>
+/// <param name="IsProtected">Whether the keys are encrypted with a certificate.</param>
 /// <param name="CertificateThumbprint">
-/// Відбиток сертифіката, коли <paramref name="IsProtected"/> істинне.
+/// Certificate thumbprint when <paramref name="IsProtected"/> is true.
 /// </param>
 /// <param name="ReadableThumbprints">
-/// Відбитки сертифікатів, якими служба ФАКТИЧНО може розшифрувати ключі
-/// (поточний + знайдені попередні, D-267); <c>null</c> — лише поточний.
+/// Thumbprints of the certificates with which the service can ACTUALLY decrypt the keys
+/// (current + found previous ones, D-267); <c>null</c> — only the current one.
 /// </param>
 public sealed record DataProtectionKeyProtection(
     bool IsProtected, string? CertificateThumbprint, IReadOnlyCollection<string>? ReadableThumbprints = null)
 {
-    /// <summary>Режим HTTP без сертифіката: ключі в таблиці відкрито.</summary>
+    /// <summary>HTTP mode without a certificate: the keys in the table are open.</summary>
     public static DataProtectionKeyProtection Unprotected { get; } = new(IsProtected: false, null);
 
-    /// <summary>Ключі шифруються сертифікатом із <c>LocalMachine\My</c>.</summary>
+    /// <summary>The keys are encrypted with a certificate from <c>LocalMachine\My</c>.</summary>
     public static DataProtectionKeyProtection ProtectedBy(string thumbprint, IReadOnlyCollection<string>? readable = null)
         => new(IsProtected: true, thumbprint, readable);
 
     /// <summary>
-    /// Відбитки (SHA-1, великі літери) сертифікатів, якими зашифровані ключі кільця:
+    /// Thumbprints (SHA-1, uppercase) of the certificates with which the ring keys are encrypted:
     /// <c>EncryptedData/KeyInfo/EncryptedKey/KeyInfo/X509Data/X509Certificate</c>.
-    /// Лише публічна частина сертифіката — секретів у результаті немає.
+    /// Only the public part of the certificate — there are no secrets in the result.
     /// </summary>
     public static IReadOnlySet<string> ThumbprintsInKeyRing(IEnumerable<string> keyXml)
     {
@@ -67,7 +67,7 @@ public sealed record DataProtectionKeyProtection(
                 }
                 catch (Exception ex) when (ex is CryptographicException or FormatException)
                 {
-                    // Нерозпізнаваний вміст не вигадуємо: відбиток невідомий — пропуск.
+                    // Unrecognizable content is not invented: the thumbprint is unknown — skipped.
                 }
             }
         }
