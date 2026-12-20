@@ -2,13 +2,13 @@ import { useSyncExternalStore } from 'react';
 import type { GridSelection } from './selection';
 
 /**
- * Виділений діапазон сітки — окреме сховище поза станом `DocumentGrid`
- * (UI-23, рядок стану сітки), за тим самим прийомом і з тієї самої причини,
- * що `focusStore.ts`: стан сітки на кожен рух виділення перебудовував би опис
- * колонок; сховище будить рівно `GridStatusBar`.
+ * The selected grid range is a separate store outside the `DocumentGrid` state
+ * (UI-23, the grid status bar), by the same technique and for the same reason
+ * as `focusStore.ts`: grid state on every selection move would rebuild the column
+ * description; the store wakes exactly `GridStatusBar`.
  *
- * ⚠ Ключ — зріз (`tableInstanceId:periodKey`): на аркуші змонтовано кілька
- * сіток, і в кожної своє виділення.
+ * ⚠ The key is the slice (`tableInstanceId:periodKey`): several grids are mounted
+ * on a sheet, and each has its own selection.
  */
 
 type SliceKey = string;
@@ -20,7 +20,7 @@ function sliceKey(tableInstanceId: number, periodKey: number): SliceKey {
 const selected = new Map<SliceKey, GridSelection['range']>();
 const listeners = new Set<() => void>();
 
-/** Підписка на будь-яку зміну виділення; повертає відписку. */
+/** Subscription to any selection change; returns an unsubscribe function. */
 export function subscribeSelection(listener: () => void): () => void {
   listeners.add(listener);
 
@@ -29,12 +29,12 @@ export function subscribeSelection(listener: () => void): () => void {
   };
 }
 
-/** Виділений прямокутник зрізу; `null` — виділення ще не було. Посилання стабільне. */
+/** The selected rectangle of the slice; `null` — there has been no selection yet. The reference is stable. */
 export function selectedRange(tableInstanceId: number, periodKey: number): GridSelection['range'] | null {
   return selected.get(sliceKey(tableInstanceId, periodKey)) ?? null;
 }
 
-/** Записує виділення зрізу; той самий прямокутник нікого не будить. */
+/** Records the slice selection; the same rectangle wakes nobody. */
 export function publishSelection(
   tableInstanceId: number,
   periodKey: number,
@@ -62,7 +62,7 @@ export function publishSelection(
   for (const listener of listeners) listener();
 }
 
-/** Виділення зрізу для компонента. */
+/** The slice selection for a component. */
 export function useSelectedRange(tableInstanceId: number, periodKey: number): GridSelection['range'] | null {
   return useSyncExternalStore(
     subscribeSelection,

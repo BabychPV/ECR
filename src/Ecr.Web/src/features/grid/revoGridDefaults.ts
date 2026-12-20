@@ -1,9 +1,9 @@
 /**
- * Спільні умовчання кожної сітки `<RevoGrid>` (сітка документа й стенди перевірок).
+ * Shared defaults of every `<RevoGrid>` grid (the document grid and the check stands).
  *
- * ✎ Рішення людини 24.11 («прибери цей атрибут також»): позначку «RevoGrid» під сіткою (посилання
- * rv-grid.com/guide/attribution, «Made with ❤ by Revolist OU Team») прибирає штатна властивість бібліотеки
- * `hideAttribution` (@revolist/revogrid 4.11, ліцензія MIT — зміна й використання без обмежень), а не CSS.
- * ⚠ Коментар у типах бібліотеки просить ховати позначку лише з підпискою Pro — це прохання, не умова ліцензії MIT.
+ * ✎ Human decision 24.11 ("remove this attribute too"): the "RevoGrid" mark under the grid (link
+ * rv-grid.com/guide/attribution, "Made with ❤ by Revolist OU Team") is removed by the library's standard property
+ * `hideAttribution` (@revolist/revogrid 4.11, MIT licence — modification and use without restrictions), not by CSS.
+ * ⚠ A comment in the library types asks to hide the mark only with a Pro subscription — this is a request, not a condition of the MIT licence.
  */
 export const RevoGridDefaults = { hideAttribution: true } as const;

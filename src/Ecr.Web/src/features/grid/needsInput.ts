@@ -3,24 +3,24 @@ import { t } from '@/shared/i18n';
 import { cellKey } from './permissions';
 
 /**
- * ✎ DOCUX L2 (план `docs/build/UX-REVIEW-document-screen.md` §4): ОДНА модель «тут потрібне значення» для сітки.
+ * ✎ DOCUX L2 (plan `docs/build/UX-REVIEW-document-screen.md` §4): ONE "a value is needed here" model for the grid.
  *
- * Людина (26.11): старий «!» у куті «ледь видно і незрозуміло» — він з'являвся лише після збереження й лише для входів
- * методологій, а порожня обов'язкова комірка шаблону не позначалась зовсім. Тепер модель зводить ТРИ джерела, відомі
- * клієнту, одразу при відкритті аркуша:
+ * Human (26.11): the old "!" in the corner is "barely visible and unclear" - it appeared only after saving and only for methodology
+ * inputs, while an empty required template cell was not marked at all. Now the model merges THREE sources known
+ * to the client, immediately when the sheet opens:
  *
- * | Джерело | Рівень | Звідки |
+ * | Source | Level | From |
  * |---|---|---|
- * | колонка шаблону `isRequired`, комірка порожня | `block` (без неї аркуш не подати, `ECR-CELL-0422`) | зріз |
- * | вхід методології (`ECR-CALC-0437`) з відповіді збереження | `block` / `warn`, як сказав сервер | відповідь PATCH |
- * | «Missing input» з `calculation-issues` | `warn` | перелік проблем розрахунку |
+ * | template column `isRequired`, cell empty | `block` (the sheet cannot be submitted without it, `ECR-CELL-0422`) | slice |
+ * | methodology input (`ECR-CALC-0437`) from the save response | `block` / `warn`, as the server said | PATCH response |
+ * | "Missing input" from `calculation-issues` | `warn` | calculation issues list |
  *
- * ⚠ Значення — З ПОТОЧНИХ даних сітки (незбережені правки враховано): набрали значення — позначка зникає одразу
- * (BUG-10: лічильник і позначка більше не розходяться).
- * ⚠ Q4 (рішення людини): «Required» — у рядках, де вже є хоч одне значення, і в наперед заданих рядках шаблону; порожні
- * «запасні» рядки, додані людиною (`Dynamic`/`Mixed`), — без позначок. Лише редаговні комірки; рядок підсумків — ні.
- * ⚠ `isRequiredByMethodology` — ознака КОЛОНКИ («обов'язкова для частини рядків»), а не кожної комірки: сама по собі
- * позначки не ставить (BUG-13); який рядок потребує входу, каже сервер (`ECR-CALC-0437`, `MissingInputs`).
+ * ⚠ The value is taken FROM THE CURRENT grid data (unsaved edits included): once a value is typed the mark disappears immediately
+ * (BUG-10: the counter and the mark no longer diverge).
+ * ⚠ Q4 (human's decision): "Required" - in rows that already have at least one value, and in pre-defined template rows; empty
+ * "spare" rows added by the person (`Dynamic`/`Mixed`) - without marks. Editable cells only; the totals row - no.
+ * ⚠ `isRequiredByMethodology` is a COLUMN attribute ("required for some rows"), not of every cell: by itself it
+ * sets no mark (BUG-13); which row needs an input is told by the server (`ECR-CALC-0437`, `MissingInputs`).
  */
 export type NeedsLevel = 'block' | 'warn';
 
@@ -31,32 +31,32 @@ export interface NeedsInputCell {
   readonly columnCode: string;
   readonly level: NeedsLevel;
   readonly source: NeedsSource;
-  /** Коди методологій, яким потрібен вхід (порожньо — шаблон або невідомо). */
+  /** Methodology codes that need an input (empty - template or unknown). */
   readonly methodologies: readonly string[];
-  /** Індекс рядка в зрізі (порядок обходу F8). */
+  /** Row index in the slice (F8 traversal order). */
   readonly rowIndex: number;
-  /** Індекс колонки даних у зрізі. */
+  /** Data column index in the slice. */
   readonly columnIndex: number;
-  /** ✎ DOCUX L9: місяць-власник колонки (річна розкладка); `null`/немає — колонка без місяця. */
+  /** ✎ DOCUX L9: the column's owner month (yearly layout); `null`/absent - a column without a month. */
   readonly ownerPeriodKey?: number | null;
 }
 
-/** Колонка зрізу — лише те, що потрібно моделі. */
+/** A slice column - only what the model needs. */
 export interface NeedsColumn {
   readonly code: string;
   readonly isRequired: boolean;
 }
 
-/** Рядок зрізу — ключ і вид (наперед заданий чи доданий людиною). */
+/** A slice row - key and kind (pre-defined or added by a person). */
 export interface NeedsRow {
   readonly rowKey: string;
   readonly rowKind?: string | null;
 }
 
-/** Модель рядка сітки — значення за кодом колонки, з незбереженими правками. */
+/** Grid row model - values by column code, with unsaved edits. */
 export type NeedsShownRow = { readonly __rowKey: string } & Readonly<Record<string, unknown>>;
 
-/** Пропущений вхід із переліку проблем розрахунку (`CalculationIssueDto`, вид `MissingInputs`). */
+/** A missing input from the calculation issues list (`CalculationIssueDto`, kind `MissingInputs`). */
 export interface MissingInputIssue {
   readonly rowKey: string;
   readonly kind: string;
@@ -67,19 +67,19 @@ export interface MissingInputIssue {
 export interface NeedsInputSources {
   readonly columns: readonly NeedsColumn[];
   readonly rows: readonly NeedsRow[];
-  /** Моделі рядків сітки в тому самому порядку, що й `rows`; `null` — даних ще немає. */
+  /** Grid row models in the same order as `rows`; `null` - no data yet. */
   readonly shown: readonly NeedsShownRow[] | null;
   readonly blocked: readonly RequiredInputCell[];
   readonly warnings: readonly RequiredInputCell[];
   readonly issues: readonly MissingInputIssue[];
-  /** ✎ Контракт doc-ux-server: порожні обов'язкові входи таблиці по ВСІХ рядках (`GET …/required-inputs`). */
+  /** ✎ Contract doc-ux-server: empty required inputs of the table across ALL rows (`GET …/required-inputs`). */
   readonly server?: readonly { readonly rowKey: string; readonly columnCode: string; readonly level: string; readonly methodologies: readonly string[] }[];
-  /** Чи людина може писати в комірку (права, стан аркуша, формула). */
+  /** Whether the person can write to the cell (permissions, sheet state, formula). */
   readonly editable: (rowKey: string, columnCode: string) => boolean;
   /**
-   * ✎ integ-required-inputs-submit-gap AC-2 (людина 02.12: «якщо в мене не працювало обладнення в цьому місяці — тоді я
-   * подав і попереджень не має бути, але якщо я повертаюся у чернетку — так, вони мають повернутися»): колонки МІСЯЦІВ,
-   * заблокованих робочим процесом (подано / затверджено). Їхні порожні входи не позначаються й не рахуються. Не задано — нічого.
+   * ✎ integ-required-inputs-submit-gap AC-2 (human 02.12: "if my equipment did not work this month - then I
+   * submitted and there should be no warnings, but if I go back to draft - yes, they should return"): MONTH columns
+   * locked by the workflow (submitted / approved). Their empty inputs are not marked or counted. Not set - nothing.
    */
   readonly lockedColumns?: ReadonlySet<string>;
 }
@@ -88,12 +88,12 @@ export function isFilledValue(value: unknown): boolean {
   return value !== null && value !== undefined && !(typeof value === 'string' && value.trim() === '');
 }
 
-/** Рядок, доданий людиною (`Dynamic`/`Mixed`), — «запасний», поки в ньому немає жодного значення. */
+/** A row added by a person (`Dynamic`/`Mixed`) is a "spare" while it has no value at all. */
 function isUserRow(row: NeedsRow): boolean {
   return row.rowKind === 'Dynamic' || row.rowKind === 'Mixed';
 }
 
-/** Рівень `block` сильніший за `warn`; методологія з переліком назв — повніша за порожній. */
+/** Level `block` is stronger than `warn`; a methodology with a name list is fuller than an empty one. */
 function merge(known: NeedsInputCell, next: NeedsInputCell): NeedsInputCell {
   const level: NeedsLevel = known.level === 'block' || next.level === 'block' ? 'block' : 'warn';
   const methodologies = [...known.methodologies];
@@ -103,7 +103,7 @@ function merge(known: NeedsInputCell, next: NeedsInputCell): NeedsInputCell {
   return { ...known, level, source, methodologies };
 }
 
-/** Комірки, що потребують значення, у порядку обходу (рядок за рядком, колонка за колонкою). */
+/** Cells that need a value, in traversal order (row by row, column by column). */
 export function needsInputCells(sources: NeedsInputSources): NeedsInputCell[] {
   const { columns, rows, shown } = sources;
   if (shown === null) return [];
@@ -128,7 +128,7 @@ export function needsInputCells(sources: NeedsInputSources): NeedsInputCell[] {
     byCell.set(key, known === undefined ? full : merge(known, full));
   };
 
-  // 1. Колонки шаблону `isRequired` — наперед задані рядки і рядки, де вже є значення (Q4).
+  // 1. Template columns `isRequired` - pre-defined rows and rows that already have a value (Q4).
   const required = columns.filter((column) => column.isRequired);
   if (required.length > 0) {
     rows.forEach((row) => {
@@ -141,7 +141,7 @@ export function needsInputCells(sources: NeedsInputSources): NeedsInputCell[] {
     });
   }
 
-  // 2. Входи методологій із відповіді збереження (`ECR-CALC-0437`).
+  // 2. Methodology inputs from the save response (`ECR-CALC-0437`).
   for (const cell of sources.blocked) {
     add({ rowKey: cell.rowKey, columnCode: cell.columnCode, level: 'block', source: 'methodology', methodologies: cell.methodologies ?? [] });
   }
@@ -149,14 +149,14 @@ export function needsInputCells(sources: NeedsInputSources): NeedsInputCell[] {
     add({ rowKey: cell.rowKey, columnCode: cell.columnCode, level: 'warn', source: 'methodology', methodologies: cell.methodologies ?? [] });
   }
 
-  // 2б. Перелік сервера по всіх рядках (і тих, яких не правили): Block / Warn, як налаштовано у версії методології.
+  // 2b. Server list across all rows (including ones not edited): Block / Warn, as configured in the methodology version.
   for (const cell of sources.server ?? []) {
-    // ✎ integ-missing-inputs-optional: `info` - нейтральна підказка про порожній тип у рядку без місячних даних: не вимога, не лічиться.
+    // ✎ integ-missing-inputs-optional: `info` - a neutral hint about an empty type in a row without monthly data: not a requirement, not counted.
     if (cell.level === 'info') continue;
     add({ rowKey: cell.rowKey, columnCode: cell.columnCode, level: cell.level === 'block' ? 'block' : 'warn', source: 'methodology', methodologies: cell.methodologies });
   }
 
-  // 3. «Missing input» з переліку проблем розрахунку.
+  // 3. "Missing input" from the calculation issues list.
   for (const issue of sources.issues) {
     if (issue.kind !== 'MissingInputs') continue;
     const methodologies = issue.methodologyCode == null ? [] : [issue.methodologyCode];
@@ -169,8 +169,8 @@ export function needsInputCells(sources: NeedsInputSources): NeedsInputCell[] {
 }
 
 /**
- * ✎ integ-missing-inputs-optional (P-1203): НЕЙТРАЛЬНА підказка «Required» на порожньому типі/атрибуті рядка БЕЗ місячних даних (сервер: рівень `info`).
- * Не вимога: не входить у `needsInputCells` (отже, не в «N required cells empty», F8, Issues, ①/⚠) і ніколи не блокує.
+ * ✎ integ-missing-inputs-optional (P-1203): a NEUTRAL "Required" hint on an empty type/attribute of a row WITHOUT monthly data (server: level `info`).
+ * Not a requirement: not part of `needsInputCells` (hence not in "N required cells empty", F8, Issues, ①/⚠) and never blocks.
  */
 export interface NeedsInfoCell {
   readonly rowKey: string;
@@ -199,7 +199,7 @@ export function needsInputInfoCells(sources: NeedsInputSources): NeedsInfoCell[]
   return result;
 }
 
-/** Ключ комірки → пояснення нейтральної підказки (ключ літералом - сторож каталогу). */
+/** Cell key → explanation of the neutral hint (key as a literal - catalog guard). */
 export function needsInputInfoMap(cells: readonly NeedsInfoCell[]): ReadonlyMap<string, string> {
   const map = new Map<string, string>();
   for (const cell of cells) {
@@ -209,11 +209,11 @@ export function needsInputInfoMap(cells: readonly NeedsInfoCell[]): ReadonlyMap<
   return map;
 }
 
-/** Пояснення комірки словами (підказка, рядок формул, живий регіон) — ключі літералами (сторож каталогу). */
+/** Cell explanation in words (hint, formula bar, live region) - keys as literals (catalog guard). */
 export function needsInputHint(cell: NeedsInputCell): string {
   if (cell.source === 'template') return t('grid.needsInput.hintTemplate');
-  // ✎ DOCUX (живий прохід 27.11): попередження (амбра) — без «…і аркуш не подати»: подання воно не блокує. Напр. порожній
-  // ключ правил методології («Type of fuel»): рядок не рахується, але подати можна.
+  // ✎ DOCUX (live pass 27.11): a warning (amber) - without "...and the sheet cannot be submitted": it does not block submission. E.g. an empty
+  // methodology rule key ("Type of fuel"): the row is not calculated, but can be submitted.
   if (cell.level === 'warn') {
     return cell.methodologies.length === 0
       ? t('grid.legend.requiredWarn')
@@ -224,10 +224,10 @@ export function needsInputHint(cell: NeedsInputCell): string {
   return t('grid.needsInput.hintMethodology', { methodologies: cell.methodologies.join(', ') });
 }
 
-/** Ключ комірки моделі — той самий, що `cellKey` сітки (`permissions.ts`). */
+/** Model cell key - the same as the grid's `cellKey` (`permissions.ts`). */
 export const needsKey = cellKey;
 
-/** Мапи для `gridColumns`: ключ комірки → пояснення, окремо за рівнем. */
+/** Maps for `gridColumns`: cell key → explanation, separately by level. */
 export function needsInputMaps(cells: readonly NeedsInputCell[]): {
   readonly blocked: ReadonlyMap<string, string>;
   readonly warning: ReadonlyMap<string, string>;
@@ -241,7 +241,7 @@ export function needsInputMaps(cells: readonly NeedsInputCell[]): {
   return { blocked, warning };
 }
 
-/** Скільки порожніх обов'язкових комірок у кожній колонці (лічильник поруч із зірочкою заголовка). */
+/** How many empty required cells in each column (counter next to the header asterisk). */
 export function needsInputByColumn(cells: readonly NeedsInputCell[]): ReadonlyMap<string, number> {
   const counts = new Map<string, number>();
   for (const cell of cells) counts.set(cell.columnCode, (counts.get(cell.columnCode) ?? 0) + 1);

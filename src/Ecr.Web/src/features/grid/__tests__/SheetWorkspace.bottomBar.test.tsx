@@ -8,8 +8,8 @@ import type { DocumentTableDto } from '@/api/types';
 import { SheetWorkspace } from '../SheetWorkspace';
 
 /**
- * ✎ ui-sheet-bottom: нижній рядок (смуга аркушів + горизонтальна прокрутка таблиці) стоїть У РАМЦІ панелі
- * таблиці, ПІД сіткою; без нього штатна прокрутка RevoGrid лишається видимою.
+ * ✎ ui-sheet-bottom: the bottom row (sheet tab strip + horizontal table scroll) sits INSIDE the table panel frame,
+ * UNDER the grid; without it RevoGrid's standard scroll stays visible.
  */
 vi.mock('@/features/grid/DocumentGrid', () => ({
   DocumentGrid: ({ tableInstanceId }: { tableInstanceId: number }): JSX.Element => (
@@ -71,7 +71,7 @@ afterEach(() => {
 function show(entry: string, withBar: boolean): void {
   render(
     <MantineProvider>
-      {/* LIVE-REFRESH: «Refresh» і маркер змін аркуша працюють через кеш запитів. */}
+      {/* LIVE-REFRESH: "Refresh" and the sheet change marker work through the query cache. */}
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter initialEntries={[entry]}>
           <SheetWorkspace

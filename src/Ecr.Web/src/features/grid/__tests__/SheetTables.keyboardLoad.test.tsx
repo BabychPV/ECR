@@ -6,12 +6,12 @@ import type { DocumentTableDto } from '@/api/types';
 import { SheetTables } from '../SheetTables';
 
 /**
- * T3-10: ліниві таблиці були недосяжні клавіатурою — у заглушці «This table loads when you scroll to
- * it» не було фокусованого елемента, і оператор без миші мусив прокручувати сторінку. Тепер у заглушці
- * є кнопка: Tab → Enter монтує сітку, а фокус зниклої заглушки переходить на заголовок таблиці.
+ * T3-10: lazy tables were unreachable by keyboard - the placeholder "This table loads when you scroll to
+ * it" had no focusable element, and an operator without a mouse had to scroll the page. Now the placeholder
+ * has a button: Tab → Enter mounts the grid, and focus of the vanished placeholder moves to the table title.
  *
- * ⚠ `DocumentGrid` і `IntersectionObserver` підмінені (див. `SheetTables.lazy.test.tsx`): перевіряється
- * рішення про монтування і фокус, а не сітка.
+ * ⚠ `DocumentGrid` and `IntersectionObserver` are mocked (see `SheetTables.lazy.test.tsx`): what is checked is
+ * the mount and focus decision, not the grid.
  */
 vi.mock('@/features/grid/DocumentGrid', () => ({
   DocumentGrid: ({ tableInstanceId }: { tableInstanceId: number }) => (
@@ -70,7 +70,7 @@ describe('SheetTables: клавіатурний шлях до лінивої т�
 
     expect(screen.queryByTestId('grid-1001')).toBeNull();
 
-    // ⛔ Мутація «прибрати `onLoad` у заглушці» — кнопки немає, Tab нікуди не потрапляє, тест червоний.
+    // ⛔ Mutation "remove `onLoad` in the placeholder" - there is no button, Tab goes nowhere, the test is red.
     await user.tab();
     const focused = document.activeElement;
     expect(focused?.tagName).toBe('BUTTON');
@@ -81,7 +81,7 @@ describe('SheetTables: клавіатурний шлях до лінивої т�
     expect(await screen.findByTestId('grid-1001')).toBeTruthy();
     expect(screen.queryByTestId('grid-1002')).toBeNull();
 
-    // Фокус не загубився на BODY: він на заголовку змонтованої таблиці.
+    // Focus is not lost on BODY: it is on the title of the mounted table.
     await waitFor(() => {
       expect(document.activeElement?.hasAttribute('data-table-title')).toBe(true);
     });

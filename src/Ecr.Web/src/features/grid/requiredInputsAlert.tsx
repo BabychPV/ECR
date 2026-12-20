@@ -7,47 +7,47 @@ import { dedupeRequiredInputs } from './requiredInputsDedupe';
 export { dedupeRequiredInputs };
 
 /**
- * Блок «незаповнені обов'язкові колонки методології» (`ECR-CALC-0437`).
+ * The "unfilled required methodology columns" block (`ECR-CALC-0437`).
  *
- * ✎ 25.11, живі проходи (таблиця 3.00 і документ 100 LAND_UI): над сіткою ріс розгорнутий коричневий банер —
- * заголовок «4 required column(s) missing», а під ним 131–137 рядків «Колонка «Land_TypeFuel» обов'язкова…»
- * (той самий рядок 50 разів, уже заповнені комірки не зникали), коди колонок замість назв, українською в
- * англійському інтерфейсі, без номерів рядків, і сітка з'їжджала вниз саме під час введення. Тепер:
+ * ✎ 25.11, live passes (table 3.00 and document 100 LAND_UI): an expanded brown banner grew above the grid —
+ * the heading "4 required column(s) missing", and under it 131–137 lines "Column «Land_TypeFuel» is required…"
+ * (the same line 50 times, already filled cells did not disappear), column codes instead of names, in Ukrainian in
+ * an English interface, without row numbers, and the grid shifted down exactly while typing. Now:
  *
- * - **один рядок на КОЛОНКУ** (`groupRequiredInputs`): методології перелічено раз, рядки документа — номером або
- *   назвою; лічильник = кількість рядків переліку;
- * - **з поточних даних** (`liveRequiredInputs`): комірка, яку вже заповнили (у зрізі чи незбереженою правкою), і
- *   рядок, якого в зрізі більше немає, з переліку випадають одразу, не чекаючи наступної відповіді сервера;
- * - **назва колонки** — заголовок зрізу (`ColumnDto.header`, мовою інтерфейсу); текст — ключі каталогу;
- * - **Warn — одна кнопка в рядку інструментів сітки**, перелік — спливаючим вікном на вимогу: сітка не
- *   рухається, нічого не розгортається саме. Чому не «лише після виходу з рядка»: позначки на комірках і так
- *   приходять лише після збереження, а сховати підказку, поки фокус у рядку, означало б не попередити саме тоді,
- *   коли людина ще може дописати; згорнута кнопка — найтихіший варіант, що все ще попереджає до подання;
- * - **Block — розгорнутий банер**: збереження ВІДХИЛЕНО, людина мусить бачити, чого бракує.
+ * - **one line per COLUMN** (`groupRequiredInputs`): methodologies are listed once, document rows — by number or
+ *   name; the counter = the number of list lines;
+ * - **from current data** (`liveRequiredInputs`): a cell that has already been filled (in the slice or by an unsaved edit), and
+ *   a row that is no longer in the slice, drop out of the list at once, without waiting for the next server response;
+ * - **column name** — the slice header (`ColumnDto.header`, in the interface language); text — catalog keys;
+ * - **Warn — one button in the grid toolbar**, the list — a popup on demand: the grid does not
+ *   move, nothing expands by itself. Why not "only after leaving the row": marks on cells
+ *   arrive only after saving anyway, and hiding the hint while focus is in the row would mean not warning exactly when
+ *   the person can still fill it in; a collapsed button is the quietest option that still warns before submission;
+ * - **Block — an expanded banner**: saving is REJECTED, the person must see what is missing.
  */
 
-/** Зведений рядок переліку: одна колонка. */
+/** Summary list line: one column. */
 export interface RequiredInputGroup {
   readonly columnCode: string;
   readonly header: string;
   readonly methodologies: readonly string[];
-  /** Підписи рядків документа (назва рядка або його номер у зрізі). */
+  /** Document row labels (the row name or its number in the slice). */
   readonly rows: readonly string[];
 }
 
-/** Колонка зрізу — лише те, що потрібно для назви. */
+/** Slice column — only what is needed for the name. */
 export interface RequiredInputColumn {
   readonly code: string;
   readonly header: string;
 }
 
-/** Рядок зрізу — лише те, що потрібно для підпису. */
+/** Slice row — only what is needed for the label. */
 export interface RequiredInputRow {
   readonly rowKey: string;
   readonly label: string | null;
 }
 
-/** Модель рядка сітки (значення за кодом колонки, з незбереженими правками). */
+/** Grid row model (values by column code, with unsaved edits). */
 export type ShownRow = { readonly __rowKey: string } & Readonly<Record<string, unknown>>;
 
 function isFilled(value: unknown): boolean {
@@ -55,9 +55,9 @@ function isFilled(value: unknown): boolean {
 }
 
 /**
- * Лише вимоги, що досі в силі: рядок є в зрізі, а комірка порожня в тому, що бачить людина.
+ * Only requirements that are still in force: the row is in the slice, and the cell is empty in what the person sees.
  *
- * @param rows Моделі рядків сітки; `null` — даних ще немає (перелік без змін).
+ * @param rows Grid row models; `null` — no data yet (the list is unchanged).
  */
 export function liveRequiredInputs(
   cells: readonly RequiredInputCell[],
@@ -74,7 +74,7 @@ export function liveRequiredInputs(
 }
 
 /**
- * Зводить вимоги по колонці (порядок — порядок колонок зрізу, невідомі — у кінці за першою появою).
+ * Summarises requirements per column (order — the slice's column order, unknown ones — at the end by first appearance).
  */
 export function groupRequiredInputs(
   cells: readonly RequiredInputCell[],
@@ -116,7 +116,7 @@ export function groupRequiredInputs(
     }));
 }
 
-/** Текст рядка переліку мовою інтерфейсу. */
+/** Text of a list line in the interface language. */
 export function requiredInputLine(group: RequiredInputGroup): string {
   const rows = group.rows.join(', ');
 
@@ -141,7 +141,7 @@ function GroupList({ groups }: { readonly groups: readonly RequiredInputGroup[] 
   );
 }
 
-/** Block: запис відхилено — розгорнутий банер над сіткою. */
+/** Block: the write is rejected — an expanded banner above the grid. */
 export function RequiredInputsBlockedAlert({ cells, columns, rows }: RequiredInputsProps): JSX.Element | null {
   const groups = groupRequiredInputs(dedupeRequiredInputs(cells), columns, rows);
   if (groups.length === 0) return null;
@@ -157,4 +157,4 @@ export function RequiredInputsBlockedAlert({ cells, columns, rows }: RequiredInp
   );
 }
 
-// ✎ DOCUX L2: Warn-кнопку «N required column(s) not filled yet» замінив лічильник комірок `NeedsInputCounter` (‹ ›, F8).
+// ✎ DOCUX L2: the Warn button "N required column(s) not filled yet" was replaced by the `NeedsInputCounter` cell counter (‹ ›, F8).

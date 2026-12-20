@@ -3,19 +3,19 @@ import { useQuery } from '@tanstack/react-query';
 import { fetchSubmissionTarget, submissionTargetKey, type MonthColumnStatus } from '@/features/workflow/api';
 
 /*
- * ⚠ Окремий модуль, а не `features/workflow/api.ts`: читає його лише чанк сітки, а `api.ts` сидить у чанку
- * маршруту `DocumentPage` (бюджет `D-132`, 250 КБ gzip).
+ * ⚠ A separate module, not `features/workflow/api.ts`: it is read only by the grid chunk, while `api.ts` sits in the
+ * `DocumentPage` route chunk (budget `D-132`, 250 KB gzip).
  */
 
-/** Стан місячної колонки, який позначається в заголовку (D-441): подано чи затверджено. */
+/** Month-column state marked in the header (D-441): submitted or approved. */
 export type MarkedMonthStatus = 'Submitted' | 'Approved';
 
 /**
- * Статуси місячних колонок ОДНІЄЇ таблиці: код колонки → `Submitted`/`Approved` (D-441).
+ * Statuses of month columns of ONE table: column code → `Submitted`/`Approved` (D-441).
  *
- * ⚠ Лише ЧИТАЄ відповідь, яку вже запитав рядок дій (`useSheetActions`): `enabled: false`, тож сітка не
- * робить власного запиту на кожну таблицю, а оновлюється разом із кешем після дії робочого процесу.
- * Чернетка й відхилене не позначаються — колонка без позначки і є «ще не подано».
+ * ⚠ Only READS the response that the actions row (`useSheetActions`) has already requested: `enabled: false`, so the grid does not
+ * make its own request per table, but updates together with the cache after a workflow action.
+ * Draft and rejected are not marked — a column without a mark is exactly "not submitted yet".
  */
 export function useMonthColumnStatuses(
   documentId: number,
@@ -30,23 +30,23 @@ export function useMonthColumnStatuses(
     enabled: false,
   });
 
-  // ⚠ Відповідь без переліку (порожнє тіло, старіший сервер) — колонки без позначок, а не падіння сітки.
+  // ⚠ A response without a list (empty body, older server) — columns without marks, not a grid crash.
   return useMemo(
     () => markedMonthColumns(Array.isArray(data?.monthColumns) ? data.monthColumns : undefined, tableDefId),
     [data, tableDefId],
   );
 }
 
-/** Місяць колонки: номер 1..12 і період, якому вона відповідає. */
+/** Column month: number 1..12 and the period it corresponds to. */
 export interface MonthOfColumn {
   readonly monthNumber: number;
   readonly periodKey: number;
 }
 
 /**
- * ✎ 12.11 (людина): місяць кожної місячної колонки ОДНІЄЇ таблиці — щоб Issues називав закриті місяці назвами
- * («January, April and July»), а не заголовками колонок. Та сама відповідь, що й у `useMonthColumnStatuses`
- * (`enabled: false`, нового запиту немає); відповіді ще немає — порожньо (колонка без місяця = місяць зрізу).
+ * ✎ 12.11 (the person): the month of each month column of ONE table — so that Issues names closed months by name
+ * ("January, April and July"), not by column headers. The same response as in `useMonthColumnStatuses`
+ * (`enabled: false`, no new request); no response yet — empty (a column without a month = the slice's month).
  */
 export function useMonthColumnMonths(
   documentId: number,
@@ -67,7 +67,7 @@ export function useMonthColumnMonths(
   );
 }
 
-/** Код колонки → місяць для однієї таблиці. */
+/** Column code → month for one table. */
 export function monthColumnsOf(
   months: readonly MonthColumnStatus[] | undefined,
   tableDefId: number,
@@ -80,7 +80,7 @@ export function monthColumnsOf(
   return result;
 }
 
-/** Код колонки → `Submitted`/`Approved` для однієї таблиці. */
+/** Column code → `Submitted`/`Approved` for one table. */
 export function markedMonthColumns(
   months: readonly MonthColumnStatus[] | undefined,
   tableDefId: number,

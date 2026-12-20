@@ -16,8 +16,8 @@ vi.mock('@/api/client', async (importOriginal) => ({
 }));
 
 /**
- * PS-P2 (D-PS-6): закритий запис довідника не в переліку на дату, а в комірці
- * лежить його id — показується назва з позначкою «закрито», не сирий id.
+ * PS-P2 (D-PS-6): a closed reference entry that is not in the list for the date, while the cell
+ * holds its id - shows the name with a "closed" mark, not the raw id.
  */
 
 function entry(id: number, display: string): RegistryEntryDto {
@@ -124,7 +124,7 @@ describe('gridColumns — закритий запис у комірці', () => 
 
     expect(template(h, { value: 5 })).toBe('Старий (закрито)');
     expect(template(h, { value: 1 })).toBe('Казахстан');
-    // Вибір: перелік `entries` не змінювався — закритого там немає.
+    // Choice: the `entries` list did not change - the closed one is not there.
     expect(entries.map((e) => e.id)).toEqual([1]);
   });
 });

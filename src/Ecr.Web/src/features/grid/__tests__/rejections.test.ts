@@ -13,8 +13,8 @@ import {
 import { rejectionMarksOf } from '../saveErrors';
 
 /**
- * `V-01` на рівні модулів: які відмови ТРИМАЮТЬ правки і як утримання
- * знімається. Повний сценарій «відхилена + нова правка» — у
+ * `V-01` at the module level: which rejections HOLD edits and how the hold
+ * is lifted. The full "rejected + new edit" scenario - in
  * `DocumentGrid.rejectedCellBlocking.test.tsx`.
  */
 
@@ -54,14 +54,14 @@ describe('rejectionMarksOf — які відмови тримають правк
   });
 
   it('AN-123: 409 ECR-DOC-4091 lockTimeout НЕ тримає — минуще, як 5xx', () => {
-    // ⛔ Мутація: прибрати гілку `isTransientBusy` у `rejectionMarksOf` — тримається весь пакет.
+    // ⛔ Mutation: remove the `isTransientBusy` branch in `rejectionMarksOf` - the whole batch is held.
     expect(
       rejectionMarksOf(problem(409, 'ECR-DOC-4091', { messageKey: 'err.ECR-DOC-4091.lockTimeout' }), [bad, good]),
     ).toEqual([]);
   });
 
   it('X6-02: 409 ECR-DOC-4091 sheetBeingSubmitted НЕ тримає — подання аркуша минає само', () => {
-    // ⛔ Мутація: прибрати `SheetBeingSubmittedMessageKey` з `isTransientBusy` — тримається весь пакет.
+    // ⛔ Mutation: remove `SheetBeingSubmittedMessageKey` from `isTransientBusy` - the whole batch is held.
     expect(
       rejectionMarksOf(
         problem(409, 'ECR-DOC-4091', { messageKey: 'err.ECR-DOC-4091.sheetBeingSubmitted' }),
@@ -101,8 +101,8 @@ describe('rejectionMarksOf — які відмови тримають правк
       [bad, good, other],
     );
 
-    // ⛔ Мутація: прибрати `wholeRows` — `*` не збігається з жодною коміркою, і
-    // утримується весь пакет разом із `r2`, якого конфлікт не стосувався.
+    // ⛔ Mutation: remove `wholeRows` - `*` matches no cell, and
+    // the whole batch is held together with `r2`, which the conflict did not concern.
     expect(marks.map((mark) => mark.edit)).toEqual([bad, good]);
   });
 
@@ -139,7 +139,7 @@ describe('сховище: утримання відхилених правок',
     openDocument(1);
     putPendingEdit(Table, Period, edit('r1', 'C1', 42));
 
-    // Доки запит із `abc` летів, оператор уже виправив комірку.
+    // While the request with `abc` was in flight, the operator had already corrected the cell.
     expect(markPendingRejected(Table, Period, [{ edit: edit('r1', 'C1', 'abc'), message: 'm', scope: 'cell' }])).toBe(0);
     expect(pendingRejections(Table, Period).size).toBe(0);
   });

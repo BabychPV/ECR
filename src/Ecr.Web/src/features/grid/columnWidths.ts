@@ -1,26 +1,26 @@
 /**
- * Ширини колонок зберігаються **для користувача і таблиці** (`ФВ-14.29`).
+ * Column widths are saved **per user and table** (`ФВ-14.29`).
  *
- * ⚠ Оператор відкриває ту саму таблицю щоранку і щоразу підганяє під себе три
- * колонки: назву ширшою, службові вужчими. Ширини, які не переживають
- * перезавантаження, — це та сама робота двісті разів на рік.
+ * ⚠ The operator opens the same table every morning and each time adjusts three
+ * columns to taste: the name wider, the service ones narrower. Widths that do not survive
+ * a reload are the same work two hundred times a year.
  *
- * ⛔ `D-201`: ширини — на КОРИСТУВАЧА і ВИЗНАЧЕННЯ таблиці (`tableDefId`), на
- * сервері (`BE-20`, ключ `grid.columnWidths.{tableDefId}`); `localStorage` —
- * лише кеш першого рендера. Ключ — визначення, а не екземпляр: екземпляр
- * новий на кожен період, і ширини губилися б щомісяця. Компроміс названо в
- * `D-201`: ширини однакові на всіх робочих місцях користувача.
+ * ⛔ `D-201`: widths are per USER and table DEFINITION (`tableDefId`), on the
+ * server (`BE-20`, key `grid.columnWidths.{tableDefId}`); `localStorage` is
+ * only a cache for the first render. The key is the definition, not the instance: an instance
+ * is new for every period, and widths would be lost every month. The trade-off is named in
+ * `D-201`: widths are the same on all of the user's workstations.
  *
- * Збереження — `features/preferences/columnWidthsSync.ts` (`useColumnWidths`);
- * тут лишилися типова ширина і розбір події RevoGrid.
+ * Saving is `features/preferences/columnWidthsSync.ts` (`useColumnWidths`);
+ * what remains here is the default width and parsing of the RevoGrid event.
  */
 
-/** Ширина за замовчуванням, якщо збереженої немає. */
+/** Default width when there is no saved one. */
 export const DefaultColumnWidth = 140;
 
 /**
- * Початкова ширина колонки: користувацька (D-201) → шаблонна `WidthPx`
- * (D-234) → типова. Користувацька лише перекриває шаблонну, не змінює її.
+ * Initial column width: the user's (D-201) → the template's `WidthPx`
+ * (D-234) → the default. The user's only overrides the template's, it does not change it.
  */
 export function columnWidth(
   userWidth: number | undefined,
@@ -32,15 +32,15 @@ export function columnWidth(
   return Math.max(templateWidth ?? DefaultColumnWidth, headerWordMinWidth(headerName));
 }
 
-/** Ширина літери назви колонки (px, жирний шрифт шапки) і поля клітинки з обох боків. */
+/** Width of a letter of the column name (px, bold header font) and cell padding on both sides. */
 const HeaderCharWidth = 8.5;
 const HeaderCellPadding = 28;
-/** Стеля: дуже довге слово обрізається трикрапкою, а не розпирає колонку. */
+/** Ceiling: a very long word is truncated with an ellipsis rather than stretching the column. */
 const HeaderWordMaxWidth = 160;
 
 /**
- * ✎ doc-header-1366-3 (Water Report): шаблонна ширина ~80 px різала назви місяців («Febru…», «Septe…»). Колонка не вужча
- * за найдовше слово своєї назви (власна ширина користувача - понад усе).
+ * ✎ doc-header-1366-3 (Water Report): the template width of ~80 px cut month names ("Febru…", "Septe…"). A column is not narrower
+ * than the longest word of its name (the user's own width takes precedence over all).
  */
 export function headerWordMinWidth(headerName: string | undefined): number {
   const longest = (headerName ?? '').split(/\s+/).reduce((max, word) => Math.max(max, word.length), 0);
@@ -49,43 +49,43 @@ export function headerWordMinWidth(headerName: string | undefined): number {
   return Math.min(HeaderWordMaxWidth, Math.ceil(longest * HeaderCharWidth + HeaderCellPadding));
 }
 
-/** Колонка назв рядків: типова ширина (мінімум), крок клавіатури, стеля - частка ширини сітки, запас під значок/поля клітинки. */
+/** Row-name column: default width (minimum), keyboard step, ceiling - a fraction of the grid width, allowance for the badge/cell padding. */
 const RowLabelMin = 260;
 const RowLabelKeyStep = 16;
 const RowLabelMaxShare = 0.6;
 const RowLabelCellExtra = 56;
 
-/** Нижня межа: для авто-підгонки - типова ширина; для кроку клавіатури - межа RevoGrid (30 px), щоб вужчу збережену ширину не кидало до типової. */
+/** Lower bound: for auto-fit - the default width; for the keyboard step - the RevoGrid limit (30 px), so that a narrower saved width is not thrown back to the default. */
 function clampRowLabel(px: number, gridWidth: number, floor: number): number {
   const max = gridWidth > 0 ? Math.max(RowLabelMin, Math.floor(gridWidth * RowLabelMaxShare)) : Number.POSITIVE_INFINITY;
 
   return Math.round(Math.min(max, Math.max(floor, px)));
 }
 
-/** ✎ doc-header-1366-4 (AC-4): клавіатурний крок ширини колонки назв рядків (±16 px, не менше 30 px, не більше 60 % сітки). */
+/** ✎ doc-header-1366-4 (AC-4): keyboard step for the row-name column width (±16 px, not less than 30 px, not more than 60 % of the grid). */
 export function stepRowLabelWidth(current: number, direction: 1 | -1, gridWidth: number): number {
   return clampRowLabel(current + direction * RowLabelKeyStep, gridWidth, 30);
 }
 
-/** Ширина під найдовшу назву (px тексту + запас), у межах [типова, 60 % сітки]. */
+/** Width for the longest name (text px + allowance), within [default, 60 % of the grid]. */
 export function fitRowLabelWidth(longestTextPx: number, gridWidth: number): number {
   return clampRowLabel(Math.ceil(longestTextPx) + RowLabelCellExtra, gridWidth, RowLabelMin);
 }
 
 /**
- * Розбирає подію зміни ширини RevoGrid.
+ * Parses the RevoGrid width-change event.
  *
- * ⛔ Розбір винесено в чисту функцію навмисно. Подія типізована як
- * `unknown`-словник, і перевірити її на змонтованому веб-компоненті в jsdom
- * дорого — а помилка тут мовчазна: ширини просто не зберігаються, і ніхто
- * ніколи не дізнається, чому.
+ * ⛔ Parsing is deliberately moved into a pure function. The event is typed as an
+ * `unknown` dictionary, and checking it on a mounted web component in jsdom
+ * is expensive — and the error here is silent: widths are simply not saved, and nobody
+ * ever finds out why.
  */
 export function widthsFromEvent(detail: unknown): Record<string, number> {
   if (typeof detail !== 'object' || detail === null) return {};
 
   const widths: Record<string, number> = {};
 
-  // RevoGrid віддає словник «індекс колонки → опис колонки».
+  // RevoGrid returns a dictionary "column index → column description".
   for (const column of Object.values(detail as Record<string, unknown>)) {
     if (typeof column !== 'object' || column === null) continue;
 
