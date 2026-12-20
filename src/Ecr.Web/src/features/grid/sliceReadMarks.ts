@@ -1,20 +1,20 @@
 /**
- * ✎ integ-fx-grid-requests AC-2: одна правка = одне перечитування зрізів документа, а не два.
+ * ✎ integ-fx-grid-requests AC-2: one edit = one re-read of the document slices, not two.
  *
- * Зрізи за період перечитують два незалежні сигнали: кінець задачі формул правки (`settleRecalculation`, `useCellPatch.ts`) і
- * кінець прогону методологій у `calc-status` (`useDocumentIssues`). Коли прогін методологій ВЖЕ закінчився на момент, коли
- * задача формул доїхала до `settle` (чи навпаки — `settle` бачить кінець прогону раніше за хук), другий запит читає те саме.
- * Тут — пам'ять про те, ХТО і КОЛИ вже перечитав, щоб другий пропустив запит.
+ * Slices for a period are re-read by two independent signals: the end of the edit's formula job (`settleRecalculation`, `useCellPatch.ts`) and
+ * the end of the methodology run in `calc-status` (`useDocumentIssues`). When the methodology run has ALREADY finished by the time
+ * the formula job reached `settle` (or vice versa — `settle` sees the run end before the hook), the second request reads the same thing.
+ * Here — a memory of WHO and WHEN has already re-read, so that the second one skips the request.
  *
- * ⚠ Пропуск лише тоді, коли прогін методологій СТАРТУВАВ після постановки задачі правки (він бачить її формули) — прогін, що
- * йшов уже до правки, її не враховує, і перечитування після нього лишається.
+ * ⚠ Skipped only when the methodology run STARTED after the edit job was registered (it sees its formulas) — a run that
+ * was already going before the edit does not account for it, and the re-read after it stays.
  */
 interface Marks {
-  /** Останнє перечитування з `settle`, зроблене, коли прогону методологій попереду вже не було. */
+  /** The last re-read from `settle`, made when there was no methodology run ahead. */
   settleReadAt: number | null;
-  /** Момент, коли хук вперше побачив задачі прогону в `calc-status` (поточний або останній прогін). */
+  /** The moment when the hook first saw the run's jobs in `calc-status` (current or last run). */
   runStartedAt: number | null;
-  /** Момент перечитування з кінця прогону методологій. */
+  /** The moment of the re-read from the end of the methodology run. */
   runEndReadAt: number | null;
 }
 
@@ -38,7 +38,7 @@ function marksOf(documentId: number, periodKey: number): Marks {
   return created;
 }
 
-/** Хук побачив початок прогону методологій документа. */
+/** The hook saw the start of the document's methodology run. */
 export function noteRunStarted(documentId: number, periodKey: number, now: number = Date.now()): void {
   const state = marksOf(documentId, periodKey);
   state.runStartedAt = now;
@@ -46,12 +46,12 @@ export function noteRunStarted(documentId: number, periodKey: number, now: numbe
   state.settleReadAt = null;
 }
 
-/** `settle` перечитав зрізи; `runAhead` — прогон методологій ще попереду (тоді це проміжне читання, а не підсумок). */
+/** `settle` re-read the slices; `runAhead` — a methodology run is still ahead (then this is an intermediate read, not the final one). */
 export function noteSettleRead(documentId: number, periodKey: number, runAhead: boolean, now: number = Date.now()): void {
   if (!runAhead) marksOf(documentId, periodKey).settleReadAt = now;
 }
 
-/** Кінець прогону вже перечитав зрізи після постановки задачі правки (`jobRegisteredAt`) — `settle` другий раз не читає. */
+/** The run end has already re-read the slices after the edit job was registered (`jobRegisteredAt`) — `settle` does not read a second time. */
 export function runEndAlreadyRead(documentId: number, periodKey: number, jobRegisteredAt: number | null): boolean {
   const state = marks.get(keyOf(documentId, periodKey));
 
@@ -64,19 +64,19 @@ export function runEndAlreadyRead(documentId: number, periodKey: number, jobRegi
   );
 }
 
-/** `settle` уже перечитав зрізи ПІСЛЯ початку цього прогону (коли попереду нього нічого не було) — кінець прогону не читає вдруге. */
+/** `settle` has already re-read the slices AFTER the start of this run (when nothing was ahead of it) — the run end does not read again. */
 export function settleAlreadyRead(documentId: number, periodKey: number): boolean {
   const state = marks.get(keyOf(documentId, periodKey));
 
   return state !== undefined && state.runStartedAt !== null && state.settleReadAt !== null && state.settleReadAt >= state.runStartedAt;
 }
 
-/** Хук перечитав зрізи по кінцю прогону. */
+/** The hook re-read the slices at the run end. */
 export function noteRunEndRead(documentId: number, periodKey: number, now: number = Date.now()): void {
   marksOf(documentId, periodKey).runEndReadAt = now;
 }
 
-/** Тест: забути все. */
+/** Test: forget everything. */
 export function resetSliceReadMarks(): void {
   marks.clear();
 }

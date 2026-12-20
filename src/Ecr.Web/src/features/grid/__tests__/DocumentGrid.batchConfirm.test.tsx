@@ -10,17 +10,17 @@ import { pendingSlice, resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * `ФВ-2.16`, `AllowWithConfirmation` для ПАКЕТНИХ правок.
+ * `ФВ-2.16`, `AllowWithConfirmation` for BATCH edits.
  *
- * ⛔ Що ламалося. Діалог підтвердження жив лише в `onBeforeEdit` — тобто на
- * введенні в ОДНУ комірку. Вставка з буфера (`onPaste`) і протягування маркером
- * заповнення (`applyRangeEdit`) писали такі комірки у сховище й у PATCH мовчки,
- * а сервер підтвердження не питав узагалі.
+ * ⛔ What broke. The confirmation dialog lived only in `onBeforeEdit` - i.e. on
+ * input into ONE cell. Paste from the clipboard (`onPaste`) and dragging the fill
+ * handle (`applyRangeEdit`) wrote such cells to the store and into the PATCH silently,
+ * and the server did not ask for confirmation at all.
  *
- * ⚠ Заглушка сітки повторює порядок бібліотеки (`revo-grid.entry.js`,
- * `onRangeEdit`): спершу `beforerangeedit`; якщо його НЕ скасовано — сітка
- * малює діапазон (`setRangeData`) і шле `afteredit`. Лічильник `drawn` —
- * скільки разів сітка встигла намалювати діапазон сама.
+ * ⚠ The grid stub repeats the library's order (`revo-grid.entry.js`,
+ * `onRangeEdit`): first `beforerangeedit`; if it is NOT cancelled - the grid
+ * draws the range (`setRangeData`) and sends `afteredit`. The `drawn` counter is
+ * how many times the grid managed to draw the range itself.
  */
 
 let drawn = 0;
@@ -96,7 +96,7 @@ function column(code: string, ordinal: number): ColumnDto {
   };
 }
 
-/** `C1` у рядках r1, r2 — поза вікном дозволу: правка лише з підтвердженням. */
+/** `C1` in rows r1, r2 - outside the permission window: an edit only with confirmation. */
 function sliceFixture(confirmations: Record<string, string>): TableSliceDto {
   return {
     cellConfirmations: confirmations,
@@ -194,7 +194,7 @@ async function wait(ms: number): Promise<void> {
   });
 }
 
-/** Вставка з кута таблиці: `7 1 / 8 2` лягає на r1:C1, r1:C2, r2:C1, r2:C2. */
+/** Paste from the table corner: `7 1 / 8 2` lands on r1:C1, r1:C2, r2:C1, r2:C2. */
 function paste(): void {
   fireEvent.paste(screen.getByTestId('revogrid-stub'), {
     clipboardData: { getData: () => '7\t1\n8\t2' },
@@ -203,7 +203,7 @@ function paste(): void {
 
 const BatchBody = /grid\.batchConfirmBody|need your confirmation/;
 
-/** Діалог підтвердження пакета — з кількістю таких комірок у тексті. */
+/** Batch confirmation dialog - with the count of such cells in the text. */
 async function batchDialog(): Promise<HTMLElement> {
   const body = await screen.findByText(BatchBody);
   const dialog = body.closest<HTMLElement>('[role="dialog"]');
@@ -212,7 +212,7 @@ async function batchDialog(): Promise<HTMLElement> {
   return dialog!;
 }
 
-/** Діалогу пакета немає (Mantine монтує модалку з переходом — чекаємо його). */
+/** There is no batch dialog (Mantine mounts the modal with a transition - we wait for it). */
 async function noBatchDialog(): Promise<void> {
   await wait(300);
   expect(screen.queryByText(BatchBody)).toBeNull();
@@ -240,17 +240,17 @@ describe('ФВ-2.16: підтвердження пакетних правок', 
     paste();
 
     const dialog = await batchDialog();
-    // ⚠ Кількість — лише комірки, що вимагають підтвердження (r1:C1, r2:C1), не весь пакет.
+    // ⚠ The count is only the cells that require confirmation (r1:C1, r2:C1), not the whole batch.
     expect(within(dialog).getByText(/count=2|^2 cell/)).toBeTruthy();
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
 
-    // ⛔ До відповіді НІЧОГО не застосовано.
+    // ⛔ NOTHING is applied before the answer.
     expect(pendingSlice(Table, Period).size).toBe(0);
 
     click(dialog, Cancel);
     await wait(700);
 
-    // ⛔ Пакет не застосовано ЦІЛКОМ — і звичайні комірки поруч теж.
+    // ⛔ The batch is NOT applied AT ALL - ordinary cells next to it too.
     expect(pendingSlice(Table, Period).size).toBe(0);
     expect(patches).toHaveLength(0);
   });
@@ -285,7 +285,7 @@ describe('ФВ-2.16: підтвердження пакетних правок', 
     const dialog = await batchDialog();
     expect(within(dialog).getByText(/count=2|^2 cell/)).toBeTruthy();
 
-    // ⛔ Сітка НЕ намалювала діапазон: відкочувати на «Скасувати» нічого.
+    // ⛔ The grid did NOT draw the range: there is nothing to roll back on "Cancel".
     expect(drawn).toBe(0);
     expect(pendingSlice(Table, Period).size).toBe(0);
 
@@ -328,7 +328,7 @@ describe('ФВ-2.16: підтвердження пакетних правок', 
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: Proceed }));
 
-    // ⚠ Одинична правка йде автозбереженням (дебаунс 500 мс), а не негайно.
+    // ⚠ A single edit goes by autosave (500 ms debounce), not immediately.
     await wait(900);
 
     expect(patches).toEqual([{ confirmed: true, cells: ['r1:C1'] }]);

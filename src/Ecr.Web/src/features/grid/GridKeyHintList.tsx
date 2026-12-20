@@ -2,24 +2,24 @@ import type { JSX } from 'react';
 import { t } from '@/shared/i18n';
 
 /*
- * ⛔ Бюджет чанка сітки (`check-bundle-budget.mjs`, ✎ D-603 крок 7): перелік клавіш — ЛІНИВИЙ модуль, вантажиться
- * лише при відкритті довідки (`GridKeyHint.tsx`).
+ * ⛔ Grid chunk budget (`check-bundle-budget.mjs`, ✎ D-603 step 7): the key list is a LAZY module, loaded
+ * only when the help is opened (`GridKeyHint.tsx`).
  */
 
-/** Рядок довідки: клавіші (не перекладаються) і що вони роблять. */
+/** Help row: keys (not translated) and what they do. */
 interface ShortcutRow {
   readonly keys: string;
   readonly what: string;
-  /** Лише там, де можна редагувати: на аркуші лише для читання рядка немає. */
+  /** Only where editing is possible: a read-only sheet has no such row. */
   readonly edit?: true;
 }
 
 /*
- * ⚠ Кожен підпис — окремим викликом із ЛІТЕРАЛОМ (сторож каталогу розбирає лише так).
- * ⚠ Перелік — лише те, що в коді перевірено: стрілки, Tab, Esc — RevoGrid; Enter/F2 — `f2Edit.ts`;
+ * ⚠ Each label is a separate call with a LITERAL (the catalog guard parses only this way).
+ * ⚠ The list is only what is verified in code: arrows, Tab, Esc - RevoGrid; Enter/F2 - `f2Edit.ts`;
  * Ctrl+C/V — `clipboard.ts`/`bodyPaste.ts`; Ctrl+Z/Y/S — `shortcutKey.ts`; F9 — `isRecalculateKey`;
  * Shift+F5 — `isRefreshKey` (`liveRefresh/SheetLiveRefresh.tsx`);
- * Ctrl+K — палітра оболонки. PageUp/Home/Delete з макета не обіцяємо, доки їх не перевірено.
+ * Ctrl+K - the shell palette. PageUp/Home/Delete from the mockup are not promised until verified.
  */
 function rows(): ShortcutRow[] {
   return [
@@ -40,7 +40,7 @@ function rows(): ShortcutRow[] {
   ];
 }
 
-/** Перелік клавіш (вміст спливної довідки); на аркуші лише для читання — без клавіш редагування. */
+/** Key list (content of the popover help); on a read-only sheet - without editing keys. */
 export default function GridKeyHintList({ readOnly }: { readonly readOnly: boolean }): JSX.Element {
   const list = rows().filter((row) => !readOnly || row.edit !== true);
 

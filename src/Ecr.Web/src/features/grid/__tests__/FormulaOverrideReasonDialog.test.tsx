@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import FormulaOverrideReasonDialog from '@/features/grid/FormulaOverrideReasonDialog';
 
-/** ✎ D-461: причина обов'язкова — «Зберегти» вимкнена, доки причина не пройде перевірку сервера. */
+/** ✎ D-461: the reason is mandatory - "Save" is disabled until the reason passes server validation. */
 function show(onSave = vi.fn(), onCancel = vi.fn(), initialReason = ''): { onSave: typeof onSave; onCancel: typeof onCancel } {
   render(
     <MantineProvider>

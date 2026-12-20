@@ -10,11 +10,11 @@ import {
 import { mergeSlicePages } from './slicePaging';
 
 /**
- * ✎ perf-open (all1217): зріз сторінками склеюється в ТОЙ САМИЙ `TableSliceDto`, що й зріз цілком: рядки підряд,
- * покоміркові мапи — об'єднання, право фарбування — те саме значення «комірка заборонена» на кожній комірці (зведення
- * сторінки знає «заборонено цілком» лише у своїх межах). Неузгоджені сторінки — `null` → зріз цілком одним запитом.
- * Мутації: колонка, заборонена на одній сторінці, стає забороненою в усій таблиці (або губиться); не перевіряти
- * дубль/кількість рядків; не йти за курсором сервера → червоне.
+ * ✎ perf-open (all1217): a paged slice is stitched into the SAME `TableSliceDto` as a whole slice: rows in sequence,
+ * per-cell maps - union, paint permission - the same "cell denied" value on every cell (a page
+ * summary knows "denied entirely" only within its own bounds). Inconsistent pages - `null` → the whole slice in one request.
+ * Mutations: a column denied on one page becomes denied in the whole table (or is lost); do not check
+ * duplicate/row count; do not follow the server cursor → red.
  */
 
 const columns = [
@@ -47,7 +47,7 @@ function access(partial: Partial<Access>): Access {
   return { canStyle: true, deniedReason: null, styleDeniedRowKeys: [], styleDeniedColumnCodes: [], styleDeniedCells: {}, truncated: false, ...partial };
 }
 
-/** Той самий предикат, що й у сітці (`userCellStyle.ts`): чи можна фарбувати комірку. */
+/** The same predicate as in the grid (`userCellStyle.ts`): whether a cell can be painted. */
 function canStyle(slice: TableSliceDto, rowKey: string, code: string): boolean {
   const a = slice.styleAccess;
   if (a == null) return false;
@@ -65,7 +65,7 @@ describe('mergeSlicePages', () => {
   it('inconsistent pages are rejected: other total, duplicate row, missing rows, other columns', () => {
     expect(mergeSlicePages([page(['r1'], 2), page(['r2'], 3)])).toBeNull();
     expect(mergeSlicePages([page(['r1', 'r2'], 3), page(['r2', 'r3'], 3)])).toBeNull();
-    // Дубль при правильній кількості: рядок повторено, інший загублено.
+    // Duplicate with the correct count: a row is repeated, another is lost.
     expect(mergeSlicePages([page(['r1', 'r2'], 3), page(['r2'], 3)])).toBeNull();
     expect(mergeSlicePages([page(['r1'], 3), page(['r2'], 3)])).toBeNull();
     const other = page(['r2'], 2);
@@ -74,11 +74,11 @@ describe('mergeSlicePages', () => {
 
   it('style access: the same allowed/denied value for every cell as the pages had', () => {
     const p1 = page(['r1', 'r2'], 4, {
-      // На сторінці 1 колонка B заборонена цілком (обидва рядки), A — лише r1.
+      // On page 1 column B is denied entirely (both rows), A - only r1.
       styleAccess: access({ styleDeniedColumnCodes: ['B'], styleDeniedCells: { 'r1:A': 'NoGrant' } }),
     });
     const p2 = page(['r3', 'r4'], 4, {
-      // На сторінці 2 рядок r4 заборонений цілком, B дозволена для r3.
+      // On page 2 row r4 is denied entirely, B is allowed for r3.
       styleAccess: access({ styleDeniedRowKeys: ['r4'] }),
     });
     const merged = mergeSlicePages([p1, p2]);
@@ -90,7 +90,7 @@ describe('mergeSlicePages', () => {
         }
       }
     }
-    // Колонку, заборонену на ОДНІЙ сторінці, не оголошено забороненою для всієї таблиці.
+    // A column denied on ONE page is not declared denied for the whole table.
     expect(merged!.styleAccess!.styleDeniedColumnCodes).toEqual([]);
   });
 
@@ -114,8 +114,8 @@ describe('fetchTableSliceRest', () => {
   });
 
   /**
-   * Заглушка сервера: `?rows=N` — перші N рядків; `?cursor=…&limit=N` — N рядків після курсора. Курсор непрозорий
-   * (`opaque-<позиція>`, клієнт його лише повертає); `shift` — рядок «зсунувся» між запитами (сторінки не зійдуться).
+   * Server stub: `?rows=N` - the first N rows; `?cursor=…&limit=N` - N rows after the cursor. The cursor is opaque
+   * (`opaque-<position>`, the client only returns it); `shift` - a row "shifted" between requests (pages will not match).
    */
   function serve(total: number, shift = 0): { readonly urls: string[]; inFlightPeak: () => number } {
     const urls: string[] = [];
@@ -154,8 +154,8 @@ describe('fetchTableSliceRest', () => {
   });
 
   /**
-   * ✎ perf-open (all1217): сторінки — за курсором сервера (`cursor` + `limit`, конвенція API), не за зсувом; послідовно,
-   * бо наступний курсор дає лише попередня відповідь. Мутація: не передавати курсор далі (повторювати перший) → червоне.
+   * ✎ perf-open (all1217): pages go by the server cursor (`cursor` + `limit`, API convention), not by offset; sequentially,
+   * because the next cursor comes only from the previous response. Mutation: do not pass the cursor on (repeat the first) → red.
    */
   it('reads the rest in pages of PageRows following the server cursor, and glues the whole slice', async () => {
     const total = 100 + PagedFromRows;
@@ -173,8 +173,8 @@ describe('fetchTableSliceRest', () => {
   });
 
   /**
-   * ✎ perf-open (all1217): таблиця менше `PagedFromRows` рядків — решта ОДНИМ запитом: сторінки множать незалежну від
-   * рядків роботу сервера (процесорний час відкриття HSE401 сторінками ~+30 %). Мутація: прибрати поріг → червоне.
+   * ✎ perf-open (all1217): a table smaller than `PagedFromRows` rows - the rest in ONE request: pages multiply server work
+   * independent of rows (the processor time of opening HSE401 by pages is ~+30%). Mutation: remove the threshold → red.
    */
   it('a table below PagedFromRows — the rest in ONE request, not pages', async () => {
     const total = PagedFromRows - 1;

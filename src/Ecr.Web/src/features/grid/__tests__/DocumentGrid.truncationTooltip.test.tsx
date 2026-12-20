@@ -8,11 +8,11 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * Підказка обрізаного тексту ПІДКЛЮЧЕНА до справжнього `DocumentGrid` (корінь сітки — `gridContainerRef`):
- * обрізаний заголовок під фокусом дає `role=tooltip` з повним текстом, вузол прибирається з розмонтуванням.
- * RevoGrid замінено заглушкою з тією самою розміткою комірок (`.rgHeaderCell`, `.rgCell`).
+ * The truncated-text tooltip is WIRED to the real `DocumentGrid` (grid root — `gridContainerRef`):
+ * a truncated header under focus gives `role=tooltip` with the full text, the node is removed on unmount.
+ * RevoGrid is replaced with a stub with the same cell markup (`.rgHeaderCell`, `.rgCell`).
  *
- * Мутація: прибрати `installTruncationTooltip(node)` з `gridContainerRef` — підказки немає.
+ * Mutation: remove `installTruncationTooltip(node)` from `gridContainerRef` — no tooltip.
  */
 
 vi.mock('@revolist/react-datagrid', () => ({
@@ -80,7 +80,7 @@ describe('DocumentGrid · підказка обрізаного тексту п�
     Object.defineProperty(header, 'scrollWidth', { configurable: true, get: () => 240 });
     Object.defineProperty(header, 'clientWidth', { configurable: true, get: () => 60 });
 
-    // Підказка підключається лінивим модулем (бюджет PSS-20) - дочекатися встановлення слухачів.
+    // The tooltip is wired by a lazy module (PSS-20 budget) - wait for the listeners to be installed.
     const tooltip = await waitFor(() => {
       screen.getByTestId('short-cell').focus();
       header.focus();
@@ -91,7 +91,7 @@ describe('DocumentGrid · підказка обрізаного тексту п�
     expect(tooltip?.getAttribute('role')).toBe('tooltip');
     expect(tooltip?.textContent).toBe('Description of equipment');
 
-    // Комірка, що вміщається, — підказку ховає і нової не дає.
+    // A cell that fits — hides the tooltip and gives no new one.
     screen.getByTestId('short-cell').focus();
     expect(tooltip?.hidden).toBe(true);
 

@@ -4,34 +4,34 @@ import { surfaces, themeSurface } from '@/shared/theme/theme';
 import { declared, gridCascade, type El } from './cssCascade';
 
 /**
- * Шапка сітки документа читається як шапка (`U-04`).
+ * The document grid header reads as a header (`U-04`).
  *
- * ⛔ Що саме було зламано. У браузері на живому документі `.rgHeaderCell` мала
- * `background-color: rgba(0, 0, 0, 0)` і `border-bottom: 0px none` — тобто від
- * рядка даних її відрізняв рівно `font-weight: 600` пакета. Для порівняння,
- * звичайні `<th>` цього ж застосунку (перелік документів, одиниці, шаблони) —
- * заливка плюс вага 700. Механізму при цьому не бракувало: заголовок ОБРАНОЇ
- * колонки пакет заливає сам (`.rgHeaderCell.focused-cell`), тобто бракувало
- * саме СТАНУ СПОКОЮ.
+ * ⛔ What exactly was broken. In the browser on a live document `.rgHeaderCell` had
+ * `background-color: rgba(0, 0, 0, 0)` and `border-bottom: 0px none` — so the only thing
+ * distinguishing it from a data row was the package's `font-weight: 600`. For comparison,
+ * the regular `<th>` of this same app (document list, units, templates) have
+ * a fill plus weight 700. The mechanism itself was not missing: the header of the SELECTED
+ * column is filled by the package itself (`.rgHeaderCell.focused-cell`), so what was missing
+ * was precisely the REST STATE.
  *
- * ⛔ Доказ — обчислення над САМИМИ таблицями стилів, включно з двома, що
- * лежать у `node_modules`, тим самим резолвером каскаду, що вже доводить
- * контраст комірки (`gridCellContrast.test.ts`). Рендер тут не допоміг би:
- * jsdom не реалізує каскад за специфічністю для довільних селекторів, а саме
- * специфічність тут і вирішує — порядок вставки стилів Stencil відносно нашого
- * бандла не гарантований, тож наше правило мусить вигравати СТРОГО.
+ * ⛔ The proof is a computation over the style sheets THEMSELVES, including two that
+ * live in `node_modules`, using the same cascade resolver that already proves
+ * cell contrast (`gridCellContrast.test.ts`). Rendering would not help here:
+ * jsdom does not implement specificity-based cascade for arbitrary selectors, and it is
+ * specificity that decides here — the Stencil style insertion order relative to our
+ * bundle is not guaranteed, so our rule must win STRICTLY.
  */
 
 const Schemes = ['light', 'dark'] as const;
 type Scheme = (typeof Schemes)[number];
 
 /**
- * Значення токена теми, який стоїть у правилі.
+ * The value of the theme token used in the rule.
  *
- * ⛔ Не копія кольору поруч із тестом: ті самі поля `surfaces`, які
- * `cssVariables.ts` і видає під цими іменами. Розійтися ці два списки не
- * мають права — інакше тест міряв би колір, якого на екрані немає, рівно той
- * дефект, який `gridCellContrast.test.ts` уже одного разу спіймав.
+ * ⛔ Not a copy of a colour next to the test: the very `surfaces` fields that
+ * `cssVariables.ts` emits under these names. These two lists have no right to
+ * diverge — otherwise the test would measure a colour that is not on screen, exactly the
+ * defect `gridCellContrast.test.ts` has already caught once.
  */
 const TokenValue: Record<string, (scheme: Scheme) => string> = {
   '--ecr-sunken': (scheme) => surfaces[scheme].sunken,
@@ -40,7 +40,7 @@ const TokenValue: Record<string, (scheme: Scheme) => string> = {
   '--ecr-accent-soft': (scheme) => surfaces[scheme].accentSoft,
 };
 
-/** `var(--ecr-x)` → колір теми; будь-що інше — помилка тесту, а не «нічого». */
+/** `var(--ecr-x)` → theme colour; anything else is a test error, not "nothing". */
 function colorOf(value: string | null, scheme: Scheme): string {
   const token = /^var\(\s*(--[\w-]+)\s*\)$/.exec((value ?? '').trim())?.[1] ?? '';
   const resolve = TokenValue[token];
@@ -50,14 +50,14 @@ function colorOf(value: string | null, scheme: Scheme): string {
   return (resolve as (s: Scheme) => string)(scheme);
 }
 
-/** Корінь документа: схему задає Mantine атрибутом на `<html>`. */
+/** Document root: Mantine sets the scheme via an attribute on `<html>`. */
 function rootOf(scheme: Scheme): El {
   return { tag: 'html', isRoot: true, attrs: { 'data-mantine-color-scheme': scheme } };
 }
 
 /**
- * Ланцюжок предків комірки шапки — рівно той, що будує RevoGrid
- * (`header-cell-renderer.js` усередині `revogr-header`).
+ * Ancestor chain of a header cell — exactly what RevoGrid builds
+ * (`header-cell-renderer.js` inside `revogr-header`).
  */
 function headerChain(scheme: Scheme, focused: boolean): El[] {
   const classes = ['rgHeaderCell'];
@@ -93,8 +93,8 @@ describe('Шапка сітки документа (U-04)', () => {
     it('важча за рядок даних', () => {
       const weight = declared(rules, headerChain(scheme, false), 'font-weight');
 
-      // 600 — вага ПАКЕТА, якої самої по собі виявилося замало; решта
-      // застосунку (`<th>`) уже пише 700.
+      // 600 is the PACKAGE's weight, which turned out to be insufficient on its own; the rest
+      // of the app (`<th>`) already uses 700.
       expect(Number(weight ?? '400')).toBeGreaterThanOrEqual(700);
     });
 
@@ -119,12 +119,12 @@ describe('Шапка сітки документа (U-04)', () => {
     });
 
     /*
-     * ⛔ Найважливіше твердження файлу: нова заливка спокою не сміє з'їсти
-     * сигнал ОБРАНОЇ колонки. Правило пакета для обраної
+     * ⛔ The most important assertion in the file: the new rest fill must not eat
+     * the signal of the SELECTED column. The package rule for the selected one
      * (`revo-grid[theme=compact] revogr-header .rgHeaderCell.focused-cell`)
-     * має специфічність, РІВНУ нашому правилу спокою, — тобто без власного
-     * перевизначення переможець залежав би від порядку вставки стилів, якого
-     * ніхто не гарантує.
+     * has specificity EQUAL to our rest rule — so without its own
+     * override the winner would depend on style insertion order, which
+     * nobody guarantees.
      */
     it('обране лишається помітним поверх заливки спокою', () => {
       const focused = headerChain(scheme, true);
@@ -135,8 +135,8 @@ describe('Шапка сітки документа (U-04)', () => {
 
       expect(focusedFill).not.toBe(restFill);
 
-      // Другий носій, не сама лише заливка: різниця двох поверхонь мала, а
-      // лінія акцентом читається й після знеколірення знімка.
+      // A second carrier, not the fill alone: the difference between two surfaces is small, while
+      // an accent line stays readable even after a screenshot is desaturated.
       const focusedLine = declared(rules, focused, 'border-bottom-color');
       const restLine = declared(rules, rest, 'border-bottom');
 

@@ -6,13 +6,13 @@ import { decide, dependentMonthsDetail } from '../permissions';
 import { deniedCellReasons, dependentSheetsOf } from '../saveErrors';
 
 /**
- * ✎ B79 (квіз 16.11, людина: «і користувач має побачити чому»): відмова `DependentMonthsLocked` називає АРКУШІ, чиї
- * затверджені місяці залежать від стовпця, — у підказці сірої комірки (зріз, `dependentMonths`) і в причині відхиленої
- * правки (відмова 403, `sheets`).
+ * ✎ B79 (quiz 16.11, human: "and the user must see why"): the `DependentMonthsLocked` refusal names the SHEETS whose
+ * approved months depend on the column — in the tooltip of the grey cell (slice, `dependentMonths`) and in the reason of the rejected
+ * edit (403 refusal, `sheets`).
  *
- * ⛔ МУТАЦІЇ (локально): у `decide` не додавати `dependentMonthsDetail` — червоніє «підказка сірої комірки…»; у
- * `deniedCellReasons` не додавати деталь — червоніє «причина відхиленої правки…»; у `dependentMonthsDetail` не
- * відкидати аркуш без місяців — червоніє «аркуш без місяців…».
+ * ⛔ MUTATIONS (local): do not add `dependentMonthsDetail` in `decide` — "grey cell tooltip…" goes red; do not add
+ * the detail in `deniedCellReasons` — "reason of the rejected edit…" goes red; do not discard
+ * a sheet without months in `dependentMonthsDetail` — "sheet without months…" goes red.
  */
 
 function column(): ColumnDto {
