@@ -30,57 +30,57 @@ import { mergePages, nextCursorOf } from '@/features/common/infiniteList/mergePa
 import { useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
 import { t } from '@/shared/i18n';
 
-/** Шторка знахідки — лінивим чанком: закрита за замовчуванням (`L2`). */
+/** Finding drawer - a lazy chunk: closed by default (`L2`). */
 const ConsistencyIssueDetail = lazy(() => import('@/features/consistency/ConsistencyIssueDetail'));
 
 /**
- * Причина «Run now» — лінивим чанком (D-132, бюджет маршруту): `ReasonModal` тягне `Textarea` з
- * `react-textarea-autosize`, а потрібен лише після кліку.
+ * The "Run now" reason - a lazy chunk (D-132, route budget): `ReasonModal` pulls `Textarea` with
+ * `react-textarea-autosize`, and it is needed only after a click.
  *
- * ⚠ Обгортка змонтована ЗАВЖДИ, як і статичний діалог до неї: закрита Mantine `Modal` нічого не малює, тож розмітка та
- * сама, а чанк вантажиться разом зі сторінкою. Фокус після закриття повертає власний `useRestoreFocus` діалогу — він
- * запам'ятовує відкривача на першому відкритому коміті, тобто й тоді, коли чанк приїхав після кліку (кнопка досі у фокусі).
+ * ⚠ The wrapper is mounted ALWAYS, like the static dialog before it: a closed Mantine `Modal` draws nothing, so the markup is the
+ * same, and the chunk loads together with the page. Focus after closing is restored by the dialog's own `useRestoreFocus` - it
+ * remembers the opener on the first open commit, i.e. also when the chunk arrived after the click (the button is still focused).
  *
- * ⚠ Не `features/projects/lazyPeriodsDialogs.tsx`: спільний імпорт робив із того модуля окремий файл і додавав
- * +0.4 КБ маршруту `PeriodsPage` (замір 2026-10-24).
+ * ⚠ Not `features/projects/lazyPeriodsDialogs.tsx`: a shared import made that module a separate file and added
+ * +0.4 KB to the `PeriodsPage` route (measured 2026-10-24).
  */
 const ReasonModalChunk = lazy(async () => ({
   default: (await import('@/shared/ui/ReasonModal')).ReasonModal,
 }));
 
-/** Загальні лічильники журналу (`GET /consistency/summary`). */
+/** Overall log counters (`GET /consistency/summary`). */
 type ConsistencySummary = components['schemas']['ConsistencySummary'];
 
-/** Вага в адресі (`?severity=Error`) → код сервера (`ValidationSeverity`). */
+/** Severity in the address (`?severity=Error`) → server code (`ValidationSeverity`). */
 const SeverityCodes: Readonly<Record<string, number>> = { Info: 1, Warning: 2, Error: 3 };
 
-/** Значення `?panel=` шторки знахідки. */
+/** Value of `?panel=` for the finding drawer. */
 export function issuePanelId(issueId: number): string {
   return `issue-${String(issueId)}`;
 }
 
 /**
- * Журнал знахідок нічної перевірки узгодженості (`aud.ConsistencyIssue`).
+ * Log of findings of the nightly consistency check (`aud.ConsistencyIssue`).
  *
- * ⛔ Екрана не було, і це не «не встигли намалювати»: рядків
- * `aud.ConsistencyIssue` не читав ЖОДЕН ендпоінт і жоден екран. Видимою була
- * тільки кількість — лічильник OpenTelemetry `ecr.consistency.issues` із
- * міткою `kind`. Тобто адміністратор дізнавався «є 12 знахідок `BROKEN_FK`» і
- * не мав жодного способу дізнатися, ЯКІ САМЕ рядки зачеплені, окрім запиту до
- * бази руками. Лічильник без переліку відповідає на «скільки», а діяти можна
- * лише за відповіддю на «де».
+ * ⛔ The screen did not exist, and this is not "did not get around to drawing it": rows of
+ * `aud.ConsistencyIssue` were read by NO endpoint and NO screen. Only the
+ * count was visible - the OpenTelemetry counter `ecr.consistency.issues` with the
+ * `kind` label. That is, the administrator learned "there are 12 `BROKEN_FK` findings" and
+ * had no way to find out WHICH rows are affected, other than querying
+ * the database by hand. A counter without a list answers "how many", but one can act
+ * only on the answer to "where".
  *
- * ⚠ Текст знахідки (`message`) — конверт ключа каталогу `consistency.finding.*`, який перекладає
- * `consistencyFindingText` (аудит live 12.11). Старі знахідки (готове українське речення) показуються як є, і лише
- * під ними лишається підпис `consistency.messageLanguage`.
+ * ⚠ The finding text (`message`) is an envelope of the catalog key `consistency.finding.*`, which is translated by
+ * `consistencyFindingText` (live audit 12.11). Old findings (a ready-made Ukrainian sentence) are shown as is, and only
+ * below them stays the label `consistency.messageLanguage`.
  *
- * ⚠ UI-20 (макет `screens-ops.js` `/admin/consistency`, KIT.md §3): шаблон
- * переліку — пояснення під заголовком, головна дія «Run check now», смуга за
- * вагою, рядок фільтрів (`FilterBar`), таблиця, шторка `?panel=issue-<id>`.
+ * ⚠ UI-20 (mockup `screens-ops.js` `/admin/consistency`, KIT.md §3): the list
+ * template - explanation under the heading, main action "Run check now", strip by
+ * severity, filter row (`FilterBar`), table, drawer `?panel=issue-<id>`.
  *
- * ⚠ Фільтр «лише нерозв'язані» увімкнений ЗА ЗАМОВЧУВАННЯМ. Журнал накопичує
- * знахідки від кожного нічного прогону, і питання адміністратора майже завжди
- * «що зламано ЗАРАЗ», а не «що колись знаходили».
+ * ⚠ The "unresolved only" filter is ON BY DEFAULT. The log accumulates
+ * findings from every nightly run, and the administrator's question is almost always
+ * "what is broken NOW", not "what was once found".
  */
 export function ConsistencyIssuesPage(): JSX.Element {
   const [ruleCode] = useUrlState('ruleCode');
@@ -89,19 +89,19 @@ export function ConsistencyIssuesPage(): JSX.Element {
   const setParams = useUrlParamsSetter();
   const [panel, setPanel] = useDetailPanel();
 
-  // ⛔ Рішення людини 12.11: журнал — знімок на момент перевірки; неправдиву знахідку перевірка ВИДАЛЯЄ, а не
-  // закриває. Перемикач «лише нерозв'язані» більше нічого не відрізняє — його прибрано, запит лишається `openOnly=true`
-  // (контракт той самий; закритих рядків задача не пише).
+  // ⛔ Human decision 12.11: the log is a snapshot at the time of the check; a false finding is DELETED by the check, not
+  // closed. The "unresolved only" toggle no longer distinguishes anything - removed, the request stays `openOnly=true`
+  // (same contract; the task does not write closed rows).
   const openOnly = true;
   const lastCheck = useLastConsistencyCheck();
-  // ✎ 24.11 (аудит): правило — перелік відомих кодів (`consistencyRules.ts`), а не вільний текст: з нулем знахідок
-  // людина не мала звідки дізнатися, які правила існують. Вибір зі списку — одразу в запит, без паузи набору.
+  // ✎ 24.11 (audit): the rule is a list of known codes (`consistencyRules.ts`), not free text: with zero findings
+  // a person had no way to learn which rules exist. A choice from the list goes straight into the request, without typing pause.
   const appliedRule = ruleCode ?? '';
-  // ✎ W-3c: курсор — параметр сторінки `useInfiniteQuery`; ключ — застосовані фільтри (вага — теж фільтр СЕРВЕРА, LS-E).
+  // ✎ W-3c: the cursor is a `useInfiniteQuery` page parameter; the key is the applied filters (severity is also a SERVER filter, LS-E).
 
-  // ⚠ Дія «перевірити зараз» — лише з правом, яке вимагає сам ендпоінт
-  // (`System.RunJob`), а не тим, яким відкрито екран: інакше кнопка обіцяла б
-  // дію, на яку сервер гарантовано відповість `403`.
+  // ⚠ The "check now" action only with the right the endpoint itself requires
+  // (`System.RunJob`), not the one that opens the screen: otherwise the button would promise
+  // an action to which the server will certainly answer `403`.
   const session = useSession();
   const runs = can(session.data, RunConsistencyPermission);
   const [asking, setAsking] = useState(false);
@@ -121,28 +121,28 @@ export function ConsistencyIssuesPage(): JSX.Element {
       ),
     initialPageParam: null as string | null,
     getNextPageParam: (last, _pages, lastParam) => nextCursorOf(last, lastParam),
-    // ⚠ Нові знахідки приносить «Run now» (інвалідація `ConsistencyIssuesKey`, `useConsistencyRun.ts:127`), а не фокус вкладки.
+    // ⚠ New findings are brought by "Run now" (invalidation of `ConsistencyIssuesKey`, `useConsistencyRun.ts:127`), not by tab focus.
     refetchOnWindowFocus: false,
   });
 
   /*
-   * ⚠ Число в шапці — увесь журнал за станом прапорця (`GET /consistency/summary`),
-   * а не сторінка: журнал курсорний.
+   * ⚠ The number in the header is the whole log by flag state (`GET /consistency/summary`),
+   * not the page: the log is cursor-based.
    */
   const summary = useQuery({
     queryKey: [...ConsistencyIssuesKey, 'summary', openOnly],
     queryFn: () => apiFetch<ConsistencySummary>(`/api/v1/consistency/summary?openOnly=${String(openOnly)}`),
   });
 
-  // Довантажені сторінки як одна (без дублів за `id`); `totals`/`nextCursor` — останньої, `totalCount` — першої.
+  // Loaded pages as one (no duplicates by `id`); `totals`/`nextCursor` from the last, `totalCount` from the first.
   const page = useMemo(() => mergePages(issues.data?.pages, (issue) => issue.id), [issues.data]);
   const items = page?.items;
 
   /*
-   * ⛔ Смуга за вагою — з `totals` СЕРВЕРА (LS-E): розклад за фільтрами без
-   * ваги по всьому журналу, а не лічба завантаженої сотні. До UI-20 + LS-E
-   * смуга показувалась лише над повним результатом, бо сервер підсумків не
-   * віддавав. Поки відповіді немає — смуги немає (`D15-06`), а не нулі.
+   * ⛔ The severity strip is from the SERVER `totals` (LS-E): the breakdown by filters without
+   * severity over the whole log, not a count of the loaded hundred. Before UI-20 + LS-E
+   * the strip was shown only above the full result, because the server did not
+   * return totals. While there is no response - there is no strip (`D15-06`), not zeros.
    */
   const totals = page?.totals;
   const stats: StatStripItems | undefined =
@@ -157,11 +157,11 @@ export function ConsistencyIssuesPage(): JSX.Element {
   const severityFilter = severityCode === undefined ? null : severity;
   const shown = items;
   const filtered = severityFilter !== null || appliedRule.length > 0;
-  // Правила останнього завершеного прогону (сервер, `lastRun.checks`); прогону ще не було — блоку немає.
+  // Rules of the last completed run (server, `lastRun.checks`); no run yet - no block.
   const checks = summary.data?.lastRun?.checks ?? [];
-  // ⚠ Момент знімка — кінець того самого прогону, чиї правила показано в блоці (журнал обслуговування); стан задач
-  // (`useLastConsistencyCheck`) — запасний шлях, поки сервер не віддав підсумку. Інакше «Last check» і блок могли б
-  // говорити про різні прогони (знайдено на копії live 24.11).
+  // ⚠ The snapshot moment is the end of the same run whose rules are shown in the block (maintenance log); job state
+  // (`useLastConsistencyCheck`) is a fallback path until the server returns the summary. Otherwise "Last check" and the block could
+  // speak about different runs (found on a live copy 24.11).
   const checkedAt = summary.data?.lastRun?.finishedAt ?? lastCheck;
 
   const openIssue = items?.find((issue) => issuePanelId(issue.id) === panel);
@@ -176,12 +176,12 @@ export function ConsistencyIssuesPage(): JSX.Element {
       ),
     },
     {
-      // ⚠ Головна колонка екрана: саме вона відповідає на «де саме», якого не
-      // давав лічильник. Код правила — другим рядком (`KIT.md` §1 п. 7) і
-      // кнопкою шторки (клавіатурний шлях; клац по рядку його не має).
+      // ⚠ The main column of the screen: it answers the "where exactly" that the
+      // counter did not give. The rule code is the second line (`KIT.md` §1 item 7) and
+      // the drawer button (keyboard path; a row click does not have it).
       //
-      // ⚠ `data-allow-dotted`: код правила — це ДАНІ з журналу, а не ключ
-      // каталогу; виняток стоїть на самих даних, не на сторінці.
+      // ⚠ `data-allow-dotted`: the rule code is DATA from the log, not a catalog
+      // key; the exception sits on the data itself, not on the page.
       key: 'message',
       label: t('consistency.what'),
       sortable: false,
@@ -210,7 +210,7 @@ export function ConsistencyIssuesPage(): JSX.Element {
           }
           mono
         />
-        {/* Посилання — звичайним шрифтом під рядком коду, а не в моноширинному другому рядку. */}
+        {/* Link - in a regular font under the code line, not in the monospaced second line. */}
         <FindingLinks message={issue.message} />
         </>
       ),
@@ -227,8 +227,8 @@ export function ConsistencyIssuesPage(): JSX.Element {
       ),
     },
     {
-      // ⚠ Момент знахідки — з годиною: нічна перевірка ходить раз на добу,
-      // але ручний перезапуск дає кілька за день.
+      // ⚠ The moment of the finding - with the hour: the nightly check runs once a day,
+      // but a manual restart gives several a day.
       key: 'detectedAt',
       label: t('consistency.when'),
       render: (issue) => <Timestamp value={issue.detectedAt} />,
@@ -241,7 +241,7 @@ export function ConsistencyIssuesPage(): JSX.Element {
       header={{
         title: t('consistency.title'),
         count: summary.data?.total,
-        // Пояснення сторінки ЗАМІСТЬ пояснення маршруту, а не другим рядком під ним (batch-2-a, дефект 3).
+        // The page explanation INSTEAD of the route explanation, not a second line under it (batch-2-a, defect 3).
         description: t('consistency.description'),
         primary: runs
           ? { label: t('consistency.runNow'), onClick: () => setAsking(true), disabled: run.outcome === 'running' }
@@ -255,9 +255,9 @@ export function ConsistencyIssuesPage(): JSX.Element {
       filters={
         <FilterBar
           /*
-           * ⚠ Пошук — за кодом правила, на СЕРВЕРІ (`ruleCode`): журнал
-           * сторінковий, і пошук по завантаженій сотні пропускав би решту.
-           * Пояснення — підказкою в порожньому полі.
+           * ⚠ Search is by rule code, on the SERVER (`ruleCode`): the log
+           * is paged, and searching the loaded hundred would miss the rest.
+           * The explanation is a hint in the empty field.
            */
           filters={[
             {
@@ -272,11 +272,11 @@ export function ConsistencyIssuesPage(): JSX.Element {
       }
       table={
         <>
-          {/* ⛔ `L10`: відмова постановки — видима, з кодом і текстом сервера,
-              а не тост, що зникає. */}
+          {/* ⛔ `L10`: a queueing failure is visible, with the server's code and text,
+              not a toast that disappears. */}
           <ErrorAlert error={run.startError} />
           <RunStatus run={run} />
-          {/* Знімок — на який момент (рішення людини 12.11). Немає успішного прогону в записах — рядка немає. */}
+          {/* Snapshot - as of which moment (human decision 12.11). No successful run in the records - no row. */}
           {checkedAt !== null && (
             <Text size="xs" c="dimmed" mb="xs" data-last-check>
               {t('consistency.lastCheck')} <Timestamp value={checkedAt} />
@@ -297,8 +297,8 @@ export function ConsistencyIssuesPage(): JSX.Element {
             isPending={issues.isPending}
             error={issues.isFetchNextPageError ? null : issues.error}
             onRetry={() => void issues.refetch()}
-            // ⛔ Аудит 24.11: порожній журнал казав лише «замечаний нет» — не ЩО перевірено. Із підсумком прогону —
-            // «Остання перевірка виконала N перевірок — знахідок немає»; без нього (прогону ще не було) — як було.
+            // ⛔ Audit 24.11: an empty log said only "no remarks" - not WHAT was checked. With the run summary -
+            // "The last check performed N checks - no findings"; without it (no run yet) - as before.
             emptyTitle={
               checks.length > 0
                 ? t('consistency.emptyChecked', { count: String(checks.length) })
@@ -307,8 +307,8 @@ export function ConsistencyIssuesPage(): JSX.Element {
             emptyHint={t('consistency.emptyHint')}
             filtered={filtered}
             noMatchTitle={t('consistency.noMatch')}
-            // N4: скидаються ВСІ три фільтри, що роблять перелік порожнім (вага, код правила, «лише нерозв'язані»), а не
-            // лише вага: кнопка при `?ruleCode=…` раніше не з'являлась, а при вазі лишала решту.
+            // N4: ALL three filters that make the list empty are reset (severity, rule code, «unresolved only»), not just
+            // severity: the button used to not appear with `?ruleCode=…`, and with severity it left the rest in place.
             onClearFilters={filtered ? () => setParams({ severity: null, ruleCode: null }) : undefined}
             clearFiltersLabel={t('filters.clear')}
             onRowClick={(issue) => setPanel(issuePanelId(issue.id))}
@@ -333,16 +333,16 @@ export function ConsistencyIssuesPage(): JSX.Element {
             }
       }
     >
-      {/* Мова тексту знахідки — під таблицею, лише поки серед рядків є НЕперекладені (записані до каталогу). */}
+      {/* Language of the finding text — under the table, only while there are UNtranslated rows (written before the catalog). */}
       {items !== undefined && items.some((issue) => !consistencyFindingText(issue.message).translated) && (
         <Text size="xs" c="dimmed">
           {t('consistency.messageLanguage')}
         </Text>
       )}
 
-      {/* ⚠ Курсорна пагінація: журнал росте від кожного нічного прогону,
-          і стеля одного проходу — тисяча знахідок. */}
-      {/* ✎ W-3c: сторінки дописуються прокруткою; лічильник у шапці — `summary` (весь журнал), у підвалі — завантажені. */}
+      {/* ⚠ Cursor pagination: the log grows with every nightly run,
+          and the ceiling of one pass is a thousand findings. */}
+      {/* ✎ W-3c: pages are appended by scrolling; the counter in the header is `summary` (the whole log), in the footer — the loaded ones. */}
       {page !== undefined && (
         <InfiniteListFooter
           key={JSON.stringify(listKey)}
@@ -372,18 +372,18 @@ export function ConsistencyIssuesPage(): JSX.Element {
 }
 
 /**
- * Стан ручного прогону — таким, яким його каже сервер.
+ * State of the manual run — as the server reports it.
  *
- * ⛔ Чотири стани, і `unknown` — окремий: «стан прочитати не вдалося» (брак
- * `System.ViewHealth` на `GET /jobs/{id}`) не читається як «виконується».
- * Інакше рядок «перевіряється…» висів би вічно над задачею, стан якої просто
- * не показують.
+ * ⛔ Four states, and `unknown` is separate: «state could not be read» (lack of
+ * `System.ViewHealth` on `GET /jobs/{id}`) is not read as «running».
+ * Otherwise the «checking…» row would hang forever over a job whose state is simply
+ * not shown.
  */
 function RunStatus({ run }: { run: ConsistencyRun }): JSX.Element | null {
   if (run.outcome === null) return null;
 
-  // ⚠ Ключі літералами, не складені з рядка: сторожі каталогу шукають саме
-  // виклик `t('…')` і складеного ключа не побачили б.
+  // ⚠ Keys as literals, not composed from a string: the catalog guards look for exactly
+  // the `t('…')` call and would not see a composed key.
   const tone = {
     running: { color: 'gray', label: t('consistency.runRunning') },
     succeeded: { color: 'statusSuccess', label: t('consistency.runSucceeded') },
@@ -396,18 +396,18 @@ function RunStatus({ run }: { run: ConsistencyRun }): JSX.Element | null {
       <Badge size="sm" variant="light" color={tone.color}>
         {tone.label}
       </Badge>
-      {/* ⚠ Сервер відповів «перевірка вже йде» і назвав задачу: стежимо за нею,
-          і людина має знати, що це не її натискання поставило прогін. */}
+      {/* ⚠ The server answered «check already running» and named the job: we follow it,
+          and the person must know that it was not their click that started the run. */}
       {run.joined && (
         <Text size="sm" c="dimmed">
           {t('consistency.runJoined')}
         </Text>
       )}
-      {/* ⛔ `X-04`: `failure` — сирий `ex.Message` задачі (українською чи
-          мовою СУБД), і стояв тут видимим рядком поруч із локалізованим
-          «Check failed». Коду помилки хук не віддає, тож людині — бейдж, а
-          сирий текст лише згорнутим: екран адміністративний, і саме
-          адміністратор його розгортає, розбираючи збій. */}
+      {/* ⛔ `X-04`: `failure` is the raw `ex.Message` of the job (in Ukrainian or
+          in the DB language), and used to stand here as a visible line next to the localized
+          «Check failed». The hook does not return the error code, so the person gets a badge, and
+          the raw text only collapsed: the screen is administrative, and it is the
+          administrator who expands it when investigating a failure. */}
       {run.failure !== null && run.failure !== '' && (
         <TechnicalDetails label={t('common.technicalDetails')}>{run.failure}</TechnicalDetails>
       )}
@@ -416,10 +416,10 @@ function RunStatus({ run }: { run: ConsistencyRun }): JSX.Element | null {
 }
 
 /**
- * Вага знахідки словником `ValidationSeverity` (`StatusBadge` `severity`).
+ * Finding severity via the `ValidationSeverity` dictionary (`StatusBadge` `severity`).
  *
- * ⚠ Голе число (1/2/3) на екрані нічого не означає: вагу задає задача, і
- * шкала живе в її коді. Невідоме число — `Error`: деградація в бік уваги.
+ * ⚠ A bare number (1/2/3) means nothing on screen: the job sets the severity, and
+ * the scale lives in its code. An unknown number is `Error`: degrade toward attention.
  */
 export function severityState(severity: ConsistencyIssue['severity']): 'Info' | 'Warning' | 'Error' {
   switch (severity) {

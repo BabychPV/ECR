@@ -17,26 +17,26 @@ import { t } from '@/shared/i18n';
 import { FilterRow } from '@/shared/ui/FilterBar';
 
 /**
- * Попередній перегляд мапінгу на реальних рядках джерела (`ФВ-13.14`).
+ * Preview of the mapping on real source rows (`FV-13.14`).
  *
- * ⛔ До цього екрана мапінг перевірявся тим, що збір або відпрацював, або ні.
- * Мапінг без перегляду — це нічна задача, яка одного ранку принесе не ті
- * числа, і дізнаються про це зі звіту.
+ * ⛔ Before this screen, a mapping was verified by whether collection worked or not.
+ * A mapping without a preview is a nightly job that one morning will bring the wrong
+ * numbers, and this will be learned from a report.
  *
- * ⚠ «Реальні рядки» — це вже зібране (`ext.RawDataPoint`), а не читання з
- * джерела наживо. Перегляд, який ходить у чужу систему, показував би помилку
- * мережі рівно тоді, коли на нього дивляться.
+ * ⚠ "Real rows" means what is already collected (`ext.RawDataPoint`), not reading from
+ * the source live. A preview that goes into a foreign system would show a network
+ * error exactly when someone is looking at it.
  *
- * ⚠ Обрана сутність живе **в адресі** (`ФВ-14.29`): посилання на конкретний
- * розрив можна надіслати тому, хто його виправлятиме.
+ * ⚠ The selected entity lives **in the URL** (`FV-14.29`): a link to a specific
+ * gap can be sent to the person who will fix it.
  */
 export function MappingPreviewPage(): JSX.Element {
   const [entityId, setEntityId] = useUrlNumber('entity');
   const [createOpened, setCreateOpened] = useState(false);
   const session = useSession();
   const queryClient = useQueryClient();
-  // ⛔ L9-18: під симуляцією сервер відхиляє КОЖЕН не-GET (`ECR-SIM-0403`), а `can()` бачить права ЦІЛІ:
-  // «Add mapping», пауза, видалення й зміна одиниці лишались би активними й падали `403` (як `SheetActions`).
+  // ⛔ L9-18: under simulation the server rejects EVERY non-GET (`ECR-SIM-0403`), while `can()` sees the rights of the TARGET:
+  // "Add mapping", pause, delete and unit change would stay active and fail with `403` (like `SheetActions`).
   const mayManage = can(session.data, 'Integration.Manage') && session.data?.isSimulation !== true;
 
   const sources = useQuery({
@@ -44,13 +44,13 @@ export function MappingPreviewPage(): JSX.Element {
     queryFn: () => apiFetch<SourceEntityStatus[]>('/api/v1/sources'),
   });
 
-  // З'єднання обраної сутності: каталог імен живе на з'єднанні, а не на
-  // сутності (`GET /api/v1/data-sources/{id}/catalog`).
+  // Connection of the selected entity: the name catalog lives on the connection, not on
+  // the entity (`GET /api/v1/data-sources/{id}/catalog`).
   const dataSourceId = (sources.data ?? []).find((source) => source.id === entityId)?.dataSourceId;
 
-  // ⚠ Вікно рахується ОДИН раз на монтування. Інакше кожен рендер зсував би
-  // межі на мілісекунди, `queryKey` змінювався б і сторінка перезапитувала б
-  // сервер нескінченно.
+  // ⚠ The window is computed ONCE per mount. Otherwise every render would shift
+  // the bounds by milliseconds, `queryKey` would change and the page would re-query
+  // the server endlessly.
   const window = useMemo(() => windowFrom(new Date()), []);
 
   const preview = useQuery({
@@ -63,7 +63,7 @@ export function MappingPreviewPage(): JSX.Element {
     <>
       <PageHeader
         title={t('mapping.title')}
-        // ✎ DOCUX (огляд UI 27.11): джерел немає — вибору сутності немає (порожній стан нижче веде до Sources).
+        // ✎ DOCUX (UI review 27.11): no sources — no entity choice (the empty state below leads to Sources).
         actions={
           noSourcesYet(sources.data) ? undefined : (
           <FilterRow>
@@ -80,8 +80,8 @@ export function MappingPreviewPage(): JSX.Element {
               }))}
             />
 
-            {/* ⛔ Прогалина 1 директиви паритету: до цієї кнопки заведення
-                мапінгу мало лише один шлях — ручний SQL. */}
+            {/* ⛔ Gap 1 of the parity directive: before this button, creating
+                a mapping had only one path — manual SQL. */}
             {entityId !== null && mayManage && (
               <Button variant="default" onClick={() => setCreateOpened(true)}>
                 {t('mapping.create')}
@@ -95,11 +95,11 @@ export function MappingPreviewPage(): JSX.Element {
       {entityId !== null && (
         <LazyCreateMappingModal
           sourceEntityId={entityId}
-          // ⚠ З'єднання береться з уже завантаженого переліку сутностей —
-          // окремого запиту сторінка не робить. Доки перелік не прийшов,
-          // пропа немає зовсім (`exactOptionalPropertyTypes`: `undefined` у
-          // пропі й відсутній проп — різні речі), і форма лишається без
-          // кнопки каталогу (`ФВ-13.13`).
+          // ⚠ The connection is taken from the already loaded list of entities —
+          // the page makes no separate request. Until the list arrives,
+          // the prop is absent entirely (`exactOptionalPropertyTypes`: `undefined` in
+          // a prop and an absent prop are different things), and the form stays without
+          // the catalog button (`FV-13.13`).
           {...(dataSourceId === undefined ? {} : { dataSourceId })}
           opened={createOpened}
           onClose={() => setCreateOpened(false)}
@@ -108,9 +108,9 @@ export function MappingPreviewPage(): JSX.Element {
       )}
 
       {/*
-       * ⛔ Помилка переліку сутностей показується ОКРЕМО від помилки перегляду:
-       * недоступний перелік лишає порожнім сам вибір, і мовчазна порожнеча в
-       * ньому читалася б як «джерел не налаштовано» (`ФВ-14.22`).
+       * ⛔ The entity list error is shown SEPARATELY from the preview error:
+       * an unavailable list leaves the selection itself empty, and silent emptiness in
+       * it would read as "no sources configured" (`FV-14.22`).
        */}
       <AsyncBoundary<SourceEntityStatus[]>
         isPending={sources.isPending}
@@ -141,9 +141,9 @@ export function MappingPreviewPage(): JSX.Element {
                 {t('mapping.window', { days: WindowDays, points: data.pointsSeen })}
               </Text>
 
-              {/* ⛔ Урізана серія дає правильне НА ВИГЛЯД число: `Sum` просто
-                  менша, `Last` просто інша. Мовчати про це означало б, що
-                  перегляд бреше рівно там, де на нього дивляться. */}
+              {/* ⛔ A truncated series gives a number that LOOKS right: `Sum` is simply
+                  smaller, `Last` is simply different. Staying silent about this would mean the
+                  preview lies exactly where people look at it. */}
               {data.isTruncated && (
                 <Alert color="statusWarning" mb="md" title={t('mapping.truncated')}>
                   {t('mapping.truncatedHint')}
