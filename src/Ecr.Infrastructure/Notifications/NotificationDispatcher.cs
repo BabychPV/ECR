@@ -164,7 +164,7 @@ public sealed partial class NotificationDispatcher(
         catch (Exception error)
 #pragma warning restore CA1031
         {
-            // ⛔ Without a stack trace (FV-6.11): the text is visible in the maintenance interface.
+            // ⛔ Without a stack trace (FR-6.11): the text is visible in the maintenance interface.
             // ⛔ SEC (TIER2): without raw `error.Message` (webhook/SMTP: URL, host, login) —
             // the product's own exception as is, the rest — catalog code + correlation; the full
             // exception is in the server log.

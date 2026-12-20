@@ -3,7 +3,7 @@ using System.Diagnostics.Metrics;
 namespace Ecr.Infrastructure.Observability;
 
 /// <summary>
-/// Metrics <c>FV-12.7</c> / <c>NF-8.6.2</c> emitted from Infrastructure: job failures and
+/// Metrics <c>FR-12.7</c> / <c>NFR-8.6.2</c> emitted from Infrastructure: job failures and
 /// cache hit rates. The <c>Ecr</c> Meter is the same as in <c>EcrMetrics</c> (OpenTelemetry
 /// subscribes by name).
 /// </summary>

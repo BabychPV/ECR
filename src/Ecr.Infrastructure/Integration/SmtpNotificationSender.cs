@@ -18,7 +18,7 @@ namespace Ecr.Infrastructure.Integration;
 /// </summary>
 /// <remarks>
 /// ⛔ The password from the process configuration is taken **only by secret name** via
-/// <see cref="ISecretProvider"/> (`FV-6.11`); the password from admin settings is stored in the database ENCRYPTED
+/// <see cref="ISecretProvider"/> (`FR-6.11`); the password from admin settings is stored in the database ENCRYPTED
 /// (DataProtection) and is decrypted here, at send time, never returning to the API.
 ///
 /// ⚠ Effective settings: ENABLED and complete settings from the DB (<c>sys_ecr.SmtpSettings</c>)
@@ -33,7 +33,7 @@ namespace Ecr.Infrastructure.Integration;
 /// marked failed.
 ///
 /// ⚠ A send failure does **not lose** the message: the exception goes up, the job
-/// counts the attempt and leaves the record in the queue (`FV-12.4a` — three attempts, then `Failed`).
+/// counts the attempt and leaves the record in the queue (`FR-12.4a` — three attempts, then `Failed`).
 /// Swallowing it here would mean "sent" for an email that does not exist.
 /// </remarks>
 public sealed class SmtpNotificationSender(

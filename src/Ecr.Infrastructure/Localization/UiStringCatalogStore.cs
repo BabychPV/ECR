@@ -11,7 +11,7 @@ using Microsoft.Extensions.Caching.Memory;
 namespace Ecr.Infrastructure.Localization;
 
 /// <summary>
-/// UI string catalog over <c>sys_ecr.UiString</c> (FV-14.9, D-95).
+/// UI string catalog over <c>sys_ecr.UiString</c> (FR-14.9, D-95).
 /// </summary>
 /// <remarks>
 /// ⚠ The table lives outside the EF model: it is not a domain model but a string reference,

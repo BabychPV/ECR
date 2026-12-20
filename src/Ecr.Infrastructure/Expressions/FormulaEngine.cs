@@ -129,7 +129,7 @@ public sealed class FormulaEngine(
         foreach (var node in nodes)
         {
             // ⚠ Self-references are NOT filtered out: a formula that depends on itself
-            // is a cycle, and publishing must see it as such (FV-9.4).
+            // is a cycle, and publishing must see it as such (FR-9.4).
             foreach (var dependency in node.DependsOnFormulaDefIds)
             {
                 graph.AddEdge(node.FormulaDefId, dependency);

@@ -42,7 +42,7 @@ namespace Ecr.Infrastructure.Integration;
 /// turning "immediately" into "in an hour"; making the lock blocking would mean
 /// either a new wait parameter in `SqlDistributedLock` (a change affecting
 /// `StartupSequence` and `QuartzJobAdapter` too), or a silent "skipped" in
-/// EXACTLY the place where FV-11.3 requires the opposite. An atomic `UPDATE`
+/// EXACTLY the place where FR-11.3 requires the opposite. An atomic `UPDATE`
 /// has neither of these compromises: no waiting, no change to the
 /// existing lock mechanism.
 ///
@@ -273,7 +273,7 @@ public sealed partial class OutboxDispatcher(
             }
             catch (Exception error)
             {
-                // ⛔ Text without a stack trace (FV-6.11): it is visible in the maintenance
+                // ⛔ Text without a stack trace (FR-6.11): it is visible in the maintenance
                 // interface.
                 // ⛔ SEC (TIER2): without raw `error.Message` (SMTP: server name/address,
                 // login, host from a connection error) — the product's own exception as is, the rest —

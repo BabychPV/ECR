@@ -9,7 +9,7 @@ namespace Ecr.Infrastructure.Caching;
 /// <summary>
 /// Access profile cache. The profile is built **once per session**: resolving permissions
 /// per cell is guaranteed to kill performance, because the table-open budget
-/// gives permissions 50 ms for the whole request (FV-6.10).
+/// gives permissions 50 ms for the whole request (FR-6.10).
 /// </summary>
 public sealed class AccessProfileCache(IMemoryCache memory, CacheLifetimes? lifetimes = null) : IAccessProfileInvalidator, IDisposable
 {
@@ -148,7 +148,7 @@ public sealed class AccessProfileCache(IMemoryCache memory, CacheLifetimes? life
         Observability.InfrastructureMetrics.RecordAccessProfileBuild(
             System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds);
 
-        // ⛔ A simulation profile NEVER gets into the cache (FV-6.16a item 4).
+        // ⛔ A simulation profile NEVER gets into the cache (FR-6.16a item 4).
         // The key consists of user and stamp — so the subject's profile would sit
         // under a key by which the real user would get someone else's permissions together
         // with the IsSimulation flag. Simulation is rare, rebuilding is cheap.
@@ -212,7 +212,7 @@ public sealed class AccessProfileCache(IMemoryCache memory, CacheLifetimes? life
     /// </summary>
     /// <remarks>
     /// ⛔ Unlike a role change (where the stamp is rotated deliberately and immediately
-    /// logs the session out — FV-6.7), the goal here is the opposite: let THIS SAME session
+    /// logs the session out — FR-6.7), the goal here is the opposite: let THIS SAME session
     /// see a fresh grant without touching authentication. The session key and the profile
     /// cache key are both "user + stamp", but the session checks the stamp in the
     /// cookie, while the cache only in <see cref="IMemoryCache"/>; removing the second

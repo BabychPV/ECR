@@ -19,7 +19,7 @@ namespace Ecr.Infrastructure.Notifications;
 ///
 /// ⚠ The division of duties here is not obvious and is named deliberately. The SERVER takes the
 /// process transport (<c>Smtp:Host</c>, <c>Smtp:From</c>, the secret by name —
-/// `FV-6.11`), while the CHANNEL provides recipients and a subject. A separate <c>SmtpClient</c> per
+/// `FR-6.11`), while the CHANNEL provides recipients and a subject. A separate <c>SmtpClient</c> per
 /// channel would mean one more place where mail credentials live, and they
 /// would be put there in plain text.
 ///

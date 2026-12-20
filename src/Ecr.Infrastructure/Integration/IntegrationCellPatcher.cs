@@ -582,7 +582,7 @@ public sealed class IntegrationCellPatcher(
             }).ConfigureAwait(false);
         }
 
-        // 5. Human confirmation (FV-2.16) — two batch decisions of the access service.
+        // 5. Human confirmation (FR-2.16) — two batch decisions of the access service.
         var awaitingOf = await AwaitingConfirmationAsync([.. targets.Where(t => t.Pending)], changedOf, ct).ConfigureAwait(false);
 
         foreach (var target in targets.Where(t => t.Pending))
@@ -914,7 +914,7 @@ public sealed class IntegrationCellPatcher(
 
     /// <summary>
     /// Cells into which the period rule allows writing only with human
-    /// confirmation (<c>FV-2.16</c>, <c>AllowWithConfirmation</c>): <c>rowKey:columnCode</c> of each instance.
+    /// confirmation (<c>FR-2.16</c>, <c>AllowWithConfirmation</c>): <c>rowKey:columnCode</c> of each instance.
     /// </summary>
     /// <remarks>
     /// ⛔ Confirmation is a human action, and the integration cannot and must not

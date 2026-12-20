@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>Reading <c>aud.CellChange</c> (and the archive <c>arc.AuditCellChange</c>, NF-8.9.6) with direct ADO.</summary>
+/// <summary>Reading <c>aud.CellChange</c> (and the archive <c>arc.AuditCellChange</c>, NFR-8.9.6) with direct ADO.</summary>
 /// <remarks>
 /// ⚠ The <c>aud.*</c> tables live outside the EF model: the log is append-only, and
 /// the application account has only <c>INSERT</c> and <c>SELECT</c> on it.
@@ -316,7 +316,7 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
     /// ⛔ The archive probe reads <c>arc.AuditCellChange</c> on EVERY access to the log. A service account
     /// with a narrow permission list (<c>D-264</c>: the customer's DBA gives only <c>EXECUTE</c> on <c>arc.usp_*</c>)
     /// without <c>SELECT</c> on the archive would give a 229 denial on EVERY log read, including the hot one — a regression
-    /// relative to the state before NF-8.9.6. So a permission denial (229/230) repeats the read on the hot table only, and
+    /// relative to the state before NFR-8.9.6. So a permission denial (229/230) repeats the read on the hot table only, and
     /// the absence of the archive is visible in the service log.
     ///
     /// ⚠ The safe side: falling back to hot reveals nothing extra; a repeated denial already on the hot
@@ -368,7 +368,7 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
     internal const string ArchiveWindowProbe = "ChangedAt >= @from AND ChangedAt < @to";
 
     /// <summary>
-    /// The text of a cell change log page (NF-8.9.6, D-247).
+    /// The text of a cell change log page (NFR-8.9.6, D-247).
     /// </summary>
     /// <param name="where">The condition from <see cref="BuildCellChangeWhere"/> — ONE for both tables.</param>
     /// <param name="order">Order by the clustered key <c>(ChangedAt, Id)</c> in the query over the table.</param>
@@ -395,7 +395,7 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
             HotPageBody(where, order, outerOrder),
             ArchivePageBody(where, order, outerOrder)));
 
-    /// <summary>The "hot only" plan: a log page over <c>aud.CellChange</c> alone (as before NF-8.9.6).</summary>
+    /// <summary>The "hot only" plan: a log page over <c>aud.CellChange</c> alone (as before NFR-8.9.6).</summary>
     internal static string CellChangesHotSql(string where, string order, string outerOrder)
         => WithVisiblePrelude(where, HotPageBody(where, order, outerOrder));
 
@@ -426,7 +426,7 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
             outerOrder);
 
     /// <summary>
-    /// Count of changes per column (NF-8.9.6): the same condition and the same hot/archive plan choice.
+    /// Count of changes per column (NFR-8.9.6): the same condition and the same hot/archive plan choice.
     /// </summary>
     /// <param name="where">The condition from <see cref="BuildCellChangeWhere"/>.</param>
     /// <param name="withArchive"><c>false</c> — only the hot query (the archive is not read).</param>
@@ -550,7 +550,7 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
         // otherwise page 20 would read the entire log.
         var where = new StringBuilder("ChangedAt >= @from AND ChangedAt < @to");
 
-        // ⛔ NF-8.9.6: `datetime2(3)` — the column width, not `datetime`, which `AddWithValue(DateTime)` would give.
+        // ⛔ NFR-8.9.6: `datetime2(3)` — the column width, not `datetime`, which `AddWithValue(DateTime)` would give.
         // With a `datetime` parameter the TWO-TABLE QUERY (hot + archive, UNION ALL) did not eliminate partitions:
         // measured 19 visits to each table instead of 1 (`AuditReaderArchiveTests`). The same lesson as with
         // `@afterAt` below and `@since` in `LastChangesSql`.
