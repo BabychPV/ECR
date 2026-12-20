@@ -181,10 +181,14 @@ public interface IJobQueue
     /// <param name="claim">The step's lease.</param>
     /// <param name="payloadJson">Body of the next step.</param>
     /// <param name="stepPeriod">The period this step computed.</param>
+    /// <param name="yieldToQueuedAfter">
+    /// Review #1366 MED (fairness): also yield when a job of ANOTHER target has been available in the job's lane at least
+    /// this long (it waits for a slot this press holds); zero or less — no such check.
+    /// </param>
     /// <param name="ct">Cancellation.</param>
     /// <returns><c>false</c> — yield: continue through <see cref="ContinueAsync"/> as before.</returns>
     public Task<bool> TryContinueInPlaceAsync(
-        JobClaimToken claim, string payloadJson, int stepPeriod, CancellationToken ct)
+        JobClaimToken claim, string payloadJson, int stepPeriod, TimeSpan yieldToQueuedAfter, CancellationToken ct)
         => Task.FromResult(false);
 
     /// <summary>

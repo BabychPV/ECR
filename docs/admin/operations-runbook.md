@@ -476,6 +476,7 @@ IF @@ROWCOUNT = 0
 | `Jobs:Recalculation:SourceStateCacheCompactionPercent` | ні | `25` | Ціле число, не менше 1. |
 | `Jobs:Recalculation:SourceStateCacheLimit` | ні | `4096` | Ціле число, не менше 1. |
 | `Jobs:Recalculation:StepBudgetMs` | ні | `30000` | Ціле число, не менше 0. |
+| `Jobs:Recalculation:YieldToQueuedAfterMs` | ні | `2000` | Ціле число, не менше 0. |
 | `Jobs:ShutdownTimeoutSeconds` | ні | `120` | Ціле число, не менше 1. |
 | `Localization:ImportMaxBytes` | ні | `1048576` | Ціле число, не менше 1. |
 | `Logging:File:Directory` | ні | `%ProgramData%\ECR\logs` | Значення на старті не перевіряється. |

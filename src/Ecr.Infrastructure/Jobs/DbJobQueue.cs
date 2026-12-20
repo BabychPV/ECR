@@ -1558,11 +1558,13 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     /// <remarks>
     /// One batch under the row's UPDLOCK, the same checks <see cref="ContinueAsync"/> acts on: a cancel request, a queued
     /// job on the target (absorption), parked jobs on done periods (they would be restored) and a waiting cell edit of the
-    /// document (<see cref="EditFirstExclusion"/>) — any of them means "yield". Otherwise only the payload changes; the
-    /// claim, lease and FIFO place stay.
+    /// document (<see cref="EditFirstExclusion"/>) — any of them means "yield". Review #1366 MED: so does a job of another
+    /// target available in the lane for <paramref name="yieldToQueuedAfter"/> or longer — it waits for a slot (free slots
+    /// claim a job at once, so an aged one means the pool, or its reserve, is busy). Otherwise only the payload changes;
+    /// the claim, lease and FIFO place stay.
     /// </remarks>
     public Task<bool> TryContinueInPlaceAsync(
-        JobClaimToken claim, string payloadJson, int stepPeriod, CancellationToken ct)
+        JobClaimToken claim, string payloadJson, int stepPeriod, TimeSpan yieldToQueuedAfter, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(claim);
         ArgumentException.ThrowIfNullOrWhiteSpace(payloadJson);
@@ -1572,8 +1574,8 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             $"""
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
-            DECLARE @target nvarchar(200), @doc bigint, @cancel datetime2(3), @ok int = 0;
-            SELECT @target = TargetKey, @doc = DocumentId, @cancel = CancelRequestedAt, @ok = 1
+            DECLARE @target nvarchar(200), @doc bigint, @cancel datetime2(3), @lane varchar({JobLanes.MaxLength}), @ok int = 0;
+            SELECT @target = TargetKey, @doc = DocumentId, @cancel = CancelRequestedAt, @lane = Lane, @ok = 1
             FROM itg.JobProgress WITH (UPDLOCK) {OwnedBy};
             IF @ok = 1 AND (@cancel IS NOT NULL
                 OR (@target IS NOT NULL AND EXISTS (
@@ -1585,7 +1587,12 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                       AND e.Lane = @editLane AND e.AvailableAt <= CAST(SYSUTCDATETIME() AS datetime2(3))))
                 OR EXISTS (
                     SELECT 1 FROM itg.JobProgress AS p WITH (INDEX(IX_JobProgress_Claim))
-                    WHERE {ParkedBy} AND TRY_CAST(JSON_VALUE(p.[Message], '$.p.period') AS int) <= @restoreThrough))
+                    WHERE {ParkedBy} AND TRY_CAST(JSON_VALUE(p.[Message], '$.p.period') AS int) <= @restoreThrough)
+                OR (@fairWaitMs > 0 AND EXISTS (
+                    SELECT 1 FROM itg.JobProgress AS f WITH (INDEX(IX_JobProgress_Claim))
+                    WHERE f.Lane = @lane AND f.Lane IS NOT NULL AND f.[State] = 'Queued'
+                      AND f.AvailableAt <= DATEADD(millisecond, -@fairWaitMs, CAST(SYSUTCDATETIME() AS datetime2(3)))
+                      AND ISNULL(f.TargetKey, N'') <> ISNULL(@target, N''))))
                 SET @ok = 0;
             IF @ok = 1
                 UPDATE itg.JobProgress SET Payload = @nextPayload, UpdatedAt = @shown, HeartbeatAt = @shown {OwnedBy};
@@ -1599,6 +1606,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                 p.Add("@restoreThrough", SqlDbType.Int).Value = stepPeriod;
                 p.Add("@nextPayload", SqlDbType.NVarChar, -1).Value = payloadJson;
                 p.Add("@editLane", SqlDbType.VarChar, JobLanes.MaxLength).Value = JobLanes.Interactive;
+                p.Add("@fairWaitMs", SqlDbType.Int).Value = (int)Math.Clamp(yieldToQueuedAfter.TotalMilliseconds, 0, int.MaxValue);
                 AddShown(p);
             },
             async r => await r.ReadAsync(ct).ConfigureAwait(false) && r.GetInt32(0) == 1,

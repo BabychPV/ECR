@@ -262,7 +262,9 @@ public sealed partial class RecalculationJob(
             {
                 if (next.Delay > TimeSpan.Zero
                     || Stopwatch.GetElapsedTime(started).TotalMilliseconds >= StepBudgetMs
-                    || !await queue.TryContinueInPlaceAsync(claim, next.PayloadJson, next.SettleThrough, ct).ConfigureAwait(false))
+                    || !await queue.TryContinueInPlaceAsync(
+                        claim, next.PayloadJson, next.SettleThrough, TimeSpan.FromMilliseconds(YieldToQueuedAfterMs), ct)
+                        .ConfigureAwait(false))
                 {
                     throw;
                 }
@@ -3580,7 +3582,22 @@ public sealed partial class RecalculationJob(
     /// </summary>
     public int StepBudgetMs { get; init; } = ConfiguredStepBudgetMs;
 
-    /// <summary>Applies <see cref="StepBudgetMsKey"/> (absent — 0).</summary>
+    /// <summary>Configuration key of <see cref="YieldToQueuedAfterMs"/> (review #1366 MED).</summary>
+    public const string YieldToQueuedAfterMsKey = "Jobs:Recalculation:YieldToQueuedAfterMs";
+
+    /// <summary>Default of <see cref="YieldToQueuedAfterMsKey"/>: another target waiting 2 s in the lane takes the slot.</summary>
+    public const int DefaultYieldToQueuedAfterMs = 2000;
+
+    /// <summary>Value of <see cref="YieldToQueuedAfterMsKey"/> for new instances.</summary>
+    public static int ConfiguredYieldToQueuedAfterMs { get; private set; } = DefaultYieldToQueuedAfterMs;
+
+    /// <summary>
+    /// ✎ Review #1366 MED (fairness, 1000 users): an in-place step yields its slot once a job of another target has been
+    /// waiting in the lane this long (ms); 0 — no such yield (only the document's own waiters).
+    /// </summary>
+    public int YieldToQueuedAfterMs { get; init; } = ConfiguredYieldToQueuedAfterMs;
+
+    /// <summary>Applies <see cref="StepBudgetMsKey"/> (absent — 0) and <see cref="YieldToQueuedAfterMsKey"/>.</summary>
     /// <param name="configuration">Application configuration.</param>
     public static void ConfigureStepBudget(Microsoft.Extensions.Configuration.IConfiguration configuration)
     {
@@ -3592,6 +3609,14 @@ public sealed partial class RecalculationJob(
             : 0;
         ArgumentOutOfRangeException.ThrowIfNegative(ms);
         ConfiguredStepBudgetMs = ms;
+
+        var wait = int.TryParse(
+            configuration[YieldToQueuedAfterMsKey], System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out var waitValue)
+            ? waitValue
+            : DefaultYieldToQueuedAfterMs;
+        ArgumentOutOfRangeException.ThrowIfNegative(wait);
+        ConfiguredYieldToQueuedAfterMs = wait;
     }
 
     /// <summary>Applies <see cref="CellChangeSkewSecondsKey"/> (absent — <see cref="DefaultCellChangeSkewSeconds"/>).</summary>
