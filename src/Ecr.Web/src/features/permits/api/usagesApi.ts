@@ -1,22 +1,22 @@
 import { apiFetch } from '@/api/client';
 import type { components, paths } from '@/api/schema';
 
-/** «Де використано» дозвіл: лічильники і місця (`GET /api/v1/permits/{id}/usages`). */
+/** "Where used" of a permit: counters and places (`GET /api/v1/permits/{id}/usages`). */
 export type PermitUsage = components['schemas']['PermitUsageDto'];
 
-/** Одне місце: поле шапки (`header`) або комірка рядка таблиці (`cell`) документа. */
+/** One place: a header field (`header`) or a table row cell (`cell`) of a document. */
 export type PermitUsageItem = components['schemas']['PermitUsageItemDto'];
 
-/** Параметри запиту так, як їх описує контракт (`paths['/api/v1/permits/{id}/usages']`). */
+/** Request parameters as the contract describes them (`paths['/api/v1/permits/{id}/usages']`). */
 export type PermitUsageQuery = NonNullable<paths['/api/v1/permits/{id}/usages']['get']['parameters']['query']>;
 
 /**
- * Документи, у яких дозвіл обрано значенням поля шапки чи колонки таблиці (PERMIT-USAGE, п. 3 плану). Право
- * `Registry.View` і грант читання реєстру шапки типу; у відповідь потрапляють лише документи проєктів, які читач
- * бачить (`Document.View`). `periodKey` - лише цей період; `limit` 1..500 (сервер за замовчуванням дає 200),
- * лічильники рахують усе, `truncated` каже, що перелік обрізано. `404 ECR-PRM-0404`, якщо дозволу немає.
+ * Documents in which the permit is chosen as the value of a header field or table column (PERMIT-USAGE, plan item 3). The right
+ * `Registry.View` and the read grant of the type's header registry; the response includes only documents of projects the reader
+ * can see (`Document.View`). `periodKey` - only this period; `limit` 1..500 (the server gives 200 by default),
+ * the counters count everything, `truncated` says the list is cut. `404 ECR-PRM-0404` if there is no permit.
  *
- * ⛔ Адреса записана повністю, а не збирається з помічника: сторож `EndpointCoverageTests` шукає літерал.
+ * ⛔ The address is written in full, not assembled from a helper: the `EndpointCoverageTests` guard searches for a literal.
  */
 export function getPermitUsages(id: number, query: PermitUsageQuery = {}): Promise<PermitUsage> {
   const params = new URLSearchParams();

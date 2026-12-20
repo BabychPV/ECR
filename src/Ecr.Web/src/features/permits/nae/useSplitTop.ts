@@ -1,16 +1,16 @@
 import { useEffect, useLayoutEffect, type RefObject } from 'react';
 
-/** CSS-змінна: відстань від верху документа до блоку «дерево + панель вузла» (px). Читає `naeStructure.css`. */
+/** CSS variable: the distance from the top of the document to the "tree + node panel" block (px). Read by `naeStructure.css`. */
 export const SplitTopVar = '--nae-split-top';
 
 /**
- * Висота блоку «дерево + панель вузла» на сторінці структури NAE дорівнює висоті вікна мінус те, що стоїть над ним
- * (шапка застосунку, заголовок, підменю, кнопки імпорту). Це різне на різних екранах і зміниться, коли розгорнеться
- * панель імпорту, тож відступ ЗМІРЮЄТЬСЯ, а не вгадується константою: тоді сама сторінка не прокручується, а дерево й
- * панель вузла мають кожне свою прокрутку (людина 05.11: «стрибає вікно, коли гортаю до атрибутів вибраного вузла»).
+ * The height of the "tree + node panel" block on the NAE structure page equals the window height minus what stands above it
+ * (app header, title, submenu, import buttons). This differs between screens and will change when the import
+ * panel expands, so the offset is MEASURED, not guessed with a constant: then the page itself does not scroll, while the tree and
+ * the node panel each have their own scroll (human 05.11: "the window jumps when I scroll to the selected node's attributes").
  *
- * Відступ = `top` блоку + прокрутка вікна, тобто не залежить від того, де зараз вікно. Міряється після кожного рендеру
- * (ідемпотентно) і при зміні розміру вікна чи вмісту над блоком.
+ * Offset = the block's `top` + the window scroll, i.e. it does not depend on where the window is now. Measured after every render
+ * (idempotently) and on window or content-above-the-block resize.
  */
 export function useSplitTop(ref: RefObject<HTMLElement | null>): void {
   const measure = (): void => {
@@ -32,6 +32,6 @@ export function useSplitTop(ref: RefObject<HTMLElement | null>): void {
       window.removeEventListener('resize', measure);
       observer?.disconnect();
     };
-    // `measure` читає лише ref: вона не змінює поведінки між рендерами.
+    // `measure` reads only a ref: it does not change behaviour between renders.
   }, []);
 }

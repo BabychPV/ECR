@@ -45,23 +45,23 @@ export interface PasteDialogProps {
   readonly registryCode: string;
   readonly tableName: string;
   readonly fields: readonly PermitField[];
-  /** Відкрито кнопкою «Import file…»: файл — перша дія. */
+  /** Opened by the "Import file…" button: the file is the first action. */
   readonly fromFile: boolean;
   readonly onClose: () => void;
 }
 
-/** Скільки зауважень показувати списком (решта — «ще N»). */
+/** How many issues to show as a list (the rest — "N more"). */
 const ShownIssues = 20;
 
-/** Найбільше стовпців файлу в зіставленні. */
+/** Maximum number of file columns in the mapping. */
 const MaxFileColumns = 128;
 
-/** Право зберегти зіставлення для всіх (сервер: `PUT …/import-mapping`). */
+/** The right to save the mapping for everyone (server: `PUT …/import-mapping`). */
 const MappingPermission = 'Permit.EditType';
 
 const NoLookups: LookupResult = { columns: [], derived: [] };
 
-/** Текст файлу. `FileReader`, а не `File.text()`: так читає кожен браузер і тестове середовище. */
+/** File text. `FileReader`, not `File.text()`: every browser and the test environment reads this way. */
 function readText(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -92,11 +92,11 @@ function issueText(issue: ImportIssue, labelOf: (code: string) => string): strin
   }
 }
 
-/** Рядок переліку нерозв'язаних значень (до запису): стовпець, значення, причина, скільки рядків. */
+/** Row of the unresolved values list (before writing): column, value, reason, how many rows. */
 function unresolvedText(group: UnresolvedGroup, labelOf: (code: string) => string): string {
   const column = labelOf(group.column);
   if (group.reason === 'notDerived') {
-    // Текст групи - причина сервера: у джерела немає регіону/району в дереві, жоден запис не підходить, або кілька.
+    // The group text is the server's reason: the source has no region/district in the tree, no record fits, or several do.
     const reason =
       group.text === 'noScope'
         ? t('permits.page.paste.derivedNoScope')
@@ -115,20 +115,20 @@ function unresolvedText(group: UnresolvedGroup, labelOf: (code: string) => strin
 }
 
 /**
- * «Paste from Excel…» і «Import file…» (мокап `paste-rows`): блок із буфера (табуляції), CSV або `.xlsx` (аркуш читає сервер) →
- * зіставлення стовпців файлу зі стовпцями таблиці → значення посилань за кодом чи назвою (сервер) і Region/Area з джерела НАЕ →
- * перевірка сервером (`dryRun`) → запис шматками з прогресом і підсумком помилок.
+ * "Paste from Excel…" and "Import file…" (mockup `paste-rows`): a block from the clipboard (tabs), CSV or `.xlsx` (the sheet is read by the server) →
+ * mapping of file columns to table columns → reference values by code or name (server) and Region/Area from the NAE source →
+ * server validation (`dryRun`) → writing in chunks with progress and an error summary.
  *
- * Зіставлення (людина 06.11): із заголовком - збережене для таблиці (спільне) і автозіставлення за назвою/кодом, без
- * заголовка - за порядком; людина змінює будь-яке. «Все або нічого» (рішення 19.10): будь-яке зауваження розбору, нерозв'язане
- * значення, незіставлений обов'язковий стовпець, понад 5000 рядків чи відмова сервера на перевірці блокують ВЕСЬ запис.
- * Файл більший за 5 МБ не читається.
+ * Mapping (human 06.11): with a header — the one saved for the table (shared) and auto-mapping by name/code, without
+ * a header — by order; the person can change any. "All or nothing" (decision 19.10): any parse issue, unresolved
+ * value, unmapped required column, more than 5000 rows or a server refusal on validation blocks the WHOLE write.
+ * A file larger than 5 MB is not read.
  */
 export function PasteDialog({ permit, registryCode, tableName, fields, fromFile, onClose }: PasteDialogProps): JSX.Element {
   const queryClient = useQueryClient();
   const session = useSession();
   useRestoreFocus(true);
-  // Пікер - лише для посилань на таблицю того самого дозволу; спільні реєстри й списки розв'язує сервер.
+  // The picker is only for references to a table of the same permit; shared registries and lists are resolved by the server.
   const siblingFields = useMemo(() => fields.filter((field) => field.source.listScope === 'SamePermitTable'), [fields]);
   const picker = usePickerData(permit, siblingFields, true);
   const mappingQuery = useQuery({
@@ -138,7 +138,7 @@ export function PasteDialog({ permit, registryCode, tableName, fields, fromFile,
   const saved = mappingQuery.data?.columns ?? {};
 
   const [text, setText] = useState('');
-  // `null` - заголовок визначається сам (перший рядок схожий на назви стовпців); інакше - вибір людини.
+  // `null` - the header is detected automatically (the first row looks like column names); otherwise - the person's choice.
   const [headerChoice, setHeaderChoice] = useState<boolean | null>(fromFile ? true : null);
   const [edited, setEdited] = useState<ColumnMapping | null>(null);
   const [remember, setRemember] = useState(true);
@@ -187,10 +187,10 @@ export function PasteDialog({ permit, registryCode, tableName, fields, fromFile,
     [mapped, fields, lookups, mappingQuery.data, picker.data, permit.id],
   );
   const clean = plan.rows.filter((row) => row.clean);
-  // «Все або нічого»: будь-яке зауваження розбору чи зіставлення блокує і перевірку, і запис.
+  // "All or nothing": any parse or mapping issue blocks both the validation and the write.
   const planClean = isPlanClean(plan) && mappingOk;
   const unresolved = unresolvedGroups(plan.issues);
-  // Нерозв'язані посилання - згруповано вище; тут лише зауваження клітинок і дублі ключа.
+  // Unresolved references - grouped above; here only cell issues and key duplicates.
   const rowIssues = plan.issues.filter((issue) => !LookupReasons.includes(issue.reason));
   const labelOf = (code: string): string => fields.find((field) => field.column.code === code)?.column.label ?? code;
   const ready = !picker.pending && !mappingQuery.isPending && text.trim() !== '';
@@ -256,7 +256,7 @@ export function PasteDialog({ permit, registryCode, tableName, fields, fromFile,
     setProgress({ done: 0, total: clean.length });
     try {
       const run = await runImport(registryCode, clean, true, (done, total) => setProgress({ done, total }));
-      // Хоч одна відмова сервера - до запису не йде жоден рядок.
+      // At least one server refusal - no row goes to the write.
       setChecked({ run, valid: run.failures.length === 0 ? clean : [] });
     } catch (error) {
       showApiError(error);
@@ -266,7 +266,7 @@ export function PasteDialog({ permit, registryCode, tableName, fields, fromFile,
     }
   }
 
-  /** Зберігає зіставлення таблиці (спільне), якщо воно змінилось. Збій не скасовує вже записаних рядків. */
+  /** Saves the table mapping (shared) if it changed. A failure does not cancel the rows already written. */
   async function rememberMapping(): Promise<void> {
     if (!mayRemember || !remember) return;
     const next = mappingToSave(headers, mapping);
@@ -287,7 +287,7 @@ export function PasteDialog({ permit, registryCode, tableName, fields, fromFile,
     try {
       const run = await runImport(registryCode, checked.valid, false, (done, total) => setProgress({ done, total }));
       if (run.refused) {
-        // Перевірка перед записом відхилила рядки: нічого не записано, показуємо причини й закриваємо «Add».
+        // Validation before the write rejected the rows: nothing was written, we show the reasons and close "Add".
         setChecked({ run, valid: [] });
         return;
       }
