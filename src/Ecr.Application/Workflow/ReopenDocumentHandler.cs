@@ -62,7 +62,7 @@ public sealed class ReopenDocumentHandler(
 
     private static AccessDeniedException PermissionDenied()
         => new(
-            "ECR-ACCS-0403", $"Потрібне право {Permission}.",
+            "ECR-ACCS-0403", $"Permission {Permission} required.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-ACCS-0403.permission",
@@ -142,7 +142,7 @@ public sealed class ReopenDocumentHandler(
     {
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Анонімний запит не може відкривати аркуші.",
+                         "ECR-AUTH-0401", "An anonymous request cannot reopen sheets.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         // B-16: спільний валідатор зовнішнього ключа періоду (`PeriodKey.Parse`),

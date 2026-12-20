@@ -256,7 +256,7 @@ internal static class PermitBindingErrors
     internal static NotFoundException VersionNotFound(int templateVersionId)
         => new(
             ErrorCodes.TemplateNotFound,
-            $"Версії шаблону {templateVersionId} не існує.",
+            $"Template version {templateVersionId} does not exist.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-TMPL-0404.templateVersion",

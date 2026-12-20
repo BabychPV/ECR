@@ -111,7 +111,7 @@ public sealed class SaveFormulaDefHandler(
         var userId = currentUser.UserId
             ?? throw new AccessDeniedException(
                 ErrorCodes.Unauthorized,
-                "Сесія не містить користувача.",
+                "The session contains no user.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite" });
 
         // ⛔ Повний граф версії, ВІДСТЕЖУВАНИЙ — так само, як SaveSheetDefHandler:
@@ -504,7 +504,7 @@ public sealed class DeleteFormulaDefHandler(
         var userId = currentUser.UserId
             ?? throw new AccessDeniedException(
                 ErrorCodes.Unauthorized,
-                "Сесія не містить користувача.",
+                "The session contains no user.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite" });
 
         var version = await store.GetWithStructureAsync(templateVersionId, ct).ConfigureAwait(false);

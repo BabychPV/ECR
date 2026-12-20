@@ -695,11 +695,11 @@ public sealed class UnitOfWork(
 
                 case Domain.Entities.Documents.Project project:
                     return new BusinessRuleException(
-                        ErrorCodes.ProjectDuplicate, $"Проєкт із кодом «{project.Code}» уже існує.",
-                        // ⛔ Q-30x: узагальнений шлях ExceptionHandlingMiddleware
-                        // (messageKey), не точковий арм на цей один код —
-                        // без нього подробиця доїжджала клієнту сирим
-                        // українським реченням незалежно від мови інтерфейсу.
+                        ErrorCodes.ProjectDuplicate, $"A project with code '{project.Code}' already exists.",
+                        // ⛔ Q-30x: the generalized ExceptionHandlingMiddleware path
+                        // (messageKey), not a point arm for this one code -
+                        // without it the detail reached the client as a raw
+                        // Ukrainian sentence regardless of the UI language.
                         new Dictionary<string, object?>
                         {
                             ["messageKey"] = "err.ECR-PRJ-0409.projectCodeTaken", ["code"] = project.Code,

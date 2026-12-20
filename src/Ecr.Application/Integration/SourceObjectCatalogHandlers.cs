@@ -237,7 +237,7 @@ public sealed class SourceObjectCatalogHandler(
         if (!IsName(elementId))
         {
             throw ListDataSourcesHandler.Invalid(
-                "err.ECR-REQ-0422.catalogQueryInvalid", $"Шляхи елемента: ID елемента від 1 до {MaxNameLength} символів.");
+                "err.ECR-REQ-0422.catalogQueryInvalid", $"Element paths: the element ID is 1 to {MaxNameLength} characters.");
         }
 
         var (source, catalog) = await ResolveAsync(id, ct).ConfigureAwait(false);

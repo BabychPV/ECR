@@ -71,7 +71,7 @@ internal static class AuditWindow
         if (to <= from)
         {
             throw new BusinessRuleException(
-                ErrorCodes.RequestInvalid, "Кінець вікна аудиту має бути пізнішим за початок.",
+                ErrorCodes.RequestInvalid, "The audit window end must be later than its start.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-REQ-0422.auditWindowOrder" });
         }
 

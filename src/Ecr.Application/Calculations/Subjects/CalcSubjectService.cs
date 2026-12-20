@@ -189,7 +189,7 @@ public sealed partial class CalcSubjectService(
         }
 
         var period = await store.FindPeriodAsync(subjectId, periodKey, ct).ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"Період {periodKey} суб'єкта {subjectId} зник після погодження.");
+            ?? throw new InvalidOperationException($"Period {periodKey} of subject {subjectId} vanished after approval.");
         var stamp = (await store.CompositionStampsAsync(subjectId, [periodKey], ct).ConfigureAwait(false)).GetValueOrDefault(periodKey);
         return Dto(period, stamp);
     }

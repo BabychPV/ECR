@@ -358,7 +358,7 @@ public sealed class Period : Entity<int>
         if (string.IsNullOrWhiteSpace(reason))
         {
             throw new DomainException(
-                "ECR-PRD-0422", "Причина відкриття періоду обов'язкова.",
+                "ECR-PRD-0422", "The period reopen reason is required.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRD-0422.reopenReasonRequired" });
         }
 

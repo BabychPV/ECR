@@ -72,7 +72,7 @@ public sealed record PatchCellStylesRequest(
         if (items.Count == 0 && Scope is null)
         {
             throw Refusal(
-                "Запит не містить ні комірок (items), ні області (scope): застосовувати нічого.",
+                "The request contains neither cells (items) nor a scope: nothing to apply.",
                 "err.ECR-CELL-4224.emptyChange",
                 ("rowKey", "—"),
                 ("columnCode", "—"));
@@ -88,7 +88,7 @@ public sealed record PatchCellStylesRequest(
                 || string.IsNullOrWhiteSpace(item.ColumnCode))
             {
                 throw Refusal(
-                    "Комірка без rowKey або columnCode.",
+                    "A cell without rowKey or columnCode.",
                     "err.ECR-CELL-4224.unknownCell",
                     ("cellCount", "1"));
             }
@@ -96,7 +96,7 @@ public sealed record PatchCellStylesRequest(
             if (!seen.Add((item.RowKey, item.ColumnCode)))
             {
                 throw Refusal(
-                    $"Комірка «{item.RowKey}:{item.ColumnCode}» повторюється в запиті.",
+                    $"Cell '{item.RowKey}:{item.ColumnCode}' is repeated in the request.",
                     "err.ECR-CELL-4224.duplicateCell",
                     ("rowKey", item.RowKey),
                     ("columnCode", item.ColumnCode));
@@ -113,7 +113,7 @@ public sealed record PatchCellStylesRequest(
                 if (color is not null && color.Length > 0 && !IsHexColor(color))
                 {
                     throw Refusal(
-                        $"Колір комірки «{item.RowKey}:{item.ColumnCode}» не у формі #rrggbb.",
+                        $"The color of cell '{item.RowKey}:{item.ColumnCode}' is not in #rrggbb form.",
                         "err.ECR-CELL-4224.invalidColor",
                         ("rowKey", item.RowKey),
                         ("columnCode", item.ColumnCode));
@@ -123,7 +123,7 @@ public sealed record PatchCellStylesRequest(
             if (item.BackgroundHex is null && item.ForegroundHex is null && item.IsBold is null)
             {
                 throw Refusal(
-                    $"Для комірки «{item.RowKey}:{item.ColumnCode}» не задано жодної зміни.",
+                    $"No change is set for cell '{item.RowKey}:{item.ColumnCode}'.",
                     "err.ECR-CELL-4224.emptyChange",
                     ("rowKey", item.RowKey),
                     ("columnCode", item.ColumnCode));
@@ -197,14 +197,14 @@ public sealed record CellStyleScope(
         if (AllRows == (rowKeys.Count > 0))
         {
             throw PatchCellStylesRequest.Refusal(
-                "scope: потрібно рівно одне з rowKeys / allRows.",
+                "scope: exactly one of rowKeys / allRows is required.",
                 "err.ECR-CELL-4224.scopeRows");
         }
 
         if (AllColumns == (columnCodes.Count > 0))
         {
             throw PatchCellStylesRequest.Refusal(
-                "scope: потрібно рівно одне з columnCodes / allColumns.",
+                "scope: exactly one of columnCodes / allColumns is required.",
                 "err.ECR-CELL-4224.scopeColumns");
         }
 
@@ -212,7 +212,7 @@ public sealed record CellStyleScope(
         if (rowKeys.Count > PatchCellStylesRequest.ScopeMaxCells || columnCodes.Count > PatchCellStylesRequest.ScopeMaxCells)
         {
             throw PatchCellStylesRequest.Refusal(
-                $"scope: переліків понад {PatchCellStylesRequest.ScopeMaxCells} елементів.",
+                $"scope: lists exceed {PatchCellStylesRequest.ScopeMaxCells} items.",
                 "err.ECR-CELL-4224.tooManyCells",
                 ("count", Math.Max(rowKeys.Count, columnCodes.Count).ToString(CultureInfo.InvariantCulture)),
                 ("max", PatchCellStylesRequest.ScopeMaxCells.ToString(CultureInfo.InvariantCulture)));
@@ -221,7 +221,7 @@ public sealed record CellStyleScope(
         if (rowKeys.Any(string.IsNullOrWhiteSpace) || columnCodes.Any(string.IsNullOrWhiteSpace))
         {
             throw PatchCellStylesRequest.Refusal(
-                "scope: порожній rowKey або columnCode.",
+                "scope: empty rowKey or columnCode.",
                 "err.ECR-CELL-4224.unknownCell",
                 ("cellCount", "1"));
         }
@@ -236,7 +236,7 @@ public sealed record CellStyleScope(
             if (color is not null && color.Length > 0 && !PatchCellStylesRequest.IsHexColor(color))
             {
                 throw PatchCellStylesRequest.Refusal(
-                    "scope: колір не у формі #rrggbb.",
+                    "scope: the color is not in #rrggbb form.",
                     "err.ECR-CELL-4224.scopeInvalidColor");
             }
         }
@@ -244,7 +244,7 @@ public sealed record CellStyleScope(
         if (BackgroundHex is null && ForegroundHex is null && IsBold is null)
         {
             throw PatchCellStylesRequest.Refusal(
-                "scope: не задано жодної зміни.",
+                "scope: no change is set.",
                 "err.ECR-CELL-4224.scopeEmptyChange");
         }
     }

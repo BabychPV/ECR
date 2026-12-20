@@ -159,7 +159,7 @@ public sealed class CompareDocumentVersionsHandler(
         {
             toId = long.TryParse(to, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)
                 ? parsed
-                : throw Invalid("err.ECR-DOC-0422.compareVersion", $"Версія «{to}» — не число і не «current».");
+                : throw Invalid("err.ECR-DOC-0422.compareVersion", $"Version '{to}' is neither a number nor 'current'.");
         }
 
         var older = await LoadAsync(documentId, from, readable, ct).ConfigureAwait(false);
@@ -173,7 +173,7 @@ public sealed class CompareDocumentVersionsHandler(
             if (newer.PeriodKey != older.PeriodKey)
             {
                 // Рядки належать періоду: версії різних періодів не мають спільних рядків.
-                throw Invalid("err.ECR-DOC-0422.comparePeriods", "Версії належать різним періодам.");
+                throw Invalid("err.ECR-DOC-0422.comparePeriods", "The versions belong to different periods.");
             }
 
             newerCells = newer.Cells;
@@ -450,7 +450,7 @@ internal static class DocumentVersionAccess
         return await getDocument.HandleAsync(documentId, null, ct).ConfigureAwait(false)
             ?? throw new NotFoundException(
                 "ECR-DOC-0404",
-                $"Документ {documentId} не знайдено.",
+                $"Document {documentId} not found.",
                 new Dictionary<string, object?>(StringComparer.Ordinal)
                 {
                     ["messageKey"] = "err.ECR-DOC-0404.document",

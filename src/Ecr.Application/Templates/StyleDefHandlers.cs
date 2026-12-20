@@ -67,7 +67,7 @@ public sealed class SaveStyleDefHandler(
         var userId = currentUser.UserId
             ?? throw new AccessDeniedException(
                 ErrorCodes.Unauthorized,
-                "Сесія не містить користувача.",
+                "The session contains no user.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite" });
 
         var version = await store.GetWithStructureAsync(templateVersionId, ct).ConfigureAwait(false);
@@ -139,7 +139,7 @@ public sealed class ListStyleDefsHandler(
         {
             throw new NotFoundException(
                 Domain.Errors.ErrorCodes.TemplateNotFound,
-                $"Версії шаблону {templateVersionId} не існує.",
+                $"Template version {templateVersionId} does not exist.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-TMPL-0404.templateVersion",

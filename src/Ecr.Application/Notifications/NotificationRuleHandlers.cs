@@ -178,7 +178,7 @@ public sealed class ReplaceNotificationRulesHandler(
         if (missing is not null)
         {
             throw new NotFoundException(
-                ErrorCodes.SourceEntityNotFound, $"Каналу сповіщень {missing.ChannelId} не існує.",
+                ErrorCodes.SourceEntityNotFound, $"Notification channel {missing.ChannelId} does not exist.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-INT-0404.notificationChannel",

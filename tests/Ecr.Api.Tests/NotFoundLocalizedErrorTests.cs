@@ -127,7 +127,7 @@ public sealed class NotFoundLocalizedErrorTests
             new FakeUiStringCatalog());
 
         Assert.Equal(
-            "Документ 701 не знайдено.",
+            "Document 701 not found.",
             problem.GetProperty("detail").GetString());
     }
 

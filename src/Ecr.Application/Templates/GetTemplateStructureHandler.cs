@@ -52,7 +52,7 @@ public sealed class GetTemplateStructureHandler(
         var version = await versions.FindAsync(templateVersionId, ct).ConfigureAwait(false)
             ?? throw new NotFoundException(
                 ErrorCodes.TemplateNotFound,
-                $"Версії шаблону {templateVersionId} не існує.",
+                $"Template version {templateVersionId} does not exist.",
                 new Dictionary<string, object?>
                 {
                     // Той самий ключ, що Repository<T,TId>.GetAsync/TemplateVersionStore

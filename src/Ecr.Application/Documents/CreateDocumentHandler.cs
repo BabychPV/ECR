@@ -81,7 +81,7 @@ public sealed class CreateDocumentHandler(
         if (profile.LevelFor(ResourceKind.Project, projectId) < GrantLevel.Write)
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Немає гранта на запис у проєкт {projectId}.",
+                "ECR-AUTH-0403", $"No write grant on project {projectId}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.noProjectWriteGrant",
@@ -94,7 +94,7 @@ public sealed class CreateDocumentHandler(
 
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Анонімний запит не може створювати документи.",
+                         "ECR-AUTH-0401", "An anonymous request cannot create documents.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var versionId = await ProjectVersionAsync(projectId, templateId, templateVersionId, ct).ConfigureAwait(false);
@@ -129,7 +129,7 @@ public sealed class CreateDocumentHandler(
         // період посеред роботи.
         var template = await templates.FindTemplateOfVersionAsync(versionId, ct).ConfigureAwait(false)
                        ?? throw new NotFoundException(
-                           "ECR-TMPL-0404", $"Версії шаблону {versionId} не існує.",
+                           "ECR-TMPL-0404", $"Template version {versionId} does not exist.",
                            new Dictionary<string, object?>
                            {
                                ["messageKey"] = "err.ECR-TMPL-0404.templateVersion",
@@ -401,7 +401,7 @@ public sealed class CreateDocumentHandler(
         var projectVersion = chosen
             ?? await documents.FindProjectTemplateVersionIdAsync(projectId, ct).ConfigureAwait(false)
             ?? throw new NotFoundException(
-                ErrorCodes.ProjectNotFound, $"Проєкт {projectId} не знайдено.",
+                ErrorCodes.ProjectNotFound, $"Project {projectId} not found.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-PRJ-0404.project",
@@ -430,7 +430,7 @@ public sealed class CreateDocumentHandler(
         if (await documents.FindProjectStatusAsync(projectId, ct).ConfigureAwait(false) is null)
         {
             throw new NotFoundException(
-                ErrorCodes.ProjectNotFound, $"Проєкт {projectId} не знайдено.",
+                ErrorCodes.ProjectNotFound, $"Project {projectId} not found.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-PRJ-0404.project",

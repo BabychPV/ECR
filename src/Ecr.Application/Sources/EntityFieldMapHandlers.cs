@@ -68,7 +68,7 @@ public sealed class CreateEntityFieldMapHandler(
         if (string.IsNullOrWhiteSpace(command.SourceField))
         {
             throw new BusinessRuleException(
-                ErrorCodes.RequestInvalid, "Поле джерела (sourceField) не може бути порожнім.",
+                ErrorCodes.RequestInvalid, "The source field (sourceField) cannot be empty.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-REQ-0422.entityFieldMapSourceField" });
         }
 
@@ -260,7 +260,7 @@ public sealed class CreateEntityFieldMapHandler(
 
             default:
                 throw new BusinessRuleException(
-                    ErrorCodes.RequestInvalid, $"Невідомий вид цілі мапінгу: {command.TargetKind}.",
+                    ErrorCodes.RequestInvalid, $"Unknown mapping target kind: {command.TargetKind}.",
                     new Dictionary<string, object?>
                     {
                         ["messageKey"] = "err.ECR-REQ-0422.entityFieldMapTargetKindUnknown",
@@ -332,7 +332,7 @@ public sealed class CreateEntityFieldMapHandler(
             && !await sources.UnitExistsAsync(sourceUnitId, ct).ConfigureAwait(false))
         {
             throw new NotFoundException(
-                ErrorCodes.UnitNotFound, $"Одиниці {sourceUnitId} немає в довіднику.",
+                ErrorCodes.UnitNotFound, $"Unit {sourceUnitId} is not in the registry.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-UOM-0404.unitId",
@@ -344,7 +344,7 @@ public sealed class CreateEntityFieldMapHandler(
             && !await sources.UnitExistsAsync(targetUnitId, ct).ConfigureAwait(false))
         {
             throw new NotFoundException(
-                ErrorCodes.UnitNotFound, $"Одиниці {targetUnitId} немає в довіднику.",
+                ErrorCodes.UnitNotFound, $"Unit {targetUnitId} is not in the registry.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-UOM-0404.unitId",

@@ -602,7 +602,7 @@ public sealed class SecurityController(
         var own = currentUser.SimulationSessionId;
         var target = sessionId ?? own
             ?? throw new Ecr.Application.Errors.NotFoundException(
-                "ECR-SIM-0422", "Активного сеансу симуляції не знайдено.",
+                "ECR-SIM-0422", "No active simulation session found.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-SIM-0422.noSession" });
 
         try

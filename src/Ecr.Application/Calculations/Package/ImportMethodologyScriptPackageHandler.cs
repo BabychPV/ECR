@@ -219,7 +219,7 @@ public sealed class ImportMethodologyScriptPackageHandler(
     {
         if (package is null || !string.Equals(package.Format, MethodologyPackageLimits.FormatName, StringComparison.Ordinal))
         {
-            throw FormatRefusal("err.ECR-CALC-0422.methodologyPackageFormat", "Файл не є пакетом методологій ecr-methodology-package.", package?.Version);
+            throw FormatRefusal("err.ECR-CALC-0422.methodologyPackageFormat", "The file is not an ecr-methodology-package methodology package.", package?.Version);
         }
 
         if (package.Version < MethodologyPackageLimits.FormatVersion)
@@ -241,7 +241,7 @@ public sealed class ImportMethodologyScriptPackageHandler(
         var count = package.Methodologies?.Count ?? 0;
         if (count == 0)
         {
-            throw FormatRefusal("err.ECR-CALC-0422.methodologyPackageEmpty", "У пакеті немає жодної методології.", package.Version);
+            throw FormatRefusal("err.ECR-CALC-0422.methodologyPackageEmpty", "The package contains no methodology.", package.Version);
         }
 
         if (count > MethodologyPackageLimits.MaxMethodologies)

@@ -209,12 +209,12 @@ public sealed class SaveSmtpSettingsHandler(
     {
         if (!Enum.IsDefined(input.EncryptionMode) || !Enum.IsDefined(input.AuthMode))
         {
-            throw Invalid("err.ECR-REQ-0422.smtpSettingsInvalid", "Невідомий режим шифрування чи автентифікації.", "mode");
+            throw Invalid("err.ECR-REQ-0422.smtpSettingsInvalid", "Unknown encryption or authentication mode.", "mode");
         }
 
         if (input.Port is < 1 or > 65535)
         {
-            throw Invalid("err.ECR-REQ-0422.smtpSettingsInvalid", "Порт має бути від 1 до 65535.", "port");
+            throw Invalid("err.ECR-REQ-0422.smtpSettingsInvalid", "The port must be from 1 to 65535.", "port");
         }
 
         // ⚠ Порожній хост дозволено лише для ВИМКНЕНИХ налаштувань: так адміністратор може зберегти
@@ -230,19 +230,19 @@ public sealed class SaveSmtpSettingsHandler(
 
         if ((input.IsEnabled || from.Length > 0) && !SmtpSettings.IsValidAddress(from))
         {
-            throw Invalid("err.ECR-REQ-0422.smtpSettingsInvalid", "Адреса відправника не є поштовою адресою.", "from");
+            throw Invalid("err.ECR-REQ-0422.smtpSettingsInvalid", "The sender address is not an email address.", "from");
         }
 
         if (input.FromName is { Length: > SmtpSettings.NameMaxLength })
         {
-            throw Invalid("err.ECR-REQ-0422.smtpSettingsInvalid", "Ім'я відправника задовге.", "fromName");
+            throw Invalid("err.ECR-REQ-0422.smtpSettingsInvalid", "The sender name is too long.", "fromName");
         }
 
         // ⛔ S1: автентифікація за паролем без шифрування віддала б пароль відкритим текстом (AUTH LOGIN).
         // Без винятків і прапорів: внутрішній relay без TLS — AuthMode.None.
         if (input.AuthMode == SmtpAuthMode.Password && input.EncryptionMode == SmtpEncryptionMode.None)
         {
-            throw Invalid(PasswordNeedsTlsKey, "Автентифікація за паролем вимагає шифрування (STARTTLS).", "encryption");
+            throw Invalid(PasswordNeedsTlsKey, "Password authentication requires encryption (STARTTLS).", "encryption");
         }
 
         if (input.AuthMode == SmtpAuthMode.Password

@@ -89,7 +89,7 @@ public sealed class SetMethodologyTraceStepsHandler(
 
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         ErrorCodes.Unauthorized, "Потрібна автентифікація.",
+                         ErrorCodes.Unauthorized, "Authentication required.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         MethodologyTraceStepsDto? result = null;

@@ -235,7 +235,7 @@ public static class ApprovalRouteScopeAccess
         if (profile.LevelFor(ResourceKind.Project, projectId) < GrantLevel.Manage)
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Немає гранта Manage на проєкт {projectId}.",
+                "ECR-AUTH-0403", $"No Manage grant on project {projectId}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.noProjectManageGrant",
@@ -361,7 +361,7 @@ public static class ApprovalRouteSteps
         if (await workflow.FirstMissingRoleAsync(roleIds, ct).ConfigureAwait(false) is { } missingRoleId)
         {
             throw new NotFoundException(
-                "ECR-SEC-0404", $"Ролі {missingRoleId} не існує.",
+                "ECR-SEC-0404", $"Role {missingRoleId} does not exist.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-SEC-0404.roleNotFound",
@@ -580,7 +580,7 @@ public sealed class ReplaceScopedApprovalRouteHandler(
             if (hidden != 0)
             {
                 throw new AccessDeniedException(
-                    "ECR-AUTH-0403", $"Зміна маршруту торкається поданих документів проєкту {hidden}, яких немає в доступі.",
+                    "ECR-AUTH-0403", $"The route change affects submitted documents of project {hidden} that are not accessible.",
                     new Dictionary<string, object?>
                     {
                         ["messageKey"] = "err.ECR-AUTH-0403.noProjectManageGrant",
@@ -724,7 +724,7 @@ public sealed class ListApproverRolesHandler(
     {
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Потрібна автентифікація.",
+                         "ECR-AUTH-0401", "Authentication required.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
@@ -733,7 +733,7 @@ public sealed class ListApproverRolesHandler(
             && !profile.HasInAnyProject(ProjectPermission))
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Потрібне право {TemplatePermission}.",
+                "ECR-AUTH-0403", $"Permission {TemplatePermission} required.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.permission",

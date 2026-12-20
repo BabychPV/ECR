@@ -75,7 +75,7 @@ public static class DataSourceCredentialRules
 
         if (!Enum.IsDefined(mode))
         {
-            throw Invalid(CredentialsInvalidKey, "authMode", "Невідомий режим входу джерела.");
+            throw Invalid(CredentialsInvalidKey, "authMode", "Unknown source sign-in mode.");
         }
 
         if (mode == SourceAuthMode.Windows)
@@ -92,13 +92,13 @@ public static class DataSourceCredentialRules
         // створенні, і на зміні транспорту.
         if (!DataSource.SupportsUserPassword(transport))
         {
-            throw Invalid(CredentialsTransportKey, "authMode", "Логін і пароль підтримуються лише для PiSqlClient і Sql.");
+            throw Invalid(CredentialsTransportKey, "authMode", "Login and password are supported only for PiSqlClient and Sql.");
         }
 
         // R-08: стерти пароль, лишаючись у UserPassword, — неможливий стан (логін без пароля).
         if (input.ClearPassword)
         {
-            throw Invalid(CredentialsInvalidKey, "clearPassword", "Пароль стирається лише разом із переходом на Windows.");
+            throw Invalid(CredentialsInvalidKey, "clearPassword", "The password is cleared only together with switching to Windows.");
         }
 
         RequireConnectionStringForPassword(transport, endpoint, "endpoint");
@@ -109,7 +109,7 @@ public static class DataSourceCredentialRules
 
         if (!IsValidUserName(userName))
         {
-            throw Invalid(CredentialsInvalidKey, "userName", "Логін джерела: 1..256 символів без керівних.");
+            throw Invalid(CredentialsInvalidKey, "userName", "Source login: 1..256 characters without control characters.");
         }
 
         RequireDriverSafe(transport, userName, "userName");
@@ -118,7 +118,7 @@ public static class DataSourceCredentialRules
         {
             if (!IsValidPassword(password))
             {
-                throw Invalid(CredentialsInvalidKey, "password", "Пароль джерела: 1..256 символів без NUL.");
+                throw Invalid(CredentialsInvalidKey, "password", "Source password: 1..256 characters without NUL.");
             }
 
             RequireDriverSafe(transport, password.Reveal(), "password");
@@ -129,7 +129,7 @@ public static class DataSourceCredentialRules
         // Пароля в тілі немає: лишається збережений — але лише там, куди його вводили.
         if (!wasUserPassword || existing is not { HasPassword: true })
         {
-            throw Invalid(CredentialsInvalidKey, "password", "Вхід логіном і паролем потребує пароля в тому самому запиті.");
+            throw Invalid(CredentialsInvalidKey, "password", "Sign-in with login and password needs the password in the same request.");
         }
 
         // ⛔ R-09: нова ціль чи інший логін — збережений пароль туди не їде. Інакше право Integration.Manage означало б
@@ -199,7 +199,7 @@ public static class DataSourceCredentialRules
     {
         if (transport == ExternalTransport.PiSqlClient && value is not null && value.IndexOfAny(['{', '}', ';']) >= 0)
         {
-            throw Invalid(CredentialsCharactersKey, field, "Логін і пароль PI SQL Client не можуть містити «{», «}» або «;».");
+            throw Invalid(CredentialsCharactersKey, field, "The PI SQL Client login and password cannot contain '{', '}' or ';'.");
         }
     }
 

@@ -408,7 +408,7 @@ public sealed class GetRegistryEntriesHandler(
         return project is null
             ? throw new NotFoundException(
                 Domain.Errors.ErrorCodes.DocumentNotFound,
-                $"Документ {documentId} не знайдено.",
+                $"Document {documentId} not found.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-DOC-0404.document",

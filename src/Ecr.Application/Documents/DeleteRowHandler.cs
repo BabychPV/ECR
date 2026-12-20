@@ -135,7 +135,7 @@ public sealed class DeleteRowHandler(
             .SelectMany(sh => sh.Tables)
             .FirstOrDefault(t => t.Id == instance.TableDefId)
             ?? throw new Errors.NotFoundException(
-                "ECR-TMPL-0404", $"Таблиці {instance.TableDefId} немає в структурі версії {instance.TemplateVersionId}.",
+                "ECR-TMPL-0404", $"Table {instance.TableDefId} is not in the structure of version {instance.TemplateVersionId}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-TMPL-0404.table",

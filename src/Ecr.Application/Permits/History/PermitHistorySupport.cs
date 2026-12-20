@@ -201,7 +201,7 @@ internal sealed record PermitHistoryHeader(
         if (profile.FillLevelForDocument(document.ProjectId, document.OwnerUserId) < GrantLevel.Write)
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Немає гранта на запис у проєкт {document.ProjectId}.",
+                "ECR-AUTH-0403", $"No write grant on project {document.ProjectId}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.noProjectWriteGrant",

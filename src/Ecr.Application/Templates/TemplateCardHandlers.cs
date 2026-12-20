@@ -45,7 +45,7 @@ public sealed class GetTemplateCardHandler(
     internal static NotFoundException NotFound(int templateId)
         => new(
             ErrorCodes.TemplateNotFound,
-            $"Шаблон {templateId} не знайдено.",
+            $"Template {templateId} not found.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-TMPL-0404.template",
@@ -168,7 +168,7 @@ public sealed class SetTemplateDocumentPolicyHandler(
 
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         ErrorCodes.Unauthorized, "Потрібна автентифікація.",
+                         ErrorCodes.Unauthorized, "Authentication required.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         int? limitBefore = null;
@@ -430,7 +430,7 @@ public sealed class SetTemplateArchivedHandler(
         // бути «невідомо хто».
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         ErrorCodes.Unauthorized, "Потрібна автентифікація.",
+                         ErrorCodes.Unauthorized, "Authentication required.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var template = await templates.FindTemplateAsync(templateId, ct).ConfigureAwait(false)

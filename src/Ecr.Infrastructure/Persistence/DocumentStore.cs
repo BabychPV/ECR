@@ -1392,7 +1392,7 @@ public sealed class DocumentStore(
         // Унікальність тримає індекс; сюди можна дійти лише якщо хтось створює
         // документи швидше, ніж ми перебираємо номери.
         throw new Application.Errors.BusinessRuleException(
-            "ECR-DOC-0409", "Не вдалося підібрати вільний бізнес-ключ документа.",
+            "ECR-DOC-0409", "Could not find a free document business key.",
             new Dictionary<string, object?> { ["messageKey"] = "err.ECR-DOC-0409.businessKeyExhausted" });
     }
 
@@ -1515,7 +1515,7 @@ public sealed class DocumentStore(
         }
 
         throw new Application.Errors.BusinessRuleException(
-            "ECR-DOC-0409", "Не вдалося підібрати вільний бізнес-ключ документа.",
+            "ECR-DOC-0409", "Could not find a free document business key.",
             new Dictionary<string, object?> { ["messageKey"] = "err.ECR-DOC-0409.businessKeyExhausted" });
     }
 

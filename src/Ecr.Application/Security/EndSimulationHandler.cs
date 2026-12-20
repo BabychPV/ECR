@@ -18,14 +18,14 @@ public sealed class EndSimulationHandler(
     {
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Анонімний запит не може завершувати симуляцію.",
+                         "ECR-AUTH-0401", "An anonymous request cannot end a simulation.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite" });
 
         var actor = await simulation.GetActorAsync(sessionId, ct).ConfigureAwait(false);
         if (actor is null)
         {
             throw new NotFoundException(
-                "ECR-AUTH-0403", "Активного сеансу симуляції не знайдено.",
+                "ECR-AUTH-0403", "No active simulation session found.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0403.simulationSessionNotFound" });
         }
 
@@ -35,7 +35,7 @@ public sealed class EndSimulationHandler(
         if (actor != userId)
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", "Завершити можна лише власний сеанс симуляції.",
+                "ECR-AUTH-0403", "Only your own simulation session can be ended.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0403.simulationNotYours" });
         }
 

@@ -70,7 +70,7 @@ public sealed class RecalculateImpactedHandler(
         {
             throw new BusinessRuleException(
                 ErrorCodes.RequestInvalid,
-                $"Причина довша за {MaxReasonLength} символів.",
+                $"The reason is longer than {MaxReasonLength} characters.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-REQ-0422.impactReasonTooLong",

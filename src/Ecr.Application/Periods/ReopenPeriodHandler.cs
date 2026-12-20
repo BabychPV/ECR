@@ -61,7 +61,7 @@ public sealed partial class ReopenPeriodHandler(
     {
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Анонімний запит не може відкривати періоди.",
+                         "ECR-AUTH-0401", "An anonymous request cannot reopen periods.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
@@ -70,7 +70,7 @@ public sealed partial class ReopenPeriodHandler(
         if (!profile.HasInAnyProject(Permission))
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Потрібне право {Permission}.",
+                "ECR-AUTH-0403", $"Permission {Permission} required.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.permission",
@@ -129,7 +129,7 @@ public sealed partial class ReopenPeriodHandler(
 
             var project = await periods.FindProjectAsync(period.ProjectId, innerCt).ConfigureAwait(false)
                           ?? throw new NotFoundException(
-                              ErrorCodes.ProjectNotFound, $"Проєкт періоду {periodId} не знайдено.",
+                              ErrorCodes.ProjectNotFound, $"The project of period {periodId} was not found.",
                               new Dictionary<string, object?>
                               {
                                   ["messageKey"] = "err.ECR-PRJ-0404.projectOfPeriod",
@@ -146,7 +146,7 @@ public sealed partial class ReopenPeriodHandler(
             if (profile.LevelFor(ResourceKind.Project, project.Id) < GrantLevel.Manage)
             {
                 throw new AccessDeniedException(
-                    "ECR-AUTH-0403", $"Немає гранта Manage на проєкт {project.Id}.",
+                    "ECR-AUTH-0403", $"No Manage grant on project {project.Id}.",
                     new Dictionary<string, object?>
                     {
                         ["messageKey"] = "err.ECR-AUTH-0403.noProjectManageGrant",
@@ -161,7 +161,7 @@ public sealed partial class ReopenPeriodHandler(
             if (project.Status == ProjectStatus.Archived)
             {
                 throw new BusinessRuleException(
-                    "ECR-PRD-0409", $"Проєкт {project.Code} архівований: періоди в ньому не відкриваються.",
+                    "ECR-PRD-0409", $"Project {project.Code} is archived: its periods cannot be reopened.",
                     new Dictionary<string, object?>
                     {
                         ["messageKey"] = "err.ECR-PRD-0409.projectArchived",

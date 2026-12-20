@@ -68,14 +68,14 @@ public static class GasCompositionValidation
 
         if (values.TemperatureC is { } t && t <= AbsoluteZeroC)
         {
-            throw Invalid(PropertyRangeKey, "Температура нижче абсолютного нуля.", ("field", "T_C"), ("value", Text(t)));
+            throw Invalid(PropertyRangeKey, "The temperature is below absolute zero.", ("field", "T_C"), ("value", Text(t)));
         }
 
         foreach (var (field, value) in new[] { ("DENSITY_OP", values.DensityOp), ("MW_HYSYS", values.MwHysys), ("Z", values.Z) })
         {
             if (value is { } v && v < 0m)
             {
-                throw Invalid(PropertyRangeKey, $"«{field}» не може бути від'ємним.", ("field", field), ("value", Text(v)));
+                throw Invalid(PropertyRangeKey, $"'{field}' cannot be negative.", ("field", field), ("value", Text(v)));
             }
         }
 
@@ -86,17 +86,17 @@ public static class GasCompositionValidation
             var code = component.Code?.Trim() ?? string.Empty;
             if (!knownComponents.Contains(code))
             {
-                throw Invalid(ComponentUnknownKey, $"Компонента «{code}» немає в довіднику компонентів.", ("component", code));
+                throw Invalid(ComponentUnknownKey, $"Component '{code}' is not in the component registry.", ("component", code));
             }
 
             if (!seen.Add(code))
             {
-                throw Invalid(ComponentDuplicateKey, $"Компонент «{code}» указано двічі.", ("component", code));
+                throw Invalid(ComponentDuplicateKey, $"Component '{code}' is listed twice.", ("component", code));
             }
 
             if (component.MolPct is < 0m or > 100m)
             {
-                throw Invalid(ComponentRangeKey, $"Мол.% компонента «{code}» мусить бути від 0 до 100.",
+                throw Invalid(ComponentRangeKey, $"The mol% of component '{code}' must be from 0 to 100.",
                     ("component", code), ("value", Text(component.MolPct)));
             }
 
@@ -111,7 +111,7 @@ public static class GasCompositionValidation
         if ((noComposition || Math.Abs(sum - 100m) > GasCompositionRules.SumTolerance) && !values.AcceptSumDeviation)
         {
             throw Invalid(SumDeviationKey,
-                $"Σ мол.% = {Text(sum)} — поза 100 ± {Text(GasCompositionRules.SumTolerance)}. Виправте склад або підтвердьте збереження.",
+                $"Sum of mol% = {Text(sum)} - outside 100 +/- {Text(GasCompositionRules.SumTolerance)}. Fix the composition or confirm saving.",
                 ("sum", Text(sum)));
         }
 

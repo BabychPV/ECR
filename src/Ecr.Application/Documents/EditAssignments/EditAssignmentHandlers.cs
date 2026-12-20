@@ -360,7 +360,7 @@ public sealed class UpsertEditAssignmentHandler(
         if (!EditAssignment.IsAssignableLevel(level))
         {
             throw EditAssignmentAccess.Invalid(
-                "err.ECR-REQ-0422.editAssignmentLevelSliceInvalid", "Рівень учасника — Read, Write, Submit або Approve.");
+                "err.ECR-REQ-0422.editAssignmentLevelSliceInvalid", "The participant level is Read, Write, Submit or Approve.");
         }
 
         if (level != GrantLevel.Write && (slice.MonthNumber is not null || slice.PeriodKey is not null))
@@ -375,7 +375,7 @@ public sealed class UpsertEditAssignmentHandler(
         var note = request.Note?.Trim();
         if (note is { Length: > EditAssignment.MaxNoteLength })
         {
-            throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentNoteTooLong", "Інструкція довша за 500 символів.");
+            throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentNoteTooLong", "The instruction is longer than 500 characters.");
         }
 
         var recipientIds = (request.RecipientUserIds ?? []).Distinct().ToList();
@@ -386,7 +386,7 @@ public sealed class UpsertEditAssignmentHandler(
 
         if (recipientIds.Count > EditAssignment.MaxRecipients)
         {
-            throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentTooManyRecipients", "У передачі забагато виконавців.");
+            throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentTooManyRecipients", "Too many executors in the handover.");
         }
 
         // EA6-D2: термін дії — UTC, у майбутньому, не далі за стелю домену; повторно перевіряється під
@@ -428,7 +428,7 @@ public sealed class UpsertEditAssignmentHandler(
         if (appliedSet is null && request.AppliedSetId is { } setId)
         {
             var set = await sets.FindAsync(userId, setId, ct).ConfigureAwait(false)
-                ?? throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editorSetNotFound", "Набору виконавців не знайдено.");
+                ?? throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editorSetNotFound", "Executor set not found.");
             appliedSet = new AppliedSetSnapshot(set.Id, set.Name);
         }
 
@@ -459,7 +459,7 @@ public sealed class UpsertEditAssignmentHandler(
             if (own.Exceeds)
             {
                 throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentDelegationExceedsOwnRights",
-                    "Передавати можна лише комірки, які ви самі можете редагувати.",
+                    "You can hand over only cells that you can edit yourself.",
                     new Dictionary<string, object?> { ["sheetCodes"] = own.VisibleSheetCodes });
             }
         }
@@ -547,7 +547,7 @@ public sealed class UpsertEditAssignmentHandler(
 
                     if (await assignments.CountByDocumentAsync(documentId, innerCt).ConfigureAwait(false) >= EditAssignment.MaxPerDocument)
                     {
-                        throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentTooManyAssignments", "У документі забагато передач.");
+                        throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentTooManyAssignments", "Too many handovers in the document.");
                     }
 
                     var assignment = new EditAssignment(
@@ -722,7 +722,7 @@ public sealed class UpsertEditAssignmentHandler(
     private static bool IsUniqueViolation(Exception ex) => EditAssignmentAccess.IsUniqueViolation(ex);
 
     private static BusinessRuleException RecipientInvalid()
-        => EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentRecipientInvalid", "Одного з виконавців не можна призначити на цей документ.");
+        => EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentRecipientInvalid", "One of the executors cannot be assigned to this document.");
 
     private static string BuildAssignedBody(string documentKey, EditAssignment a, string? note)
     {
@@ -862,7 +862,7 @@ public sealed class FillEditAssignmentHandler(
         if (profile.IsSimulation || document.ProjectStatus == ProjectStatus.Archived || document.IsArchiving)
         {
             throw new AccessDeniedException(
-                Domain.Errors.ErrorCodes.AccessDenied, "Документ доступний лише для читання.",
+                Domain.Errors.ErrorCodes.AccessDenied, "The document is read-only.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-ACCS-0403.editAssignmentReadOnly" });
         }
 
@@ -963,7 +963,7 @@ public sealed class RecallEditAssignmentHandler(
         if (profile.IsSimulation || document.ProjectStatus == ProjectStatus.Archived || document.IsArchiving)
         {
             throw new AccessDeniedException(
-                Domain.Errors.ErrorCodes.AccessDenied, "Документ доступний лише для читання.",
+                Domain.Errors.ErrorCodes.AccessDenied, "The document is read-only.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-ACCS-0403.editAssignmentReadOnly" });
         }
 
@@ -1071,7 +1071,7 @@ public sealed class ValidateEditAssignmentHandler(
 
             if (!assignment.AllFilled)
             {
-                throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentNotAllFilled", "Валідувати можна лише після того, як усі виконавці заповнили зріз.");
+                throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentNotAllFilled", "Validation is possible only after all executors have filled the slice.");
             }
 
             assignment.Validate(userId, now);
@@ -1154,12 +1154,12 @@ public sealed class ReturnEditAssignmentHandler(
             : string.Concat(request.Reason.Select(c => char.IsControl(c) ? ' ' : c)).Trim();
         if (string.IsNullOrEmpty(reason))
         {
-            throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentReasonRequired", "Вкажіть причину повернення.");
+            throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentReasonRequired", "Specify the return reason.");
         }
 
         if (reason.Length > EditAssignment.MaxNoteLength)
         {
-            throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentReasonTooLong", "Причина довша за 500 символів.");
+            throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentReasonTooLong", "The reason is longer than 500 characters.");
         }
 
         var now = clock.UtcNow;
@@ -1186,7 +1186,7 @@ public sealed class ReturnEditAssignmentHandler(
                 var requested = request.UserIds.Distinct().ToList();
                 if (requested.Any(id => !members.ContainsKey(id)))
                 {
-                    throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentRecipientInvalid", "Одного з виконавців не можна призначити на цей документ.");
+                    throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentRecipientInvalid", "One of the executors cannot be assigned to this document.");
                 }
 
                 targets = [.. requested.Select(id => members[id])];
@@ -1295,7 +1295,7 @@ public sealed class ListEditAssignmentCandidatesHandler(
         var q = query?.Trim();
         if (string.IsNullOrEmpty(q) || q.Length < MinQueryLength)
         {
-            throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentQueryTooShort", "Запит має містити щонайменше два символи.");
+            throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentQueryTooShort", "The query must contain at least two characters.");
         }
 
         // ✎ D-443: учасником може стати користувач БЕЗ ролі на проєкт (надання саме дає видимість), тож кандидати —
@@ -1349,7 +1349,7 @@ public sealed class ListMyEditAssignmentsHandler(
         var wantOwner = string.IsNullOrEmpty(role) || string.Equals(role, "owner", StringComparison.OrdinalIgnoreCase);
         if (!wantAssignee && !wantOwner)
         {
-            throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentRoleInvalid", "Невідома роль фільтра.");
+            throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentRoleInvalid", "Unknown filter role.");
         }
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
