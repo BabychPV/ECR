@@ -1560,8 +1560,11 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     /// job on the target (absorption), parked jobs on done periods (they would be restored) and a waiting cell edit of the
     /// document (<see cref="EditFirstExclusion"/>) — any of them means "yield". Review #1366 MED: so does a job of another
     /// target available in the lane for <paramref name="yieldToQueuedAfter"/> or longer — it waits for a slot (free slots
-    /// claim a job at once, so an aged one means the pool, or its reserve, is busy). Otherwise only the payload changes;
-    /// the claim, lease and FIFO place stay.
+    /// claim a job at once, so an aged one means the pool, or its reserve, is busy). Re-review LOW: only a waiter the yield
+    /// can help counts — not a fan-out child (its cap counts children, which this job is not) and not a job of another
+    /// document that runs elsewhere (<see cref="DocumentExclusion"/>); one under the heavy ceiling does count, the yield
+    /// frees exactly that slot. Such a yield also gives up the chain's FIFO place (<c>AvailableAt</c> = now), so the waiter
+    /// is claimed before the continuation. Otherwise only the payload changes; the claim, lease and FIFO place stay.
     /// </remarks>
     public Task<bool> TryContinueInPlaceAsync(
         JobClaimToken claim, string payloadJson, int stepPeriod, TimeSpan yieldToQueuedAfter, CancellationToken ct)
@@ -1574,7 +1577,8 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             $"""
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
-            DECLARE @target nvarchar(200), @doc bigint, @cancel datetime2(3), @lane varchar({JobLanes.MaxLength}), @ok int = 0;
+            DECLARE @target nvarchar(200), @doc bigint, @cancel datetime2(3), @lane varchar({JobLanes.MaxLength}), @ok int = 0,
+                    @behindWaiter bit = 0;
             SELECT @target = TargetKey, @doc = DocumentId, @cancel = CancelRequestedAt, @lane = Lane, @ok = 1
             FROM itg.JobProgress WITH (UPDLOCK) {OwnedBy};
             IF @ok = 1 AND (@cancel IS NOT NULL
@@ -1587,13 +1591,23 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                       AND e.Lane = @editLane AND e.AvailableAt <= CAST(SYSUTCDATETIME() AS datetime2(3))))
                 OR EXISTS (
                     SELECT 1 FROM itg.JobProgress AS p WITH (INDEX(IX_JobProgress_Claim))
-                    WHERE {ParkedBy} AND TRY_CAST(JSON_VALUE(p.[Message], '$.p.period') AS int) <= @restoreThrough)
-                OR (@fairWaitMs > 0 AND EXISTS (
+                    WHERE {ParkedBy} AND TRY_CAST(JSON_VALUE(p.[Message], '$.p.period') AS int) <= @restoreThrough))
+                SET @ok = 0;
+            IF @ok = 1 AND (@fairWaitMs > 0 AND EXISTS (
                     SELECT 1 FROM itg.JobProgress AS f WITH (INDEX(IX_JobProgress_Claim))
                     WHERE f.Lane = @lane AND f.Lane IS NOT NULL AND f.[State] = 'Queued'
                       AND f.AvailableAt <= DATEADD(millisecond, -@fairWaitMs, CAST(SYSUTCDATETIME() AS datetime2(3)))
-                      AND ISNULL(f.TargetKey, N'') <> ISNULL(@target, N''))))
-                SET @ok = 0;
+                      AND ISNULL(f.TargetKey, N'') <> ISNULL(@target, N'')
+                      AND f.FanOutParentJobId IS NULL
+                      AND (f.DocumentId IS NULL OR f.DocumentId <= 0 OR f.DocumentId = @doc OR NOT EXISTS (
+                          SELECT 1 FROM itg.JobProgress AS r WITH (INDEX(IX_JobProgress_Document_Active))
+                          WHERE r.DocumentId = f.DocumentId AND r.DocumentId IS NOT NULL AND r.[State] = 'Running'
+                            AND r.Lane IN (@lane, @editLane)))))
+                -- The chain keeps its FIFO place on a continuation (review H2); a fairness yield gives it up, or the claim
+                -- would take this press again ahead of the waiter it yields to.
+                SELECT @ok = 0, @behindWaiter = 1;
+            IF @behindWaiter = 1
+                UPDATE itg.JobProgress SET AvailableAt = CAST(SYSUTCDATETIME() AS datetime2(3)) {OwnedBy};
             IF @ok = 1
                 UPDATE itg.JobProgress SET Payload = @nextPayload, UpdatedAt = @shown, HeartbeatAt = @shown {OwnedBy};
             COMMIT TRANSACTION;

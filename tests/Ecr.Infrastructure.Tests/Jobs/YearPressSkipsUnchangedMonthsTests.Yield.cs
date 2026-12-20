@@ -38,12 +38,19 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
 
         /// <summary>The same, with the fairness check off (control).</summary>
         OtherTargetCheckOff,
+
+        /// <summary>An aged fan-out child: the yield frees no room under its cap (control, re-review LOW).</summary>
+        AgedFanOutChild,
+
+        /// <summary>An aged job of a document that runs elsewhere: it cannot be claimed (control, re-review LOW).</summary>
+        AgedDocumentRunningElsewhere,
     }
 
     /// <summary>Each waiter makes the press yield; the controls do not.</summary>
     /// <remarks>
     /// MUTATIONS (each turns its row red): drop the cancel check; drop the same-target check; compare the parked period with
-    /// <c>&lt;</c> instead of <c>&lt;=</c> (ParkedOnDone); drop the fairness clause (OtherTargetAged).
+    /// <c>&lt;</c> instead of <c>&lt;=</c> (ParkedOnDone); drop the fairness clause (OtherTargetAged); drop the fan-out or the
+    /// running-document filter of that clause (AgedFanOutChild, AgedDocumentRunningElsewhere).
     /// </remarks>
     [Theory]
     [InlineData(Waiter.Nothing, true)]
@@ -53,6 +60,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     [InlineData(Waiter.ParkedLater, true)]
     [InlineData(Waiter.OtherTargetAged, false)]
     [InlineData(Waiter.OtherTargetCheckOff, true)]
+    [InlineData(Waiter.AgedFanOutChild, true)]
+    [InlineData(Waiter.AgedDocumentRunningElsewhere, true)]
     public async Task Крок_поступається_тому_хто_чекає(Waiter waiter, bool continues)
     {
         var (_, document) = await ArrangeAsync();
@@ -64,6 +73,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         Assert.NotNull(claim);
         var id = claim.Claim.JobId;
         var other = $"waiter-{Guid.NewGuid():N}";
+        var runner = $"runner-{Guid.NewGuid():N}";
 
         await using (var db = Sql.CreateContext())
         {
@@ -90,20 +100,37 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
                 case Waiter.OtherTargetAged or Waiter.OtherTargetCheckOff:
                     await InsertWaiterAsync(db, other, $"other-{other}", null, DateTime.UtcNow.AddMinutes(-1));
                     break;
+                case Waiter.AgedFanOutChild:
+                    await InsertWaiterAsync(
+                        db, other, $"other-{other}", null, DateTime.UtcNow.AddMinutes(-1), payload: """{"fanOutParentJobId":"parent"}""");
+                    break;
+                case Waiter.AgedDocumentRunningElsewhere:
+                    var foreignDocument = document.DocumentId + 1_000_000;
+                    await InsertWaiterAsync(db, other, $"other-{other}", null, DateTime.UtcNow.AddMinutes(-1), documentId: foreignDocument);
+                    await InsertWaiterAsync(
+                        db, runner, $"other-{runner}", null, DateTime.UtcNow.AddMinutes(-2), documentId: foreignDocument, state: "Running");
+                    break;
             }
         }
 
         try
         {
-            var fairness = waiter == Waiter.OtherTargetAged ? TimeSpan.FromSeconds(2) : TimeSpan.Zero;
+            var fairness = waiter is Waiter.OtherTargetAged or Waiter.AgedFanOutChild or Waiter.AgedDocumentRunningElsewhere
+                ? TimeSpan.FromSeconds(2)
+                : TimeSpan.Zero;
             var next = JsonSerializer.Serialize(PressPayload(document, 202602, full: true), Web);
+            var placeBefore = await FifoPlaceAsync(id);
             Assert.Equal(continues, await host.Queue.TryContinueInPlaceAsync(
                 claim.Claim, next, 202601, fairness, CancellationToken.None));
+
+            // A fairness yield gives up the chain's FIFO place, so the waiter is claimed before the continuation; the other
+            // yields keep it (review H2). MUTATION: keep AvailableAt on the fairness yield — red (OtherTargetAged).
+            Assert.Equal(waiter == Waiter.OtherTargetAged, await FifoPlaceAsync(id) > placeBefore);
         }
         finally
         {
             await using var cleanup = Sql.CreateContext();
-            await cleanup.Database.ExecuteSqlAsync($"DELETE FROM itg.JobProgress WHERE JobId IN ({other}, {id})");
+            await cleanup.Database.ExecuteSqlAsync($"DELETE FROM itg.JobProgress WHERE JobId IN ({other}, {runner}, {id})");
         }
     }
 
@@ -152,11 +179,21 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         }
     }
 
-    private static async Task InsertWaiterAsync(EcrDbContext db, string jobId, string? target, string? message, DateTime availableAt)
+    private async Task<DateTime> FifoPlaceAsync(string jobId)
+    {
+        await using var db = Sql.CreateContext();
+        return await db.Database
+            .SqlQuery<DateTime>($"SELECT AvailableAt AS [Value] FROM itg.JobProgress WHERE JobId = {jobId}")
+            .SingleAsync();
+    }
+
+    private static async Task InsertWaiterAsync(
+        EcrDbContext db, string jobId, string? target, string? message, DateTime availableAt, string? payload = null,
+        long? documentId = null, string state = "Queued")
         => await db.Database.ExecuteSqlAsync($"""
             INSERT INTO itg.JobProgress (JobId, JobCode, [State], [Percent], StartedAt, UpdatedAt, HeartbeatAt, CreatedAt,
-                                         TargetKey, [Message], Lane, AvailableAt, ReclaimCount)
-            VALUES ({jobId}, N'Test.Waiter', 'Queued', 0, SYSUTCDATETIME(), SYSUTCDATETIME(), SYSUTCDATETIME(), SYSUTCDATETIME(),
-                    {target}, {message}, {JobLanes.Recalc}, {availableAt}, 0)
+                                         TargetKey, [Message], Payload, DocumentId, Lane, AvailableAt, ReclaimCount)
+            VALUES ({jobId}, N'Test.Waiter', {state}, 0, SYSUTCDATETIME(), SYSUTCDATETIME(), SYSUTCDATETIME(), SYSUTCDATETIME(),
+                    {target}, {message}, {payload}, {documentId}, {JobLanes.Recalc}, {availableAt}, 0)
             """);
 }
