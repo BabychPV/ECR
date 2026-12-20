@@ -5,14 +5,14 @@ import type { PermitBinding, PermitPreviewWarning, SavePermitBindingRequest } fr
 import type { PermitTypeTable } from '../api/types';
 
 /*
- * Модель прив'язки таблиці аркуша до таблиці типу дозволу (Permits, PM-11): чиста логіка майстра, без React.
- * Перевірки дзеркалять серверні (`PermitBindingValidator`), але ЗАВЖДИ лише підказка: останнє слово за `422`.
+ * Model of binding a sheet table to a permit-type table (Permits, PM-11): pure wizard logic, no React.
+ * The checks mirror the server ones (`PermitBindingValidator`), but are ALWAYS only a hint: the last word is `422`.
  */
 
 export const BindingModes = ['Rows', 'Formulas'] as const;
 export type BindingMode = (typeof BindingModes)[number];
 
-/** Режим «рядки з дозволу» — єдиний, у якому документ має що оновлювати (DocumentTableDto.permitBinding.mode). */
+/** The "rows from permit" mode — the only one in which a document has something to update (DocumentTableDto.permitBinding.mode). */
 export const RowsMode: BindingMode = 'Rows';
 
 export const SelectionRules = ['ByFacilityPeriodEnd', 'FromHeaderLookup'] as const;
@@ -21,23 +21,23 @@ export type SelectionRule = (typeof SelectionRules)[number];
 export const BindingRoles = ['RowKey', 'Limit', 'Info'] as const;
 export type BindingRole = (typeof BindingRoles)[number];
 
-// Ролі СТОВПЦІВ прив'язки (не ролі RBAC; серверний еквівалент - PermitColumnRole): іменовані константи, а не
-// порівняння з рядком-літералом, яке сторож PrincipleTests сприймає як власний RBAC клієнта.
+// Roles of binding COLUMNS (not RBAC roles; the server equivalent is PermitColumnRole): named constants, not
+// a comparison with a string literal, which the PrincipleTests guard takes for the client's own RBAC.
 const RowKeyRole: BindingRole = 'RowKey';
 const LimitRole: BindingRole = 'Limit';
 
-/** Роль стовпця дозволу в зіставленні; `None` — стовпець не використовується. */
+/** Role of a permit column in the mapping; `None` — the column is not used. */
 export type MappingRole = BindingRole | 'None';
 
-/** Один стовпець таблиці дозволу в зіставленні. */
+/** One permit table column in the mapping. */
 export interface MappingRow {
   readonly fieldCode: string;
   readonly role: MappingRole;
-  /** Стовпець аркуша (`TemplateColumnDto.id`); `null`, доки не обрано. */
+  /** Sheet column (`TemplateColumnDto.id`); `null` until chosen. */
   readonly sheetColumnId: number | null;
 }
 
-/** Чернетка майстра. */
+/** Wizard draft. */
 export interface BindingDraft {
   readonly permitTypeCode: string;
   readonly permitTableCode: string;
@@ -47,7 +47,7 @@ export interface BindingDraft {
   readonly mapping: readonly MappingRow[];
 }
 
-/** Стовпець аркуша, як його віддає структура версії (потрібне для зіставлення). */
+/** Sheet column as the version structure returns it (needed for the mapping). */
 export interface SheetColumnRef {
   readonly id: number;
   readonly code: string;
@@ -55,16 +55,16 @@ export interface SheetColumnRef {
   readonly name: string;
 }
 
-/** Таблиця аркуша, до якої прив'язують. */
+/** Sheet table being bound to. */
 export interface SheetTableRef {
   readonly id: number;
   readonly code: string;
-  /** `Fixed` | `Dynamic` | `Mixed` (режим рядків структури). */
+  /** `Fixed` | `Dynamic` | `Mixed` (structure row mode). */
   readonly rowMode: string;
   readonly columns: readonly SheetColumnRef[];
 }
 
-/** Таблиця структури версії → довідка для зіставлення (назви стовпців — мовою користувача, інакше код). */
+/** Version structure table → reference for the mapping (column names in the user's language, otherwise the code). */
 export function sheetRefOf(table: TemplateTable): SheetTableRef {
   return {
     id: table.id,
@@ -79,7 +79,7 @@ export function sheetRefOf(table: TemplateTable): SheetTableRef {
   };
 }
 
-/** Коди, за якими стовпець дозволу пропонується як «Limit» (макет: `LIMIT_CODES` + слово «limit»). */
+/** Codes by which a permit column is suggested as "Limit" (mockup: `LIMIT_CODES` + the word "limit"). */
 const LimitCodes: readonly string[] = ['Emission_t_year', 'Permitted_t_year', 'Annual', 'Permissible_mg_dm3'];
 
 export const emptyDraft = (): BindingDraft => ({
@@ -91,7 +91,7 @@ export const emptyDraft = (): BindingDraft => ({
   mapping: [],
 });
 
-/** Код прив'язки: унікальний у системі, тож береться з `Id` таблиці версії та її коду. */
+/** Binding code: unique in the system, so taken from the version table `Id` and its code. */
 export function bindingCodeFor(table: { readonly id: number; readonly code: string }): string {
   return `PB${String(table.id)}_${table.code}`.slice(0, 64);
 }
@@ -99,8 +99,8 @@ export function bindingCodeFor(table: { readonly id: number; readonly code: stri
 const sameCode = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
 /**
- * Пропонована розкладка стовпців (макет, `defaultMap`): ключі рядка → `RowKey`, відомий стовпець ліміту → `Limit`,
- * решта збігів за кодом → `Info`; без збігу за кодом стовпець лишається невикористаним.
+ * Suggested column layout (mockup, `defaultMap`): row keys → `RowKey`, a known limit column → `Limit`,
+ * other code matches → `Info`; without a code match the column stays unused.
  */
 export function suggestMapping(permitTable: PermitTypeTable, sheet: SheetTableRef): MappingRow[] {
   const used = new Set<number>();
@@ -123,8 +123,8 @@ export function suggestMapping(permitTable: PermitTypeTable, sheet: SheetTableRe
 }
 
 /**
- * Розкладка для кроку «Columns»: порожня — пропозиція (`suggestMapping`); інакше (правка наявної прив'язки) —
- * наявні рядки лишаються, а стовпці дозволу, яких там не було, додаються невикористаними, у порядку таблиці.
+ * Layout for the "Columns" step: empty — the suggestion (`suggestMapping`); otherwise (editing an existing binding) —
+ * existing rows stay, and permit columns that were not there are added as unused, in table order.
  */
 export function completeMapping(permitTable: PermitTypeTable, current: readonly MappingRow[], sheet: SheetTableRef): MappingRow[] {
   if (current.length === 0) return suggestMapping(permitTable, sheet);
@@ -136,7 +136,7 @@ export function completeMapping(permitTable: PermitTypeTable, current: readonly 
     .map((column) => byField.get(column.code) ?? { fieldCode: column.code, role: 'None' as const, sheetColumnId: null });
 }
 
-/** Що не так із зіставленням; `null` — гаразд. `fieldCode`/`columnCode` — для підпису. */
+/** What is wrong with the mapping; `null` — fine. `fieldCode`/`columnCode` — for the label. */
 export type MappingProblem =
   | { readonly kind: 'noColumn'; readonly fieldCode: string }
   | { readonly kind: 'duplicateColumn'; readonly columnCode: string }
@@ -144,7 +144,7 @@ export type MappingProblem =
   | { readonly kind: 'noRowKey' }
   | { readonly kind: 'manyLimits' };
 
-/** Перевірка зіставлення режиму `Rows` (дзеркало `bindingNoRowKey`, `bindingManyLimits`, `bindingNotReadOnly`…). */
+/** Validation of a `Rows`-mode mapping (mirror of `bindingNoRowKey`, `bindingManyLimits`, `bindingNotReadOnly`…). */
 export function mappingProblem(draft: BindingDraft, sheet: SheetTableRef): MappingProblem | null {
   if (draft.mode !== 'Rows') return null;
 
@@ -164,20 +164,20 @@ export function mappingProblem(draft: BindingDraft, sheet: SheetTableRef): Mappi
   return null;
 }
 
-/** Що не так із вибором таблиці й правила; `null` — гаразд. */
+/** What is wrong with the table and rule choice; `null` — fine. */
 export type DraftProblem = 'typeRequired' | 'tableRequired' | 'headerFieldRequired' | 'rowsNeedDynamic';
 
 export function draftProblem(draft: BindingDraft, sheet: SheetTableRef): DraftProblem | null {
   if (draft.permitTypeCode.length === 0) return 'typeRequired';
   if (draft.permitTableCode.length === 0) return 'tableRequired';
   if (draft.selectionRule === 'FromHeaderLookup' && draft.headerFieldDefId === null) return 'headerFieldRequired';
-  // Дзеркало `bindingRowsNeedDynamic`: рядки з дозволу — лише в `Dynamic`/`Mixed`.
+  // Mirror of `bindingRowsNeedDynamic`: rows from a permit — only in `Dynamic`/`Mixed`.
   if (draft.mode === 'Rows' && sheet.rowMode === 'Fixed') return 'rowsNeedDynamic';
 
   return null;
 }
 
-/** Тіло `PUT`: у режимі `Formulas` стовпців немає, поле шапки — лише для `FromHeaderLookup`. */
+/** `PUT` body: in `Formulas` mode there are no columns, the header field — only for `FromHeaderLookup`. */
 export function toRequest(draft: BindingDraft, sheet: SheetTableRef): SavePermitBindingRequest {
   const columns =
     draft.mode === 'Formulas'
@@ -200,7 +200,7 @@ export function toRequest(draft: BindingDraft, sheet: SheetTableRef): SavePermit
 
 const isRole = (value: string): value is BindingRole => (BindingRoles as readonly string[]).includes(value);
 
-/** Чернетка з наявної прив'язки (правка). Невідома роль із сервера стає `Info`. */
+/** Draft from an existing binding (edit). An unknown role from the server becomes `Info`. */
 export function draftOfBinding(binding: PermitBinding, permitTable: PermitTypeTable | undefined): BindingDraft {
   const byField = new Map(binding.columns.map((column) => [column.permitFieldCode, column] as const));
   const fields = permitTable === undefined ? binding.columns.map((column) => column.permitFieldCode) : [...permitTable.columns].sort((a, b) => a.order - b.order).map((column) => column.code);
@@ -221,14 +221,14 @@ export function draftOfBinding(binding: PermitBinding, permitTable: PermitTypeTa
   };
 }
 
-/** Причина «дозволу немає»: `reasonIfNone` сервера; невідома стає `other`. */
+/** Reason for "no permit": the server `reasonIfNone`; an unknown one becomes `other`. */
 export type NoPermitReason = 'noFacility' | 'noPermit' | 'headerEmpty' | 'headerUnknown' | 'other';
 
 export function reasonKind(reason: string | null): NoPermitReason {
   return reason === 'noFacility' || reason === 'noPermit' || reason === 'headerEmpty' || reason === 'headerUnknown' ? reason : 'other';
 }
 
-/** Відомі випадки попереджень перегляду й оновлення; невідомий стає `other`. */
+/** Known cases of view and update warnings; an unknown one becomes `other`. */
 export type WarningKind =
   | 'inactive'
   | 'formulasMode'
@@ -247,7 +247,7 @@ export type WarningKind =
   | 'periodClosed'
   | 'other';
 
-/** Випадок попередження за хвостом його коду (`binding.warning.inactive` → `inactive`). */
+/** Warning case by the tail of its code (`binding.warning.inactive` → `inactive`). */
 export function warningKind(warning: PermitPreviewWarning): WarningKind {
   const tail = warning.code.slice(warning.code.lastIndexOf('.') + 1);
   switch (tail) {
@@ -264,7 +264,7 @@ export function warningKind(warning: PermitPreviewWarning): WarningKind {
     case 'rowDeleted':
     case 'cellNotFromPermit':
     case 'periodUnknown':
-    // CL-30: `PermitBindingService` віддає `binding.warning.periodClosed`; без цього випадку - «other».
+    // CL-30: `PermitBindingService` returns `binding.warning.periodClosed`; without this case - "other".
     case 'periodClosed':
       return tail;
     case 'permitNotValidAtPeriodEnd':
@@ -275,13 +275,13 @@ export function warningKind(warning: PermitPreviewWarning): WarningKind {
       return 'other';
   }
 }
-/** Підсумок «Оновити з дозволу» для показу: числа та ключі, без тексту. */
+/** Summary of "Update from permit" for display: numbers and keys, no text. */
 export interface RefreshSummary {
   readonly added: number;
   readonly updated: number;
   readonly keptKeys: readonly string[];
   readonly warnings: readonly PermitPreviewWarning[];
-  /** Нічого не змінилось і нічого не лишилось «поза дозволом». */
+  /** Nothing changed and nothing is left "outside the permit". */
   readonly unchanged: boolean;
 }
 

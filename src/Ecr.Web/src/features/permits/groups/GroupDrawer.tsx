@@ -43,32 +43,32 @@ const FormId = 'permit-group-form';
 type FieldErrors = Partial<Record<GroupField | 'description', string>>;
 
 export interface GroupDrawerProps {
-  /** Група, що редагується; `null` - нова. */
+  /** The group being edited; `null` - new. */
   readonly group: PermitGroupDto | null;
-  /** Право керувати групами (`Permit.EditType`, без симуляції); без нього шторка лише для читання. */
+  /** Right to manage groups (`Permit.EditType`, without simulation); without it the drawer is read-only. */
   readonly canEdit: boolean;
   /**
-   * Чи є в шторці незбережене, що не можна кинути мовчки (`guarded`): сторінка питає «Discard», коли людина
-   * клікає по рядку ІНШОГО запису (на широкому екрані без затемнення), бо шторка перемонтується `key={code}`.
+   * Whether the drawer holds something unsaved that cannot be dropped silently (`guarded`): the page asks "Discard" when the person
+   * clicks a row of ANOTHER record (on a wide screen without dimming), because the drawer remounts by `key={code}`.
    */
   readonly onDirtyChange?: (dirty: boolean) => void;
   /**
-   * Сторінка просить перемкнутися на інший запис, а тут незбережене: показуємо те саме підтвердження «Discard» ТУТ, у
-   * шторці (окремий модальний на сторінці опинявся під шторкою й не діставав кліків - живий e2e); рішення людини
-   * повертається в `onSwitchAnswer`.
+   * The page asks to switch to another record while there is unsaved content here: we show the same "Discard" confirmation HERE, in
+   * the drawer (a separate modal on the page ended up under the drawer and got no clicks - live e2e); the person's decision
+   * returns in `onSwitchAnswer`.
    */
   readonly switchRequested?: boolean;
   readonly onSwitchAnswer?: (discard: boolean) => void;
 }
 
 /**
- * Шторка «New / Edit group» (макет екрана Groups немає: нейтральний дефолт за аналогією зі шторкою списків, KIT §6.9,
- * поля - KIT §6.8). Назва й опис мовами каталогу, код (лише при створенні), активність, склад - опубліковані типи.
+ * The "New / Edit group" drawer (there is no Groups screen mockup: a neutral default by analogy with the lists drawer, KIT §6.9,
+ * fields - KIT §6.8). Name and description in the catalog languages, code (only on creation), activity, composition - published types.
  *
- * ⛔ Токен `rowVersion` береться при відкритті шторки і оновлюється лише після власного збереження чи після
- * `409 ECR-PRM-4099`: фонове перечитання переліку не підміняє його, інакше чужа правка була б мовчки перезаписана.
- * ⚠ Збереження існуючої групи - до двох запитів (`PUT permit-groups/{code}` для назви/опису/активності і
- * `PUT …/types` для складу); другий іде з токеном, який повернув перший.
+ * ⛔ The `rowVersion` token is taken when the drawer opens and is updated only after its own save or after
+ * `409 ECR-PRM-4099`: a background re-read of the list does not replace it, otherwise someone else's edit would be silently overwritten.
+ * ⚠ Saving an existing group - up to two requests (`PUT permit-groups/{code}` for name/description/activity and
+ * `PUT …/types` for the composition); the second goes with the token the first returned.
  */
 export function GroupDrawer({ group, canEdit, onDirtyChange, switchRequested = false, onSwitchAnswer }: GroupDrawerProps): JSX.Element {
   const isNew = group === null;
@@ -92,7 +92,7 @@ export function GroupDrawer({ group, canEdit, onDirtyChange, switchRequested = f
   const saving = usePendingLoading(busy);
   const types = useAllPermitTypes();
 
-  // Опубліковані типи для вибору складу + типи, що вже в групі (навіть якщо в переліку їх не видно).
+  // Published types to pick the composition from + types already in the group (even if not visible in the list).
   const typeOptions = useMemo(() => {
     const published = (types.data ?? []).filter((item) => item.status === 'Published');
     const options = published.map((item) => ({ value: item.code, label: typeName(item, lang) }));
@@ -104,7 +104,7 @@ export function GroupDrawer({ group, canEdit, onDirtyChange, switchRequested = f
     return [...options, ...extra];
   }, [types.data, group, lang]);
 
-  // Шторка змонтована вже відкритою: на широкому екрані пастки фокуса немає, тож ставимо фокус на перше поле сами.
+  // The drawer is mounted already open: on a wide screen there is no focus trap, so we focus the first field ourselves.
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const root = [...document.querySelectorAll<HTMLElement>('[data-panel]')].find((element) => element.getAttribute('data-panel') === panelId);
@@ -119,12 +119,12 @@ export function GroupDrawer({ group, canEdit, onDirtyChange, switchRequested = f
 
   const used = group !== null && isGroupUsed(group);
   const dirty = metaChanged(draft, original) || typesChanged(draft, original) || (isNew && draft.code !== '');
-  // Тип прибрано зі складу використовуваної групи: значення, вже введені в документах, лишаються (сервер перевіряє лише змінені).
+  // A type removed from the composition of a used group: values already entered in documents stay (the server checks only the changed ones).
   const compositionShrunk = !isNew && used && original.typeCodes.some((code) => !draft.typeCodes.includes(code));
 
-  // ⛔ B145b: шторка, що вже закрила себе (`?panel=` прибрано), не зберігає вдруге. Зонд на
-  // сторінці: між відповіддю сервера і зняттям шторки з дерева форма ще в DOM, `busy` уже `false`, код нової групи на
-  // місці — другий сабміт слав другий `POST /permit-groups` з тим самим тілом. Ref, а не стан: синхронно, без перерендеру.
+  // ⛔ B145b: a drawer that already closed itself (`?panel=` removed) does not save a second time. Probe on
+  // the page: between the server response and removal of the drawer from the tree the form is still in the DOM, `busy` is already `false`, the new group code is
+  // in place — the second submit sent a second `POST /permit-groups` with the same body. A ref, not state: synchronous, without a re-render.
   const leaving = useRef(false);
 
   function close(): void {
@@ -132,8 +132,8 @@ export function GroupDrawer({ group, canEdit, onDirtyChange, switchRequested = f
     setPanel(null);
   }
 
-  // Вийти з незбереженим - лише через підтвердження «Discard» (Esc, хрестик, затемнення й Cancel); чиста форма закривається одразу.
-  // ⛔ Не `onExitUnsaved => false` без підтвердження: введене пропало б мовчки (клас дефекту «Assign month»).
+  // Leaving with unsaved content - only via the "Discard" confirmation (Esc, cross, dimming and Cancel); a clean form closes at once.
+  // ⛔ Not `onExitUnsaved => false` without confirmation: the input would vanish silently (defect class "Assign month").
   const guarded = canEdit && dirty && !busy;
   useDirtyDrawerExit(panelId, guarded && !confirmingDelete && !discarding && !switchRequested, () => setDiscarding(true));
 
@@ -151,20 +151,20 @@ export function GroupDrawer({ group, canEdit, onDirtyChange, switchRequested = f
   }
 
   function change(next: Partial<GroupDraft>, field?: GroupField | 'description'): void {
-    // B145b: правка після закриття можлива лише в шторці, яку відкрили знову до зняття з дерева, — вона знову зберігає.
+    // B145b: an edit after closing is possible only in a drawer reopened before removal from the tree — it saves again.
     leaving.current = false;
     setDraft((current) => ({ ...current, ...next }));
     if (field !== undefined) setErrors((current) => ({ ...current, [field]: undefined }));
     setFormError(null);
   }
 
-  /** Відмова сервера: поле з `messageKey`, інакше смуга у формі; конкурентність і «групи немає» - окремо. */
+  /** Server refusal: the field with `messageKey`, otherwise a strip in the form; concurrency and "no group" - separately. */
   async function fail(error: unknown): Promise<void> {
     const info = messageKeyOf(error);
     const code = error instanceof EcrApiError ? error.problem.errorCode : '';
 
     if (code === GroupErrorCodes.conflict && group !== null) {
-      // Хтось змінив групу: показуємо причину й підтягуємо свіжий стан (токен + поля); правку людина повторює.
+      // Someone changed the group: show the reason and pull the fresh state (token + fields); the person repeats the edit.
       showApiError(error);
       try {
         const fresh = await getPermitGroup(group.code);
@@ -244,19 +244,19 @@ export function GroupDrawer({ group, canEdit, onDirtyChange, switchRequested = f
 
   function confirmDelete(): void {
     if (group === null) return;
-    // Сусіда беремо ДО запиту: після видалення рядка в переліку вже немає.
+    // Take the neighbour BEFORE the request: after deleting the row it is no longer in the list.
     const neighbour = neighbourOf(group.code);
     remove.mutate(group.code, {
       onSuccess: () => {
         setConfirmingDelete(false);
         showDone(t('permits.groups.drawer.deleted', { name: groupName(group, lang) }));
         close();
-        // Рядок-відкривач зник: без цього фокус падав на BODY (AU13 P3).
+        // The opener row disappeared: without this focus fell to BODY (AU13 P3).
         focusAfterDelete(group.code, neighbour);
       },
       onError: (error) => {
         setConfirmingDelete(false);
-        // `409 ECR-PRM-4098` (використовується) і решта: людське повідомлення за `messageKey`; перелік перечитаний хуком.
+        // `409 ECR-PRM-4098` (in use) and the rest: a human message by `messageKey`; the list is re-read by the hook.
         showApiError(error);
       },
     });
@@ -272,8 +272,8 @@ export function GroupDrawer({ group, canEdit, onDirtyChange, switchRequested = f
       subtitle={isNew ? undefined : group.code}
       closeLabel={t('permits.groups.drawer.close')}
       size="lg"
-      // Esc у підтвердженні видалення закриває лише його (обидва Modal слухають keydown на window).
-      // З незбереженим Esc обробляє `useDirtyDrawerExit` (підтвердження), а не шторка.
+      // Esc in the delete confirmation closes only it (both Modals listen to keydown on window).
+      // With unsaved content Esc is handled by `useDirtyDrawerExit` (confirmation), not the drawer.
       closeOnEscape={!confirmingDelete && !guarded}
       footer={
         canEdit ? (

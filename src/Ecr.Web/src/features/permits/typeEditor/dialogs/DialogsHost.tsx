@@ -15,15 +15,15 @@ import { DeleteTableDialog } from './DeleteTableDialog';
 import { TypeEditorDialogs } from './TypeEditorDialogs';
 
 /**
- * Діалоги конструктора типу, підключені до стану сторінки (`useTypeEditorApi`).
+ * Designer dialogs of the type, connected to the page state (`useTypeEditorApi`).
  *
- * - Діалоги бачать тип СЕРВЕРА з накладеною робочою копією (`typeWithDraft`), тож лічильники,
- *   перелік таблиць і перевірка «таблиць немає» відповідають екрану, а не останньому збереженню.
- * - Локальна правка → `api.apply(draftModel…)`; чиста функція, що кинула `DraftModelError`, не
- *   валить сторінку: помилка показується тостом, копія лишається як була.
- * - Публікація й нова версія: `settle()` = `await api.flush()` і найсвіжіший тип із кешу (його
- *   `rowVersion` іде в запит); не збереглось — запиту немає. Відповідь сервера → `api.acceptServer`.
- * - Видалення типу чернетку не зберігає (вона все одно зникає) і веде на перелік типів.
+ * - The dialogs see the SERVER type with the working copy applied (`typeWithDraft`), so the counters,
+ *   the table list and the "no tables" check match the screen, not the last save.
+ * - A local edit → `api.apply(draftModel…)`; a pure function that threw `DraftModelError` does not
+ *   crash the page: the error is shown as a toast, the copy stays as it was.
+ * - Publish and new version: `settle()` = `await api.flush()` and the freshest type from the cache (its
+ *   `rowVersion` goes into the request); not saved — no request. The server response → `api.acceptServer`.
+ * - Deleting a type does not save the draft (it disappears anyway) and leads to the type list.
  */
 export function DialogsHost(): JSX.Element | null {
   const api = useTypeEditorApi();
@@ -37,16 +37,16 @@ export function DialogsHost(): JSX.Element | null {
   const open = readDialog(params);
   const mayEdit = useMayEditPermitTypes();
   const mayPublish = useMayPublishPermitTypes();
-  // «Видалити таблицю» живе тут, а не в TypeEditorDialogs: без права його теж не відкриваємо й чистимо адресу.
+  // "Delete table" lives here, not in TypeEditorDialogs: without the right we also do not open it and clean the address.
   const deniedDeleteTable = open?.id === 'delete-table' && !mayEdit;
   useEffect(() => {
     if (deniedDeleteTable) setParams(withoutDialog(latestParams.current), { replace: true });
   }, [deniedDeleteTable, setParams]);
 
-  // ⚠ «Delete type…» з меню переліку веде сюди вже з `?dialog=delete-type`: кнопки-виклику на цій сторінці немає, тож
-  // `useRestoreFocus` діалогу нічого не повертає і після Esc фокус падав на `BODY`. Коли хост зникає (діалог закрито), а
-  // фокус так і лишився на `BODY`, він іде на заголовок сторінки (`h1` з `tabIndex=-1`). `mounted` відсікає повторний
-  // запуск ефектів у StrictMode, а кнопку-виклик (якщо діалог відкрила кнопка цієї сторінки) не чіпає.
+  // ⚠ "Delete type…" from the list menu leads here already with `?dialog=delete-type`: there is no trigger button on this page, so
+  // the dialog's `useRestoreFocus` returns nothing and after Esc focus fell to `BODY`. When the host disappears (the dialog is closed) and
+  // focus remained on `BODY`, it goes to the page heading (`h1` with `tabIndex=-1`). `mounted` cuts off a repeated
+  // run of effects in StrictMode, and the trigger button (if the dialog was opened by this page's button) is not touched.
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -59,7 +59,7 @@ export function DialogsHost(): JSX.Element | null {
     };
   }, []);
 
-  // Вибір щойно доданої таблиці, що чекає зникнення `?dialog=` з адреси; зникає разом із хостом.
+  // Selection of the just-added table, waiting for `?dialog=` to leave the address; disappears together with the host.
   const pendingSelect = useRef<string | null>(null);
   const applyPendingSelect = (from: URLSearchParams): void => {
     const code = pendingSelect.current;
@@ -72,7 +72,7 @@ export function DialogsHost(): JSX.Element | null {
   };
   useEffect(() => {
     if (open === null) applyPendingSelect(params);
-    // Лише за зміною адреси: `applyPendingSelect` читає refs.
+    // Only on address change: `applyPendingSelect` reads refs.
   }, [params]);
 
   const settle = async (): Promise<PermitType | null> => {
@@ -104,14 +104,14 @@ export function DialogsHost(): JSX.Element | null {
         onTypeReplaced={api.acceptServer}
         onReload={() => void api.reload()}
         onDeleted={() => {
-          // Чернетка типу зникає разом із ним: без цього запобіжник незбережених правок зупинив би перехід.
+          // The type draft disappears with it: without this the unsaved-edits guard would stop the navigation.
           api.acceptServer(api.type);
           void navigate(PermitsPaths.types);
         }}
         onSelectTable={(code) => {
-          // ⚠ Адресу НЕ пишемо тут: діалог закриває себе тим самим тактом, а `latestParams` оновлюється лише
-          // рендером (навігація react-router іде через `startTransition`) — запис із застарілих параметрів
-          // повернув би `?dialog=` назад. Вибір чекає, доки в адресі діалогу вже немає (ефект нижче).
+          // ⚠ We do NOT write the address here: the dialog closes itself in the same tick, and `latestParams` is updated only by
+          // a render (react-router navigation goes through `startTransition`) — writing from stale parameters
+          // would put `?dialog=` back. The selection waits until the address no longer has the dialog (effect below).
           pendingSelect.current = code;
           if (readDialog(latestParams.current) === null) applyPendingSelect(latestParams.current);
         }}

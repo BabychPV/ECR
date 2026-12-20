@@ -6,8 +6,8 @@ type DocumentSummary = components['schemas']['DocumentSummary'];
 type DocumentSourceTemplate = components['schemas']['DocumentSourceTemplateDto'];
 
 /**
- * ✎ no-hardcode-templates PR9d (людина 14.12: «надалі ми не маємо мати хардкоду»): шаблони-джерела документа — з сервера
- * (ребра `DOCVALUE` графа залежностей), а не код шаблону в клієнті. За Id шаблону; порожньо — документ джерел не читає.
+ * ✎ no-hardcode-templates PR9d (human 14.12: "going forward we must have no hardcode"): the source templates of a document — from the server
+ * (`DOCVALUE` edges of the dependency graph), not a template code in the client. By template Id; empty — the document reads no sources.
  */
 async function sourceTemplatesOf(documentId: number): Promise<string[]> {
   const templates = await apiFetch<DocumentSourceTemplate[]>(
@@ -17,14 +17,14 @@ async function sourceTemplatesOf(documentId: number): Promise<string[]> {
   return templates.map((template) => template.templateCode);
 }
 
-/** ✎ B109: розмір сторінки запиту — стеля сервера; документів HSE400 за рік зазвичай одиниці, тож це один запит. */
+/** ✎ B109: request page size — the server ceiling; HSE400 documents per year are usually a handful, so this is one request. */
 const PageSize = 500;
 
 /**
- * ✎ B93 (c): який документ року відкрити, коли їх кілька, — явне правило, а не порядок переліку:
- * 1) не сам поточний документ; 2) спершу документ, що має період панелі (`periodStates` містить `periodKey` — перехід
- * відкриває саме цей період); 3) далі найменший Id (найстаріший документ року). Проєкт поточного документа перевіряється
- * першим ще до цього правила (див. `findSourceDocument`), рік — фільтр сервера `year`.
+ * ✎ B93 (c): which document of the year to open when there are several — an explicit rule, not list order:
+ * 1) not the current document itself; 2) first a document that has the panel period (`periodStates` contains `periodKey` — the jump
+ * opens exactly this period); 3) then the smallest Id (the oldest document of the year). The project of the current document is checked
+ * first, even before this rule (see `findSourceDocument`), the year — the server filter `year`.
  */
 function pickDocument(
   items: readonly Pick<DocumentSummary, 'id' | 'periodStates'>[],
@@ -42,7 +42,7 @@ function pickDocument(
   return Math.min(...pool.map((item) => item.id));
 }
 
-/** Усі видимі документи шаблону року — фільтр сервера `templateCode` (зазвичай одна сторінка, отже один запит). */
+/** All visible documents of the year's template — the server filter `templateCode` (usually one page, hence one request). */
 async function documentsOf(templateCode: string, year: number): Promise<DocumentSummary[]> {
   const items: DocumentSummary[] = [];
   let cursor: string | null = null;
@@ -56,22 +56,22 @@ async function documentsOf(templateCode: string, year: number): Promise<Document
 }
 
 /**
- * ✎ B78 F13 P3-2: документ HSE400 для «Відкрити HSE400» — за КОДОМ ШАБЛОНУ, а не першим збігом пошуку «HSE400».
+ * ✎ B78 F13 P3-2: the HSE400 document for "Open HSE400" — by TEMPLATE CODE, not the first match of the "HSE400" search.
  *
- * ✎ B109: ОДИН запит `GET /documents?year=&templateCode=HSE400` замість шкал проєктів порціями (B93 b): сервер бере
- * версію шаблону, ЧИННУ в році (остання з `fromPeriodKey` ≤ кінця року, D-511), і шаблон самого документа, у межах
- * видимості читача. Правило вибору незмінне (D-511): спершу проєкт поточного документа, далі решта; у межах кожного —
- * `pickDocument` (не поточний → з періодом панелі → найменший Id).
+ * ✎ B109: ONE request `GET /documents?year=&templateCode=HSE400` instead of project scales in portions (B93 b): the server takes
+ * the template version IN FORCE in the year (the last with `fromPeriodKey` ≤ end of year, D-511) and the template of the document itself, within
+ * the reader's visibility. The selection rule is unchanged (D-511): first the project of the current document, then the rest; within each —
+ * `pickDocument` (not current → with the panel period → smallest Id).
  *
- * ✎ no-hardcode-templates PR9d: шаблон — не константа клієнта, а шаблони-джерела документа з сервера
- * (`GET /documents/{id}/source-templates`, ребра `DOCVALUE`); кілька — за порядком сервера, перший із документом.
- * ✎ PR11 (огляд L #1286): причина розрахунку знає СВІЙ шаблон-джерело (`sourceTemplateCode` помилки) — тоді шукається
- * лише документ цього шаблону, без запиту переліку джерел і без підміни іншим джерелом.
+ * ✎ no-hardcode-templates PR9d: the template is not a client constant but the document's source templates from the server
+ * (`GET /documents/{id}/source-templates`, `DOCVALUE` edges); several — in server order, the first with a document.
+ * ✎ PR11 (review L #1286): a calculation cause knows ITS source template (`sourceTemplateCode` of the error) — then only
+ * a document of this template is searched, without a request for the list of sources and without substituting another source.
  *
- * @param periodKey Період панелі — перевага документу з цим періодом (`pickDocument`); `null` — без переваги.
- * @param templateCode Шаблон-джерело причини (з сервера); `null` — усі джерела документа за порядком сервера.
- * @returns Id документа; `null` — такого документа немає (або він читачеві невидимий, або джерел немає). Відмова API —
- * виняток.
+ * @param periodKey Panel period — preference for the document with this period (`pickDocument`); `null` — no preference.
+ * @param templateCode The cause's source template (from the server); `null` — all sources of the document in server order.
+ * @returns Document Id; `null` — there is no such document (or it is invisible to the reader, or there are no sources). An API refusal is
+ * an exception.
  */
 export async function findSourceDocument(
   currentProjectId: number | null,

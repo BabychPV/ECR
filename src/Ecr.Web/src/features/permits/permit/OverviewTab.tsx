@@ -19,7 +19,7 @@ function parseDay(value: string | null): number | null {
   return Number.isNaN(time) ? null : time;
 }
 
-/** Де сьогодні на лінії чинності, у відсотках (0..100); `null`, якщо дат немає чи вікно порожнє. */
+/** Where today is on the validity line, in percent (0..100); `null` if there are no dates or the window is empty. */
 export function todayPercent(validFrom: string | null, validTo: string | null, today: string): number | null {
   const from = parseDay(validFrom);
   const to = parseDay(validTo);
@@ -148,9 +148,9 @@ export interface OverviewTabProps {
 }
 
 /**
- * Вкладка «Overview» (мокап `overview()`): смуги про чернетку / скорий кінець, шапка, лінія чинності, підсумки
- * таблиць, «Read by». Перевірок типу тут немає: сервер їх у `PermitDto` не віддає, і малювати «все гаразд» без
- * даних означало б збрехати.
+ * The "Overview" tab (mockup `overview()`): strips about a draft / approaching end, header, validity line, table
+ * totals, "Read by". There are no type checks here: the server does not return them in `PermitDto`, and drawing "all fine" without
+ * data would be a lie.
  */
 export function OverviewTab({ permit, caps, onActivate, onRenew }: OverviewTabProps): JSX.Element {
   const ending = expiringIn(permit);
@@ -178,8 +178,8 @@ export function OverviewTab({ permit, caps, onActivate, onRenew }: OverviewTabPr
         <Validity permit={permit} />
       </div>
       <Totals permit={permit} />
-      {/* «Read by» — аркуші з прив'язкою (PM-09): разом із прив'язками сховано прапорцем (PERMIT-USAGE п. 1); де дозвіл
-          обрано значенням, показує вкладка «Used in». */}
+      {/* "Read by" — sheets with a binding (PM-09): hidden together with the bindings by a flag (PERMIT-USAGE item 1); where a permit
+                    is chosen by value, the "Used in" tab shows it. */}
       {permitSheetBindingsEnabled() && <ReadBy permit={permit} />}
     </div>
   );

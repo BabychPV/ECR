@@ -65,7 +65,7 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
   const wasSingle = mark !== null && !mark.isSplit && (mark.cell?.parts ?? []).every((part) => part === null) ? initial[0] : null;
 
   const submit = (): void => {
-    // ⛔ B149 (KIT §6.9): спінер вмикається лише через 100 мс — другий сабміт слав другий PUT.
+    // ⛔ B149 (KIT §6.9): the spinner turns on only after 100 ms — the second submit sent a second PUT.
     if (save.isPending || mark === null || invalid.some(Boolean)) return;
     save.mutate(
       {
