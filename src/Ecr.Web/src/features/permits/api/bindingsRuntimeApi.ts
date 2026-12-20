@@ -1,18 +1,18 @@
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
-/** Підсумок «оновити з дозволу» (`POST /api/v1/documents/{documentId}/permit-bindings/{code}/refresh`). */
+/** Result of "refresh from permit" (`POST /api/v1/documents/{documentId}/permit-bindings/{code}/refresh`). */
 export type PermitRefreshResult = components['schemas']['PermitRefreshResultDto'];
 
 /*
- * ⛔ Адреса записана повністю (сторож `Кожна_дія_сервера_має_споживача_в_інтерфейсі` шукає літерал `/api/v1/…` разом із
- * методом поруч). Споживач — смуга «З дозволу» сторінки документа (Permits, PM-11).
+ * ⛔ The address is written out in full (the guard `Кожна_дія_сервера_має_споживача_в_інтерфейсі` looks for the literal `/api/v1/…` together with
+ * the method next to it). The consumer is the "From permit" strip of the document page (Permits, PM-11).
  */
 
 /**
- * Додає в таблицю документа нові рядки дозволу й оновлює ліміти та довідкові значення, не видаляючи рядків. Рядки, яких
- * у дозволі більше немає, лишаються й повертаються в `removedFromPermit`. Право — як на додавання рядка в цю таблицю;
- * закритий період, поданий чи затверджений аркуш — `403 ECR-ACCS-0403`; невідома прив'язка — `404 ECR-PRM-0404`.
+ * Adds new permit rows to the document table and updates limits and reference values, without deleting rows. Rows that
+ * are no longer in the permit stay and are returned in `removedFromPermit`. Right — as for adding a row to this table;
+ * closed period, submitted or approved sheet — `403 ECR-ACCS-0403`; unknown binding — `404 ECR-PRM-0404`.
  */
 export function refreshPermitBinding(documentId: number, code: string, periodKey: number): Promise<PermitRefreshResult> {
   return apiFetch<PermitRefreshResult>(

@@ -4,10 +4,10 @@ import { formatNumber } from '@/shared/format';
 import { t } from '@/shared/i18n';
 
 /*
- * Позначки рядка переліку документів — спільні для таблиці (`DocumentsPage`) і дошки
- * (`DocumentsBoard`, `UI-40`), щоб «пігулка» помилок і «око» були однакові в обох поданнях.
+ * Document list row marks — shared by the table (`DocumentsPage`) and the board
+ * (`DocumentsBoard`, `UI-40`), so the error "pill" and the "eye" are identical in both views.
  */
-/** Число відкритих помилок — червона «пігулка», як у макеті (`.count.bad`). */
+/** Number of open errors — a red "pill", as in the mockup (`.count.bad`). */
 export function IssueCount({ count }: { readonly count: number }): JSX.Element {
   return (
     <Badge
@@ -25,7 +25,7 @@ export function IssueCount({ count }: { readonly count: number }): JSX.Element {
   );
 }
 
-/** «Око» швидкого перегляду (`kit.js` → `I.eye`). */
+/** The quick-view "eye" (`kit.js` → `I.eye`). */
 export function EyeIcon(): JSX.Element {
   return (
     <svg

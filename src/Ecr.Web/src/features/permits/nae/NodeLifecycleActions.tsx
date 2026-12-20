@@ -13,8 +13,8 @@ import type { TreeNode } from '@/shared/ui/TreeEditor';
 import { canRestoreWithAncestors, parentRetiredOf, type ParentRetired } from './nodeLifecycle';
 
 /**
- * Підпис виду посилання з відмови `entryUsed` (`IRegistryStore.RegistryEntryHardReferences`). Ключі літеральні, щоб сторож
- * каталогу бачив кожен; невідомий вид (новіший сервер) - «Other», а не сирий код.
+ * Caption of the reference kind from the `entryUsed` refusal (`IRegistryStore.RegistryEntryHardReferences`). Keys are literal so the catalog
+ * guard sees each; an unknown kind (newer server) is "Other", not a raw code.
  */
 export function referenceKindLabel(kind: string): string {
   switch (kind) {
@@ -36,16 +36,16 @@ export function referenceKindLabel(kind: string): string {
 export interface NodeLifecycleActionsProps {
   readonly registryCode: string;
   readonly node: TreeNode;
-  /** Остаточно видалено: вузла більше немає, вибір у дереві знімається. */
+  /** Permanently deleted: the node no longer exists, the tree selection is cleared. */
   readonly onPurged: () => void;
 }
 
 /**
- * Закритий вузол структури NAE (людина 04.11): «Restore» повертає його в обіг, «Delete for good» видаляє фізично, якщо він
- * ніде не вживається. Видно лише на закритому вузлі (перемикач «Retired» у дереві), право - те саме, що й закрити.
+ * A closed NAE structure node (human 04.11): "Restore" returns it to circulation, "Delete for good" deletes it physically if it is
+ * not used anywhere. Visible only on a closed node (the "Retired" toggle in the tree), the right is the same as for closing.
  *
- * ⛔ Відмова не губиться в сповіщенні: закриті предки - біля кнопки з «Restore with parents»; «вживається» - у тому самому
- * діалозі підтвердження з розкладом за видами посилань (як `DeleteEntryDialog`), з недоступним підтвердженням.
+ * ⛔ A refusal is not lost in a notification: closed ancestors — next to the button with "Restore with parents"; "in use" — in the same
+ * confirmation dialog with a breakdown by reference kinds (like `DeleteEntryDialog`), with the confirmation disabled.
  */
 export function NodeLifecycleActions({ registryCode, node, onPurged }: NodeLifecycleActionsProps): JSX.Element {
   const queryClient = useQueryClient();
@@ -82,7 +82,7 @@ export function NodeLifecycleActions({ registryCode, node, onPurged }: NodeLifec
       onPurged();
     },
     onError: (error: unknown) => {
-      // «Вживається» лишається в діалозі; решта - сповіщенням.
+      // "In use" stays in the dialog; the rest — as a notification.
       if (entryReferences(error) === null) showApiError(error);
     },
   });

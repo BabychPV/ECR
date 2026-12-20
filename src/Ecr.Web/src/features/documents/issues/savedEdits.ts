@@ -1,20 +1,20 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * ✎ D-584 (людина 28.11: «виправив → пункт зник»): комірки, збережені ПІСЛЯ показаної перевірки.
+ * ✎ D-584 (human 28.11: "fixed → the item disappeared"): cells saved AFTER the shown check.
  *
- * Збереження (автозбереження документа й сітки, `applyPatchLocally`) кладе сюди свої комірки; Issues позначає зауваження
- * цих комірок «перевіряється знову» (у лічильник не йдуть), а сторінка тихо перевіряє документ ще раз (з паузою, як
- * автоперерахунок). Свіжий результат перевірки знімає позначки — `clearSavedCells` до номера, з яким її запустили.
+ * A save (document and grid autosave, `applyPatchLocally`) puts its cells here; Issues marks the remarks
+ * of these cells as "being re-checked" (not counted), and the page quietly re-checks the document (with a pause, like
+ * auto-recalculation). A fresh check result clears the marks — `clearSavedCells` up to the number it was started with.
  *
- * ⚠ Модульне сховище без залежностей: його пише чанк сітки, а читає лінивий інспектор (`D-132`).
+ * ⚠ A module-level store without dependencies: it is written by the grid chunk and read by the lazy inspector (`D-132`).
  */
 export interface SavedCell {
   readonly tableInstanceId: number;
   readonly periodKey: number;
   readonly rowKey: string;
   readonly columnCode: string;
-  /** Номер збереження — до якого номера знімати після перевірки. */
+  /** Save number — up to which number to clear after the check. */
   readonly seq: number;
 }
 
@@ -26,14 +26,14 @@ export interface SavedCells {
 const empty: SavedCells = { seq: 0, cells: [] };
 const byDocument = new Map<number, SavedCells>();
 /**
- * ✎ integ-issues-freshness AC-0: ті самі збереження, але до кінця ПЕРЕРАХУНКУ (а не перевірки): проблеми розрахунку
- * сервер віддає з останнього прогону, тож «Missing input» збереженої комірки застарілий, доки прогін не завершився.
- * Тиха перевірка (4 с) знімає лише свій перелік — перерахунок іде пізніше (~20 с) і знімає цей (`clearCalcSavedCells`).
+ * ✎ integ-issues-freshness AC-0: the same saves, but until the end of RECALCULATION (not the check): calculation problems
+ * are returned by the server from the last run, so a saved cell's "Missing input" is stale until the run finishes.
+ * The quiet check (4 s) clears only its own list — recalculation goes later (~20 s) and clears this one (`clearCalcSavedCells`).
  */
 const calcByDocument = new Map<number, SavedCells>();
 /**
- * ✎ integ-issues-stale-header AC-1: коли документ востаннє зберіг комірки (`Date.now()`) — чип розрахунку опитує
- * `calc-status`, доки сервер не покаже задачу автоперерахунку цієї правки (`useDocumentCalcStatus`).
+ * ✎ integ-issues-stale-header AC-1: when the document last saved cells (`Date.now()`) — the calculation chip polls
+ * `calc-status` until the server shows the auto-recalculation task of this edit (`useDocumentCalcStatus`).
  */
 const savedAtByDocument = new Map<number, number>();
 const listeners = new Set<() => void>();
@@ -50,7 +50,7 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-/** Збереження вдалося: ці комірки документа змінено. */
+/** The save succeeded: these document cells were changed. */
 export function noteSavedCells(
   documentId: number,
   tableInstanceId: number,
@@ -68,12 +68,12 @@ export function noteSavedCells(
   notify();
 }
 
-/** Коли документ востаннє зберіг комірки (`Date.now()`); `null` — у цій вкладці не зберігав. */
+/** When the document last saved cells (`Date.now()`); `null` — did not save in this tab. */
 export function lastSavedAtOf(documentId: number): number | null {
   return savedAtByDocument.get(documentId) ?? null;
 }
 
-/** Перерахунок, що почався після збереження `upTo`, завершився: його проблеми вже бачать ці комірки. */
+/** A recalculation that started after save `upTo` has finished: its problems are already seen by these cells. */
 export function clearCalcSavedCells(documentId: number, upTo: number): void {
   const known = calcByDocument.get(documentId);
   if (known === undefined) return;
@@ -83,23 +83,23 @@ export function clearCalcSavedCells(documentId: number, upTo: number): void {
   notify();
 }
 
-/** Комірки, збережені після показаного прогону розрахунку, без підписки. */
+/** Cells saved after the shown calculation run, without subscription. */
 export function calcSavedCellsOf(documentId: number): SavedCells {
   return calcByDocument.get(documentId) ?? empty;
 }
 
-/** Комірки, збережені після показаного прогону розрахунку, з підпискою. */
+/** Cells saved after the shown calculation run, with subscription. */
 export function useCalcSavedCells(documentId: number): SavedCells {
   const read = (): SavedCells => calcSavedCellsOf(documentId);
   return useSyncExternalStore(subscribe, read, read);
 }
 
-/** Номер останнього збереження (будь-якого документа) — межа для `clear*SavedCells`. */
+/** Number of the last save (of any document) — the bound for `clear*SavedCells`. */
 export function lastSavedSeq(): number {
   return seq;
 }
 
-/** Перевірка, запущена після збереження `upTo`, завершилась: її результат уже бачить ці комірки. */
+/** A check started after save `upTo` has finished: its result is already seen by these cells. */
 export function clearSavedCells(documentId: number, upTo: number): void {
   const known = byDocument.get(documentId);
   if (known === undefined) return;
@@ -109,18 +109,18 @@ export function clearSavedCells(documentId: number, upTo: number): void {
   notify();
 }
 
-/** Поточний стан без підписки. */
+/** Current state without subscription. */
 export function savedCellsOf(documentId: number): SavedCells {
   return byDocument.get(documentId) ?? empty;
 }
 
-/** Комірки, збережені після показаної перевірки, з підпискою. */
+/** Cells saved after the shown check, with subscription. */
 export function useSavedCells(documentId: number): SavedCells {
   const read = (): SavedCells => savedCellsOf(documentId);
   return useSyncExternalStore(subscribe, read, read);
 }
 
-/** Для тестів: забути все. */
+/** For tests: forget everything. */
 export function resetSavedCells(): void {
   byDocument.clear();
   calcByDocument.clear();
