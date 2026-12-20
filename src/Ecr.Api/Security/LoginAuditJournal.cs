@@ -104,11 +104,11 @@ public sealed partial class LoginAuditJournal : ILoginAuditJournal
     }
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Подію входу не записано в журнал безпеки. EventType={EventType}, CorrelationId={CorrelationId}")]
+        Message = "Login event was not recorded in the security journal. EventType={EventType}, CorrelationId={CorrelationId}")]
     private partial void LogWriteFailed(Exception exception, string eventType, string correlationId);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Обмежувач журналу входів переповнено ({Limit} ключів): нові невдалі спроби не пишуться до очищення.")]
+        Message = "Login journal limiter is full ({Limit} keys): new failed attempts are not written until cleanup.")]
     private partial void LogTrackerFull(int limit);
 
     /// <inheritdoc />

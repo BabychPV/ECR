@@ -719,9 +719,9 @@ public static partial class EcrConfigurationValidation
     [LoggerMessage(Level = LogLevel.Critical, Message = "{Message}")]
     private static partial void LogConfigurationInvalid(ILogger logger, string message);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Конфігурація: {Warning}")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Configuration: {Warning}")]
     private static partial void LogConfigurationWarning(ILogger logger, string warning);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Конфігурація: {Note}")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Configuration: {Note}")]
     private static partial void LogConfigurationNote(ILogger logger, string note);
 }

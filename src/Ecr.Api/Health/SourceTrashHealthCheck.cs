@@ -88,7 +88,7 @@ public sealed partial class SourceTrashHealthCheck(
     private Task<string> Text(string key, string fallback, IReadOnlyDictionary<string, string>? parameters, CancellationToken ct)
         => HealthCatalogText.ResolveAsync(catalog, currentUser, key, fallback, parameters, ct);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Картка кошика джерел: стан ext.SourceDeletion не прочитано.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Source trash card: ext.SourceDeletion state could not be read.")]
     private static partial void LogStateUnavailable(ILogger logger, Exception exception);
 
     private sealed record Blocked(string Code, DateTime? BlockedAt, bool Partial);

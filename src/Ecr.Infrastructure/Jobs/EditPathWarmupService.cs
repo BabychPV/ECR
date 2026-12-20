@@ -218,12 +218,12 @@ public sealed partial class EditPathWarmupService(
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Прогрів графа залежностей: {ElapsedMs} мс.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Dependency graph warmup: {ElapsedMs} ms.")]
     private static partial void LogGraphWarmed(ILogger logger, long elapsedMs);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Прогрів графа залежностей не вдався ({ExceptionType}); перший споживач збудує його сам.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Dependency graph warmup failed ({ExceptionType}); the first consumer will build it itself.")]
     private static partial void LogGraphFailed(ILogger logger, string exceptionType);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Прогрів шляху правки не вдався ({ExceptionType}).")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Edit path warmup failed ({ExceptionType}).")]
     private static partial void LogWarmupFailed(ILogger logger, string exceptionType);
 }

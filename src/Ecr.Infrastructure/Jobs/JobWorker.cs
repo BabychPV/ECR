@@ -1251,67 +1251,67 @@ public sealed partial class JobWorker(
         Message = "Черга задач не захоплює задач (READ_COMMITTED_SNAPSHOT вимкнено?); наступна спроба за {Backoff}. Повідомлення не повторюватиметься до відновлення.")]
     private static partial void LogQueueUnusable(ILogger logger, TimeSpan backoff, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Не вдалося захопити задачу з черги; наступна спроба за {Backoff}.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Could not claim a job from the queue; next attempt in {Backoff}.")]
     private static partial void LogClaimFailed(ILogger logger, TimeSpan backoff, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Пауза вікна обслуговування (перенесення року {Year}, стан діє до {ExpiresAtUtc:o}): черга задач не видає; задачі лишаються Queued без зміни спроби.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Maintenance window pause (year {Year} transfer, state valid until {ExpiresAtUtc:o}): the job queue issues nothing; jobs stay Queued without changing the attempt.")]
     private static partial void LogQueuePaused(ILogger logger, int year, DateTime expiresAtUtc);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Паузу вікна обслуговування знято (тривала {Duration}): черга знову видає задачі; час паузи в стелю відкладень не рахується.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Maintenance window pause lifted (lasted {Duration}): the queue issues jobs again; pause time does not count toward the deferral ceiling.")]
     private static partial void LogQueueResumed(ILogger logger, TimeSpan duration);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Прибирання черги (прострочені оренди) не вдалося.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Queue cleanup (expired leases) failed.")]
     private static partial void LogExpireFailed(ILogger logger, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Не вдалося закрити рядки попереднього процесу цієї машини й ролі.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not close rows of the previous process of this machine and role.")]
     private static partial void LogPreviousInstanceFailed(ILogger logger, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Задача {TypeName} ({JobId}) не зареєстрована.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Job {TypeName} ({JobId}) is not registered.")]
     private static partial void LogUnknownJob(ILogger logger, string typeName, string jobId);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Задача {JobId} ({TypeName}) завершилася помилкою.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Job {JobId} ({TypeName}) finished with an error.")]
     private static partial void LogJobFailed(ILogger logger, string jobId, string typeName, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Задача {JobId} ({TypeName}) впала; повернуто в чергу з затримкою.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Job {JobId} ({TypeName}) failed; returned to the queue with a delay.")]
     private static partial void LogJobRetrying(ILogger logger, string jobId, string typeName, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Задача {JobId} ({TypeName}): крок до періоду {Period} зроблено й закомічено; наступний крок — у черзі через {Delay} (PSS-04).")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId} ({TypeName}): step up to period {Period} done and committed; next step is queued in {Delay} (PSS-04).")]
     private static partial void LogJobContinued(ILogger logger, string jobId, string typeName, int period, TimeSpan delay);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Задача {JobId} ({TypeName}) відкладена на {Delay}: ресурс зайнятий; спробу не зараховано.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId} ({TypeName}) deferred by {Delay}: resource busy; the attempt is not counted.")]
     private static partial void LogJobDeferred(ILogger logger, string jobId, string typeName, TimeSpan delay);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Задача {JobId} ({TypeName}) відкладалась {Waited}, чекаючи ресурс {Resource}; стеля відкладень вичерпана, стан Failed.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Job {JobId} ({TypeName}) was deferred for {Waited} waiting for resource {Resource}; deferral ceiling exhausted, state Failed.")]
     private static partial void LogDeferralExhausted(ILogger logger, string jobId, string typeName, string resource, string waited);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Комірки задачі {JobId}, що вичерпала стелю відкладень, перепоставлено задачею {RequeuedJobId}.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Cells of job {JobId}, which exhausted the deferral ceiling, were re-enqueued as job {RequeuedJobId}.")]
     private static partial void LogDeferralRequeued(ILogger logger, string jobId, string requeuedJobId);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Не вдалося перепоставити комірки задачі {JobId}, що вичерпала стелю відкладень.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Could not re-enqueue cells of job {JobId}, which exhausted the deferral ceiling.")]
     private static partial void LogDeferralRequeueFailed(ILogger logger, string jobId, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "PERF-06: крок періоду {Period} задачі {JobId} провалився; решту її роботи передано задачі {FollowUpJobId}.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "PERF-06: step of period {Period} of job {JobId} failed; the rest of its work was handed to job {FollowUpJobId}.")]
     private static partial void LogFollowUpQueued(ILogger logger, string jobId, int period, string followUpJobId);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "PERF-06: не вдалося поставити решту роботи проваленої задачі {JobId}.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "PERF-06: could not enqueue the rest of the work of failed job {JobId}.")]
     private static partial void LogFollowUpFailed(ILogger logger, string jobId, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Оренду задачі {JobId} втрачено: її виконує інший виконавець; результат цього виконання не записано.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Lease of job {JobId} lost: another worker is running it; the result of this run was not written.")]
     private static partial void LogLeaseLost(ILogger logger, string jobId);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Задачу {JobId} просили скасувати; зупиняю її тут.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId} was asked to cancel; stopping it here.")]
     private static partial void LogCancelRequested(ILogger logger, string jobId);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Не вдалося подовжити оренду задачі {JobId}; наступна спроба за інтервал.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not extend the lease of job {JobId}; next attempt after the interval.")]
     private static partial void LogRenewFailed(ILogger logger, string jobId, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Не вдалося записати прогрес задачі {JobId}; на результат самої задачі це не впливає.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not write progress of job {JobId}; this does not affect the job result.")]
     private static partial void LogProgressWriteFailed(ILogger logger, string jobId, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Збій виконавця черги на задачі {JobId}.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Queue worker failure on job {JobId}.")]
     private static partial void LogWorkerFault(ILogger logger, string jobId, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Робота після фіксації задачі {JobId} не вдалася; задача зафіксована як є.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Post-commit work of job {JobId} failed; the job is committed as is.")]
     private static partial void LogAfterSettleFailed(ILogger logger, string jobId, Exception exception);
 
     [LoggerMessage(

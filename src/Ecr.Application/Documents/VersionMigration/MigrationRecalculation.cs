@@ -72,9 +72,9 @@ public static partial class MigrationRecalculation
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Перенос версії проєкту {ProjectId}: формули додано/змінено в таблицях: {Tables}; поставлено перерахунок {JobId}.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Project {ProjectId} version migration: formulas added/changed in tables: {Tables}; recalculation {JobId} enqueued.")]
     private static partial void LogQueued(ILogger log, int projectId, int tables, string jobId);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Перенос версії проєкту {ProjectId}: перерахунок після переносу не поставлено; потрібне ручне «Перерахувати».")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Project {ProjectId} version migration: post-migration recalculation not enqueued; manual 'Recalculate' is required.")]
     private static partial void LogFailed(ILogger log, Exception ex, int projectId);
 }

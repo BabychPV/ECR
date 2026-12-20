@@ -320,7 +320,7 @@ internal static partial class WorkerProgram
     [LoggerMessage(Level = LogLevel.Critical, Message = "{Message}")]
     private static partial void LogFatal(ILogger logger, string message);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Конфігурація: {Warning}")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Configuration: {Warning}")]
     private static partial void LogConfigurationWarning(ILogger logger, string warning);
 
     /// <summary>Хост наглядача: пул живе, доки живе служба.</summary>

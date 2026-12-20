@@ -484,7 +484,7 @@ public sealed class EcrConfigurationValidationTests(SqlServerFixture sql)
         Assert.Contains(app.ServerErrors, l => l.Contains("Database:EditionMode = «Enterprse»", StringComparison.Ordinal));
 
         // ⚠ Зупинка — ДО бази: інакше «fail-fast» означав би хвилину спроб з'єднання.
-        Assert.DoesNotContain(app.ServerLog, l => l.Contains("Старт: база доступна", StringComparison.Ordinal));
+        Assert.DoesNotContain(app.ServerLog, l => l.Contains("Startup: database available", StringComparison.Ordinal));
     }
 
     private static IConfiguration Config(params (string Key, string Value)[] values)

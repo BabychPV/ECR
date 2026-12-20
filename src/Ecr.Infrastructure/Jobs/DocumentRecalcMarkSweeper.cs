@@ -116,13 +116,13 @@ public sealed partial class DocumentRecalcMarkSweeper(
     }
 
     [LoggerMessage(Level = LogLevel.Information,
-        Message = "Позначка перерахунку документа {DocumentId} за {PeriodKey} лишилась без прогону (процес зник) — перерахунок поставлено знову.")]
+        Message = "Recalculation mark of document {DocumentId} for {PeriodKey} was left without a run (process vanished) - recalculation re-enqueued.")]
     private static partial void LogRecovered(ILogger logger, long documentId, int periodKey);
 
     [LoggerMessage(Level = LogLevel.Error,
-        Message = "Позначку перерахунку документа {DocumentId} за {PeriodKey} не вдалося поставити знову; повтор — наступним проходом.")]
+        Message = "Could not re-enqueue the recalculation mark of document {DocumentId} for {PeriodKey}; retry on the next pass.")]
     private static partial void LogRecoverFailed(ILogger logger, long documentId, int periodKey, Exception ex);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Прохід позначок перерахунку не вдався; повтор за хвилину.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Recalculation mark sweep failed; retry in a minute.")]
     private static partial void LogSweepFailed(ILogger logger, Exception ex);
 }

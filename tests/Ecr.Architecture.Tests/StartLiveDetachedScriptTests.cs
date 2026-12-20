@@ -38,7 +38,7 @@ public sealed class StartLiveDetachedScriptTests
 
             var run = Start("-ProcessId", "4242", "-LogDirectory", directory, "-LogLineTimeoutSec", "20");
             Thread.Sleep(1500);
-            Write(writer, "2026-11-25 16:32:56.000 +02:00 [INF] Ecr.Api.Observability.FileLog: Файловий журнал пише в "
+            Write(writer, "2026-11-25 16:32:56.000 +02:00 [INF] Ecr.Api.Observability.FileLog: File log writes to "
                           + directory + " (pid=4242).\n");
 
             var (exit, output) = Finish(run);

@@ -752,7 +752,7 @@ function flushMissingReports(): void {
     if ((lookup(current, key) ?? lookup(DefaultLanguage, key)) !== undefined) continue;
 
     reported.add(key);
-    console.error(`Немає рядка інтерфейсу: ${key} (мова ${current}).`);
+    console.error(`Missing UI string: ${key} (language ${current}).`);
   }
 
   pendingReports.clear();

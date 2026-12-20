@@ -43,7 +43,7 @@ public sealed class StartupSchemaValidatorTests(SqlServerFixture sql)
         var response = await client.GetAsync(new Uri("/health/live", UriKind.Relative));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains(factory.ServerLog, l => l.Contains("Старт: схема відповідає моделі.", StringComparison.Ordinal));
+        Assert.Contains(factory.ServerLog, l => l.Contains("Startup: schema matches the model.", StringComparison.Ordinal));
     }
 
     [Fact]

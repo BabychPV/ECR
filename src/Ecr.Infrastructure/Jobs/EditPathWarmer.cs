@@ -402,13 +402,13 @@ public sealed partial class EditPathWarmer(IServiceScopeFactory scopes, ILogger<
         Message = "Прогрів шляху правки: бюджет {BudgetMs} мс на версії шкали вичерпано після {Warmed}; решту завантажить перший запит.")]
     private static partial void LogReadScopeBudgetExhausted(ILogger logger, int warmed, long budgetMs);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Прогрів версій шкали: {Warmed} версій, {ElapsedMs} мс.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Scale version warmup: {Warmed} versions, {ElapsedMs} ms.")]
     private static partial void LogReadScopeWarmed(ILogger logger, int warmed, long elapsedMs);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Прогрів шляху правки: Quartz не запущено в цьому процесі; прогрів Quartz пропущено.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Edit path warmup: Quartz is not running in this process; Quartz warmup skipped.")]
     private static partial void LogQuartzSkipped(ILogger logger);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Прогрів шляху правки: порожня задача Quartz не відпрацювала ({ExceptionType}).")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Edit path warmup: empty Quartz job did not run ({ExceptionType}).")]
     private static partial void LogQuartzFailed(ILogger logger, string exceptionType);
 }
 

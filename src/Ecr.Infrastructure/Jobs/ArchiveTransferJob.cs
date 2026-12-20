@@ -667,63 +667,63 @@ public sealed partial class ArchiveTransferJob(
 
     private static string Sql(int number) => string.Create(CultureInfo.InvariantCulture, $"SQL {number}");
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Перенесення в архів: рік {Year} готовий (проєкти {Projects}); перемикач увімкнено: {Enabled} — без нього рік було б перенесено.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Archive transfer: year {Year} is ready (projects {Projects}); switch enabled: {Enabled} - without it the year would be transferred.")]
     private static partial void LogCandidate(ILogger logger, int year, string projects, bool enabled);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Перенесення в архів: рік {Year} (проєкти {Projects}) не переноситься: {Issues}.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Archive transfer: year {Year} (projects {Projects}) is not transferred: {Issues}.")]
     private static partial void LogBlocked(ILogger logger, int year, string projects, string issues);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Перенесення в архів: РУЧНИЙ запуск (лише тестові стенди) від користувача {UserId}; оголошення → пауза {AnnounceLead}, очікування задач до {DrainTimeout}.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Archive transfer: MANUAL run (test stands only) by user {UserId}; announcement -> pause {AnnounceLead}, waiting for jobs up to {DrainTimeout}.")]
     private static partial void LogManualRun(ILogger logger, int? userId, TimeSpan announceLead, TimeSpan drainTimeout);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Перенесення в архів: ручний запуск відхилено — його вимкнено ({Key} ≠ true); нічого не змінено.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Archive transfer: manual run rejected - it is disabled ({Key} != true); nothing changed.")]
     private static partial void LogManualDisabled(ILogger logger, string key);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Перенесення в архів: крок {Step} — {Status}.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Archive transfer: step {Step} - {Status}.")]
     private static partial void LogStep(ILogger logger, string step, string status);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Перенесення в архів: оголошено роки {Years}; пауза фонових задач о {StartsAtUtc:o}.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Archive transfer: years {Years} announced; background jobs pause at {StartsAtUtc:o}.")]
     private static partial void LogAnnounced(ILogger logger, string years, DateTime startsAtUtc);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Перенесення в архів: фонові задачі на паузі (рік {Year}).")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Archive transfer: background jobs paused (year {Year}).")]
     private static partial void LogPaused(ILogger logger, int year);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Перенесення в архів відкладено до наступної ночі: не завершились задачі {Running}. Нічого не змінено.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Archive transfer postponed to the next night: jobs {Running} did not finish. Nothing changed.")]
     private static partial void LogDeferred(ILogger logger, string running);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Перенесення в архів: рік {Year} перестав бути готовим під паузою — пропущено.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Archive transfer: year {Year} stopped being ready under the pause - skipped.")]
     private static partial void LogSkipped(ILogger logger, int year);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Перенесення в архів: рік {Year} — прогін {Status}, рядків {RowsMoved}, тривалість {Duration}.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Archive transfer: year {Year} - run {Status}, rows {RowsMoved}, duration {Duration}.")]
     private static partial void LogTransferred(ILogger logger, int year, string status, long rowsMoved, TimeSpan duration);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Перенесення в архів: рік {Year} — запобіжник процедури відмовив (SQL {Number}); нічого не змінено, наступна спроба — наступної ночі.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Archive transfer: year {Year} - procedure safeguard refused (SQL {Number}); nothing changed, next attempt tomorrow night.")]
     private static partial void LogRefused(ILogger logger, int year, int number, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Перенесення в архів: рік {Year} — збій; решта років цієї ночі не переноситься.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Archive transfer: year {Year} - failure; the remaining years are not transferred tonight.")]
     private static partial void LogFailed(ILogger logger, int year, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Перенесення в архів: стан вікна обслуговування знято.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Archive transfer: maintenance window state cleared.")]
     private static partial void LogCleared(ILogger logger);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Перенесення в архів: не вдалося зняти стан вікна обслуговування; він прострочиться сам.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Archive transfer: could not clear the maintenance window state; it will expire on its own.")]
     private static partial void LogClearFailed(ILogger logger, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Перенесення в архів: лист {Kind} про рік {Year} не поставлено в чергу.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Archive transfer: email {Kind} about year {Year} was not queued.")]
     private static partial void LogMailFailed(ILogger logger, ArchiveTransferMail kind, int year, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Перенесення в архів: рік {Year} змінив місце — точка скидання кешу періодів знімка (P6).")]
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Archive transfer: year {Year} moved - snapshot period cache reset point (P6).")]
     private static partial void LogSnapshotCacheHook(ILogger logger, int year);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Повернення з архіву: рік {Year} повернуто (проєкт {ProjectId}), рядків {RowsMoved}, тривалість {Duration}.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Archive restore: year {Year} restored (project {ProjectId}), rows {RowsMoved}, duration {Duration}.")]
     private static partial void LogRestored(ILogger logger, int year, int projectId, long rowsMoved, TimeSpan duration);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Повернення з архіву: рік {Year} — запобіжник процедури відмовив (SQL {Number}); архів не змінено.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Archive restore: year {Year} - procedure safeguard refused (SQL {Number}); archive unchanged.")]
     private static partial void LogRestoreRefused(ILogger logger, int year, int number, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Повернення з архіву: рік {Year} (проєкт {ProjectId}) — збій; решта ночі не виконується.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Archive restore: year {Year} (project {ProjectId}) - failure; the rest of the night is not executed.")]
     private static partial void LogRestoreFailed(ILogger logger, int year, int projectId, Exception? exception);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Повернення з архіву: запит {RequestId} не закрито після збою; він лишається в черзі.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Archive restore: request {RequestId} not closed after the failure; it stays in the queue.")]
     private static partial void LogRestoreCloseFailed(ILogger logger, long requestId, Exception exception);
 }

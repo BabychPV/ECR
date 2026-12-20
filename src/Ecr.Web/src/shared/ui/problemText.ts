@@ -218,7 +218,7 @@ export function logSuppressedDetail(shown: ProblemText): void {
   // ⚠ Без `eslint-disable`: правила `no-console` в конфігу немає, і
   // придушення, яке нічого не придушує, лише псує лічильник придушень
   // (`shared/__tests__/lintRules.test.ts` стежить за їх кількістю).
-  console.debug('[ecr] подробицю відмови не показано (немає messageKey):', {
+  console.debug('[ecr] failure detail not shown (no messageKey):', {
     code: shown.code,
     correlationId: shown.correlationId,
     detail: shown.suppressed,

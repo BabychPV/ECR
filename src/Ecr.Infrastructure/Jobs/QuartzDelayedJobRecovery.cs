@@ -108,12 +108,12 @@ public static partial class QuartzDelayedJobRecovery
     private static readonly MethodInfo EnqueueMethod = typeof(IBackgroundJobScheduler)
         .GetMethod(nameof(IBackgroundJobScheduler.EnqueueCoalescedDelayedAsync))!;
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Відкладену постановку {JobId}, загублену перезапуском, поставлено знову як {NewJobId}.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Delayed enqueue {JobId}, lost by a restart, re-enqueued as {NewJobId}.")]
     private static partial void LogRecovered(ILogger logger, string jobId, string newJobId);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Відкладену постановку {JobId} ({JobCode}) не відновлено: невідома задача чи ключ без цілі.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Delayed enqueue {JobId} ({JobCode}) not recovered: unknown job or key without a target.")]
     private static partial void LogUnrecoverable(ILogger logger, string jobId, string jobCode);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Відкладену постановку {JobId} не вдалося поставити знову; повтор — на наступному старті.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Could not re-enqueue delayed enqueue {JobId}; retry on the next startup.")]
     private static partial void LogRecoverFailed(ILogger logger, string jobId, Exception ex);
 }

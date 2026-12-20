@@ -120,7 +120,7 @@ public static partial class FileLog
     public const string PidMarker = "pid=";
 
     [LoggerMessage(Level = LogLevel.Information,
-        Message = "Файловий журнал пише в {Directory} (" + PidMarker + "{ProcessId}).")]
+        Message = "File log writes to {Directory} (" + PidMarker + "{ProcessId}).")]
     private static partial void LogWriting(Microsoft.Extensions.Logging.ILogger logger, string directory, int processId);
 
     /// <summary>Абсолютна тека журналу або <c>null</c>, якщо файл вимкнено.</summary>
@@ -220,7 +220,7 @@ public static partial class FileLog
     }
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Файловий журнал вимкнено: у теку не вдається писати ({Failure}). Застосунок працює далі без файлу.")]
+        Message = "File log disabled: cannot write to the folder ({Failure}). The application continues without a file.")]
     private static partial void LogUnavailable(Microsoft.Extensions.Logging.ILogger logger, string failure);
 
     /// <summary>Користувач запиту.</summary>

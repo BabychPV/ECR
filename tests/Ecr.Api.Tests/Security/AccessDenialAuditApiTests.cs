@@ -147,7 +147,7 @@ public sealed class AccessDenialAuditApiTests(SqlServerFixture sql)
         Assert.Equal(403, problem.GetProperty("status").GetInt32());
 
         // Збій — лише в лозі, рівнем Warning; помилок сервера немає.
-        Assert.Contains(app.ServerLog, line => line.Contains("Відмову в доступі не записано", StringComparison.Ordinal));
+        Assert.Contains(app.ServerLog, line => line.Contains("Access denial was not recorded", StringComparison.Ordinal));
         // Помилок сервера НА ЦЕЙ запит немає (записи, що були до нього, — чужі й не рахуються).
         var newErrors = app.ServerErrors.Skip(errorsBefore).ToList();
         Assert.True(newErrors.Count == 0, string.Join("\n", newErrors));

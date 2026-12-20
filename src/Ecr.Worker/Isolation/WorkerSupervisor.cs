@@ -196,24 +196,24 @@ public sealed partial class WorkerSupervisor(
     }
 
     [LoggerMessage(Level = LogLevel.Information,
-        Message = "Воркер {Slot} (pid={ProcessId}) зупинився за сигналом, код {ExitCode}")]
+        Message = "Worker {Slot} (pid={ProcessId}) stopped by a signal, code {ExitCode}")]
     private static partial void LogChildStopped(ILogger logger, int slot, int processId, int exitCode);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Воркер {Slot} (pid={ProcessId}) не зупинився за {Grace}; його завершить закриття Job Object")]
+        Message = "Worker {Slot} (pid={ProcessId}) did not stop within {Grace}; closing the Job Object will terminate it")]
     private static partial void LogChildStopTimedOut(ILogger logger, int slot, int processId, TimeSpan grace);
 
     [LoggerMessage(Level = LogLevel.Information,
-        Message = "Пул воркерів: {Count} процесів, межа {MemoryLimitMb} МБ на процес, {JobMemoryLimitMb} МБ на пул")]
+        Message = "Worker pool: {Count} processes, limit {MemoryLimitMb} MB per process, {JobMemoryLimitMb} MB per pool")]
     private static partial void LogPoolStarted(ILogger logger, int count, int memoryLimitMb, int jobMemoryLimitMb);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Воркер {Slot} запущено, pid={ProcessId}")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Worker {Slot} started, pid={ProcessId}")]
     private static partial void LogChildStarted(ILogger logger, int slot, int processId);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Воркер {Slot} завершився з кодом {ExitCode}; перезапуск через {Delay}")]
+        Message = "Worker {Slot} exited with code {ExitCode}; restart in {Delay}")]
     private static partial void LogChildExited(ILogger logger, int slot, int exitCode, TimeSpan delay);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Воркер {Slot} не запущено ({FileName})")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Worker {Slot} not started ({FileName})")]
     private static partial void LogStartFailed(ILogger logger, Exception exception, int slot, string fileName);
 }

@@ -74,7 +74,7 @@ public sealed class RetryingStartupSeedTests(SqlServerFixture sql)
             using var live = await client.GetAsync(new Uri("/health/live", UriKind.Relative));
 
             Assert.True(live.IsSuccessStatusCode, app.ErrorsText);
-            Assert.Contains(app.ServerLog, l => l.Contains("seed виконано", StringComparison.Ordinal));
+            Assert.Contains(app.ServerLog, l => l.Contains("seed executed", StringComparison.Ordinal));
             return app.ServerLog.Any(l => l.Contains(RetryingStartupSeed.SkippedMarker, StringComparison.Ordinal));
         }
     }

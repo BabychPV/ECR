@@ -321,7 +321,7 @@ public sealed partial class ReportViewGenerator(
     internal static int? LockTimeoutFor(int? templateVersionId, int commandTimeoutSeconds)
         => templateVersionId is null || commandTimeoutSeconds <= 0 ? null : commandTimeoutSeconds * 500;
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "ReportViewGenerator: вʼюхи rpt.v_* на старті — {Outcome}.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "ReportViewGenerator: rpt.v_* views at startup - {Outcome}.")]
     private static partial void LogStartupViews(ILogger logger, string outcome);
 
     [LoggerMessage(

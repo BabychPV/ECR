@@ -389,7 +389,7 @@ public static partial class AuthenticationSetup
             .ToList();
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "{Key}: сертифіката(ів) {Thumbprints} немає у сховищі сертифікатів — ключі кільця, зашифровані ними, залишаться нечитабельними.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Key}: certificate(s) {Thumbprints} not found in the certificate store - key-ring keys encrypted with them will stay unreadable.")]
     private static partial void LogMissingPrevious(ILogger logger, string key, string thumbprints);
 
     /// <summary>Пошук сертифіката за відбитком у <c>LocalMachine\My</c>; <c>null</c> — немає.</summary>

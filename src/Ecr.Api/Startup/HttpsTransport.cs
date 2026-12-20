@@ -241,20 +241,20 @@ public static partial class HttpsTransport
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message =
-        "Транспорт: HTTP без HTTPS — cookie сеансу НЕ Secure (Auth:RequireHttps = false). Лише для стенда; "
-        + "на майданчику — HTTPS із сертифікатом замовника (deploy-ecr.ps1 -HttpsThumbprint, 11-install-guide, «HTTPS»).")]
+        "Transport: HTTP without HTTPS - session cookie is NOT Secure (Auth:RequireHttps = false). Test stands only; "
+        + "on site use HTTPS with the customer certificate (deploy-ecr.ps1 -HttpsThumbprint, 11-install-guide, 'HTTPS').")]
     private static partial void LogInsecureCookie(ILogger logger);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Транспорт: HTTPS, сертифікат завантажено, діє до {NotAfter:yyyy-MM-dd} UTC.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Transport: HTTPS, certificate loaded, valid until {NotAfter:yyyy-MM-dd} UTC.")]
     private static partial void LogCertificateLoaded(ILogger logger, DateTime notAfter);
 
     [LoggerMessage(Level = LogLevel.Warning, Message =
-        "Транспорт: сертифікат HTTPS спливає через {Days} дн. ({NotAfter:yyyy-MM-dd} UTC). "
-        + "Постав оновлений сертифікат у сховище комп'ютера (Cert:/LocalMachine/My) і повтори deploy-ecr.ps1 з новим -HttpsThumbprint.")]
+        "Transport: HTTPS certificate expires in {Days} days ({NotAfter:yyyy-MM-dd} UTC). "
+        + "Install a renewed certificate in the machine store (Cert:/LocalMachine/My) and rerun deploy-ecr.ps1 with the new -HttpsThumbprint.")]
     private static partial void LogCertificateExpiresSoon(ILogger logger, int days, DateTime notAfter);
 
     [LoggerMessage(Level = LogLevel.Error, Message =
-        "Транспорт: сертифікат HTTPS ПРОСТРОЧЕНИЙ ({NotAfter:yyyy-MM-dd} UTC): браузери відмовляться відкривати застосунок. "
-        + "Постав оновлений сертифікат у сховище комп'ютера (Cert:/LocalMachine/My) і повтори deploy-ecr.ps1 з новим -HttpsThumbprint.")]
+        "Transport: HTTPS certificate is EXPIRED ({NotAfter:yyyy-MM-dd} UTC): browsers will refuse to open the application. "
+        + "Install a renewed certificate in the machine store (Cert:/LocalMachine/My) and rerun deploy-ecr.ps1 with the new -HttpsThumbprint.")]
     private static partial void LogCertificateExpired(ILogger logger, DateTime notAfter);
 }

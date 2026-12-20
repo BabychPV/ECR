@@ -73,7 +73,7 @@ public sealed partial class TemplateLayoutRegistryRefresher(
     /// <summary>Період перечитування.</summary>
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(10);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Не вдалося оновити реєстр розкладок версій шаблону.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not refresh the template version layout registry.")]
     private static partial void LogRefreshFailed(ILogger logger, Exception exception);
 
     /// <inheritdoc />

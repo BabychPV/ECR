@@ -309,6 +309,6 @@ public static partial class IdleSession
         Message = "Вихід через бездіяльність: сеанс користувача {UserId} не відкликано — копія cookie чинна до своєї межі.")]
     private static partial void LogSessionNotRevoked(ILogger logger, Exception exception, int userId);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Журнал безпеки: не записано вихід користувача {UserId}.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Security journal: logout of user {UserId} was not recorded.")]
     private static partial void LogAuditFailed(ILogger logger, Exception exception, int userId);
 }

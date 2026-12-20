@@ -413,10 +413,10 @@ public sealed partial class FirstEditWarmer(IServiceScopeFactory scopes, ILogger
         return prepared;
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Прогрів першої правки: кроків {Done}, збоїв {Failed}, усього {ElapsedMs} мс.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "First edit warmup: steps {Done}, failures {Failed}, total {ElapsedMs} ms.")]
     private static partial void LogWarmed(ILogger logger, int done, int failed, long elapsedMs);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Прогрів першої правки: крок {Step} не вдався ({ExceptionType}); перший запит виконає його сам.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "First edit warmup: step {Step} failed ({ExceptionType}); the first request will run it itself.")]
     private static partial void LogStepFailed(ILogger logger, string step, string exceptionType);
 }
 

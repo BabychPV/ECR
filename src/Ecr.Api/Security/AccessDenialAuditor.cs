@@ -108,11 +108,11 @@ public sealed partial class AccessDenialAuditor : IAccessDenialAuditor
     }
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Відмову в доступі не записано в журнал безпеки. Code={Code}, CorrelationId={CorrelationId}")]
+        Message = "Access denial was not recorded in the security journal. Code={Code}, CorrelationId={CorrelationId}")]
     private partial void LogWriteFailed(Exception exception, string code, string correlationId);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Обмежувач журналу відмов переповнено ({Limit} ключів): нові відмови не пишуться до очищення.")]
+        Message = "Denial journal limiter is full ({Limit} keys): new denials are not written until cleanup.")]
     private partial void LogTrackerFull(int limit);
 
     /// <inheritdoc />
