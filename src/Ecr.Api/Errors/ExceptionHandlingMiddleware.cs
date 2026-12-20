@@ -275,7 +275,7 @@ public sealed partial class ExceptionHandlingMiddleware(
     /// The catalog gives a constant text per code, and together they read as a title
     /// plus a detail.
     ///
-    /// ⚠ No key — the code itself is returned, not the string "err.ECR-…":
+    /// ⚠ No key — the code itself is returned, not the string «err.ECR-…»:
     /// <c>ResolveError</c> substitutes the key, and showing it to the user would be
     /// worse than a code that is at least named in the contract.
     ///
