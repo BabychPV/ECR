@@ -3,33 +3,33 @@
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Виконавець збору із зовнішнього джерела.
+/// Executor of collection from an external source.
 /// </summary>
 /// <remarks>
-/// ⚠ Порт існує з причини компонування, а не з любові до абстракцій:
-/// <c>CollectionJob</c> живе в <c>Ecr.Infrastructure</c>, а
-/// <c>CollectionRunner</c> — в <c>Ecr.Adapters.PiAf</c>, і це <b>сусідні</b>
-/// проєкти (05-skeleton §4). Без порту задача не могла б викликати збирача
-/// взагалі — або довелося б з'єднати інфраструктуру з адаптером посиланням,
-/// яке архітектурний тест ловить одразу.
+/// ⚠ The port exists for a composition reason, not out of love for abstractions:
+/// <c>CollectionJob</c> lives in <c>Ecr.Infrastructure</c>, and
+/// <c>CollectionRunner</c> in <c>Ecr.Adapters.PiAf</c>, and these are <b>sibling</b>
+/// projects (05-skeleton §4). Without the port the job could not call the collector
+/// at all — or infrastructure would have to be linked to the adapter by a reference
+/// that the architecture test catches immediately.
 /// </remarks>
 public interface ICollectionRunner
 {
-    /// <summary>Збирає дані сутності за діапазон.</summary>
-    /// <param name="sourceEntityId">Сутність джерела.</param>
-    /// <param name="fromUtc">Початок діапазону, включно.</param>
-    /// <param name="toUtc">Кінець діапазону, виключно.</param>
-    /// <param name="progress">Прогрес для фонової задачі.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Collects entity data for a range.</summary>
+    /// <param name="sourceEntityId">Source entity.</param>
+    /// <param name="fromUtc">Start of the range, inclusive.</param>
+    /// <param name="toUtc">End of the range, exclusive.</param>
+    /// <param name="progress">Progress for the background job.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⚠ Відмова джерела <b>не</b> кидає виняток: діапазон лишається
-    /// непокритим і потрапляє в наздоганяння. Виняток тут означає, що збирати
-    /// не можна взагалі — зламана конфігурація або змінена одиниця джерела.
+    /// ⚠ A source refusal does <b>not</b> throw: the range stays
+    /// uncovered and falls into catch-up. An exception here means that collecting
+    /// is impossible altogether — a broken configuration or a changed source unit.
     /// </remarks>
     /// <returns>
-    /// Що прогін насправді змінив: наздоганяння читає прогалини й ДО
-    /// <paramref name="fromUtc"/>, і задача мусить знати, за який діапазон
-    /// переносити зібране в комірки (аудит I1-01).
+    /// What the run actually changed: catch-up also reads gaps BEFORE
+    /// <paramref name="fromUtc"/>, and the job must know for which range
+    /// to carry the collected data into cells (audit I1-01).
     /// </returns>
     public Task<CollectionRunSummary> RunAsync(
         int sourceEntityId, DateTime fromUtc, DateTime toUtc, IJobProgress progress, CancellationToken ct);
@@ -37,27 +37,27 @@ public interface ICollectionRunner
 
 /// <summary>Підсумок прогону збору.</summary>
 /// <param name="ReadFromUtc">
-/// Від якого моменту в сирому шарі могли змінитися дані: запитаний початок або,
-/// якщо наздоганяння записало давніші точки, мітка найранішої з них.
+/// From which moment the raw layer data could have changed: the requested start or,
+/// if catch-up wrote older points, the timestamp of the earliest of them.
 /// </param>
-/// <param name="PointsWritten">Скільки точок записано.</param>
+/// <param name="PointsWritten">How many points were written.</param>
 /// <param name="Degraded">
-/// Прогін закрито <c>Degraded</c>: джерело відмовило чи не вклалося в час, частину діапазону не прочитано (піде
-/// в наздоганяння). Точки, що встигли записатися, - записані; але це НЕ успішний прогін розкладу (I1-06).
+/// The run was closed as <c>Degraded</c>: the source refused or did not finish in time, part of the range was not read (it will go
+/// to catch-up). Points that managed to be written are written; but this is NOT a successful schedule run (I1-06).
 /// </param>
 /// <param name="NothingRead">
-/// Огляд #1092: у сутності немає жодної адреси для читання (шаблон без мапінгів, атрибут шаблону без
-/// елементів). Прогін розкладу фіксується (<c>LastRunAt</c>, залежні не чекають), але watermark НЕ рухається:
-/// «зібраного до» моменту немає.
+/// Review #1092: the entity has no address to read at all (a template without mappings, a template attribute without
+/// elements). The schedule run is recorded (<c>LastRunAt</c>, dependents do not wait), but the watermark does NOT move:
+/// there is no "collected up to" moment.
 /// </param>
 /// <param name="ResumeFromUtc">
-/// D-462: прогін обірвав годинник (Q-250) посеред ЗАПИТАНОГО діапазону — момент, з якого його продовжити;
-/// <c>null</c> — запитаний діапазон пройдено до кінця або прогін обірвано не годинником.
+/// D-462: the run was cut off by the clock (Q-250) in the middle of the REQUESTED range — the moment from which to continue it;
+/// <c>null</c> — the requested range was covered to the end or the run was cut off not by the clock.
 /// </param>
 /// <remarks>
-/// ⛔ Аудит I1-01: без цього матеріалізація ставилася лише на запитане вікно, і
-/// точки, які наздоганяння дописало за минулий місяць, у його комірки не
-/// потрапляли ніколи — звіт ішов із заниженим числом.
+/// ⛔ Audit I1-01: without this, materialization was enqueued only for the requested window, and
+/// points that catch-up added for last month never
+/// reached its cells — the report went out with an understated number.
 /// </remarks>
 public sealed record CollectionRunSummary(
     DateTime ReadFromUtc, int PointsWritten, bool Degraded = false, DateTime? ResumeFromUtc = null,

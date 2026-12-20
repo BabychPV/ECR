@@ -1,38 +1,38 @@
 // src/Ecr.Application/Ports/IDirectoryEmailLookup.cs
 namespace Ecr.Application.Ports;
 
-/// <summary>Чим скінчився пошук адреси в каталозі.</summary>
+/// <summary>How the address lookup in the directory ended.</summary>
 public enum DirectoryEmailOutcome
 {
-    /// <summary>Атрибут <c>mail</c> знайдено.</summary>
+    /// <summary>The <c>mail</c> attribute was found.</summary>
     Found,
 
-    /// <summary>Запис є, а <c>mail</c> порожній (чи запису за SID немає).</summary>
+    /// <summary>The record exists but <c>mail</c> is empty (or there is no record for the SID).</summary>
     NotFound,
 
-    /// <summary>Синхронізацію вимкнено конфігурацією (<c>Auth:Windows:SyncEmailFromDirectory</c>).</summary>
+    /// <summary>Synchronization is disabled by configuration (<c>Auth:Windows:SyncEmailFromDirectory</c>).</summary>
     Disabled,
 
-    /// <summary>Каталог недоступний: машина не в домені, збій LDAP, тайм-аут.</summary>
+    /// <summary>The directory is unavailable: the machine is not in a domain, an LDAP failure, a timeout.</summary>
     Unavailable,
 }
 
-/// <summary>Результат пошуку адреси в каталозі.</summary>
-/// <param name="Outcome">Чим скінчився пошук.</param>
-/// <param name="Email">Адреса (лише для <see cref="DirectoryEmailOutcome.Found"/>).</param>
+/// <summary>Result of an address lookup in the directory.</summary>
+/// <param name="Outcome">How the lookup ended.</param>
+/// <param name="Email">Address (only for <see cref="DirectoryEmailOutcome.Found"/>).</param>
 public sealed record DirectoryEmailResult(DirectoryEmailOutcome Outcome, string? Email = null);
 
 /// <summary>
-/// ✎ integ-ad-email (рішення людини 16.12 «email з AD при вході»): атрибут <c>mail</c> облікового запису AD за SID.
+/// ✎ integ-ad-email (human decision 16.12 "email from AD at login"): the <c>mail</c> attribute of an AD account by SID.
 /// </summary>
 /// <remarks>
-/// ⛔ Не кидає НІКОЛИ і не триває довше за свою межу (2 с): вхід не залежить від доступності каталогу. Облікових даних
-/// AD не зберігає — читає під обліковим записом служби. Результат кешується на користувача.
+/// ⛔ NEVER throws and does not take longer than its limit (2 s): login does not depend on directory availability. It does not store
+/// AD credentials — it reads under the service account. The result is cached per user.
 /// </remarks>
 public interface IDirectoryEmailLookup
 {
-    /// <summary>Шукає адресу облікового запису.</summary>
-    /// <param name="sid">SID із квитка Windows.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Looks up an account address.</summary>
+    /// <param name="sid">SID from the Windows ticket.</param>
+    /// <param name="ct">Cancellation token.</param>
     public Task<DirectoryEmailResult> FindEmailAsync(string sid, CancellationToken ct);
 }

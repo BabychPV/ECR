@@ -6,108 +6,108 @@ using Ecr.Domain.Enums;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Стан і результати збору із зовнішніх джерел.
+/// State and results of collection from external sources.
 /// </summary>
 /// <remarks>
-/// ⚠ <b>Порт уведений за рішенням Q-018 (варіант B).</b> До цього
-/// <c>Ecr.Adapters.PiAf.CollectionRunner</c> і <c>CatchUpPlanner</c> були
-/// типізовані напряму на <c>EcrDbContext</c>, хоча <c>05-skeleton.md</c> §4
-/// дозволяє адаптерам знати лише <c>Domain</c> і <c>Application</c>.
+/// ⚠ <b>The port was introduced by decision Q-018 (option B).</b> Before that,
+/// <c>Ecr.Adapters.PiAf.CollectionRunner</c> and <c>CatchUpPlanner</c> were
+/// typed directly against <c>EcrDbContext</c>, although <c>05-skeleton.md</c> §4
+/// allows adapters to know only <c>Domain</c> and <c>Application</c>.
 ///
-/// Джерело істини щодо того, за які інтервали дані вже є, — це
-/// <c>itg.CollectionCoverage</c>, а не <c>Watermark</c> у розкладі:
-/// watermark — оптимізація, а не стан, і його втрата не має коштувати даних
+/// The source of truth about which intervals already have data is
+/// <c>itg.CollectionCoverage</c>, not the <c>Watermark</c> in the schedule:
+/// the watermark is an optimization, not state, and losing it must not cost data
 /// (ER-I-03).
 /// </remarks>
 public interface ICollectionStore
 {
-    /// <summary>Сутність джерела; <c>null</c>, якщо її немає або вона вимкнена.</summary>
+    /// <summary>Source entity; <c>null</c> if there is none or it is disabled.</summary>
     public Task<SourceEntity?> FindSourceEntityAsync(int sourceEntityId, CancellationToken ct);
 
     /// <summary>
-    /// Сутність джерела, активна чи вимкнена, — ВІДСТЕЖУВАНА; <c>null</c> — її немає. Лише для вмикання/вимикання
-    /// (fx-source-entity-active-toggle): решта дій вимкненої сутності не бачить (<see cref="FindSourceEntityAsync"/>).
+    /// Source entity, active or disabled — TRACKED; <c>null</c> — there is none. Only for enabling/disabling
+    /// (fx-source-entity-active-toggle): all other actions do not see a disabled entity (<see cref="FindSourceEntityAsync"/>).
     /// </summary>
     public Task<SourceEntity?> FindSourceEntityAnyStateAsync(int sourceEntityId, CancellationToken ct);
 
     /// <summary>
-    /// PI-FLOW-C2 самоогляд: чи вже є записи, зіставлені за ключем цієї сутності, — зовнішні ключі записів
-    /// прив'язаного довідника в її з'єднанні або зв'язки подій її мапінгів подій.
+    /// PI-FLOW-C2 self-review: whether there are already records matched by the key of this entity — foreign keys of records
+    /// of the bound registry in its connection, or event links of its event mappings.
     /// </summary>
     public Task<bool> HasSyncedKeysAsync(int sourceEntityId, CancellationToken ct);
 
-    /// <summary>Джерело — воно визначає транспорт. Вибір транспорту це налаштування, не гілка коду (ФВ-11.2).</summary>
+    /// <summary>Source — it determines the transport. The transport choice is a setting, not a code branch (FR-11.2).</summary>
     public Task<DataSource?> FindDataSourceAsync(int dataSourceId, CancellationToken ct);
 
-    /// <summary>Створює <c>itg.CollectionRun</c> і повертає його ідентифікатор.</summary>
+    /// <summary>Creates <c>itg.CollectionRun</c> and returns its identifier.</summary>
     public Task<long> StartRunAsync(
         int sourceEntityId, DateTime fromUtc, DateTime toUtc,
         bool isCatchUp, int? triggeredByUserId, CancellationToken ct);
 
-    /// <summary>Завершує прогін. Відмова джерела — теж завершення, зі статусом і кодом.</summary>
+    /// <summary>Completes a run. A source refusal is also a completion, with a status and a code.</summary>
     public Task FinishRunAsync(
         long collectionRunId, string status, int pointsRetrieved,
         string? errorMessage, CancellationToken ct);
 
     /// <summary>
-    /// Upsert точок за природним ключем <c>(SourceEntityId, SourcePath, Timestamp)</c> —
-    /// повторний запуск того самого діапазону не дублює даних (ФВ-11.3).
-    /// Значення зберігаються <b>в одиниці джерела</b> (ФВ-16.9).
+    /// Upsert of points by the natural key <c>(SourceEntityId, SourcePath, Timestamp)</c> —
+    /// rerunning the same range does not duplicate data (FR-11.3).
+    /// Values are stored <b>in the source unit</b> (FR-16.9).
     /// </summary>
     /// <returns>
-    /// Скільки точок батча прийнято (без дублів ключа в самому батчі) — і нових, і наявних. ⚠ D-462: наявна
-    /// точка з тим самим значенням, одиницею і якістю НЕ переписується, але в число входить.
+    /// How many points of the batch were accepted (without key duplicates within the batch itself) — both new and existing. ⚠ D-462: an existing
+    /// point with the same value, unit and quality is NOT rewritten, but is counted.
     /// </returns>
     public Task<int> UpsertRawPointsAsync(
         long collectionRunId, int sourceEntityId,
         IReadOnlyList<SourceDataPoint> points, CancellationToken ct);
 
     /// <summary>
-    /// Видаляє сирі точки атрибута за <c>[fromUtc, toUtc)</c>, чиїх міток немає серед <paramref name="present"/>
-    /// — тих, що джерело віддало за цей інтервал (D-462).
+    /// Deletes raw points of an attribute within <c>[fromUtc, toUtc)</c> whose timestamps are not among <paramref name="present"/>
+    /// — those the source returned for this interval (D-462).
     /// </summary>
-    /// <param name="sourceEntityId">Сутність джерела.</param>
-    /// <param name="sourcePath">Атрибут.</param>
-    /// <param name="fromUtc">Початок інтервалу, включно.</param>
-    /// <param name="toUtc">Кінець інтервалу, виключно.</param>
-    /// <param name="present">Мітки, які джерело віддало за інтервал (точність — до мілісекунд сховища).</param>
-    /// <param name="ct">Скасування.</param>
-    /// <returns>Скільки точок видалено.</returns>
+    /// <param name="sourceEntityId">Source entity.</param>
+    /// <param name="sourcePath">Attribute.</param>
+    /// <param name="fromUtc">Start of the interval, inclusive.</param>
+    /// <param name="toUtc">End of the interval, exclusive.</param>
+    /// <param name="present">Timestamps the source returned for the interval (precision — to the store's millisecond).</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>How many points were deleted.</returns>
     /// <remarks>
-    /// ⛔ Викликач гарантує, що інтервал прочитано ПОВНІСТЮ й без відмов: сховище не знає, чи відповідь джерела
-    /// повна, і видалить усе, чого немає в переліку. Порожній перелік (джерело успішно віддало нуль точок) —
-    /// видаляються всі точки атрибута в інтервалі.
+    /// ⛔ The caller guarantees that the interval was read COMPLETELY and without refusals: the store does not know whether the source's answer
+    /// is complete, and will delete everything that is not in the list. An empty list (the source successfully returned zero points) —
+    /// all points of the attribute in the interval are deleted.
     /// </remarks>
     public Task<int> DeleteMissingRawPointsAsync(
         int sourceEntityId, string sourcePath, DateTime fromUtc, DateTime toUtc,
         IReadOnlyCollection<DateTime> present, CancellationToken ct);
 
-    /// <summary>Записує покриті інтервали в <c>itg.CollectionCoverage</c>.</summary>
+    /// <summary>Writes covered intervals to <c>itg.CollectionCoverage</c>.</summary>
     public Task WriteCoverageAsync(
         long collectionRunId, int sourceEntityId,
         IReadOnlyList<TimeInterval> covered, CancellationToken ct);
 
     /// <summary>
-    /// Записує в журнал покриття ПОДІЮ зі статусом про інтервал, який збір
-    /// прочитати не зміг (<c>CollectionCoverage.SourceDataRefused</c>).
+    /// Writes to the coverage log an EVENT with a status about an interval that collection
+    /// could not read (<c>CollectionCoverage.SourceDataRefused</c>).
     /// </summary>
-    /// <param name="sourceEntityId">Сутність джерела.</param>
-    /// <param name="sourcePath">Атрибут, що відмовив; <c>null</c> — уся сутність.</param>
-    /// <param name="fromUtc">Початок непрочитаного інтервалу.</param>
-    /// <param name="toUtc">Кінець непрочитаного інтервалу.</param>
-    /// <param name="status">Статус події з <c>CollectionCoverage.KnownStatuses</c>.</param>
-    /// <param name="errorCode">Код відмови — частина ключа дедуплікації.</param>
-    /// <param name="reason">Пояснення конвертом (<c>Q-326</c>) — лягає в <c>Details</c>.</param>
-    /// <param name="ct">Скасування.</param>
-    /// <returns><c>true</c> — подію записано; <c>false</c> — така сама вже є.</returns>
+    /// <param name="sourceEntityId">Source entity.</param>
+    /// <param name="sourcePath">Attribute that refused; <c>null</c> — the whole entity.</param>
+    /// <param name="fromUtc">Start of the unread interval.</param>
+    /// <param name="toUtc">End of the unread interval.</param>
+    /// <param name="status">Event status from <c>CollectionCoverage.KnownStatuses</c>.</param>
+    /// <param name="errorCode">Refusal code — part of the deduplication key.</param>
+    /// <param name="reason">Explanation as an envelope (<c>Q-326</c>) — goes into <c>Details</c>.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns><c>true</c> — the event was recorded; <c>false</c> — the same one already exists.</returns>
     /// <remarks>
-    /// ⛔ Подія НЕ є покриттям: рядок має статус, а острови покриття й
-    /// наздоганяння читають лише <c>Status IS NULL</c> — інтервал лишається
-    /// прогалиною і після запису події.
+    /// ⛔ An event is NOT coverage: the row has a status, and coverage islands and
+    /// catch-up read only <c>Status IS NULL</c> — the interval stays
+    /// a gap even after the event is recorded.
     /// <para>
-    /// ⚠ Ідемпотентно: та сама (сутність, атрибут, інтервал, статус, код) на
-    /// кожному наступному прогоні нової події не дає — інакше щогодинне
-    /// наздоганяння засипало б журнал копіями однієї відмови.
+    /// ⚠ Idempotent: the same (entity, attribute, interval, status, code) on
+    /// each subsequent run does not produce a new event — otherwise hourly
+    /// catch-up would flood the log with copies of one refusal.
     /// </para>
     /// </remarks>
     public Task<bool> RecordCoverageEventAsync(
@@ -115,86 +115,86 @@ public interface ICollectionStore
         string status, string errorCode, JobProgressMessageEnvelope reason, CancellationToken ct);
 
     /// <summary>
-    /// Покриті інтервали від <paramref name="notBefore"/> — основа для пошуку
-    /// прогалин. Ознака здоров'я інтеграції — саме журнал покриття, а не тиша (ІНТ-3.3).
+    /// Covered intervals starting from <paramref name="notBefore"/> — the basis for finding
+    /// gaps. The integration health signal is the coverage log, not silence (INT-3.3).
     /// </summary>
     public Task<IReadOnlyList<TimeInterval>> GetCoverageAsync(
         int sourceEntityId, DateTime notBefore, CancellationToken ct);
 
     /// <summary>
-    /// Мапінги полів сутності — саме вони несуть <b>оголошену</b> одиницю
-    /// джерела.
+    /// Entity field mappings — they carry the source's <b>declared</b>
+    /// unit.
     /// </summary>
     /// <remarks>
-    /// ⚠ Без цього збирач не має з чим порівняти UOM, який джерело повернуло
-    /// фактично, — і вимога «зміна UOM атрибута зупиняє збір» (ФВ-16.9,
-    /// <c>ECR-INT-0422</c>) лишилася б написаною, але нічиєю.
+    /// ⚠ Without this the collector has nothing to compare the UOM that the source actually
+    /// returned against — and the requirement "a change of attribute UOM stops collection" (FR-16.9,
+    /// <c>ECR-INT-0422</c>) would stay written but owned by no one.
     /// </remarks>
     public Task<IReadOnlyList<EntityFieldMap>> GetFieldMapsAsync(
         int sourceEntityId, CancellationToken ct);
 
     /// <summary>
-    /// Заводить мапінг поля джерела (<c>ext.EntityFieldMap</c>) і повертає його
-    /// зі присвоєним <c>Id</c> (Прогалина 1 директиви паритету: до цього
-    /// порту не було жодного шляху ЗАПИСУ — лише статичні фабрики домену й
-    /// READ-ONLY перегляд).
+    /// Creates a source field mapping (<c>ext.EntityFieldMap</c>) and returns it
+    /// with the assigned <c>Id</c> (Gap 1 of the parity directive: before this
+    /// port there was no WRITE path at all — only static domain factories and a
+    /// READ-ONLY view).
     /// </summary>
     public Task<EntityFieldMap> AddFieldMapAsync(EntityFieldMap map, CancellationToken ct);
 
     /// <summary>
-    /// Чи вже є мапінг пари (сутність, поле джерела) - будь-який, і призупинений теж: індекс
-    /// <c>UQ_EntityFieldMap</c> не дивиться на <c>IsActive</c> (D-3 приймальної №8).
+    /// Whether a mapping of the (entity, source field) pair already exists — any, a paused one too: the
+    /// <c>UQ_EntityFieldMap</c> index does not look at <c>IsActive</c> (D-3 of acceptance #8).
     /// </summary>
-    /// <remarks>Порівняння - колацією бази, як і в індексі: «Flare» і «flare» - та сама пара.</remarks>
+    /// <remarks>Comparison — by the database collation, as in the index: "Flare" and "flare" are the same pair.</remarks>
     public Task<bool> FieldMapExistsAsync(int sourceEntityId, string sourceField, CancellationToken ct);
 
     /// <summary>
-    /// Мапінг за ідентифікатором — <b>відстежуваний</b>; <c>null</c>, якщо
-    /// його немає (<c>BE-27</c>).
+    /// Mapping by identifier — <b>tracked</b>; <c>null</c> if
+    /// there is none (<c>BE-27</c>).
     /// </summary>
     /// <remarks>
-    /// ⛔ Саме відстежуваний. Копія без відстеження прийняла б
-    /// <c>Pause()</c>/<c>Resume()</c>/<c>AcceptSourceUnitChange()</c> і не
-    /// записала б нічого: дія «пройшла б» і зникла.
+    /// ⛔ Exactly tracked. An untracked copy would accept
+    /// <c>Pause()</c>/<c>Resume()</c>/<c>AcceptSourceUnitChange()</c> and would
+    /// write nothing: the action would "succeed" and vanish.
     ///
-    /// ⚠ Призупинені сюди теж потрапляють — інакше відновити мапінг було б
-    /// неможливо. Фільтр за <c>IsActive</c> стоїть у
-    /// <see cref="GetFieldMapsAsync"/>, тобто на шляху ЗБОРУ, а не на шляху
-    /// керування.
+    /// ⚠ Paused ones get here too — otherwise restoring a mapping would be
+    /// impossible. The <c>IsActive</c> filter is in
+    /// <see cref="GetFieldMapsAsync"/>, i.e. on the COLLECTION path, not on the
+    /// management path.
     /// </remarks>
     public Task<EntityFieldMap?> FindFieldMapAsync(int fieldMapId, CancellationToken ct);
 
     /// <summary>
-    /// Ставить мапінг на паузу з позначкою «джерело змінило одиницю»
-    /// (<c>ФВ-16.9</c>); час позначки — годинник сховища.
+    /// Pauses a mapping with the mark "the source changed the unit"
+    /// (<c>FR-16.9</c>); the mark time is the store's clock.
     /// </summary>
-    /// <param name="fieldMapId">Мапінг.</param>
-    /// <param name="actualUnitCode">Одиниця, яку віддає джерело.</param>
-    /// <param name="actualUnitId">Її id у довіднику; <c>null</c> — немає.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="fieldMapId">Mapping.</param>
+    /// <param name="actualUnitCode">Unit the source returns.</param>
+    /// <param name="actualUnitId">Its id in the registry; <c>null</c> — none.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task PauseForSourceUnitChangeAsync(
         int fieldMapId, string actualUnitCode, int? actualUnitId, CancellationToken ct);
 
-    /// <summary>Видаляє мапінг остаточно (<c>BE-27</c>).</summary>
+    /// <summary>Deletes a mapping permanently (<c>BE-27</c>).</summary>
     /// <remarks>
-    /// ⚠ Видалення фізичне, і це безпечно рівно тому, що викликач пропускає
-    /// сюди лише мапінг БЕЗ зібраних даних (<see cref="CountCollectedAsync"/>):
-    /// <c>ext.RawDataPoint</c> не посилається на мапінг зовнішнім ключем —
-    /// точки адресуються парою «сутність + шлях», — тож м'яке видалення дало
-    /// б третій стан («видалений, але видимий») там, де вже є пауза.
+    /// ⚠ The deletion is physical, and that is safe precisely because the caller lets
+    /// through only a mapping WITHOUT collected data (<see cref="CountCollectedAsync"/>):
+    /// <c>ext.RawDataPoint</c> does not reference the mapping by a foreign key —
+    /// points are addressed by the pair "entity + path" — so a soft deletion would give
+    /// a third state ("deleted but visible") where a pause already exists.
     /// </remarks>
     public Task RemoveFieldMapAsync(EntityFieldMap map, CancellationToken ct);
 
     /// <summary>
-    /// Скільки точок джерело вже віддало за полем цього мапінгу і коли —
-    /// наслідок видалення (<c>BE-27</c>).
+    /// How many points the source has already returned for this mapping's field and when —
+    /// a consequence of deletion (<c>BE-27</c>).
     /// </summary>
-    /// <param name="sourceEntityId">Сутність джерела.</param>
-    /// <param name="sourceField">Поле в джерелі (воно ж <c>SourcePath</c> точки).</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="sourceEntityId">Source entity.</param>
+    /// <param name="sourceField">Field in the source (also the point's <c>SourcePath</c>).</param>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⚠ Рахується за парою «сутність + шлях», а не за посиланням на мапінг:
-    /// саме цією парою (разом із міткою часу) адресується <c>ext.RawDataPoint</c>.
+    /// ⚠ Counted by the pair "entity + path", not by a reference to the mapping:
+    /// this pair (together with the timestamp) addresses <c>ext.RawDataPoint</c>.
     /// </remarks>
     public Task<CollectedFieldStats> CountCollectedAsync(
         int sourceEntityId, string sourceField, CancellationToken ct);
@@ -212,138 +212,138 @@ public interface ICollectionStore
     /// </remarks>
     public Task<IReadOnlyList<int>> MapsWithCollectedDataAsync(IReadOnlyCollection<int> fieldMapIds, CancellationToken ct);
 
-    /// <summary>Код одиниці довідника; <c>null</c>, якщо її немає.</summary>
+    /// <summary>Registry unit code; <c>null</c> if there is none.</summary>
     /// <remarks>
-    /// ⚠ Потрібен журналу безпеки: через рік питання буде «з якої одиниці на
-    /// яку», і числовий ідентифікатор на нього не відповідає — довідник до
-    /// того часу може вже не мати цього рядка.
+    /// ⚠ Needed by the security log: in a year the question will be "from which unit to
+    /// which", and a numeric identifier does not answer it — the registry may by
+    /// then no longer have this row.
     /// </remarks>
     public Task<string?> FindUnitCodeAsync(int unitId, CancellationToken ct);
 
-    /// <summary>Колонка-ціль існує і не м'яко видалена.</summary>
+    /// <summary>The target column exists and is not soft-deleted.</summary>
     public Task<bool> ColumnDefExistsAsync(int columnDefId, CancellationToken ct);
 
     /// <summary>
-    /// Одиниця, у якій колонка зберігає значення (<c>ColumnDef.UnitId</c>, ФВ-16.1); <c>null</c> — колонка
-    /// без одиниці або її немає.
+    /// Unit in which the column stores values (<c>ColumnDef.UnitId</c>, FR-16.1); <c>null</c> — the column
+    /// has no unit or does not exist.
     /// </summary>
     public Task<int?> FindColumnUnitIdAsync(int columnDefId, CancellationToken ct);
 
     /// <summary>
-    /// Проєкти, у які може писати мапінг на цю колонку (S3 аудиту безпеки).
+    /// Projects a mapping to this column can write to (S3 of the security audit).
     /// </summary>
     /// <remarks>
-    /// ⛔ Обидва шляхи в ОДНОМУ запиті: проєкти з екземплярами таблиці колонки
-    /// (наявні документи, зокрема на старих версіях шаблону) і проєкти, чия
-    /// поточна версія шаблону цю колонку містить (документи, яких ще немає).
-    /// Колонки — ідентифікатори версії шаблону, а версію ділять проєкти, тож
-    /// один мапінг пише в кожен із них.
+    /// ⛔ Both paths in ONE query: projects with instances of the column's table
+    /// (existing documents, including on old template versions) and projects whose
+    /// current template version contains this column (documents that do not exist yet).
+    /// Columns are template version identifiers, and a version is shared by projects, so
+    /// one mapping writes into each of them.
     /// </remarks>
-    /// <param name="columnDefId">Колонка-ціль.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns>Ідентифікатори проєктів без повторів; порожньо — колонку ніхто не використовує.</returns>
+    /// <param name="columnDefId">Target column.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Project identifiers without duplicates; empty — nobody uses the column.</returns>
     public Task<IReadOnlyList<int>> FindProjectIdsUsingColumnAsync(int columnDefId, CancellationToken ct);
 
-    /// <summary>Одиниця межі інтеграції (ФВ-16.9) існує.</summary>
+    /// <summary>Integration boundary unit (FR-16.9) exists.</summary>
     public Task<bool> UnitExistsAsync(int unitId, CancellationToken ct);
 
     /// <summary>
-    /// Перелік сутностей збору з ознаками здоров'я.
+    /// List of collection entities with health indicators.
     /// </summary>
     /// <param name="ct">Скасування.</param>
     /// <remarks>
-    /// ⚠ Перелік потрібен конфігуратору: імена сутностей джерела <b>обираються
-    /// зі списку</b>, а не вводяться руками (ФВ-13.13). Друкарська помилка в
-    /// шляху AF виявляється не при налаштуванні, а через місяць порожнім
-    /// збором.
+    /// ⚠ The list is needed by the configurator: source entity names are <b>chosen
+    /// from a list</b>, not typed by hand (FR-13.13). A typo in an AF
+    /// path shows up not at configuration time but a month later as an empty
+    /// collection.
     /// <para>
-    /// ⚠ Разом із кожною сутністю віддається <b>найстаріша непокрита
-    /// прогалина</b>. Ознака здоров'я інтеграції — журнал покриття, а не тиша
-    /// (ІНТ-3.3): джерело, яке щоночі успішно віддає нуль точок, і джерело,
-    /// яке віддає дані, у переліку останніх прогонів виглядають однаково.
+    /// ⚠ Each entity is returned together with the <b>oldest uncovered
+    /// gap</b>. The integration health signal is the coverage log, not silence
+    /// (INT-3.3): a source that successfully returns zero points every night and a source
+    /// that returns data look the same in the list of recent runs.
     /// </para>
     /// </remarks>
     public Task<IReadOnlyList<SourceEntityStatus>> ListSourceEntitiesAsync(CancellationToken ct);
 
     /// <summary>
-    /// Сутність збору цього виду з цим кодом у з'єднанні — активна чи вимкнена
-    /// (унікальний індекс <c>UQ_SourceEntity</c> — <c>(DataSourceId, Kind, Code)</c>, без <c>IsActive</c>, D-597).
+    /// Collection entity of this kind with this code in a connection — active or disabled
+    /// (unique index <c>UQ_SourceEntity</c> — <c>(DataSourceId, Kind, Code)</c>, without <c>IsActive</c>, D-597).
     /// </summary>
-    /// <returns>Ідентифікатор; <c>null</c> — такої немає.</returns>
+    /// <returns>Identifier; <c>null</c> — there is none.</returns>
     public Task<int?> FindSourceEntityIdAsync(int dataSourceId, SourceEntityKind kind, string code, CancellationToken ct);
 
-    /// <summary>Заводить сутність збору (<c>ФВ-13.11</c>) і повертає її з присвоєним <c>Id</c>.</summary>
+    /// <summary>Creates a collection entity (<c>FR-13.11</c>) and returns it with the assigned <c>Id</c>.</summary>
     public Task<SourceEntity> AddSourceEntityAsync(SourceEntity entity, CancellationToken ct);
 
     /// <summary>
-    /// Зберігає зміни відстежуваної сутності, прочитаної через
+    /// Saves changes to a tracked entity read through
     /// <see cref="FindSourceEntityAsync"/>.
     /// </summary>
     public Task SaveSourceEntityAsync(SourceEntity entity, CancellationToken ct);
 
-    /// <summary>Довідник існує.</summary>
+    /// <summary>Registry exists.</summary>
     public Task<bool> RegistryDefExistsAsync(int registryDefId, CancellationToken ct);
 
     /// <summary>
-    /// Інша сутність збору (активна чи вимкнена) того самого з'єднання вже прив'язана до довідника
-    /// (AN-34 L4-01; фільтрований унікальний <c>UQ_SourceEntity_Registry</c>).
+    /// Another collection entity (active or disabled) of the same connection is already bound to the registry
+    /// (AN-34 L4-01; filtered unique <c>UQ_SourceEntity_Registry</c>).
     /// </summary>
-    /// <param name="dataSourceId">З'єднання.</param>
-    /// <param name="registryDefId">Довідник.</param>
-    /// <param name="exceptSourceEntityId">Сутність, яку прив'язують: її власний рядок не рахується.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="dataSourceId">Connection.</param>
+    /// <param name="registryDefId">Registry.</param>
+    /// <param name="exceptSourceEntityId">Entity being bound: its own row is not counted.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task<bool> RegistryBoundByOtherEntityAsync(
         int dataSourceId, int registryDefId, int exceptSourceEntityId, CancellationToken ct);
 
-    /// <summary>Довідник, якому належить поле; <c>null</c> — поля немає.</summary>
+    /// <summary>Registry that owns the field; <c>null</c> — there is no field.</summary>
     /// <remarks>
-    /// ⚠ Одним запитом відповідає і на «чи є поле», і на «чиє воно» — мапінг
-    /// на поле довідника перевіряє обидва (<c>ФВ-8.11</c>).
+    /// ⚠ One query answers both "is there a field" and "whose is it" — a mapping
+    /// to a registry field checks both (<c>FR-8.11</c>).
     /// </remarks>
     public Task<int?> FindRegistryFieldOwnerAsync(int registryFieldDefId, CancellationToken ct);
 
     /// <summary>
-    /// Усі сутності збору з'єднання (активні й вимкнені) — ВІДСТЕЖУВАНІ, для перекласифікації (DESIGN-PI-FLOW §1, AC-R).
+    /// All collection entities of a connection (active and disabled) — TRACKED, for reclassification (DESIGN-PI-FLOW §1, AC-R).
     /// </summary>
     public Task<IReadOnlyList<SourceEntity>> ListSourceEntitiesForReclassifyAsync(int dataSourceId, CancellationToken ct);
 
-    /// <summary>Сутності з'єднання, на які посилається <c>ext.SourceEventMap</c> (шаблони подій, AC-R).</summary>
+    /// <summary>Entities of the connection referenced by <c>ext.SourceEventMap</c> (event templates, AC-R).</summary>
     public Task<IReadOnlyList<int>> ListEventMappedSourceEntityIdsAsync(int dataSourceId, CancellationToken ct);
 
     /// <summary>
-    /// ✎ fx-low-followups-1312 (огляд #1092 LOW): сутності з'єднання, чия ОСТАННЯ структурна зміна в журналі — операція
-    /// <paramref name="operation"/> (перекласифікація). Зворотний хід повертає лише їх: рядок, створений чи змінений новим
-    /// інтерфейсом після перекласифікації (наприклад <c>TemplateAttribute</c>), у журналі має іншу операцію і лишається.
+    /// ✎ fx-low-followups-1312 (review #1092 LOW): entities of the connection whose LAST structural change in the log is the operation
+    /// <paramref name="operation"/> (reclassification). The reverse move returns only them: a row created or changed by the new
+    /// interface after reclassification (for example <c>TemplateAttribute</c>) has a different operation in the log and stays.
     /// </summary>
-    /// <param name="dataSourceId">З'єднання.</param>
-    /// <param name="operation">Операція журналу (<c>ReclassifySourceEntity</c>).</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="dataSourceId">Connection.</param>
+    /// <param name="operation">Log operation (<c>ReclassifySourceEntity</c>).</param>
+    /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<int>> ListEntityIdsLastChangedByOperationAsync(int dataSourceId, string operation, CancellationToken ct);
 }
 
-/// <summary>Сутність збору разом зі станом останнього прогону.</summary>
-/// <param name="Id">Ідентифікатор сутності.</param>
-/// <param name="Code">Код у джерелі.</param>
-/// <param name="DisplayName">Підпис для конфігуратора.</param>
-/// <param name="EntityPath">Шлях в ієрархії джерела.</param>
-/// <param name="Transport">Транспорт джерела (ФВ-11.2).</param>
-/// <param name="IsActive">Чи ввімкнено збір.</param>
-/// <param name="LastRun">Останній прогін; <c>null</c> — не збирали жодного разу.</param>
-/// <param name="OldestGap">Початок найстарішої непокритої прогалини; <c>null</c> — покриття суцільне.</param>
-/// <param name="DataSourceId">З'єднання, якому належить сутність.</param>
-/// <param name="DataSourceCode">Код цього з'єднання.</param>
-/// <param name="OnMissingInSource">Політика синку: зникнення елемента в джерелі (<c>D-212</c>).</param>
-/// <param name="ValidFromAttribute">Атрибут початку чинності; <c>null</c> — не синхронізується.</param>
-/// <param name="ValidToAttribute">Атрибут кінця чинності; <c>null</c> — не синхронізується.</param>
-/// <param name="ValidToInclusive">Кінець у джерелі — останній чинний день.</param>
-/// <param name="RegistryDefId">Довідник, до якого прив'язана сутність; <c>null</c> — не прив'язана.</param>
-/// <param name="Kind">Вид сутності в джерелі (<c>D-597</c>).</param>
-/// <param name="OwnerEntityId">Сутність-власник; <c>null</c> — без власника.</param>
-/// <param name="KeyAttribute">Атрибут бізнес-ключа (PI-FLOW-C2, AC-8); <c>null</c> — зіставлення за <c>ID</c>.</param>
+/// <summary>Collection entity together with the state of the last run.</summary>
+/// <param name="Id">Entity identifier.</param>
+/// <param name="Code">Code in the source.</param>
+/// <param name="DisplayName">Label for the configurator.</param>
+/// <param name="EntityPath">Path in the source hierarchy.</param>
+/// <param name="Transport">Source transport (FR-11.2).</param>
+/// <param name="IsActive">Whether collection is enabled.</param>
+/// <param name="LastRun">Last run; <c>null</c> — never collected.</param>
+/// <param name="OldestGap">Start of the oldest uncovered gap; <c>null</c> — coverage is continuous.</param>
+/// <param name="DataSourceId">Connection the entity belongs to.</param>
+/// <param name="DataSourceCode">Code of that connection.</param>
+/// <param name="OnMissingInSource">Sync policy: an element disappearing from the source (<c>D-212</c>).</param>
+/// <param name="ValidFromAttribute">Validity start attribute; <c>null</c> — not synchronized.</param>
+/// <param name="ValidToAttribute">Validity end attribute; <c>null</c> — not synchronized.</param>
+/// <param name="ValidToInclusive">The end in the source is the last valid day.</param>
+/// <param name="RegistryDefId">Registry the entity is bound to; <c>null</c> — not bound.</param>
+/// <param name="Kind">Entity kind in the source (<c>D-597</c>).</param>
+/// <param name="OwnerEntityId">Owner entity; <c>null</c> — no owner.</param>
+/// <param name="KeyAttribute">Business key attribute (PI-FLOW-C2, AC-8); <c>null</c> — matching by <c>ID</c>.</param>
 /// <remarks>
-/// ⚠ Чотири поля політики синку — обов'язкові: <c>PUT …/registry/policy</c> —
-/// повна заміна, і форма мусить стартувати з ЧИННОЇ політики, а не з типової
-/// (інакше мовчки затерла б атрибути дат).
+/// ⚠ The four sync policy fields are mandatory: <c>PUT …/registry/policy</c> is
+/// a full replacement, and the form must start from the CURRENT policy, not from the default
+/// (otherwise it would silently erase the date attributes).
 /// </remarks>
 public sealed record SourceEntityStatus(
     int Id,
@@ -365,15 +365,15 @@ public sealed record SourceEntityStatus(
     int? OwnerEntityId = null,
     string? KeyAttribute = null);
 
-/// <summary>Що джерело вже віддало за одним полем мапінгу (<c>BE-27</c>).</summary>
-/// <param name="Points">Скільки точок у <c>ext.RawDataPoint</c>.</param>
-/// <param name="FirstAt">Мітка найстарішої точки; <c>null</c> — точок немає.</param>
-/// <param name="LastAt">Мітка найсвіжішої точки; <c>null</c> — точок немає.</param>
+/// <summary>What the source has already returned for one mapping field (<c>BE-27</c>).</summary>
+/// <param name="Points">How many points are in <c>ext.RawDataPoint</c>.</param>
+/// <param name="FirstAt">Timestamp of the oldest point; <c>null</c> — no points.</param>
+/// <param name="LastAt">Timestamp of the newest point; <c>null</c> — no points.</param>
 public sealed record CollectedFieldStats(int Points, DateTime? FirstAt, DateTime? LastAt);
 
-/// <summary>Підсумок прогону збору.</summary>
-/// <param name="FinishedAt">Коли завершився; <c>null</c> — ще виконується.</param>
-/// <param name="Status">Статус: <c>Succeeded</c>, <c>Degraded</c>, <c>Failed</c>.</param>
-/// <param name="PointsRetrieved">Скільки точок отримано.</param>
+/// <summary>Summary of a collection run.</summary>
+/// <param name="FinishedAt">When it finished; <c>null</c> — still running.</param>
+/// <param name="Status">Status: <c>Succeeded</c>, <c>Degraded</c>, <c>Failed</c>.</param>
+/// <param name="PointsRetrieved">How many points were received.</param>
 public sealed record CollectionRunStatus(DateTime? FinishedAt, string Status, int PointsRetrieved);
 

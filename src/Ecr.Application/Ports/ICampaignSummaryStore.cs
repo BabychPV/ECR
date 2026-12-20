@@ -2,57 +2,57 @@ using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Ports;
 
-/// <summary>Огляд кампанії звітності за період (<c>BE-22</c>).</summary>
+/// <summary>Overview of the reporting campaign for a period (<c>BE-22</c>).</summary>
 /// <remarks>
-/// ⚠ Окремий порт, а не метод <see cref="IDocumentListSummaryStore"/>: той
-/// лічить документи, які користувач БАЧИТЬ, і межа грантів у ньому обов'язкова
-/// за побудовою. Огляд кампанії навпаки — свідомо без межі проєктів (рішення
-/// людини <c>Q15-07</c>), і складати дві протилежні відповідальності в один
-/// інтерфейс означало б лишити параметр, який у половині викликів має бути
-/// <c>null</c>, а в другій — ні.
+/// ⚠ A separate port, not a method of <see cref="IDocumentListSummaryStore"/>: that one
+/// counts documents the user SEES, and the grant boundary is mandatory in it
+/// by construction. The campaign overview, on the contrary, deliberately has no project boundary (human
+/// decision <c>Q15-07</c>), and combining two opposite responsibilities in one
+/// interface would leave a parameter that must be
+/// <c>null</c> in half of the calls and not in the other half.
 /// </remarks>
 public interface ICampaignSummaryStore
 {
-    /// <summary>Проєкти періоду з лічильниками етапів, за кодом проєкту.</summary>
-    /// <param name="periodKey">Період кампанії.</param>
+    /// <summary>Projects of the period with stage counters, by project code.</summary>
+    /// <param name="periodKey">Campaign period.</param>
     /// <param name="limit">
-    /// Стеля переліку. Сховище віддає не більше ніж стільки рядків;
-    /// <see cref="CampaignProjectPage.Total"/> при цьому лишається ПОВНИМ
-    /// числом — інакше обрізаний перелік не відрізнити від вичерпаного.
+    /// List ceiling. The store returns no more rows than this;
+    /// <see cref="CampaignProjectPage.Total"/> stays the FULL
+    /// number — otherwise a truncated list cannot be told from an exhausted one.
     /// </param>
     /// <param name="ct">Токен скасування.</param>
     public Task<CampaignProjectPage> ListAsync(int periodKey, int limit, CancellationToken ct);
 
     /// <summary>
-    /// Скільки аркушів проєкту ще не подано, по кожному періоду проєкту (UI-33, D1).
+    /// How many project sheets are still not submitted, for each project period (UI-33, D1).
     /// </summary>
     /// <remarks>
-    /// ⚠ Не подано = чернетка, без рядка стану чи відхилено — те саме правило, що й у
-    /// <see cref="CampaignProjectFacts.NotSubmittedSheets"/>. Періоди без документів у словнику відсутні (0).
-    /// Без звуження за читачем: його застосовує виклик (<c>SheetVisibility</c>).
-    /// ✎ B144 (B75): аркуш версії шаблону без подання й затвердження (<c>WorkflowMode.None</c>, версія — за період)
-    /// не подається взагалі й «не поданим» не є; в огляді кампанії (<see cref="ListAsync"/>) такий аркуш — затверджений.
+    /// ⚠ Not submitted = draft, no state row, or rejected — the same rule as in
+    /// <see cref="CampaignProjectFacts.NotSubmittedSheets"/>. Periods without documents are absent from the dictionary (0).
+    /// Without narrowing by reader: it is applied by the call (<c>SheetVisibility</c>).
+    /// ✎ B144 (B75): a template version sheet without submission and approval (<c>WorkflowMode.None</c>, version — by period)
+    /// is not submitted at all and is not "not submitted"; in the campaign overview (<see cref="ListAsync"/>) such a sheet is approved.
     /// </remarks>
-    /// <param name="projectId">Проєкт.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="projectId">Project.</param>
+    /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyDictionary<int, int>> NotSubmittedSheetsByPeriodAsync(int projectId, CancellationToken ct);
 }
 
-/// <summary>Сторінка огляду кампанії.</summary>
-/// <param name="Total">Скільки проєктів мають цей період усього.</param>
-/// <param name="Projects">Не більше ніж <c>limit</c> рядків, за кодом проєкту.</param>
+/// <summary>Campaign overview page.</summary>
+/// <param name="Total">How many projects have this period in total.</param>
+/// <param name="Projects">No more than <c>limit</c> rows, by project code.</param>
 /// <param name="Buckets">
-/// Агрегат по ВСІХ проєктах періоду (без стелі), згрупований за тим, від чого
-/// залежить класифікація, — щоб підсумки рахувалися тим самим
-/// <c>CampaignProgressRule</c>, а не другою його копією в SQL.
+/// Aggregate over ALL projects of the period (without a ceiling), grouped by what
+/// the classification depends on — so that the totals are computed by the same
+/// <c>CampaignProgressRule</c>, not by a second copy of it in SQL.
 /// </param>
 public sealed record CampaignProjectPage(
     int Total, IReadOnlyList<CampaignProjectFacts> Projects, IReadOnlyList<CampaignBucket> Buckets);
 
 /// <summary>
-/// Рядок проєкту зі сховища: лічильники (як у <c>CampaignProjectSummary</c>),
-/// строк подання <c>Period.ComputedGraceAt</c> (<c>null</c> — не пораховано) і
-/// пояс проєкту — усе, що потрібно для класифікації.
+/// Project row from the store: counters (as in <c>CampaignProjectSummary</c>),
+/// submission deadline <c>Period.ComputedGraceAt</c> (<c>null</c> — not computed) and
+/// the project's time zone — everything needed for classification.
 /// </summary>
 public sealed record CampaignProjectFacts(
     int ProjectId,
@@ -69,7 +69,7 @@ public sealed record CampaignProjectFacts(
     int NotSubmittedSheets = 0,
     int WaivedSheets = 0);
 
-/// <summary>Група проєктів з однаковими строком, поясом і готовністю; лічильники — суми по групі.</summary>
+/// <summary>Group of projects with the same deadline, time zone and readiness; counters are sums over the group.</summary>
 public sealed record CampaignBucket(
     DateTime? SubmissionDeadlineUtc,
     string TimeZoneId,
