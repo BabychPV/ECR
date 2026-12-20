@@ -7,10 +7,10 @@ import {
 } from '@/features/methodologies/api';
 
 /**
- * Покриття, різниця й видалення версії методології (`BE-25`).
+ * Coverage, diff and deletion of a methodology version (`BE-25`).
  *
- * ⚠ Адреса й МЕТОД: виклик іншим методом сервер відбив би `405`, а серверні
- * тести ходять у маршрут самі й цього не побачили б.
+ * ⚠ The address and the METHOD: a call with a different method would be rejected by the server with `405`, while the server
+ * tests walk into the route themselves and would not see this.
  */
 
 const sent: { url: string; method: string }[] = [];
@@ -69,7 +69,7 @@ describe('версія методології: покриття, різниця,
       reason: 'Published',
     });
 
-    // Ловимо самі, а не `rejects`: так видно, що виклик справді відхилився.
+    // We catch it ourselves, not `rejects`: this shows that the call really was rejected.
     let caught: unknown = null;
     try {
       await deleteMethodologyVersion(3, 7);

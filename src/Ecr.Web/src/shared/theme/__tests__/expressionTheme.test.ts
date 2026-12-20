@@ -10,10 +10,10 @@ import {
 } from '../expressionTheme';
 
 /**
- * Палітра підсвічування виразів (`ФВ-9.15a`, `ФВ-14.17`).
+ * Expression highlighting palette (`ФВ-9.15a`, `ФВ-14.17`).
  *
- * ⛔ Обчислення, а не око. Нечитабельне ключове слово в редакторі — не
- * косметика: людина не бачить, де закінчується її формула, і правúть не там.
+ * ⛔ Computation, not the eye. An unreadable keyword in the editor is not
+ * cosmetics: the person cannot see where their formula ends and edits the wrong place.
  */
 
 describe.each([
@@ -26,13 +26,13 @@ describe.each([
 });
 
 describe('ключ рядка проти числа', () => {
-  // ⛔ Єдина пара, де колір є ЄДИНИМ носієм змісту. У `[7001001]` і в `1.5`
-  // всередині предиката — ті самі цифри, і що з них ім'я, а що кількість,
-  // каже тільки колір. Решту префіксів (`CST.`, `!`, `@`, `HDR.`) називає сам
-  // текст, і там колір лише прискорює читання.
+  // ⛔ The only pair where colour is the ONLY carrier of meaning. In `[7001001]` and in `1.5`
+  // inside a predicate the digits are the same, and which of them is a name and which a quantity
+  // is told only by colour. The other prefixes (`CST.`, `!`, `@`, `HDR.`) are named by the
+  // text itself, and there colour only speeds up reading.
   //
-  // ⚠ Поріг узятий той самий, що й для станів комірки (`D-144`): ΔE00 ≥ 20 у
-  // нормальному зорі. Нижче цього два кольори читаються як відтінки одного.
+  // ⚠ The same threshold as for cell states (`D-144`): ΔE00 ≥ 20 under
+  // normal vision. Below that two colours read as shades of one.
   it.each([
     ['світла', expressionLight],
     ['темна', expressionDark],
@@ -43,17 +43,17 @@ describe('ключ рядка проти числа', () => {
 
 describe('правила для Monaco', () => {
   it('кольори віддаються без решітки', () => {
-    // ⛔ З решіткою Monaco застосовує тему МОВЧКИ і без ефекту: ані помилки,
-    // ані попередження — просто чорний текст. Причину шукали б у токенізаторі.
+    // ⛔ With the `#` sign Monaco applies the theme SILENTLY and with no effect: no error
+    // and no warning, just black text. The cause would be sought in the tokenizer.
     for (const rule of monacoRules(expressionLight)) {
       expect(rule.foreground).toMatch(/^[0-9a-f]{6}$/);
     }
   });
 
   it('кожен клас токена з підсвічування має правило', () => {
-    // ⚠ Клас без правила не помилка — він просто лишається кольором тексту.
-    // Саме тому пропуск і треба ловити тестом: на екрані він виглядає як
-    // «чомусь не виділяється», а не як щось зламане.
+    // ⚠ A class without a rule is not an error: it simply stays the text colour.
+    // That is exactly why the omission has to be caught by a test: on screen it looks like
+    // "for some reason it is not highlighted", not like something broken.
     const covered = new Set(monacoRules(expressionLight).map((rule) => rule.token));
 
     expect([...covered]).toEqual(

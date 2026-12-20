@@ -2,7 +2,7 @@ import { lazy, Suspense, useState, type JSX } from 'react';
 import type { MethodologyDto } from '@/api/types';
 import { can, useSession } from '@/shared/session/useSession';
 
-// ⚠ Діалоги — ледачим `import()`: вони потрібні лише після кліку й не мають ваги в чанку сторінки (D-132).
+// ⚠ Dialogs via a lazy `import()`: they are needed only after a click and carry no weight in the page chunk (D-132).
 const MethodologyExportDialog = lazy(async () => ({
   default: (await import('./MethodologyExportDialog')).MethodologyExportDialog,
 }));
@@ -12,12 +12,12 @@ const MethodologyImportDialog = lazy(async () => ({
 }));
 
 /**
- * Керування діалогами пакета методологій: `openExport()` / `openImport()` відкривають, `dialog` — вузол для сторінки.
+ * Control of the methodology package dialogs: `openExport()` / `openImport()` open them, `dialog` — the node for the page.
  *
- * ⛔ Експорт видимий з `Calculation.View`, імпорт — з `Calculation.EditFormula`; сервер перевіряє право сам (імпорт — ще
- * й ДО читання тіла).
+ * ⛔ Export is visible with `Calculation.View`, import — with `Calculation.EditFormula`; the server checks the right itself (import — also
+ * BEFORE reading the body).
  *
- * ⚠ Діалог монтується заново на кожне відкриття: вибір, файл і звіт щоразу з нуля.
+ * ⚠ The dialog is mounted anew on every opening: the selection, file and report start from scratch each time.
  */
 export function useMethodologyPackage(methodologies: readonly MethodologyDto[] | undefined): {
   readonly canExport: boolean;

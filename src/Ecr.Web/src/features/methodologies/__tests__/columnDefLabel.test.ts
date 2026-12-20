@@ -6,8 +6,8 @@ vi.mock('@/shared/i18n/localized', () => ({
 }));
 
 /**
- * ✎ 24.11 (UI-прохід редактора скрипта, знімок людини): вибір колонки в «Required input» показував
- * «Agent (Agent) · S03_STATIONARY_EQUIPMENT/T3_00» — назва й код однакові, той самий текст двічі.
+ * ✎ 24.11 (UI pass of the script editor, human's screenshot): column choice in "Required input" showed
+ * "Agent (Agent) · S03_STATIONARY_EQUIPMENT/T3_00": name and code identical, the same text twice.
  */
 const column = (code: string, header: string | null) => ({
   id: 1,
@@ -23,7 +23,7 @@ const column = (code: string, header: string | null) => ({
 describe('columnDefLabel', () => {
   it('назва, що дорівнює коду, не повторюється', () => {
     expect(columnDefLabel(column('Agent', 'Agent'))).toBe('Agent · S03_STATIONARY_EQUIPMENT/T3_00');
-    // Регістр коду важливий для скрипта (`row.EMISSION`) — різний регістр лишає код у дужках.
+    // Code case matters for the script (`row.EMISSION`): a different case keeps the code in brackets.
     expect(columnDefLabel(column('EMISSION', 'Emission'))).toBe('Emission (EMISSION) · S03_STATIONARY_EQUIPMENT/T3_00');
   });
 

@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { MantineProvider, NumberInput } from '@mantine/core';
 import { theme } from '../theme';
 
-/** Стрілки NumberInput не мають імені (a11y) — тема їх не малює; ввід працює. */
+/** NumberInput arrows have no name (a11y) - the theme does not draw them; input works. */
 describe('NumberInput: без безіменних стрілок', () => {
   it('тема ховає кнопки data-direction, поле вводу лишається', () => {
     const { container } = render(
@@ -19,9 +19,9 @@ describe('NumberInput: без безіменних стрілок', () => {
   });
 
   /*
-   * D10: прибрані ▲▼ (`a1afe830`) були мишачим дублем клавіатури. Крок значення лишається
-   * лише клавішами ↑/↓ (`withKeyboardEvents`) — якщо тема чи наступне оновлення Mantine його
-   * вимкне, числове поле втратить крок узагалі.
+      * D10: the removed ▲▼ (`a1afe830`) were a mouse duplicate of the keyboard. The value step remains
+      * only with the ↑/↓ keys (`withKeyboardEvents`) - if the theme or the next Mantine update
+      * disables it, the numeric field loses the step altogether.
    */
   it('крок значення клавішами ↑/↓ працює за темою (заміна прибраних стрілок)', () => {
     render(
@@ -40,7 +40,7 @@ describe('NumberInput: без безіменних стрілок', () => {
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     expect(input.value).toBe('0');
 
-    // Межа `min` тримається і з клавіатури.
+        // The `min` bound holds from the keyboard too.
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     expect(input.value).toBe('0');
   });

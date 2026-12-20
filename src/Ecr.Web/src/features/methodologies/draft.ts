@@ -1,23 +1,23 @@
 import type { MethodologyDraftVersionDto } from '@/api/types';
 
 /**
- * Рішення конфігуратора методологій, які **не є розміткою** (`ФВ-9.15`).
+ * Methodology configurator decisions that are **not markup** (`ФВ-9.15`).
  *
- * ✎ 24.11 (рішення людини «має бути тільки наш новий редактор»): формульний редактор прибрано з інтерфейсу —
- * чернетка формули (`FormulaDraft`, `formulaBody`) і вибір «версії за замовчуванням» серед формульних версій
- * пішли разом із ним; поточну версію-скрипт обирає `currentScriptVersion` (`newVersionEngine.ts`).
+ * ✎ 24.11 (human decision "there must be only our new editor"): the formula editor was removed from the interface -
+ * the formula draft (`FormulaDraft`, `formulaBody`) and the choice of the "default version" among formula versions
+ * went with it; the current script version is chosen by `currentScriptVersion` (`newVersionEngine.ts`).
  */
 
 /**
- * Чи можна правити вміст версії з екрана.
+ * Whether the version content can be edited from the screen.
  *
- * ⛔ Дві умови, і жодна не замінює другої. `isEditable` каже СЕРВЕР — це стан
- * версії (`ФВ-13.2`: опублікована незмінна); право каже профіль
- * (`Calculation.EditFormula`). Показати дії правки без першої умови означає
- * вести користувача у відмову `ECR-CALC-0409`; без другої — у `403`.
+ * ⛔ Two conditions, and neither replaces the other. `isEditable` is stated by the SERVER - it is the state
+ * of the version (`ФВ-13.2`: a published one is immutable); the permission is stated by the profile
+ * (`Calculation.EditFormula`). Showing edit actions without the first condition means
+ * leading the user into an `ECR-CALC-0409` refusal; without the second - into `403`.
  *
- * ⚠ Заборону тримає не ця функція, а домен на сервері. Тут — лише відсутність
- * кнопок, які не спрацюють.
+ * ⚠ The prohibition is held not by this function but by the domain on the server. Here is only the absence
+ * of buttons that would not work.
  */
 export function mayEditContent(
   version: MethodologyDraftVersionDto | undefined,

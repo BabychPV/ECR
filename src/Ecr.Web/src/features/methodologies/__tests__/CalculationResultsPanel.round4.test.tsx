@@ -6,12 +6,12 @@ import { CalculationResultsPanel } from '@/features/methodologies/CalculationRes
 import { testTheme } from '@/test/render';
 
 /**
- * Панель результатів методології — четвертий раунд UX (F-02, F-05, F-21).
+ * Methodology results panel: fourth UX round (F-02, F-05, F-21).
  *
- * ⛔ Відтворено на стенді: після перерахунку панель не оновлювалася до
- * перезавантаження сторінки (жила під ключем, якого ніхто не інвалідує), після
- * зміни входів показувала старі числа як чинні, а значення мали 16 знаків і
- * версію — ідентифікатором.
+ * ⛔ Reproduced on the stand: after a recalculation the panel was not refreshed until the
+ * page was reloaded (it lived under a key nobody invalidates), after
+ * input changes it showed old numbers as current, and values had 16 digits and the
+ * version was shown as an identifier.
  */
 
 function json(body: unknown): Response {
@@ -72,7 +72,7 @@ function show(): QueryClient {
   return client;
 }
 
-// ✎ ui-sheet-bottom: блок за замовчуванням згорнуто — ці тести перевіряють ВМІСТ, тож розгортають його вибором людини.
+// ✎ ui-sheet-bottom: the block is collapsed by default: these tests check the CONTENT, so they expand it by a person's choice.
 beforeEach(() => {
   window.localStorage.setItem('ecr.calcResults.collapsed', '0');
 });
@@ -83,11 +83,11 @@ afterEach(() => {
 
 describe('CalculationResultsPanel: четвертий раунд UX', () => {
   /**
-   * Мутація: повернути ключ `['calculation-results', …]` — інвалідація
-   * документа не зачіпає панель, другого запиту немає.
+   * Mutation: restore the key `['calculation-results', …]`: invalidation
+   * of the document does not touch the panel, there is no second request.
    */
   it('інвалідація документа й періоду (завершений перерахунок) перечитує панель', async () => {
-    // ✎ 12.11: чисел панель більше не друкує (перелік — в огляді «усі місяці»), тож свіжість видно з лічильника.
+    // ✎ 12.11: the panel no longer prints numbers (the list is in the "all months" overview), so freshness is seen from the counter.
     let list = [row('20')];
     const server = mockServer(() => list);
     const client = show();
@@ -102,7 +102,7 @@ describe('CalculationResultsPanel: четвертий раунд UX', () => {
     expect(server.resultCalls()).toBe(2);
   });
 
-  /** Мутація: прибрати банер `isStale` — застарілі числа показуються як чинні. */
+  /** Mutation: remove the `isStale` banner: stale numbers are shown as current. */
   it('застарілі результати позначено банером (F-05)', async () => {
     mockServer(() => [row('20', true)]);
     show();

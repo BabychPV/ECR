@@ -1,62 +1,62 @@
 import { themeSurface } from './theme';
 
 /**
- * Палітра підсвічування мови виразів (`ФВ-9.15a`).
+ * Highlighting palette for the expression language (`ФВ-9.15a`).
  *
- * ⛔ Живе в `shared/theme`, бо це **єдине** місце застосунку, де дозволені
- * колірні літерали (`D-126`, гейт `no-restricted-syntax`). Monaco приймає лише
- * шістнадцяткові рядки — CSS-змінних його `defineTheme` не розуміє, — і саме
- * тому палітра не могла лишитися поруч із компонентом.
+ * ⛔ Lives in `shared/theme` because this is the **only** place in the application where
+ * colour literals are allowed (`D-126`, the `no-restricted-syntax` gate). Monaco accepts only
+ * hexadecimal strings — its `defineTheme` does not understand CSS variables — and that is
+ * why the palette could not stay next to the component.
  *
- * ⚠ Що тут вимірюється і що НЕ вимірюється.
+ * ⚠ What is measured here and what is NOT measured.
  *
- * **Контраст — вимірюється і є гейтом.** Кожен колір дає ≥ 4.5:1 проти тла
- * своєї теми (`AA.text`, `ФВ-14.17`). Нечитабельне ключове слово в редакторі —
- * не косметика: людина не бачить, де закінчується її формула.
+ * **Contrast — is measured and is a gate.** Every colour gives ≥ 4.5:1 against the background
+ * of its theme (`AA.text`, `ФВ-14.17`). An unreadable keyword in the editor is
+ * not cosmetic: a person cannot see where their formula ends.
  *
- * **Взаємна розрізнюваність — вимірюється лише там, де колір є ЄДИНИМ
- * носієм.** Це відрізняє палітру від станів комірки (`D-144`), де колір ніс усе
- * і тому кожну пару перевіряли на ΔE00 у трьох симуляціях дихромазії. Тут
- * `CST.`, `!`, `@` і `HDR.` названі самим текстом: їх ні з чим не сплутати
- * навіть у повністю сірому вигляді, і колір лише прискорює читання.
+ * **Mutual distinguishability — is measured only where colour is the SOLE
+ * carrier.** This distinguishes the palette from cell states (`D-144`), where colour carried everything
+ * and so every pair was checked for ΔE00 in three dichromacy simulations. Here
+ * `CST.`, `!`, `@` and `HDR.` are named by the text itself: they cannot be confused with anything
+ * even in full greyscale, and colour only speeds up reading.
  *
- * ⛔ Виняток один і він справжній: **ключ рядка проти числа**. У `[7001001]` і
- * в `1.5` всередині предиката — ті самі цифри, і що з них ім'я, а що кількість,
- * каже ТІЛЬКИ колір. Тому ця пара розведена по тону (пурпуровий проти синього)
- * і перевірена на ΔE00.
+ * ⛔ There is one exception and it is genuine: **row key versus number**. In `[7001001]` and
+ * in `1.5` inside a predicate the digits are the same, and which is a name and which a quantity
+ * is told ONLY by colour. So this pair is separated by hue (purple versus blue)
+ * and checked for ΔE00.
  */
 
-/** Класи токенів, які фарбує підсвічування. */
+/** Token classes painted by the highlighting. */
 export interface ExpressionPalette {
-  /** Тло редактора — те, проти чого рахується контраст. */
+  /** Editor background — what the contrast is computed against. */
   readonly background: string;
-  /** Основний текст. */
+  /** Main text. */
   readonly foreground: string;
   /** `AND`, `OR`, `NOT`, `WHERE`, `Period`. */
   readonly keyword: string;
-  /** Імена функцій діалекту. */
+  /** Dialect function names. */
   readonly predefined: string;
-  /** Рядковий літерал. */
+  /** String literal. */
   readonly string: string;
-  /** Число і `TRUE` / `FALSE` / `NULL`. */
+  /** A number and `TRUE` / `FALSE` / `NULL`. */
   readonly number: string;
-  /** Константа методології — `CST.`. */
+  /** Methodology constant — `CST.`. */
   readonly constant: string;
-  /** Аргумент рядка джерела — `@`. */
+  /** Source row argument — `@`. */
   readonly variable: string;
-  /** Посилання на іншу формулу версії — `!`. */
+  /** Reference to another formula of the version — `!`. */
   readonly tag: string;
-  /** Поле шапки документа — `HDR.`. */
+  /** Document header field — `HDR.`. */
   readonly attribute: string;
-  /** Код і ключ рядка всередині квадратних дужок. */
+  /** Row code and key inside square brackets. */
   readonly type: string;
-  /** Оператори і роздільники. */
+  /** Operators and separators. */
   readonly operator: string;
-  /** Символ, якого в мові немає взагалі. */
+  /** A symbol that does not exist in the language at all. */
   readonly invalid: string;
 }
 
-/** Світла палітра. */
+/** Light palette. */
 export const expressionLight: ExpressionPalette = {
   background: themeSurface.light.body,
   foreground: '#1f1f1f',
@@ -73,7 +73,7 @@ export const expressionLight: ExpressionPalette = {
   invalid: '#b3170c',
 };
 
-/** Темна палітра. */
+/** Dark palette. */
 export const expressionDark: ExpressionPalette = {
   background: themeSurface.dark.body,
   foreground: '#e0e0e0',
@@ -90,7 +90,7 @@ export const expressionDark: ExpressionPalette = {
   invalid: '#ff8f7a',
 };
 
-/** Кольори, які мусять читатися проти тла своєї теми. */
+/** Colours that must be readable against the background of their theme. */
 export const paletteTokens = [
   'foreground',
   'keyword',
@@ -107,11 +107,11 @@ export const paletteTokens = [
 ] as const satisfies readonly (keyof ExpressionPalette)[];
 
 /**
- * Правила Monaco: клас токена → колір.
+ * Monaco rules: token class → colour.
  *
- * ⚠ Monaco очікує колір **без** решітки. Із нею тема застосовується мовчки і
- * без ефекту — жодної помилки в консолі, просто чорний текст, і причину
- * шукають у токенізаторі.
+ * ⚠ Monaco expects the colour **without** the hash. With it the theme is applied silently and
+ * without effect — no error in the console, just black text, and the cause
+ * is sought in the tokenizer.
  */
 export function monacoRules(
   palette: ExpressionPalette,

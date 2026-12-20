@@ -8,28 +8,28 @@ import { MethodologyModesForm } from '@/features/methodologies/MethodologyConten
 import { testTheme } from '@/test/render';
 
 /**
- * Аудит 2026-09-16, §10.5 (High, тиха псування даних): форма режимів
- * показувала й могла зберегти режими НЕ ТІЄЇ версії.
+ * Audit 2026-09-16, §10.5 (High, silent data corruption): the modes form
+ * showed and could save the modes of the WRONG version.
  *
- * ⛔ Локальний стан (`numericMode`/`calendarMode`/`traceLevel`) наповнювався
- * лише один раз — початковим значенням `useState` при монтуванні. Форма
- * рендериться з пропу `version = selected` того самого списку
- * (`MethodologyVersionsPage.tsx`), і перемикання версії в списку МІНЯЄ ПРОП,
- * не перемонтовуючи компонент: у `Select`-ах лишалися значення попередньої
- * версії, візуально не відрізнити від справжніх.
+ * ⛔ The local state (`numericMode`/`calendarMode`/`traceLevel`) was filled
+ * only once — with the initial value of `useState` on mount. The form
+ * renders from the prop `version = selected` of the same list
+ * (`MethodologyVersionsPage.tsx`), and switching the version in the list CHANGES THE PROP
+ * without remounting the component: the `Select`s kept the values of the previous
+ * version, visually indistinguishable from genuine ones.
  *
- * **Сценарій:** адмін відкриває версію A (Legacy/Actual/Off), клацає версію B
- * (Strict/Fixed365/Full) — Select-и досі показують A. «Зберегти режими»
- * надсилає `saveMethodologyModes(methodologyId, B.id, { …значення A })`, тихо
- * перезаписуючи режими B значеннями A. Ціна названа у власних коментарях
- * коду: обидва перші режими «тихо змінюють УСІ числа версії, не змінивши
- * жодної формули» (`ФВ-9.9`, `ФВ-16.11`).
+ * **Scenario:** the admin opens version A (Legacy/Actual/Off), clicks version B
+ * (Strict/Fixed365/Full) — the Selects still show A. "Save modes"
+ * sends `saveMethodologyModes(methodologyId, B.id, { …A's values })`, silently
+ * overwriting B's modes with A's values. The cost is named in the code's own comments:
+ * the first two modes "silently change ALL numbers of the version without changing
+ * any formula" (`ФВ-9.9`, `ФВ-16.11`).
  *
- * ✎ Тут `Select` підмінявся легким `<select>` «з тієї самої причини, що в
- * `CreateMappingModal.targetKindReset`» — тобто через нібито зависання
- * Mantine під jsdom. Причина зависання знайдена й усунена (рекурсія
- * jsdom ↔ nwsapi на станових псевдокласах — коментар у `src/test/setup.ts`),
- * тож режими читаються й міняються у справжніх `Select`-ах.
+ * ✎ Here `Select` was replaced by a light `<select>` "for the same reason as in
+ * `CreateMappingModal.targetKindReset`" — i.e. because of a supposed Mantine
+ * hang under jsdom. The cause of the hang was found and eliminated (jsdom ↔ nwsapi
+ * recursion on state pseudo-classes — comment in `src/test/setup.ts`),
+ * so the modes are read and changed in real `Select`s.
  */
 
 function version(
@@ -55,7 +55,7 @@ function version(
 const VersionA = version(11, 'Legacy', 'Actual', 'Off');
 const VersionB = version(22, 'Strict', 'Fixed365', 'Full');
 
-/** Адреси й тіла надісланих `PUT …/modes`. */
+/** Addresses and bodies of the sent `PUT …/modes`. */
 const saved: { url: string; body: Record<string, unknown> }[] = [];
 
 function mockServer(): void {
@@ -97,15 +97,15 @@ function show(): { switchToB: () => void } {
 
   const view = render(<Harness selected={VersionA} />);
 
-  // ⛔ Саме `rerender`, а не повторний `render`: перемикання версії в списку
-  // МІНЯЄ ПРОП того самого змонтованого компонента. Новий `render` створив би
-  // новий екземпляр і дефект не відтворився б узагалі.
+  // ⛔ Precisely `rerender`, not a repeated `render`: switching the version in the list
+  // CHANGES THE PROP of the same mounted component. A new `render` would create
+  // a new instance and the defect would not reproduce at all.
   return { switchToB: () => view.rerender(<Harness selected={VersionB} />) };
 }
 
 /**
- * ✎ Борги 27.11 (п. 3): опції режимів — словами, як бейджі переліку (`versionModeLabels`), а збережене значення — те
- * саме перелічення. Поле `Select` показує ПІДПИС опції; значення перевіряються атрибутом `value` опцій і тілом `PUT`.
+ * ✎ Debts 27.11 (p. 3): the mode options are in words, like the list badges (`versionModeLabels`), and the saved value is the same
+ * enumeration. The `Select` field shows the option LABEL; values are checked by the options' `value` attribute and the `PUT` body.
  */
 const Label = {
   Legacy: '⟦methodologies.mode.numeric.Legacy⟧',
@@ -118,15 +118,15 @@ const Label = {
   Full: '⟦methodologies.mode.trace.Full⟧',
 } as const;
 
-/** Показаний підпис поля (Mantine `Select` показує підпис вибраної опції). */
+/** The displayed label of the field (Mantine `Select` shows the label of the selected option). */
 function valueOf(label: string): string {
   return (screen.getByLabelText(label) as HTMLInputElement).value;
 }
 
-/** Обирає опцію в справжньому `Select`: розкрити список і клацнути опцію. */
+/** Picks an option in a real `Select`: open the list and click the option. */
 async function pick(label: string, option: string): Promise<void> {
   fireEvent.click(screen.getByLabelText(label));
-  // ⚠ Опції рендеряться в порталі поза формою — звідси `screen`.
+  // ⚠ The options render in a portal outside the form — hence `screen`.
   fireEvent.click(await screen.findByRole('option', { name: option }));
 }
 
@@ -145,8 +145,8 @@ describe('MethodologyModesForm: перемикання версії перема
 
     switchToB();
 
-    // ⛔ Мутаційний доказ (RED до фіксу): у полях лишалися Legacy/Actual/Off —
-    // режими ЧУЖОЇ версії, візуально не відрізнити від справжніх.
+    // ⛔ Mutation proof (RED before the fix): the fields kept Legacy/Actual/Off —
+    // the modes of ANOTHER version, visually indistinguishable from genuine ones.
     expect(valueOf(NumericLabel)).toBe(Label.Strict);
     expect(valueOf(CalendarLabel)).toBe(Label.Fixed365);
     expect(valueOf(TraceLabel)).toBe(Label.Full);
@@ -161,8 +161,8 @@ describe('MethodologyModesForm: перемикання версії перема
 
     await waitFor(() => expect(saved).toHaveLength(1));
 
-    // Адреса завжди була правильною — і саме тому дефект був тихим: запит ішов
-    // у версію B зі значеннями A.
+    // The address was always correct — and that is why the defect was silent: the request went
+    // to version B with A's values.
     expect(saved[0]?.url).toContain('/versions/22/modes');
     expect(saved[0]?.body).toEqual({
       numericMode: 'Strict',
@@ -178,9 +178,9 @@ describe('MethodologyModesForm: перемикання версії перема
     switchToB();
     await pick(TraceLabel, Label.ErrorsOnly);
 
-    // ⚠ Зворотний бік фіксу: синхронізація мусить спрацювати РІВНО на зміну
-    // версії, а не на кожен рендер — інакше вона затирала б власний вибір
-    // адміна за мить після кліку.
+    // ⚠ The flip side of the fix: synchronization must fire EXACTLY on a version
+    // change, not on every render — otherwise it would wipe out the admin's own choice
+    // a moment after the click.
     expect(valueOf(TraceLabel)).toBe(Label.ErrorsOnly);
 
     fireEvent.click(screen.getByRole('button', { name: '⟦methodologies.saveModes⟧' }));
@@ -208,7 +208,7 @@ describe('MethodologyModesForm: перемикання версії перема
         const option = await screen.findByRole('option', { name: Label[value] });
         expect(option.getAttribute('value')).toBe(value);
 
-        // Сирого значення на кшталт «ErrorsOnly» серед підписів немає.
+        // There is no raw value such as "ErrorsOnly" among the labels.
         expect(screen.queryByRole('option', { name: value })).toBeNull();
       }
     }

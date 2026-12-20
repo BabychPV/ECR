@@ -3,31 +3,31 @@ import { closeModalButtonProps, closeNotificationButtonProps } from '@/shared/ui
 import { menuDefaults } from './menuDefaults';
 import { dialogComponents } from './dialogDefaults';
 
-/** `z-index` шторок: нижче за `Modal` Mantine (200), вище за панелі сторінок (≤ 150). */
+/** `z-index` of the drawers: below Mantine's `Modal` (200), above the page panels (≤ 150). */
 export const DrawerZIndex = 190;
 
 /**
- * Основний колір — кортеж макета `--brand-50…900`
- * (`docs/design/hybrid/index.html:9`), крок `UI-01` директиви №15.
+ * Primary colour — the mockup tuple `--brand-50…900`
+ * (`docs/design/hybrid/index.html:9`), step `UI-01` of directive no. 15.
  *
- * ⛔ **Це ЄДИНЕ місце, де живе фірмовий відтінок.** Кольори замовника — факт,
- * якого ми не знаємо (`Q15-01b` у `CUSTOMER-QUESTIONS.md` без відповіді), тож
- * тут стоїть нейтральний за походженням індиго з макета, а `brand[6]`
- * (`#3b3fa8`) свідомо взято ≈ попередньому `#383ca8`: якщо замовник назве свій
- * колір, заміна коштує рівно десяти рядків нижче. Усе інше — `defaultGradient`,
- * кільце фокуса (`motion.css`), `--ecr-accent*` і `--ecr-focus`
- * (`cssVariables.ts`) — виводиться з цього кортежу, а не дублює його.
+ * ⛔ **This is the ONLY place where the brand hue lives.** The customer's colours are a fact
+ * we do not know (`Q15-01b` in `CUSTOMER-QUESTIONS.md`, unanswered), so
+ * this is a neutral-by-origin indigo from the mockup, and `brand[6]`
+ * (`#3b3fa8`) is deliberately taken ≈ the previous `#383ca8`: if the customer names their own
+ * colour, replacing it costs exactly the ten lines below. Everything else — `defaultGradient`,
+ * the focus ring (`motion.css`), `--ecr-accent*` and `--ecr-focus`
+ * (`cssVariables.ts`) — is derived from this tuple, not duplicated from it.
  *
- * ⚠ Значення перевірені ОБЧИСЛЕННЯМ, не на око; виміряно на нових поверхнях
- * (`surfaces` нижче):
- *   `brand[6]` на білому            8.53  (кільце фокуса, світла тема; треба ≥3)
- *   `brand[6]` на `--ecr-ground`    7.96  (те саме на тлі сторінки;    треба ≥3)
- *   `brand[4]` на `#242424`         4.48  (кільце фокуса, темна тема;  треба ≥3)
- *   `brand[4]` на темному `ground`  5.31  (те саме на тлі сторінки;    треба ≥3)
- *   білий текст на `brand[6]`       8.53  (заливка кнопки, світла;     треба ≥4.5)
- *   білий текст на `brand[5]`       5.81  (заливка кнопки, темна;      треба ≥4.5)
- * Пороги стережуть `__tests__/contrast.test.ts` (перші й останні два рядки) і
- * `__tests__/cssVariables.test.ts` (пари з поверхнями).
+ * ⚠ The values were verified by COMPUTATION, not by eye; measured on the new surfaces
+ * (`surfaces` below):
+ *   `brand[6]` on white             8.53  (focus ring, light theme; need ≥3)
+ *   `brand[6]` on `--ecr-ground`    7.96  (same on the page background; need ≥3)
+ *   `brand[4]` on `#242424`         4.48  (focus ring, dark theme;  need ≥3)
+ *   `brand[4]` on dark `ground`     5.31  (same on the page background; need ≥3)
+ *   white text on `brand[6]`        8.53  (button fill, light;      need ≥4.5)
+ *   white text on `brand[5]`        5.81  (button fill, dark;       need ≥4.5)
+ * The thresholds are guarded by `__tests__/contrast.test.ts` (first and last two rows) and
+ * `__tests__/cssVariables.test.ts` (pairs with surfaces).
  */
 export const brand: MantineColorsTuple = [
   '#f4f4fc',
@@ -43,41 +43,41 @@ export const brand: MantineColorsTuple = [
 ];
 
 /**
- * `brand` як ТЕКСТ, межа й посилання в темній темі — ОДНЕ значення.
+ * `brand` as TEXT, border and link in the dark theme — ONE value.
  *
- * ✎ 2026-09-22, рішення людини «на розсуд команди» (`docs/tz/10-decisions.md`).
- * Mantine у темній схемі брав текст `light`/`subtle` з `brand[0]` (`#f4f4fc`),
- * `outline` — з `brand[1]` (`#e7e8f8`): майже білий, фірмового відтінку немає.
+ * ✎ 2026-09-22, human decision "at the team's discretion" (`docs/tz/10-decisions.md`).
+ * In the dark scheme Mantine took `light`/`subtle` text from `brand[0]` (`#f4f4fc`),
+ * and `outline` from `brand[1]` (`#e7e8f8`): almost white, with no brand hue.
  *
- * ⚠ Значення — той самий відтінок і насиченість, що `brand[6]` (HSL 238°, 48 %),
- * освітлений до L = 78 %: найменший крок, що дає ≥ 4.5 на КОЖНІЙ темній
- * поверхні (`surfaces.dark.*`) і на композитах `light`/hover поверх
- * `ground`/`surface`/`sunken`/`raised`. Виміряно: `ground` 8.67, `surface`
- * 8.01, `sunken` 8.36, `raised` 7.08, `accentSoft` 6.34; найгірше — текст на
- * `light-hover` поверх `raised`, 4.72 (L = 73 %, `#999cdb`, падає: 4.40 на
- * `light-hover` поверх `surface`).
- * З брендбуком замінюється цей рядок; `contrast.test.ts` перевірить новий.
+ * ⚠ The value is the same hue and saturation as `brand[6]` (HSL 238°, 48 %),
+ * lightened to L = 78 %: the smallest step that gives ≥ 4.5 on EVERY dark
+ * surface (`surfaces.dark.*`) and on the `light`/hover composites over
+ * `ground`/`surface`/`sunken`/`raised`. Measured: `ground` 8.67, `surface`
+ * 8.01, `sunken` 8.36, `raised` 7.08, `accentSoft` 6.34; the worst — text on
+ * `light-hover` over `raised`, 4.72 (L = 73 %, `#999cdb`, fails: 4.40 on
+ * `light-hover` over `surface`).
+ * When a brand book arrives, replace this line; `contrast.test.ts` will check the new one.
  */
 export const brandTextOnDark = '#acaee2';
 
 /**
- * Статусні кольори — `error` і `warning` (`W4.2`).
+ * Status colours — `error` and `warning` (`W4.2`).
  *
- * ⛔ Це не перефарбовування. `primaryShade: { light: 6, dark: 5 }` (нижче)
- * діє на КОЖЕН колір теми, не лише на `brand` — підтверджено читанням
- * `getPrimaryShade` у `@mantine/core`: варіанти `filled`/`light`/`outline`
- * будь-якого кольору беруть відтінок за ЦИМ індексом. Стандартна Mantine-
- * шкала `red`/`orange` підібрана під typical `primaryShade.dark` (8), не
- * під 5, тому голе `color="red"` у темній темі досі рендерилось як білий
- * текст на світлому червоному — контраст ~2.2–2.8:1, глибоко нижче AA. Цей
- * дефект був у застосунку ДО цієї зміни, просто жоден тест його не бачив:
- * `contrast.test.ts` перевіряв лише `cellState` і кільце фокуса.
+ * ⛔ This is not a repaint. `primaryShade: { light: 6, dark: 5 }` (below)
+ * applies to EVERY theme colour, not only `brand` — confirmed by reading
+ * `getPrimaryShade` in `@mantine/core`: the `filled`/`light`/`outline` variants
+ * of any colour take the shade at THIS index. The standard Mantine
+ * `red`/`orange` scale is tuned for a typical `primaryShade.dark` (8), not
+ * for 5, so a bare `color="red"` in the dark theme still rendered as white
+ * text on light red — contrast ~2.2–2.8:1, far below AA. This
+ * defect was in the app BEFORE this change, no test simply saw it:
+ * `contrast.test.ts` only checked `cellState` and the focus ring.
  *
- * ⚠ Значення підібрані обчисленням (не на око), за тим самим методом, що
- * `cellState`: перевірені пари — `filled` (біла мітка на заливці, обидві
- * схеми), `light` (текст на 10%/15%-заливці, обидві схеми) і `outline`
- * (текст/межа на тлі сторінки, обидві схеми). Розрахунок — не в репозиторії
- * (одноразовий скрипт), результат — у `contrast.test.ts`, який і є гейтом.
+ * ⚠ The values were chosen by computation (not by eye), by the same method as
+ * `cellState`: the checked pairs are `filled` (white label on fill, both
+ * schemes), `light` (text on a 10%/15% fill, both schemes) and `outline`
+ * (text/border on the page background, both schemes). The calculation is not in the repository
+ * (a one-off script), the result is in `contrast.test.ts`, which is the gate.
  */
 export const statusError: MantineColorsTuple = [
   '#fff5f5',
@@ -106,24 +106,24 @@ export const statusWarning: MantineColorsTuple = [
 ];
 
 /**
- * Статусний колір — `success` (`Q-262`, злиття `T7-02`+`T7-03`).
+ * Status colour — `success` (`Q-262`, merge of `T7-02`+`T7-03`).
  *
- * ⛔ Той самий дефект, що й `error`/`warning` вище, знайдений живим виміром:
- * `<Badge color="green">` (дефолтний `filled`) давав білий текст на заливці з
- * контрастом **2.36:1** (світла тема) і **2.01:1** (темна) — обидва глибоко
- * нижче AA. `<Alert color="green" variant="light">` у світлій темі давав
- * **2.36:1** для тексту на власному 10%-тлі. Причина та сама: стандартна
- * Mantine-шкала `green` підібрана під типовий `primaryShade` (8), не під `6`/
- * `5`, які задає `primaryShade: { light: 6, dark: 5 }` цієї теми.
+ * ⛔ The same defect as `error`/`warning` above, found by a live measurement:
+ * `<Badge color="green">` (default `filled`) gave white text on a fill with
+ * a contrast of **2.36:1** (light theme) and **2.01:1** (dark) — both far
+ * below AA. `<Alert color="green" variant="light">` in the light theme gave
+ * **2.36:1** for the text on its own 10% background. The cause is the same: the standard
+ * Mantine `green` scale is tuned for a typical `primaryShade` (8), not for `6`/
+ * `5`, which this theme sets via `primaryShade: { light: 6, dark: 5 }`.
  *
- * ⚠ Метод виведення — ІДЕНТИЧНИЙ `statusWarning`/`statusError` вище, не
- * винайдений заново: індекси 0–4 лишені дефолтними (не задіяні жодним
- * поточним використанням), індекси 5 і 6 — той самий підібраний перебором
- * колір (один для обох, бо обидва проходять той самий поріг AA.text=4.5),
- * індекси 7–9 — темніший варіант для узгодженості зі шкалою. Перевірені пари
- * — ті самі три, що й для `error`/`warning`: `filled` (біла мітка на заливці,
- * обидві схеми), `light` (текст на 10%/15%-заливці, обидві схеми) і `outline`
- * (текст/межа на тлі сторінки, обидві схеми). Виміряні числа — у
+ * ⚠ The derivation method is IDENTICAL to `statusWarning`/`statusError` above, not
+ * invented anew: indices 0–4 are left at defaults (not used by any
+ * current usage), indices 5 and 6 are the same colour found by search
+ * (one for both, because both pass the same AA.text=4.5 threshold),
+ * indices 7–9 are a darker variant for consistency with the scale. The checked pairs
+ * are the same three as for `error`/`warning`: `filled` (white label on fill,
+ * both schemes), `light` (text on a 10%/15% fill, both schemes) and `outline`
+ * (text/border on the page background, both schemes). The measured numbers are in
  * `contrast.test.ts`.
  */
 export const statusSuccess: MantineColorsTuple = [
@@ -140,41 +140,41 @@ export const statusSuccess: MantineColorsTuple = [
 ];
 
 /**
- * Стани комірки: колір і ФОРМА (`ФВ-14.18`, `D-128`, `D-144`).
+ * Cell states: colour and SHAPE (`ФВ-14.18`, `D-128`, `D-144`).
  *
- * ⛔ Колір тут — **другий** носій, не перший, і це не риторика, а виміряний
- * факт. Директива №04 §6 порахувала первісну палітру, і виявилося:
- * `calculated` і `rounded` різнилися на ΔE00 = 24.1 для нормального зору і на
- * **5.9** для дейтеранопії. Тобто для кожного шістнадцятого чоловіка два
- * стани, що обидва означають «число змінила система», були майже однакові.
+ * ⛔ Colour here is the **second** carrier, not the first, and this is not rhetoric but a measured
+ * fact. Directive no. 04 §6 counted the original palette, and it turned out:
+ * `calculated` and `rounded` differed by ΔE00 = 24.1 for normal vision and by
+ * **5.9** for deuteranopia. That is, for every sixteenth man two
+ * states, both meaning "the system changed the number", were almost identical.
  *
- * ⚠ `ПК1-03` довів більше: **п'яти станів у принципі не розділити самим
- * кольором** для дихромата — перебір усього куба дає стелю близько 14.7.
- * Тому гейт стоїть на `shape`, а не на кольорі.
+ * ⚠ `ПК1-03` proved more: **five states cannot in principle be separated by colour
+ * alone** for a dichromat — a search of the whole cube gives a ceiling of about 14.7.
+ * Therefore the gate rests on `shape`, not on colour.
  *
- * ⛔ Значення нижче — НЕ підібрані на око. Кожне пройшло перебір із трьома
- * обмеженнями (контраст ≥ 3:1 проти власної заливки і проти фону, семантика
- * відтінку, ΔE00 ≥ 20 у нормальному зорі) і виміряне в трьох симуляціях
- * дихромазії. Виміряні числа — у `cellState.test.ts`, вони ж гейти.
+ * ⛔ The values below were NOT chosen by eye. Each went through a search with three
+ * constraints (contrast ≥ 3:1 against its own fill and against the background, hue
+ * semantics, ΔE00 ≥ 20 in normal vision) and was measured in three simulations
+ * of dichromacy. The measured numbers are in `cellState.test.ts`, which are also the gates.
  *
- * Що змінилося за `D-144` і чому:
+ * What changed under `D-144` and why:
  *
- * | Стан | Було | Стало | Причина |
+ * | State | Was | Now | Reason |
  * |---|---|---|---|
- * | `calculated` світла | `#1a5aa8` | `#0a4a98` | пара з `rounded` давала ΔE00 18.2 < 20 |
- * | `rounded` світла | `#6b3fb0` | `#8844ff` | дейтеранопія: 1.3 → 11.7 (`ПК1-02`) |
- * | `orphaned` світла | `#b3170c` | `#7a0f08` | пара з `dirty` при дейтеранопії: 2.7 → 11.7 |
- * | `dirty` темна | `#f0b429` | `#ffd24d` | підняти пару з `orphaned` |
- * | `readOnly` темна | `#9e9e9e` | `#9a9a9a` | розвести з `calculated` |
- * | `calculated` темна | `#6faae0` | `#9fd0ff` | пара з `rounded`: 2.0 → 13.7 |
- * | `orphaned` темна | `#f07369` | `#e85c48` | те саме |
- * | `rounded` темна | `#b48ae8` | `#a855f7` | те саме |
+ * | `calculated` light | `#1a5aa8` | `#0a4a98` | the pair with `rounded` gave ΔE00 18.2 < 20 |
+ * | `rounded` light | `#6b3fb0` | `#8844ff` | deuteranopia: 1.3 → 11.7 (`ПК1-02`) |
+ * | `orphaned` light | `#b3170c` | `#7a0f08` | the pair with `dirty` under deuteranopia: 2.7 → 11.7 |
+ * | `dirty` dark | `#f0b429` | `#ffd24d` | raise the pair with `orphaned` |
+ * | `readOnly` dark | `#9e9e9e` | `#9a9a9a` | separate from `calculated` |
+ * | `calculated` dark | `#6faae0` | `#9fd0ff` | the pair with `rounded`: 2.0 → 13.7 |
+ * | `orphaned` dark | `#f07369` | `#e85c48` | same |
+ * | `rounded` dark | `#b48ae8` | `#a855f7` | same |
  *
- * ⚠ Заливки лишаються блідими навмисно (`ПК1-03`): таблиця з насичених
- * комірок непридатна для восьмигодинної роботи. Розрізнення несе форма.
+ * ⚠ The fills stay pale on purpose (`ПК1-03`): a table of saturated
+ * cells is unfit for eight hours of work. The distinction is carried by shape.
  */
 export const cellState = {
-  /** Незбережена правка. */
+  /** Unsaved edit. */
   dirty: {
     light: { bg: '#fff8e1', line: '#8a6100' },
     dark: { bg: '#3a3320', line: '#ffd24d' },
@@ -182,16 +182,16 @@ export const cellState = {
     shape: 'solid-bar-corner',
   },
 
-  /** Лише читання за описом шаблону або правами. */
+  /** Read-only by the template description or permissions. */
   readOnly: {
     light: { bg: '#f5f5f5', line: '#616161' },
     dark: { bg: '#2a2a2a', line: '#9a9a9a' },
-    // ✎ UAT 08.11 (людина: «штриховку прибрати залишити замок»): форма — замок у куті, не штрихування.
+    // ✎ UAT 08.11 (human: "remove the hatching, keep the lock"): the shape is a lock in the corner, not hatching.
     marker: 'lock',
     shape: 'lock',
   },
 
-  /** Рахує система: значення зміниться при наступному перерахунку. */
+  /** Calculated by the system: the value will change on the next recalculation. */
   calculated: {
     light: { bg: '#eef6ff', line: '#0a4a98' },
     dark: { bg: '#1e2a38', line: '#9fd0ff' },
@@ -199,7 +199,7 @@ export const cellState = {
     shape: 'dashed-bar-formula',
   },
 
-  /** Рядок утратив посилання на реєстр (`ФВ-8.13`). */
+  /** The row lost its reference to the registry (`ФВ-8.13`). */
   orphaned: {
     light: { bg: '#fdecea', line: '#7a0f08' },
     dark: { bg: '#3a2422', line: '#e85c48' },
@@ -207,7 +207,7 @@ export const cellState = {
     shape: 'double-bar-warning',
   },
 
-  /** Значення округлене при вставці (`D-116`). */
+  /** The value was rounded on paste (`D-116`). */
   rounded: {
     light: { bg: '#f3e8fd', line: '#8844ff' },
     dark: { bg: '#2e2438', line: '#a855f7' },
@@ -217,14 +217,14 @@ export const cellState = {
 } as const;
 
 /**
- * ✎ DOCUX L2 (план `docs/build/UX-REVIEW-document-screen.md` §4.2): «тут потрібне значення» — слово «Required» у
- * порожній комірці, її внутрішня рамка і зірочка заголовка. `block` — без значення аркуш не подати; `warn` — рядок не
- * порахується. Дзеркало — `--ecr-cell-required-*` у `cell-states.css`.
+ * ✎ DOCUX L2 (plan `docs/build/UX-REVIEW-document-screen.md` §4.2): "a value is required here" — the word "Required" in an
+ * empty cell, its inner border and the header asterisk. `block` — the sheet cannot be submitted without a value; `warn` — the row will not
+ * be calculated. The mirror is `--ecr-cell-required-*` in `cell-states.css`.
  *
- * ⛔ Колір несе ТЕКСТ (слово в комірці), тож поріг — 4.5:1 проти КОЖНОЇ заливки станів (`cellState.*.bg`) і поверхні
- * сітки (`themeSurface.*.body`) в обох темах (`contrast.test.ts`). Найгірші пари: світла `block` 5.84 (на `rounded`),
- * `warn` 4.69 (на `rounded`); темна `block` 6.13 (на `dirty`), `warn` 8.71 (на `dirty`). Колишній темний `#f07369`
- * давав 4.40:1 на «dirty» (BUG-12).
+ * ⛔ The colour carries TEXT (the word in the cell), so the threshold is 4.5:1 against EVERY state fill (`cellState.*.bg`) and the grid
+ * surface (`themeSurface.*.body`) in both themes (`contrast.test.ts`). The worst pairs: light `block` 5.84 (on `rounded`),
+ * `warn` 4.69 (on `rounded`); dark `block` 6.13 (on `dirty`), `warn` 8.71 (on `dirty`). The former dark `#f07369`
+ * gave 4.40:1 on "dirty" (BUG-12).
  */
 export const cellRequired = {
   block: { light: '#b3170c', dark: '#ff9a8f' },
@@ -232,48 +232,48 @@ export const cellRequired = {
 } as const;
 
 /**
- * Поверхні й текст макета (`UI-01`, директива №15 §1, рядки `--ground…--hatch`).
+ * Surfaces and text of the mockup (`UI-01`, directive no. 15 §1, rows `--ground…--hatch`).
  *
- * ⛔ Чому окремий об'єкт, а не набір полів у `createTheme`: Mantine не має
- * поняття «чотири рівні поверхні». `--mantine-color-body` — один, і він
- * дорівнює `ground`; решта (`surface` — панель, `sunken` — заглиблення,
- * `raised` — те, що спливає) існує лише як `--ecr-*`, які видає
- * `cssVariables.ts`. Значення лежать ТУТ, а не в `tokens.css`, бо інакше
- * з'явилося б друге джерело правди, як уже сталося з `cell-states.css`
+ * ⛔ Why a separate object and not a set of fields in `createTheme`: Mantine has no
+ * notion of "four surface levels". `--mantine-color-body` is one, and it
+ * equals `ground`; the rest (`surface` — a panel, `sunken` — a recess,
+ * `raised` — what pops up) exist only as `--ecr-*`, which
+ * `cssVariables.ts` emits. The values live HERE, not in `tokens.css`, because otherwise
+ * a second source of truth would appear, as already happened with `cell-states.css`
  * (`ФВ-14.11`).
  *
- * ⚠ Два значення НЕ взяті з макета дослівно, і обидва — з тієї самої причини:
- * макетне не проходить поріг (директива §1 задає правило прямо — «правий той,
- * що проходить `contrast.test.ts`»).
+ * ⚠ Two values are NOT taken from the mockup verbatim, and both for the same reason:
+ * the mockup value fails the threshold (the directive §1 states the rule directly — "the right one is the one
+ * that passes `contrast.test.ts`").
  *
- * 1. `light.faint`: макет дає `#8b91a5`, і воно провалює навіть м'який поріг
- *    3:1 на тлі сторінки — 2.93 на `ground`, 2.75 на `sunken`, 2.75 на
- *    `select`, 2.58 на `accentSoft` (проходить лише на чистому білому — 3.14).
- *    Тут `#7d8496`: 3.49 / 3.28 / 3.27 / 3.08 відповідно. Темне `faint`
- *    (`#727a92`) взято з макета без змін — воно проходить 3:1 на всіх темних
- *    поверхнях (мінімум 3.14 на `accentSoft`).
- * 2. `borderStrong` — межа поля вводу, тобто межа КЕРУВАННЯ, а не роздільник
- *    (`--mantine-color-default-border` бере вивід саме звідси, не з `border`).
- *    ✎ 2026-09-19: макетні `#b9becd`/`#4a516b` замінено. Попередня редакція
- *    цього абзацу називала дефект прямо й лишала його відкритим — «обидва
- *    нижчі за 3:1, закриття вимагає кольору, якого в макеті немає». Рішення
- *    людини: зробити темнішою, доки не пройде 3:1 в ОБОХ темах, порога не
- *    чіпати. Зміряно на всіх восьми поверхнях (`Backdrops` у
+ * 1. `light.faint`: the mockup gives `#8b91a5`, and it fails even the soft threshold
+ *    3:1 on the page background — 2.93 on `ground`, 2.75 on `sunken`, 2.75 on
+ *    `select`, 2.58 on `accentSoft` (it passes only on pure white — 3.14).
+ *    Here `#7d8496`: 3.49 / 3.28 / 3.27 / 3.08 respectively. The dark `faint`
+ *    (`#727a92`) is taken from the mockup unchanged — it passes 3:1 on all dark
+ *    surfaces (minimum 3.14 on `accentSoft`).
+ * 2. `borderStrong` — the border of an input field, i.e. the border of a CONTROL, not a divider
+ *    (`--mantine-color-default-border` takes its output from here, not from `border`).
+ *    ✎ 2026-09-19: the mockup `#b9becd`/`#4a516b` were replaced. The previous wording
+ *    of this paragraph named the defect directly and left it open — "both
+ *    are below 3:1, closing it requires a colour that is not in the mockup". Human
+ *    decision: make it darker until it passes 3:1 in BOTH themes, without
+ *    touching the threshold. Measured on all eight surfaces (`Backdrops` in
  *    `cssVariables.test.ts`):
  *
- *      макетне світле `#b9becd` — 1.53…1.86 (гірше за все на `accentSoft`);
- *      макетне темне  `#4a516b` — 1.71…2.35 (там само);
- *      тут світле `#7b8294` — 3.17…3.84;
- *      тут темне  `#767e97` — 3.33…4.55.
+ *      mockup light `#b9becd` — 1.53…1.86 (worst on `accentSoft`);
+ *      mockup dark  `#4a516b` — 1.71…2.35 (same place);
+ *      here light `#7b8294` — 3.17…3.84;
+ *      here dark  `#767e97` — 3.33…4.55.
  *
- *    ⚠ Чесно про вибір: «трохи темніше» не існує. Поріг 3:1 на найтіснішій
- *    поверхні (`accentSoft`) виводить межу рівно туди, де вже стоїть `faint`
- *    (контраст між ними — 1.03 світла / 1.06 темна, тобто оком не відрізнити).
- *    Макетна межа була вдвічі світліша за потрібне, а не на крок.
- *    ⛔ Токени НЕ зведені в один попри збіг значень: `faint` — роздільники й
- *    плейсхолдер, `borderStrong` — керування. Спільне значення сьогодні не
- *    означає спільної долі завтра, а зведення зробило б будь-яку зміну одного
- *    тихою зміною другого.
+ *    ⚠ Honestly about the choice: "slightly darker" does not exist. The 3:1 threshold on the tightest
+ *    surface (`accentSoft`) puts the border exactly where `faint` already stands
+ *    (the contrast between them is 1.03 light / 1.06 dark, i.e. indistinguishable to the eye).
+ *    The mockup border was twice as light as needed, not one step.
+ *    ⛔ The tokens are NOT merged into one despite the matching values: `faint` is dividers and
+ *    placeholder, `borderStrong` is controls. A shared value today does not
+ *    mean a shared fate tomorrow, and merging would make any change to one
+ *    a silent change to the other.
  */
 export const surfaces = {
   light: {
@@ -288,7 +288,7 @@ export const surfaces = {
     muted: '#5b6175',
     faint: '#7d8496',
     accentSoft: '#e7e8f8',
-    // Тло бейджа «увага» / «проблема» (`UI-27`, макет `--warning-soft`/`--danger-soft`, значення дослівно).
+    // Badge background for "attention" / "problem" (`UI-27`, mockup `--warning-soft`/`--danger-soft`, values verbatim).
     warningSoft: '#fbf2dc',
     dangerSoft: '#fceae8',
     select: '#eeeffb',
@@ -318,22 +318,22 @@ export const surfaces = {
 } as const;
 
 /**
- * Поверхня й текст **сітки документа** — те, проти чого рахується контраст
- * комірки (`ФВ-14.17`).
+ * Surface and text of the **document grid** — what the cell contrast
+ * is computed against (`ФВ-14.17`).
  *
- * ⛔ Це НЕ тло сторінки. З `UI-01` тло сторінки задає `surfaces.*.ground`
- * (`--mantine-color-body`), а ці два значення лишилися незмінними навмисно:
- * вони продубльовані в `cell-states.css` (`--ecr-grid-surface`,
- * `--ecr-grid-text`), і саме цю пару читають `contrast.test.ts`,
- * `cellStateMeasured.test.ts` і `gridCellContrast.test.ts`. Зрушити їх тут, не
- * зрушивши `cell-states.css`, означало б, що гейт міряє колір, якого на екрані
- * немає, — рівно той дефект, який ці гейти й ловлять.
+ * ⛔ This is NOT the page background. Since `UI-01` the page background is set by `surfaces.*.ground`
+ * (`--mantine-color-body`), and these two values were left unchanged on purpose:
+ * they are duplicated in `cell-states.css` (`--ecr-grid-surface`,
+ * `--ecr-grid-text`), and exactly this pair is read by `contrast.test.ts`,
+ * `cellStateMeasured.test.ts` and `gridCellContrast.test.ts`. Moving them here without
+ * moving `cell-states.css` would mean the gate measures a colour that is not
+ * on screen — exactly the defect these gates catch.
  *
- * ⚠ Розбіжність названа, а не замовчана: у темній темі сітка лишається на
- * `#242424`, а сторінка стає `#12141c`. Напрям розбіжності безпечний — реальний
- * контраст ВИЩИЙ за виміряний (`#c9c9c9` на `#12141c` — 9.9 проти 7.2), тож
- * хибнозеленого не буде. Зведення обох джерел — окремий PR, який володіє
- * `cell-states.css` (кроки `UI-03`/`UI-08`).
+ * ⚠ The divergence is named, not hidden: in the dark theme the grid stays on
+ * `#242424`, while the page becomes `#12141c`. The direction of the divergence is safe — the real
+ * contrast is HIGHER than the measured one (`#c9c9c9` on `#12141c` — 9.9 versus 7.2), so
+ * there will be no false green. Merging both sources is a separate PR, owned by
+ * `cell-states.css` (steps `UI-03`/`UI-08`).
  */
 export const themeSurface = {
   light: { body: '#ffffff', text: '#000000' },
@@ -341,12 +341,12 @@ export const themeSurface = {
 } as const;
 
 /**
- * Тема — **єдине джерело** всіх візуальних значень (`ФВ-14.11`, `D-126`).
+ * The theme is the **single source** of all visual values (`ФВ-14.11`, `D-126`).
  *
- * ⛔ У компонентах не буває жодного літерала: ні `#1a73e8`, ні `padding: 12px`,
- * ні `font-size: 13px`. Причина не в чистоті: п'ятнадцять областей писалися в
- * різний час, і без єдиного джерела вони розійдуться на п'ять відтінків сірого,
- * а привести їх назад буде дорожче, ніж написати заново.
+ * ⛔ Components never contain a literal: no `#1a73e8`, no `padding: 12px`,
+ * no `font-size: 13px`. The reason is not tidiness: fifteen areas were written at
+ * different times, and without a single source they would drift into five shades of grey,
+ * and bringing them back would cost more than writing them anew.
  */
 export const theme = createTheme({
   colors: { brand, statusError, statusWarning, statusSuccess },
@@ -354,46 +354,46 @@ export const theme = createTheme({
   primaryShade: { light: 6, dark: 5 },
 
   /**
-   * Сам «перелив» — від глибокого синього до бузкового.
+   * The "gradient" itself — from deep blue to lilac.
    *
-   * ⚠ Оголошений ТУТ, а не в компонентах: `variant="gradient"` у Mantine без
-   * `defaultGradient` змушує кожне місце писати свою пару кольорів, і за
-   * півроку їх стає п'ять різних. Те саме правило, що й для решти теми
+   * ⚠ Declared HERE, not in components: `variant="gradient"` in Mantine without
+   * `defaultGradient` forces every place to write its own colour pair, and within
+   * half a year there are five different ones. The same rule as for the rest of the theme
    * (`ФВ-14.11`).
    *
-   * ⛔ Градієнт — оздоба, а не носій змісту: він доречний на шапці чи
-   * порожньому стані, але НЕ на тому, що треба прочитати. Текст поверх
-   * градієнта не має гарантованого контрасту — його крайні точки
-   * (`brand[8]`/`brand[5]`) дають білому 13.17 і 5.81, проте будь-яка
-   * проміжна точка не виміряна, а стани комірок сітки мають власні,
-   * виміряні за ΔE00 токени (`cellState`) і градієнтом не фарбуються.
+   * ⛔ The gradient is decoration, not a carrier of meaning: it fits a header or an
+   * empty state, but NOT what must be read. Text over a
+   * gradient has no guaranteed contrast — its end points
+   * (`brand[8]`/`brand[5]`) give white 13.17 and 5.81, but any
+   * intermediate point is not measured, and grid cell states have their own
+   * tokens measured by ΔE00 (`cellState`) and are not painted with the gradient.
    */
   defaultGradient: { from: 'brand.8', to: 'brand.5', deg: 135 },
 
   /**
-   * ✎ 2026-09-19, `Q15-01a` ЗАКРИТО. Попередня редакція цього абзацу стояла
-   * на системному стеку **без** `IBM Plex` з прямою причиною: «його заведення
-   * це `Q15-01a`, на яке замовник не відповів, а шрифт замовника вигадувати не
-   * можна». Відповідь надійшла: IBM Plex дозволено, **лише самохостингом**.
+   * ✎ 2026-09-19, `Q15-01a` CLOSED. The previous wording of this paragraph stood
+   * on the system stack **without** `IBM Plex` for a direct reason: "adding it
+   * is `Q15-01a`, which the customer has not answered, and the customer's font
+   * must not be invented". The answer arrived: IBM Plex is allowed, **self-hosting only**.
    *
-   * ⛔ Самохостинг — не деталь реалізації, а сама умова. Пакети `@fontsource/*`
-   * кладуть `.woff2` у власну збірку; жодного запиту на `fonts.googleapis.com`
-   * чи інший зовнішній вузол немає. Інакше кожен вхід оператора повідомляв би
-   * третій стороні, коли й звідки він увійшов, а в мережі без зовнішнього
-   * доступу застосунок малювався б системним шрифтом — тобто інакше, ніж на
-   * скріншотах приймання.
+   * ⛔ Self-hosting is not an implementation detail but the condition itself. The `@fontsource/*` packages
+   * put `.woff2` into our own build; there is no request to `fonts.googleapis.com`
+   * or any other external host. Otherwise every operator login would tell
+   * a third party when and from where they logged in, and on a network without external
+   * access the app would render in the system font — i.e. differently from the
+   * acceptance screenshots.
    *
-   * ⚠ Системний стек лишається ПОЗАДУ, а не зникає, і `system-ui` у ньому —
-   * теж умова відповіді. Це не формальність: `font-display: swap` означає, що
-   * перший кадр малюється саме цим стеком, доки `.woff2` іде мережею.
+   * ⚠ The system stack stays BEHIND, it does not go away, and `system-ui` in it is
+   * also a condition of the answer. This is not a formality: `font-display: swap` means that the
+   * first frame is drawn with exactly this stack while `.woff2` travels over the network.
    *
-   * ⚠ Що змінюється видимо: **усе**. Гарнітура інтерфейсу інша на кожному
-   * екрані, і знімки e2e зсунуться — це очікуване, а не регрес.
+   * ⚠ What changes visibly: **everything**. The interface typeface is different on every
+   * screen, and the e2e snapshots will shift — this is expected, not a regression.
    *
-   * ⚠ `fontFamilyMonospace`: `IBM Plex Mono` попереду тих самих системних
-   * моноширинних, що стояли тут раніше (`Cascadia Mono`, `Consolas`,
-   * `SFMono-Regular`, `Menlo`), — вони лишаються запобіжником на час
-   * завантаження й на випадок, коли `.woff2` не доїхав.
+   * ⚠ `fontFamilyMonospace`: `IBM Plex Mono` in front of the same system
+   * monospace fonts that stood here before (`Cascadia Mono`, `Consolas`,
+   * `SFMono-Regular`, `Menlo`) — they remain as a safeguard while loading
+   * and for the case when `.woff2` did not arrive.
    */
   fontFamily:
     '"IBM Plex Sans", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif',
@@ -401,38 +401,38 @@ export const theme = createTheme({
     '"IBM Plex Mono", "Cascadia Mono", Consolas, "SFMono-Regular", Menlo, "Courier New", monospace',
 
   /**
-   * ⛔ `rem(N)`, а не `'Npx'`: Mantine кладе рядок у `--mantine-font-size-*` ДОСЛІВНО, тож голі px не
-   * множаться на `--mantine-scale` і A+/A++ не збільшували б жодного шрифта (e2e `textSize.spec.ts`).
-   * `rem(N)` = `calc(N/16 rem * var(--mantine-scale))`; на розмірі A (scale 1) вигляд той самий.
+   * ⛔ `rem(N)`, not `'Npx'`: Mantine puts the string into `--mantine-font-size-*` VERBATIM, so bare px are
+   * not multiplied by `--mantine-scale` and A+/A++ would not enlarge any font (e2e `textSize.spec.ts`).
+   * `rem(N)` = `calc(N/16 rem * var(--mantine-scale))`; at size A (scale 1) the look is the same.
    */
   fontSizes: { xs: rem(11), sm: rem(13), md: rem(15), lg: rem(17), xl: rem(20) },
   lineHeights: { xs: '1.3', sm: '1.45', md: '1.5', lg: '1.5', xl: '1.5' },
 
   /**
-   * Шкала кратна 4 (`ФВ-14.12`). Проміжних значень немає навмисно: око не
-   * бачить різниці між 13 і 14 пікселями, але бачить неузгодженість двох
-   * сусідніх панелей.
+   * The scale is a multiple of 4 (`ФВ-14.12`). There are deliberately no intermediate values: the eye does not
+   * see the difference between 13 and 14 pixels, but does see the inconsistency of two
+   * neighbouring panels.
    */
   spacing: { xs: '4px', sm: '8px', md: '12px', lg: '16px', xl: '24px' },
 
   /**
-   * Радіуси макета (`--r1: 4px`, `--r2: 6px`; директива №15 §1).
+   * Mockup radii (`--r1: 4px`, `--r2: 6px`; directive no. 15 §1).
    *
-   * ⚠ `sm` було 3 px — макет не має такого значення взагалі, і `defaultRadius:
-   * 'sm'` роздавав його КОЖНОМУ компоненту. Шкала зсунута цілком, а не лише в
-   * одній позиції: інакше `sm` (4) збігся б із чинним `md` (4), і вибір між
-   * двома сходинками перестав би щось означати — та сама вада, яку
-   * `tokens.test.ts` уже гейтить для `spacing`.
+   * ⚠ `sm` was 3 px — the mockup has no such value at all, and `defaultRadius:
+   * 'sm'` handed it to EVERY component. The scale is shifted entirely, not only
+   * in one position: otherwise `sm` (4) would coincide with the current `md` (4), and the choice between
+   * the two steps would stop meaning anything — the same flaw that
+   * `tokens.test.ts` already gates for `spacing`.
    */
   radius: { xs: '2px', sm: '4px', md: '6px', lg: '8px', xl: '12px' },
   defaultRadius: 'sm',
 
   /**
-   * Заголовки (`--fs-h3: 18px`, `--fs-h2: 22px`; директива №15 §1).
+   * Headings (`--fs-h3: 18px`, `--fs-h2: 22px`; directive no. 15 §1).
    *
-   * ⚠ Лише h2 і h3: інших розмірів макет не задає, а вигадувати h1/h4/h5/h6
-   * «щоб шкала була повна» означало б поставити в тему числа, яких ніхто не
-   * бачив. Mantine лишає для них власні дефолти.
+   * ⚠ Only h2 and h3: the mockup sets no other sizes, and inventing h1/h4/h5/h6
+   * "to make the scale complete" would put into the theme numbers nobody
+   * has seen. Mantine keeps its own defaults for them.
    */
   headings: {
     sizes: {
@@ -443,30 +443,30 @@ export const theme = createTheme({
 
   other: {
     /**
-     * Рух ≤ 150 мс (`ФВ-14.27`, `D-129`). Довших значень у темі НЕМАЄ, щоб їх
-     * не було й у компонентах: оператор змінює маршрут двісті разів на день, і
-     * 300 мс анімації — це п'ять хвилин очікування за тиждень.
+     * Motion ≤ 150 ms (`ФВ-14.27`, `D-129`). There are NO longer values in the theme, so that there
+     * are none in components either: an operator changes route two hundred times a day, and
+     * 300 ms of animation is five minutes of waiting per week.
      */
     motionFast: '80ms',
     motionBase: '150ms',
 
     /**
-     * Крива руху (`PR nav-arch #7`, директива B6: «тривалості ТА easing —
-     * теж токени... а не випадкові числа на кожен компонент»). До цієї
-     * картки тривалість (вище) уже була токеном, а крива — ні: усі наявні
-     * місця (`Modal`/`Drawer`/`Tooltip` нижче) просто не передавали власної
-     * (Mantine бере свою за замовчуванням), тож розходження не було ЩЕ, але
-     * перший же новий перехід (маршрутний фейд цієї картки, `routeTransition
-     * .css`) поставив би власне число, якби йому не було звідки взяти
-     * назване. `ease-out` — свідомо НЕ кастомний cubic-bezier: рух і так
-     * ≤150 мс (`ФВ-14.27`), і винаходити криву для проміжку, який людина
-     * ледь встигає побачити, — вигадана точність без вигаданої користі.
+     * Motion curve (`PR nav-arch #7`, directive B6: "durations AND easing —
+     * are also tokens... not random numbers on every component"). Before this
+     * card the duration (above) was already a token, but the curve was not: all existing
+     * places (`Modal`/`Drawer`/`Tooltip` below) simply passed no curve of their own
+     * (Mantine uses its default), so there was no divergence YET, but
+     * the very first new transition (this card's route fade, `routeTransition
+     * .css`) would have set its own number had there been no named one to take
+     * it from. `ease-out` is deliberately NOT a custom cubic-bezier: motion is already
+     * ≤150 ms (`ФВ-14.27`), and inventing a curve for an interval a person
+     * barely has time to see is invented precision with no invented benefit.
      */
     motionEasing: 'ease-out',
 
     /**
-     * Дві щільності (`ФВ-14.14`, `D-131`). `compact` за замовчуванням — не
-     * економія, а відповідь на «скільки рядків я бачу без прокручування».
+     * Two densities (`ФВ-14.14`, `D-131`). `compact` by default is not
+     * a saving but an answer to "how many rows do I see without scrolling".
      */
     rowHeightCompact: 28,
     rowHeightComfortable: 36,
@@ -475,53 +475,53 @@ export const theme = createTheme({
   components: {
     Button: { defaultProps: { size: 'sm' } },
     TextInput: { defaultProps: { size: 'sm' } },
-    // a11y: стрілки Mantine (data-direction, tabindex=-1) без імені; клавіатурні стрілки й ввід лишаються.
-    // D10: явно `withKeyboardEvents` — ↑/↓ єдиний крок значення без стрілок (numberInputControls.test).
+    // a11y: Mantine arrows (data-direction, tabindex=-1) have no name; keyboard arrows and input remain.
+    // D10: explicit `withKeyboardEvents` — ↑/↓ is the only value step without arrows (numberInputControls.test).
     NumberInput: { defaultProps: { size: 'sm', hideControls: true, withKeyboardEvents: true } },
-    // a11y: підсвітка рядка під мишею — токен макета `hover`, а не `dark-5` Mantine
-    // (#3b3b3b): на ньому `muted` давав 4.34 < 4.5 у темній (axe, рядок під курсором).
+    // a11y: highlight of the row under the mouse — the mockup `hover` token, not Mantine's `dark-5`
+    // (#3b3b3b): on it `muted` gave 4.34 < 4.5 in the dark theme (axe, row under the cursor).
     Table: { defaultProps: { verticalSpacing: 'xs', horizontalSpacing: 'sm', highlightOnHoverColor: 'var(--ecr-hover)' } },
 
-    // ⚠ Тривалість переходу задана ТУТ, а не в кожному діалозі: інакше перший
-    // же новий екран поставить свою.
-    // ⛔ Аудит-пас 5: кнопка закриття модалки не мала жодного `aria-label`
-    // (Mantine не задає дефолтний) — скрінрідер оголошував лише «кнопка»,
-    // без жодного натяку на дію. Рядок — статичний, а не через `t()`:
-    // `theme` створюється РІВНО ОДИН РАЗ при завантаженні модуля (ФВ-14.11,
-    // `App.tsx`), задовго до того, як каталог рядків довантажиться з
-    // сервера, — підстановка тут застигла б назавжди як `⟦common.close⟧`.
-    // Той самий компроміс, що вже прийнятий для `Breadcrumbs.tsx`
-    // (`aria-label="Show all breadcrumbs"`) — текст лише для скрінрідера,
-    // не видимий UI-напис.
-    // ✎ P3-N6: далі це геттер `closeModalButtonProps` (каталог `common.close`, англійський запасний):
-    // читається в момент рендера модалки, а не імпорту теми, тож ru/kz не чують «Close».
+    // ⚠ The transition duration is set HERE, not in every dialog: otherwise the very first
+    // new screen would set its own.
+    // ⛔ Audit pass 5: the modal close button had no `aria-label`
+    // (Mantine sets no default) — the screen reader announced only "button",
+    // with no hint of the action. The string is static, not via `t()`:
+    // `theme` is created EXACTLY ONCE at module load (ФВ-14.11,
+    // `App.tsx`), long before the string catalogue is loaded from the
+    // server — a substitution here would freeze forever as `⟦common.close⟧`.
+    // The same compromise already accepted for `Breadcrumbs.tsx`
+    // (`aria-label="Show all breadcrumbs"`) — the text is for the screen reader only,
+    // not a visible UI label.
+    // ✎ P3-N6: this is now the getter `closeModalButtonProps` (catalogue `common.close`, English fallback):
+    // read at modal render time, not at theme import, so ru/kz do not hear "Close".
     Modal: {
       defaultProps: { transitionProps: { duration: 150 }, closeButtonProps: closeModalButtonProps },
     },
-    // ⛔ Те саме, що в `Modal` вище, і з тієї ж причини — але для сповіщень,
-    // і знайдено це вже проходом інтерфейсу як користувач
-    // (`docs/build/UI-WALKTHROUGH.md`, F8). Mantine малює хрестик тоста через
-    // `<CloseButton>` без тексту й без `aria-label`, тож читалка оголошує
-    // «кнопка» — а це ЄДИНА дія, якою сповіщення прибирається з екрана.
+    // ⛔ The same as in `Modal` above, and for the same reason — but for notifications,
+    // and this was found by walking the interface as a user
+    // (`docs/build/UI-WALKTHROUGH.md`, F8). Mantine draws the toast cross via
+    // `<CloseButton>` without text and without `aria-label`, so the reader announces
+    // "button" — and this is the ONLY action that removes a notification from the screen.
     //
-    // ⚠ Тут, а не лише в `shared/ui/notify.ts`: одинадцять місць кличуть
-    // `notifications.show(...)` повз ту обгортку (`SheetActions.tsx`,
+    // ⚠ Here, and not only in `shared/ui/notify.ts`: eleven places call
+    // `notifications.show(...)` bypassing that wrapper (`SheetActions.tsx`,
     // `DocumentPage.tsx`, `ExportButton.tsx`, `UserAccessEditor.tsx`,
     // `CreateMappingModal.tsx`, `SourcesPage.tsx`, `PeriodsPage.tsx`,
-    // `SnapshotsPage.tsx`, `GrantsPanel.tsx`). Виправлення лише в обгортці
-    // закрило б два виклики з тринадцяти і читалося б як «F8 закрито».
+    // `SnapshotsPage.tsx`, `GrantsPanel.tsx`). A fix only in the wrapper
+    // would close two calls out of thirteen and would read as "F8 closed".
     //
-    // ✎ `X-26`: напис — із каталогу, з англійським запасним (`a11yLabels.ts`);
-    // геттер читає каталог у момент рендера тоста, а не імпорту теми.
+    // ✎ `X-26`: the label comes from the catalogue, with an English fallback (`a11yLabels.ts`);
+    // the getter reads the catalogue at toast render time, not at theme import.
     Notification: { defaultProps: { closeButtonProps: closeNotificationButtonProps } },
     /*
-     * ⛔ Шторка лежить НИЖЧЕ за `Modal` (200): діалог, відкритий зі шторки («Cancel job» на `/admin/jobs`), мусить
-     * бути зверху. З однаковим `z-index` порядок вирішує порядок порталів, а портал `Modal` сторінки монтується
-     * раніше за шторку, тож шторка накривала підтвердження (живий дефект 16.12, 1024 і 1600 px).
+     * ⛔ The drawer sits BELOW `Modal` (200): a dialog opened from a drawer ("Cancel job" on `/admin/jobs`) must
+     * be on top. With equal `z-index` the order is decided by portal order, and the `Modal` portal of the page mounts
+     * earlier than the drawer, so the drawer covered the confirmation (live defect 16.12, 1024 and 1600 px).
      */
     Drawer: { defaultProps: { transitionProps: { duration: 150 }, zIndex: DrawerZIndex } },
     Tooltip: { defaultProps: { transitionProps: { duration: 80 } } },
-    // G3 (A-09, C-06, C-07): списки й меню закриваються прокруткою, Enter/Esc у пошуку — `menuDefaults.ts`.
+    // G3 (A-09, C-06, C-07): lists and menus close on scroll, Enter/Esc in search — `menuDefaults.ts`.
     ...menuDefaults,
     ...dialogComponents,
   },

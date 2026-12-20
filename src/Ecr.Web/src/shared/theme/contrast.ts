@@ -1,13 +1,13 @@
 /**
- * Контраст за WCAG 2.1 (`ФВ-14.17`).
+ * Contrast per WCAG 2.1 (`ФВ-14.17`).
  *
- * ⚠ Обчислення, а не око. Око не відрізняє 2.9:1 від 3.1:1, а різниця між ними
- * — це різниця між «межу видно на поганому моніторі» і «межі немає». Первісна
- * жовта межа «брудної» комірки давала проти білого **1.8:1**, і жоден перегляд
- * екрана цього не показав би.
+ * ⚠ Computation, not the eye. The eye cannot tell 2.9:1 from 3.1:1, and the difference between them
+ * is the difference between "the border is visible on a bad monitor" and "there is no border". The original
+ * yellow border of a "dirty" cell gave **1.8:1** against white, and no review of
+ * the screen would have shown that.
  */
 
-/** Колір як чотири складові: `r`/`g`/`b` у 0…255, `a` у 0…1. */
+/** A colour as four components: `r`/`g`/`b` in 0…255, `a` in 0…1. */
 interface Rgba {
   readonly r: number;
   readonly g: number;
@@ -16,14 +16,14 @@ interface Rgba {
 }
 
 /**
- * Розбирає `#rgb`, `#rrggbb`, `rgb(...)` або `rgba(...)`.
+ * Parses `#rgb`, `#rrggbb`, `rgb(...)` or `rgba(...)`.
  *
- * ⚠ `rgba()` тут не з примхи. Первісно розбирався лише hex — і саме тому
- * перевірка контрасту сітки була неможлива: RevoGrid задає колір тексту
- * комірки як `rgba(0, 0, 0, 0.87)` (`revo-grid-style.css`,
- * `revo-grid[theme=compact] revogr-data .rgCell`). Токен, який неможливо
- * розібрати, не можна й перевірити — і в темній темі текст, введений
- * оператором, давав 1.35:1, тобто був нечитний, а жоден тест цього не бачив.
+ * ⚠ `rgba()` is not a whim here. Originally only hex was parsed — and that is exactly why
+ * the grid contrast check was impossible: RevoGrid sets the cell text colour
+ * as `rgba(0, 0, 0, 0.87)` (`revo-grid-style.css`,
+ * `revo-grid[theme=compact] revogr-data .rgCell`). A token that cannot be
+ * parsed cannot be checked either — and in the dark theme the text entered by
+ * the operator gave 1.35:1, i.e. it was unreadable, and no test saw it.
  */
 export function parseColor(value: string): Rgba {
   const text = value.trim();
@@ -57,12 +57,12 @@ export function parseColor(value: string): Rgba {
 }
 
 /**
- * Накладає напівпрозорий колір на непрозорий фон і повертає `#rrggbb`.
+ * Composites a semi-transparent colour over an opaque background and returns `#rrggbb`.
  *
- * ⛔ Без цього кроку контраст напівпрозорого тексту рахувався б так, ніби
- * альфи немає: `rgba(0,0,0,0.87)` дало б проти `#242424` 21:1 замість
- * справжніх 1.35:1 — тобто перевірка показувала б рівно протилежне тому, що
- * бачить оператор.
+ * ⛔ Without this step the contrast of semi-transparent text would be computed as if
+ * there were no alpha: `rgba(0,0,0,0.87)` would give 21:1 against `#242424` instead of
+ * the real 1.35:1 — i.e. the check would show exactly the opposite of what
+ * the operator sees.
  */
 export function flatten(color: string, background: string): string {
   const fg = parseColor(color);
@@ -74,14 +74,14 @@ export function flatten(color: string, background: string): string {
   return hexOf({ r: mix(fg.r, bg.r), g: mix(fg.g, bg.g), b: mix(fg.b, bg.b), a: 1 });
 }
 
-/** `#rrggbb` із трьох складових. */
+/** `#rrggbb` from three components. */
 function hexOf(color: Rgba): string {
   const part = (v: number): string => Math.round(v).toString(16).padStart(2, '0');
 
   return `#${part(color.r)}${part(color.g)}${part(color.b)}`;
 }
 
-/** Три складові 0…1 — вхід для гамма-корекції. */
+/** Three components 0…1 — the input for gamma correction. */
 function channels(value: string): [number, number, number] {
   const { r, g, b } = parseColor(value);
 
@@ -89,11 +89,11 @@ function channels(value: string): [number, number, number] {
 }
 
 /**
- * Відносна яскравість.
+ * Relative luminance.
  *
- * ⚠ Гамма-корекція обов'язкова: середнє арифметичне складових дало б для
- * насиченого синього ту саму яскравість, що й для сірого 50 %, і всі
- * перевірки контрасту стали б вигадкою.
+ * ⚠ Gamma correction is mandatory: the arithmetic mean of the components would give
+ * saturated blue the same luminance as 50 % grey, and all
+ * contrast checks would become a fiction.
  */
 export function luminance(hex: string): number {
   const [r, g, b] = channels(hex).map((c) =>
@@ -104,13 +104,13 @@ export function luminance(hex: string): number {
 }
 
 /**
- * Відношення контрасту двох кольорів: від 1 (однакові) до 21 (чорний/білий).
+ * Contrast ratio of two colours: from 1 (identical) to 21 (black/white).
  *
- * ⛔ Напівпрозорий колір відхиляється, а не приймається мовчки. WCAG рахує
- * контраст того, що видно на екрані, — тобто вже накладеного кольору; мовчки
- * відкинута альфа дала б для `rgba(0,0,0,0.87)` 21:1 замість 1.35:1. Виклик
- * зобов'язаний спершу пройти через `flatten()` і тим САМЕ назвати фон, поверх
- * якого колір лежить.
+ * ⛔ A semi-transparent colour is rejected, not silently accepted. WCAG computes the
+ * contrast of what is visible on screen, i.e. of the already composited colour; a silently
+ * discarded alpha would give 21:1 for `rgba(0,0,0,0.87)` instead of 1.35:1. The caller
+ * must first go through `flatten()` and thereby NAME the background over
+ * which the colour lies.
  */
 export function contrast(a: string, b: string): number {
   for (const value of [a, b]) {
@@ -128,5 +128,5 @@ export function contrast(a: string, b: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-/** Пороги AA: текст і елементи керування (`ФВ-14.17`). */
+/** AA thresholds: text and controls (`ФВ-14.17`). */
 export const AA = { text: 4.5, nonText: 3 } as const;

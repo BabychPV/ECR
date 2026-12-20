@@ -16,7 +16,7 @@ import { resultsHref } from '@/features/calcResults/DocumentResultsLinks';
 import { calculationResults } from './api';
 import { RecalculateHintId, calculationResultsKey } from './calculationResultsKey';
 
-/** Пам'ять вибору «блок згорнуто/розгорнуто» (глобально, як `ecr.tableNavigator.hidden`): `1` згорнуто, `0` розгорнуто. */
+/** Memory of the "block collapsed/expanded" choice (global, like `ecr.tableNavigator.hidden`): `1` collapsed, `0` expanded. */
 export const ResultsCollapsedKey = 'ecr.calcResults.collapsed';
 export const ResultsBodyId = 'ecr-calc-results-body';
 
@@ -33,11 +33,11 @@ function writeCollapsed(collapsed: boolean): void {
   try {
     window.localStorage.setItem(ResultsCollapsedKey, collapsed ? '1' : '0');
   } catch {
-    // Сховище недоступне — вибір просто не запам'ятається.
+    // Storage unavailable — the choice is simply not remembered.
   }
 }
 
-/** Шеврон контуром (без бібліотеки іконок у чанку). */
+/** An outline chevron (no icon library in the chunk). */
 function Chevron({ path }: { readonly path: string }): JSX.Element {
   return (
     <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
@@ -47,18 +47,18 @@ function Chevron({ path }: { readonly path: string }): JSX.Element {
 }
 
 /**
- * Коди довідників, змінених після прогону (RT-25), без повторів і впорядковані.
+ * Codes of the registries changed after the run (RT-25), without repeats and in order.
  *
- * ⚠ Сервер кладе той самий перелік у кожен рядок (свіжість — на документ, не на число), тож
- * без зведення банер повторив би кожен довідник стільки разів, скільки чисел у панелі.
+ * ⚠ The server puts the same list into every row (freshness is per document, not per number), so
+ * without consolidation the banner would repeat each registry as many times as there are numbers in the panel.
  */
 export function changedRegistriesOf(list: readonly CalculationResultDto[]): string[] {
   return [...new Set(list.flatMap((result) => result.changedRegistries ?? []))].sort();
 }
 
 /**
- * Назва довідника для банера застарілості: назва мовою користувача з каталогу довідників, а код —
- * лише запасний варіант (каталог ще їде, недоступний без права або довідника там немає).
+ * Registry name for the staleness banner: the name in the user's language from the registry catalogue, and the code is
+ * only a fallback (the catalogue is still loading, unavailable without the permission, or the registry is not there).
  */
 export function registryDisplayName(code: string, registries: readonly RegistryDefDto[] | undefined): string {
   const name = localized(registries?.find((registry) => registry.code === code)?.nameL10n);
@@ -66,18 +66,18 @@ export function registryDisplayName(code: string, registries: readonly RegistryD
 }
 
 /**
- * Стан чисел методологій документа за цей період під аркушами: скільки їх, чи застаріли, які рядки розрахунок не взяв, —
- * і перехід до огляду «Calculation results — усі місяці».
+ * State of the document's methodology numbers for this period under the sheets: how many there are, whether they are stale, which rows the calculation did not pick up —
+ * and the link to the "Calculation results — all months" overview.
  *
- * ⛔ Окрема панель, а не колонка в сітці, і це `D-69`: результат методології **не** потрапляє в `doc.CellValue`.
+ * ⛔ A separate panel, not a column in the grid, and this is `D-69`: a methodology result **does not** go into `doc.CellValue`.
  *
- * ✎ 12.11 (живий прохід координатора): тут стояв перелік чисел місяця з ГОЛИМ ідентифікатором екземпляра таблиці
- * (56724…) у колонці «Table» і числами всіх аркушів упереміш. Огляд «усі місяці» (`/documents/:id/results`) показує
- * ті самі числа з назвами аркушів і таблиць, по таблицях, з місяцем цього документа серед дванадцяти, — тож перелік-дубль
- * прибрано. Лишилося те, чого огляд не дає тут, біля сітки: лічильник, банер застарілості з назвами довідників (RT-25),
- * рядки без розрахунку з переходом до банера над сіткою.
+ * ✎ 12.11 (coordinator's live walkthrough): here used to be a list of the month's numbers with a BARE table instance identifier
+ * (56724…) in the "Table" column and the numbers of all sheets mixed together. The "all months" overview (`/documents/:id/results`) shows
+ * the same numbers with sheet and table names, grouped by table, with this document's month among the twelve — so the duplicate list
+ * was removed. What remains is what the overview does not provide here, next to the grid: the counter, the staleness banner with registry names (RT-25),
+ * rows without calculation with a link to the banner above the grid.
  *
- * ⚠ Стан — по числах АКТУАЛЬНОГО прогону, не останнього за часом.
+ * ⚠ The state is by the numbers of the CURRENT run, not the latest by time.
  */
 export function CalculationResultsPanel({
   documentId,
@@ -86,19 +86,19 @@ export function CalculationResultsPanel({
   readonly documentId: number;
   readonly periodKey: number;
 }): JSX.Element {
-  // ✎ ui-sheet-bottom (рішення людини 28.10): блок ЗАВЖДИ згорнуто за замовчуванням, навіть коли числа є;
-  // явний вибір людини пам'ятається.
+  // ✎ ui-sheet-bottom (human decision 28.10): the block is ALWAYS collapsed by default, even when there are numbers;
+  // the person's explicit choice is remembered.
   const [choice, setChoice] = useState<boolean | null>(readCollapsed);
   const collapsed = choice ?? true;
-  // Лічильник у заголовку — лише після першого розгортання (рішення координатора): у згорнутому стані заголовок
-  // без числа (навіть якщо дані вже є в кеші, наприклад після перерахунку чи імпорту).
+  // The counter in the heading — only after the first expansion (coordinator's decision): in the collapsed state the heading
+  // has no number (even if the data is already in the cache, e.g. after a recalculation or an import).
   const [opened, setOpened] = useState(!collapsed);
 
-  // ⛔ F-02 (четвертий раунд UX): ключ — ПІД префіксом `['document', id, period]`. Саме його інвалідує завершений
-  // перерахунок (`SheetActions`) і кожна зміна робочого процесу.
+  // ⛔ F-02 (fourth UX round): the key is UNDER the prefix `['document', id, period]`. It is exactly what a completed
+  // recalculation (`SheetActions`) and every workflow change invalidate.
   //
-  // ✎ ui-sheet-bottom: запит ЛІНИВИЙ — лише після розгортання. На Land до 174 тис. результатів на (документ,
-  // період), і вантажити їх при відкритті документа заради лічильника не можна; prefetch немає.
+  // ✎ ui-sheet-bottom: the query is LAZY — only after expansion. On Land there are up to 174 thousand results per (document,
+  // period), and loading them when opening the document just for a counter is not acceptable; no prefetch.
   const results = useQuery({
     queryKey: calculationResultsKey(documentId, periodKey),
     queryFn: () => calculationResults(documentId, periodKey),
@@ -106,17 +106,17 @@ export function CalculationResultsPanel({
   });
   const count = results.data?.length;
 
-  // Правда про застарілість — на сервері: щойно свіжі числа дійшли, тост-підказка імпорту
-  // («Перерахуйте») втрачає сенс і знімається, а не висить до перезавантаження.
+  // The truth about staleness is on the server: as soon as fresh numbers arrive, the import toast hint
+  // ("Recalculate") loses its meaning and is dismissed, rather than hanging until reload.
   const fresh =
     results.data !== undefined && !results.data.some((r) => r.isStale) && changedRegistriesOf(results.data).length === 0;
   useEffect(() => {
     if (fresh) notifications.hide(RecalculateHintId);
   }, [fresh]);
 
-  // ⚠ Каталог довідників — лише коли банеру є кого називати, і під спільним ключем переліку
-  // (його вже читають сітка й шапка документа), щоб не множити запитів. Відмова (немає
-  // `Registry.View`) — не помилка панелі: банер покаже код.
+  // ⚠ The registry catalogue — only when the banner has someone to name, and under the shared list key
+  // (the grid and the document header already read it), so as not to multiply requests. A refusal (no
+  // `Registry.View`) is not a panel error: the banner will show the code.
   const changedCodes = changedRegistriesOf(results.data ?? []);
   const registries = useQuery({
     queryKey: queryKeys.registries.list(),
@@ -125,9 +125,9 @@ export function CalculationResultsPanel({
     retry: false,
   });
 
-  // ✎ 10.11 (doc 95, «Calculation results · none» без причини): рядки, які розрахунок не взяв (без правила або
-  // відхилені правилом категорії), — той самий запит і ключ, що й у банера над сіткою (`useUnmatchedRows`), тож
-  // другого звернення немає. Рядок рахується раз, хоч би скільки методологій його відхилили.
+  // ✎ 10.11 (doc 95, "Calculation results · none" with no reason): rows that the calculation did not pick up (no rule or
+  // rejected by the category rule) — the same request and key as the banner above the grid (`useUnmatchedRows`), so
+  // there is no second call. A row is counted once, no matter how many methodologies rejected it.
   const issues = useCalculationIssues(documentId, periodKey, null);
   const notCalculated = new Set(
     (issues.data?.items ?? [])
@@ -135,7 +135,7 @@ export function CalculationResultsPanel({
       .map((issue) => `${issue.tableCode}\u001f${issue.rowKey}`),
   ).size;
 
-  // Огляд року з місяцем цього документа (`?month=`). ⚠ Поза роутером (ізольовані тести панелі) — звичайне посилання.
+  // The year overview with this document's month (`?month=`). ⚠ Outside the router (isolated panel tests) — a plain link.
   const href = resultsHref(documentId, periodKey, true);
   const inRouter = useInRouterContext();
   const linkTitle = t('calcResults.allMonthsHint', { year: Math.floor(periodKey / 100) });
@@ -179,7 +179,7 @@ export function CalculationResultsPanel({
             size="sm"
             data-testid="calc-results-not-calculated-link"
             onClick={() => {
-              // Банер «рядки не взято в розрахунок» над сіткою: там кожен рядок — перехід до комірки, яку треба заповнити.
+              // The "rows not included in the calculation" banner above the grid: there each row is a jump to the cell that needs filling in.
               const banner = document.querySelector<HTMLElement>(UnmatchedRowsBannerSelector);
               banner?.scrollIntoView({ block: 'nearest' });
               banner?.querySelector<HTMLButtonElement>('[aria-controls]')?.focus();
@@ -205,11 +205,11 @@ export function CalculationResultsPanel({
         {(list) => (
           <Stack gap="xs">
             {/*
-              ⛔ F-05 / RT-25: входи або довідник, який читає методологія, змінилися після прогону — числа вже не
-              відповідають даним. Без назви довідника людина шукала б зміну в документі, якої там немає.
+              ⛔ F-05 / RT-25: the inputs or a registry read by the methodology changed after the run — the numbers no longer
+              match the data. Without the registry name a person would look for a change in the document that is not there.
             */}
-            {/* ✎ DOCUX L4 (BUG-14): «результати застаріли» каже ОДНЕ місце — чип стану розрахунку в рядку стану. Тут — лише
-                те, чого чип не знає: який довідник змінився (тихий рядок, не другий жовтий банер). */}
+            {/* ✎ DOCUX L4 (BUG-14): "results are stale" is said by ONE place — the calculation state chip in the status row. Here — only
+                what the chip does not know: which registry changed (a quiet row, not a second yellow banner). */}
             {(list.some((result) => result.isStale) || changedRegistriesOf(list).length > 0) && (
               <Stack gap="xs" data-results-stale="">
                 {changedRegistriesOf(list).map((code) => (

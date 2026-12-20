@@ -7,10 +7,10 @@ import type { CalculationResultDto } from '@/api/types';
 import { testTheme } from '@/test/render';
 
 /**
- * Банер застарілості через правку довідника (RT-25, FEATURE-REGISTRY-TABLES §5.10 п.2).
+ * Staleness banner due to a registry edit (RT-25, FEATURE-REGISTRY-TABLES §5.10 item 2).
  *
- * ⛔ Причина застарілості — не лише введення: методологія читає довідник, і правка довідника після
- * прогону робить числа недійсними так само. Без назви довідника людина шукала б зміну в документі.
+ * ⛔ The cause of staleness is not only input: the methodology reads a registry, and an edit of the registry after
+ * the run makes the numbers invalid just the same. Without the registry name a person would look for a change in the document.
  */
 
 function json(body: unknown): Response {
@@ -21,7 +21,7 @@ function registry(code: string, en: string): unknown {
   return { id: code.length, code, fields: [], isHierarchical: false, isTemporal: false, nameL10n: { values: { en } }, sourceKind: 'Local' };
 }
 
-/** `registries` — відповідь каталогу; `'forbidden'` — 403 (немає `Registry.View`). */
+/** `registries` — the catalogue response; `'forbidden'` — 403 (no `Registry.View`). */
 function mockServer(results: unknown[], registries: unknown[] | 'forbidden' = []): void {
   vi.stubGlobal(
     'fetch',
@@ -73,7 +73,7 @@ function show(): void {
   );
 }
 
-// ✎ ui-sheet-bottom: блок за замовчуванням згорнуто — ці тести перевіряють ВМІСТ, тож розгортають його вибором людини.
+// ✎ ui-sheet-bottom: the block is collapsed by default — these tests check the CONTENT, so they expand it as a person would.
 beforeEach(() => {
   window.localStorage.setItem('ecr.calcResults.collapsed', '0');
 });
@@ -83,7 +83,7 @@ afterEach(() => {
 });
 
 describe('CalculationResultsPanel: довідник змінено після розрахунку (RT-25)', () => {
-  /** Мутація: прибрати рядки `data-results-stale-registry` — банер мовчить, який довідник винен. */
+  /** Mutation: remove the `data-results-stale-registry` rows — the banner is silent about which registry is to blame. */
   it('банер називає кожен змінений довідник рівно раз, хоч рядків чисел кілька', async () => {
     mockServer([row('CO2', ['GAS_COMPOSITION', 'COMPONENT']), row('CH4', ['GAS_COMPOSITION', 'COMPONENT'])]);
     show();
@@ -98,7 +98,7 @@ describe('CalculationResultsPanel: довідник змінено після р
     );
   });
 
-  /** Мутація: умова банера лише `isStale` — довідник змінено, а числа показуються як чинні. */
+  /** Mutation: the banner condition is only `isStale` — the registry changed, yet the numbers are shown as valid. */
   it('змінений довідник показує банер, навіть коли сервер не підняв isStale', async () => {
     mockServer([row('CO2', ['COMPONENT'], false)]);
     show();
@@ -114,7 +114,7 @@ describe('CalculationResultsPanel: довідник змінено після р
     expect(document.querySelector('[data-results-stale-registry]')).toBeNull();
   });
 
-  /** Мутація: у банер іде `code` замість `registryDisplayName` — людина бачить код, а не назву. */
+  /** Mutation: `code` goes into the banner instead of `registryDisplayName` — the person sees a code, not a name. */
   it('банер називає довідник назвою з каталогу, а не кодом', async () => {
     mockServer([row('CO2', ['GAS_COMPOSITION'])], [registry('GAS_COMPOSITION', 'Gas composition')]);
     show();

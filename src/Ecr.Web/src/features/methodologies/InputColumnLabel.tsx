@@ -6,9 +6,9 @@ import { localized } from '@/shared/i18n/localized';
 import { methodologyDerivedInputs } from './api';
 
 /**
- * Назва вхідної колонки для редактора скрипту: беремо `nameL10n` з переліку «Read by the script»
- * (`derived-inputs`) за кодом поля. Той самий ключ запиту, що й у панелі вимог, — кеш спільний, другого запиту немає.
- * Колонки, яких скрипт не читає, у переліку немає: для них назви нема, показуємо лише код.
+ * Name of an input column for the script editor: we take `nameL10n` from the "Read by the script" list
+ * (`derived-inputs`) by the field code. The same query key as in the requirements panel — the cache is shared, there is no second request.
+ * Columns the script does not read are not in the list: there is no name for them, we show only the code.
  */
 export function useInputColumnNames(methodologyId: number, versionId: number): ReadonlyMap<string, string> {
   const derived = useQuery({
@@ -28,8 +28,8 @@ export function useInputColumnNames(methodologyId: number, versionId: number): R
 }
 
 /**
- * ✎ fx-live-leftovers-2 (AC-2): поле скрипта — назвою колонки (`nameL10n`), код дрібно поруч; без назви (колонки з таким
- * кодом немає або старіший сервер) — лише код, як доти.
+ * ✎ fx-live-leftovers-2 (AC-2): the script field shows the column name (`nameL10n`), the code in small type beside it; without a name (no column with such
+ * a code or an older server) — only the code, as before.
  */
 export function InputColumnLabel({ code, name }: { code: string; name?: string | undefined }): JSX.Element {
   if (name === undefined || name.length === 0 || name === code) return <>{code}</>;

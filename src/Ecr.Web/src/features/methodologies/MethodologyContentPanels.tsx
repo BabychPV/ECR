@@ -44,27 +44,27 @@ import { calendarModeLabel, numericModeLabel, traceLevelLabel } from './versionM
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 
 /**
- * Панелі методології, що лишились після виведення формульного рушія з інтерфейсу (рішення людини 24.11:
- * «має бути тільки наш новий редактор»): обов'язкові вхідні колонки (вкладка сторінки скрипта), прив'язки
- * виходів до колонок і режими обчислення версії. Формули, константи, виходи, правила й золотий набір
- * формульного рушія прибрано — у версії-скрипта все це живе в тексті скрипта.
+ * Methodology panels remaining after the formula engine was removed from the UI (human decision 24.11:
+ * "there must be only our new editor"): mandatory input columns (a tab of the script page), bindings of
+ * outputs to columns and the version's calculation modes. The formulas, constants, outputs, rules and golden set
+ * of the formula engine are removed — in a script version all of that lives in the script text.
  */
-/** Що спільне в кожної панелі вмісту версії. */
+/** What is common to every version-content panel. */
 interface PanelProps {
-  /** Методологія-контейнер. */
+  /** The container methodology. */
   readonly methodologyId: number;
 
-  /** Версія, вміст якої показуємо. */
+  /** The version whose content we show. */
   readonly versionId: number;
 
-  /** Чи можна правити: чернетка **і** право (`mayEditContent`). */
+  /** Whether editing is allowed: a draft **and** the right (`mayEditContent`). */
   readonly editable: boolean;
 }
 
-/** Обов'язкова вхідна колонка, яку зараз правлять. */
+/** The mandatory input column currently being edited. */
 interface RequiredInputDraft {
   readonly columnDefId: number;
-  /** Підпис збереженої колонки для вибору (L9-40); у нового рядка немає. */
+  /** Label of the saved column for selection (L9-40); a new row has none. */
   readonly columnLabel?: string;
   readonly severity: RequiredInputSeverity;
   readonly hint: string;
@@ -72,27 +72,27 @@ interface RequiredInputDraft {
 }
 
 /**
- * Обов'язкові вхідні колонки методології — gate перед збереженням клітинки
- * (директива «обов'язкові вхідні колонки методології»).
+ * Mandatory input columns of a methodology — a gate before saving a cell
+ * (directive "mandatory input columns of a methodology").
  *
- * ⛔ Не те саме, що загальна обов'язковість колонки (`ColumnDef.IsRequired`):
- * ця вимога прив'язана до КОНКРЕТНОЇ методології версії, і та сама колонка
- * може бути обов'язковою для однієї методології таблиці й ні для сусідньої.
+ * ⛔ Not the same as the general column requiredness (`ColumnDef.IsRequired`):
+ * this requirement is tied to a SPECIFIC methodology version, and the same column
+ * may be mandatory for one table methodology and not for a neighbouring one.
  *
- * ⚠ Ключ запису — `ColumnDefId`, а не код: на відміну від правил і виходів,
- * ця сутність не має природного коду.
+ * ⚠ The record key is `ColumnDefId`, not a code: unlike rules and outputs,
+ * this entity has no natural code.
  */
-/** ✎ D-578: підпис рівня вимоги методолога (Block / Warn / Optional). */
+/** ✎ D-578: label of the methodologist's requirement level (Block / Warn / Optional). */
 function severityLabel(severity: RequiredInputSeverity): string {
   if (severity === 'Optional') return t('methodologies.severityOptional');
   return severity === 'Warn' ? t('methodologies.severityWarn') : t('methodologies.severityBlock');
 }
 
 /**
- * ✎ D-578 (рішення людини 26.11): поля, які читає скрипт версії, — обов'язкові для подання автоматично (лише читання).
- * Послабити вимогу може лише методолог — заведенням поля в перелік вище як Warn чи Optional; рядок показує, який виняток
- * діє. Автоматичного переліку немає (скрипт не скомпілювався чи поля не записано) — попередження; формульна версія —
- * секції немає.
+ * ✎ D-578 (human decision 26.11): fields read by the version script are mandatory for submission automatically (read-only).
+ * Only the methodologist can relax the requirement — by adding the field to the list above as Warn or Optional; the row shows which exception
+ * applies. There is no automatic list (the script did not compile or the fields are not recorded) — a warning; for a formula version —
+ * there is no section.
  */
 function DerivedInputsTable({ methodologyId, versionId }: { methodologyId: number; versionId: number }): JSX.Element | null {
   const derived = useQuery({
@@ -100,7 +100,7 @@ function DerivedInputsTable({ methodologyId, versionId }: { methodologyId: numbe
     queryFn: () => methodologyDerivedInputs(methodologyId, versionId),
   });
 
-  // ✎ all1217-pi-data-flow: «звідки дані» поля скрипту (PI тощо) і потоки розрахунку методології.
+  // ✎ all1217-pi-data-flow: "where the data comes from" of a script field (PI etc.) and the methodology's calculation flows.
   const sources = useMethodologyInputSources(methodologyId, versionId);
 
   if (derived.data === undefined || derived.data.status === 'notScript') return null;
@@ -116,14 +116,14 @@ function DerivedInputsTable({ methodologyId, versionId }: { methodologyId: numbe
       ) : (
         <>
           <Text size="xs" c="dimmed">{t('methodologies.derivedInputsHint')}</Text>
-          {/* ✎ fx-live-b88-meds AC-1: широка таблиця прокручується У СЕБЕ, а не розтягує сторінку (1533 px при 1366). */}
+          {/* ✎ fx-live-b88-meds AC-1: a wide table scrolls WITHIN ITSELF instead of stretching the page (1533 px at 1366). */}
           <Table.ScrollContainer minWidth={560} type="native">
           <Table withTableBorder>
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>{t('methodologies.derivedField')}</Table.Th>
                 <Table.Th>{t('methodologies.derivedRequirement')}</Table.Th>
-                {/* ✎ fx-live-b87-meds AC-5: стовпець «звідки дані» був вужчий за свій текст (5 рядків переносу) — нижня межа ширини. */}
+                {/* ✎ fx-live-b87-meds AC-5: the "where the data comes from" column was narrower than its text (5 wrapped lines) — a lower width bound. */}
                 <Table.Th miw="16rem">{t('piflow2.whereFrom')}</Table.Th>
               </Table.Tr>
             </Table.Thead>
@@ -161,9 +161,9 @@ export function MethodologyRequiredInputsPanel({
 }: PanelProps): JSX.Element {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<RequiredInputDraft | null>(null);
-  // ✎ P-1124-1: прибрати вимогу — лише після підтвердження (як видалення чернетки версії).
+  // ✎ P-1124-1: removing a requirement — only after confirmation (like deleting a version draft).
   const [removing, setRemoving] = useState<MethodologyRequiredInputDto | null>(null);
-  // Назва колонки з переліку «Read by the script»; код лишається дрібно (як і в переліку виведених входів).
+  // Column name from the "Read by the script" list; the code stays small (as in the list of derived inputs).
   const inputNames = useInputColumnNames(methodologyId, versionId);
 
   const requiredInputs = useQuery({
@@ -187,7 +187,7 @@ export function MethodologyRequiredInputsPanel({
     onError: showApiError,
   });
 
-  // ⚠ `ФВ-14.26`: спінер на кнопці — лише після 100 мс дії, не з першого кадру.
+  // ⚠ `ФВ-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const saveLoading = usePendingLoading(save.isPending);
 
   const remove = useMutation({
@@ -246,7 +246,7 @@ export function MethodologyRequiredInputsPanel({
               {list.map((requiredInput) => (
                 <Table.Tr key={requiredInput.id}>
                   <Table.Td>
-                    {/* ✎ fx-live-b88-meds AC-1: чип UNATTACHED переноситься під назву, а не обрізається. */}
+                    {/* ✎ fx-live-b88-meds AC-1: the UNATTACHED chip wraps under the name instead of being cut off. */}
                     <Group gap="xs" wrap="wrap">
                       <InputColumnLabel
                         code={requiredInput.columnCode ?? String(requiredInput.columnDefId)}
@@ -255,14 +255,14 @@ export function MethodologyRequiredInputsPanel({
                           (requiredInput.columnCode == null ? undefined : inputNames.get(requiredInput.columnCode))
                         }
                       />
-                      {/* ⛔ UI-аудит, lane 5 (`Q-337`): деактивована прив'язка
-                          лишала вимогу без ЖОДНОГО натяку, що вона зависла —
-                          рядок і далі показував `Column: X, Severity: Block`
-                          так, наче все гаразд, і далі блокував збереження
-                          даних для колонки, яку методологія вже не пише. */}
-                      {/* ⚠ `Hint` із `focusable`, а не `Tooltip`: бейдж не в
-                          порядку табуляції, і `Tooltip` показував пояснення
-                          лише миші — з клавіатури його не було видно ніколи. */}
+                      {/* ⛔ UI audit, lane 5 (`Q-337`): a deactivated binding
+                          left the requirement with NO hint that it is stuck —
+                          the row kept showing `Column: X, Severity: Block`
+                          as if all were well, and kept blocking the saving
+                          of data for a column the methodology no longer writes. */}
+                      {/* ⚠ `Hint` with `focusable`, not `Tooltip`: the badge is not in
+                          the tab order, and `Tooltip` showed the explanation
+                          only to the mouse — from the keyboard it was never visible. */}
                       {!requiredInput.hasActiveBinding && (
                         <Hint label={t('methodologies.requiredInputUnattachedHint')} focusable>
                           <Badge size="xs" color="statusWarning" variant="outline">
@@ -319,7 +319,7 @@ export function MethodologyRequiredInputsPanel({
 
       <DerivedInputsTable methodologyId={methodologyId} versionId={versionId} />
 
-      {/* ⛔ Закриття без кнопки (хрестик, Esc) — скасування: запиту немає. */}
+      {/* ⛔ Closing without a button (cross, Esc) is a cancellation: there is no request. */}
       <Modal
         opened={removing !== null}
         onClose={() => setRemoving(null)}
@@ -338,7 +338,7 @@ export function MethodologyRequiredInputsPanel({
             color="statusError"
             loading={removeLoading}
             onClick={() => {
-              // ⛔ B149: кнопка закритого діалогу (~200 мс у DOM) не має слати запит.
+              // ⛔ B149: the button of a closed dialog (~200 ms in the DOM) must not send a request.
               if (removing === null || remove.isPending) return;
               remove.mutate(removing);
             }}
@@ -356,15 +356,15 @@ export function MethodologyRequiredInputsPanel({
       >
         {editing !== null && (
           <Stack gap="sm">
-            {/* ⛔ Директива "пошук колонки за назвою замість голого
-                ColumnDefId": адміністратор більше не має пам'ятати
-                внутрішній ідентифікатор — вибір за назвою чи кодом,
-                той самий прийом, що вибір довідника в `ColumnEditor.tsx`. */}
-            {/* ⛔ Відмова пошуку робила перелік порожнім, і пошук за назвою
-                відповідав «нічого не знайдено» на БУДЬ-ЯКИЙ запит. Людина
-                читає це як факт («такої колонки в шаблонах немає») і йде
-                перевіряти, чи опублікована версія шаблону, — замість
-                повторити запит. */}
+            {/* ⛔ Directive "column search by name instead of a bare
+                ColumnDefId": the administrator no longer has to remember
+                the internal identifier — selection by name or code,
+                the same technique as the reference selection in `ColumnEditor.tsx`. */}
+            {/* ⛔ A search failure made the list empty, and a search by name
+                answered "nothing found" to ANY query. A person
+                reads this as a fact ("there is no such column in the templates") and goes
+                to check whether the template version is published, instead of
+                retrying the request. */}
             <ColumnDefPicker
               label={t('methodologies.columnDefId')}
               description={t('methodologies.requiredInputColumnHint')}
@@ -418,10 +418,10 @@ export function MethodologyRequiredInputsPanel({
   );
 }
 
-/** Прив'язка, яку зараз правлять. */
+/** The binding currently being edited. */
 interface BindingDraft {
   readonly columnDefId: number;
-  /** Підпис збереженої колонки для вибору (L9-40); у нового рядка немає. */
+  /** Label of the saved column for selection (L9-40); a new row has none. */
   readonly columnLabel?: string;
   readonly outputCode: string;
   readonly matchJson: string;
@@ -430,15 +430,15 @@ interface BindingDraft {
 }
 
 /**
- * Прив'язки методології до колонок документів (`D-69`).
+ * Bindings of a methodology to document columns (`D-69`).
  *
- * ⛔ Головна відсутня ланка: без прив'язки перерахунок документа завершується
- * успіхом і не рахує **нічого** — планувальник бере методології саме звідси, а
- * порожній набір прив'язок помилкою не є.
+ * ⛔ The main missing link: without a binding, a document recalculation completes
+ * successfully and calculates **nothing** — the scheduler takes methodologies exactly from here, and
+ * an empty set of bindings is not an error.
  *
- * ⚠ Панель на екрані ВЕРСІЇ, хоча прив'язка належить методології: саме тут
- * людина бачить коди виходів, до яких прив'язується, а окремий екран змусив би
- * тримати їх у голові.
+ * ⚠ The panel is on the VERSION screen, although the binding belongs to the methodology: it is here that
+ * a person sees the output codes being bound to, and a separate screen would force
+ * keeping them in one's head.
  */
 export function MethodologyBindingsPanel({
   methodologyId,
@@ -469,7 +469,7 @@ export function MethodologyBindingsPanel({
     onError: showApiError,
   });
 
-  // ⚠ `ФВ-14.26`: спінер на кнопці — лише після 100 мс дії, не з першого кадру.
+  // ⚠ `ФВ-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const saveLoading = usePendingLoading(save.isPending);
 
   return (
@@ -520,8 +520,8 @@ export function MethodologyBindingsPanel({
             <Table.Tbody>
               {list.map((binding) => (
                 <Table.Tr key={binding.id}>
-                  {/* ⚠ F-21: таблиця й колонка — кодами, а не «193 / 6017»;
-                      ідентифікатор лишається лише як запасний варіант. */}
+                  {/* ⚠ F-21: table and column by codes, not "193 / 6017";
+                      the identifier remains only as a fallback. */}
                   <Table.Td>{binding.tableCode ?? binding.tableDefId}</Table.Td>
                   <Table.Td>{binding.columnCode ?? binding.columnDefId}</Table.Td>
                   <Table.Td>{binding.outputCode}</Table.Td>
@@ -566,14 +566,14 @@ export function MethodologyBindingsPanel({
       >
         {editing !== null && (
           <Stack gap="sm">
-            {/* ⛔ Директива "пошук колонки за назвою замість голого
-                ColumnDefId": той самий прийом, що вибір довідника в
-                `ColumnEditor.tsx` — пошук наскрізь по всіх версіях, бо
-                прив'язка не обмежена ОДНІЄЮ таблицею. */}
-            {/* ⛔ Той самий запит, та сама ціна, що в обов'язкових входах — і
-                саме тому обидва споживачі полагоджені разом: полагодити один
-                означало б лишити другий екран із тією самою мовчазною
-                порожнечею. */}
+            {/* ⛔ Directive "column search by name instead of a bare
+                ColumnDefId": the same technique as the reference selection in
+                `ColumnEditor.tsx` — a search across all versions, because
+                the binding is not limited to ONE table. */}
+            {/* ⛔ The same request, the same cost as in the mandatory inputs — and
+                that is why both consumers were fixed together: fixing one
+                would have left the other screen with the same silent
+                emptiness. */}
             <ColumnDefPicker
               label={t('methodologies.columnDefId')}
               description={t('methodologies.columnDefIdHint')}
@@ -624,15 +624,15 @@ export function MethodologyBindingsPanel({
 }
 
 /**
- * Режими обчислення версії-чернетки (`ФВ-9.9`, `ФВ-16.11`, `ФВ-9.13`).
+ * Calculation modes of a draft version (`ФВ-9.9`, `ФВ-16.11`, `ФВ-9.13`).
  *
- * ⛔ Форма існує тому, що інакше `Strict` увімкнути НЕМОЖЛИВО: конструктор
- * версії ставить `Legacy`, клон переносить режим джерела, а третього шляху не
- * було. Тобто режим, який відрізняє `null` від тихого нуля при діленні на нуль
- * (`ФВ-9.14`), був недосяжним станом системи.
+ * ⛔ The form exists because otherwise `Strict` is IMPOSSIBLE to enable: the version
+ * constructor sets `Legacy`, a clone carries over the source's mode, and there was no third
+ * way. That is, the mode that distinguishes `null` from a silent zero on division by zero
+ * (`ФВ-9.14`) was an unreachable state of the system.
  *
- * ⚠ Обидва перші режими тихо змінюють УСІ числа версії, не змінивши жодної
- * формули — саме тому вони обов'язкові в diff публікації (`D-78`).
+ * ⚠ Both first modes silently change ALL numbers of the version without changing any
+ * formula — that is why they are mandatory in the publication diff (`D-78`).
  */
 export function MethodologyModesForm({
   methodologyId,
@@ -650,26 +650,26 @@ export function MethodologyModesForm({
   const [loadedFor, setLoadedFor] = useState(version.id);
 
   /*
-   * ⛔ Аудит 2026-09-16 §10.5 (High, тиха псування даних): цього блоку не було,
-   * і локальний стан наповнювався РІВНО ОДИН раз — початковим значенням
-   * `useState` при монтуванні. Компонент рендериться з пропу
-   * `version = selected` того самого списку (`MethodologyVersionsPage.tsx`), а
-   * перемикання версії в списку МІНЯЄ ПРОП, не перемонтовуючи компонент: у
-   * `Select`-ах лишалися режими попередньої версії, візуально не відрізнити
-   * від справжніх. «Зберегти режими» надсилало їх у версію B за правильною
-   * адресою — тобто тихо перезаписувало режими B значеннями A. Ціна названа
-   * власними коментарями цього файлу: обидва перші режими «тихо змінюють УСІ
-   * числа версії, не змінивши жодної формули» (`ФВ-9.9`, `ФВ-16.11`).
+   * ⛔ Audit 2026-09-16 §10.5 (High, silent data corruption): this block did not exist,
+   * and the local state was filled EXACTLY ONCE — with the initial value of
+   * `useState` on mount. The component renders from the prop
+   * `version = selected` of the same list (`MethodologyVersionsPage.tsx`), and
+   * switching the version in the list CHANGES THE PROP without remounting the component: the
+   * `Select`s kept the modes of the previous version, visually indistinguishable
+   * from genuine ones. "Save modes" sent them to version B at the correct
+   * address — i.e. it silently overwrote B's modes with A's values. The cost is named
+   * by this file's own comments: the first two modes "silently change ALL
+   * numbers of the version without changing any formula" (`ФВ-9.9`, `ФВ-16.11`).
    *
-   * ⚠ Синхронізація ПРИ РЕНДЕРІ, а не в `useEffect`, — той самий взірець
-   * `loadedFor`, що вже стоїть у `PresentationEditor.tsx` і
-   * `RegistryEntryEditor.tsx`: ефект дав би зайвий рендер зі значеннями ЧУЖОЇ
-   * версії між кліком і синхронізацією, тобто той самий дефект, лише на один
-   * кадр.
+   * ⚠ Synchronization AT RENDER, not in `useEffect` — the same `loadedFor`
+   * pattern already in `PresentationEditor.tsx` and
+   * `RegistryEntryEditor.tsx`: an effect would give an extra render with the values of ANOTHER
+   * version between the click and the synchronization, i.e. the same defect, just for one
+   * frame.
    *
-   * ⚠ Умова — саме `version.id`, а не порівняння самих режимів: інакше
-   * синхронізація затирала б власний вибір адміна (він щойно змінив Select, а
-   * проп лишився старим) на першому ж перерендері батька.
+   * ⚠ The condition is precisely `version.id`, not a comparison of the modes themselves: otherwise
+   * synchronization would wipe out the admin's own choice (they just changed a Select, and
+   * the prop stayed old) on the parent's very first re-render.
    */
   if (loadedFor !== version.id) {
     setLoadedFor(version.id);
@@ -690,7 +690,7 @@ export function MethodologyModesForm({
     onError: showApiError,
   });
 
-  // ⚠ `ФВ-14.26`: спінер на кнопці — лише після 100 мс дії, не з першого кадру.
+  // ⚠ `ФВ-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const saveLoading = usePendingLoading(save.isPending);
 
   return (

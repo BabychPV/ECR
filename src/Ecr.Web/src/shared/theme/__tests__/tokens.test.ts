@@ -4,21 +4,21 @@ import { describe, it, expect } from 'vitest';
 import { theme } from '../theme';
 
 /**
- * Токени теми — не декорація, а обмеження (`D-126`).
+ * Theme tokens are not decoration but constraints (`D-126`).
  *
- * ⚠ Тести з'явилися після аудиту: матриця трасування показала, що `ФВ-14.12`,
- * `ФВ-14.13`, `ФВ-14.20` і `ФВ-14.26` не мали жодного доказу. Лінт-правила
- * забороняють літерали в компонентах — але ніщо не перевіряло, що в самій
- * темі лежать саме ті значення, заради яких літерали заборонені.
+ * ⚠ The tests appeared after an audit: the traceability matrix showed that `ФВ-14.12`,
+ * `ФВ-14.13`, `ФВ-14.20` and `ФВ-14.26` had no proof at all. Lint rules
+ * forbid literals in components — but nothing checked that the theme itself
+ * holds the very values for the sake of which literals are forbidden.
  */
 const eslintConfig = readFileSync(
   path.resolve(process.cwd(), 'eslint.config.js'),
   'utf8',
 );
 
-/** Значення в пікселях із рядка на кшталт `"12px"`. */
+/** Pixel value from a string like `"12px"`. */
 function px(value: string): number {
-  // `rem(N)` = `calc(N/16rem * var(--mantine-scale))`: розмір на масштабі 1.
+  // `rem(N)` = `calc(N/16rem * var(--mantine-scale))`: size at scale 1.
   const calc = /^calc\(([\d.]+)rem /.exec(value);
   return calc ? Math.round(Number(calc[1]) * 16) : Number.parseInt(value, 10);
 }
@@ -27,8 +27,8 @@ describe('Шкала відступів (ФВ-14.12)', () => {
   it('ФВ-14.12: усі значення кратні чотирьом', () => {
     const spacing = theme.spacing as Record<string, string>;
 
-    // ⛔ Проміжних значень немає навмисно: око не бачить різниці між 13 і 14
-    // пікселями, але бачить неузгодженість двох сусідніх панелей.
+    // ⛔ There are deliberately no intermediate values: the eye does not see the difference between 13 and 14
+    // pixels, but does see the inconsistency of two neighbouring panels.
     for (const [name, value] of Object.entries(spacing)) {
       expect(px(value) % 4, `${name} = ${value}`).toBe(0);
     }
@@ -37,15 +37,15 @@ describe('Шкала відступів (ФВ-14.12)', () => {
   it('шкала зростає монотонно і не має дублікатів', () => {
     const values = Object.values(theme.spacing as Record<string, string>).map(px);
 
-    // ⚠ Два однакові кроки шкали означають, що один із них ніхто не обере
-    // свідомо: вибір між `sm` і `md` перестає щось значити.
+    // ⚠ Two identical scale steps mean that nobody will pick one of them
+    // consciously: the choice between `sm` and `md` stops meaning anything.
     expect(new Set(values).size).toBe(values.length);
     expect([...values].sort((a, b) => a - b)).toEqual(values);
   });
 
   it('лінт забороняє числові відступи в компонентах', () => {
-    // ⚠ Шкала без заборони літералів марна: перший же `gap={13}` зробить її
-    // рекомендацією. Тест тримає обидві половини разом.
+    // ⚠ A scale without a ban on literals is useless: the very first `gap={13}` turns it
+    // into a recommendation. The test keeps both halves together.
     expect(eslintConfig).toContain('ФВ-14.12');
     expect(eslintConfig).toContain('mx|my|p|pt|pb|pl|pr|px|py|gap');
   });
@@ -55,9 +55,9 @@ describe('Типографіка (ФВ-14.13)', () => {
   it('ФВ-14.13: три робочі розміри тексту мають задані значення', () => {
     const sizes = theme.fontSizes as Record<string, string>;
 
-    // ⚠ Числа з вимоги дослівно: `xs` для щільних таблиць, `sm` основний,
-    // `md` для форм. Вони не «приблизно такі» — на них розрахована висота
-    // рядка 28 пікселів у щільному режимі.
+    // ⚠ The numbers are from the requirement verbatim: `xs` for dense tables, `sm` the main one,
+    // `md` for forms. They are not "roughly so" — the 28-pixel row height
+    // in dense mode is calculated on them.
     expect(px(sizes['xs']!)).toBe(11);
     expect(px(sizes['sm']!)).toBe(13);
     expect(px(sizes['md']!)).toBe(15);
@@ -65,19 +65,19 @@ describe('Типографіка (ФВ-14.13)', () => {
 
   it('системний стек лишається резервом, і сама тема нічого не завантажує', () => {
     /*
-     * ✎ 2026-09-19. Коментар тут казав «корпоративного шрифту в замовника не
-     * питали, і вигадувати його не можна» — це вже неправда: `Q15-01a`
-     * закрито, IBM Plex дозволено самохостингом, і стек тепер починається з
-     * нього (`theme.ts`).
+     * ✎ 2026-09-19. The comment here said "the customer was not asked about a corporate font,
+     * and it cannot be invented" — that is no longer true: `Q15-01a`
+     * is closed, IBM Plex is allowed as self-hosted, and the stack now starts with
+     * it (`theme.ts`).
      *
-     * ⛔ Але `system-ui` у стеку лишається ОБОВ'ЯЗКОВИМ, і це не спадщина:
-     * `font-display: swap` означає, що перший кадр кожної сторінки малюється
-     * саме резервом, доки `.woff2` іде мережею.
+     * ⛔ But `system-ui` stays MANDATORY in the stack, and this is not a legacy:
+     * `font-display: swap` means that the first frame of every page is drawn
+     * with the fallback while the `.woff2` travels over the network.
      *
-     * ⚠ `url(`/`@import` у самій темі й далі заборонені: завантаження живе в
-     * точці входу (`main.tsx`, пакети `@fontsource/*`), а тема лише НАЗИВАЄ
-     * гарнітуру. Рядок теми, що сам тягне файл, обійшов би і збірку, і
-     * перевірку самохостингу.
+     * ⚠ `url(`/`@import` in the theme itself remain forbidden: loading lives at the
+     * entry point (`main.tsx`, `@fontsource/*` packages), while the theme only NAMES
+     * the typeface. A theme string that pulls in a file itself would bypass both the build and
+     * the self-hosting check.
      */
     expect(theme.fontFamily).toContain('system-ui');
     expect(theme.fontFamily).not.toContain('url(');
@@ -87,29 +87,29 @@ describe('Типографіка (ФВ-14.13)', () => {
   });
 
   /*
-   * ⛔ ТУТ СТОЯВ сторож «IBM Plex не заведено, доки Q15-01a без відповіді» —
-   * `expect(stack).not.toContain('IBM Plex')` на обидва стеки. Він був правий
-   * рівно доти, доки питання лишалося відкритим: шрифт замовника — факт про
-   * його світ, а не наше судження, і вигадувати його не можна.
+   * ⛔ HERE STOOD a guard "IBM Plex is not introduced while Q15-01a is unanswered" —
+   * `expect(stack).not.toContain('IBM Plex')` for both stacks. It was right
+   * exactly as long as the question remained open: the customer's font is a fact about
+   * their world, not our judgement, and it cannot be invented.
    *
-   * 2026-09-19 відповідь надійшла («IBM Plex дозволити, self-hosted»), і
-   * сторож із запобіжника став перешкодою самій відповіді. Він НЕ послаблений
-   * і не закоментований: його умову замінено вужчою, у
-   * `__tests__/fonts.test.ts` — Plex попереду, системний позаду, файли лише
-   * свої, казахські літери покриті підмножинами. Зникла не перевірка, а
-   * питання, яке вона стерегла.
+   * On 2026-09-19 the answer arrived ("allow IBM Plex, self-hosted"), and
+   * the guard turned from a safeguard into an obstacle to the answer itself. It is NOT weakened
+   * and not commented out: its condition was replaced by a narrower one, in
+   * `__tests__/fonts.test.ts` — Plex first, system font behind, files only
+   * our own, Kazakh letters covered by subsets. It was not the check that vanished but the
+   * question it guarded.
    */
 
   it('моноширинний стек має системний варіант для macOS і Linux, а не лише Courier New', () => {
     const mono = theme.fontFamilyMonospace ?? '';
 
     /*
-     * ⛔ Було: `"Cascadia Mono", Consolas, "Courier New", monospace`. На macOS
-     * і Linux немає ні `Cascadia Mono`, ні `Consolas`, тож код і коди помилок
-     * малювалися `Courier New` — вузьким, із зарубками, з іншою метрикою.
+     * ⛔ It was: `"Cascadia Mono", Consolas, "Courier New", monospace`. macOS
+     * and Linux have neither `Cascadia Mono` nor `Consolas`, so code and error codes
+     * were drawn in `Courier New` — narrow, with serifs, with different metrics.
      *
-     * ⚠ Перевіряється ПОРЯДОК, а не наявність: `SFMono-Regular` після
-     * `Courier New` не дав би нічого, бо перший придатний у списку й виграє.
+     * ⚠ The ORDER is checked, not presence: `SFMono-Regular` after
+     * `Courier New` would give nothing, because the first usable one in the list wins.
      */
     const mac = mono.indexOf('SFMono-Regular');
     const linux = mono.indexOf('Menlo');
@@ -131,14 +131,14 @@ describe('Типографіка (ФВ-14.13)', () => {
 
 describe('Доступність форм (ФВ-14.20)', () => {
   it('ФВ-14.20: лінт вимагає підпис і не приймає placeholder', () => {
-    // ⛔ Це правило існує саме тому, що `axe` цього НЕ ловить: для його
-    // правила `label` непорожній `placeholder` вважається достатнім ім'ям.
-    // Перевірено — прибраний підпис не завалив жодного маршруту.
+    // ⛔ This rule exists precisely because `axe` does NOT catch this: for its
+    // `label` rule a non-empty `placeholder` counts as a sufficient name.
+    // Verified — a removed label did not fail a single route.
     expect(eslintConfig).toContain('ФВ-14.20');
     expect(eslintConfig).toContain('aria-labelledby');
 
-    // Перелік компонентів, на які правило поширюється, має бути повним:
-    // поле, яке до нього не потрапило, лишиться без підпису мовчки.
+    // The list of components the rule applies to must be complete:
+    // a field that did not make it in will silently stay without a label.
     for (const component of ['TextInput', 'NumberInput', 'Select', 'Textarea', 'Switch']) {
       expect(eslintConfig, `${component} поза правилом`).toContain(component);
     }
@@ -149,17 +149,17 @@ describe('Індикація за тривалістю дії (ФВ-14.26)', () 
   it('тривалість руху не перевищує межі «нічого не показуємо»', () => {
     const other = theme.other as { motionFast: string; motionBase: string };
 
-    // ⛔ Межі з `ФВ-14.26` не довільні: до 100 мс індикатор лише моргне і
-    // відверне. Тому анімація має вкладатися в цей проміжок або трохи більше,
-    // але ніколи не змагатися з індикатором за увагу.
+    // ⛔ The limits from `ФВ-14.26` are not arbitrary: below 100 ms an indicator only flashes and
+    // distracts. So the animation must fit in this interval or slightly more,
+    // but never compete with the indicator for attention.
     expect(px(other.motionFast)).toBeLessThanOrEqual(100);
     expect(px(other.motionBase)).toBeLessThanOrEqual(150);
   });
 
   it('кнопки мають стан очікування — індикатор на самому елементі', () => {
-    // ⚠ Для дій 100 мс – 1 с індикатор має бути НА елементі керування, а не
-    // окремим спінером посеред екрана: інакше користувач не знає, що саме
-    // триває, і натискає вдруге.
+    // ⚠ For actions of 100 ms – 1 s the indicator must be ON the control, not
+    // a separate spinner in the middle of the screen: otherwise the user does not know what exactly
+    // is in progress, and presses a second time.
     const components = theme.components as Record<string, unknown>;
 
     expect(components['Button']).toBeDefined();

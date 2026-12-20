@@ -11,13 +11,13 @@ import { methodologyTraceSteps, saveMethodologyTraceSteps } from './api';
 import { MethodologySection } from './MethodologySection';
 
 /**
- * Прапор методології «трасувати проміжні кроки» (`D-565`, аудит PERF-03).
+ * Methodology flag "trace intermediate steps" (`D-565`, audit PERF-03).
  *
- * ⛔ Вимкнено за замовчуванням, і екран мусить це КАЗАТИ, а не мовчати: доки прапор вимкнено, прогони методології не
- * пишуть кроків трейсу (`calc.CalculationStep`), тож пояснення «як пораховано» для чисел цього часу немає. Числа й
- * входи від прапора не залежать — тому він на методології, а не на версії, і вмикається без чернетки й публікації.
+ * ⛔ Off by default, and the screen must SAY so rather than stay silent: while the flag is off, methodology runs do not
+ * write trace steps (`calc.CalculationStep`), so there is no "how it was calculated" explanation for numbers of that time. Numbers and
+ * inputs do not depend on the flag — that is why it sits on the methodology, not on the version, and is enabled without a draft or publication.
  *
- * ⚠ Право — `Calculation.EditFormula` (те, що править методології); без нього перемикач лише показує стан.
+ * ⚠ The right is `Calculation.EditFormula` (what edits methodologies); without it the switch only shows the state.
  */
 export function MethodologyTraceStepsPanel({
   methodologyId,
@@ -51,10 +51,10 @@ export function MethodologyTraceStepsPanel({
       defaultExpanded={false}
       actions={
         enabled !== undefined && (
-          // ⚠ Стан видно й у згорнутій секції: «вимкнено» — найчастіша відповідь на «чому немає кроків».
+          // ⚠ The state is visible even in a collapsed section: "off" is the most frequent answer to "why are there no steps".
           <Badge
             variant="outline"
-            // ⚠ Тони StatusBadge (`badgeLook`): сірий Mantine (light/outline) на тлі заголовка секції не проходив axe color-contrast.
+            // ⚠ StatusBadge tones (`badgeLook`): grey Mantine (light/outline) on the section header background did not pass axe color-contrast.
             c={look.text}
             bg={look.bg}
             bd={`1px solid ${look.border}`}
@@ -72,7 +72,7 @@ export function MethodologyTraceStepsPanel({
         skeleton="table"
         onRetry={() => void traceSteps.refetch()}
       >
-        {/* ⚠ Порожня відповідь (null) — як «вимкнено», а не TypeError: без цього межа помилок повторювала рендер нескінченно. */}
+        {/* ⚠ An empty response (null) is treated as "off", not a TypeError: without this the error boundary repeated the render endlessly. */}
         {(state) => (
           <Stack gap="sm">
             <Text size="sm" c="dimmed">

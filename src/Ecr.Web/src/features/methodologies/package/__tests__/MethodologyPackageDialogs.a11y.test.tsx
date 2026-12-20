@@ -11,8 +11,8 @@ import { MethodologyImportDialog } from '../MethodologyImportDialog';
 import { Methodologies, PackageJson, planReport } from './methodologyPackageFixtures';
 
 /**
- * Діалоги пакета методологій: axe без порушень рівня critical/serious у світлій і темній темі — експорт із вибором і
- * імпорт зі звітом (блокер, попередження, вимкнені рядки). Кожен прапорець має доступне ім'я, стан оголошується.
+ * Methodology package dialogs: axe with no critical/serious violations in the light and dark theme — export with selection and
+ * import with a report (blocker, warnings, disabled rows). Every checkbox has an accessible name, the state is announced.
  */
 afterEach(() => {
   cleanup();
@@ -50,7 +50,7 @@ describe('діалоги пакета методологій — axe', () => {
       </MantineProvider>,
     );
 
-    // Пастка фокуса Mantine вмикається після відкриття; людина обирає файл уже після цього.
+    // The Mantine focus trap turns on after opening; the person chooses the file only after that.
     await new Promise((resolve) => setTimeout(resolve, 60));
     const input = document.querySelector<HTMLInputElement>('input[type="file"]') as HTMLInputElement;
     const file = new File([PackageJson], 'm.ecr-methodology.json', { type: 'application/json' });
@@ -58,7 +58,7 @@ describe('діалоги пакета методологій — axe', () => {
     fireEvent.change(input, { target: { files: [file] } });
     await waitFor(() => expect(document.querySelector('[data-mpkg-import-table]')).not.toBeNull());
 
-    // Фокус після кроку — на заголовку кроку.
+    // Focus after the step — on the step heading.
     expect((document.activeElement as HTMLElement).getAttribute('data-mpkg-step')).toBe('review');
 
     const violations = await findViolations(document.body);

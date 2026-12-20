@@ -1,38 +1,38 @@
 /*
- * Шкала розмірів елементів керування — ОДНА на весь застосунок
- * (`docs/design/ui-conventions.md`, розділ «Кнопки»).
+ * The control size scale - ONE for the whole application
+ * (`docs/design/ui-conventions.md`, section "Buttons").
  *
- * ⛔ Чому це взагалі знадобилося (знімок людини, 2026-10-06: «кнопка експорту
- * виглядає більшою… всі якось з різним розміром»). У коді жило ЧОТИРИ висоти
- * кнопок — `sm` 36, `xs` 30, `compact-sm` 26, `compact-xs` 22 — і поле та
- * перемикач поруч мали ще свої. Макет (`docs/design/hybrid/index.html:88–96,
- * 128–129`, рішення `D15-01`: у питаннях вигляду правий макет) знає рівно три:
- * `.btn` = `--ctl` (28/36 за щільністю), `.btn-sm` = 24, `.btn-lg` = 36.
+ * ⛔ Why this was needed at all (a human screenshot, 2026-10-06: "the export button
+ * looks bigger… all of them somehow of different size"). The code had FOUR button
+ * heights - `sm` 36, `xs` 30, `compact-sm` 26, `compact-xs` 22 - and the field and
+ * the switch next to them had their own. The mockup (`docs/design/hybrid/index.html:88–96,
+ * 128–129`, decision `D15-01`: in matters of look the right mockup wins) knows exactly three:
+ * `.btn` = `--ctl` (28/36 by density), `.btn-sm` = 24, `.btn-lg` = 36.
  *
- * Відповідність розмірів Mantine макету:
+ * Mapping of Mantine sizes to the mockup:
  *
- * | Розмір | Висота | Відступ | Шрифт | Де |
+ * | Size | Height | Padding | Font | Where |
  * |---|---|---|---|---|
- * | `sm` (без пропа) | `--ecr-ctl-height` 28/36 | 12 | 13 | усюди: шапки, панелі дій, форми, діалоги |
- * | `xs` | 24 | 8 | 11 | рядок таблиці, дрібна дія в тексті/картці |
- * | `md` | 36 | 16 | 15 | одна головна дія окремого екрана (вхід) |
+ * | `sm` (no prop) | `--ecr-ctl-height` 28/36 | 12 | 13 | everywhere: headers, action panels, forms, dialogs |
+ * | `xs` | 24 | 8 | 11 | a table row, a small action in text/a card |
+ * | `md` | 36 | 16 | 15 | the one primary action of a separate screen (login) |
  *
- * ⚠ Поле вводу і `SegmentedControl` розміру `sm` І `xs` мають ту саму висоту
- * `--ecr-ctl-height`, що й кнопка: у макеті поле, кнопка і перемикач в одному
- * рядку однакові (`--ctl`). `xs` у полів у коді означає «панель фільтрів», а
- * не «дрібне», тож висота вирівнюється, а шрифт лишається.
+ * ⚠ An input field and a `SegmentedControl` of size `sm` AND `xs` have the same height
+ * `--ecr-ctl-height` as the button: in the mockup the field, the button and the switch in one
+ * row are identical (`--ctl`). `xs` for fields in the code means "filter bar", not
+ * "small", so the height is aligned while the font stays.
  *
- * ⛔ Чому CSS, а не обгортка `<EcrButton>` чи `vars` у `theme.ts`. Обидва
- * шляхи — це JavaScript у вхідному чанку, тобто в бюджеті КОЖНОГО маршруту
- * (`D-132`; `PipelinePage` стоїть за 1.8 КБ від межі). Mantine оголошує
- * шкалу змінними на власному класі (`--button-height-xs: 30px` на
- * `.m_77c9d27d`), а розмір елемента бере як `var(--button-height-<size>)` —
- * тож досить перевизначити ці змінні на статичному класі того ж компонента.
- * Файл підключено ПІСЛЯ `@mantine/core/styles.css` (`main.tsx`), рівна
- * специфічність — виграє пізніше оголошення.
+ * ⛔ Why CSS, and not an `<EcrButton>` wrapper or `vars` in `theme.ts`. Both
+ * ways are JavaScript in the entry chunk, i.e. in the budget of EVERY route
+ * (`D-132`; `PipelinePage` stands 1.8 KB from the limit). Mantine declares the
+ * scale as variables on its own class (`--button-height-xs: 30px` on
+ * `.m_77c9d27d`), and takes the element size as `var(--button-height-<size>)` -
+ * so it is enough to override these variables on a static class of the same component.
+ * The file is included AFTER `@mantine/core/styles.css` (`main.tsx`), equal
+ * specificity - the later declaration wins.
  *
- * ⚠ Статичні класи (`mantine-Button-root`), а не хешовані (`m_77c9d27d`):
- * хеш міняється з версією пакета мовчки. Сторож правила в коді —
+ * ⚠ Static classes (`mantine-Button-root`), not hashed ones (`m_77c9d27d`):
+ * the hash changes silently with the package version. The rule guard in code is
  * `src/shared/theme/__tests__/buttonScale.test.ts`.
  */
 
@@ -45,13 +45,13 @@
   --button-padding-x-sm: 12px;
   --button-padding-x-md: 16px;
 
-  /* Макет: `.btn{font-weight:500}`; Mantine — 600, і заливна кнопка через
-     це виглядала «більшою» за сусідню обвідну того ж розміру. */
+  /* Mockup: `.btn{font-weight:500}`; Mantine - 600, and a filled button therefore
+     looked "bigger" than a neighbouring outlined one of the same size. */
   font-weight: 500;
 }
 
-/* ⚠ Шрифт кнопки Mantine кладе ІНЛАЙН-змінною (`--button-fz`), тож змінною
-   його не перебити — лише властивістю, зі специфічністю вищою за клас. */
+/* ⚠ Mantine puts the button font as an INLINE variable (`--button-fz`), so a variable
+   cannot override it - only a property, with specificity higher than a class. */
 .mantine-Button-root[data-size='xs'] {
   font-size: var(--mantine-font-size-xs);
 }
@@ -64,9 +64,9 @@
   font-size: var(--mantine-font-size-md);
 }
 
-/* A+/A++: фіксовані 24 px малих кнопок множаться на `--ecr-fs` (на A = 1), інакше текст росте, а кнопка ні (e2e textSize). */
-/* Іконка-кнопка: типовий `md` — висота контролу; `sm` — малий, як кнопка `xs`. */
-/* CL-18 (B-3, WCAG 2.5.8): кнопка очищення поля (Clear from/to) була 18 px (xs) / 22 px (sm) - мінімум 24 px. */
+/* A+/A++: the fixed 24 px of small buttons are multiplied by `--ecr-fs` (at A = 1), otherwise the text grows and the button does not (e2e textSize). */
+/* Icon button: the default `md` is the control height; `sm` is small, like the `xs` button. */
+/* CL-18 (B-3, WCAG 2.5.8): the field clear button (Clear from/to) was 18 px (xs) / 22 px (sm) - the minimum is 24 px. */
 .mantine-CloseButton-root {
   --cb-size-xs: calc(24px * var(--ecr-fs, 1));
   --cb-size-sm: calc(24px * var(--ecr-fs, 1));
@@ -80,23 +80,23 @@
   --ai-size-input-sm: var(--ecr-ctl-height);
 }
 
-/* Поле поруч із кнопкою — тієї ж висоти (`.input{height:var(--ctl)}`). */
+/* A field next to a button - of the same height (`.input{height:var(--ctl)}`). */
 .mantine-Input-wrapper {
   --input-height-xs: var(--ecr-ctl-height);
   --input-height-sm: var(--ecr-ctl-height);
 }
 
 /*
- * Перемикач (`SegmentedControl`): ЗОВНІШНЯ висота дорівнює кнопці того ж
- * розміру. Mantine рахує її з відступів (4 + 5 + рядок + 5 + 4 ≈ 37 у `sm`),
- * тож поруч із кнопкою він стояв на кілька пікселів вищим. Тут — 2 px рамки
- * всередині й мітка рівно на решту висоти, як `.seg` у макеті.
+ * Switch (`SegmentedControl`): the OUTER height equals the button of the same
+ * size. Mantine computes it from the paddings (4 + 5 + line + 5 + 4 ≈ 37 in `sm`),
+ * so next to a button it stood a few pixels taller. Here - a 2 px border
+ * inside and the label exactly the rest of the height, like `.seg` in the mockup.
  */
 .mantine-SegmentedControl-root {
   padding: 2px;
 }
 
-/* `:not(xs)`, а не `[data-size='sm']`: без пропа Mantine атрибута не ставить. */
+/* `:not(xs)`, not `[data-size='sm']`: without the prop Mantine does not set the attribute. */
 .mantine-SegmentedControl-root:not([data-size='xs']) .mantine-SegmentedControl-label {
   padding: 0 10px;
   font-size: var(--mantine-font-size-sm);
@@ -110,18 +110,18 @@
 }
 
 /*
- * ✎ debt-1109 b+ (F13 p212, P3): `subtle`-кнопка в `light`-банері (`Alert`) темної теми — тло наведення
- * `brand-light-hover` лягало ПОВЕРХ тла банера (`brand-light`), і «Hide rows» мав 4.42:1 (#acaee2 на #42455c).
- * Наведення тут — підкреслення без власного тла: текст лишається на тлі банера (≥ 4.5, `contrast.test.ts`).
- * Сторож — `src/shared/theme/__tests__/alertSubtleHover.test.ts`.
+ * ✎ debt-1109 b+ (F13 p212, P3): a `subtle` button in a `light` banner (`Alert`) of the dark theme - the hover background
+ * `brand-light-hover` lay OVER the banner background (`brand-light`), and "Hide rows" had 4.42:1 (#acaee2 on #42455c).
+ * Hover here is an underline without its own background: the text stays on the banner background (≥ 4.5, `contrast.test.ts`).
+ * The guard is `src/shared/theme/__tests__/alertSubtleHover.test.ts`.
  */
 [data-mantine-color-scheme='dark'] .mantine-Alert-root .mantine-Button-root[data-variant='subtle']:not(:disabled, [data-disabled]):hover {
   background: transparent;
   text-decoration: underline;
 }
 
-/* ✎ P-1124-1: тости зверху по центру — нижче за шапку застосунку (40 px), щоб не лягати на дії заголовка сторінки.
-   Лише цей контейнер: решта п'яти (Mantine рендерить усі позиції) лишаються типовими. */
+/* ✎ P-1124-1: toasts at the top centre - below the application header (40 px), so as not to overlap the page header actions.
+   Only this container: the other five (Mantine renders all positions) stay default. */
 .mantine-Notifications-root[data-position='top-center'] {
   top: calc(40px + var(--mantine-spacing-xs));
 }
