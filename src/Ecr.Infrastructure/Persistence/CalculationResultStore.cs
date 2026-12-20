@@ -11,11 +11,11 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>Реалізація <see cref="ICalculationResultStore"/> над <see cref="EcrDbContext"/>.</summary>
+/// <summary>Implementation of <see cref="ICalculationResultStore"/> over <see cref="EcrDbContext"/>.</summary>
 /// <remarks>
-/// Пише **тільки** в <c>calc.CalculationResult</c>, <c>calc.CalculationStep</c> і (з HSE301
+/// Writes **only** to <c>calc.CalculationResult</c>, <c>calc.CalculationStep</c> and (with HSE301
 /// A3b) <c>calc.CalculationInput</c>.
-/// У <c>doc.CellValue</c> результати методологій не потрапляють ніколи (D-69).
+/// Methodology results never get into <c>doc.CellValue</c> (D-69).
 /// </remarks>
 public sealed partial class CalculationResultStore(
     EcrDbContext db,
@@ -30,39 +30,39 @@ public sealed partial class CalculationResultStore(
     int? stepBulkThreshold = null)
     : ICalculationResultStore, ICurrentResultFilterReader
 {
-    /// <summary>Прибирання рядків неактуальних прогонів: явні налаштування (тести) або з конфігурації (вимкнено за замовчуванням).</summary>
+    /// <summary>Cleanup of rows of non-current runs: explicit settings (tests) or from configuration (off by default).</summary>
     private readonly SupersededPurgeOptions purge = purgeOptions ?? SupersededPurgeOptions.Read(configuration);
 
     /// <summary>
-    /// Резервує діапазон ідентифікаторів із <c>calc.CalculationResultSeq</c>
-    /// одним викликом <c>sp_sequence_get_range</c>.
+    /// Reserves a range of identifiers from <c>calc.CalculationResultSeq</c>
+    /// with a single <c>sp_sequence_get_range</c> call.
     /// </summary>
     /// <remarks>
-    /// ⚠ Діапазон береться ОДНИМ викликом на весь пакет, а не по одному
-    /// значенню: <c>Id</c> потрібні ДО вставки, щоб завантажити результати і
-    /// трейс одним проходом. Звернення до послідовності на кожен рядок
-    /// коштувало б мільйонів round-trip на річному перерахунку.
+    /// ⚠ The range is taken in ONE call for the whole batch, not one
+    /// value at a time: the <c>Id</c>s are needed BEFORE the insert, to load results and
+    /// trace in one pass. A sequence call per row
+    /// would cost millions of round trips on a yearly recalculation.
     /// <para>
-    /// ⛔ Директива №11, T10 #50: був публічним членом <c>ICalculationResultStore</c>
-    /// без жодного зовнішнього викликача через порт (тільки внутрішній
-    /// виклик із <see cref="WriteResultsAsync"/>) — той самий шаблон, що й
-    /// приватний <see cref="ReserveStepIdRangeAsync"/> поруч. Прибрано з порту, а не
-    /// видалено: логіка жива й потрібна, просто ніхто, крім цього класу, її
-    /// не викликає.
+    /// ⛔ Directive no. 11, T10 #50: it was a public member of <c>ICalculationResultStore</c>
+    /// with no external caller through the port (only an internal
+    /// call from <see cref="WriteResultsAsync"/>) - the same pattern as the
+    /// private <see cref="ReserveStepIdRangeAsync"/> next to it. Removed from the port, not
+    /// deleted: the logic is alive and needed, it is just that nobody except this class
+    /// calls it.
     /// </para>
     /// </remarks>
     private async Task<long> ReserveResultIdRangeAsync(int count, CancellationToken ct)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
 
-        // sp_sequence_get_range недоступний поза SQL Server, тому провайдер
-        // визначає спосіб. Обидва дають безперервний діапазон, і саме це
-        // важливо.
+        // sp_sequence_get_range is unavailable outside SQL Server, so the provider
+        // decides the method. Both give a contiguous range, and that is what
+        // matters.
         //
-        // ⚠ «У тестах — SQLite» звідси прибрано: другого провайдера в дереві
-        // немає, тести з базою йдуть на справжньому SQL Server. Гілка нижче —
-        // запас на провайдера без послідовностей, а не описання чинного
-        // прогону.
+        // ⚠ "SQLite in tests" has been removed from here: there is no second provider
+        // in the tree, tests with a database run on a real SQL Server. The branch below is
+        // a reserve for a provider without sequences, not a description of the current
+        // run.
         if (!db.Database.IsSqlServer())
         {
             var last = await db.CalculationResults
@@ -78,13 +78,13 @@ public sealed partial class CalculationResultStore(
     }
 
     /// <summary>
-    /// Резервує <paramref name="size"/> послідовних значень із
-    /// <c>calc.CalculationResultSeq</c> і повертає перше.
+    /// Reserves <paramref name="size"/> consecutive values from
+    /// <c>calc.CalculationResultSeq</c> and returns the first.
     /// </summary>
     /// <remarks>
-    /// Резервування атомарне й поза транзакцією викликача: два паралельні
-    /// записувачі ніколи не отримають спільного значення, хоч би коли кожен із
-    /// них потім закомітив.
+    /// The reservation is atomic and outside the caller's transaction: two parallel
+    /// writers never get a shared value, no matter when each of
+    /// them commits afterwards.
     /// </remarks>
     private async Task<long> SequenceRangeAsync(long size, CancellationToken ct)
     {
@@ -123,9 +123,9 @@ public sealed partial class CalculationResultStore(
 
         var nextId = await ReserveResultIdRangeAsync(values.Count, ct).ConfigureAwait(false);
 
-        // ⚠ PeriodKey прогону, а не рядка: результат живе в партиції свого
-        // періоду, і повний рік розкладається по дванадцятьох партиціях
-        // окремими прогонами.
+        // ⚠ PeriodKey of the run, not of the row: a result lives in the partition of its
+        // period, and a full year is spread over twelve partitions
+        // by separate runs.
         var periodKey = run.PeriodKey ?? 0;
         var bulk = UseBulk(values.Count, bulkThreshold);
         var rows = bulk ? new List<CalculationResult>(values.Count) : null;
@@ -133,7 +133,7 @@ public sealed partial class CalculationResultStore(
 
         foreach (var (output, value) in values)
         {
-            // ✎ integ-calc-subject: прогін суб'єкта розрахунку пише результати без документа (CK_CRes_Owner).
+            // ✎ integ-calc-subject: a calculation subject run writes results without a document (CK_CRes_Owner).
             var result = run.CalcSubjectId is { } subjectId
                 ? CalculationResult.ForSubject(
                     calculationRunId,
@@ -155,8 +155,8 @@ public sealed partial class CalculationResultStore(
                     value.Value,
                     value.UnitId,
 
-                    // ⛔ HSE301 A3a (D-175): вид іде з модуля як є. Без нього проміжне
-                    // значення лягло б як вихід і потрапило б у зріз `rpt.*`.
+                    // ⛔ HSE301 A3a (D-175): the kind comes from the module as is. Without it an intermediate
+                    // value would land as an output and get into the `rpt.*` slice.
                     value.Kind);
 
             typeof(Domain.Abstractions.Entity<long>)
@@ -188,8 +188,8 @@ public sealed partial class CalculationResultStore(
     {
         ArgumentNullException.ThrowIfNull(outputs);
 
-        // ⛔ Off не пише нічого. Керуємо тим, ЩО пишемо, а не скільки
-        // зберігаємо: політика — «нічого не затирається» (ЗБР-1, ЗБР-3).
+        // ⛔ Off writes nothing. We control WHAT we write, not how much
+        // we store: the policy is "nothing is overwritten" (ZBR-1, ZBR-3).
         if (traceLevel == TraceLevel.Off)
         {
             return;
@@ -226,7 +226,7 @@ public sealed partial class CalculationResultStore(
         }
     }
 
-    /// <summary>Кроки трейсу з адресою й результатом.</summary>
+    /// <summary>Trace steps with an address and a result.</summary>
     private async Task WriteStepsAsync(
         long calculationRunId,
         int periodKey,
@@ -236,8 +236,8 @@ public sealed partial class CalculationResultStore(
         var nextId = await ReserveStepIdRangeAsync(periodKey, steps.Count, ct).ConfigureAwait(false);
         var results = PendingResults(calculationRunId);
 
-        // ✎ D-565 (PERF-03): у транзакції записувача — ОДИН масовий запис замість EF-пакетів MERGE (стенд Land:
-        // ~715 походів до сервера на прогін). Ті самі рядки, Id, адреса й прив'язка до результату; TraceJson — стиснений.
+        // ✎ D-565 (PERF-03): in the writer's transaction - ONE bulk write instead of EF MERGE batches (Land stand:
+        // ~715 server round trips per run). The same rows, Ids, address and binding to the result; TraceJson is compressed.
         if (UseStepBulk(steps.Count))
         {
             await BulkInsertStepsAsync(calculationRunId, periodKey, steps, nextId, results, ct).ConfigureAwait(false);
@@ -251,13 +251,13 @@ public sealed partial class CalculationResultStore(
                 .GetProperty(nameof(Domain.Abstractions.Entity<long>.Id))!
                 .SetValue(entity, nextId++);
 
-            // ⛔ HSE301 A3b (Д-5): адреса кроку — документ, рядок і речовина, як у його
-            // результату. Без неї трейс знаходили лише за прогоном, тобто ніяк із комірки.
+            // ⛔ HSE301 A3b (D-5): the step address is document, row and substance, as in its
+            // result. Without it a trace could be found only by run, i.e. not at all from a cell.
             entity.SetAddress(output.DocumentId, output.SourceRowKey, step.SubstanceEntryId);
             entity.SetTable(output.TableInstanceId);
 
-            // У колонку — `TraceJson` v1 (§7.2), коли модуль його дав; інакше голий код
-            // помилки, як до кроку.
+            // Into the column goes `TraceJson` v1 (§7.2) when the module supplied it; otherwise the bare error
+            // code, as before the step.
             entity.Describe(
                 step.Expression, step.Value, step.Detail ?? step.TraceJson, ResultIdOf(results, output, step), step.Masked);
             db.CalculationSteps.Add(entity);
@@ -265,17 +265,17 @@ public sealed partial class CalculationResultStore(
     }
 
     /// <summary>
-    /// Входи рядків — <c>calc.CalculationInput</c>: «з яких чисел вийшло це число»
-    /// (HSE301 A3b, ФВ-9.13, дефект Д-5).
+    /// Row inputs are <c>calc.CalculationInput</c>: "from which numbers this number came"
+    /// (HSE301 A3b, FV-9.13, defect D-5).
     /// </summary>
     /// <remarks>
-    /// ⛔ До кроку таблицю лише видаляли (<c>DocumentDeletionStore</c>), а не писали ніде:
-    /// перерахунок через рік дав би інше число без жодного способу з'ясувати, чому.
-    /// Значення — в одиниці ДЖЕРЕЛА, як його бачила формула (ФВ-16.10).
+    /// ⛔ Before the step the table was only deleted (<c>DocumentDeletionStore</c>), and written nowhere:
+    /// a recalculation a year later would give a different number with no way to find out why.
+    /// The value is in the SOURCE unit, as the formula saw it (FV-16.10).
     /// <para>
-    /// ⚠ <c>Lookup</c>-аргумент версії <c>Strict</c> формула читала як id запису
-    /// (<c>EntryId</c>, D-161) — тож і вхід зберігає id: саме з ним звірятиметься поточна
-    /// комірка (§7.3, «змінилося після розрахунку»).
+    /// ⚠ The formula read the <c>Lookup</c> argument of a <c>Strict</c> version as the record id
+    /// (<c>EntryId</c>, D-161) - so the input stores the id too: this is what the current
+    /// cell will be compared against (§7.3, "changed after calculation").
     /// </para>
     /// </remarks>
     private async Task WriteInputsAsync(
@@ -294,9 +294,9 @@ public sealed partial class CalculationResultStore(
                 .GetProperty(nameof(Domain.Abstractions.Entity<long>.Id))!
                 .SetValue(row, nextId++);
 
-            // ⚠ Колонка — nvarchar(400). Довший текст обрізається тут, а не валить
-            // SaveChanges: у тому самому наборі змін — результати прогону, і вхід-пояснення
-            // не має права забрати їх із собою.
+            // ⚠ The column is nvarchar(400). A longer text is truncated here rather than crashing
+            // SaveChanges: the same change set holds the run results, and an explanatory input
+            // has no right to take them down with it.
             var text = argument.ValueString is { Length: > MaxInputText } full
                 ? full[..MaxInputText]
                 : argument.ValueString;
@@ -307,24 +307,24 @@ public sealed partial class CalculationResultStore(
         }
     }
 
-    /// <summary>Довжина <c>calc.CalculationInput.ValueString</c>.</summary>
+    /// <summary>Length of <c>calc.CalculationInput.ValueString</c>.</summary>
     private const int MaxInputText = 400;
 
     /// <summary>
-    /// Резервує безперервний діапазон ідентифікаторів входів і повертає перший.
+    /// Reserves a contiguous range of input identifiers and returns the first.
     /// </summary>
     /// <remarks>
-    /// Та сама спільна <c>calc.CalculationResultSeq</c>, що й для кроків, і з тієї самої
-    /// причини: гілки пакета пишуть паралельно, кожна своїм контекстом, а власної
-    /// послідовності в таблиці немає (нова — це міграція). Ключ —
-    /// <c>(PeriodKey, Id)</c> у своїй таблиці, перетин значень з іншими таблицями нічого
-    /// не ламає. Старих Id з <c>MAX+1</c> тут не буває: до кроку A3b таблицю не писав ніхто.
+    /// The same shared <c>calc.CalculationResultSeq</c> as for the steps, and for the same
+    /// reason: batch branches write in parallel, each with its own context, and the table has no
+    /// sequence of its own (a new one is a migration). The key is
+    /// <c>(PeriodKey, Id)</c> in its own table, an intersection of values with other tables breaks
+    /// nothing. There are no old Ids from <c>MAX+1</c> here: before step A3b nobody wrote the table.
     /// </remarks>
     private async Task<long> ReserveInputIdRangeAsync(int count, CancellationToken ct)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
 
-        // Запас на провайдера без послідовностей — як у ReserveResultIdRangeAsync.
+        // A reserve for a provider without sequences - as in ReserveResultIdRangeAsync.
         if (!db.Database.IsSqlServer())
         {
             var last = await db.CalculationInputs
@@ -340,16 +340,16 @@ public sealed partial class CalculationResultStore(
     }
 
     /// <summary>
-    /// Результати прогону, які <see cref="WriteResultsAsync"/> уже поставив у цей контекст:
-    /// ключ результату → його Id.
+    /// Run results that <see cref="WriteResultsAsync"/> has already put into this context:
+    /// result key → its Id.
     /// </summary>
     /// <remarks>
-    /// ⛔ D-401: ключ містить екземпляр таблиці — RowKey унікальний лише в межах екземпляра, і без нього крок
-    /// прив'язувався б до результату ЧУЖОЇ таблиці з тим самим ключем (TryAdd лишав перший).
+    /// ⛔ D-401: the key contains the table instance - RowKey is unique only within an instance, and without it a step
+    /// would bind to a result of a FOREIGN table with the same key (TryAdd kept the first).
     /// <para/>
-    /// ⚠ Id результату відомий ДО <c>SaveChanges</c> — його резервує послідовність, — тому
-    /// крок прив'язується в тому самому наборі змін, без повторного читання бази.
-    /// <c>CalculationOutputWriter</c> кличе запис результатів раніше за трейс саме для цього.
+    /// ⚠ The result Id is known BEFORE <c>SaveChanges</c> - the sequence reserves it - so
+    /// a step is bound in the same change set, without re-reading the database.
+    /// <c>CalculationOutputWriter</c> calls the result write before the trace precisely for this.
     /// </remarks>
     private Dictionary<(long, long?, string?, int, string, long?), long> PendingResults(long calculationRunId)
     {
@@ -367,7 +367,7 @@ public sealed partial class CalculationResultStore(
             }
         }
 
-        // B85: результати, що пішли SqlBulkCopy, у трекері не живуть — їхні Id тримає останній масовий запис.
+        // B85: results that went through SqlBulkCopy do not live in the tracker - their Ids are held by the last bulk write.
         if (bulkPending is { RunId: var bulkRunId, Ids: var bulkIds } && bulkRunId == calculationRunId)
         {
             foreach (var (key, id) in bulkIds)
@@ -379,11 +379,11 @@ public sealed partial class CalculationResultStore(
         return found;
     }
 
-    /// <summary>Результат, який дав крок: той самий рядок, код і речовина.</summary>
+    /// <summary>The result produced by the step: the same row, code and substance.</summary>
     /// <remarks>
-    /// Версію методології крок не несе — її дає значення рядка з тим самим кодом і
-    /// речовиною. Кроку без такого значення (проміжна невидима формула, вихід, що не
-    /// порахувався) результату немає, і <c>ResultId</c> лишається <c>null</c>.
+    /// The step does not carry the methodology version - it comes from the row value with the same code and
+    /// substance. A step without such a value (an invisible intermediate formula, an output that was not
+    /// computed) has no result, and <c>ResultId</c> stays <c>null</c>.
     /// </remarks>
     private static long? ResultIdOf(
         Dictionary<(long, long?, string?, int, string, long?), long> results,
@@ -403,10 +403,10 @@ public sealed partial class CalculationResultStore(
             : null;
     }
 
-    /// <summary>Стан прогону, що ще рахується (рядок, як у DDL).</summary>
+    /// <summary>State of a run that is still calculating (a string, as in the DDL).</summary>
     private const string RunningStatus = "Running";
 
-    /// <summary>Скільки ключів витіснених прогонів в одному UPDATE перемикання (стеля параметрів SQL Server — 2100).</summary>
+    /// <summary>How many displaced run keys in one switch UPDATE (the SQL Server parameter ceiling is 2100).</summary>
     private const int SupersedeChunkSize = 1_000;
 
     /// <inheritdoc />
@@ -418,16 +418,16 @@ public sealed partial class CalculationResultStore(
             .ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Run {calculationRunId} does not exist.");
 
-        // ⛔ D-560: статус — З БАЗИ і під UPDLOCK до коміту перемикання. Відстежуваний екземпляр задачі може пам'ятати
-        // `Running`, а `AbandonedWorkSweeper` уже закрив прогін як `Failed` (живий довгий прогін), і прибирання могло
-        // прибрати його рядки. Такий прогін актуальним не стає: відмова, попередній лишається актуальним. Замок рядка
-        // тримає і зустрічне `UPDATE … SET Status = 'Failed'` прибиральника до нашого коміту — перевірка атомарна.
+        // ⛔ D-560: the status comes FROM THE DATABASE and under UPDLOCK until the switch commit. A tracked task instance may remember
+        // `Running`, while `AbandonedWorkSweeper` has already closed the run as `Failed` (a live long run), and the cleanup could
+        // remove its rows. Such a run does not become current: a refusal, the previous one stays current. The row lock
+        // also holds off the sweeper's counter `UPDATE … SET Status = 'Failed'` until our commit - the check is atomic.
         var storedStatus = await db.Database
             .SqlQuery<string>(
                 $"SELECT Status AS Value FROM calc.CalculationRun WITH (UPDLOCK, ROWLOCK) WHERE Id = {calculationRunId}")
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
-        // Повторне перемикання вже актуального прогону — ідемпотентне (нічого не повертає з небуття); решта — відмова.
+        // Re-switching an already current run is idempotent (nothing is brought back from non-existence); the rest is a refusal.
         if (!string.Equals(storedStatus, RunningStatus, StringComparison.Ordinal)
             && !string.Equals(storedStatus, CalculationRun.CurrentStatus, StringComparison.Ordinal))
         {
@@ -436,15 +436,15 @@ public sealed partial class CalculationResultStore(
                 + "or removed. It will not become current; the previous result stays current.");
         }
 
-        // Новий актуальний прогін змінює "застарілість результатів" (кеш лічильників скидається після коміту).
+        // A new current run changes the "staleness of results" (the counter cache is reset after the commit).
         //
-        // ⛔ R2-04 / Z5-02 (AN-108): ЛИШЕ свого періоду. Застарілість періоду P рахується з прогонів ТОГО Ж періоду
-        // (`StaleResultsQuery`: `r0.PeriodKey = P`), а `Invalidate(db)` без періоду піднімав ГЛОБАЛЬНУ епоху - кеш
-        // лічильників УСІХ періодів і проєктів скидався після кожного завершеного перерахунку. Прогін без періоду
-        // (повний, `PeriodKey = null`) лишає глобальний підйом: його вплив на конкретні періоди не відомий.
+        // ⛔ R2-04 / Z5-02 (AN-108): ONLY its own period. The staleness of period P is computed from runs of THE SAME period
+        // (`StaleResultsQuery`: `r0.PeriodKey = P`), while `Invalidate(db)` without a period raised the GLOBAL epoch - the counter
+        // cache of ALL periods and projects was reset after every finished recalculation. A run without a period
+        // (a full one, `PeriodKey = null`) keeps the global bump: its effect on specific periods is not known.
         //
-        // AN-155b: відомий період - `InvalidateRunSwitch`: кеш лічильників скидається як і раніше, а карта застарілості
-        // (`StaleResultsMapCache`) бачить зміну набору актуальних прогонів і лікує лише документи цих прогонів.
+        // AN-155b: for a known period - `InvalidateRunSwitch`: the counter cache is reset as before, and the staleness map
+        // (`StaleResultsMapCache`) sees the change in the set of current runs and heals only the documents of those runs.
         if (run.PeriodKey is { } periodKey)
         {
             staleEpoch?.InvalidateRunSwitch(db, periodKey);
@@ -454,53 +454,53 @@ public sealed partial class CalculationResultStore(
             staleEpoch?.Invalidate(db, null);
         }
 
-        // ⚠ Обидві половини — в одній транзакції (ФВ-9.11; відкриває її
-        // `RunCalculationHandler.CompleteAsync`). Між зняттям актуальності зі старого прогону і
-        // встановленням новому існує стан, у якому актуальних прогонів нуль
-        // або два; звіт, побудований у цю мить, не має правильної відповіді.
+        // ⚠ Both halves are in one transaction (FV-9.11; it is opened by
+        // `RunCalculationHandler.CompleteAsync`). Between un-currenting the old run and
+        // making the new one current there is a state in which the number of current runs is zero
+        // or two; a report built at that moment has no correct answer.
         //
-        // ⛔ Одного цього НЕ ДОСИТЬ, і попередня версія помилялася саме тут:
-        // «одна транзакція» захищає лише від напівзастосованого перемикання
-        // ВСЕРЕДИНІ одного виклику. Вибірка нижче бачить ЗНІМОК, прочитаний на
-        // початку цієї транзакції, тож два одночасні виклики для того самого
-        // проєкту й періоду одне одного не бачать, обидва нікого не знімають з
-        // актуальності — і комітяться обидва. Інваріант тримає БАЗА
-        // (`UX_CalculationRun_Current`): переможений гонитви падає на
-        // унікальному індексі замість того, щоб мовчки додати другий
-        // актуальний прогін, з якого `ReadCurrentAsync` зібрала б кожне число
-        // документа двічі.
+        // ⛔ This alone is NOT ENOUGH, and the previous version was wrong exactly here:
+        // "one transaction" protects only against a half-applied switch
+        // INSIDE a single call. The selection below sees the SNAPSHOT read at the
+        // start of this transaction, so two simultaneous calls for the same
+        // project and period do not see each other, neither un-currents anyone,
+        // and both commit. The invariant is held by the DATABASE
+        // (`UX_CalculationRun_Current`): the loser of the race fails on the
+        // unique index instead of silently adding a second
+        // current run, from which `ReadCurrentAsync` would assemble every number of the
+        // document twice.
         var previousQuery = db.CalculationRuns
             .Where(r => r.ProjectId == run.ProjectId
                         && r.PeriodKey == run.PeriodKey
                         && r.Id != calculationRunId
                         && r.Status == CalculationRun.CurrentStatus);
 
-        // ⛔ «CalculationRun ховає результати сусідніх документів» (третя
-        // хвиля UX-PASS R4). Прогін ОДНОГО документа (`run.DocumentId`
-        // задано) знімає актуальність ЛИШЕ з прогонів ТОГО САМОГО документа —
-        // не з прогону всього проєкту й не з прогонів інших документів: він
-        // порахував наново тільки свій документ, тож чужа актуальність
-        // лишається чинною. Прогін УСЬОГО проєкту (`run.DocumentId == null`)
-        // і далі знімає актуальність з УСІХ прогонів області, як і раніше —
-        // він рахує кожен документ проєкту заново, тож усе попереднє (і
-        // проєктне, і документне) застаріло разом.
+        // ⛔ "CalculationRun hides the results of neighbouring documents" (the third
+        // wave of UX-PASS R4). A run of ONE document (`run.DocumentId`
+        // is set) un-currents ONLY runs of THE SAME document -
+        // not a whole-project run and not runs of other documents: it
+        // recalculated only its own document, so the currency of others
+        // stays valid. A run of the WHOLE project (`run.DocumentId == null`)
+        // still un-currents ALL runs of the scope, as before -
+        // it recalculates every document of the project anew, so everything previous (both
+        // project and document runs) became stale together.
         if (run.DocumentId is { } documentId)
         {
             previousQuery = previousQuery.Where(r => r.DocumentId == documentId);
         }
 
-        // ⛔ СТАРІШИЙ прогін не перекриває НОВІШИЙ (борг P4). «Новіший» — більший
-        // `Id`: його видає база при створенні прогону, він унікальний і монотонний,
-        // а `StartedAt` двох прогонів може збігтися. Прогін, що стартував раніше,
-        // рахував зі старіших входів; зробити його актуальним після новішого
-        // означало б тихо повернути старі числа. Тому — відмова станом
-        // `Superseded` із причиною-конвертом, а не виняток бази: доти тут
-        // летів `DbUpdateException` на `UX_CalculationRun_Current` (EF шле UPDATE
-        // за зростанням ключа: «свій → Current» раніше за «новіший → Superseded»),
-        // і задача позначала `Failed` усі свої прогони. Область відмови —
-        // прогони ТІЄЇ Ж осі (`DocumentId` той самий, зокрема обидва `null`):
-        // новіший прогін документа не відміняє старішого прогону проєкту, той
-        // рахує й інші документи (`RunCalculationOutOfOrderCompletionTests`).
+        // ⛔ An OLDER run does not override a NEWER one (debt P4). "Newer" is the larger
+        // `Id`: the database issues it when the run is created, it is unique and monotonic,
+        // while `StartedAt` of two runs may coincide. A run that started earlier
+        // computed from older inputs; making it current after a newer one
+        // would quietly bring the old numbers back. Hence a refusal with the state
+        // `Superseded` and an envelope reason, not a database exception: before that
+        // a `DbUpdateException` on `UX_CalculationRun_Current` was thrown here (EF sends UPDATE
+        // in ascending key order: "own → Current" before "newer → Superseded"),
+        // and the task marked all its runs `Failed`. The scope of the refusal is
+        // runs of THE SAME axis (the same `DocumentId`, including both `null`):
+        // a newer document run does not cancel an older project run, which
+        // also computes other documents (`RunCalculationOutOfOrderCompletionTests`).
         var newer = await previousQuery
             .Where(r => r.Id > calculationRunId && r.DocumentId == run.DocumentId)
             .OrderByDescending(r => r.Id)
@@ -521,37 +521,37 @@ public sealed partial class CalculationResultStore(
                         ["runId"] = newerRunId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     })));
 
-            // Q-17: відмовлений прогін сам став неактуальним - його рядки теж підлягають прибиранню.
+            // Q-17: the refused run itself became non-current - its rows are subject to cleanup too.
             return [new SupersededRun(run.Id, run.PeriodKey ?? 0, run.DocumentId)];
         }
 
-        // Q-17: які прогони цей виклик знімає з актуальності - для прибирання їхніх рядків ПІСЛЯ коміту.
+        // Q-17: which runs this call un-currents - for cleaning up their rows AFTER the commit.
         var superseded = await previousQuery
             .Where(r => r.Id < calculationRunId)
             .Select(r => new SupersededRun(r.Id, r.PeriodKey ?? 0, r.DocumentId))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // ⛔ Порядок ЯВНИЙ: спершу зняти актуальність зі старіших — окремим
-        // UPDATE, що виконується одразу (у транзакції викликача,
-        // `RunCalculationHandler.CompleteAsync`), — і лише потім зробити свій
-        // прогін актуальним наступним `SaveChanges`. Доти обидві половини йшли
-        // одним `SaveChanges`, і правильність трималася на випадковому порядку
-        // UPDATE за ключем. Лише СТАРІШІ (`Id <` свого): новіші прогони іншої
-        // осі (документні — для прогону проєкту) лишаються актуальними, бо
-        // рахують свій документ пізніше.
+        // ⛔ The order is EXPLICIT: first un-current the older ones - with a separate
+        // UPDATE executed immediately (in the caller's transaction,
+        // `RunCalculationHandler.CompleteAsync`) - and only then make our own
+        // run current with the next `SaveChanges`. Before that both halves went
+        // in one `SaveChanges`, and correctness rested on the accidental order of
+        // UPDATE by key. OLDER only (`Id <` its own): newer runs of another
+        // axis (document ones - for a project run) stay current, because they
+        // compute their document later.
         //
-        // ⛔ Fan-out 21.11 (дедлок 1205 двох документів одного проєкту й періоду): UPDATE — ЛИШЕ за ключами прогонів,
-        // які щойно вибрано (`superseded`), а не предикатом області. Ціль UPDATE під RCSI читається ЗАМКАМИ (U на кожен
-        // переглянутий рядок, не версією), а план предиката області (скан PK чи пошук за проєктом із дочитуванням
-        // `DocumentId` по ключу) проходить і рядки ЧУЖИХ документів: прогін документа B, який B тримає U-замком перевірки
-        // статусу вище (D-560), чи старий актуальний прогін B, який B щойно взяв X-замком цього ж UPDATE. B робить те
-        // саме з рядками A — цикл, жертва 1205 (system_health 21.11: обидва процеси — цей UPDATE, обидва чекають U на
-        // ключах `PK_CalculationRun`, якими володіє інший; задача — «Database stalled … deferred»). Який план, вирішує
-        // оптимізатор за обсягом таблиці — звідси «падає лише в повному прогоні». Пошук за `Id` торкається тільки своїх
-        // старіших актуальних рядків; решта предиката лишається й перевіряється вже під замком (рядок, який тим часом
-        // витіснив інший виклик, не чіпається). Порожньо — UPDATE не потрібен зовсім (перший прогін документа й періоду).
-        // Тест: `CalculationRunSwitchLockScopeTests`.
+        // ⛔ Fan-out 21.11 (deadlock 1205 of two documents of one project and period): UPDATE - ONLY by the keys of the runs
+        // just selected (`superseded`), not by the scope predicate. The UPDATE target under RCSI is read with LOCKS (U on each
+        // viewed row, not a version), and the plan of the scope predicate (a PK scan or a project seek with a `DocumentId`
+        // lookup by key) also walks the rows of OTHER documents: a run of document B that B holds with a U lock of the status
+        // check above (D-560), or an old current run of B that B has just taken with the X lock of this same UPDATE. B does the
+        // same with the rows of A - a cycle, a 1205 victim (system_health 21.11: both processes are this UPDATE, both wait for U on
+        // `PK_CalculationRun` keys owned by the other; the task - "Database stalled … deferred"). Which plan is used is decided by the
+        // optimizer from the table size - hence "fails only in the full run". A seek by `Id` touches only its own
+        // older current rows; the rest of the predicate stays and is checked already under the lock (a row that another call
+        // displaced meanwhile is not touched). Empty - no UPDATE is needed at all (the first run of a document and period).
+        // Test: `CalculationRunSwitchLockScopeTests`.
         foreach (var chunk in superseded.Select(s => s.RunId).Chunk(SupersedeChunkSize))
         {
             await previousQuery
@@ -568,8 +568,8 @@ public sealed partial class CalculationResultStore(
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⛔ Поза транзакцією викликача й ПІСЛЯ її коміту (див. порт). Помилка не кидається: перемикання вже правильне,
-    /// решту доїсть <c>SupersededResultsSweepJob</c>. Скасування проходить нагору.
+    /// ⛔ Outside the caller's transaction and AFTER its commit (see the port). No error is thrown: the switch is already correct,
+    /// the rest will be eaten by <c>SupersededResultsSweepJob</c>. Cancellation propagates up.
     /// </remarks>
     public async Task<int> PurgeSupersededRunsAsync(IReadOnlyList<SupersededRun> runs, CancellationToken ct)
     {
@@ -609,9 +609,9 @@ public sealed partial class CalculationResultStore(
             return 0;
         }
 
-        // ⚠ ВІДСТЕЖУВАНИЙ запит: нижче прогону знижується `InputsAsOfUtc` (N2-03), а зберігає викликач одним
-        // `SaveChanges` разом із рядками переносу й перемиканням актуальності (`SwitchCurrentRunAsync` читає
-        // той самий відстежуваний екземпляр).
+        // ⚠ A TRACKED query: below, the run's `InputsAsOfUtc` is lowered (N2-03), and the caller saves it with one
+        // `SaveChanges` together with the carry-over rows and the currency switch (`SwitchCurrentRunAsync` reads
+        // the same tracked instance).
         var run = await db.CalculationRuns
             .FirstOrDefaultAsync(r => r.Id == calculationRunId, ct)
             .ConfigureAwait(false)
@@ -631,10 +631,10 @@ public sealed partial class CalculationResultStore(
             return 0;
         }
 
-        // ⚠ Та сама вибірка «що зараз актуальне», що й у ReadCurrentAsync (перевага документного прогону
-        // над проєктним); сам новий прогін ще не актуальний, тож у вибірку не потрапляє.
-        // ⛔ R5-Q1-02: ідентифікатори актуальних прогонів — окремо, далі seek по кожному
-        // (`IX_CalculationResult_DocRun`), а не lookup на кожен результат усіх минулих прогонів.
+        // ⚠ The same "what is current now" selection as in ReadCurrentAsync (document run preferred
+        // over project run); the new run itself is not current yet, so it is not in the selection.
+        // ⛔ R5-Q1-02: identifiers of the current runs separately, then a seek for each
+        // (`IX_CalculationResult_DocRun`), not a lookup per result of all past runs.
         var currentRunIds = await LockCurrentSourceRunsAsync(documentId, periodKey, calculationRunId, ct)
             .ConfigureAwait(false);
         if (currentRunIds.Count == 0)
@@ -649,17 +649,17 @@ public sealed partial class CalculationResultStore(
                         && currentRunIds.Contains(r.CalculationRunId)
                         && versionIds.Contains(r.MethodologyVersionId));
 
-        // ✎ D-557: спільна методологія — переносяться лише результати затверджених екземплярів.
+        // ✎ D-557: shared methodology - only results of approved instances are carried over.
         if (tableInstanceIds is not null)
         {
             var instanceIds = tableInstanceIds.ToList();
             sourceQuery = sourceQuery.Where(r => r.TableInstanceId != null && instanceIds.Contains(r.TableInstanceId.Value));
         }
 
-        // ⛔ N2-04: понад стелю — відмова, а не мовчазне обрізання. Раніше `Take(MaxResults)` губив хвіст:
-        // прогін ставав актуальним, а частина чисел перенесених аркушів зникала з читання без жодної ознаки.
-        // Відмова валить прогін (`Failed`, текст власного винятку лягає в `ErrorMessage`), а попередній
-        // прогін лишається актуальним: перемикання (`SwitchCurrentRunAsync`) іде після переносу.
+        // ⛔ N2-04: above the ceiling - a refusal, not a silent truncation. Earlier `Take(MaxResults)` lost the tail:
+        // the run became current, and part of the numbers of carried-over sheets vanished from reading without any sign.
+        // The refusal fails the run (`Failed`, the text of its own exception goes into `ErrorMessage`), while the previous
+        // run stays current: the switch (`SwitchCurrentRunAsync`) comes after the carry-over.
         var total = await sourceQuery.CountAsync(ct).ConfigureAwait(false);
         if (total > CarryOverMaxResults)
         {
@@ -681,10 +681,10 @@ public sealed partial class CalculationResultStore(
             return 0;
         }
 
-        // ⛔ N2-03 / stale-for-B (D-324): перенесені числа лишаються на даних прогону-джерела, тож момент входів
-        // нового прогону не може бути пізнішим за момент входів джерела — інакше правка довідника між ними
-        // гасила б позначку застарілості. Береться `COALESCE(InputsAsOfUtc, StartedAt)` саме ДЖЕРЕЛА (а не лише
-        // його StartedAt): ланцюжок переносів A → B → C не губить найдавніший момент.
+        // ⛔ N2-03 / stale-for-B (D-324): carried-over numbers stay on the data of the source run, so the input moment
+        // of the new run cannot be later than the input moment of the source - otherwise a registry edit between them
+        // would clear the staleness marker. `COALESCE(InputsAsOfUtc, StartedAt)` of the SOURCE is taken (not just
+        // its StartedAt): a chain of carry-overs A → B → C does not lose the oldest moment.
         var sourceRunIds = await sourceQuery.Select(r => r.CalculationRunId).Distinct().ToListAsync(ct).ConfigureAwait(false);
         var sourceRuns = await db.CalculationRuns
             .AsNoTracking()
@@ -699,10 +699,10 @@ public sealed partial class CalculationResultStore(
 
         var nextId = await ReserveResultIdRangeAsync(total, ct).ConfigureAwait(false);
 
-        // ✎ CALC-ENGINE-PERF 18.12 (крок 2, аудит #9): копія — ОДИН INSERT … SELECT на сервері в транзакції завершення, а не
-        // поштучні EF-вставки (до 50 тис. рядків з reflection на кожен Id) під X-блокуванням прогону. Id — той самий
-        // зарезервований діапазон у порядку Id джерела; вибірка — та сама, що підрахунок вище (прогони заблоковані UPDLOCK).
-        // `LOOP JOIN`: перевірки FK (прогін, версія, одиниця) — пошуком ключа, без скану чужих рядків під блокуваннями.
+        // ✎ CALC-ENGINE-PERF 18.12 (step 2, audit #9): the copy is ONE INSERT … SELECT on the server in the completion transaction, not
+        // per-row EF inserts (up to 50 thousand rows with reflection on each Id) under the run X lock. Ids are the same
+        // reserved range in the order of the source Id; the selection is the same as the count above (runs are locked with UPDLOCK).
+        // `LOOP JOIN`: FK checks (run, version, unit) are key seeks, without scanning foreign rows under locks.
         var runs = JsonSerializer.Serialize(currentRunIds);
         var versions = JsonSerializer.Serialize(versionIds);
         var allInstances = tableInstanceIds is null ? 1 : 0;
@@ -728,19 +728,19 @@ public sealed partial class CalculationResultStore(
         return copied;
     }
 
-    /// <summary>Скільки разів повторити вибір і блокування прогонів-джерел, якщо актуальність змінилась між ними.</summary>
+    /// <summary>How many times to repeat the selection and locking of the source runs if currency changed between them.</summary>
     private const int SourceLockAttempts = 5;
 
     /// <summary>
-    /// Q-17: актуальні прогони-джерела переносу ЗАБЛОКОВАНІ (<c>UPDLOCK</c>) до коміту транзакції викликача.
+    /// Q-17: the current source runs of the carry-over are LOCKED (<c>UPDLOCK</c>) until the caller's transaction commits.
     /// </summary>
     /// <remarks>
-    /// ⛔ Без цього перемикання паралельного прогону могло зняти актуальність із джерела й (після коміту) прибрати його
-    /// рядки між підрахунком і завантаженням: у новий прогін перенеслася б неповна множина - тиха втрата чисел.
-    /// Блокування рядка <c>calc.CalculationRun</c> тримає чужий <c>UPDATE Status</c> (перемикання) до нашого коміту; а
-    /// прибирання йде лише після коміту того перемикання. Після блокування вибір повторюється: якщо актуальність
-    /// встигла змінитися ДО блокування (і прибирання вже могло відпрацювати), беремо нову множину й блокуємо її.
-    /// Поза транзакцією (прямий виклик у тесті) замок знімається одразу - гарантії немає, лише перевірка.
+    /// ⛔ Without this, the switch of a parallel run could un-current the source and (after the commit) remove its
+    /// rows between the count and the load: an incomplete set would be carried into the new run - a silent loss of numbers.
+    /// The lock on the <c>calc.CalculationRun</c> row holds off a foreign <c>UPDATE Status</c> (the switch) until our commit; and
+    /// the cleanup runs only after the commit of that switch. After locking, the selection is repeated: if currency
+    /// managed to change BEFORE the lock (and the cleanup could already have run), we take the new set and lock it.
+    /// Outside a transaction (a direct call in a test) the lock is released at once - there is no guarantee, only a check.
     /// </remarks>
     private async Task<List<long>> LockCurrentSourceRunsAsync(
         long documentId, int periodKey, long excludeRunId, CancellationToken ct)
@@ -753,7 +753,7 @@ public sealed partial class CalculationResultStore(
                 return runIds;
             }
 
-            // По одному й за зростанням Id: єдиний порядок захоплення замків для всіх переносів (менше взаємних блокувань).
+            // One by one and in ascending Id: the single lock acquisition order for all carry-overs (fewer deadlocks).
             foreach (var runId in runIds.Order())
             {
                 await db.Database
@@ -775,71 +775,71 @@ public sealed partial class CalculationResultStore(
             + "locked for transfer; the run will end with an error, the previous one stays current.");
     }
 
-    /// <summary>Стеля результатів, що переносяться (<c>CarryOver</c>), на один документ і період; понад неї — відмова.</summary>
-    /// <remarks>Рядків стільки, скільки виходів × речовин × рядків таблиці; десятки тисяч — ознака хибної прив'язки.</remarks>
+    /// <summary>Ceiling of results carried over (<c>CarryOver</c>) per document and period; above it - a refusal.</summary>
+    /// <remarks>As many rows as outputs × substances × table rows; tens of thousands is a sign of a wrong binding.</remarks>
     public const int CarryOverMaxResults = 50_000;
 
-    /// <summary>Ключ каталогу причини: прогін не став актуальним, бо новіший уже актуальний.</summary>
+    /// <summary>Reason catalog key: the run did not become current because a newer one is already current.</summary>
     public const string SupersededByNewerKey = "jobs.calculationRunSupersededByNewer";
 
-    /// <summary>Стеля вибірки результатів на один документ і період; понад неї — відмова (D2-05).</summary>
+    /// <summary>Ceiling of the results selection per document and period; above it - a refusal (D2-05).</summary>
     /// <remarks>
-    /// Рядків стільки, скільки виходів × речовин × рядків таблиці; десятки
-    /// тисяч — уже ознака того, що прив'язку поставили на не ту таблицю.
+    /// As many rows as outputs × substances × table rows; tens
+    /// of thousands is already a sign that the binding was put on the wrong table.
     /// </remarks>
     public const int MaxResults = 50_000;
 
-    /// <summary>Стеля читання актуальних результатів документа-періоду: <see cref="MaxResults"/>; тест знижує її через <c>readCeiling</c>, щоб не лити 50 тис. рядків у спільну тестову базу.</summary>
+    /// <summary>Ceiling of reading the current results of a document-period: <see cref="MaxResults"/>; a test lowers it via <c>readCeiling</c> so as not to pour 50 thousand rows into the shared test database.</summary>
     private int Ceiling => readCeiling ?? MaxResults;
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⛔ Прогін добирається за <c>Status = Current</c>, а не за максимальним
-    /// <c>Id</c>. Прогін, який упав, лишає по собі частину рядків, і «останній
-    /// за часом» показав би суміш: половина чисел від нової версії методології,
-    /// половина від старої, і жодної ознаки на екрані.
+    /// ⛔ A run is picked by <c>Status = Current</c>, not by the maximum
+    /// <c>Id</c>. A run that failed leaves part of its rows behind, and "the last
+    /// by time" would show a mixture: half the numbers from the new methodology version,
+    /// half from the old one, and no sign on the screen.
     ///
-    /// ⚠ Актуальні прогони беруться ОКРЕМИМ запитом (<see cref="CurrentRunIdsAsync"/>),
-    /// а результати — за їхніми ідентифікаторами: прогонів на період може бути
-    /// кілька (кожен документ перераховується окремо), тож «актуальний прогін
-    /// періоду» — не одне число. Доти тут був <c>EXISTS</c> по кожному рядку, і
-    /// він платив key lookup за кожен результат кожного минулого прогону (R5-Q1-02).
-    /// Між двома запитами прогін може змінити актуальність — тоді читаються
-    /// ПОВНІ результати попереднього прогону (результати не видаляються), а не суміш.
+    /// ⚠ Current runs are taken by a SEPARATE query (<see cref="CurrentRunIdsAsync"/>),
+    /// and results by their identifiers: there may be several runs per period
+    /// (each document is recalculated separately), so "the current run
+    /// of the period" is not a single number. Before that there was an <c>EXISTS</c> per row here, and
+    /// it paid a key lookup for every result of every past run (R5-Q1-02).
+    /// Between the two queries a run may change currency - then the
+    /// FULL results of the previous run are read (results are not deleted), not a mixture.
     ///
-    /// ⛔ Перевага ДОКУМЕНТНОГО прогону над ПРОЄКТНИМ (третя хвиля UX-PASS R4,
-    /// «CalculationRun ховає результати сусідніх документів»): відколи
-    /// <c>CalculationRun.DocumentId</c> розрізняє область прогону,
-    /// <c>SwitchCurrentRunAsync</c> документного прогону НЕ знімає
-    /// актуальність із прогону всього проєкту (той рахує й ІНШІ документи,
-    /// чию актуальність гасити не можна) — тож обидва можуть бути
-    /// <c>Current</c> ОДНОЧАСНО для того самого документа. Без переваги нижче
-    /// результати документа читалися б із ДВОХ прогонів разом — те саме
-    /// подвоєння, від якого захищає <c>UX_CalculationRun_Current</c>. Коли для
-    /// документа є ВЛАСНИЙ актуальний прогін, читаємо ЛИШЕ з нього; інакше —
-    /// з актуального прогону всього проєкту, як і раніше (документ, що ще
-    /// ніколи не мав власного прогону, — типовий і сьогоднішній випадок).
+    /// ⛔ A DOCUMENT run is preferred over a PROJECT run (the third wave of UX-PASS R4,
+    /// "CalculationRun hides the results of neighbouring documents"): since
+    /// <c>CalculationRun.DocumentId</c> distinguishes the run scope,
+    /// <c>SwitchCurrentRunAsync</c> of a document run does NOT un-current
+    /// the whole-project run (which also computes OTHER documents,
+    /// whose currency must not be cleared) - so both may be
+    /// <c>Current</c> AT THE SAME TIME for the same document. Without the preference below
+    /// the document results would be read from TWO runs together - the same
+    /// doubling that <c>UX_CalculationRun_Current</c> protects against. When the
+    /// document has its OWN current run, we read ONLY from it; otherwise
+    /// from the current whole-project run, as before (a document that
+    /// never had its own run is the typical and today's case).
     ///
-    /// ⛔ D2-05: понад <see cref="MaxResults"/> — ВІДМОВА (<c>ECR-CALC-0422</c>
-    /// <c>resultsTooLarge</c>), а не мовчазне обрізання. Доти <c>Take(MaxResults)</c>
-    /// віддавав перші 50 000 за <c>SourceRowKey</c>: хвіст рядків зникав із сітки
-    /// (<c>CalculatedCellOverlay</c>), експорту Excel і сторінки результатів, а суми
-    /// за кодом виходу ставали заниженими — без жодної ознаки. Симетрично до
-    /// переносу (N2-04, <see cref="CarryOverMaxResults"/>). <c>Take(MaxResults + 1)</c> —
-    /// найдешевший спосіб знати, що рядків БІЛЬШЕ за стелю, а не рівно стільки.
+    /// ⛔ D2-05: above <see cref="MaxResults"/> - a REFUSAL (<c>ECR-CALC-0422</c>
+    /// <c>resultsTooLarge</c>), not a silent truncation. Before that <c>Take(MaxResults)</c>
+    /// returned the first 50 000 by <c>SourceRowKey</c>: the tail of rows vanished from the grid
+    /// (<c>CalculatedCellOverlay</c>), the Excel export and the results page, and the sums
+    /// by output code became understated - without any sign. Symmetric to
+    /// the carry-over (N2-04, <see cref="CarryOverMaxResults"/>). <c>Take(MaxResults + 1)</c> is
+    /// the cheapest way to know that there are MORE rows than the ceiling, not exactly that many.
     /// </remarks>
-    /// <exception cref="BusinessRuleException">Результатів документа за період більше за <see cref="MaxResults"/>.</exception>
+    /// <exception cref="BusinessRuleException">The document has more results for the period than <see cref="MaxResults"/>.</exception>
     public Task<IReadOnlyList<CalculationResultRow>> ReadCurrentAsync(
         long documentId, int periodKey, CancellationToken ct)
         => ReadCurrentCoreAsync(documentId, periodKey, filter: null, ct);
 
     /// <inheritdoc />
     /// <remarks>
-    /// Q-17: той самий запит, що й <see cref="ReadCurrentAsync"/>, із трьома додатковими предикатами (екземпляр, код
-    /// виходу, версія методології) на покриваючому індексі <c>IX_CalculationResult_DocRun</c> — вони лише відсікають
-    /// рядки, ключ пошуку (<c>PeriodKey</c>, <c>DocumentId</c>, <c>CalculationRunId</c>) той самий. Код виходу
-    /// порівнює CI-колація бази (<c>Latin1_General_100_CI_AS_SC</c>), як <c>ToUpperInvariant</c> у накладенні;
-    /// накладення все одно повторює точну умову у памʼяті.
+    /// Q-17: the same query as <see cref="ReadCurrentAsync"/>, with three extra predicates (instance, output
+    /// code, methodology version) on the covering index <c>IX_CalculationResult_DocRun</c> - they only cut
+    /// rows, the seek key (<c>PeriodKey</c>, <c>DocumentId</c>, <c>CalculationRunId</c>) is the same. The output code
+    /// is compared by the database CI collation (<c>Latin1_General_100_CI_AS_SC</c>), like <c>ToUpperInvariant</c> in the overlay;
+    /// the overlay still repeats the exact condition in memory.
     /// </remarks>
     public Task<IReadOnlyList<CalculationResultRow>> ReadCurrentMatchingAsync(
         long documentId, int periodKey, CurrentResultFilter filter, CancellationToken ct)
@@ -851,21 +851,21 @@ public sealed partial class CalculationResultStore(
     private async Task<IReadOnlyList<CalculationResultRow>> ReadCurrentCoreAsync(
         long documentId, int periodKey, CurrentResultFilter? filter, CancellationToken ct)
     {
-        // ⛔ R5-Q1-02: спершу ідентифікатори актуальних прогонів (одиниці), далі seek
-        // `IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)` по кожному.
-        // Доти `EXISTS` по прогону робив key lookup на КОЖЕН результат документа-періоду за ВСІ
-        // минулі (Superseded) прогони: `IX_CalculationResult_Lookup` не містить `CalculationRunId`,
-        // а ретенції результатів немає (ЗБР-1) — вартість GET зрізу росла з кожним перерахунком.
+        // ⛔ R5-Q1-02: first the identifiers of the current runs (a handful), then a seek
+        // `IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)` for each.
+        // Before that `EXISTS` over the run did a key lookup for EVERY result of the document-period across ALL
+        // past (Superseded) runs: `IX_CalculationResult_Lookup` does not contain `CalculationRunId`,
+        // and there is no results retention (ZBR-1) - the cost of a slice GET grew with every recalculation.
         if (filter is not null && (filter.OutputCodes.Count == 0 || filter.MethodologyVersionIds.Count == 0))
         {
             return [];
         }
 
-        // ⛔ Q-17 (прибирання результатів неактуальних прогонів): прогони й рядки читаються ДВОМА запитами, і між
-        // ними перемикання + прибирання могли б залишити читачу порожню або неповну множину (раніше рядки старого
-        // прогону просто лишалися). Тому ідентифікатори актуальних прогонів перечитуються ПІСЛЯ рядків: збіглися -
-        // рядки узгоджені з тією самою множиною; ні - ще до `ReadAttempts` спроб з новою множиною. Остання спроба
-        // повертає прочитане як є (3 перемикання підряд за мілісекунди - не штатний режим).
+        // ⛔ Q-17 (cleanup of results of non-current runs): runs and rows are read by TWO queries, and between
+        // them a switch + cleanup could leave the reader an empty or incomplete set (before, the rows of the old
+        // run simply stayed). So the identifiers of the current runs are re-read AFTER the rows: they matched -
+        // the rows are consistent with the same set; not - up to `ReadAttempts` more attempts with the new set. The last attempt
+        // returns what was read as is (3 switches in a row within milliseconds is not a normal mode).
         List<long> runIds = [];
         List<ResultProjection> rows = [];
         for (var attempt = 1; attempt <= ReadAttempts; attempt++)
@@ -903,7 +903,7 @@ public sealed partial class CalculationResultStore(
             r.MethodologyVersionId, r.SourceRowKey, r.OutputCode, r.Value, r.UnitId, r.SubstanceEntryId, r.TableInstanceId));
     }
 
-    /// <summary>Скільки разів повторити читання актуальних результатів, якщо множина актуальних прогонів змінилась під час читання.</summary>
+    /// <summary>How many times to repeat reading the current results if the set of current runs changed during the read.</summary>
     private const int ReadAttempts = 3;
 
     private sealed record ResultProjection(
@@ -954,8 +954,8 @@ public sealed partial class CalculationResultStore(
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ Один запит за прогоном без перевірки «актуальності»: прогін ще не став актуальним (його перемикають
-    /// після всіх методологій), а читач — інша методологія цього ж прогону.
+    /// ⚠ One query per run without a "currency" check: the run has not become current yet (it is switched
+    /// after all methodologies), and the reader is another methodology of this same run.
     /// </remarks>
     public async Task<IReadOnlyList<CalculationResultRow>> ReadRunAsync(
         long calculationRunId, long documentId, int periodKey, CurrentResultFilter filter, CancellationToken ct)
@@ -1009,9 +1009,9 @@ public sealed partial class CalculationResultStore(
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚡ b31 issues-sql: актуальні прогони документа — ОДИН запит на всі періоди (правило вибору — те саме, що й у
-    /// <see cref="ReadCurrentRunProfileAsync"/>, у пам'яті на період), далі ОДИН запит профілів. Профіль періоду — прогін
-    /// першим за тим самим порядком (документний, далі найбільший Id) серед прогонів, що належать саме цьому періоду.
+    /// ⚡ b31 issues-sql: current runs of the document - ONE query for all periods (the selection rule is the same as in
+    /// <see cref="ReadCurrentRunProfileAsync"/>, in memory per period), then ONE profile query. The period profile is the run
+    /// first by the same order (document one, then the largest Id) among the runs that belong to this very period.
     /// </remarks>
     public async Task<IReadOnlyDictionary<int, CurrentRunProfile>> ReadCurrentRunProfilesAsync(
         long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
@@ -1056,24 +1056,24 @@ public sealed partial class CalculationResultStore(
     }
 
     /// <summary>
-    /// Актуальні прогони, з яких читаються результати документа за період: ВЛАСНИЙ документний,
-    /// а коли його для цього періоду немає — ще й прогін усього проєкту (UX-PASS R4).
+    /// Current runs from which the results of a document are read for a period: its OWN document one,
+    /// and when there is none for this period - also the whole-project run (UX-PASS R4).
     /// </summary>
-    /// <param name="documentId">Документ.</param>
-    /// <param name="periodKey">Період результатів.</param>
-    /// <param name="excludeRunId">Прогін, який не вважається актуальним (новий прогін у переносі).</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Results period.</param>
+    /// <param name="excludeRunId">The run that is not considered current (the new run in the carry-over).</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ R5-Q1-02: та сама вибірка, що доти жила в <c>EXISTS</c> по кожному рядку результатів, але
-    /// окремим дешевим запитом: <c>UX_CalculationRun_Current</c> фільтрований за <c>Status = 'Current'</c>
-    /// і веде <c>ProjectId</c>, тож прогонів тут одиниці. Прогін документа належить проєкту документа,
-    /// а прогони без <c>DocumentId</c> інших проєктів результатів цього документа не мають — звуження
-    /// до проєкту семантики не змінює.
+    /// ⛔ R5-Q1-02: the same selection that used to live in <c>EXISTS</c> per results row, but
+    /// as a separate cheap query: <c>UX_CalculationRun_Current</c> is filtered by <c>Status = 'Current'</c>
+    /// and leads with <c>ProjectId</c>, so there are only a handful of runs here. A document run belongs to the document's project,
+    /// and runs without <c>DocumentId</c> of other projects have no results of this document - narrowing
+    /// to the project does not change the semantics.
     /// </remarks>
     private async Task<List<long>> CurrentRunIdsAsync(
         long documentId, int periodKey, long? excludeRunId, CancellationToken ct)
     {
-        // Q-17: проєкт документа і актуальні прогони - ОДИН запит (док. не існує - прогонів нема, порожньо).
+        // Q-17: the document's project and the current runs - ONE query (the document does not exist - no runs, empty).
         var current = await CurrentRunsOfDocumentAsync(documentId, ct).ConfigureAwait(false);
 
         if (excludeRunId is { } excluded)
@@ -1084,55 +1084,55 @@ public sealed partial class CalculationResultStore(
         return [.. EffectiveRuns(current, documentId, periodKey).Select(r => r.Id)];
     }
 
-    /// <summary>Актуальні прогони проєкту документа: власні документні та прогони всього проєкту (усіх періодів).</summary>
+    /// <summary>Current runs of the document's project: own document ones and whole-project runs (all periods).</summary>
     private Task<List<CurrentRunRow>> CurrentRunsOfDocumentAsync(long documentId, CancellationToken ct)
         => CurrentRunSelection.RunsOfDocumentAsync(db, documentId, ct);
 
-    /// <summary>Правило вибору актуальних прогонів періоду — єдине в <see cref="CurrentRunSelection"/>.</summary>
+    /// <summary>The rule for selecting the current runs of a period - the single one in <see cref="CurrentRunSelection"/>.</summary>
     private static IEnumerable<CurrentRunRow> EffectiveRuns(
         IReadOnlyList<CurrentRunRow> current, long documentId, int periodKey)
         => CurrentRunSelection.Effective(current, documentId, periodKey);
 
     /// <summary>
-    /// Резервує безперервний діапазон ідентифікаторів кроків трейсу й
-    /// повертає перший.
+    /// Reserves a contiguous range of trace step identifiers and
+    /// returns the first.
     /// </summary>
     /// <remarks>
-    /// ⛔ Тут стояло <c>MAX(Id)+1</c> без блокування, а вставка відбувається аж
-    /// на <c>SaveChanges</c> у <c>CalculationOutputWriter</c>.
-    /// <c>CalculationOrchestrator</c> виконує методології пакета паралельно,
-    /// кожну — зі своїм <c>EcrDbContext</c>, і всі пишуть трейс того самого
-    /// прогону в той самий <c>PeriodKey</c>: гілки читали однаковий MAX, і всі,
-    /// крім першої, падали на <c>PK_CalculationStep</c> — разом із
-    /// результатами своєї методології (<c>CalculationStepIdRaceTests</c>).
+    /// ⛔ Here was <c>MAX(Id)+1</c> without a lock, while the insert happens only
+    /// at <c>SaveChanges</c> in <c>CalculationOutputWriter</c>.
+    /// <c>CalculationOrchestrator</c> runs the methodologies of a batch in parallel,
+    /// each with its own <c>EcrDbContext</c>, and all write the trace of the same
+    /// run into the same <c>PeriodKey</c>: the branches read the same MAX, and all
+    /// but the first failed on <c>PK_CalculationStep</c> - together with the
+    /// results of their methodology (<c>CalculationStepIdRaceTests</c>).
     /// <para>
-    /// Власної послідовності в кроків немає, а нова — це міграція. Тому Id
-    /// береться зі спільної <c>calc.CalculationResultSeq</c>: ключ кроку —
-    /// <c>(PeriodKey, Id)</c> у своїй таблиці, і перетин значень із
-    /// <c>calc.CalculationResult</c> нічого не ламає — потрібна лише
-    /// унікальність серед кроків.
+    /// Steps have no sequence of their own, and a new one is a migration. So the Id
+    /// is taken from the shared <c>calc.CalculationResultSeq</c>: the step key is
+    /// <c>(PeriodKey, Id)</c> in its own table, and an intersection of values with
+    /// <c>calc.CalculationResult</c> breaks nothing - only
+    /// uniqueness among steps is needed.
     /// </para>
     /// <para>
-    /// ⚠ Кроки, записані до цієї зміни, мають Id від 1 (старий MAX+1), і
-    /// послідовність про них не знає. MAX читається ДО резервування: усе, що
-    /// видала послідовність раніше, менше за наш діапазон, тож
-    /// «перше &gt; MAX» означає, що старих Id попереду немає. Інакше значення
-    /// до MAX спалюються одним резервуванням — один раз на базу, далі
-    /// послідовність завжди попереду.
+    /// ⚠ Steps written before this change have Ids from 1 (the old MAX+1), and
+    /// the sequence does not know about them. MAX is read BEFORE the reservation: everything that
+    /// the sequence issued earlier is below our range, so
+    /// "first &gt; MAX" means there are no old Ids ahead. Otherwise the values
+    /// up to MAX are burned by one reservation - once per database, afterwards the
+    /// sequence is always ahead.
     /// </para>
     /// <para>
-    /// ⛔ D2-06: MAX — лише в партиції ПЕРІОДУ запису (<c>WHERE PeriodKey = @p</c>). Доти
-    /// <c>MAX(Id)</c> ішов по всій <c>calc.CalculationStep</c>: <c>Id</c> не провідна колонка
-    /// жодного індексу (<c>PK (PeriodKey, Id)</c>, таблиця партиціонована за <c>PeriodKey</c>), тож
-    /// кожен запис трейсу (прив'язка × документ × період, з кожної гілки оркестратора) сканував
-    /// усі партиції. Звуження коректне, бо унікальність потрібна лише в межах ключа
-    /// <c>(PeriodKey, Id)</c>: старий Id іншого періоду з нашим не зіткнеться. Тепер це один
-    /// seek у кінець діапазону PK. Міграції немає.
+    /// ⛔ D2-06: MAX only in the partition of the write's PERIOD (<c>WHERE PeriodKey = @p</c>). Before that
+    /// <c>MAX(Id)</c> went over the whole <c>calc.CalculationStep</c>: <c>Id</c> is not the leading column of
+    /// any index (<c>PK (PeriodKey, Id)</c>, the table is partitioned by <c>PeriodKey</c>), so
+    /// every trace write (binding × document × period, from each orchestrator branch) scanned
+    /// all partitions. The narrowing is correct, because uniqueness is needed only within the key
+    /// <c>(PeriodKey, Id)</c>: an old Id of another period will not collide with ours. Now it is a single
+    /// seek to the end of the PK range. No migration.
     /// </para>
     /// </remarks>
-    /// <param name="periodKey">Період (партиція), у яку пишуться кроки.</param>
-    /// <param name="count">Скільки Id потрібно.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="periodKey">Period (partition) the steps are written to.</param>
+    /// <param name="count">How many Ids are needed.</param>
+    /// <param name="ct">Cancellation token.</param>
     private async Task<long> ReserveStepIdRangeAsync(int periodKey, int count, CancellationToken ct)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
@@ -1144,7 +1144,7 @@ public sealed partial class CalculationResultStore(
             .MaxAsync(ct)
             .ConfigureAwait(false) ?? 0;
 
-        // Запас на провайдера без послідовностей — як у ReserveResultIdRangeAsync.
+        // A reserve for a provider without sequences - as in ReserveResultIdRangeAsync.
         if (!db.Database.IsSqlServer())
         {
             return legacyMax + 1;

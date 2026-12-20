@@ -4,15 +4,15 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>Реалізація <see cref="ICollectionRunReader"/> над <see cref="EcrDbContext"/>.</summary>
+/// <summary>Implementation of <see cref="ICollectionRunReader"/> over <see cref="EcrDbContext"/>.</summary>
 /// <remarks>
-/// ⚠ Сутність і з'єднання приєднуються в ТОМУ САМОМУ запиті: сторінка — один
-/// похід у базу, а не один на рядок. Курсор — за <c>Id</c> униз, як у журналі
-/// доставок: <c>Id</c> — <c>IDENTITY</c>, тож спадний порядок і є «новіші першими».
+/// ⚠ The entity and the join are attached in the SAME query: a page is one
+/// database round trip, not one per row. The cursor goes down by <c>Id</c>, as in the delivery
+/// log: <c>Id</c> is <c>IDENTITY</c>, so descending order is "newest first".
 /// </remarks>
 public sealed class CollectionRunReader(EcrDbContext db) : ICollectionRunReader
 {
-    /// <summary>Стеля інтервалів покриття в деталі одного прогону.</summary>
+    /// <summary>Ceiling of coverage intervals in the detail of one run.</summary>
     internal const int MaxCoverage = 500;
 
     /// <inheritdoc />
@@ -25,7 +25,7 @@ public sealed class CollectionRunReader(EcrDbContext db) : ICollectionRunReader
         var decoded = Cursor.Decode(page.Cursor);
         var before = decoded == 0 ? long.MaxValue : decoded;
 
-        // Локальні змінні — щоб умови стали параметрами запиту.
+        // Local variables so that the conditions become query parameters.
         var dataSourceId = filter.DataSourceId;
         var sourceEntityId = filter.SourceEntityId;
         var status = filter.Status;
@@ -109,10 +109,10 @@ public sealed class CollectionRunReader(EcrDbContext db) : ICollectionRunReader
                     At = c.CoveredFrom,
                 })
 
-            // ⛔ Лише рядки зі статусом: звичайне покриття — не подія.
+            // ⛔ Only rows with a status: ordinary coverage is not an event.
             .Where(r => r.Status != null)
 
-            // ✎ Аудит 31.10 (G4): службова позначка видалення точок — не подія для людини.
+            // ✎ Audit 31.10 (G4): the service point-deletion mark is not an event for a person.
             .Where(r => r.Status != Ecr.Domain.Entities.Integration.CollectionCoverage.PointsRemoved)
             .Where(r => r.Id < before)
             .Where(r => dataSourceId == null || r.DataSourceId == dataSourceId)
@@ -167,7 +167,7 @@ public sealed class CollectionRunReader(EcrDbContext db) : ICollectionRunReader
 
     private static DateTime Utc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);
 
-    /// <summary>Проєкція рядка журналу; клас, а не анонімний тип, — щоб фільтри йшли після <c>select</c>.</summary>
+    /// <summary>Projection of a log row; a class, not an anonymous type, so that the filters come after <c>select</c>.</summary>
     private sealed class Row
     {
         public long Id { get; init; }
@@ -187,7 +187,7 @@ public sealed class CollectionRunReader(EcrDbContext db) : ICollectionRunReader
         public int? TriggeredByUserId { get; init; }
     }
 
-    /// <summary>Проєкція події журналу покриття — з тієї самої причини, що й <see cref="Row"/>.</summary>
+    /// <summary>Projection of a coverage log event, for the same reason as <see cref="Row"/>.</summary>
     private sealed class EventRow
     {
         public long Id { get; init; }

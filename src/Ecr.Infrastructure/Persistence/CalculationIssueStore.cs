@@ -7,11 +7,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>Реалізація <see cref="ICalculationIssueStore"/> над <see cref="EcrDbContext"/> (AN-69).</summary>
+/// <summary>Implementation of <see cref="ICalculationIssueStore"/> over <see cref="EcrDbContext"/> (AN-69).</summary>
 /// <remarks>
-/// ⛔ Заміна — «видалити попередні рядки проходу, додати поточні»: таблиця тримає лише останній стан (рішення людини
-/// 28.10). Видалення виконується одразу (у транзакції викликача), нові рядки лише додаються в контекст — їх
-/// зберігає викликач тим самим <c>SaveChanges</c>, що й перемикання актуальності прогону.
+/// ⛔ Replacement is "delete the previous sweep rows, add the current ones": the table keeps only the latest state (human decision
+/// 28.10). The delete runs immediately (in the caller's transaction), the new rows are only added to the context - the
+/// caller saves them with the same <c>SaveChanges</c> as the switch of the run's currency.
 /// </remarks>
 public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalculationIssueStore
 {
@@ -25,7 +25,7 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
         ArgumentNullException.ThrowIfNull(evaluatedTableInstanceIds);
         ArgumentNullException.ThrowIfNull(issues);
 
-        // Період — ключ проходу; прогін без періоду (рік без екземплярів) нічого не перераховував.
+        // The period is the sweep key; a run without a period (a year without instances) recalculated nothing.
         var run = await db.CalculationRuns
             .AsNoTracking()
             .Where(r => r.Id == calculationRunId)
@@ -38,8 +38,8 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
             return 0;
         }
 
-        // AN-160: самолікування - проблеми таблиць без жодної активної прив'язки методики (прив'язки зняли, а прохід цю
-        // таблицю вже не відвідує) прибираються на кожному проході того самого документа й періоду.
+        // AN-160: self-healing - issues of tables with no active methodology binding (bindings were removed, and the sweep no longer visits this
+        // table) are removed on every sweep of the same document and period.
         _ = await DeleteForUnboundTablesAsync(run!.DocumentId, period, null, ct).ConfigureAwait(false);
 
         if (evaluatedTableInstanceIds.Count == 0)
@@ -55,7 +55,7 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // 1. Попередні проблеми цих (документ × таблиця × копія) - геть, навіть якщо поточних немає.
+        // 1. Previous issues of these (document × table × copy) - away, even if there are no current ones.
         foreach (var scope in instances.GroupBy(i => (i.DocumentId, i.SheetCopyId)))
         {
             var documentId = scope.Key.DocumentId;
@@ -71,15 +71,15 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
                 .ConfigureAwait(false);
         }
 
-        // 2. Поточні - до стелі на таблицю, за номером рядка.
+        // 2. Current ones - up to the per-table ceiling, by row number.
         var byInstance = instances.ToDictionary(i => i.Id);
         var now = clock.UtcNow;
         var dropped = 0;
         foreach (var table in issues.Where(i => byInstance.ContainsKey(i.TableInstanceId)).GroupBy(i => i.TableInstanceId))
         {
             var instance = byInstance[table.Key];
-            // B66: підсумок RowInactive (один на таблицю) — поза стелею: відсікти його рядками з меншими номерами означало б
-            // знову мовчати про причину нуля.
+            // B66: the RowInactive summary (one per table) is outside the ceiling: cutting it off with rows of smaller numbers would mean
+            // again staying silent about the reason for the zero.
             var summaries = table.Where(i => i.Kind == ICalculationIssueStore.RowInactive).ToList();
             var ordered = table.Where(i => i.Kind != ICalculationIssueStore.RowInactive).OrderBy(i => i.RowNumber).ToList();
             dropped += Math.Max(0, ordered.Count - ICalculationIssueStore.MaxPerTable);
@@ -105,7 +105,7 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
             return 0;
         }
 
-        // Набір - один ExecuteDelete з NOT EXISTS по активних прив'язках; історії й аудиту тут немає (лише поточні рядки).
+        // The set is one ExecuteDelete with NOT EXISTS over the active bindings; there is no history or audit here (only current rows).
         var query = db.CalculationIssues
             .Where(i => !db.CalculationBindings.Any(b => b.TableDefId == i.TableDefId && b.IsActive));
         if (documentId is { } doc)
@@ -127,14 +127,14 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
         return await query.ExecuteDeleteAsync(ct).ConfigureAwait(false);
     }
 
-    /// <summary>Скільки ключів в одному <c>IN</c> (стеля параметрів SQL Server — 2100).</summary>
+    /// <summary>How many keys in one <c>IN</c> (the SQL Server parameter ceiling is 2100).</summary>
     private const int CarryOverChunkSize = 1_000;
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ Спершу ключі проблем (читання без замків під RCSI, seek <c>IX_CalculationIssue_Run</c>), далі UPDATE лише за
-    /// ключами: ціль UPDATE під RCSI читається замками, і предикат прогону з <c>EXISTS</c> по екземплярах міг би пройти й
-    /// чужі рядки під замком перемикання іншого документа (той самий клас 1205, що й у <c>SwitchCurrentRunAsync</c>).
+    /// ⚠ Issue keys first (reads without locks under RCSI, seek <c>IX_CalculationIssue_Run</c>), then UPDATE only by
+    /// keys: the UPDATE target under RCSI is read with locks, and a run predicate with <c>EXISTS</c> over instances could pass through
+    /// foreign rows under the lock of another document's switch (the same 1205 class as in <c>SwitchCurrentRunAsync</c>).
     /// </remarks>
     public async Task<int> CarryOverAsync(
         long calculationRunId, IReadOnlyCollection<long> supersededRunIds, CancellationToken ct)
@@ -176,10 +176,10 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
 
     /// <inheritdoc />
     /// <remarks>
-    /// ✎ b29 required-inputs-server (P-1202-REQUIRED-SUBMITTED-NO-MARKS): «бракує входів» (<c>MissingInputs</c>, Warn) аркуша,
-    /// ПОДАНОГО чи ЗАТВЕРДЖЕНОГО за цей період, не віддається — рівно за станом <c>wf.ApprovalState</c> цього ж аркуша й копії.
-    /// Рядок у базі лишається: повернення в чернетку (чи відхилення) повертає його. Один фільтр на читання для будь-якої
-    /// розкладки (місячний шаблон і річна — де кожен місяць читається окремо за своїм періодом).
+    /// ✎ b29 required-inputs-server (P-1202-REQUIRED-SUBMITTED-NO-MARKS): "missing inputs" (<c>MissingInputs</c>, Warn) of a sheet
+    /// SUBMITTED or APPROVED for this period is not returned - exactly by the <c>wf.ApprovalState</c> of the same sheet and copy.
+    /// The row stays in the database: a return to draft (or a rejection) brings it back. One read filter for any
+    /// layout (monthly template and yearly one - where each month is read separately by its own period).
     /// </remarks>
     public async Task<IReadOnlyList<CalculationIssueRow>> ListAsync(
         long documentId, int periodKey, long? sheetCopyId, CancellationToken ct)
@@ -203,8 +203,8 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock) : ICalc
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚡ b31 issues-sql: той самий запит і фільтр «поданий/затверджений аркуш не віддає MissingInputs» (за періодом КОЖНОГО
-    /// рядка), але на всі періоди разом; порядок у періоді — той самий (таблиця, номер рядка).
+    /// ⚡ b31 issues-sql: the same query and filter "a submitted/approved sheet does not return MissingInputs" (by the period of EACH
+    /// row), but for all periods together; the order within a period is the same (table, row number).
     /// </remarks>
     public async Task<IReadOnlyDictionary<int, IReadOnlyList<CalculationIssueRow>>> ListForPeriodsAsync(
         long documentId, IReadOnlyCollection<int> periodKeys, long? sheetCopyId, CancellationToken ct)

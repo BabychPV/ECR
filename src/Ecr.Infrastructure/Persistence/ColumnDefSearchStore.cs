@@ -4,35 +4,35 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>Реалізація <see cref="IColumnDefSearchStore"/> над <see cref="EcrDbContext"/>.</summary>
+/// <summary>Implementation of <see cref="IColumnDefSearchStore"/> over <see cref="EcrDbContext"/>.</summary>
 /// <remarks>
-/// ⚠ <c>HeaderL10n</c> зберігається через <c>HasConversion</c> у
+/// ⚠ <c>HeaderL10n</c> is stored via <c>HasConversion</c> in
 /// <c>nvarchar(max)</c> JSON (<c>TemplateStructureConfiguration.cs</c>): LINQ
-/// над ним у <c>WHERE</c> не перекладається, тому заголовок звужується
-/// <c>LIKE</c> над сирим текстом JSON (підзапит ідентифікаторів), а точна
-/// перевірка «підрядок саме ЗНАЧЕННЯ, не ключа мови» лишається в пам'яті.
+/// an operation over it in <c>WHERE</c> is not translated, so the header is narrowed by
+/// <c>LIKE</c> over the raw JSON text (an identifier subquery), while the exact
+/// check "the substring is in the VALUE, not in the language key" remains in memory.
 ///
-/// ⛔ F-03 (четвертий раунд UX): доти фільтр ішов ПІСЛЯ <c>Take(5000)</c> за
-/// абеткою коду, тобто пошук бачив лише перші 5000 колонок бази. На стенді їх
-/// 5991, і <c>EMISSION</c> давав <c>[]</c> — колонку неможливо було прив'язати з
-/// інтерфейсу. Тепер обмеження стоїть ПІСЛЯ фільтра в SQL.
+/// ⛔ F-03 (the fourth UX round): until then the filter ran AFTER <c>Take(5000)</c> by
+/// code alphabet, i.e. the search saw only the first 5000 columns of the database. On the stand there are
+/// 5991 of them, and <c>EMISSION</c> gave <c>[]</c>: the column could not be bound from
+/// the interface. Now the limit is applied AFTER the filter in SQL.
 /// </remarks>
 public sealed class ColumnDefSearchStore(EcrDbContext db) : IColumnDefSearchStore
 {
-    /// <summary>Символ екранування шаблону <c>LIKE</c>.</summary>
+    /// <summary>The escape character of the <c>LIKE</c> pattern.</summary>
     /// <remarks>
-    /// ⚠ Не <c>\</c>: екранований JSON сам несе зворотні скісні
-    /// (<c>\u0415</c>), і вони мусять лишатися звичайними символами шаблону.
+    /// ⚠ Not <c>\</c>: the escaped JSON itself carries backslashes
+    /// (<c>Е</c>), and they must remain ordinary pattern characters.
     /// </remarks>
     private const char LikeEscape = '!';
 
-    /// <summary>Стеля кандидатів, які взагалі розглядаються перед фільтром у пам'яті.</summary>
+    /// <summary>The ceiling of candidates considered at all before the in-memory filter.</summary>
     private const int MaxScanned = 5000;
 
-    /// <summary>Стеля результатів, якщо викликач не задав свою (чи задав некоректну).</summary>
+    /// <summary>The result ceiling if the caller did not set its own (or set an invalid one).</summary>
     private const int DefaultLimit = 50;
 
-    /// <summary>Абсolютна стеля результатів незалежно від того, що попросив викликач.</summary>
+    /// <summary>The absolute result ceiling regardless of what the caller asked for.</summary>
     private const int MaxLimit = 200;
 
     /// <inheritdoc />
@@ -48,11 +48,11 @@ public sealed class ColumnDefSearchStore(EcrDbContext db) : IColumnDefSearchStor
         {
             var codeLike = "%" + EscapeLike(trimmed) + "%";
 
-            // ⚠ Два шаблони заголовка: як написано (рядки, вставлені SQL-ом сіду,
-            // лежать неекранованими) і як його записує `LocalizedText.ToJson`
-            // (`System.Text.Json` екранує не-ASCII в `\uXXXX`). `:"%` попереду —
-            // щоб підрядок шукався після першого значення, а не в ключі мови
-            // (`"en"` є в кожному рядку).
+            // ⚠ Two header patterns: as written (rows inserted by the seed SQL
+            // are stored unescaped) and as written by `LocalizedText.ToJson`
+            // (`System.Text.Json` escapes non-ASCII as `\uXXXX`). `:"%` in front is there
+            // so that the substring is searched after the first value, not in the language key
+            // (`"en"` is in every row).
             var rawLike = "%:\"%" + EscapeLike(trimmed) + "%";
             var jsonLike = "%:\"%" + EscapeLike(JsonText(trimmed)) + "%";
 
@@ -98,7 +98,7 @@ public sealed class ColumnDefSearchStore(EcrDbContext db) : IColumnDefSearchStor
                 c.Column.TableDefId, c.TableCode, c.Id, c.SheetCode, c.TemplateVersionId))];
     }
 
-    /// <summary>Екранує метасимволи <c>LIKE</c> (<c>%</c>, <c>_</c>, <c>[</c>, сам <c>!</c>).</summary>
+    /// <summary>Escapes the <c>LIKE</c> metacharacters (<c>%</c>, <c>_</c>, <c>[</c>, <c>!</c> itself).</summary>
     private static string EscapeLike(string value)
     {
         var builder = new System.Text.StringBuilder(value.Length);
@@ -116,7 +116,7 @@ public sealed class ColumnDefSearchStore(EcrDbContext db) : IColumnDefSearchStor
         return builder.ToString();
     }
 
-    /// <summary>Рядок так, як його пише <c>LocalizedText.ToJson</c>, без лапок.</summary>
+    /// <summary>The string as <c>LocalizedText.ToJson</c> writes it, without quotes.</summary>
     private static string JsonText(string value)
     {
         var json = System.Text.Json.JsonSerializer.Serialize(value);

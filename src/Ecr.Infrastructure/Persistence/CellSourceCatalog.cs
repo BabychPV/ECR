@@ -4,15 +4,15 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>✎ D-603 (крок 5): реалізація <see cref="ICellSourceCatalog"/> над <see cref="EcrDbContext"/>.</summary>
+/// <summary>✎ D-603 (step 5): implementation of <see cref="ICellSourceCatalog"/> over <see cref="EcrDbContext"/>.</summary>
 /// <remarks>
-/// ⚠ Прив'язки змінює API кроку 3 БЕЗ підйому ревізії версії: його обробники скидають кеш версії
-/// (<see cref="InvalidateTableAsync"/>) після коміту, а набір усе одно живе не довше за вікно ревізії (<c>shortLived</c>) —
-/// страховка для інших інстансів, до яких скидання не дійшло.
+/// ⚠ Bindings are changed by the step 3 API WITHOUT raising the version revision: its handlers reset the version cache
+/// (<see cref="InvalidateTableAsync"/>) after the commit, and the set anyway lives no longer than the revision window (<c>shortLived</c>) -
+/// insurance for other instances to which the reset did not reach.
 /// </remarks>
 public sealed class CellSourceCatalog(EcrDbContext db, IMetadataCache metadata) : ICellSourceCatalog
 {
-    /// <summary>Вид похідних даних версії в кеші (<see cref="IMetadataCache.GetDerivedAsync{T}"/>).</summary>
+    /// <summary>Kind of the version's derived data in the cache (<see cref="IMetadataCache.GetDerivedAsync{T}"/>).</summary>
     public const string DerivedKind = "d603-cell-bindings";
 
     /// <inheritdoc />
@@ -27,7 +27,7 @@ public sealed class CellSourceCatalog(EcrDbContext db, IMetadataCache metadata) 
     /// <inheritdoc />
     public async Task InvalidateTableAsync(int tableDefId, CancellationToken ct)
     {
-        // Один запит: таблиця → аркуш → версія (PK обох).
+        // One query: table → sheet → version (the PK of both).
         var versionId = await (
                 from t in db.TableDefs.AsNoTracking()
                 join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
@@ -44,7 +44,7 @@ public sealed class CellSourceCatalog(EcrDbContext db, IMetadataCache metadata) 
 
     private async Task<CellSourceBindingSet> LoadAsync(int templateVersionId, CancellationToken ct)
     {
-        // ⚠ Один запит на версію: прив'язки → таблиця → аркуш версії. IX_CellSourceBinding_Table — пошук.
+        // ⚠ One query per version: bindings → table → version sheet. IX_CellSourceBinding_Table - a seek.
         var rows = await (
                 from b in db.CellSourceBindings.AsNoTracking()
                 join t in db.TableDefs.AsNoTracking() on b.TableDefId equals t.Id
@@ -64,7 +64,7 @@ public sealed class CellSourceCatalog(EcrDbContext db, IMetadataCache metadata) 
     public async Task<IReadOnlyDictionary<int, CellSourceValueFact>> ReadValuesAsync(
         long tableInstanceId, int periodKey, CancellationToken ct)
     {
-        // ⚠ Рівність за префіксом PK_CellSourceValue (TableInstanceId, PeriodKey) — пошук діапазону, один запит.
+        // ⚠ Equality on the PK_CellSourceValue prefix (TableInstanceId, PeriodKey) - a range seek, one query.
         var rows = await db.CellSourceValues.AsNoTracking()
             .Where(v => v.TableInstanceId == tableInstanceId && v.PeriodKey == periodKey)
             .Select(v => new { v.BindingId, v.Value, v.PercentGood, v.WindowStartUtc, v.WindowEndUtc, v.FoldedAt })
@@ -84,8 +84,8 @@ public sealed class CellSourceCatalog(EcrDbContext db, IMetadataCache metadata) 
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ Сирий SQL у ПОТОЧНІЙ транзакції контексту: <c>UPDLOCK, HOLDLOCK</c> на рядки значень до коміту повернення;
-    /// одна команда на батч (прив'язки — JSON-параметром).
+    /// ⚠ Raw SQL in the CURRENT transaction of the context: <c>UPDLOCK, HOLDLOCK</c> on the value rows until the return commits;
+    /// one command per batch (bindings - as a JSON parameter).
     /// </remarks>
     public async Task<IReadOnlyDictionary<int, decimal?>> LockValuesAsync(
         long tableInstanceId, int periodKey, IReadOnlyCollection<int> bindingIds, CancellationToken ct)
