@@ -75,7 +75,8 @@ public sealed class MonthRoutedCellStore(
     // PR3 review: open year sessions (multi-period passes); a plain session inside one keeps the year mode.
     private int _yearSessions;
 
-    // Documents whose owner year exceeded the ceiling in this session — per-pair loads for them.
+    // Documents whose owner year exceeded the ceiling — per-pair loads for them. ✎ PR5 (review #1357 LOW): kept across
+    // sessions of this store (one job execution, all steps of a press): an oversized year is not probed again each month.
     private readonly HashSet<long> _yearTooLarge = [];
 
     /// <inheritdoc />
@@ -805,7 +806,6 @@ public sealed class MonthRoutedCellStore(
             _ownerCache = null;
             _sessionInstances = null;
             _sessionAnchors.Clear();
-            _yearTooLarge.Clear();
         }
     }
 

@@ -71,6 +71,21 @@ public sealed partial class CrossPeriodRoutedSqlTests
         }
 
         Assert.Equal(0, store.OwnerYearPrefetches);
+
+        // ✎ PR5 (review #1357 LOW): the next step's session does not probe the oversized year again — one per-pair read.
+        // MUTATION: clear the oversized set at the session end — red, the probe (TOP ceiling + 1) is read again.
+        if (year)
+        {
+            var before = store.OwnerQueryCount;
+            using (store.BeginOwnerReadSession(prefetchYear: true))
+            {
+                var again = await store.ReadSliceAsync(
+                    world.Doc.TableInstanceId, new PeriodKey(Period(ViewMonth)), CancellationToken.None);
+                Assert.Equal(7m, M11(again, m11));
+            }
+
+            Assert.Equal(before + 1, store.OwnerQueryCount);
+        }
     }
 
     [Fact]
