@@ -71,6 +71,7 @@ namespace Ecr.Architecture.Tests;
 /// пораховано там, де виняток створено вперше) і кидок, чий словник подробиць
 /// отримав <c>["messageKey"]</c> рядком вище в тій самій області видимості.
 /// </remarks>
+[Trait("Category", "LaneGuard")]
 public sealed partial class MessageKeyRatchetTests
 {
     /// <summary>Перелік-замір: файл → скільки відмов без ключа.</summary>

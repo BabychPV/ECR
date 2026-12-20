@@ -24,6 +24,7 @@ namespace Ecr.Architecture.Tests;
 /// Мутаційний доказ (локально, виконано): додати у файл поза переліком (<c>Persistence/SheetCopyQueries.cs</c>) метод
 /// <c>db.ApprovalStates.Count()</c> — червоніє <see cref="Нове_місце_запиту_до_таблиць_копій_потребує_рішення_про_копію"/>.
 /// </remarks>
+[Trait("Category", "LaneGuard")]
 public sealed partial class SheetCopyQuerySitesTests
 {
     /// <summary>Переглянуті місця: що файл робить із копією.</summary>
