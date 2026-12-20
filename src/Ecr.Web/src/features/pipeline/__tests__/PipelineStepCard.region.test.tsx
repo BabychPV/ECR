@@ -4,10 +4,10 @@ import { PipelineStepCard } from '@/features/pipeline/PipelineStepCard';
 import { renderWithMantine } from '@/test/render';
 
 /**
- * Крок конвеєра — іменована область (WCAG 1.3.1, 2.4.1): читач пропонує кроки в переліку областей за назвою.
+ * A pipeline step is a named region (WCAG 1.3.1, 2.4.1): a reader offers the steps in the region list by name.
  *
- * ⛔ Мутаційний доказ (перевірено руками 2026-09-30): прибрати `aria-labelledby` із `<section>` → червоний
- * (безіменна `section` не має ролі `region`).
+ * ⛔ Mutation proof (checked by hand 2026-09-30): remove `aria-labelledby` from `<section>` → red
+ * (an unnamed `section` has no `region` role).
  */
 describe('PipelineStepCard: область з іменем', () => {
   it('кожен крок — region з іменем свого заголовка', () => {

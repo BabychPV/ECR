@@ -1,12 +1,12 @@
 import { todayDateOnly } from '@/shared/format/dateOnly';
 import type { NaeTreeNode } from '../airTypes';
 
-/** Рівень самого джерела (НАЕ) у дереві: під ним нових вузлів не створюють. */
+/** Level of the source itself (NAE) in the tree: no new nodes are created under it. */
 export const SourceLevelCode = 'SRC';
 
 /**
- * Вузол чинний: `isActive` і термін дії не закінчився. Вивід з ужитку (retire) лише закриває `validTo`, а `isActive`
- * лишається `true` НАВМИСНО (рішення сервера) - тому «закритий» визначається за `validTo` (дати `yyyy-mm-dd` порівнюються рядками).
+ * The node is in force: `isActive` and the validity period has not ended. Retiring only closes `validTo`, while `isActive`
+ * stays `true` ON PURPOSE (a server decision) - so "closed" is determined by `validTo` (`yyyy-mm-dd` dates are compared as strings).
  */
 export function isLive(node: Pick<NaeTreeNode, 'isActive' | 'validTo'>, today: string): boolean {
   return node.isActive && (node.validTo === null || node.validTo === undefined || node.validTo >= today);
@@ -18,11 +18,11 @@ export interface NodeOption {
 }
 
 /**
- * Вузли дерева, під якими можна створити відсутній НАЕ (усі, крім самих джерел), з підписом-шляхом
- * «Atyrau › Offshore › Barges». Дерево плоске: шлях збирається за `parentEntryId`; цикл чи сирота не зациклюють —
- * довжина шляху обмежена глибиною дерева.
+ * Tree nodes under which a missing NAE can be created (all except the sources themselves), with a path label
+ * "Atyrau › Offshore › Barges". The tree is flat: the path is assembled by `parentEntryId`; a cycle or orphan does not loop —
+ * the path length is limited by the tree depth.
  *
- * ✎ W-7 (аудит 2026-11): типове «сьогодні» — календарний день людини (`todayDateOnly`), а не UTC.
+ * ✎ W-7 (audit 2026-11): the default "today" is the person's calendar day (`todayDateOnly`), not UTC.
  */
 export function nodeOptions(nodes: readonly NaeTreeNode[], today: string = todayDateOnly()): readonly NodeOption[] {
   const byId = new Map(nodes.map((node) => [node.id, node] as const));

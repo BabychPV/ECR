@@ -9,22 +9,22 @@ import type {
 import { renderWithQuery } from '@/test/render';
 
 /**
- * `X-19` (разом із `X-22` для `/admin/jobs`): три таблиці `/admin/notifications`
- * — канали, матриця правил, журнал доставок — малювались голим Mantine
- * `<Table>` без власного `overflow:auto`. Матриця «подія × канал» додає
- * колонку на КОЖЕН канал (прапорець + `Select` 120 px), і вже на трьох каналах
- * ряд ширший за 1280 px; журнал доставок несе необмежений текст помилки в
- * останній колонці. Без обгортки таблиця розсуває саму СТОРІНКУ, і та
- * скролиться горизонтально ЦІЛКОМ — разом із заголовками над таблицею
- * (`KIT.md` §6.5: «сторінка не скролиться горизонтально: широке — у власному
+ * `X-19` (together with `X-22` for `/admin/jobs`): the three tables of `/admin/notifications`
+ * — channels, the rules matrix, the delivery log — were drawn with a bare Mantine
+ * `<Table>` without its own `overflow:auto`. The "event x channel" matrix adds a
+ * column for EACH channel (a checkbox + a 120 px `Select`), and already with three channels the
+ * row is wider than 1280 px; the delivery log carries unbounded error text in
+ * the last column. Without a wrapper the table pushes the PAGE itself apart, and it
+ * scrolls horizontally AS A WHOLE — together with the headings above the table
+ * (`KIT.md` §6.5: "the page does not scroll horizontally: wide content goes in its own
  * overflow:auto»).
  *
- * ⛔ Мутаційний доказ структурний, тим самим прийомом, що й
+ * ⛔ The mutation proof is structural, by the same technique as
  * `PeriodsPage.badgeOverflow.test.tsx`/`SnapshotsPage.auditPass5.test.tsx`:
- * jsdom не рахує layout, тож перевіряється не сам overflow, а те, що його
- * лікує, — кожна з трьох таблиць лежить усередині `.mantine-ScrollArea-root`,
- * а не голою на сторінці. Приберіть `<ScrollArea>` навколо будь-якої з трьох
- * таблиць — відповідний `expect` у цьому файлі падає.
+ * jsdom does not compute layout, so what is checked is not the overflow itself but what
+ * cures it — each of the three tables sits inside `.mantine-ScrollArea-root`,
+ * and not bare on the page. Remove `<ScrollArea>` around any of the three
+ * tables — the corresponding `expect` in this file fails.
  */
 
 const channel: NotificationChannel = {
@@ -108,9 +108,9 @@ describe('NotificationsPage: жодна з трьох таблиць не гол
     mockNonEmptyStand();
     renderWithQuery(<NotificationsPage />);
 
-    // ⚠ Три незалежні запити (канали, правила, доставки) розв'язуються не в
-    // одному кадрі — чекаємо, доки з'являться всі три таблиці, а не лише
-    // перша, що встигла.
+    // ⚠ Three independent requests (channels, rules, deliveries) do not resolve in
+    // one frame — we wait until all three tables appear, not only the
+    // first one that made it.
     const tables = await waitFor(() => {
       const found = screen.getAllByRole('table');
       expect(found).toHaveLength(3);

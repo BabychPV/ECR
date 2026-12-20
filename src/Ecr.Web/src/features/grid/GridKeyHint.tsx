@@ -5,24 +5,24 @@ import './gridKeyHint.css';
 import { usePopoverEscape } from './usePopoverEscape';
 import { CellLegend } from './CellLegend';
 
-// ⛔ Бюджет чанка сітки: перелік клавіш вантажиться лише при відкритті довідки.
+// ⛔ Grid chunk budget: the key list is loaded only when the help is opened.
 const GridKeyHintList = lazy(() => import('./GridKeyHintList'));
 
 /**
- * Видима підказка клавіш під таблицею і довідка «Keyboard shortcuts» (`UI-41`).
+ * Visible key hint under the table and the "Keyboard shortcuts" help (`UI-41`).
  *
- * Макет — `docs/design/hybrid/screen-document.js`: підказка живе в `aria-label` сітки («Arrow
- * keys move, Enter edits, Ctrl+V pastes from Excel», ~рядок 414) і `kbd: 'F9'` біля
- * «Recalculate» (~246). Задача UI-41 просить зробити її ВИДИМОЮ: оператор не знає, що в сітці є
- * Enter/F2/Ctrl+V. Тому — один дрібний приглушений рядок (KIT §1: спокій за замовчуванням) і
- * подробиці за кліком (`Popover` — «подробиця без зміни екрана», KIT §6.9).
+ * Mockup - `docs/design/hybrid/screen-document.js`: the hint lives in the grid's `aria-label` ("Arrow
+ * keys move, Enter edits, Ctrl+V pastes from Excel", ~line 414) and `kbd: 'F9'` next to
+ * "Recalculate" (~246). Task UI-41 asks to make it VISIBLE: the operator does not know the grid has
+ * Enter/F2/Ctrl+V. So - one small dimmed line (KIT §1: calm by default) and
+ * details on click (`Popover` - "detail without changing the screen", KIT §6.9).
  *
- * ⚠ Аркуш лише для читання — інший текст: обіцяти «Enter edits» там, де редагування закрите,
- * означало б підказку, яка не справджується.
+ * ⚠ A read-only sheet gets a different text: promising "Enter edits" where editing is closed
+ * would be a hint that does not hold true.
  */
 export function GridKeyHint({ readOnly }: { readonly readOnly: boolean }): JSX.Element {
   const [opened, setOpened] = useState(false);
-  // ✎ DOCUX: Esc закриває довідку й повертає фокус на кнопку (`usePopoverEscape`).
+  // ✎ DOCUX: Esc closes the help and returns focus to the button (`usePopoverEscape`).
   const button = useRef<HTMLButtonElement>(null);
   usePopoverEscape(opened, useCallback(() => setOpened(false), []), button);
   const hint = readOnly ? t('grid.keys.hintReadOnly') : t('grid.keys.hint');
@@ -32,7 +32,7 @@ export function GridKeyHint({ readOnly }: { readonly readOnly: boolean }): JSX.E
       <span className="ecr-keyhint-text" title={hint}>
         {hint}
       </span>
-      {/* ✎ DOCUX: легенда позначок комірок — поруч із довідкою клавіш. */}
+      {/* ✎ DOCUX: legend of cell marks - next to the key help. */}
       <CellLegend />
       <Popover opened={opened} onChange={setOpened} position="top-end" withArrow shadow="md" width={380}>
         <Popover.Target>
@@ -43,7 +43,7 @@ export function GridKeyHint({ readOnly }: { readonly readOnly: boolean }): JSX.E
             aria-haspopup="dialog"
             onClick={() => setOpened((value) => !value)}
             data-grid-key-help=""
-            // ✎ fg5 (375 px): на вузькому екрані — лише значок; назва лишається для читалки й підказки.
+            // ✎ fg5 (375 px): on a narrow screen - only the icon; the name stays for the screen reader and the tooltip.
             aria-label={t('grid.keys.help')}
             title={t('grid.keys.help')}
           >

@@ -8,11 +8,11 @@ import JobStatisticsPanel from '../JobStatisticsPanel';
 import { statisticsFetch, totals, weekStatistics } from './jobStatisticsFixtures';
 
 /**
- * Вкладка «Statistics»: період, групування й «лише мої» доходять до АДРЕСИ запиту (межі — моменти місцевого календаря),
- * стан подання живе в адресі сторінки, а відповідь сервера стає висновками, показниками, картою й таблицею.
+ * The "Statistics" tab: the period, grouping and "mine only" reach the request ADDRESS (the bounds are local calendar moments),
+ * the view state lives in the page address, and the server response becomes conclusions, metrics, a map and a table.
  *
- * ⛔ Мутації: слати `window.from` без `toISOString` місцевої півночі (наприклад, дату UTC) — червоний перший тест;
- * прибрати `mine` із запиту — червоний третій (без права `System.ViewHealth` сервер відповів би `403`).
+ * ⛔ Mutations: send `window.from` without `toISOString` of local midnight (for example, a UTC date) — the first test goes red;
+ * remove `mine` from the request — the third goes red (without the `System.ViewHealth` right the server would answer `403`).
  */
 const Now = new Date(2026, 11, 8, 12);
 const requested: string[] = [];
@@ -62,7 +62,7 @@ describe('JobStatisticsPanel', () => {
     expect(params.get('groupBy')).toBe('type');
     expect(params.has('mine')).toBe(false);
 
-    // Поточний період: уперед іти нікуди, кнопки «Current» немає.
+    // Current period: there is nowhere to go forward, there is no "Current" button.
     expect(one<HTMLButtonElement>('[data-job-stats-next]').disabled).toBe(true);
     expect(document.querySelector('[data-job-stats-current]')).toBeNull();
   });
@@ -85,7 +85,7 @@ describe('JobStatisticsPanel', () => {
     await loaded();
 
     fireEvent.click(segment('[data-job-stats-period]', 'month'));
-    // Зміна виду періоду скидає якір: «місяць» — це поточний місяць, а не місяць старого якоря.
+    // Changing the period kind resets the anchor: "month" is the current month, not the month of the old anchor.
     await waitFor(() => expect(search).toContain('period=month'));
     expect(search).not.toContain('at=');
     await waitFor(() => expect(requested.some((url) => paramsOf(url).get('from') === new Date(2026, 11, 1).toISOString())).toBe(true));
@@ -108,19 +108,19 @@ describe('JobStatisticsPanel', () => {
       'failedTime',
     ]);
     expect(one('[data-job-stats-tile="runs"]').textContent).toContain('40');
-    // Провали фарбують підказку плитки запусків.
+    // Failures colour the runs tile hint.
     expect(one('[data-job-stats-tile="runs"] [data-job-stats-tile-hint]').textContent).toContain('⟦jobStats.tileRunsFailed (failed=2');
 
-    // Карта: 7 днів × 24 години; година з очікуванням понад поріг позначена.
+    // Map: 7 days × 24 hours; an hour with waiting above the threshold is marked.
     expect(document.querySelectorAll('[data-job-stats-heat] [data-heat-hour]')).toHaveLength(7 * 24);
     expect(document.querySelectorAll('[data-job-stats-heat] [data-waited]')).toHaveLength(1);
     expect(one('[data-job-stats-heat]').getAttribute('role')).toBe('img');
 
-    // Група веде в журнал цього типу; нова група не має тренду, сповільнена — має.
+    // A group leads to the log of this type; a new group has no trend, a slowed one has.
     expect(one('[data-job-stats-open="Ecr.Application.Ports.IExcelExportJob"]').getAttribute('href')).toContain('type=Ecr.Application.Ports.IExcelExportJob');
     expect(one('[data-job-stats-trend="recalc:document"]').textContent).toBe('+100%');
     expect(document.querySelector('[data-job-stats-trend="Ecr.Application.Ports.ISourceSyncJob"]')).toBeNull();
-    // Провали — другим рядком клітинки запусків, лише там, де вони були.
+    // Failures — the second line of the runs cell, only where there were any.
     expect(one('[data-job-stats-failed="recalc:document"]').textContent).toBe('⟦jobStats.failedCount (failed=2)⟧');
     expect(document.querySelectorAll('[data-job-stats-failed]')).toHaveLength(1);
 

@@ -1,13 +1,13 @@
 import { useEffect } from 'react';
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 
-/** Запасна затримка: зрізу може не бути (порожній аркуш, відмова) — другу чергу читань пускаємо через 8 с. */
+/** Fallback delay: the slice may not exist (empty sheet, refusal) — the second queue of reads is released after 8 s. */
 export const FIRST_SLICE_FALLBACK_MS = 8000;
 
 /**
- * ✎ speed-first-open: `true`, щойно сітка поклала `true` у кеш `['first-slice', documentId, periodKey]`
- * (`DocumentGrid`, перший зріз прийшов) або спрацював запасний таймер. Ключ лише читається з кешу
- * (`skipToken`) — не «запит у польоті»; новий документ/період = новий ключ = `false`.
+ * ✎ speed-first-open: `true` as soon as the grid put `true` into the cache `['first-slice', documentId, periodKey]`
+ * (`DocumentGrid`, the first slice arrived) or the fallback timer fired. The key is only read from the cache
+ * (`skipToken`) — not an "in-flight request"; a new document/period = a new key = `false`.
  */
 export function useAfterFirstSlice(documentId: number, periodKey: number): boolean {
   const queryClient = useQueryClient();

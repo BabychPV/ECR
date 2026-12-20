@@ -8,11 +8,11 @@ import { t } from '@/shared/i18n';
 import { showDone, showWarning } from '@/shared/ui/notify';
 
 /**
- * Усі зрізи в кеші — за правилом прихованих сіток (`C1-01`, PSS-19b): видимі змонтовані перезапитуються, приховані й
- * незмонтовані лише стають застарілими (прихований дочитається при показі — `takeMissedInvalidation`).
+ * All slices in the cache — by the hidden-grids rule (`C1-01`, PSS-19b): visible mounted ones are refetched, hidden and
+ * unmounted ones only become stale (a hidden one catches up on show — `takeMissedInvalidation`).
  *
- * ⚠ Тут, а не в `sliceCache.ts`: той модуль — у вхідному чанку застосунку (`app/queryClient.ts`), і кожен байт у ньому
- * платить КОЖЕН маршрут (`D-132`, рецензія L10 M3). Склад — із наявного `refreshSlices` по періодах.
+ * ⚠ Here, not in `sliceCache.ts`: that module is in the app's entry chunk (`app/queryClient.ts`), and every byte in it is
+ * paid by EVERY route (`D-132`, review L10 M3). The composition — from the existing `refreshSlices` by periods.
  */
 async function invalidateAllSlices(client: QueryClient): Promise<void> {
   const byPeriod = new Map<number, Set<number>>();
@@ -28,20 +28,20 @@ async function invalidateAllSlices(client: QueryClient): Promise<void> {
 }
 
 /**
- * Завершення фонового переносу версії шаблону (D-2 RC15B): опитує задачу, а коли вона завершилась -
- * інвалідує кеші й показує підсумок.
+ * Completion of the background template version migration (D-2 RC15B): polls the task, and when it finishes -
+ * invalidates caches and shows the summary.
  *
- * ⛔ Живе на рівні СТОРІНКИ (`useVersionMigrationAction`), а не діалогу: діалог можна закрити, поки перенос
- * іде ("можна закрити, задача лишається в My tasks"). Якби інвалідація й тост були в діалозі, після його
- * закриття сітки лишалися б на старій структурі проєкту, а людина не побачила б підсумку.
+ * ⛔ Lives at the PAGE level (`useVersionMigrationAction`), not the dialog: the dialog can be closed while the migration
+ * runs ("can be closed, the task stays in My tasks"). If the invalidation and the toast were in the dialog, after its
+ * closing the grids would stay on the old project structure, and the person would not see the summary.
  *
- * ⚠ Структура ВСІХ документів проєкту змінилась (аркуші, таблиці, колонки) - вузька інвалідація ризикувала б
- * лишити засталу сітку, тому скидається увесь кеш запитів; зрізи - за правилом прихованих сіток (`C1-01`,
- * PSS-19b). Стан задачі - той самий запит `['job', id]`, що його читає діалог: додаткових запитів немає.
+ * ⚠ The structure of ALL project documents changed (sheets, tables, columns) - a narrow invalidation would risk
+ * leaving a stale grid, so the whole query cache is reset; slices - by the hidden-grids rule (`C1-01`,
+ * PSS-19b). Task state - the same `['job', id]` query the dialog reads: no extra requests.
  *
- * @param jobId Задача переносу; `null` - переносу немає.
- * @param dialogOpen Діалог відкрито: причину відмови він уже показує сам, тост не потрібен.
- * @param onSucceeded Перенос завершено успішно (кеші вже скинуто): закрити діалог, забути задачу.
+ * @param jobId Migration task; `null` - no migration.
+ * @param dialogOpen The dialog is open: it already shows the refusal reason itself, no toast needed.
+ * @param onSucceeded The migration finished successfully (caches already reset): close the dialog, forget the task.
  */
 export function useMigrationJobCompletion(
   jobId: string | null,
@@ -54,7 +54,7 @@ export function useMigrationJobCompletion(
   const message = job.data?.message ?? null;
   const error = job.data?.error ?? null;
 
-  // Остання актуальна пара "діалог відкрито / колбек" без повторного запуску ефекту на кожен рендер.
+  // The latest current pair "dialog open / callback" without re-running the effect on every render.
   const latest = useRef({ dialogOpen, onSucceeded });
   latest.current = { dialogOpen, onSucceeded };
   const handled = useRef<string | null>(null);
@@ -64,10 +64,10 @@ export function useMigrationJobCompletion(
 
     if (state === 'Succeeded') {
       handled.current = jobId;
-      // ⛔ PSS-19b: зрізи — окремо, адресно (`invalidateAllSlices`): видимі перезапитуються, приховані сітки аркуша
-      // лише стають застарілими й дочитуються при показі. Доти тут стояв `invalidateQueries()` без фільтра — і
-      // кожна прихована сітка (до 91 найважчого `GET`) перезапитувалась одночасно. Решта кешу — як і доти, повністю:
-      // що саме з неї залежить від структури шаблону, вузький перелік лише вгадував би.
+      // ⛔ PSS-19b: slices — separately, targeted (`invalidateAllSlices`): visible ones are refetched, hidden sheet grids
+      // only become stale and catch up on show. Before that there was `invalidateQueries()` without a filter here — and
+      // every hidden grid (up to 91 of the heaviest `GET`) was refetched at once. The rest of the cache — as before, entirely:
+      // what exactly in it depends on the template structure, a narrow list would only guess.
       void Promise.all([
         queryClient.invalidateQueries({ predicate: (query) => !isSliceKey(query.queryKey) }),
         invalidateAllSlices(queryClient),

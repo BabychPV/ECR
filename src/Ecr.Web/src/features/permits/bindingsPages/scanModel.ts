@@ -4,44 +4,44 @@ import type { PermitBinding, PermitBindings } from '../api/bindingsTypes';
 import { PermitsPaths } from '../shell/permitPaths';
 
 /**
- * Модель переліку прив'язок аркушів до пермітів (`/admin/permits/bindings`).
+ * Model of the list of sheet-to-permit bindings (`/admin/permits/bindings`).
  *
- * ⚠ Сервер не має переліку «усі прив'язки»: прив'язка належить ВЕРСІЇ шаблону
- * (`GET /api/v1/template-versions/{id}/permit-bindings`). Тому перелік збирається на клієнті: беруться шаблони,
- * для кожного — остання опублікована версія й відкрита чернетка, і прив'язки кожної читаються окремим запитом
- * (з обмеженою паралельністю, порціями). Усе тут — чиста логіка без мережі й React.
+ * ⚠ The server has no «all bindings» list: a binding belongs to a template VERSION
+ * (`GET /api/v1/template-versions/{id}/permit-bindings`). So the list is assembled on the client: templates are taken,
+ * for each — the latest published version and the open draft, and the bindings of each are read by a separate request
+ * (with limited parallelism, in batches). Everything here is pure logic without network and React.
  */
 
-/** Скільки шаблонів перевіряється за одну порцію («Check more» додає ще стільки ж). */
+/** How many templates are checked per batch («Check more» adds as many again). */
 export const ScanPageSize = 20;
 
-/** Скільки версій читається одночасно. */
+/** How many versions are read at once. */
 export const ScanConcurrency = 4;
 
-/** Яку версію шаблону читаємо: за якою створюються документи або яку правлять зараз. */
+/** Which template version we read: the one documents are created by or the one being edited now. */
 export type ScanVersionKind = 'Published' | 'Draft';
 
-/** Версія шаблону, чиї прив'язки треба прочитати. */
+/** Template version whose bindings must be read. */
 export interface ScanSource {
-  /** Стабільний ключ: версія. */
+  /** Stable key: the version. */
   readonly key: string;
   readonly templateId: number;
   readonly templateCode: string;
-  /** Назва мовою інтерфейсу; порожньо — сервер назви не дав. */
+  /** Name in the interface language; empty — the server gave no name. */
   readonly templateName: string;
   readonly versionId: number;
   readonly version: string;
   readonly kind: ScanVersionKind;
 }
 
-/** План перегляду: що читати зараз і скільки шаблонів охоплено. */
+/** Scan plan: what to read now and how many templates are covered. */
 export interface ScanPlan {
   readonly sources: readonly ScanSource[];
-  /** Усього шаблонів у відповіді сервера. */
+  /** Total templates in the server response. */
   readonly templatesTotal: number;
-  /** Скільки шаблонів увійшло в цю порцію (перші `limit` за кодом). */
+  /** How many templates went into this batch (the first `limit` by code). */
   readonly templatesChecked: number;
-  /** Скільки з них не мають ні опублікованої версії, ні чернетки (читати нічого). */
+  /** How many of them have neither a published version nor a draft (nothing to read). */
   readonly templatesWithoutVersion: number;
 }
 
@@ -58,10 +58,10 @@ function lastWithStatus(
 }
 
 /**
- * Будує план: перші `limit` шаблонів за кодом; для кожного — остання опублікована версія і остання чернетка.
+ * Builds the plan: the first `limit` templates by code; for each — the latest published version and the latest draft.
  *
- * ⚠ Застарілі (`Deprecated`) версії не читаються: за ними вже не створюються документи, а перелік мусить
- * відповідати на «що діє і що в роботі». Шаблон без обох версій лише рахується в `templatesWithoutVersion`.
+ * ⚠ Deprecated (`Deprecated`) versions are not read: documents are no longer created by them, and the list must
+ * answer «what is in force and what is in progress». A template without both versions is only counted in `templatesWithoutVersion`.
  */
 export function buildScanPlan(
   templates: readonly TemplateSummary[],
@@ -106,30 +106,30 @@ export function buildScanPlan(
   };
 }
 
-/** Результат читання прив'язок однієї версії. */
+/** Result of reading the bindings of one version. */
 export type ScanResult =
   | { readonly status: 'success'; readonly data: PermitBindings }
   | { readonly status: 'error'; readonly error: unknown };
 
-/** Рядок переліку: прив'язка разом з версією, якій вона належить. */
+/** List row: a binding together with the version it belongs to. */
 export interface BindingRow {
   readonly key: string;
   readonly source: ScanSource;
   readonly binding: PermitBinding;
 }
 
-/** Підсумок читання по всьому плану. */
+/** Summary of reading across the whole plan. */
 export interface ScanOutcome {
   readonly rows: readonly BindingRow[];
-  /** Версії, прив'язки яких прочитати не вдалося (помилка рядка не валить перелік). */
+  /** Versions whose bindings could not be read (a row error does not break the list). */
   readonly failed: readonly { readonly source: ScanSource; readonly error: unknown }[];
-  /** Скільки версій уже дали відповідь (успіх або помилка). */
+  /** How many versions have already answered (success or error). */
   readonly settled: number;
   readonly total: number;
   readonly done: boolean;
 }
 
-/** Збирає рядки й помилки з поточних результатів; ще не прочитані версії просто не входять. */
+/** Collects rows and errors from the current results; versions not read yet are simply not included. */
 export function collectOutcome(
   sources: readonly ScanSource[],
   results: ReadonlyMap<string, ScanResult>,
@@ -156,14 +156,14 @@ export function collectOutcome(
   return { rows, failed, settled, total: sources.length, done: settled >= sources.length };
 }
 
-/** Фільтр переліку: пошук і режим; показник смуги (`rows`, `draft`). */
+/** List filter: search and mode; the strip indicator (`rows`, `draft`). */
 export interface BindingFilter {
   readonly needle: string;
   readonly mode: string;
   readonly stat: string | null;
 }
 
-/** Чи проходить рядок показник смуги. */
+/** Whether the row passes the strip indicator. */
 export function matchesStat(row: BindingRow, stat: string | null): boolean {
   if (stat === 'rows') return row.binding.mode === 'Rows';
   if (stat === 'draft') return row.source.kind === 'Draft';
@@ -172,8 +172,8 @@ export function matchesStat(row: BindingRow, stat: string | null): boolean {
 }
 
 /**
- * Пошук без регістру по тому, що видно в рядку: коди прив'язки, таблиці аркуша й таблиці дозволу, тип дозволу,
- * код і назва шаблону. Шукати за тим, чого на екрані немає, означало б знаходити рядки «ні за що».
+ * Case-insensitive search over what is visible in the row: binding codes, sheet tables and permit tables, permit type,
+ * template code and name. Searching by what is not on screen would find rows «for no reason».
  */
 export function filterRows(rows: readonly BindingRow[], filter: BindingFilter): BindingRow[] {
   const needle = filter.needle.trim().toLocaleLowerCase();
@@ -198,7 +198,7 @@ export function filterRows(rows: readonly BindingRow[], filter: BindingFilter): 
   });
 }
 
-/** Показники смуги над таблицею (по всьому прочитаному, не по відфільтрованому). */
+/** Strip indicators above the table (over everything read, not over the filtered). */
 export function rowStats(rows: readonly BindingRow[]): { all: number; rows: number; draft: number } {
   return {
     all: rows.length,
@@ -207,15 +207,15 @@ export function rowStats(rows: readonly BindingRow[]): { all: number; rows: numb
   };
 }
 
-/** Режими, які сервер віддає (`PermitBindingDto.mode`). */
+/** Modes the server returns (`PermitBindingDto.mode`). */
 export const BindingModes: readonly string[] = ['Rows', 'Formulas'];
 
-/** Адреса екрана прив'язки: код — сегмент, версія й шаблон — параметри (прив'язку однозначно задає пара «версія, код»). */
+/** Binding screen address: the code is a segment, the version and template are parameters (a binding is uniquely defined by the pair «version, code»). */
 export function bindingDetailPath(row: Pick<BindingRow, 'binding' | 'source'>): string {
   return `${PermitsPaths.bindings}/${encodeURIComponent(row.binding.code)}?template=${String(row.source.templateId)}&version=${String(row.source.versionId)}`;
 }
 
-/** Де прив'язка редагується: вкладка Permit версії шаблону. */
+/** Where the binding is edited: the Permit tab of the template version. */
 export function templateEditorPath(templateId: number, versionId: number): string {
   return `/admin/templates/${String(templateId)}/versions/${String(versionId)}?tab=permit`;
 }
@@ -228,7 +228,7 @@ function positiveInt(raw: string | null): number | null {
   return Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
-/** Параметри екрана прив'язки з адреси; `null` — посилання неповне чи зіпсоване. */
+/** Binding screen parameters from the address; `null` — the link is incomplete or corrupted. */
 export function parseBindingLocation(
   params: URLSearchParams,
 ): { readonly templateId: number; readonly versionId: number } | null {

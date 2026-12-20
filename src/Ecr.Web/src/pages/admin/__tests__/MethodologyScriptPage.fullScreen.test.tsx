@@ -6,11 +6,11 @@ import { MethodologyScriptPage } from '@/pages/admin/MethodologyScriptPage';
 import { holdWrites, renderKeepMounted } from '@/test/closedDialogProbe';
 
 /**
- * ✎ 24.11, вимога людини: «код на весь екран» у редакторі скрипта методології.
- *  • кнопка (`aria-pressed`) і `Ctrl+Shift+F` розгортають панель коду на все вікно, бічні вкладки ховаються;
- *  • той самий екземпляр редактора: незбережений текст живе, після входу — фокус у редактор і перерозкладка;
- *  • `Esc` і та сама кнопка — вихід, фокус повертається на кнопку; `Esc` у діалозі режиму не чіпає;
- *  • на весь екран видно лічильник проблем, «Save» працює.
+ * ✎ 24.11, human requirement: «code full screen» in the methodology script editor.
+ *  • the button (`aria-pressed`) and `Ctrl+Shift+F` expand the code panel to the whole window, side tabs hide;
+ *  • the same editor instance: unsaved text survives, after entering — focus in the editor and re-layout;
+ *  • `Esc` and the same button — exit, focus returns to the button; `Esc` in the mode dialog is not touched;
+ *  • in full screen the problem counter is visible, «Save» works.
  */
 
 interface EditorProps {
@@ -166,10 +166,10 @@ describe('MethodologyScriptPage: код на весь екран', { timeout: 30
     expect(pane().getAttribute('data-fullscreen')).toBe('true');
     expect(pane().style.position).toBe('fixed');
     expect(toggle().getAttribute('aria-pressed')).toBe('true');
-    // Бічні вкладки сховані, але змонтовані; лічильник проблем — у смузі.
+    // Side tabs are hidden but mounted; the problem counter is in the strip.
     expect(screen.getByRole('tablist', { hidden: true }).closest('[style*="display: none"]')).not.toBeNull();
     expect(screen.getByTestId('script-fullscreen-problems')).toBeTruthy();
-    // Той самий екземпляр редактора (без перемонтування) і той самий незбережений текст.
+    // The same editor instance (no remount) and the same unsaved text.
     expect(editorBox()).toBe(before);
     expect(editorBox().value).toBe('// unsaved edit');
     expect(mounts).toBe(1);
@@ -238,7 +238,7 @@ describe('MethodologyScriptPage: код на весь екран', { timeout: 30
     const held = server();
     show();
 
-    // Перевірка тексту — `POST …/validate`: запис, який тест тримає, доки не відпустить.
+    // Text validation is `POST …/validate`: a write that the test holds until it releases it.
     await waitFor(() => {
       held.release();
       expect(screen.getByTestId('script-status').textContent).toContain('methodologyScript.problemSingle');

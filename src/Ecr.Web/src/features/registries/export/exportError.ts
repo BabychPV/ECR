@@ -2,26 +2,26 @@ import { EcrApiError } from '@/api/client';
 import { t } from '@/shared/i18n';
 import { problemText } from '@/shared/ui/problemText';
 
-/** Відмова експорту словами: назва й підказка, що робити далі. */
+/** The export refusal in words: a name and a hint on what to do next. */
 export interface RegistryExportErrorText {
   readonly title: string;
   readonly detail: string | null;
   readonly hint: string | null;
 }
 
-/** Ключ каталогу відмови «записів більше за стелю» (`ExportRegistryHandler`). */
+/** The catalog key of the refusal "entries exceed the ceiling" (`ExportRegistryHandler`). */
 export const ExportTooLargeMessageKey = 'err.ECR-REQ-0422.registryExportTooLarge';
 
 /**
- * Відмова експорту довідника (RT-16) — текстом для людини.
+ * The registry export refusal (RT-16) — as text for a person.
  *
- * ⛔ `403` — власним реченням, а не `err.http.forbidden`: загальне «доступ заборонено» не каже,
- * ЧОГО бракує. Тут бракує рівно одного — права читання довідника (`Registry.View` або грант
- * `Read`), і саме його треба просити.
+ * ⛔ `403` — with its own sentence, not `err.http.forbidden`: the general "access denied" does not say
+ * WHAT is missing. Exactly one thing is missing here — the right to read the registry (`Registry.View` or a
+ * `Read` grant), and that is what must be requested.
  *
- * ⚠ `422` стелі (`Registries:ExportMaxRows`) — текстом сервера: він уже локалізований
- * (`messageKey`) і містить обидва числа. Підказка поруч — що з цим робити, бо обрізаного файлу
- * сервер свідомо не віддає.
+ * ⚠ The `422` ceiling (`Registries:ExportMaxRows`) — with the server text: it is already localized
+ * (`messageKey`) and contains both numbers. The hint next to it — what to do about it, because the server deliberately
+ * does not return a truncated file.
  */
 export function registryExportErrorText(error: unknown): RegistryExportErrorText {
   const shown = problemText(error);

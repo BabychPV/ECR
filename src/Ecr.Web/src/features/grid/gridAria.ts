@@ -2,29 +2,29 @@ import { BasePlugin } from '@revolist/revogrid';
 import type { CellProps, ColumnRegular, PluginProviders } from '@revolist/revogrid';
 
 /**
- * Поправки до ARIA-розмітки RevoGrid (вбудований `WCAGPlugin` 4.11), без
- * заміни самого плагіна: він же фокусує комірку після `afterfocus`, і на цьому
- * тримається клавіатурний шлях сітки.
+ * Fixes to RevoGrid's ARIA markup (the built-in `WCAGPlugin` 4.11), without
+ * replacing the plugin itself: it also focuses the cell after `afterfocus`, and the grid's
+ * keyboard path depends on that.
  *
- * Що не так у бібліотеки (axe на сторінці документа, 3 критичні правила):
- * 1. `aria-colindex` / `aria-rowindex` від нуля; ARIA вимагає від одиниці
+ * What is wrong in the library (axe on the document page, 3 critical rules):
+ * 1. `aria-colindex` / `aria-rowindex` start from zero; ARIA requires one-based
  *    (`aria-valid-attr-value`).
- * 2. Комірки шапки `role=columnheader` лежать у `div.header-rgRow` без ролі —
- *    у них немає батьківського `row` (`aria-required-parent`).
- * 3. `role=treegrid`, хоча ієрархії рядків немає, а посилання атрибуції
- *    всередині сітки — зайва зупинка Tab і заборонений нащадок
- *    (`aria-required-children`). Атрибуцію не ховаємо (умова ліцензії) —
- *    лише виводимо з дерева доступності й порядку Tab; мишею вона клікабельна.
- *    Прокручувана область `rgCol` із `tabindex` (CL-17) без ролі була недозволеною
- *    дитиною `grid` — їй ставиться `role=rowgroup` (P2-1).
- * 4. `aria-rowcount` перезаписується кожним джерелом (основне, закріплений
- *    підсумок) — лишалась довжина останнього.
+ * 2. Header cells `role=columnheader` lie in `div.header-rgRow` without a role —
+ *    they have no parent `row` (`aria-required-parent`).
+ * 3. `role=treegrid`, although there is no row hierarchy, and the attribution link
+ *    inside the grid is an extra Tab stop and a forbidden descendant
+ *    (`aria-required-children`). We do not hide the attribution (a licence condition) —
+ *    we only remove it from the accessibility tree and the Tab order; it is clickable with the mouse.
+ *    The scrollable `rgCol` area with `tabindex` (CL-17) without a role was a disallowed
+ *    child of `grid` — it gets `role=rowgroup` (P2-1).
+ * 4. `aria-rowcount` is overwritten by each source (main, pinned
+ *    total) — the length of the last one remained.
  *
- * Нумерація рядків: шапка — 1, рядки даних — 2…N+1, рядки підсумку — після них.
+ * Row numbering: header — 1, data rows — 2…N+1, totals rows — after them.
  *
- * ⚠ Плагіни користувача реєструються ПІСЛЯ системних (`setCorePlugins` →
- * `pluginsChanged`), тож наші обробники тих самих подій ідуть другими й
- * перекривають значення `WCAGPlugin`.
+ * ⚠ User plugins are registered AFTER the system ones (`setCorePlugins` →
+ * `pluginsChanged`), so our handlers of the same events go second and
+ * override the `WCAGPlugin` values.
  */
 export class GridAriaPlugin extends BasePlugin {
   private readonly counts = { rgRow: 0, rowPinStart: 0, rowPinEnd: 0 };
@@ -43,7 +43,7 @@ export class GridAriaPlugin extends BasePlugin {
     });
 
     this.addEventListener('beforecolumnsset', ({ detail }) => {
-      // Рядки шапки: рівні групових заголовків + рядок колонок.
+      // Header rows: group header levels + the column row.
       const grouping = detail.columnGrouping as Partial<typeof detail.columnGrouping> | undefined;
       const levels = [...(grouping?.colPinStart ?? []), ...(grouping?.rgCol ?? []), ...(grouping?.colPinEnd ?? [])].map(
         (group) => group.level + 1,
@@ -75,8 +75,8 @@ export class GridAriaPlugin extends BasePlugin {
       };
     });
 
-    // Шапку й атрибуцію Stencil малює сам, подій для них немає — дописуємо
-    // атрибути після кожної зміни DOM (не частіше за кадр).
+    // Stencil draws the header and attribution itself, there are no events for them — we add
+    // attributes after each DOM change (no more often than once per frame).
     this.observer = new MutationObserver(() => {
       if (this.frame !== 0) return;
       this.frame = requestAnimationFrame(() => {
@@ -96,13 +96,13 @@ export class GridAriaPlugin extends BasePlugin {
   }
 
   private patchStatic(): void {
-    // Рядки шапки нумеруються зверху вниз у межах кожної секції (групові рівні, потім рядок колонок).
+    // Header rows are numbered top to bottom within each section (group levels, then the column row).
     for (const header of this.revogrid.querySelectorAll('revogr-header')) {
       let position = 0;
       for (const row of header.querySelectorAll('.header-rgRow')) {
         position += 1;
-        // Групові `.header-rgRow.group` у RevoGrid ПОРОЖНІ (лише висота): клітинки всіх рівнів лежать у `.group-rgRow`.
-        // Порожній `row` — порушення axe `aria-required-children`, тож розпірки ховаємо від дерева доступності.
+        // Group `.header-rgRow.group` in RevoGrid are EMPTY (height only): the cells of all levels lie in `.group-rgRow`.
+        // An empty `row` is an axe `aria-required-children` violation, so we hide the spacers from the accessibility tree.
         if (row.classList.contains('group')) {
           if (row.getAttribute('aria-hidden') !== 'true') row.setAttribute('aria-hidden', 'true');
           continue;
@@ -111,12 +111,12 @@ export class GridAriaPlugin extends BasePlugin {
         if (row.getAttribute('aria-rowindex') !== String(position)) row.setAttribute('aria-rowindex', String(position));
       }
 
-      // Клітинки груп бібліотека малює без ролі (у колонок вона є), а `aria-colspan` на `div` без ролі недозволений.
-      // Блок `.group-rgRow` — один `row` (aria-rowindex 1), група — `columnheader` зі своїм `aria-rowindex` (рівень).
-      // Порожні клітинки над колонкою без групи (їх перекриває сама колонка) ховаємо від дерева доступності.
+      // The library draws group cells without a role (columns have one), and `aria-colspan` on a `div` without a role is not allowed.
+      // The `.group-rgRow` block is one `row` (aria-rowindex 1), a group is a `columnheader` with its own `aria-rowindex` (level).
+      // Empty cells above a column without a group (the column itself covers them) are hidden from the accessibility tree.
       const block = header.querySelector('.group-rgRow');
-      // PB2-P2-1: без груп колонок блок порожній (чи лише порожні клітинки) — `row` без жодного видимого
-      // `columnheader` знову `aria-required-children`. Тоді блок не `row`, а прихований від дерева доступності.
+      // PB2-P2-1: without column groups the block is empty (or only empty cells) — a `row` without any visible
+      // `columnheader` is again `aria-required-children`. Then the block is not a `row` but hidden from the accessibility tree.
       const hasGroups =
         block !== null &&
         [...block.querySelectorAll('.rgHeaderCell')].some((cell) => (cell.textContent ?? '').trim().length > 0);
@@ -137,16 +137,16 @@ export class GridAriaPlugin extends BasePlugin {
         }
       }
     }
-    // CL-17 (B-2): прокручувана область даних (`rgCol`; закріплені `colPinStart`/`colPinEnd` самі не прокручуються)
-    // мусить приймати фокус, інакше клавіатурний користувач не прокрутить її стрілками (WCAG 2.1.1, axe
-    // `scrollable-region-focusable`). Одна зупинка Tab; стрілки на самій області гортають нативно, а на комірці їх,
-    // як і раніше, обробляє сітка.
+    // CL-17 (B-2): the scrollable data area (`rgCol`; pinned `colPinStart`/`colPinEnd` do not scroll themselves)
+    // must accept focus, otherwise a keyboard user cannot scroll it with arrows (WCAG 2.1.1, axe
+    // `scrollable-region-focusable`). One Tab stop; arrows on the area itself scroll natively, and on a cell they are,
+    // as before, handled by the grid.
     //
-    // AU-13 N2: вертикально прокручується не сам в'юпорт, а його `.vertical-inner` (рядки даних) — і в `rgCol`, і в
-    // закріплених `colPinStart`/`colPinEnd`. Тож зупинка Tab — саме `.vertical-inner` кожного в'юпорта з колонками;
-    // зовнішній `rgCol` (горизонтальна прокрутка) проходить axe через фокусований вміст і зупинкою більше не є.
-    // P2-1: фокусований елемент без ролі axe рахує недозволеною дитиною `role=grid` (`aria-required-children`,
-    // critical), тож `.vertical-inner` — `rowgroup` (усередині ті самі `row` рядків даних); шапка — `row` у `grid`.
+    // AU-13 N2: it is not the viewport itself that scrolls vertically but its `.vertical-inner` (data rows) — both in `rgCol` and in
+    // the pinned `colPinStart`/`colPinEnd`. So the Tab stop is the `.vertical-inner` of each viewport with columns;
+    // the outer `rgCol` (horizontal scroll) passes axe through its focusable content and is no longer a stop.
+    // P2-1: axe counts a focusable element without a role as a disallowed child of `role=grid` (`aria-required-children`,
+    // critical), so `.vertical-inner` is a `rowgroup` (inside it the same `row`s of data rows); the header is a `row` in `grid`.
     for (const viewport of this.revogrid.querySelectorAll('revogr-viewport-scroll')) {
       if (viewport.getAttribute('tabindex') !== null) viewport.removeAttribute('tabindex');
       if (viewport.getAttribute('role') !== null) viewport.removeAttribute('role');

@@ -2,24 +2,24 @@ import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
 /**
- * Налаштування користувача на сервері (`BE-20`, `/api/v1/me/preferences`).
+ * User settings on the server (`BE-20`, `/api/v1/me/preferences`).
  *
- * ⛔ Адреси записані повністю, а не збираються з префікса: сторож
- * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` шукає літерал `/api/v1/…`
- * разом із методом поруч (той самий прийом, що й `features/jobs/api.ts`).
+ * ⛔ Addresses are written out in full, not assembled from a prefix: the guard
+ * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` searches for the literal `/api/v1/…`
+ * with the method next to it (the same technique as `features/jobs/api.ts`).
  *
- * ⚠ Тут немає `useMutation`: відмова запису налаштування не показується
- * користувачеві (його вибір уже застосовано локально), а `MutationCache.onError`
- * показав би тост на кожну мутацію без власного `onError`.
+ * ⚠ There is no `useMutation` here: a refusal to save a setting is not shown
+ * to the user (their choice is already applied locally), while `MutationCache.onError`
+ * would show a toast for every mutation without its own `onError`.
  */
 export type UserPreference = components['schemas']['UserPreferenceDto'];
 
-/** Усі збережені налаштування поточного користувача. */
+/** All saved settings of the current user. */
 export async function getPreferences(): Promise<UserPreference[]> {
   return apiFetch<UserPreference[]>('/api/v1/me/preferences');
 }
 
-/** Upsert одного налаштування; тіло — саме JSON-значення. */
+/** Upsert of one setting; the body is the JSON value itself. */
 export async function putPreference(key: string, value: unknown): Promise<UserPreference> {
   return apiFetch<UserPreference>(`/api/v1/me/preferences/${encodeURIComponent(key)}`, {
     method: 'PUT',
@@ -27,7 +27,7 @@ export async function putPreference(key: string, value: unknown): Promise<UserPr
   });
 }
 
-/** Видаляє налаштування (204). */
+/** Deletes a setting (204). */
 export async function deletePreference(key: string): Promise<void> {
   await apiFetch<void>(`/api/v1/me/preferences/${encodeURIComponent(key)}`, { method: 'DELETE' });
 }

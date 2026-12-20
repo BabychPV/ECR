@@ -1,6 +1,6 @@
 import type { PermitTypeListItem } from '../../api/types';
 
-/** Рядок переліку типів для тестів PM-08a; поля, що не названі, мають безпечні значення. */
+/** Row of the type list for PM-08a tests; fields that are not named have safe values. */
 export function makeType(code: string, patch: Partial<PermitTypeListItem> = {}): PermitTypeListItem {
   return {
     code,
@@ -18,7 +18,7 @@ export function makeType(code: string, patch: Partial<PermitTypeListItem> = {}):
   };
 }
 
-/** Три типи з макета: опублікований повітряний, водний зі змінами в чернетці, відходний-чернетка. */
+/** Three types from the layout: a published air one, a water one with draft changes, a waste draft. */
 export const FixtureTypes: readonly PermitTypeListItem[] = [
   makeType('AirEmission', {
     category: 'Air',

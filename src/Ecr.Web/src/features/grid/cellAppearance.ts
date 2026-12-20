@@ -4,33 +4,33 @@ import { AA, contrast } from '@/shared/theme/contrast';
 import { themeSurface } from '@/shared/theme/theme';
 
 /**
- * Оформлення колонки в живій сітці — директива
- * `docs/build/directive-registry-lookup-and-cell-style.md`, Частина B, PR
- * B2: стиль, заданий автором шаблону (`ColumnDef.StyleId`), ДОДАЄТЬСЯ до
- * вигляду комірки, а не замінює п'ять семантичних станів (`cellState.ts`).
+ * Column styling in the live grid — directive
+ * `docs/build/directive-registry-lookup-and-cell-style.md`, Part B, PR
+ * B2: the style set by the template author (`ColumnDef.StyleId`) is ADDED to
+ * the cell's look and does not replace the five semantic states (`cellState.ts`).
  *
- * ✎ `X-10`. Колір тексту й заливка автора йдуть не inline-властивостями
- * `color`/`backgroundColor`, а ЗМІННИМИ (`--ecr-cell-*`), які застосовують
- * правила `cellEditors.css`. Причини дві, і обидві виміряні на стенді:
+ * ✎ `X-10`. The author's text colour and fill go not as inline `color`/
+ * `backgroundColor` properties but as VARIABLES (`--ecr-cell-*`), which the
+ * `cellEditors.css` rules apply. There are two reasons, both measured on the stand:
  *
- *  1. Колір тексту автора підбирався під світлий Excel. Inline `color:
- *     rgb(26,26,26)` лишався таким і в темній темі — на поверхні `#242424`,
- *     тобто текст був невидимий (контраст ~1.1:1). Тепер колір рахується
- *     ДВІЧІ — під світлу й під темну поверхню — і там, де авторський колір не
- *     дає контрасту `AA.text` (4.5:1), його замінює колір тексту теми.
- *  2. Заливку автора не було видно зовсім: inline `backgroundColor` завжди
- *     переважає CSS-клас, а всі п'ять станів сигналізують саме фоном — тож її
- *     свідомо не переносили. Тепер вона застосовується правилом
- *     `:not([data-cell-state])`: комірка без стану має заливку автора, а щойно
- *     з'являється стан (незбережена, лише читання, обчислена…) — фон знову
- *     належить стану, і індикатор не ховається під кольором автора.
+ *  1. The author's text colour was chosen for light Excel. Inline `color:
+ *     rgb(26,26,26)` stayed the same in the dark theme too — on a `#242424` surface,
+ *     i.e. the text was invisible (contrast ~1.1:1). Now the colour is computed
+ *     TWICE — for the light and for the dark surface — and where the author's colour does not
+ *     give `AA.text` contrast (4.5:1), it is replaced by the theme text colour.
+ *  2. The author's fill was not visible at all: inline `backgroundColor` always
+ *     beats a CSS class, and all five states signal exactly by background — so it
+ *     was deliberately not carried over. Now it is applied by the rule
+ *     `:not([data-cell-state])`: a cell without a state has the author's fill, and as soon as
+ *     a state appears (unsaved, read-only, computed…) — the background again
+ *     belongs to the state, and the indicator is not hidden under the author's colour.
  *
- * ⚠ На заливці текст рахується окремо (`--ecr-cell-fill-fg`): заливка однакова
- * в обох темах, і текст теми (світлий у темній) на жовтій заливці був би тим
- * самим невидимим текстом, лише навпаки.
+ * ⚠ On a fill the text is computed separately (`--ecr-cell-fill-fg`): the fill is the same
+ * in both themes, and the theme text (light in dark) on a yellow fill would be the same
+ * invisible text, only the other way round.
  *
- * ⚠ `verticalAlign` не переноситься: RevoGrid-комірка — звичайний `<div>`, і
- * `vertical-align` на ньому не робить нічого без `display: table-cell`/flex.
+ * ⚠ `verticalAlign` is not carried over: a RevoGrid cell is an ordinary `<div>`, and
+ * `vertical-align` does nothing on it without `display: table-cell`/flex.
  */
 export function cellAppearanceOf(style: CellStyleDto | null | undefined): CSSProperties | undefined {
   if (style === null || style === undefined) return undefined;
@@ -47,8 +47,8 @@ export function cellAppearanceOf(style: CellStyleDto | null | undefined): CSSPro
     const onLight = readableOn(foreground, LightSurface);
     const onDark = readableOn(foreground, DarkSurface);
 
-    // ⚠ Нечитабельний на поверхні колір не задається зовсім: правило CSS тоді
-    // бере колір тексту теми (`--ecr-grid-text`), а не вгадує третій.
+    // ⚠ A colour unreadable on the surface is not set at all: the CSS rule then
+    // takes the theme text colour (`--ecr-grid-text`) rather than guessing a third.
     if (onLight !== null) css['--ecr-cell-fg-light'] = onLight;
     if (onDark !== null) css['--ecr-cell-fg-dark'] = onDark;
   }
@@ -70,14 +70,14 @@ export function cellAppearanceOf(style: CellStyleDto | null | undefined): CSSPro
 }
 
 /**
- * ЯВНИЙ колір тексту, який людина обрала в тулбарі («Колір тексту»), — діє БЕЗ перевірки контрасту.
+ * An EXPLICIT text colour the person chose in the toolbar ("Text colour") — applies WITHOUT a contrast check.
  *
- * ⛔ P1 (Land, 29.10): «колір тексту не застосовується». Причина — `cellAppearanceOf` відкидає колір, що не дає `AA.text`
- * (4.5:1) на світлій/темній поверхні, а НА ЗАЛИТІЙ комірці замінює його `bestTextOn(заливка)`: на помаранчевій заливці
- * майже жоден колір палітри не проходить 4.5:1, тож будь-який вибір мовчки скасовувався (виміряно на стенді: обраний
- * `#c00000` на `#ffc000` давав `rgb(0, 0, 0)`). Ця перевірка рятує КОЛЬОРИ АВТОРА шаблону (підібрані під світлий Excel);
- * власний вибір людини вона не має права ігнорувати — як в Excel, «Авто» (скидання) лишається способом повернути колір
- * теми. Колір умовного формату, як і раніше, сильніший (рішення Аудиту 12.10) — тоді нічого не змінюємо.
+ * ⛔ P1 (Land, 29.10): "text colour is not applied". The cause — `cellAppearanceOf` discards a colour that does not give `AA.text`
+ * (4.5:1) on the light/dark surface, and ON A FILLED cell replaces it with `bestTextOn(fill)`: on an orange fill
+ * almost no palette colour passes 4.5:1, so any choice was silently cancelled (measured on the stand: the chosen
+ * `#c00000` on `#ffc000` gave `rgb(0, 0, 0)`). This check rescues the TEMPLATE AUTHOR's COLOURS (chosen for light Excel);
+ * it has no right to ignore the person's own choice — as in Excel, "Auto" (reset) remains the way to return the theme
+ * colour. The conditional-format colour is still stronger (Audit decision 12.10) — then we change nothing.
  */
 export function withExplicitTextColour(
   appearance: CSSProperties | undefined,
@@ -92,9 +92,9 @@ export function withExplicitTextColour(
 }
 
 /**
- * Класи, якими `cellEditors.css` застосовує змінні `cellAppearanceOf` (`X-10`).
+ * Classes by which `cellEditors.css` applies the `cellAppearanceOf` variables (`X-10`).
  *
- * @returns `null` — колір і заливку автор не задавав.
+ * @returns `null` — the author set neither colour nor fill.
  */
 export function cellAppearanceClassOf(style: CellStyleDto | null | undefined): string | null {
   if (style === null || style === undefined) return null;
@@ -108,21 +108,21 @@ export function cellAppearanceClassOf(style: CellStyleDto | null | undefined): s
 }
 
 /**
- * Поверхня сітки в світлій і темній темі — те, на чому стоїть текст комірки
- * без заливки. Значення — з теми (`themeSurface`), а не свої: у темній це
- * рівно `#242424`, виміряний на живій сітці (`X-10`).
+ * The grid surface in light and dark theme — what the text of a cell
+ * without a fill stands on. Values are from the theme (`themeSurface`), not its own: in dark it is
+ * exactly `#242424`, measured on a live grid (`X-10`).
  */
 const LightSurface = themeSurface.light.body;
 export const DarkSurface = themeSurface.dark.body;
 
-/** Колір, якщо він читається на `surface` (`AA.text`); інакше `null`. */
+/** The colour, if it is readable on `surface` (`AA.text`); otherwise `null`. */
 function readableOn(color: string, surface: string): string | null {
   return contrast(color, surface) >= AA.text ? color : null;
 }
 
 /**
- * Текст теми — світлої (темний) чи темної (світлий), — що дає більший
- * контраст із заливкою автора.
+ * The theme text — light (dark theme) or dark (light theme), — whichever gives more
+ * contrast with the author's fill.
  */
 function bestTextOn(fill: string): string {
   const dark = themeSurface.light.text;
@@ -131,7 +131,7 @@ function bestTextOn(fill: string): string {
   return contrast(dark, fill) >= contrast(light, fill) ? dark : light;
 }
 
-/** `0` Left, `1` Center, `2` Right, `3` Justify — той самий код, що `StyleMapper.Horizontal`. */
+/** `0` Left, `1` Center, `2` Right, `3` Justify — the same code as `StyleMapper.Horizontal`. */
 function textAlignOf(horizontalAlign: number | null): CSSProperties['textAlign'] {
   switch (horizontalAlign) {
     case 1:
@@ -147,7 +147,7 @@ function textAlignOf(horizontalAlign: number | null): CSSProperties['textAlign']
   }
 }
 
-/** ARGB (`StyleDef.ForegroundArgb`, знак .NET `int`) → `#rrggbb`; альфа ігнорується. */
+/** ARGB (`StyleDef.ForegroundArgb`, .NET `int` sign) → `#rrggbb`; alpha is ignored. */
 function hexOfArgb(argb: number): string {
   const rgb = argb & 0x00ffffff;
 

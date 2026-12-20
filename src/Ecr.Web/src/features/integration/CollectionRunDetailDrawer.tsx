@@ -17,13 +17,13 @@ import { collectionRunErrorText } from './collectionRunMessage';
 import { t } from '@/shared/i18n';
 
 /**
- * Подробиці одного прогону збору (ФВ-5.23): помилка (якщо є) і покриті
- * інтервали (до 500, з банером усічення).
+ * Details of one collection run (FR-5.23): the error (if any) and the covered
+ * intervals (up to 500, with a truncation banner).
  *
- * ⚠ Заголовок і бейдж стану — з рядка переліку (`run`), який батько вже
- * завантажив: подробиця (`errorMessage`/`coverage`) — окремим запитом за
- * `id`, той самий поділ, що в `DataSourceDrawer` (вкладка розкладів
- * довантажується лише за відкриття, а не заголовок шухляди).
+ * ⚠ The heading and the state badge come from the list row (`run`), which the parent has already
+ * loaded: the detail (`errorMessage`/`coverage`) is a separate request by
+ * `id`, the same split as in `DataSourceDrawer` (the schedules tab
+ * loads only on opening, not the drawer heading).
  */
 export function CollectionRunDetailDrawer({
   run,
@@ -78,8 +78,8 @@ function CollectionRunDetailContent({
     <Stack gap="md" data-collection-run-detail="">
       <KeyValue items={items} />
 
-      {/* `D15-06`: текст помилки лише коли він Є — `errorMessage` не
-          показується заглушкою «помилок немає» на успішному прогоні. */}
+      {/* `D15-06`: the error text only when it EXISTS — `errorMessage` is not
+          shown as a "no errors" placeholder on a successful run. */}
       {detail.errorMessage !== null && (
         <Alert color="statusError" title={t('collectionRuns.error')} role="alert">
           <Text size="sm">{collectionRunErrorText(detail.errorMessage)}</Text>
@@ -91,8 +91,8 @@ function CollectionRunDetailContent({
           {t('collectionRuns.coverage')}
         </Text>
 
-        {/* ⚠ Банер усічення — ПЕРЕД переліком, а не після: людина має знати
-            ДО того, як почне рахувати інтервали, що частину з них не показано. */}
+        {/* ⚠ The truncation banner goes BEFORE the list, not after: the person must know
+            BEFORE they start counting intervals that some of them are not shown. */}
         {detail.coverageTruncated && (
           <Alert color="statusWarning" data-coverage-truncated="">
             {t('collectionRuns.coverageTruncated')}
@@ -106,9 +106,9 @@ function CollectionRunDetailContent({
         ) : (
           <Stack gap="xs" data-coverage-list="">
             {detail.coverage.map((interval, index) => (
-              // ⚠ Ключ — індекс: інтервали не мають власного ідентифікатора
-              // сервера, а порядок (за зростанням) стабільний для одного
-              // прогону й не переставляється переліком.
+              // ⚠ The key is the index: intervals have no server identifier of their own,
+              // and the order (ascending) is stable for one
+              // run and is not rearranged by the list.
               <Text key={index} size="xs" ff="monospace">
                 <Timestamp value={interval.coveredFrom} /> – <Timestamp value={interval.coveredTo} />
               </Text>
@@ -131,7 +131,7 @@ function RangeValue({ run }: { readonly run: CollectionRunView }): JSX.Element {
 function durationValue(durationMs: number | null): string | null {
   if (durationMs === null) return null;
 
-  // ✎ U-7 (аудит 2026-11, UX-11/D15-09): число мовою інтерфейсу («12,3» у ru/kz), а не `toFixed` з крапкою.
+  // ✎ U-7 (audit 2026-11, UX-11/D15-09): the number in the interface language ("12,3" in ru/kz), not `toFixed` with a dot.
   return t('collectionRuns.durationSeconds', {
     value: formatNumber(durationMs / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
   });

@@ -8,9 +8,9 @@ import { cellKey, markPendingRejected, pendingSlice, putPendingEdit, resetPendin
 import type { PendingEdit } from '../useCellPatch';
 
 /**
- * bfcache: після «Піти» + «Назад» сторінка відновлюється з правками, що вже поїхали маячком, зі старою
- * версією - наступне збереження дало б `409`. На `pageshow` з `persisted` поїхавше знімається зі
- * сховища (лише незмінене), зрізи інвалідуються; правки ПІСЛЯ маячка й утримані лишаються.
+ * bfcache: after "Leave" + "Back" the page is restored with edits that already went out via beacon, with the old
+ * version - the next save would give `409`. On `pageshow` with `persisted` what went out is removed from the
+ * store (only if unchanged), slices are invalidated; edits made AFTER the beacon and held ones stay.
  */
 
 const sent: PendingEdit = { rowKey: 'r1', columnCode: 'C1', value: 5, isEmpty: false, baseVersion: 'v1' };

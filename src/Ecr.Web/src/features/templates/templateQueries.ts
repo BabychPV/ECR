@@ -3,17 +3,17 @@ import { queryKeys } from '@/api/queryKeys';
 import type { TemplateSummary, TemplateVersionSummary } from '@/api/types';
 
 /*
- * ⛔ PSS-19c: єдиний опис запитів «усі шаблони» і «усі версії шаблону» — ключ + `queryFn` разом (як `projectsQuery`,
- * AN-91 / L8-10). Ключі `queryKeys.templates.list()` / `versionsOf(id)` читали десяток екранів, кожен зі своїм
- * `queryFn` і `?limit=100`: 101-й шаблон чи версія мовчки не існували для вибору, а спільний ключ означав, що
- * хто перший прочитав, той і визначив, що побачать інші. Сторож — `templateQueries.guard.test.ts`.
+ * ⛔ PSS-19c: a single description of the "all templates" and "all template versions" queries — the key + `queryFn` together (like `projectsQuery`,
+ * AN-91 / L8-10). The keys `queryKeys.templates.list()` / `versionsOf(id)` were read by a dozen screens, each with its own
+ * `queryFn` and `?limit=100`: the 101st template or version silently did not exist for the choice, and the shared key meant that
+ * whoever read first determined what the others would see. The guard is `templateQueries.guard.test.ts`.
  *
- * ⚠ `fetchAllPages` — ледачим `import()` (рецензія L10, M3): опис запиту статично тягнуть маршрути на межі бюджету
- * `D-132` (`TemplateVersionPage` — 249,6 КБ при межі 250), а сам прохід сторінками потрібен лише в мить читання,
- * яке й так асинхронне. Чанк спільний і після першого читання — у кеші браузера.
+ * ⚠ `fetchAllPages` — by a lazy `import()` (review L10, M3): the query description is statically pulled by routes at the budget edge
+ * `D-132` (`TemplateVersionPage` — 249.6 KB with the 250 limit), while the page walk itself is needed only at the moment of reading,
+ * which is asynchronous anyway. The chunk is shared and after the first read — in the browser cache.
  */
 
-/** `GET /api/v1/templates` — усі сторінки (`fetchAllPages`), під ключем `queryKeys.templates.list()`. */
+/** `GET /api/v1/templates` — all pages (`fetchAllPages`), under the key `queryKeys.templates.list()`. */
 export const templatesListQuery = {
   queryKey: queryKeys.templates.list(),
   queryFn: async ({ signal }: { signal?: AbortSignal }): Promise<CursorPage<TemplateSummary>> =>
@@ -21,10 +21,10 @@ export const templatesListQuery = {
 } as const;
 
 /**
- * `GET /api/v1/templates/{id}/versions` — усі версії шаблону, під ключем `queryKeys.templates.versionsOf(id)`.
+ * `GET /api/v1/templates/{id}/versions` — all template versions, under the key `queryKeys.templates.versionsOf(id)`.
  *
- * ⚠ `templateId` приймає `undefined` (шаблон ще не обрано) — як і сам ключ; запит тоді вимикає викликач
- * (`enabled`), а не цей опис.
+ * ⚠ `templateId` accepts `undefined` (no template chosen yet) — like the key itself; the request is then disabled by the caller
+ * (`enabled`), not by this description.
  */
 export function templateVersionsQuery(templateId: number | undefined) {
   return {

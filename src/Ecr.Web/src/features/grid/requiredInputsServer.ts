@@ -3,9 +3,9 @@ import { apiFetch, EcrApiError } from '@/api/client';
 import type { components } from '@/api/schema';
 
 /**
- * ✎ DOCUX L6-клієнт (контракт doc-ux-server): порожні обов'язкові входи методологій таблиці — з СЕРВЕРА, по ВСІХ рядках
- * (і тих, яких людина не правила), і для таблиць, ще не змонтованих прокруткою. Модель сітки (`needsInput.ts`) лишається
- * для миттєвого відгуку під час введення; цей перелік — правда для лічильника, F8 і «Submit».
+ * ✎ DOCUX L6 client (doc-ux-server contract): empty required methodology inputs of a table — from the SERVER, across ALL rows
+ * (including those the person did not edit), and for tables not yet mounted by scrolling. The grid model (`needsInput.ts`) stays
+ * for instant feedback while typing; this list is the truth for the counter, F8 and "Submit".
  */
 export type RequiredInputs = components['schemas']['RequiredInputsDto'];
 export type RequiredInputCellDto = components['schemas']['RequiredInputCellDto'];
@@ -19,8 +19,8 @@ export function getRequiredInputs(documentId: number, tableInstanceId: number): 
 }
 
 /**
- * Після збереження рядків: перечитати перелік таблиці, якщо збережений рядок у ньому є (заповнили вимогу). Інші
- * збереження запиту не дають — автозбереження не платить переліком за кожну правку.
+ * After saving rows: re-read the table's list if the saved row is in it (the requirement was filled). Other
+ * saves do not trigger a request — autosave does not pay for the list on every edit.
  */
 export function refreshRequiredInputsAfterSave(
   queryClient: QueryClient,
@@ -33,15 +33,15 @@ export function refreshRequiredInputsAfterSave(
   const cached = queryClient.getQueryData<RequiredInputs>(key);
   if (cached === undefined) return;
   const saved = new Set(rowKeys);
-  // ✎ R3 row-active-condition F2 (AC-5): зміна статусу (Running ↔ Inactive) змінює, ЧИ рядок рахується, — перелік
-  // перечитується одразу, навіть якщо рядка в ньому не було (Inactive → Running повертає «Required» без ручного Refresh).
+  // ✎ R3 row-active-condition F2 (AC-5): a status change (Running ↔ Inactive) changes WHETHER the row counts — the list
+  // is re-read at once, even if the row was not in it (Inactive → Running brings back "Required" without a manual Refresh).
   const exclusion = new Set(cached.exclusionColumns ?? []);
   if (cached.cells.some((cell) => saved.has(cell.rowKey)) || columnCodes.some((code) => exclusion.has(code))) {
     void queryClient.invalidateQueries({ queryKey: key, exact: true });
   }
 }
 
-/** Відмова подання через порожні обов'язкові входи (`ECR-SUB-4221` validationBlocked / `ECR-CALC-0437`). */
+/** Submit refusal because of empty required inputs (`ECR-SUB-4221` validationBlocked / `ECR-CALC-0437`). */
 export function isRequiredInputsRefusal(error: unknown): boolean {
   if (!(error instanceof EcrApiError)) return false;
   const code = error.problem.errorCode;
@@ -50,7 +50,7 @@ export function isRequiredInputsRefusal(error: unknown): boolean {
   return code === 'ECR-CALC-0437' || (code === 'ECR-SUB-4221' && typeof messageKey === 'string' && messageKey.includes('validationBlocked'));
 }
 
-/** Перечитати переліки всіх таблиць документа (після відмови сервера в поданні). */
+/** Re-read the lists of all tables of the document (after the server refused the submit). */
 export function refreshAllRequiredInputs(queryClient: QueryClient, documentId: number): Promise<void> {
   return queryClient.invalidateQueries({ queryKey: ['required-inputs', documentId] });
 }

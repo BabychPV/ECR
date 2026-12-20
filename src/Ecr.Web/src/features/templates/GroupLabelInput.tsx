@@ -6,12 +6,12 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import type { LocalizedValue } from '@/shared/ui/LocalizedInput';
 
 /**
- * Назва групи заголовка: поле ПОТОЧНОЇ мови інтерфейсу на виду, решта мов — згорнуто під «Other languages».
- * Той самий словник мов, що в `LocalizedInput` (реєстр `GET /api/v1/languages`), але без трьох-чотирьох
- * полів на кожну групу дерева: діалог із шістьма групами інакше займає кілька екранів.
+ * The heading group name: the field of the CURRENT interface language in view, the other languages — collapsed under "Other languages".
+ * The same language dictionary as in `LocalizedInput` (the `GET /api/v1/languages` registry), but without three or four
+ * fields for every tree group: a dialog with six groups would otherwise take several screens.
  *
- * ⚠ Порожня мова не потрапляє у значення (як у `LocalizedInput`): `{"en":"X","ru":""}` — це не «російською
- * порожньо». Згорнуті поля, у яких вже є текст, показують лічильник на кнопці.
+ * ⚠ An empty language does not get into the value (as in `LocalizedInput`): `{"en":"X","ru":""}` is not "in Russian
+ * empty". Collapsed fields that already have text show a counter on the button.
  */
 export function GroupLabelInput({
   value,

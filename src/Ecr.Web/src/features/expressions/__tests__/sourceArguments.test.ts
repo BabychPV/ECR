@@ -5,11 +5,11 @@ import { sourceArgumentAt, sourceArgumentOptions, type SourceTemplateOption } fr
 import { scriptCompletions } from '../../methodologyScript/scriptCompletion';
 
 /**
- * ✎ hse400-direct-ref P1 (AC-5, людина 30.11: «через селект в редакторі»): вибір аргументів `DOCVALUE` — шаблон-джерело →
- * таблиця його поточної версії → рядок — у НАЯВНИХ автодоповненнях формул шаблону і скриптів методологій.
+ * ✎ hse400-direct-ref P1 (AC-5, human 30.11: "via a select in the editor"): choosing `DOCVALUE` arguments - source template →
+ * the table of its current version → row - in the EXISTING autocompletions of template formulas and methodology scripts.
  *
- * Мутаційний доказ: у `completionAt` перенести `sourceArgumentAt` ПІСЛЯ перевірки «усередині рядка» — червоніють тести
- * формул (у літералі підказок більше немає).
+ * Mutation proof: in `completionAt` move `sourceArgumentAt` AFTER the "inside a string" check - the formula
+ * tests go red (there are no hints in the literal any more).
  */
 
 const sources: SourceTemplateOption[] = [

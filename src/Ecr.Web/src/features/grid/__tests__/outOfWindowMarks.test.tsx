@@ -19,11 +19,11 @@ import {
 } from '../outOfWindowMarks';
 
 /**
- * `ФВ-2.16`, `D-239`: значок «правка поза вікном» на комірці сітки.
+ * `FR-2.16`, `D-239`: the "edit outside the window" badge on a grid cell.
  *
- * ⚠ Ланцюг доводиться від відповіді `PATCH` до атрибутів комірки: адреси з
- * `PatchCellsResponse.outOfWindow` → `outOfWindowMarks.ts` (через `import()` у
- * `applyPatchLocally`) → клас, атрибут і підказка в `gridColumns`.
+ * ⚠ The chain is proven from the `PATCH` response to the cell attributes: addresses from
+ * `PatchCellsResponse.outOfWindow` → `outOfWindowMarks.ts` (via `import()` in
+ * `applyPatchLocally`) → class, attribute and hint in `gridColumns`.
  */
 
 function column(overrides: Partial<ColumnDto> = {}): ColumnDto {
@@ -167,7 +167,7 @@ describe('applyPatchLocally → позначки поза вікном', () => {
     applyPatchLocally(client, request, response(null));
     applyPatchLocally(client, request, response(undefined));
 
-    // ⚠ Дати шанс ймовірному `import()` завершитися, перш ніж стверджувати «нічого».
+    // ⚠ Give a probable `import()` a chance to finish before asserting "nothing".
     await import('../outOfWindowMarks');
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(outOfWindowMarksOf(7, 202609).size).toBe(0);
@@ -187,7 +187,7 @@ describe('useOutOfWindowMarks', () => {
   });
 
   it('позначки зрізу видно без жодного PATCH — тобто після перезавантаження', () => {
-    // ⛔ Мутація «ігнорувати fromSlice» (стан до ФВ-2.16 у зрізі) лишає набір порожнім.
+    // ⛔ The mutation "ignore fromSlice" (the state before FR-2.16 in the slice) leaves the set empty.
     const { result } = renderHook(() => useOutOfWindowMarks(7, 202609, ['R2:C1']));
     expect([...result.current]).toEqual(['R2:C1']);
 
@@ -202,8 +202,8 @@ describe('useOutOfWindowMarks', () => {
 
     rerender();
 
-    // ⚠ Сітка мемоізує колонки за посиланням: новий Set на кожен рендер
-    // перебудовував би їх без причини.
+    // ⚠ The grid memoizes columns by reference: a new Set on every render
+    // would rebuild them for no reason.
     expect(result.current).toBe(first);
   });
 });

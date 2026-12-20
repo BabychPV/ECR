@@ -5,8 +5,8 @@ import { exactDecimal } from '../RawPointsTable';
 import type { RawSeriesView } from '../api';
 
 /**
- * D-463: моделі «Даних з PI» без DOM — пресети вікна, сегменти графіка (розрив на порожніх кошиках), найближчий
- * кошик і показ десяткового рядка без хвостових нулів.
+ * D-463: «PI data» models without DOM — window presets, chart segments (a break on empty buckets), nearest
+ * bucket and showing a decimal string without trailing zeros.
  */
 describe('пресети вікна', () => {
   const now = new Date('2026-10-31T12:00:20.000Z');
@@ -42,9 +42,9 @@ describe('модель графіка', () => {
     buckets: [
       { startUtc: '2026-01-01T00:00:00Z', points: 2, min: '1', max: '3', avg: '2' },
       { startUtc: '2026-01-01T01:00:00Z', points: 1, min: '4', max: '4', avg: '4' },
-      // 02:00–04:00 — прогалина: лінія мусить розірватися.
+      // 02:00–04:00 — a gap: the line must break.
       { startUtc: '2026-01-01T04:00:00Z', points: 2, min: '-5', max: '10', avg: '2.5' },
-      // Кошик без числових точок (лише текст) — на графік не йде.
+      // A bucket without numeric points (text only) does not go to the chart.
       { startUtc: '2026-01-01T05:00:00Z', points: 1, min: null, max: null, avg: null },
     ],
   };

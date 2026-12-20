@@ -4,26 +4,26 @@ import { t } from '@/shared/i18n';
 import { overridesFormula } from './formulaOverride';
 
 /**
- * Права по комірках приходять **із сервера** і показуються, а не вгадуються.
+ * Cell permissions come **from the server** and are displayed, not guessed.
  *
- * ⚠ Клієнт не повторює правил доступу. Спроба порахувати їх тут дала б другу
- * реалізацію RBAC, стану періоду і статусу документа — і рано чи пізно вона
- * показала б комірку редагованою там, де сервер відмовить, або сірою там, де
- * дозволить. Обидва випадки виглядають як помилка системи, а не як права.
+ * ⚠ The client does not repeat the access rules. An attempt to compute them here would yield a second
+ * implementation of RBAC, period state and document status, and sooner or later it would
+ * show a cell as editable where the server will refuse, or greyed out where it
+ * will allow. Both cases look like a system error, not like permissions.
  */
 
 /**
- * Чому комірку не можна редагувати.
+ * Why the cell cannot be edited.
  *
- * ⛔ Перелік **дослівно повторює** `Ecr.Domain.Enums.EditDenyReason`, і це
- * перевіряє архітектурний тест
- * `Кожна_причина_заборони_має_підказку_на_клієнті`. До аудиту (`A7-02`) тут
- * було п'ять власних назв, з яких три не збігалися з серверними
- * (`ReadOnlyColumn` проти `ColumnReadOnly`, `Calculated` проти
- * `CalculatedCell`, вигаданий `Orphaned`). Наслідок: **жодна** причина не
- * розпізнавалася, усі падали в запасний варіант, і користувач на кожну сіру
- * комірку бачив «немає права» — навіть коли причина була в закритому періоді
- * або в поданому документі.
+ * ⛔ The list **repeats verbatim** `Ecr.Domain.Enums.EditDenyReason`, and this is
+ * verified by the architecture test
+ * `Кожна_причина_заборони_має_підказку_на_клієнті`. Before the audit (`A7-02`) there
+ * were five own names here, three of which did not match the server ones
+ * (`ReadOnlyColumn` vs `ColumnReadOnly`, `Calculated` vs
+ * `CalculatedCell`, an invented `Orphaned`). Consequence: **no** reason
+ * was recognized, all fell into the fallback, and for every grey
+ * cell the user saw "no permission", even when the reason was a closed period
+ * or a submitted document.
  */
 export type DenyReason =
   | 'NoGrant'
@@ -49,27 +49,27 @@ export type DenyReason =
   | 'RowLocked'
   | 'DependentMonthsLocked';
 
-/** Рішення про комірку. */
+/** Decision about the cell. */
 export interface CellDecision {
   editable: boolean;
   reason: DenyReason | null;
-  /** Текст для підказки; порожній, якщо редагування дозволене. */
+  /** Tooltip text; empty if editing is allowed. */
   hint: string;
 }
 
 const Editable: CellDecision = { editable: true, reason: null, hint: '' };
 
 /**
- * Ключі текстів причин.
+ * Keys of the reason texts.
  *
- * ⚠ Підказка називає ПРИЧИНУ, а не «недоступно». Користувач, який бачить сіру
- * комірку без пояснення, іде до адміністратора, а той — до розробника; це
- * дорожче за будь-який рядок тексту.
+ * ⚠ The tooltip names the REASON, not "unavailable". A user who sees a grey
+ * cell without explanation goes to the administrator, who goes to the developer; this is
+ * more expensive than any line of text.
  *
- * ⛔ Тут КЛЮЧІ, а не тексти. До `A7-12` таблиця містила готові українські
- * рядки — тобто словник у бандлі, який D-95 забороняє прямо: додати мову
- * означало б перезібрати клієнт. Значення приходять із каталогу разом з
- * рештою інтерфейсу.
+ * ⛔ These are KEYS, not texts. Before `A7-12` the table contained ready-made Ukrainian
+ * strings, i.e. a dictionary in the bundle, which D-95 directly forbids: adding a language
+ * would mean rebuilding the client. The values come from the catalog together with
+ * the rest of the interface.
  */
 const Hints: Record<DenyReason, string> = {
   NoGrant: 'deny.NoGrant',
@@ -92,28 +92,28 @@ const Hints: Record<DenyReason, string> = {
   AssignmentValidated: 'deny.AssignmentValidated',
   AssignmentExpired: 'deny.AssignmentExpired',
   NotAssignedToYou: 'deny.NotAssignedToYou',
-  // ✎ B75: рядок заблоковано на проміжок дат іншою людиною.
+  // ✎ B75: the row is locked for a date range by another person.
   RowLocked: 'deny.RowLocked',
-  // ✎ B79: від загального стовпця залежать розрахунки затверджених місяців.
+  // ✎ B79: calculations of approved months depend on the shared column.
   DependentMonthsLocked: 'deny.DependentMonthsLocked',
 };
 
-/** Ключ комірки у словнику прав, який віддає сервер. */
+/** Cell key in the permissions dictionary that the server returns. */
 export function cellKey(rowKey: string, columnCode: string): string {
   return `${rowKey}:${columnCode}`;
 }
 
 /**
- * Рядок із ключа комірки — обернене до `cellKey`.
+ * Row from the cell key: the inverse of `cellKey`.
  *
- * ⛔ Живе РЯДОМ із `cellKey`, а не на місці використання: два визначення того,
- * як склеєний ключ, розійшлися б на першій же зміні роздільника, і розійшлися
- * б мовчки — обернене перетворення на неправильному ключі не падає, воно
- * просто повертає не той рядок.
+ * ⛔ Lives NEXT TO `cellKey`, not at the place of use: two definitions of
+ * how the key is joined would diverge on the very first change of the separator, and would diverge
+ * silently, since the inverse transform on a wrong key does not fail, it
+ * simply returns the wrong row.
  *
- * ⚠ Ділиться за ПЕРШИМ роздільником: `rowKey` — GUID у форматі `N` (сервер
- * видає його сам, `ФВ-3.2`), двокрапки в ньому не буває, а от код колонки
- * теоретично може містити що завгодно, і хвіст має лишитися хвостом.
+ * ⚠ Splits on the FIRST separator: `rowKey` is a GUID in `N` format (the server
+ * issues it itself, `FR-3.2`), it has no colons, whereas a column code
+ * can theoretically contain anything, and the tail must remain the tail.
  */
 export function rowKeyOfCellKey(key: string): string {
   const separator = key.indexOf(':');
@@ -122,34 +122,34 @@ export function rowKeyOfCellKey(key: string): string {
 }
 
 /**
- * Рішення про комірку.
+ * Decision about the cell.
  *
- * ⛔ Q-191 (аудит фази 2). Порядок перевірок значущий, і до цього виправлення
- * він був ПЕРЕВЕРНУТИЙ відносно сервера: клієнт питав «обчислена колонка?»/
- * «read-only колонка?» ЛОКАЛЬНО й ПЕРШИМ, а серверний `slice.cellPermissions`
- * (де `EditRules.CanEdit` уже виніс причину за повною чергою — симуляція →
- * архів проєкту → архівація → період → вікно доступу → стан аркуша → лише
- * ПОТІМ обчислена колонка → read-only колонка → read-only рядок) дивився
- * ОСТАННІМ. Наслідок: поданий документ або архівований проєкт на обчислюваній
- * комірці показував «комірка обчислюється системою» — правда локально, але
- * не та причина, що насправді стоїть вище в черзі сервера. Не діра в доступі
- * (`PatchCellsHandler` однаково перевіряє `CanEdit` на сервері незалежно від
- * підказки), але користувачу показували не ту загадку.
+ * ⛔ Q-191 (phase 2 audit). The order of checks matters, and before this fix
+ * it was INVERTED relative to the server: the client asked "calculated column?"/
+ * "read-only column?" LOCALLY and FIRST, while the server `slice.cellPermissions`
+ * (where `EditRules.CanEdit` already resolved the reason through the full queue: simulation ->
+ * project archive -> archiving -> period -> access window -> sheet state -> only
+ * THEN calculated column -> read-only column -> read-only row) was looked at
+ * LAST. Consequence: a submitted document or an archived project on a calculated
+ * cell showed "the cell is calculated by the system", true locally, but
+ * not the reason that actually stands higher in the server queue. Not an access hole
+ * (`PatchCellsHandler` checks `CanEdit` on the server regardless of
+ * the tooltip), but the user was shown the wrong riddle.
  *
- * Правильний порядок: СЕРВЕРНИЙ словник — джерело істини і перевіряється
- * ПЕРШИМ, бо він уже враховує повну чергу `CanEdit`. Локальна евристика
- * (`CalculatedCell`/`ColumnReadOnly`) лишається лише як ЗАПАСНИЙ варіант для
- * комірки, якої немає в словнику (сервер віддає лише відхилення — див. нижче)
- * — інакше власник усіх прав на щойно завантаженому зрізі бачив би «немає
- * права» на комірці, яку не може редагувати ніхто.
+ * The correct order: the SERVER dictionary is the source of truth and is checked
+ * FIRST, because it already accounts for the full `CanEdit` queue. The local heuristic
+ * (`CalculatedCell`/`ColumnReadOnly`) remains only as a FALLBACK for a
+ * cell that is not in the dictionary (the server returns only deviations, see below)
+ * otherwise the owner of all rights on a freshly loaded slice would see "no
+ * permission" on a cell that nobody can edit.
  */
 export function decide(slice: TableSliceDto, rowKey: string, column: ColumnDto): CellDecision {
   const permission = slice.cellPermissions[cellKey(rowKey, column.code)];
 
-  // ⚠ Відсутність запису — це ДОЗВІЛ. Сервер віддає лише відхилення: словник
-  // на 500×60 із дозволами на кожну комірку важив би більше за самі дані.
-  // `'None'` трактується так само: це явний дозвіл від сервера, а не «немає
-  // даних» — і те, і те означає «дивись локальну евристику нижче».
+  // ⚠ A missing entry means ALLOW. The server returns only deviations: a 500×60
+  // dictionary with permissions for every cell would weigh more than the data itself.
+  // `'None'` is treated the same way: it is an explicit permission from the server, not "no
+  // data", and both mean "look at the local heuristic below".
   if (permission !== undefined && permission !== 'None') {
     const reason = reasonOf(permission);
     if (reason === 'DependentMonthsLocked') {
@@ -165,8 +165,8 @@ export function decide(slice: TableSliceDto, rowKey: string, column: ColumnDto):
   }
 
   if (column.dataType === 'Formula' || column.dataType === 'Calculated') {
-    // ✎ D-461: сервер зняв `CalculatedCell` (право `Document.OverrideFormula` + формула дозволяє або комірка вже
-    // ручна) — запису в словнику немає, і локальна евристика не має повертати відмову назад.
+    // ✎ D-461: the server removed `CalculatedCell` (the `Document.OverrideFormula` right + the formula allows, or the cell is already
+    // manual), so there is no entry in the dictionary, and the local heuristic must not return the denial.
     return overridesFormula(slice, rowKey, column.code) ? Editable : deny('CalculatedCell');
   }
 
@@ -176,23 +176,23 @@ export function decide(slice: TableSliceDto, rowKey: string, column: ColumnDto):
 }
 
 /**
- * Причина, яку віддав сервер.
+ * The reason returned by the server.
  *
- * ⛔ Невідома назва НЕ означає «можна» і не означає «немає права»: це нова
- * причина, якої клієнт ще не знає. Показати замість неї «немає права» —
- * збрехати користувачеві; тому запасний варіант має власний текст, а
- * архітектурний тест не дає переліку розійтися з сервером.
+ * ⛔ An unknown name does NOT mean "allowed" and does not mean "no permission": it is a new
+ * reason the client does not know yet. Showing "no permission" instead
+ * would be lying to the user; therefore the fallback has its own text, and the
+ * architecture test prevents the list from diverging from the server.
  */
 function reasonOf(permission: string): DenyReason | null {
   return permission in Hints ? (permission as DenyReason) : null;
 }
 
 /**
- * Текст причини заборони за її серверною назвою — або `null` для невідомої.
+ * Text of the deny reason by its server name, or `null` for an unknown one.
  *
- * ⚠ Той самий текст, що в підказці сірої комірки: відмова прев'ю імпорту
- * (`deny.<EditDenyReason>`, `V-10`) і сіра комірка сітки — одна й та сама
- * причина, і двох формулювань в неї бути не повинно.
+ * ⚠ The same text as in the grey cell tooltip: the import preview refusal
+ * (`deny.<EditDenyReason>`, `V-10`) and the grey grid cell are one and the same
+ * reason, and there must not be two wordings for it.
  */
 export function denyText(reason: string): string | null {
   const known = reasonOf(reason);
@@ -201,20 +201,20 @@ export function denyText(reason: string): string | null {
 }
 
 /**
- * Причина, через яку людина не може додати рядок (D9, приймальна Land): у КОЖНІЙ
- * вхідній комірці зрізу (усі колонки × усі рядки) сервер відхилив правку саме за грантом. Тоді кнопка «Add row»
- * лише обіцяла б те, що сервер відхилить, — вона вимикається з тією самою підказкою,
- * що й сіра комірка.
+ * The reason a person cannot add a row (D9, Land acceptance): in EVERY
+ * input cell of the slice (all columns x all rows) the server rejected the edit precisely by grant. Then the "Add row" button
+ * would only promise what the server will reject; it is disabled with the same tooltip
+ * as the grey cell.
  *
- * ⚠ Клієнт не вгадує права: висновок лише з `cellPermissions` самого сервера. Порожня
- * таблиця (немає рядків, на які сервер міг би відповісти) — `null`: кнопка лишається,
- * а відмову сервера покаже `useAddRow` локалізованим текстом.
+ * ⚠ The client does not guess permissions: the conclusion is drawn only from the server's own `cellPermissions`. An empty
+ * table (no rows the server could answer for) gives `null`: the button stays,
+ * and the server's refusal will be shown by `useAddRow` with a localized text.
  */
 export function addRowDenialOf(slice: TableSliceDto): { reason: DenyReason; hint: string } | null {
   if (slice.rows.length === 0) return null;
 
-  // ⚠ Сервер вирішує на рівні РЯДКА (`CanCreateRowsAsync`), а гранти бувають на колонку: достатньо
-  // одного дозволеного грантом поля будь-якої вхідної колонки, щоб кнопка лишилась активною.
+  // ⚠ The server decides at the ROW level (`CanCreateRowsAsync`), while grants are per column: it is enough to have
+  // one field of any input column allowed by grant for the button to stay active.
   const columns = slice.columns.filter(
     (candidate) => candidate.dataType !== 'Formula' && candidate.dataType !== 'Calculated' && !candidate.isReadOnly,
   );
@@ -233,22 +233,22 @@ export function addRowDenialOf(slice: TableSliceDto): { reason: DenyReason; hint
   return found === null ? null : { reason: found, hint: deny(found).hint };
 }
 
-/** ✎ B79 (квіз 16.11): аркуш, чиї затверджені місяці залежать від стовпця (`dependentMonths` зрізу, `sheets` відмови 403). */
+/** ✎ B79 (quiz 16.11): a sheet whose approved months depend on a column (`dependentMonths` of the slice, `sheets` of the 403 refusal). */
 export interface DependentMonthsBlock {
   readonly sheetCode: string;
-  /** Ключі періодів `Рік*100+№`. */
+  /** Period keys `Year*100+No`. */
   readonly months: readonly number[];
 }
 
-/** Аркуші й місяці, що замикають колонку зрізу (`dependentMonths`); порожньо — немає. */
+/** Sheets and months that lock the slice column (`dependentMonths`); empty means none. */
 export function dependentMonthsOf(slice: TableSliceDto, columnCode: string): readonly DependentMonthsBlock[] {
   return slice.dependentMonths?.[columnCode] ?? [];
 }
 
 /**
- * ✎ B79 (квіз 16.11, людина: «і користувач має побачити чому»): «SHEET_B: березень; SHEET_C: січень, квітень» — аркуші,
- * чиї ЗАТВЕРДЖЕНІ місяці залежать від стовпця; назви місяців — з каталогу (`periods.month.N`), без нового ключа.
- * Порожньо — аркушів немає (підказка лишається звичайною).
+ * ✎ B79 (quiz 16.11, human: "and the user must see why"): "SHEET_B: March; SHEET_C: January, April", sheets
+ * whose APPROVED months depend on the column; month names come from the catalog (`periods.month.N`), no new key.
+ * Empty means there are no sheets (the tooltip stays ordinary).
  */
 export function dependentMonthsDetail(blocks: readonly DependentMonthsBlock[]): string {
   return blocks
@@ -258,25 +258,25 @@ export function dependentMonthsDetail(blocks: readonly DependentMonthsBlock[]): 
 }
 
 function deny(reason: DenyReason): CellDecision {
-  // ⚠ Текст береться в момент рішення, а не при завантаженні модуля: каталог
-  // приходить із сервера пізніше за імпорти, і таблиця, обчислена наперед,
-  // назавжди зафіксувала б самі ключі.
+  // ⚠ The text is taken at decision time, not at module load: the catalog
+  // arrives from the server later than the imports, and a table computed in advance would
+  // permanently freeze the keys themselves.
   return { editable: false, reason, hint: t(Hints[reason]) };
 }
 
 /**
- * Чи потребує комірка явного підтвердження перед правкою (`ФВ-2.16`, `#43`).
+ * Whether the cell needs explicit confirmation before editing (`FR-2.16`, `#43`).
  *
- * ⛔ `AllowWithConfirmation` — ТРЕТЯ поведінка `ФВ-2.16`, окрема від
- * `ReadOnly`/`Hide` (комірка заборонена, тут і не буде) і від `Warn`
- * (позначка після факту, тут окреме питання). До цієї функції клієнт узагалі
- * не мав звідки дізнатися, що комірка — саме ця, дозволена, — вимагає
- * підтвердження: сервер віддавав лише відхилення (`cellPermissions`), а
- * дозволена комірка без запису в цьому словнику виглядала так само, як і
- * будь-яка інша дозволена.
+ * ⛔ `AllowWithConfirmation` is the THIRD behavior of `FR-2.16`, separate from
+ * `ReadOnly`/`Hide` (the cell is denied, and here it will not be) and from `Warn`
+ * (a mark after the fact, here a separate question). Before this function the client had no way
+ * to learn that this particular allowed cell requires
+ * confirmation: the server returned only deviations (`cellPermissions`), and
+ * an allowed cell with no entry in this dictionary looked the same as any
+ * other allowed one.
  *
- * ⚠ Повертає ПОЯСНЕННЯ, а не `boolean`: діалог підтвердження без причини —
- * та сама загадка, від якої застерігає коментар над `DenyReason` вище.
+ * ⚠ Returns an EXPLANATION, not a `boolean`: a confirmation dialog without a reason is
+ * the same riddle the comment above `DenyReason` warns against.
  */
 export function confirmationOf(
   slice: TableSliceDto,
@@ -287,8 +287,8 @@ export function confirmationOf(
 }
 
 /**
- * Комірки пакета (вставка, протягування), що вимагають підтвердження
- * (`ФВ-2.16`) — один діалог на пакет називає саме їхню кількість.
+ * Cells of the package (paste, drag) that require confirmation
+ * (`FR-2.16`): one dialog per package names exactly their count.
  */
 export function cellsNeedingConfirmation<T extends { rowKey: string; columnCode: string }>(
   slice: TableSliceDto,
@@ -298,10 +298,10 @@ export function cellsNeedingConfirmation<T extends { rowKey: string; columnCode:
 }
 
 /**
- * Сторож для вставки: повертає причину відмови або <c>null</c>.
+ * Guard for paste: returns the denial reason or <c>null</c>.
  *
- * Це той самий предикат, який використовує планувальник вставки — щоб
- * «комірка сіра» і «сюди не вставиться» ніколи не розходилися.
+ * This is the same predicate used by the paste planner, so that
+ * "the cell is grey" and "paste will not go here" never diverge.
  */
 export function guardOf(slice: TableSliceDto): (rowKey: string, columnCode: string) => string | null {
   const columns = new Map(slice.columns.map((column) => [column.code, column]));

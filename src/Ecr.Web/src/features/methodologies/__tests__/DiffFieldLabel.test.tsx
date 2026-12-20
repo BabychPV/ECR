@@ -5,11 +5,11 @@ import { DiffFieldLabel } from '@/features/methodologies/DiffFieldLabel';
 import { testTheme } from '@/test/render';
 
 /**
- * Назви полів порівняння версій методології.
+ * Field names of the methodology version comparison.
  *
- * ⚠ Перелік нижче — копія `MethodologyDiffFields.All` для перевірки розмітки;
- * повноту проти сервера й сіду стереже `MethodologyDiffFieldCatalogTests`
- * (Architecture), а не цей файл.
+ * ⚠ The list below is a copy of `MethodologyDiffFields.All` for markup verification;
+ * completeness against the server and the seed is guarded by `MethodologyDiffFieldCatalogTests`
+ * (Architecture), not by this file.
  */
 const Fields = [
   'expression',

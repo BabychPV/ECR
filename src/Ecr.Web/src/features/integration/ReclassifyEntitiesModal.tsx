@@ -9,9 +9,9 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { reclassifySourceEntities, SourceEntitiesQueryKey } from './sourceEntityApi';
 
 /**
- * Причина зі звіту перекласифікації — людською мовою.
+ * The reason from the reclassification report — in human language.
  *
- * ⚠ Кожен `t()` — з літералом: сторож `EndpointCoverageTests` має бачити ключі в тексті, а не в змінній.
+ * ⚠ Every `t()` — with a literal: the `EndpointCoverageTests` guard must see the keys in the text, not in a variable.
  */
 function reasonText(reason: string): string {
   switch (reason) {
@@ -37,10 +37,10 @@ function reasonText(reason: string): string {
 }
 
 /**
- * «Класифікувати наявні сутності» (`D-597`, AC-R): пробний прогін → таблиця «код, було → стане, чому» → «Застосувати».
- * Режим «Повернути в елементи» — зворотна дія (огляд #1092) тим самим шляхом: пробний прогін, потім запис.
+ * "Classify existing entities" (`D-597`, AC-R): a dry run → a table "code, was → will be, why" → "Apply".
+ * The "Return to elements" mode is the reverse action (review #1092) the same way: a dry run, then the write.
  *
- * ⛔ Власник монтує вікно лише відкритим: пробний прогін іде при монтуванні, і закрите вікно не ходить на сервер.
+ * ⛔ The owner mounts the window only when open: the dry run happens on mount, and a closed window does not go to the server.
  */
 export function ReclassifyEntitiesModal({
   dataSourceId,
@@ -54,7 +54,7 @@ export function ReclassifyEntitiesModal({
   const revert = mode === 'revert';
 
   const dry = useMutation({
-    // ⚠ Відмову показує `ErrorAlert` у рендері — без `handled` сітка додала б тост (L9-01).
+    // ⚠ The refusal is shown by `ErrorAlert` in render — without `handled` the net would add a toast (L9-01).
     meta: { handled: true },
     mutationFn: (asRevert: boolean) => reclassifySourceEntities(dataSourceId, false, asRevert),
   });

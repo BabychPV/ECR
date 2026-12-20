@@ -9,10 +9,10 @@ import { AuditPage } from '@/pages/admin/AuditPage';
 import { testTheme } from '@/test/render';
 
 /**
- * audit-filters-live D2/D3/D4 (AC-3, AC-4, AC-5): «Document» і «Column» — вибором за підписом, «By user» розрізняє
- * однакові імена.
- * ⛔ Червоний на 7afb19c97: «P1-V9-0001» у Document ставав `documentId=190001`, «M10» у Column — `columnDefId=10`,
- * а два акаунти «b12 window temporary (disable after)» в «By user» були однаковими пунктами.
+ * audit-filters-live D2/D3/D4 (AC-3, AC-4, AC-5): «Document» and «Column» - chosen by label, «By user» distinguishes
+ * identical names.
+ * ⛔ Red on 7afb19c97: «P1-V9-0001» in Document became `documentId=190001`, «M10» in Column - `columnDefId=10`,
+ * and two accounts «b12 window temporary (disable after)» in «By user» were identical items.
  */
 const SlowEnvTimeout = 120_000;
 const TempName = 'b12 window temporary (disable after)';
@@ -48,7 +48,7 @@ function row(columnDefId: number, columnCode: string, table: string): Record<str
 
 const requests: URL[] = [];
 
-/** ✎ AC-8: відповідь `GET /audit/cells/columns`; `null` — як до сервера (ендпоінта немає, `json(null)`). */
+/** ✎ AC-8: the response of `GET /audit/cells/columns`; `null` - as before the server (no endpoint, `json(null)`). */
 let changedColumns: unknown = null;
 
 function serve(): void {
@@ -119,7 +119,7 @@ describe('AuditPage: вибір документа, колонки й автор
 
       const field = await screen.findByRole('textbox', { name: '⟦audit.document⟧' });
       await user.type(field, 'P1-V9-0001');
-      // Пауза довша за дебаунс фільтра: на базі тут ішов запит `documentId=190001`.
+      // A pause longer than the filter debounce: on the base a request `documentId=190001` went here.
       await new Promise((resolve) => setTimeout(resolve, 700));
       expect(location).not.toContain('documentId=');
       expect(cellRequests().some((url) => url.searchParams.has('documentId'))).toBe(false);
@@ -146,7 +146,7 @@ describe('AuditPage: вибір документа, колонки й автор
       expect(location).not.toContain('columnDefId=');
       expect(cellRequests().some((url) => url.searchParams.get('columnDefId') === '10')).toBe(false);
 
-      // Два «M10» різних таблиць — різні пункти; обраний дає Id саме своєї колонки.
+      // Two «M10» of different tables are different items; the chosen one gives the Id of its own column.
       expect(await screen.findByRole('option', { name: 'Fuel / Gas / October (M10)' })).toBeTruthy();
       await user.click(await screen.findByRole('option', { name: 'Fuel / Oil / October (M10)' }));
       await waitFor(() => expect(location).toContain('columnDefId=73810'));
@@ -157,7 +157,7 @@ describe('AuditPage: вибір документа, колонки й автор
   it(
     'AC-8: «Column» — колонки документа з сервера, і ті, яких немає на завантажених сторінках',
     async () => {
-      // Мутація (локально): не передати `useChangedColumns` у `columnOptions` в `AuditPage` — «Fuel / Steam / …» немає.
+      // Mutation (local): do not pass `useChangedColumns` into `columnOptions` in `AuditPage` - there is no «Fuel / Steam / …».
       changedColumns = [
         {
           columnDefId: 73999,
@@ -182,7 +182,7 @@ describe('AuditPage: вибір документа, колонки й автор
 
       await user.click(await screen.findByRole('textbox', { name: '⟦audit.columnDefId⟧' }));
       expect(await screen.findByRole('option', { name: 'Fuel / Steam / November (M11)' })).toBeTruthy();
-      // Колонки зі сторінок журналу лишаються варіантами.
+      // Columns from the log pages remain as options.
       expect(screen.getByRole('option', { name: 'Fuel / Gas / October (M10)' })).toBeTruthy();
       await user.click(screen.getByRole('option', { name: 'Fuel / Steam / November (M11)' }));
       await waitFor(() => expect(location).toContain('columnDefId=73999'));

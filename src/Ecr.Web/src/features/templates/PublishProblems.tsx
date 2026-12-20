@@ -4,18 +4,18 @@ import { localizedMessage } from '@/features/expressions/markers';
 import { t } from '@/shared/i18n';
 import { errorCodeText } from '@/shared/ui/problemText';
 
-// ⚠ Розбір відмови живе окремо (`publishProblemsOf.ts`, бюджет `D-132`): сторінка версії кличе його в
-// `onError` публікації, а сам блок нижче вантажить лише тоді, коли є що показати. Реекспорт — щоб
-// наявні імпорти не мінялися.
+// ⚠ The refusal parsing lives separately (`publishProblemsOf.ts`, budget `D-132`): the version page calls it in
+// the publication `onError`, while the block below is loaded only when there is something to show. The re-export is so that
+// existing imports do not change.
 export { publishProblemsOf } from './publishProblemsOf';
 
 /**
- * Текст однієї проблеми мовою інтерфейсу.
+ * The text of one problem in the interface language.
  *
- * ⚠ Із ключем — за ключем і підстановками (як в редакторі виразів). Без ключа
- * (типи, одиниці, цикл — `Q-303`) сирий `message` написаний розробником
- * українською, тому першим іде заголовок коду з каталогу, а сирий текст —
- * лише коли каталог цього коду не знає.
+ * ⚠ With a key — by the key and substitutions (as in the expression editor). Without a key
+ * (types, units, cycle — `Q-303`) the raw `message` is written by the developer in
+ * Ukrainian, so the catalog code heading goes first, and the raw text —
+ * only when the catalog does not know this code.
  */
 export function publishProblemText(problem: DiagnosticInfo): string {
   if (problem.messageKey !== null && problem.messageKey !== undefined) {
@@ -30,7 +30,7 @@ interface PublishProblemsAlertProps {
   readonly onClose: () => void;
 }
 
-/** Блок «версію не опубліковано» з переліком проблем: код і причина в кожному рядку. */
+/** The "version not published" block with the problem list: the code and reason in each row. */
 export function PublishProblemsAlert({ problems, onClose }: PublishProblemsAlertProps) {
   return (
     <Alert

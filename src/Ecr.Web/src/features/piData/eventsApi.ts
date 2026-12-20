@@ -5,11 +5,11 @@ import { formatDateTime } from '@/shared/format';
 import type { RawExportFile, RawWindow } from './api';
 
 /*
- * D-465 «Дані з PI» для подій PI (Event Frames) — клієнт до `GET /api/v1/sources/{id}/raw-data/events*`
+ * D-465 «PI data» for PI events (Event Frames) — a client for `GET /api/v1/sources/{id}/raw-data/events*`
  * (Integration.View | Integration.Manage).
  *
- * ⚠ Лише сховище: значення атрибутів — останнє прочитання синку, у PI наживо жоден запит не ходить.
- * ⚠ Документ, якого людина не бачить, сервер віддає без ключа рядка, документа й значень комірок.
+ * ⚠ Storage only: attribute values are the last sync read, no live request to PI is made.
+ * ⚠ A document the person does not see is returned by the server without the row key, document and cell values.
  */
 export type PiEventMapsView = components['schemas']['PiEventMapsView'];
 export type PiEventMapView = components['schemas']['PiEventMapView'];
@@ -21,10 +21,10 @@ export type CellEventSourceItem = components['schemas']['CellEventSourceItem'];
 export type SourceEventLinkStatus = components['schemas']['SourceEventLinkStatus'];
 type PiEventPage = components['schemas']['PagedResultOfPiEventView'];
 
-/** Розмір сторінки подій (кожна несе атрибути). */
+/** Events page size (each carries attributes). */
 export const EventsPageSize = 50;
 
-/** Фільтри списку подій. */
+/** Event list filters. */
 export interface PiEventFilters {
   readonly mapId: number | null;
   readonly statuses: readonly SourceEventLinkStatus[];
@@ -32,13 +32,13 @@ export interface PiEventFilters {
   readonly name: string;
 }
 
-/** Запит подій сутності за вікно. */
+/** Request for the entity's events for the window. */
 export interface PiEventsRef extends RawWindow {
   readonly entityId: number;
   readonly filters: PiEventFilters;
 }
 
-/** Рядок запиту: вікно + фільтри (порожні — не надсилаються). */
+/** Request string: window + filters (empty ones are not sent). */
 export function eventsQuery(ref: PiEventsRef, extra: Record<string, string | null> = {}): string {
   const query = new URLSearchParams({ fromUtc: ref.fromUtc, toUtc: ref.toUtc });
   const { mapId, statuses, element, name } = ref.filters;
@@ -53,7 +53,7 @@ export function eventsQuery(ref: PiEventsRef, extra: Record<string, string | nul
   return query.toString();
 }
 
-/** Мапінги подій сутності й періоди, що перетинають вікно. */
+/** Event mappings of the entity and periods that cross the window. */
 export function fetchPiEventMaps(entityId: number, window: RawWindow): Promise<PiEventMapsView> {
   const query = new URLSearchParams({
     fromUtc: window.fromUtc,
@@ -63,18 +63,18 @@ export function fetchPiEventMaps(entityId: number, window: RawWindow): Promise<P
   return apiFetch<PiEventMapsView>(`/api/v1/sources/${String(entityId)}/raw-data/events/maps?${query.toString()}`);
 }
 
-/** Ключ зіставлень подій сутності за вікном: одним кешем читають і панель «Події», і сторінка сутності (вкладка лише за наявності). */
+/** Key of the entity event matches by window: both the «Events» panel and the entity page read with one cache (the tab only when present). */
 export const piEventMapsKey = (entityId: number, window: RawWindow) =>
   ['piData', 'eventMaps', entityId, window.fromUtc, window.toUtc] as const;
 
-/** Сторінка подій, новіші першими. */
+/** Events page, newest first. */
 export function fetchPiEvents(ref: PiEventsRef, cursor: string | null): Promise<PiEventPage> {
   const query = eventsQuery(ref, { cursor, limit: String(EventsPageSize) });
 
   return apiFetch<PiEventPage>(`/api/v1/sources/${String(ref.entityId)}/raw-data/events?${query}`);
 }
 
-/** Журнал видалень рядків подій за вікно. */
+/** Deletion journal of event rows for the window. */
 export function fetchPiEventRemovals(entityId: number, window: RawWindow): Promise<PiEventRemovalsView> {
   const query = new URLSearchParams({
     fromUtc: window.fromUtc,
@@ -87,10 +87,10 @@ export function fetchPiEventRemovals(entityId: number, window: RawWindow): Promi
 }
 
 /**
- * CSV подій × полів.
+ * CSV of events × fields.
  *
- * ⛔ `fetch` → blob: відмову (`422` понад стелю) браузер за посиланням показав би сирим JSON.
- * ⚠ `method: 'GET'` явно — сторож `EndpointCoverageTests` виводить метод із назви функції.
+ * ⛔ `fetch` → blob: with a link the browser would show a refusal (`422` above the ceiling) as raw JSON.
+ * ⚠ `method: 'GET'` explicitly — the guard `EndpointCoverageTests` derives the method from the function name.
  */
 export async function fetchPiEventExport(ref: PiEventsRef): Promise<RawExportFile> {
   const response = await apiFetchResponse(
@@ -105,7 +105,7 @@ export async function fetchPiEventExport(ref: PiEventsRef): Promise<RawExportFil
 }
 
 /**
- * Момент у поясі проєкту (`timeZoneId`), мовою інтерфейсу; невідомий браузеру пояс — сирий локальний рядок сервера.
+ * Moment in the project time zone (`timeZoneId`), in the interface language; a zone unknown to the browser — the server's raw local string.
  */
 export function formatProjectTime(utc: string | null, timeZoneId: string, local: string | null): string {
   if (utc === null) return '';
@@ -121,21 +121,21 @@ export function formatProjectTime(utc: string | null, timeZoneId: string, local:
   }
 }
 
-/** Той самий момент в UTC — видимим текстом і в підказці. */
+/** The same moment in UTC — as visible text and in the tooltip. */
 export function formatUtcMoment(utc: string | null): string {
   return utc === null
     ? ''
     : `${formatDateTime(utc, { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC' })} UTC`;
 }
 
-/** Значення PI для показу: число дослівно, інакше текст. */
+/** PI value for display: a number verbatim, otherwise text. */
 export function piValueText(attribute: PiEventAttributeView): string {
-  // ⚠ decimal(34,16) сервер віддає рядком із хвостовими нулями — показ без них (як у сирих точках D-463).
+  // ⚠ The server returns decimal(34,16) as a string with trailing zeros — shown without them (as in the raw points D-463).
   if (attribute.piValueNumeric !== null) return trimDecimal(attribute.piValueNumeric);
   return attribute.piValueText ?? '—';
 }
 
-/** Десяткове число дослівно, без хвостових нулів після коми. */
+/** Decimal number verbatim, without trailing zeros after the point. */
 export function trimDecimal(value: string): string {
   return value.includes('.') ? value.replace(/0+$/, '').replace(/\.$/, '') : value;
 }

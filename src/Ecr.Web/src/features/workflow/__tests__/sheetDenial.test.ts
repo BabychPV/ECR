@@ -4,12 +4,12 @@ import { loadCatalog } from '@/shared/i18n';
 import { sheetDenialText } from '../sheetDenial';
 
 /**
- * A2-08 (= A1-10, приймальна №2): відмова `403 ECR-ACCS-0403` про аркуш
- * називала його ЧИСЛОМ — «Sheet 2 cannot be approved…». Речення
- * перескладається з того самого рядка каталогу, але з назвою аркуша.
+ * A2-08 (= A1-10, acceptance No. 2): the `403 ECR-ACCS-0403` refusal about a sheet
+ * named it by NUMBER - "Sheet 2 cannot be approved…". The sentence
+ * is recomposed from the same catalog string, but with the sheet name.
  *
- * ⚠ Каталог завантажується насправді (як у `a11yLabels.test.tsx`): без нього
- * `t()` віддає `⟦ключ⟧`, і «назва в тексті» перевірялася б на маркері.
+ * ⚠ The catalog is actually loaded (as in `a11yLabels.test.tsx`): without it
+ * `t()` returns `⟦key⟧`, and "the name in the text" would be checked against a marker.
  */
 
 const Strings = {
@@ -189,7 +189,7 @@ describe('sheetDenialText: відмова називає аркуш назвою
     expect(sheetDenialText(denial('err.ECR-ACCS-0403.addRowDenied'), 'Выбросы')).toBeNull();
     expect(sheetDenialText(denial('err.ECR-ACCS-0403.approveDenied', {}, 'ECR-DOC-0409'), 'Выбросы')).toBeNull();
     expect(sheetDenialText(new Error('boom'), 'Выбросы')).toBeNull();
-    // ні назви, ні id в розширеннях - показати нічим, лишається showApiError
+        // neither a name nor an id in the extensions - nothing to show, showApiError remains
     expect(
       sheetDenialText(
         new EcrApiError({

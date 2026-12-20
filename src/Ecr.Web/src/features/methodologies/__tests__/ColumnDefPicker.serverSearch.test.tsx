@@ -6,13 +6,13 @@ import { loadCatalog } from '@/shared/i18n';
 import { testTheme } from '@/test/render';
 
 /**
- * F-03 і F-28 (четвертий раунд UX): вибір колонки шукає НА СЕРВЕРІ за введеним
- * текстом і не питає сервер, доки діалог закрито.
+ * F-03 and F-28 (fourth UX round): column selection searches ON THE SERVER by the entered
+ * text and does not ask the server while the dialog is closed.
  *
- * ⛔ Відтворено на стенді: 5991 колонка, перелік вантажився один раз
- * (`limit=200`) і фільтрувався в браузері — `EMISSION` у перші 200 не
- * потрапляла, і прив'язку зробити з інтерфейсу було неможливо. А сторінка
- * методології в публікатора щоразу робила цей самий запит і отримувала `403`.
+ * ⛔ Reproduced on the stand: 5991 columns, the list was loaded once
+ * (`limit=200`) and filtered in the browser — `EMISSION` did not make it into the
+ * first 200, and the binding could not be made from the interface. And the methodology
+ * page of a publisher made this same request every time and received `403`.
  */
 
 const Strings: Record<string, string> = {
@@ -70,8 +70,8 @@ function mockApi(bindings: unknown[] = []): { searches: string[] } {
         const q = new URL(url, 'http://localhost').searchParams.get('q') ?? '';
         searches.push(q);
 
-        // Сервер фільтрує сам: порожній запит дає «перші за кодом», серед яких
-        // EMISSION немає — рівно як на стенді.
+        // The server filters itself: an empty query gives "the first by code", among which
+        // there is no EMISSION — exactly as on the stand.
         return json(q.toUpperCase().includes('EMIS') ? [Emission] : []);
       }
 
@@ -103,7 +103,7 @@ afterEach(() => {
 });
 
 describe('ColumnDefPicker: серверний пошук колонки (F-03, F-28)', () => {
-  /** Мутація: повернути одноразовий `limit=200` без `q` — EMISSION не з'являється. */
+  /** Mutation: bring back the one-off `limit=200` without `q` — EMISSION does not appear. */
   it('введений текст іде на сервер як q, і знайдена колонка стає варіантом', async () => {
     const { searches } = mockApi();
     await show();
@@ -120,7 +120,7 @@ describe('ColumnDefPicker: серверний пошук колонки (F-03, F
     expect(searches).toContain('EMIS');
   }, 60000);
 
-  /** Мутація: повернути запит у панель (поза діалогом) — пошук іде одразу після монтування. */
+  /** Mutation: put the request back into the panel (outside the dialog) — the search fires right after mounting. */
   it('поки діалог закрито, пошук колонок не запитується (F-28)', async () => {
     const { searches } = mockApi();
     await show();
@@ -133,14 +133,14 @@ describe('ColumnDefPicker: серверний пошук колонки (F-03, F
 });
 
 /**
- * L9-40: правка збереженої прив'язки показувала ПОРОЖНЄ поле колонки.
+ * L9-40: editing a saved binding showed an EMPTY column field.
  *
- * ⛔ `value` — ідентифікатор колонки (6017), а типовий пошук (порожній `q`)
- * повертає перші за кодом, серед яких її немає: без варіанта з таким `value`
- * Mantine малював поле так, наче колонку не обрано.
+ * ⛔ `value` is the column identifier (6017), and the default search (empty `q`)
+ * returns the first by code, among which it is absent: without an option with such a `value`
+ * Mantine drew the field as if no column were selected.
  *
- * Мутаційний доказ: прибрати синтетичний варіант `currentLabel` з `options`
- * → поле порожнє, тест червоний.
+ * Mutation proof: remove the synthetic `currentLabel` option from `options`
+ * → the field is empty, the test is red.
  */
 describe('ColumnDefPicker: правка збереженого рядка (L9-40)', () => {
   it('поле колонки показує код колонки й таблиці, хоч пошук її не повернув', async () => {

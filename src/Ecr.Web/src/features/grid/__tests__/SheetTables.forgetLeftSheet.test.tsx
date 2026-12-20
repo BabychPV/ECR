@@ -6,15 +6,15 @@ import type { DocumentTableDto } from '@/api/types';
 import { SheetTables } from '../SheetTables';
 
 /**
- * C1-01: у режимі «одна таблиця» відвідані таблиці лишаються змонтованими прихованими сітками — це
- * свідомо (правки, Undo). Але:
- *   1. прихована сітка має знати, що вона прихована (`hidden`), інакше кожен перерахунок
- *      перезапитує її зріз (`invalidateSlices`);
- *   2. після переходу на інший аркуш/період і назад НЕ можна монтувати всі колись відвідані
- *      сітки одним комітом: їх уже розмонтовано, а id лишалися в `mounted`.
+ * C1-01: in "single table" mode the visited tables stay mounted as hidden grids; this is
+ * deliberate (edits, Undo). But:
+ *   1. a hidden grid must know it is hidden (`hidden`), otherwise every recalculation
+ *      re-requests its slice (`invalidateSlices`);
+ *   2. after switching to another sheet/period and back, ALL once-visited grids must NOT be mounted
+ *      in one commit: they were already unmounted, and the ids stayed in `mounted`.
  *
- * ⚠ `DocumentGrid` підмінений, `IntersectionObserver` прибрано: тоді `SheetTables` монтує лише
- * вибрану таблицю (свідома деградація без спостерігача), і рішення видно без розкладки.
+ * ⚠ `DocumentGrid` is replaced, `IntersectionObserver` removed: then `SheetTables` mounts only
+ * the selected table (deliberate degradation without an observer), and the decision is visible without layout.
  */
 vi.mock('@/features/grid/DocumentGrid', () => ({
   DocumentGrid: ({ tableInstanceId, hidden }: { tableInstanceId: number; hidden?: boolean }): JSX.Element => (
@@ -40,7 +40,7 @@ function table(index: number, sheetDefId: number): DocumentTableDto {
   } as DocumentTableDto;
 }
 
-// ⚠ Стабільна ідентичність масивів — як `useMemo` у `DocumentPage`.
+// ⚠ Stable identity of arrays, like `useMemo` in `DocumentPage`.
 const SheetA = [table(1, 1), table(2, 1), table(3, 1)];
 const SheetB = [table(4, 2)];
 
@@ -90,7 +90,7 @@ describe('C1-01 · SheetTables «одна таблиця»', () => {
 
     view.rerender(ui(SheetA, 1001));
 
-    // ⛔ Ядро: до виправлення тут було 3 — id 1002 і 1003 лишалися в `mounted`.
+    // ⛔ The core: before the fix this was 3, ids 1002 and 1003 stayed in `mounted`.
     expect(mountedSlots()).toBe(1);
     expect(view.queryByTestId('grid-1002')).toBeNull();
     expect(view.queryByTestId('grid-1003')).toBeNull();

@@ -3,12 +3,12 @@ import type { ExpressionMetadataDto } from '@/api/types';
 import { completionAt, completionsFor, signatureOf } from '../completion';
 
 /**
- * Автодоповнення `CST.`, `!`, `@`, `HDR.` (`ФВ-9.15a`).
+ * Autocompletion of `CST.`, `!`, `@`, `HDR.` (`FR-9.15a`).
  *
- * ⚠ Перевіряються чисті функції, а не редактор. Рендер важкого компонента в
- * jsdom іде хвилинами (`D1-12`), і тест через Monaco вимкнули б першим. Тут
- * перевіряється рівно те, що ламається: який префікс розпізнано і що він
- * пропонує.
+ * ⚠ Pure functions are tested, not the editor. Rendering a heavy component in
+ * jsdom takes minutes (`D1-12`), and a test through Monaco would be the first to be disabled. What is
+ * checked here is exactly what breaks: which prefix is recognised and what it
+ * offers.
  */
 
 const metadata: ExpressionMetadataDto = {
@@ -50,22 +50,22 @@ describe('що доповнюється в позиції', () => {
   });
 
   it('порожнє місце пропонує функції', () => {
-    // ⚠ Перелік має відкриватися по Ctrl+Space на порожньому місці, а не лише
-    // після першої літери: інакше про автодоповнення дізнається тільки той,
-    // хто про нього вже знає.
+    // ⚠ The list must open on Ctrl+Space at an empty place, not only
+    // after the first letter: otherwise only someone who already knows about
+    // autocompletion would discover it.
     expect(completionAt('', 0)?.kind).toBe('function');
   });
 
   it('усередині рядкового літерала не доповнюється нічого', () => {
-    // ⛔ `'@Fuel'` — це ТЕКСТ, а не посилання. Підставити туди ім'я аргументу
-    // означало б мовчки зіпсувати константу, яку користувач саме друкує.
+    // ⛔ `'@Fuel'` is TEXT, not a reference. Substituting an argument name
+    // there would silently corrupt the constant the user is just typing.
     expect(completionAt("'@Fuel", 6)).toBeNull();
   });
 
   it('подвоєна лапка закриває літерал, а не відкриває новий', () => {
-    // ⛔ `''` — єдиний спосіб екранувати лапку в нашій мові (`02b` §1).
-    // Наївний підрахунок непарності зламався б саме тут і вважав би решту
-    // виразу текстом — тобто мовчки вимкнув би доповнення до кінця рядка.
+    // ⛔ `''` is the only way to escape a quote in our language (`02b` §1).
+    // A naive odd/even count would break exactly here and treat the rest of
+    // the expression as text — i.e. silently disable completion to the end of the line.
     const text = "'don''t' + @";
 
     expect(completionAt(text, text.length)?.kind).toBe('argument');
@@ -87,11 +87,11 @@ describe('склад переліку', () => {
   });
 
   it('ярус приходить із сервера і доїжджає до варіанта підстановки', () => {
-    // ⛔ `Extension` означає «чинний рушій цього не вміє»: у версії з
-    // `NumericMode = Legacy` вираз із такою функцією не опублікується
-    // (`ECR-CALC-0433`). Позначку малює місце реєстрації провайдера, але
-    // ЗНАННЯ про ярус мусить дійти сюди з сервера — інакше редактор його
-    // вигадував би із зашитого переліку.
+    // ⛔ `Extension` means "the current engine cannot do this": in a version with
+    // `NumericMode = Legacy` an expression with such a function will not be published
+    // (`ECR-CALC-0433`). The mark is drawn by the provider registration place, but
+    // KNOWLEDGE of the tier must reach here from the server — otherwise the editor would
+    // invent it from a hard-coded list.
     const items = completionsFor({ kind: 'function', replaceFrom: 0, typed: '' }, metadata);
 
     expect(items.find((i) => i.insert === 'SUBSTANCE')?.tier).toBe('Extension');
@@ -99,18 +99,18 @@ describe('склад переліку', () => {
   });
 
   it('без метаданих перелік порожній, а не вигаданий', () => {
-    // ⛔ Порожньо, доки сервер не відповів. Зашитий запасний перелік означав би
-    // другу правду про склад мови: він пережив би зміну на сервері і почав би
-    // підказувати те, чого вже немає.
+    // ⛔ Empty until the server has answered. A hard-coded fallback list would mean
+    // a second truth about the language composition: it would survive a change on the server and start
+    // suggesting what is no longer there.
     expect(completionsFor({ kind: 'function', replaceFrom: 0, typed: '' }, undefined)).toEqual([]);
   });
 });
 
 describe('підказка сигнатури', () => {
   it('агрегат оголошує, що приймає діапазон', () => {
-    // ⚠ `SUM([7001001:7001005])` — головна форма виклику агрегата в шаблоні.
-    // Підказка, яка про діапазон мовчить, навчала б передавати комірки по одній
-    // — тобто рівно тій формі, від якої відходить уся міграція з Excel.
+    // ⚠ `SUM([7001001:7001005])` is the main form of an aggregate call in a template.
+    // A hint that is silent about the range would teach passing cells one by one
+    // — i.e. exactly the form the whole migration from Excel moves away from.
     expect(signatureOf(metadata.functions[0]!)).toBe('SUM(range | number, …)');
   });
 

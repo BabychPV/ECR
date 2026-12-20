@@ -7,20 +7,20 @@ import { AuditPage } from '@/pages/admin/AuditPage';
 import { testTheme } from '@/test/render';
 
 /**
- * Вкладка «Structure» лінивим чанком (`AuditPage`, D-132): «Export» і журнал структурних змін — під ОДНІЄЮ межею
+ * The «Structure» tab as a lazy chunk (`AuditPage`, D-132): «Export» and the structure change log - under ONE boundary
  * `Suspense`.
  *
- * ⛔ Предмет — розмітка, поки чанк журналу в дорозі: кнопка «Export» (її чанк уже приїхав) не має з'являтися сама над
- * порожнім місцем і потім зсуватися журналом, що приїде слідом. Обидва з'являються разом, коли приїхав журнал.
+ * ⛔ The subject is the markup while the log chunk is in flight: the «Export» button (its chunk has already arrived) must not appear alone above
+ * an empty place and then be shifted by the log arriving afterwards. Both appear together when the log has arrived.
  *
- * ⚠ Ворота — `use(promise)` у підміненому компоненті, а НЕ `await` у фабриці `vi.mock`: сторінка сама передзавантажує
- * чанки вкладок (`preloadAuditTabs`), і другий `import()` того самого модуля, поки async-фабрика ще працює, vitest
- * віддавав би справжнім модулем (див. `VersionDiffButton.lateChunk.test.tsx`).
+ * ⚠ The gate is `use(promise)` in the replaced component, NOT `await` in the `vi.mock` factory: the page itself preloads
+ * the tab chunks (`preloadAuditTabs`), and a second `import()` of the same module while the async factory is still running, vitest
+ * would hand back as the real module (see `VersionDiffButton.lateChunk.test.tsx`).
  *
- * Мутаційний доказ: винести `<StructureExportButton>` з-під спільної межі у власний `Suspense` — тест червоний
- * («Export» видно до приїзду журналу).
+ * Mutation proof: move `<StructureExportButton>` from under the shared boundary into its own `Suspense` - the test is red
+ * («Export» is visible before the log arrives).
  *
- * ⚠ Каталог не вантажиться: `t()` дає `⟦ключ⟧`.
+ * ⚠ The catalog is not loaded: `t()` gives `⟦key⟧`.
  */
 const chunk = vi.hoisted(() => {
   let release: () => void = () => undefined;
@@ -111,14 +111,14 @@ describe('AuditPage: вкладка «Structure» лінивим чанком', 
         </MantineProvider>,
       );
 
-      // Сесія відповіла (без неї «Export» не малюється взагалі — перевірка нижче була б порожньою), фабрика доробила.
+      // The session answered (without it «Export» is not drawn at all - the check below would be empty), the factory finished.
       await waitFor(() => expect(meAnswered).toBe(true), { timeout: SlowEnvTimeout });
       await waitFor(() => expect(chunk.loaded).toBe(true), { timeout: SlowEnvTimeout });
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 50));
       });
 
-      // Чанк журналу «в дорозі»: ні журналу, ні самотньої кнопки «Export».
+      // The log chunk is «in flight»: neither the log nor a lone «Export» button.
       expect(screen.queryByText('Save rules')).toBeNull();
       expect(screen.queryByRole('button', { name: '⟦audit.exportCsv⟧' })).toBeNull();
 

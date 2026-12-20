@@ -2,14 +2,14 @@ import { act } from '@testing-library/react';
 import { vi } from 'vitest';
 
 /**
- * Керована підміна `IntersectionObserver` для тестів нескінченної прокрутки (W-3).
+ * A controllable `IntersectionObserver` stand-in for infinite scroll tests (W-3).
  *
- * `observe()` через `queueMicrotask` повідомляє ПОТОЧНИЙ стан `visible` — як браузер, що одразу віддає новому
- * спостерігачу поточний перетин; `setVisible(v)` повідомляє всіх живих; `disconnect()` прибирає зі списку.
+ * `observe()` via `queueMicrotask` reports the CURRENT `visible` state — like a browser that immediately gives a new
+ * observer the current intersection; `setVisible(v)` notifies all live ones; `disconnect()` removes from the list.
  */
 export interface IntersectionProbe {
   readonly setVisible: (visible: boolean) => void;
-  /** Кількість живих (не від'єднаних) спостерігачів. */
+  /** Number of live (not disconnected) observers. */
   readonly live: () => number;
 }
 

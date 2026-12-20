@@ -19,35 +19,35 @@ import { permitImportPath, PermitsPaths } from '@/features/permits/shell/permitP
 import { PermitStateBadge } from '@/features/permits/ui/PermitStateBadge';
 import { airOwnTables, useAirSchema } from '@/features/permits/air/airSchema';
 
-// Діалоги життєвого циклу — окремий чанк: на першому показі `?dialog=` порожній (бюджет маршруту, D-132).
+// Lifecycle dialogs — a separate chunk: on first display `?dialog=` is empty (route budget, D-132).
 const LifecycleDialogs = lazy(() =>
   import('@/features/permits/permit/LifecycleDialogs').then((module) => ({ default: module.LifecycleDialogs })),
 );
 
 /*
- * Вкладка таблиці — окремим чанком (бюджет маршруту, D-132): широка таблиця, модель рядка й розбір вставки
- * (`rc812/rowModel`) потрібні лише на вкладці таблиці, а відкривається дозвіл на Overview. Поки чанк їде, на місці
- * вкладки той самий скелет, що й поки читається визначення типу; шапка з діями — поза вкладкою і не зсувається.
- * Чанк підтягується одразу після показу дозволу з таблицями, тож перемикання вкладки його зазвичай не чекає.
+ * Table tab — a separate chunk (route budget, D-132): the wide table, row model and paste parsing
+ * (`rc812/rowModel`) are needed only on the table tab, while a permit opens on Overview. While the chunk loads, the tab
+ * shows the same skeleton as while the type definition is being read; the header with actions is outside the tab and does not shift.
+ * The chunk is pulled in right after a permit with tables is shown, so switching tabs usually does not wait for it.
  */
 const loadTableTab = () => import('@/features/permits/permit/TableTab');
 const TableTab = lazy(() => loadTableTab().then((module) => ({ default: module.TableTab })));
 
-// «Sources & parameters» (NAE-план N3, AIR-ON-AIR) — окремим чанком: потрібна лише дозволу типу `AIR` (людина 02.11:
-// таблиця параметрів належить дозволу локації й регіону, «а не як окремий тип»).
+// "Sources & parameters" (NAE plan N3, AIR-ON-AIR) — a separate chunk: needed only for a permit of type `AIR` (human 02.11:
+// the parameter table belongs to the location and region permit, "not as a separate type").
 const AirLimitsTab = lazy(() => import('@/features/permits/air/AirLimitsTab').then((module) => ({ default: module.AirLimitsTab })));
 const AirTypeCode = 'AIR';
 const AirTabId = 'air';
-// P1 07.11 (людина): у дозволу AIR таблиці джерел і речовин показує «Sources & parameters» (усі поля, правка рядків), тож
-// їхні загальні вкладки з Add row / Paste / Import file — зайві й ховаються. Дані й API ті самі; інші типи без змін.
-// ✎ no-hardcode-templates PR9c: коди цих таблиць — від сервера (`useAirSchema`); поки не прийшли, таблиці AIR не показуються.
+// P1 07.11 (human): for an AIR permit the source and substance tables are shown by "Sources & parameters" (all fields, row editing), so
+// their generic tabs with Add row / Paste / Import file are redundant and hidden. Data and API are the same; other types unchanged.
+// ✎ no-hardcode-templates PR9c: codes of these tables come from the server (`useAirSchema`); until they arrive, AIR tables are not shown.
 
-// «Used in» (PERMIT-USAGE): де дозвіл обрано значенням шапки чи колонки документа — окремим чанком, як і інші вкладки.
+// "Used in" (PERMIT-USAGE): where the permit is chosen as a header or document column value — a separate chunk, like the other tabs.
 const PermitUsageTab = lazy(() =>
   import('@/features/permits/usage/PermitUsageTab').then((module) => ({ default: module.PermitUsageTab })),
 );
 const UsageTabId = 'usage';
-// = `UsagePeriodParam` з `usageModel.ts` (літерал, щоб модель не їхала в чанк сторінки): фільтр належить вкладці.
+// = `UsagePeriodParam` from `usageModel.ts` (a literal, so the model does not end up in the page chunk): the filter belongs to the tab.
 const UsagePeriodParam = 'period';
 
 const OverviewTabId = 'overview';
@@ -56,7 +56,7 @@ const TabParam = 'tab';
 interface ActionsProps {
   readonly caps: PermitCapabilities;
   readonly open: (id: string) => void;
-  /** Дозвіл типу AIR, у який можна імпортувати: кнопка «Import parameters…» поруч із Renew/More (як в Excel). */
+  /** AIR-type permit that can be imported into: the "Import parameters…" button next to Renew/More (as in Excel). */
   readonly importTo: number | null;
 }
 
@@ -135,7 +135,7 @@ function PermitScreen({ permit }: { readonly permit: Permit }): JSX.Element {
 
   const selectTab = (value: string | null): void =>
     update((next) => {
-      // Шторка й діалог належать вкладці; на іншій вони не мають лишатись в адресі.
+      // The drawer and dialog belong to the tab; on another tab they must not stay in the URL.
       next.delete(PanelParam);
       next.delete(DialogParam);
       next.delete(UsagePeriodParam);
@@ -188,7 +188,7 @@ function PermitScreen({ permit }: { readonly permit: Permit }): JSX.Element {
             ))}
             <Tabs.Tab value={UsageTabId}>{t('permits.page.tabs.usage')}</Tabs.Tab>
           </Tabs.List>
-          {/* U-1 (аудит 2026-11): чернетка шапки дозволу живе в OverviewTab — панель не розмонтовується при перемиканні вкладок. */}
+          {/* U-1 (audit 2026-11): the permit header draft lives in OverviewTab - the panel is not unmounted when switching tabs. */}
           <Tabs.Panel value={OverviewTabId} keepMounted>
             <OverviewTab permit={permit} caps={caps} onActivate={() => open('activate')} onRenew={() => open('renew')} />
           </Tabs.Panel>
@@ -229,16 +229,16 @@ function PermitScreen({ permit }: { readonly permit: Permit }): JSX.Element {
 }
 
 /**
- * Один дозвіл (`/admin/permits/:id`; мокап `PERMIT_SCREEN`): шапка зі станом і діями життєвого циклу, вкладки
- * Overview | по вкладці на кожну таблицю типу. Дані — `GET /permits/{id}` і визначення типу; рядки таблиць читає й
- * пише наявний `registries/{PRM_…}` (PM-04).
+ * One permit (`/admin/permits/:id`; mockup `PERMIT_SCREEN`): a header with state and lifecycle actions, tabs
+ * Overview | one tab per table of the type. Data - `GET /permits/{id}` and the type definition; table rows are read and
+ * written by the existing `registries/{PRM_…}` (PM-04).
  */
 export function PermitPage(): JSX.Element {
   const { id } = useParams();
   const permitId = Number(id);
 
-  // ⛔ `/admin/permits/abc`: ідентифікатор - додатне ціле, інакше це «не знайдено», а не вічний скелет (запит із
-  // `NaN` у шляху не йде).
+  // ⛔ `/admin/permits/abc`: the identifier is a positive integer, otherwise it is "not found", not an eternal skeleton (a request with
+  // `NaN` in the path is not sent).
   return Number.isInteger(permitId) && permitId > 0 ? <PermitById id={id ?? ''} permitId={permitId} /> : <NotFoundPage />;
 }
 

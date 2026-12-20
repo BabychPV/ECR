@@ -8,13 +8,13 @@ import { ListPage, type ListPageProps } from '@/shared/ui/ListPage';
 import type { StatStripItems } from '@/shared/ui/StatStrip';
 
 /**
- * `UI-06`, шар 3: шаблон сторінки-переліку
+ * `UI-06`, layer 3: list page template
  * (`PageHeader + StatStrip? + FilterBar + DataTable + DetailDrawer`).
  *
- * ⚠ `FilterBar` і `DataTable` сюди НЕ приходять — їх пише паралельна гілка, і
- * шаблон бере ці частини вузлами (`filters`, `table`). Тому в тестах на їхніх
- * місцях стоять звичайні вузли: перевіряється КОМПОЗИЦІЯ, а не чужа
- * реалізація.
+ * ⚠ `FilterBar` and `DataTable` do NOT come here - they are written by a parallel branch, and
+ * the template takes these parts as nodes (`filters`, `table`). So in the tests plain nodes stand
+ * in their places: the COMPOSITION is checked, not someone else's
+ * implementation.
  */
 
 const stats: StatStripItems = [
@@ -83,7 +83,7 @@ describe('ListPage збирає шаблон у заданому порядку'
   it('власного <main> шаблон НЕ малює: його дає AppLayout', () => {
     const container = show({ header: { title: 'Jobs' }, table: table() });
 
-    // Другий `main` на сторінці — порушення `landmark-no-duplicate-main`.
+    // A second `main` on the page is a violation of `landmark-no-duplicate-main`.
     expect(container.querySelector('main')).toBeNull();
   });
 
@@ -148,12 +148,12 @@ describe('D15-06: елемент без даних не малюється', () 
 
 describe('L2: шухляда подробиць закрита за замовчуванням', () => {
   /*
-   * ⛔ Правило директиви (§0, `L2`) сформульоване саме перевіркою:
-   * «після рендера `queryByRole('complementary')` = null». Одного цього
-   * замало — `complementary` не з'являється й тоді, коли шухляда відкрита
-   * (Mantine оголошує її `role="dialog"`, про що прямо написано в
-   * `DetailDrawer.tsx`). Тому перевіряється ще й ВМІСТ: подробиць на екрані
-   * немає взагалі.
+   * ⛔ The directive rule (§0, `L2`) is formulated exactly as a check:
+   * "after render `queryByRole('complementary')` = null". That alone
+   * is not enough - `complementary` does not appear even when the drawer is open
+   * (Mantine declares it as `role="dialog"`, as directly stated in
+   * `DetailDrawer.tsx`). So the CONTENT is also checked: there are no details
+   * on screen at all.
    */
   it('після рендера немає ні complementary, ні dialog, ні вмісту шухляди', () => {
     show({ header: { title: 'Jobs' }, table: table(), detail: detail() });
@@ -171,8 +171,8 @@ describe('L2: шухляда подробиць закрита за замовч
   });
 
   /*
-   * ⚠ Дзеркало: без цього тесту попередні два були б зеленими й тоді, коли
-   * шухляду взагалі не підключено до шаблону.
+   * ⚠ A mirror: without this test the previous two would be green even when the
+   * drawer is not connected to the template at all.
    */
   it('?panel= зі СВОЇМ ключем відкриває — шухляда справді в шаблоні', () => {
     show(
@@ -204,9 +204,9 @@ describe('ListPage не знає конкретних реалізацій пе�
 });
 
 /*
- * WCAG 2.4.3: `ListPage` прибирає шухляду з дерева разом із `?panel=`, і
- * `returnFocus` Mantine (він лише на закритті) не встигав — фокус падав на
- * `body`. Шухляда сама повертає його тому, хто відкрив.
+ * WCAG 2.4.3: `ListPage` removes the drawer from the tree together with `?panel=`, and
+ * Mantine's `returnFocus` (which acts only on close) did not make it in time - focus fell on
+ * `body`. The drawer itself returns it to whoever opened it.
  */
 describe('ListPage: фокус після демонтажу шухляди', () => {
   it('повертається на кнопку, що відкрила', async () => {
@@ -223,7 +223,7 @@ describe('ListPage: фокус після демонтажу шухляди', ()
       );
     }
 
-    // Кнопка в окремому вузлі, що переживає перемонтування гарнітури.
+    // The button is in a separate node that survives remounting of the harness.
     const opener = document.createElement('button');
     document.body.append(opener);
     opener.focus();
@@ -231,7 +231,7 @@ describe('ListPage: фокус після демонтажу шухляди', ()
     const view = render(<Harness open />);
     expect(screen.getByTestId('panel-body')).toBeDefined();
 
-    // Фокус пішов у шухляду, потім шухляда зникла разом із вмістом.
+    // Focus went into the drawer, then the drawer disappeared along with its content.
     screen.getByRole('button', { name: 'Close details' }).focus();
     view.rerender(<Harness open={false} />);
     await new Promise((resolve) => setTimeout(resolve, 10));

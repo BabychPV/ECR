@@ -4,12 +4,12 @@ import { captureEdit, coerce } from '@/features/grid/edits';
 import { cellKey } from '@/features/grid/permissions';
 
 /**
- * Захоплення правки з grid.
+ * Capturing an edit from the grid.
  *
- * ⚠ Саме тут був дефект, знайдений аудитом Етапу 6: обробник редагування не
- * був підключений узагалі, і grid показував введене значення, **не
- * зберігаючи його**. Таблиця виглядала заповненою, доки її не перевідкриють —
- * і жодної ознаки збою.
+ * ⚠ This is where the defect found by the Stage 6 audit lived: the edit handler was not
+ * connected at all, and the grid showed the entered value **without
+ * saving it**. The table looked filled in until it was reopened —
+ * and with no sign of failure.
  */
 function column(overrides: Partial<ColumnDto> = {}): ColumnDto {
   return {
@@ -60,28 +60,28 @@ describe('Правка в grid', () => {
 
     expect(captured).not.toBeNull();
 
-    // ✎ 2026-09-21: було `toBe(12.5)`. Після `e470777a` `decimal` їде на
-    // сервер РЯДКОМ — `Number` на цьому шляху губив 16-й знак
-    // (`String(Number('1234.1234567890123456'))` дає `'1234.1234567890124'`).
-    // Кома вводу нормалізується, як і доти.
+    // ✎ 2026-09-21: it used to be `toBe(12.5)`. After `e470777a` `decimal` goes to
+    // the server as a STRING — `Number` on this path lost the 16th digit
+    // (`String(Number('1234.1234567890123456'))` gives `'1234.1234567890124'`).
+    // The input comma is normalized, as before.
     expect(captured?.pending.value).toBe('12.5');
 
-    // ⚠ Без baseVersion наступний патч отримав би 409 на власних змінах —
-    // конфлікт із самим собою, який неможливо пояснити користувачеві.
+    // ⚠ Without baseVersion the next patch would get a 409 on its own changes —
+    // a conflict with itself that cannot be explained to the user.
     expect(captured?.pending.baseVersion).toBe('0x2A');
   });
 
   it('крок історії пам’ятає попереднє значення', () => {
     const captured = captureEdit(slice(), { columnCode: 'C1', rowKey: 'R1', raw: '99' });
 
-    // ⚠ `before` лишається числом: це те, що лежало у зрізі-фікстурі. `after`
-    // — рядок, бо саме рядком нове значення поїде на сервер (`e470777a`).
+    // ⚠ `before` stays a number: that is what lay in the fixture slice. `after`
+    // is a string, because the new value goes to the server as a string (`e470777a`).
     expect(captured?.step).toEqual({ rowKey: 'R1', columnCode: 'C1', before: 10, after: '99' });
   });
 
   it('правка забороненої комірки не захоплюється', () => {
-    // ⛔ Право перевіряється ще раз: fill-handle і програмна правка проходять
-    // повз редактор, який заборонену комірку не відкриває.
+    // ⛔ The permission is checked once more: fill-handle and programmatic edits bypass
+    // the editor, which does not open a forbidden cell.
     const data = slice([column()], { [cellKey('R1', 'C1')]: 'PeriodClosed' });
 
     expect(captureEdit(data, { columnCode: 'C1', rowKey: 'R1', raw: '1' })).toBeNull();
@@ -100,40 +100,40 @@ describe('Правка в grid', () => {
   });
 
   it('нерозпізнане число лишається текстом, а не стає нулем', () => {
-    // Нуль у звіті читається як вимірювання; сервер відповість
-    // ECR-CELL-0422 із назвою колонки, і це чесніше.
+    // A zero in a report reads as a measurement; the server will reply
+    // ECR-CELL-0422 with the column name, and that is more honest.
     expect(coerce('н/д', 'Decimal')).toBe('н/д');
     expect(coerce('', 'Decimal')).toBeNull();
   });
 
   it('правка, що не змінює значення, правкою не є', () => {
-    // ⛔ `e470777a`: сервер віддає значення в масштабі колонки, оператор бачить
-    // `10` і набирає `10`, а RevoGrid повідомляє `afteredit` на кожен вихід із
-    // редактора. Текстове порівняння назвало б це правкою, і комірка дістала б
-    // позначку незбереженої на порожньому місці.
+    // ⛔ `e470777a`: the server returns the value at the column scale, the operator sees
+    // `10` and types `10`, and RevoGrid reports `afteredit` on every exit from the
+    // editor. A text comparison would call this an edit, and the cell would get
+    // an unsaved mark out of thin air.
     expect(captureEdit(slice(), { columnCode: 'C1', rowKey: 'R1', raw: '10' })).toBeNull();
     expect(captureEdit(slice(), { columnCode: 'C1', rowKey: 'R1', raw: '10.0000000000' })).toBeNull();
   });
 
   it('порожнє булеве не стає «ні»', () => {
-    // «Не заповнювали» і «ні» — різні стани, і зводити перше до другого
-    // означає вигадати відповідь за користувача.
+    // "Not filled in" and "no" are different states, and reducing the former to the latter
+    // means inventing an answer on the user's behalf.
     expect(coerce('', 'Bool')).toBeNull();
     expect(coerce('так', 'Bool')).toBe(true);
     expect(coerce('false', 'Bool')).toBe(false);
   });
 
-  // ⛔ Директива registry-lookup, PR A4: `LookupCellEditor` завжди шле сюди
-  // рядкове представлення `entry.Id` (`String(entryId)`) або порожній рядок
-  // (скасовано вибір) — НІКОЛИ текст показу (`entry.Display`). До цієї гілки
-  // `coerce()` не мав окремого випадку для `'Lookup'` і провалювався в
-  // `return raw`, тобто зберігав би ДЕСЯТКОВЕ ЧИСЛО як РЯДОК — і
-  // `CellValueReader.Read` (бекенд) розібрав би `'3'`-рядок у
-  // `ValueRegistryEntryId` коректно лише випадково, через `int.TryParse`
-  // фолбек, а результат все одно НЕ number на клієнті (порушує контракт
-  // `PatchCellsRequest.PatchCell.Value: object`, де Lookup-комірки мають
-  // нести число — `directive-registry-lookup-and-cell-style.md`, PR A4,
-  // «збереження — ValueRegistryEntryId (число), не текст»).
+  // ⛔ registry-lookup directive, PR A4: `LookupCellEditor` always sends here
+  // the string form of `entry.Id` (`String(entryId)`) or an empty string
+  // (selection cleared) — NEVER the display text (`entry.Display`). Before this branch
+  // `coerce()` had no separate case for `'Lookup'` and fell through to
+  // `return raw`, i.e. it would store the DECIMAL NUMBER as a STRING — and
+  // `CellValueReader.Read` (backend) would parse the `'3'` string into
+  // `ValueRegistryEntryId` correctly only by accident, via the `int.TryParse`
+  // fallback, and the result would still NOT be a number on the client (violating the
+  // `PatchCellsRequest.PatchCell.Value: object` contract, where Lookup cells must
+  // carry a number — `directive-registry-lookup-and-cell-style.md`, PR A4,
+  // "saving — ValueRegistryEntryId (a number), not text").
   it('Lookup: рядкове представлення entryId стає числом', () => {
     expect(coerce('3', 'Lookup')).toBe(3);
     expect(coerce('42', 'Lookup')).toBe(42);

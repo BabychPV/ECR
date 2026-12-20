@@ -9,8 +9,8 @@ import type { ScriptPreviewDto } from '../types';
 import { diagnostic, outline as outlineOf, outlineTable, previewRow, previewTable, previewValue } from './fixtures';
 
 /*
- * ⚠ Каталог рядків у тестах не завантажується, тому підписи відображаються як
- * `⟦ключ⟧`. Тести перевіряють структуру, дані й колбеки, а не переклади.
+ * ⚠ The string catalog is not loaded in tests, so labels are rendered as
+ * `⟦key⟧`. The tests check structure, data and callbacks, not translations.
  */
 
 describe('ScriptProblemsList', () => {
@@ -60,7 +60,7 @@ describe('ScriptOutlineView', () => {
     expect(screen.getAllByText(/outline\.noColumn/)).toHaveLength(1);
   });
 
-  // ✎ ms-script-inputs-names (AC-1). Мутація: прибрати InputColumnLabel з ScriptOutlineView — назви не буде, тест червоний.
+  // ✎ ms-script-inputs-names (AC-1). Mutation: remove InputColumnLabel from ScriptOutlineView: the name will be absent, the test red.
   it('вхід із назвою показує назву колонки, код — дрібно поруч; без назви — лише код', () => {
     renderWithMantine(
       <ScriptOutlineView outline={outline} inputNames={new Map([['Land_Hours', 'Operating hours']])} />,
@@ -204,7 +204,7 @@ describe('ConstTableDialog', () => {
     renderWithMantine(
       <ConstTableDialog opened onClose={() => undefined} literal={literal} onApply={onApply} />,
     );
-    // нічого не чіпали — ні попередження, ні втрат
+    // nothing was touched: no warning, no losses
     expect(screen.queryByTestId('const-comments-lost')).toBeNull();
     fireEvent.click(screen.getByText(/constTable\.apply/));
     expect(onApply).toHaveBeenCalledWith(literal);
@@ -249,7 +249,7 @@ describe('ConstTableDialog', () => {
     fireEvent.click(apply as HTMLElement);
     expect(onApply).not.toHaveBeenCalled();
 
-    // у лапках — свідомий рядок
+    // in quotes is a deliberate string
     fireEvent.change(cell as HTMLElement, { target: { value: '"1,234.56"' } });
     expect(screen.queryAllByText(/error\.ambiguousNumber/)).toHaveLength(0);
     fireEvent.click(screen.getByText(/constTable\.apply/));

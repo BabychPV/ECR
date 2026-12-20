@@ -1,27 +1,27 @@
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
-/** Сутність збору у відповіді на заведення чи прив'язку (`ФВ-13.11`). */
+/** A collection entity in the response to creation or binding (`FR-13.11`). */
 type SourceEntity = components['schemas']['SourceEntityDto'];
 type CreateSourceEntityBody = components['schemas']['CreateSourceEntityRequest'];
 
-/** Ключ кешу переліку сутностей — той самий, що в таблиці й вкладці розкладу. */
+/** Cache key of the entity list — the same as in the table and the schedule tab. */
 export const SourceEntitiesQueryKey = ['sources'] as const;
 
 /*
- * ⛔ Адреси записані повністю, а не збираються з помічника — той самий прийом,
- * що й `scheduleApi.ts`: сторож `Кожна_дія_сервера_має_споживача_в_інтерфейсі`
- * шукає літерал `/api/v1/…` разом із методом поруч.
+ * ⛔ Addresses are written out in full, not assembled from a helper — the same technique
+ * as `scheduleApi.ts`: the guard `Кожна_дія_сервера_має_споживача_в_інтерфейсі`
+ * looks for the literal `/api/v1/…` with the method next to it.
  *
- * Споживач — вкладка Entities шухляди з'єднання (`SourceEntitiesTab.tsx`) і
- * форма з каталогу (`AddSourceEntityModal.tsx`).
+ * Consumer — the Entities tab of the connection drawer (`SourceEntitiesTab.tsx`) and
+ * the catalog form (`AddSourceEntityModal.tsx`).
  */
 
 /**
- * Заводить сутність збору з позиції каталогу джерела.
+ * Creates a collection entity from a source catalog item.
  *
- * ⚠ Код уже є в з'єднанні — `409 ECR-INT-0409` (`sourceEntityDuplicate`),
- * а не другий рядок.
+ * ⚠ The code already exists in the connection — `409 ECR-INT-0409` (`sourceEntityDuplicate`),
+ * not a second row.
  */
 export function createSourceEntity(body: CreateSourceEntityBody): Promise<SourceEntity> {
   return apiFetch<SourceEntity>('/api/v1/sources', {
@@ -31,9 +31,9 @@ export function createSourceEntity(body: CreateSourceEntityBody): Promise<Source
 }
 
 /**
- * Прив'язує сутність до довідника; `null` — відв'язує (`ФВ-8.11`).
+ * Binds the entity to a reference; `null` — unbinds (`FR-8.11`).
  *
- * ⛔ Без прив'язки мапінг на поле довідника сервер не приймає
+ * ⛔ Without the binding the server does not accept a mapping to a reference field
  * (`err.ECR-REQ-0422.entityFieldMapRegistryNotBound`).
  */
 export function bindSourceEntityRegistry(id: number, registryDefId: number | null): Promise<SourceEntity> {
@@ -44,10 +44,10 @@ export function bindSourceEntityRegistry(id: number, registryDefId: number | nul
 }
 
 /**
- * Задає атрибут бізнес-ключа сутності збору; `null` — зіставлення за ID PI (PI-FLOW-C2, AC-8).
+ * Sets the business key attribute of a collection entity; `null` — matching by PI ID (PI-FLOW-C2, AC-8).
  *
- * ⚠ Порожній чи довший за 128 символів — `422 ECR-REQ-0422` (`keyAttributeInvalid`).
- * Споживач — `KeyAttributeModal.tsx` з вкладки Entities.
+ * ⚠ Empty or longer than 128 characters — `422 ECR-REQ-0422` (`keyAttributeInvalid`).
+ * Consumer — `KeyAttributeModal.tsx` from the Entities tab.
  */
 export function setSourceEntityKeyAttribute(id: number, keyAttribute: string | null): Promise<SourceEntity> {
   return apiFetch<SourceEntity>(`/api/v1/sources/${id}/key-attribute`, {
@@ -57,8 +57,8 @@ export function setSourceEntityKeyAttribute(id: number, keyAttribute: string | n
 }
 
 /**
- * Вмикає (`true`) або вимикає (`false`) окрему сутність збору (fx-source-entity-active-toggle). Вимкнена не збирається ні
- * розкладом, ні кнопкою; повтор того самого стану — без змін. Споживач — `SourceEntityActiveToggle.tsx`.
+ * Enables (`true`) or disables (`false`) a single collection entity (fx-source-entity-active-toggle). A disabled one is collected neither by
+ * the schedule nor by the button; repeating the same state — no change. Consumer — `SourceEntityActiveToggle.tsx`.
  */
 export function setSourceEntityActive(id: number, isActive: boolean): Promise<SourceEntity> {
   return apiFetch<SourceEntity>(`/api/v1/sources/${id}/active`, {
@@ -67,14 +67,14 @@ export function setSourceEntityActive(id: number, isActive: boolean): Promise<So
   });
 }
 
-/** Спосіб читання й обрані колонки з ролями сутності збору (майстер PI, крок 3; integ-pi-source-wizard). */
+/** Read method and chosen columns with roles of a collection entity (PI wizard, step 3; integ-pi-source-wizard). */
 export type SetSourceEntityColumnsBody = components['schemas']['SetSourceEntityColumnsRequest'];
 
 /**
- * Замінює спосіб читання й обрані колонки сутності збору цілком. Не обрані колонки не зберігаються.
+ * Replaces the read method and chosen columns of a collection entity entirely. Unchosen columns are not stored.
  *
- * ⚠ Рівно одна `Key` (вона ж — атрибут ключа), не більше однієї `Start`/`End`/`ChangedAt`, подіям потрібен `Start` —
- * інакше `422 ECR-REQ-0422` (`sourceColumns*`); запит — лише SELECT (`querySelectOnly`). Споживач — майстер PI (lane 6).
+ * ⚠ Exactly one `Key` (also the key attribute), no more than one `Start`/`End`/`ChangedAt`, events need `Start` —
+ * otherwise `422 ECR-REQ-0422` (`sourceColumns*`); the query — SELECT only (`querySelectOnly`). Consumer — the PI wizard (lane 6).
  */
 export function setSourceEntityColumns(id: number, body: SetSourceEntityColumnsBody): Promise<SourceEntity> {
   return apiFetch<SourceEntity>(`/api/v1/sources/${id}/columns`, {
@@ -83,21 +83,21 @@ export function setSourceEntityColumns(id: number, body: SetSourceEntityColumnsB
   });
 }
 
-/** Звіт перекласифікації наявних сутностей з'єднання (`D-597`, AC-R). */
+/** Report of reclassifying existing connection entities (`D-597`, AC-R). */
 export type SourceEntityReclassifyReport = components['schemas']['SourceEntityReclassifyReport'];
 
-/** ✎ all1217-pi-data-flow: звіт звірки ID елементів AF (імена AF не унікальні — збір читає за ID). */
+/** ✎ all1217-pi-data-flow: report of reconciling AF element IDs (AF names are not unique — collection reads by ID). */
 export type SourceElementIdReport = components['schemas']['SourceElementIdReport'];
 export type SourceElementIdItem = components['schemas']['SourceElementIdItem'];
 
-/** Звірка ID елементів з'єднання: `apply=false` — лише звіт. */
+/** Reconcile connection element IDs: `apply=false` — report only. */
 export function resolveSourceElementIds(dataSourceId: number, apply: boolean): Promise<SourceElementIdReport> {
   return apply
     ? apiFetch<SourceElementIdReport>(`/api/v1/data-sources/${dataSourceId}/entities/element-ids?apply=true`, { method: 'POST' })
     : apiFetch<SourceElementIdReport>(`/api/v1/data-sources/${dataSourceId}/entities/element-ids?apply=false`, { method: 'POST' });
 }
 
-/** Вибір адміністратора: ID елемента з кандидатів неоднозначного імені. */
+/** Administrator's choice: the element ID among candidates of an ambiguous name. */
 export function setSourceEntityElementId(sourceEntityId: number, elementId: string): Promise<SourceElementIdItem> {
   return apiFetch<SourceElementIdItem>(`/api/v1/sources/${sourceEntityId}/element-id`, {
     method: 'PUT',
@@ -106,10 +106,10 @@ export function setSourceEntityElementId(sourceEntityId: number, elementId: stri
 }
 
 /**
- * Перекласифікація наявних сутностей збору на види `D-597`: `apply=false` — лише звіт, `apply=true` — запис;
- * `revert=true` — зворотна дія (огляд #1092): усі класифіковані сутності з'єднання знову «Елемент».
+ * Reclassifying existing collection entities to `D-597` kinds: `apply=false` — report only, `apply=true` — write;
+ * `revert=true` — the reverse action (review #1092): all classified connection entities become "Element" again.
  *
- * ⛔ Усі адреси — повними літералами (сторож споживачів шукає `/api/v1/…` разом з методом).
+ * ⛔ All addresses are full literals (the consumer guard looks for `/api/v1/…` with the method).
  */
 export function reclassifySourceEntities(
   dataSourceId: number,

@@ -14,8 +14,8 @@ import {
 } from '@/shared/ui/modalSize';
 
 /**
- * Чиста логіка розміру вікна формул і методологій (P44): межі, крок клавіш, перетягування,
- * сховище. Без рендера — саме тут ламається мовчки (вікно за екраном, забутий розмір).
+ * Pure logic of the formula and methodology window size (P44): bounds, key step, dragging,
+ * storage. Without rendering - this is exactly where it breaks silently (window off screen, forgotten size).
  */
 
 const Screen = { width: 1280, height: 800 };
@@ -25,7 +25,7 @@ afterEach(() => {
   try {
     globalThis.localStorage.clear();
   } catch {
-    // Сховища може не бути — тоді й чистити нічого.
+    // The storage may be absent - then there is nothing to clean either.
   }
 });
 

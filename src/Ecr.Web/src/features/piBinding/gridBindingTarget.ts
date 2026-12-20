@@ -2,19 +2,19 @@ import type { TableSliceDto } from '@/api/types';
 import type { BindingMonthColumn, BindingTarget } from './bindingModel';
 
 /*
- * ✎ D-603: «Прив'язати до PI…» з сітки документа — ціль діалогу для виділеної місячної комірки.
+ * ✎ D-603: «Bind to PI…» from the document grid — the dialog target for a selected monthly cell.
  *
- * ⛔ Бюджет чанка сітки (`check-bundle-budget.mjs`): модуль статично імпортує `DocumentGrid`, тож тут лише типи
- * (`import type`) і чисті функції — без React, Mantine і `bindingModel`/`bindingApi` під час виконання.
+ * ⛔ Grid chunk budget (`check-bundle-budget.mjs`): the module statically imports `DocumentGrid`, so here only types
+ * (`import type`) and pure functions — no React, Mantine, or `bindingModel`/`bindingApi` at run time.
  */
 
-/** Право дії — те саме, що «Прив'язати до PI…» у вкладці «PI» конструктора (`TemplateVersionPage` → `canManagePiBindings`). */
+/** The action's right — the same as «Bind to PI…» in the builder's «PI» tab (`TemplateVersionPage` → `canManagePiBindings`). */
 export const PiBindPermission = 'Integration.Manage';
 
 const NumericTypes: readonly string[] = ['Decimal', 'Int'];
 const FormulaTypes: readonly string[] = ['Formula', 'Calculated'];
 
-/** Виділення сітки (індекси СІТКИ: колонка підпису рядка, якщо є, — нульова). */
+/** Grid selection (GRID indexes: the row label column, if present, is zero). */
 export interface GridBindingRange {
   readonly fromRow: number;
   readonly toRow: number;
@@ -25,15 +25,15 @@ export interface GridBindingRange {
 export interface GridBindingInput {
   readonly slice: Pick<TableSliceDto, 'rows' | 'columns' | 'sourceCells'>;
   readonly tableDefId: number;
-  /** Код колонки → місяць колонки (`useMonthColumnMonths`); колонки поза ним — не місячні. */
+  /** Column code → column month (`useMonthColumnMonths`); columns outside it are not monthly. */
   readonly columnMonths: ReadonlyMap<string, { readonly monthNumber: number }>;
   readonly range: GridBindingRange | null;
-  /** Зсув колонки підпису рядка (0 або 1). */
+  /** Offset of the row label column (0 or 1). */
   readonly labelOffset: number;
   readonly rowLabel: (rowKey: string) => string;
 }
 
-/** Місячні колонки зрізу (M1..M12) у порядку місяців — те саме, що `monthColumnsOf` для шаблону. */
+/** Monthly columns of the slice (M1..M12) in month order — the same as `monthColumnsOf` for the template. */
 export function sliceMonthColumns(
   columns: TableSliceDto['columns'],
   columnMonths: GridBindingInput['columnMonths'],
@@ -55,8 +55,8 @@ export function sliceMonthColumns(
 }
 
 /**
- * Ціль діалогу для ОДНІЄЇ виділеної місячної комірки без прив'язки; інакше `null` (дії немає): кілька комірок,
- * колонка підпису чи не місячна колонка, або комірка вже бере значення з PI (її прив'язку правлять у конструкторі).
+ * Dialog target for ONE selected monthly cell without a binding; otherwise `null` (no action): several cells,
+ * the label column or a non-monthly column, or the cell already takes its value from PI (its binding is edited in the builder).
  */
 export function gridBindingTargetOf(input: GridBindingInput): BindingTarget | null {
   const { slice, range } = input;

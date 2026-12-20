@@ -30,33 +30,33 @@ import { useUrlState } from '@/shared/ui/useUrlState';
 import { t } from '@/shared/i18n';
 
 /**
- * Що стоїть у межі вікна чинності запису, коли межі НЕМАЄ.
+ * What stands at the edge of an entry's validity window when there is NO edge.
  *
- * ⛔ Не тире — і це не нове рішення, а те саме, що вже прийнято для вікна дії
- * константи методології (`MethodologyConstantsPanel`, `#415`). Дефолт
- * `Timestamp` — тире, і воно читається як «значення немає»; запис із порожнім
- * `validTo` не «не має дати кінця» — він **чинний і далі**, і саме це
- * відрізняє його від запису, виведеного з обігу датою (`ФВ-8.5`). Тире тут
- * збрехало б у найдорожчий бік: людина шукає, чому рядок документа
- * осиротів (`ФВ-8.13`), а комірка каже «тут порожньо».
+ * ⛔ Not a dash - and this is not a new decision, but the same one already accepted for the action window
+ * of a methodology constant (`MethodologyConstantsPanel`, `#415`). The default
+ * `Timestamp` is a dash, and it reads as "no value"; an entry with an empty
+ * `validTo` does not "have no end date" - it is **valid onward**, and this is exactly what
+ * distinguishes it from an entry withdrawn from circulation by a date (`FR-8.5`). A dash here
+ * would lie in the costliest direction: a person is looking for why a document row
+ * became orphaned (`FR-8.13`), and the cell says "empty here".
  *
- * ⚠ Сам символ тут не новий: склейка рядком, яку цей набір замінює, уже
- * друкувала `'…'` — тобто СЕНС був правильний від початку, бракувало лише
- * набору. Дві сторінки мусять відповідати на те саме питання однаково,
- * інакше «…» на одній і тире на іншій читаються як різні стани даних.
+ * ⚠ The symbol itself is not new here: the string concatenation that this set replaces already
+ * printed `'…'` - i.e. the MEANING was right from the start, only the
+ * set was missing. Two pages must answer the same question the same way,
+ * otherwise "…" on one and a dash on the other read as different data states.
  *
- * ⚠ Символ, а не слово з каталогу, навмисно: напис («безстроково») — це новий
- * ключ `ui-strings` у трьох мовах і рядок сіду, тобто чужі файли. Три крапки
- * нейтральні до мови й читаються з обох боків вікна.
+ * ⚠ A symbol, not a word from the catalog, on purpose: a label ("open-ended") is a new
+ * `ui-strings` key in three languages and a seed row, i.e. other people's files. An ellipsis
+ * is language-neutral and reads from both sides of the window.
  */
 const Unbounded = '…';
 
 /**
- * `/admin/registries`: без `?code=` — перелік довідників зі шторкою (`UI-35`,
- * `features/registries/list`); з `?code=` — сторінка одного довідника нижче.
+ * `/admin/registries`: without `?code=` - the list of registries with a drawer (`UI-35`,
+ * `features/registries/list`); with `?code=` - the single registry page below.
  *
- * ⚠ Розгалуження ТУТ, а не всередині сторінки довідника: у двох подань різні
- * запити й стани, а умовний ранній `return` посеред хуків порушив би їх порядок.
+ * ⚠ The branching is HERE, not inside the registry page: the two views have different
+ * queries and states, and a conditional early `return` in the middle of hooks would break their order.
  */
 export function RegistriesPage(): JSX.Element {
   const [code] = useUrlState('code');
@@ -65,48 +65,48 @@ export function RegistriesPage(): JSX.Element {
 }
 
 /**
- * Конструктор реєстрів: схема, дані, темпоральність.
+ * Registry builder: schema, data, temporality.
  *
- * ⚠ Вікно чинності показується завжди, навіть порожнє. Запис без вікна і
- * запис, чинний до минулого місяця, у списку виглядають однаково — і саме
- * друге робить рядки документів осиротілими (ФВ-8.13).
+ * ⚠ The validity window is always shown, even when empty. An entry without a window and
+ * an entry valid until last month look the same in the list - and it is
+ * the latter that orphans document rows (FR-8.13).
  */
 function RegistryOverview(): JSX.Element {
   const [code, setCode] = useUrlState('code');
   const session = useSession();
 
   /*
-   * ⛔ UI-аудит-пас 8, lane4, п.6: таблиця записів довідника була голим
-   * списком без жодного пошуку чи фільтра — акцесибіліті-дерево теж
-   * підтверджувало відсутність контролю. Клієнтський фільтр достатній: цей
-   * запит (`entries` нижче) повертає ПОВНИЙ масив без курсора/пагінації —
-   * сервер тут не розбиває відповідь на сторінки (`RegistryEntryDto[]`, не
-   * `Paged*`), тож фільтрувати вже завантажене дешевше й миттєвіше, ніж
-   * додавати параметр пошуку в API заради списку, що й так цілий.
+   * ⛔ UI-audit-pass 8, lane4, item 6: the registry entries table was a bare
+   * list without any search or filter - the accessibility tree also
+   * confirmed the absence of the control. A client-side filter is sufficient: this
+   * query (`entries` below) returns the FULL array without cursor/pagination -
+   * the server does not split the response into pages here (`RegistryEntryDto[]`, not
+   * `Paged*`), so filtering what is already loaded is cheaper and faster than
+   * adding a search parameter to the API for a list that is whole anyway.
    *
-   * ⚠ Значення переїхало з `useState` в АДРЕСУ (`?q=`) разом із переходом на
-   * `FilterBar` — це вимога самого набору (`ФВ-14.29`), а не вподобання:
-   * рядок фільтрів інакше не вміє, бо кожне його поле читає `useUrlState`
-   * САМЕ. Той самий параметр читається тут, а не через `onChange` рядка
-   * фільтрів: сторінці потрібне значення в ТОМУ Ж рендері, що й таблиці, а
-   * `onChange` кличеться з ефекту — тобто на такт пізніше.
+   * ⚠ The value moved from `useState` to the URL (`?q=`) together with the move to
+   * `FilterBar` - this is a requirement of the set itself (`FR-14.29`), not a preference:
+   * the filter row otherwise cannot work, because each of its fields reads `useUrlState`
+   * EXACTLY. The same parameter is read here, not via the filter row's `onChange`:
+   * the page needs the value in THE SAME render as the table, and
+   * `onChange` is called from an effect - i.e. one tick later.
    */
   const [query, setQuery] = useUrlState('q');
 
-  // `undefined` — діалог закритий; `null` — новий запис; об'єкт — правка.
+  // `undefined` - dialog closed; `null` - new entry; object - edit.
   const [editing, setEditing] = useState<RegistryEntryDto | null | undefined>(undefined);
 
-  // Для якого запису правимо вікно чинності.
+  // The entry whose validity window is being edited.
   const [validity, setValidity] = useState<RegistryEntryDto | null>(null);
 
-  // Який запис підтверджуємо до видалення (`ФВ-8.6`).
+  // The entry being confirmed before deletion (`FR-8.6`).
   const [deleting, setDeleting] = useState<RegistryEntryDto | null>(null);
 
-  // Заведення довідника з нуля (директива №11, T4): доти в системі не було
-  // жодного способу, доступного людині, додати довідник, якого немає в seed.
+  // Creating a registry from scratch (directive #11, T4): until then the system had
+  // no way available to a person to add a registry that is not in the seed.
   const [creating, setCreating] = useState(false);
 
-  // Діалоги пунктів меню «Ще» і другорядних дій шапки: власних кнопок у них немає (REG-UI 3/3).
+  // Dialogs for the "More" menu items and secondary header actions: they have no buttons of their own (REG-UI 3/3).
   const [exporting, setExporting] = useState(false);
   const [switching, setSwitching] = useState(false);
   const importRef = useRef<RegistryImportHandle>(null);
@@ -119,26 +119,26 @@ function RegistryOverview(): JSX.Element {
   const selected = registries.data?.find((registry) => registry.code === code);
 
   /*
-   * ⛔ Дефект живого прогону: `GET …/entries` вимагав `asOf` БЕЗУМОВНО для
-   * БУДЬ-ЯКОГО довідника (сервер фіксив у `GetRegistryEntriesHandler.cs`,
-   * той самий PR). Нетемпоральний довідник (`isTemporal === false`) не має
-   * дати, від якої залежить перелік, — і `asOf` для нього тепер не
-   * надсилається зовсім, а не підставляється «сьогодні» про людське око.
-   * Темпоральний — сьогоднішня дата КЛІЄНТА: цей екран показує «поточний»
-   * стан довідника адміністратору, без контексту періоду документа (той є
-   * лише в `DocumentGrid`/`DocumentHeaderPanel`).
+   * ⛔ Live-run defect: `GET …/entries` required `asOf` UNCONDITIONALLY for
+   * ANY registry (the server was fixed in `GetRegistryEntriesHandler.cs`,
+   * the same PR). A non-temporal registry (`isTemporal === false`) has no
+   * date on which the listing depends - and `asOf` for it is now
+   * not sent at all, rather than filled with "today" for show.
+   * For a temporal one - today's date of the CLIENT: this screen shows the "current"
+   * state of the registry to an administrator, without the document period context (which exists
+   * only in `DocumentGrid`/`DocumentHeaderPanel`).
    */
-  // `asOf` темпорального довідника на цьому екрані — сьогодні клієнта (перелік без контексту періоду).
+  // `asOf` of a temporal registry on this screen - the client's today (a listing without period context).
   const asOf = selected?.isTemporal === true ? todayDateOnly() : null;
 
   const entries = useQuery({
     queryKey: [...queryKeys.registries.entries(code ?? ''), asOf],
     queryFn: () => {
-      // ⚠ Базовий шлях — ОКРЕМИЙ шаблонний рядок, без `?asOf=` усередині:
-      // `EndpointCoverageTests.Кожна_адреса_яку_викликає_клієнт_існує_на_сервері`
-      // читає джерело регуляркою, що бере ВЕСЬ вміст МІЖ парою лапок як
-      // адресу, — рядок запиту в тому самому літералі виглядав би для неї
-      // окремим (і неіснуючим) серверним маршрутом.
+      // ⚠ The base path is a SEPARATE template string, without `?asOf=` inside:
+      // `EndpointCoverageTests.Every_address_the_client_calls_exists_on_the_server`
+      // reads the source with a regex that takes ALL content BETWEEN a pair of quotes as
+      // the address - a query string in the same literal would look to it like
+      // a separate (and non-existent) server route.
       const baseUrl = `/api/v1/registries/${encodeURIComponent(code ?? '')}/entries`;
 
       return apiFetch<RegistryEntryDto[]>(
@@ -153,13 +153,13 @@ function RegistryOverview(): JSX.Element {
   const needle = (query ?? '').trim().toLowerCase();
 
   /*
-   * ⛔ `undefined` мусить лишатися `undefined`: `?? []` перетворило б «запиту
-   * ще не робили» (довідник не обрано) на «записів немає» — рівно ту підміну,
-   * яку `AsyncBoundary` всередині таблиці й ловить.
+   * ⛔ `undefined` must stay `undefined`: `?? []` would turn "the request
+   * was not made yet" (no registry selected) into "no entries" - exactly the substitution
+   * that `AsyncBoundary` inside the table catches.
    *
-   * ⚠ Фільтрування переїхало СЮДИ з тіла `AsyncBoundary`: таблиця набору має
-   * отримати вже звужений перелік РАЗОМ із прапорцем `filtered`, інакше вона
-   * не відрізнить «нічого не знайдено» від «нічого немає».
+   * ⚠ Filtering moved HERE from the `AsyncBoundary` body: the set's table must
+   * receive the already narrowed list TOGETHER with the `filtered` flag, otherwise it
+   * cannot tell "nothing found" from "nothing exists".
    */
   const rows = useMemo<readonly RegistryEntryDto[] | undefined>(() => {
     const all = code === null ? undefined : entries.data;
@@ -175,42 +175,42 @@ function RegistryOverview(): JSX.Element {
   }, [code, entries.data, needle]);
 
   /*
-   * ⛔ `U-08`. Правило порожніх станів, яке цей набір встановлює: **на екрані
-   * одночасно видно рівно ОДИН порожній стан — той, що пояснює НАЙБЛИЖЧУ
-   * перешкоду**; підпорядкований розділ свого не показує, доки головну
-   * перешкоду не знято.
+   * ⛔ `U-08`. The empty-state rule this set establishes: **exactly ONE empty state is visible
+   * on screen at a time - the one that explains the NEAREST
+   * obstacle**; a subordinate section shows none of its own until the main
+   * obstacle is removed.
    *
-   * Тут це було порушено буквально: на чистій базі межа переліку довідників
-   * казала «No registries yet», а таблиця під нею — «Pick a registry above».
-   * Друга порада нездійсненна САМЕ тоді, коли показана перша: обирати нема з
-   * чого. Перелік записів підпорядкований переліку довідників (без довідника
-   * запису не існує), тож він і мовчить.
+   * It was violated literally here: on a clean database the registry list boundary
+   * said "No registries yet", and the table under it said "Pick a registry above".
+   * The second advice is impossible EXACTLY when the first is shown: there is nothing
+   * to pick from. The entry list is subordinate to the registry list (without a registry
+   * an entry does not exist), so it stays silent.
    *
-   * ⚠ Умова — «дані приїхали І не порожні», а не `length > 0` над `?? []`:
-   * поки перелік у дорозі або відмовив, стан показує межа вище, і «Pick a
-   * registry» під спінером чи під помилкою — той самий другий порожній стан,
-   * лише з іншої причини.
+   * ⚠ The condition is "data arrived AND is not empty", not `length > 0` over `?? []`:
+   * while the list is in flight or failed, the boundary above shows the state, and "Pick a
+   * registry" under a spinner or under an error is the same second empty state,
+   * just for a different reason.
    */
   const hasRegistries = registries.data !== undefined && registries.data.length > 0;
 
-  // ⛔ L9-18: під симуляцією «очима користувача» сервер відхиляє КОЖЕН не-GET (`ECR-SIM-0403`), а `can()` бачить
-  // права ЦІЛІ — без цієї умови кнопки створення/правки лишались активними й кожна дія падала `403`
-  // (так само, як `SheetActions`, `RegistryDataPage`, `DataSourcesTable`). Читання (`usage`, експорт) лишається.
+  // ⛔ L9-18: under "through the user's eyes" simulation the server rejects EVERY non-GET (`ECR-SIM-0403`), and `can()` sees
+  // the TARGET's permissions - without this condition the create/edit buttons stayed active and every action failed with `403`
+  // (same as `SheetActions`, `RegistryDataPage`, `DataSourcesTable`). Reading (`usage`, export) remains.
   const simulation = session.data?.isSimulation === true;
   const canEditData = can(session.data, 'Registry.EditData') && !simulation;
   const canEditDefinition = can(session.data, 'Registry.EditDefinition') && !simulation;
 
-  // D-211: записи External-довідника — лише синком з AF; правка відкривається для перегляду.
+  // D-211: External registry entries - only by sync from AF; editing opens for viewing.
   const externalReadOnly = isExternalRegistry(selected);
 
   /*
-   * Колонки переліку записів. Чотири плюс дії — межа `L5` (сім) із запасом.
+   * Columns of the entry list. Four plus actions - the `L5` limit (seven) with room to spare.
    *
-   * ⛔ Жодного `num`: він означає ВЕЛИЧИНУ (вирівнювання праворуч,
-   * роздільники розрядів, округлення до трьох знаків), а тут числової
-   * величини немає взагалі. `parentEntryId` — ідентифікатор, і саме
-   * відсутність `num` тримає його на екрані як `1234`, а не `1,234`: числове
-   * поле колонки без `num` набір показує як є.
+   * ⛔ No `num`: it means a QUANTITY (right alignment,
+   * digit separators, rounding to three decimals), and here there is no numeric
+   * quantity at all. `parentEntryId` is an identifier, and it is exactly
+   * the absence of `num` that keeps it on screen as `1234`, not `1,234`: a numeric
+   * column field without `num` is shown by the set as is.
    */
   const columns: readonly DataTableColumn<RegistryEntryDto>[] = [
     { key: 'code', label: t('registries.code') },
@@ -218,48 +218,48 @@ function RegistryOverview(): JSX.Element {
       key: 'display',
       label: t('registries.name'),
 
-      /* ⛔ UI-аудит-пас 8, lane4, п.5: довгий рядок БЕЗ пробілів (~570
-         символів в «Name · English») розтягував клітинку, таблицю й ВСЮ
-         сторінку — навігація теж їхала вбік. `.ecr-wrap-anywhere`
-         (`motion.css`) дає браузеру переносити такий рядок замість
-         розтягувати розкладку; повне значення лишається читаним, на відміну
-         від еліпсиса.
+      /* ⛔ UI-audit-pass 8, lane4, item 5: a long string WITHOUT spaces (~570
+         characters in "Name · English") stretched the cell, the table and the WHOLE
+         page - navigation also shifted sideways. `.ecr-wrap-anywhere`
+         (`motion.css`) lets the browser wrap such a string instead of
+         stretching the layout; the full value remains readable, unlike
+         an ellipsis.
 
-         ⚠ Клас переїхав із `<td>` на вузол ВСЕРЕДИНІ клітинки: розмітку
-         рядка тепер малює набір, і власного `className` колонка йому не
-         передає. Властивість та сама — `overflow-wrap: anywhere` змінює
-         мінімальний вклад рядка в розкладку незалежно від того, на якому з
-         двох вузлів вона оголошена. */
+         ⚠ The class moved from `<td>` to a node INSIDE the cell: the row
+         markup is now drawn by the set, and the column does not pass it its own `className`.
+         The property is the same - `overflow-wrap: anywhere` changes the
+         row's minimum contribution to the layout regardless of which of the
+         two nodes it is declared on. */
       render: (entry) => <span className="ecr-wrap-anywhere">{entry.display}</span>,
     },
     {
       key: 'parentEntryId',
       label: t('registries.parent'),
 
-      // ⛔ `D15-06`: елемента без даних не малюємо — ні прочерку, ні
-      // заглушки: `null` набір лишає порожньою клітинкою сам. Прочерк —
-      // твердження «батька немає», яке не відрізнити від «поле не приїхало».
+      // ⛔ `D15-06`: an element without data is not drawn - no dash and no
+      // placeholder: the set leaves a `null` cell empty itself. A dash is
+      // the claim "there is no parent", indistinguishable from "the field did not arrive".
     },
-    // D-212: нетемпоральний довідник не має колонки чинності.
+    // D-212: a non-temporal registry has no validity column.
     ...(selected?.isTemporal === true ? [{
       key: 'validity',
       label: t('registries.validity'),
 
-      // ⛔ Без `sortValue` сортування цієї колонки мовчки не робило б нічого:
-      // `validity` не є полем рядка, і `row['validity']` — `undefined` для
-      // кожного запису. Порядок вікна задає його ПОЧАТОК; порожні межі
-      // `compareKeys` відправляє в кінець і при зростанні, і при спаданні.
+      // ⛔ Without `sortValue` sorting of this column would silently do nothing:
+      // `validity` is not a row field, and `row['validity']` is `undefined` for
+      // every entry. The window order is defined by its START; empty edges
+      // `compareKeys` sends to the end both ascending and descending.
       sortValue: (entry) => entry.validFrom,
 
-      /* ⛔ Склейку рядком РОЗІБРАНО на вузли, а не замінено на `formatDate()`
-         всередині неї. Обидва варіанти дали б читабельний текст, але рядок не
-         має атрибутів — точне значення не лишилося б ДЕ. Тут воно лишається в
-         `dateTime` кожної межі окремо.
+      /* ⛔ The string concatenation was BROKEN INTO nodes, not replaced by `formatDate()`
+         inside it. Both variants would give readable text, but a string has no
+         attributes - the exact value would have nowhere to stay. Here it stays in
+         the `dateTime` of each edge separately.
 
-         ⚠ `dateOnly` в обох: контракт віддає `validFrom`/`validTo` як
-         `Format: date` (`RegistryEntryDto`) — це КАЛЕНДАРНІ межі вікна
-         чинності, які звіряються з днем документа, а не з годинником.
-         «12:00 AM» приписало б їм точність, якої в даних немає. */
+         ⚠ `dateOnly` in both: the contract returns `validFrom`/`validTo` as
+         `Format: date` (`RegistryEntryDto`) - these are CALENDAR edges of the validity
+         window, compared with the document day, not with the clock.
+         "12:00 AM" would attribute to them a precision the data does not have. */
       render: (entry) =>
         (
         <>
@@ -271,11 +271,11 @@ function RegistryOverview(): JSX.Element {
     } as DataTableColumn<RegistryEntryDto>] : []),
 
     /*
-     * ⚠ Колонка дій з'являється лише з правом — рівно як і до переїзду
-     * (раніше порожня клітинка малювалася завжди; тепер порожньої колонки
-     * просто немає, `D15-06`). `sortable: false` обов'язковий: у кнопок
-     * немає скалярного значення, а шапка з порожнім підписом стала б
-     * кнопкою БЕЗ імені й завалила б `button-name` у гейті `a11y`.
+     * ⚠ The actions column appears only with permission - exactly as before the move
+     * (earlier an empty cell was always drawn; now there is simply no empty
+     * column, `D15-06`). `sortable: false` is mandatory: buttons have
+     * no scalar value, and a header with an empty label would become a
+     * button WITHOUT a name and would fail `button-name` in the `a11y` gate.
      */
     ...(canEditData
       ? [
@@ -289,9 +289,9 @@ function RegistryOverview(): JSX.Element {
                   {t('registries.editEntry')}
                 </Button>
 
-                {/* ⚠ Вікно чинності — окрема дія, і саме воно замінює
-                    видалення: запис, на який посилаються комірки, закривають
-                    датою (`ФВ-8.5`). */}
+                {/* ⚠ The validity window is a separate action, and it is what replaces
+                    deletion: an entry referenced by cells is closed
+                    by a date (`FV-8.5`). */}
                 {selected?.isTemporal === true && (
                   <Button
                     size="xs"
@@ -303,14 +303,14 @@ function RegistryOverview(): JSX.Element {
                   </Button>
                 )}
 
-                {/* ⛔ Видалення не мало в інтерфейсі жодної кнопки: обробник
-                    на сервері існував, перевіряв право й рахував посилання —
-                    і не викликався ніколи (директива №15, BE-01).
+                {/* ⛔ Deletion had no button in the interface: the server
+                    handler existed, checked the permission and counted references -
+                    and was never called (directive #15, BE-01).
 
-                    ⚠ Дія тут ДРУГА за помітністю після вікна чинності
-                    навмисно: у більшості випадків правильна дія саме закрити
-                    датою, а видалення доступне лише запису, на який ще ніхто
-                    не послався. */}
+                    ⚠ The action here is SECOND in prominence after the validity window
+                    on purpose: in most cases the right action is to close
+                    by a date, and deletion is available only for an entry that nobody
+                    has referenced yet. */}
                 <Button
                   size="xs"
                   variant="subtle"
@@ -330,8 +330,8 @@ function RegistryOverview(): JSX.Element {
       : []),
 
     /*
-     * ФВ-8.14: «Де використовується» запис — окрема колонка (`rc814`). Право — те саме, що в
-     * `GET /registries/{code}/usage` (`Registry.EditDefinition`); діалог — лінивий чанк.
+     * FR-8.14: an entry's "Where used" - a separate column (`rc814`). The permission is the same as for
+     * `GET /registries/{code}/usage` (`Registry.EditDefinition`); the dialog is a lazy chunk.
      */
     ...(code !== null && can(session.data, 'Registry.EditDefinition')
       ? [
@@ -350,52 +350,52 @@ function RegistryOverview(): JSX.Element {
   return (
     <>
       {/*
-       * ⛔ Рядок дій за макетом (KIT.md): ОДНА головна дія, не більше двох другорядних, решта — у
-       * «Ще». До цього тут стояло дев'ять кнопок поспіль. Діалоги імпорту, експорту й перемикання
-       * master-набору живуть ПОЗА шапкою (нижче): шапка вантажить кластер дій лениво, і діалог із
-       * власним станом у вузлі `actions` змонтувався б двічі (запасний вузол + справжній).
+       * ⛔ Action row per the mockup (KIT.md): ONE primary action, no more than two secondary, the rest in
+       * "More". Before this there were nine buttons in a row. The import, export and master-set switch
+       * dialogs live OUTSIDE the header (below): the header loads the action cluster lazily, and a dialog with
+       * its own state in the `actions` node would be mounted twice (the fallback node + the real one).
        *
-       * ⚠ Право й вимкнений стан ті самі, що були у окремих кнопок: `New entry`/`Import CSV` — за
-       * `Registry.EditData` і не для External; `New registry` — `Registry.EditDefinition`;
-       * `Switch master source` — небезпечне `Integration.Manage`.
+       * ⚠ The permission and disabled state are the same as the separate buttons had: `New entry`/`Import CSV` - by
+       * `Registry.EditData` and not for External; `New registry` - `Registry.EditDefinition`;
+       * `Switch master source` - the dangerous `Integration.Manage`.
        */}
       <PageHeader
-        // ✎ B-14 (P-1206-FULL-UI-PASS): заголовок відкритого довідника — його назва, а не загальне «Registries»
-        // (загальне вже є в «← назад» над ним). Поки перелік їде — загальне, щоб не стрибати порожнім.
+        // ✎ B-14 (P-1206-FULL-UI-PASS): the title of an open registry is its name, not the generic "Registries"
+        // (the generic one is already in the "← back" above it). While the list is loading - the generic one, so as not to jump empty.
         title={selected === undefined ? t('registries.title') : localized(selected.nameL10n) || selected.code}
         back={{ label: t('registries.list.back'), href: '/admin/registries' }}
         moreLabel={t('registries.moreActions')}
         primary={
-          // D-476 (AU F13 #827): External — копія master-джерела, створення запису не пропонується взагалі (не
-          // вимкнена кнопка): сервер однаково відмовить `ECR-REG-0409` (`ExternalRegistryGuard`).
+          // D-476 (AU F13 #827): External is a copy of the master source, creating an entry is not offered at all (not
+          // a disabled button): the server will refuse anyway with `ECR-REG-0409` (`ExternalRegistryGuard`).
           selected !== undefined && canEditData && !externalReadOnly
             ? { label: t('registries.newEntry'), onClick: () => setEditing(null) }
             : undefined
         }
         secondary={[
-          // ФВ-8.12: табличний редактор даних довідника (`rc812`) — основний шлях правки.
+          // FR-8.12: the registry data table editor (`rc812`) - the main editing path.
           ...(selected !== undefined
             ? [{ label: t('registries.data.open'), href: `/admin/registries/${encodeURIComponent(selected.code)}/entries` }]
             : []),
-          // BE-24: масове заведення/оновлення записів (те саме право, що ручний upsert).
+          // BE-24: bulk create/update of entries (the same permission as a manual upsert).
           ...(selected !== undefined && canEditData
             ? [{ label: t('registry.import.pick'), disabled: externalReadOnly, onClick: () => importRef.current?.pick() }]
             : []),
         ]}
         more={[
-          // RT-16: експорт записів, чинних на ту саму дату, що й перелік.
+          // RT-16: export of entries valid on the same date as the list.
           ...(selected !== undefined ? [{ label: t('registries.export.button'), onClick: () => setExporting(true) }] : []),
-          // ФВ-8.12: опис довідника — поля, зв'язки, правила, мапінг.
+          // FR-8.12: registry description - fields, relations, rules, mapping.
           ...(selected !== undefined
             ? [{ label: t('registries.constructor'), href: `/admin/registries/${encodeURIComponent(selected.code)}/definition` }]
             : []),
-          // RT-25: які документи відкритих періодів зачепить правка довідника.
+          // RT-25: which documents of open periods a registry edit will affect.
           ...(selected !== undefined
             ? [{ label: t('registries.impact.open'), href: `/admin/registries/${encodeURIComponent(selected.code)}/impact` }]
             : []),
-          // Директива №11, T4: заведення НОВОГО довідника.
+          // Directive #11, T4: creating a NEW registry.
           ...(canEditDefinition ? [{ label: t('registries.newRegistry'), onClick: () => setCreating(true) }] : []),
-          // ФВ-13.10: перемикання master набором довідників.
+          // FR-13.10: switching the master by a registry set.
           ...(can(session.data, 'Integration.Manage') && !simulation
             ? [{ label: t('registries.sourceSwitch'), onClick: () => setSwitching(true) }]
             : []),
@@ -415,7 +415,7 @@ function RegistryOverview(): JSX.Element {
               }))}
             />
 
-            {/* D-211: чому кнопки правки неактивні — словами, а не лише сірим кольором. */}
+            {/* D-211: why the edit buttons are inactive - in words, not only by grey colour. */}
             {externalReadOnly && canEditData && (
               <Text size="xs" c="dimmed" maw={260} data-registry-external="read-only">
                 {t('registries.externalReadOnly')}
@@ -425,7 +425,7 @@ function RegistryOverview(): JSX.Element {
         }
       />
 
-      {/* Керовані діалоги пунктів «Імпорт»/«Експорт»/«Перемкнути master»: власних кнопок у них немає. */}
+      {/* Managed dialogs of the "Import"/"Export"/"Switch master" items: they have no buttons of their own. */}
       {selected !== undefined && canEditData && (
         <RegistryImportPanel registryCode={selected.code} disabled={externalReadOnly} hideButton handleRef={importRef} />
       )}
@@ -446,9 +446,9 @@ function RegistryOverview(): JSX.Element {
       )}
 
       {/*
-       * ⛔ Помилка переліку довідників показується ОКРЕМО від помилки записів:
-       * недоступний перелік лишає порожнім сам вибір, і мовчазна порожнеча в
-       * ньому виглядає як «довідників немає».
+       * ⛔ The registry list error is shown SEPARATELY from the entries error:
+       * an unavailable list leaves the selection itself empty, and a silent emptiness in
+       * it looks like "no registries".
        */}
       <AsyncBoundary<RegistryDefDto[]>
         isPending={registries.isPending}
@@ -464,27 +464,27 @@ function RegistryOverview(): JSX.Element {
 
       {selected !== undefined && (
         <Group gap="xs" mb="sm">
-          {/* ⚠ Ознаки довідника видно поруч із даними: у темпоральному
-              запис має вікно чинності, і рядки документів, що на нього
-              посилаються, стають осиротілими поза цим вікном (ФВ-8.13). */}
+          {/* ⚠ Registry attributes are visible next to the data: in a temporal one
+              an entry has a validity window, and document rows that
+              reference it become orphaned outside that window (FV-8.13). */}
           {selected.isTemporal && <Badge variant="light">{t('registries.temporal')}</Badge>}
           {selected.isHierarchical && <Badge variant="light">{t('registries.hierarchical')}</Badge>}
           <Text size="xs" c="dimmed">
-            {/* D7: текст каталогу — лише «Fields» без {count}; число дописуємо самі. */}
+            {/* D7: the catalog text is only "Fields" without {count}; we append the number ourselves. */}
             {`${t('registries.fields', { count: selected.fields.length })}: ${String(selected.fields.length)}`}
           </Text>
         </Group>
       )}
 
       {/*
-       * ⚠ Рядок фільтрів стоїть НАД таблицею й поза її станами — на відміну
-       * від поля пошуку, яке жило всередині гілки «дані» й зникало разом із
-       * нею. Це не косметика: зі стану «фільтр нічого не знайшов» вийти можна
-       * лише правкою фільтра, а поле, що зникло разом із рядками, лишало
-       * людину в тупику.
+       * ⚠ The filter row sits ABOVE the table and outside its states - unlike
+       * the search field, which lived inside the "data" branch and disappeared with
+       * it. This is not cosmetic: from the "filter found nothing" state one can exit
+       * only by editing the filter, and a field that vanished with the rows left
+       * the person at a dead end.
        *
-       * ⚠ Малюється лише з обраним довідником: без нього фільтрувати нема
-       * чого, а контрол без даних — це `D15-06`.
+       * ⚠ Drawn only with a selected registry: without it there is nothing to
+       * filter, and a control without data is `D15-06`.
        */}
       {hasRegistries && code !== null && (
         <FilterBar
@@ -498,30 +498,30 @@ function RegistryOverview(): JSX.Element {
       )}
 
       {/*
-       * ⛔ `DataTable` замінює `AsyncBoundary` + `<Table>` РАЗОМ із власним
-       * перемикачем «фільтр нічого не знайшов»: обгортку станів набір тримає
-       * всередині себе (той самий `AsyncBoundary`, `skeleton="table"`).
-       * Лишити зовнішню поруч означало б два перемикачі станів на одну
-       * таблицю — саме ту розбіжність, заради усунення якої таблиця й стала
-       * компонентом.
+       * ⛔ `DataTable` replaces `AsyncBoundary` + `<Table>` TOGETHER with its own
+       * "filter found nothing" switch: the set keeps the state wrapper
+       * inside itself (the same `AsyncBoundary`, `skeleton="table"`).
+       * Leaving an outer one alongside would mean two state switches for one
+       * table - exactly the discrepancy whose elimination is why the table became a
+       * component.
        *
-       * ⛔ `L10`: різниця «порожньо» / «фільтр нічого не знайшов» ПЕРЕЇХАЛА, а
-       * не зникла. Раніше її тримали два різні місця — `emptyTitle` обгортки і
-       * власний `<Text>` під таблицею; тепер її тримає `filtered`, і перелік
-       * станів став трьома, а не двома: «оберіть довідник» (запиту не було),
-       * «у довіднику немає записів» (запит був, порожньо), «нічого не
-       * знайдено» (записи є, фільтр їх не пропустив).
+       * ⛔ `L10`: the "empty" / "filter found nothing" difference MOVED, it
+       * did not disappear. Earlier it was held by two different places - the wrapper's `emptyTitle` and
+       * a separate `<Text>` under the table; now `filtered` holds it, and the list of
+       * states became three, not two: "pick a registry" (no request made),
+       * "the registry has no entries" (request made, empty), "nothing
+       * found" (entries exist, the filter let none through).
        *
-       * ⚠ Сортування шапкою прийшло з набором, і його тут не було: чотири
-       * перші колонки стали клікабельними з `aria-sort`. Порядок при
-       * відкритті — той самий, у якому віддав сервер.
+       * ⚠ Header sorting came with the set, and it was not here before: the first four
+       * columns became clickable with `aria-sort`. The order on
+       * open is the same one the server returned.
        *
-       * ⚠ `total`/`onShowMore` цьому екрану передавати нема куди:
-       * `GET …/entries` віддає повний масив без курсора, тож підсумок «N / M»
-       * не малюється зовсім (`D15-06`).
+       * ⚠ There is nowhere to pass `total`/`onShowMore` on this screen:
+       * `GET …/entries` returns the full array without a cursor, so the "N / M" summary
+       * is not drawn at all (`D15-06`).
        */}
-      {/* ⛔ `U-08`: підпорядкована таблиця мовчить, доки перешкода «довідників
-          немає» не знята — див. `hasRegistries` вище. */}
+      {/* ⛔ `U-08`: the subordinate table stays silent until the "no registries"
+          obstacle is removed - see `hasRegistries` above. */}
       {hasRegistries && (
       <DataTable<RegistryEntryDto>
         columns={columns}
@@ -548,7 +548,7 @@ function RegistryOverview(): JSX.Element {
         />
       )}
 
-      {/* Підтвердження видалення запису і стан «заблоковано» — `DeleteEntryDialog` (лінивий чанк). */}
+      {/* Entry deletion confirmation and the "blocked" state - `DeleteEntryDialog` (lazy chunk). */}
       <LazyDeleteEntryDialog
         entry={deleting}
         error={remove.error}
@@ -562,25 +562,25 @@ function RegistryOverview(): JSX.Element {
         }}
       />
 
-      {/* ⚠ ПІСЛЯ `LazyDeleteEntryDialog` навмисно: «Validity» з діалогу видалення закриває його й відкриває цей на тому
-          ж коміті, а ефекти розмітки йдуть у порядку дерева. Так `ConfirmModal` спершу повертає фокус на «Delete»
-          рядка, і лише тоді `useRestoreFocus` обгортки запам'ятовує відкривача — ту саму кнопку, а не «Validity»
-          усередині діалогу, що зникає. */}
+      {/* ⚠ AFTER `LazyDeleteEntryDialog` on purpose: "Validity" from the deletion dialog closes it and opens this one in the same
+          commit, and layout effects run in tree order. So `ConfirmModal` first returns focus to the row's "Delete"
+          button, and only then does the wrapper's `useRestoreFocus` remember the opener - the same button, not "Validity"
+          inside a dialog that disappears. */}
       <LazyValidityEditor
         registryCode={code ?? ''}
         entry={validity}
         onClose={() => setValidity(null)}
       />
 
-      {/* ⛔ U-18: діалог винесено в `CreateRegistryModal` — той самий
-          контракт, що й «New project» (зірочки, «Still needed», Cancel/Save). */}
+      {/* ⛔ U-18: the dialog is extracted into `CreateRegistryModal` - the same
+          contract as "New project" (asterisks, "Still needed", Cancel/Save). */}
       <LazyCreateRegistryModal
         opened={creating}
         onClose={() => setCreating(false)}
         onCreated={setCode}
       />
 
-      {/* ✎ 29.11 (P-1129-REGDEL): архівованих немає в переліку вище — повернути чи видалити їх можна лише звідси. */}
+      {/* ✎ 29.11 (P-1129-REGDEL): archived ones are not in the list above - they can be restored or deleted only from here. */}
       {can(session.data, 'Registry.Delete') && !simulation && <ArchivedRegistriesList />}
     </>
   );

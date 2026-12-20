@@ -62,8 +62,8 @@ describe('Стани комірки', () => {
   it('обчислена комірка відрізняється від просто забороненої', () => {
     const s = slice({ cellPermissions: { 'R1:volume': 'CalculatedCell' } });
 
-    // ⛔ Це різні стани, і плутати їх не можна: заборонену комірку не змінить
-    // ніхто, а обчислена зміниться сама при наступному перерахунку.
+    // ⛔ These are different states and must not be confused: a forbidden cell will not be changed by
+    // anyone, while a computed one will change by itself on the next recalculation.
     expect(cellStateOf(s, 'R1', column(), noFlags)).toBe('calculated');
   });
 
@@ -73,8 +73,8 @@ describe('Стани комірки', () => {
 
     const flags = { dirty: new Set(['R1:volume']), rounded: new Set<string>() };
 
-    // ⚠ Пріоритет не косметичний: осиротілий рядок блокує подання документа
-    // цілком (ФВ-8.13), і дізнатися про це з відмови ECR-SUB-4221 — надто пізно.
+    // ⚠ The priority is not cosmetic: an orphaned row blocks the submission of the document
+    // entirely (FR-8.13), and learning about it from an ECR-SUB-4221 refusal is too late.
     expect(cellStateOf(s, 'R1', column(), flags)).toBe('orphaned');
   });
 
@@ -92,19 +92,19 @@ describe('Стани комірки', () => {
   });
 });
 
-// ⛔ Аудит Етапу 3, лана "Documents core"
-// (`lane3-readonly-cell-after-submit-not-communicated`): після Submit
-// `DocumentPage.tsx` передає `readOnly=true` в `DocumentGrid`, і воно блокує
-// РЕДАГУВАННЯ (RevoGrid `readonly`), але до цього фіксу жодна комірка не
-// ОТРИМУВАЛА жодного стану через це — `decide()` (сервер) не знає нічого
-// про статус подання, лише про колонку/рядок/період/гранти. Комірка, яку
-// жодне з ЦИХ правил не забороняло, лишалася виглядом «звичайна редагована»
-// — клацання по ній нічого не робило, і ніщо в самій комірці цього не
-// пояснювало.
+// ⛔ Stage 3 audit, lane "Documents core"
+// (`lane3-readonly-cell-after-submit-not-communicated`): after Submit
+// `DocumentPage.tsx` passes `readOnly=true` to `DocumentGrid`, and it blocks
+// EDITING (RevoGrid `readonly`), but before this fix no cell
+// RECEIVED any state because of it — `decide()` (server) knows nothing
+// about the submission status, only about column/row/period/grants. A cell that
+// none of THESE rules forbade stayed looking "regular editable"
+// — clicking it did nothing, and nothing in the cell itself
+// explained why.
 describe('gridReadOnly: стан подання, а не бізнес-правило комірки', () => {
   it('grid readOnly=true — комірка, яку decide() дозволив би, усе одно readOnly', () => {
-    // ⚠ Порожні `cellPermissions` — сервер НЕ забороняє цю комірку жодним
-    // власним правилом. Без `gridReadOnly` це дало б `null` (RED).
+    // ⚠ Empty `cellPermissions` — the server does NOT forbid this cell by any
+    // rule of its own. Without `gridReadOnly` this would give `null` (RED).
     expect(cellStateOf(slice(), 'R1', column(), noFlags, true)).toBe('readOnly');
   });
 
@@ -127,8 +127,8 @@ describe('Розрізнення станів БЕЗ кольору (ФВ-14.18)
   it('кожен стан має власний клас', () => {
     const classes = states.map((state) => cellStateClass(state));
 
-    // ⛔ П'ять різних класів, а не п'ять різних кольорів. Перевірка навмисно
-    // не дивиться на фон: саме фон і є той єдиний носій, який заборонений.
+    // ⛔ Five different classes, not five different colors. The check deliberately
+    // does not look at the background: the background is exactly the only carrier that is forbidden.
     expect(new Set(classes).size).toBe(states.length);
   });
 
@@ -143,14 +143,14 @@ describe('Розрізнення станів БЕЗ кольору (ФВ-14.18)
 });
 
 describe('Округлення при вставці (ФВ-9.16c, D-116)', () => {
-  // ⚠ Вхід і вихід `roundToScale` — РЯДОК (2026-09-20): число тут уже пройшло
-  // б через `Number(text)` і втратило знаки, яких у `decimal(25,16)` рівно
-  // шістнадцять. Повний доказ — у `rounding.test.ts`; нижче лишається те, що
-  // цей файл і перевіряв: зв'язок стану комірки з округленням.
+  // ⚠ The input and output of `roundToScale` are a STRING (2026-09-20): a number would already
+  // have passed through `Number(text)` here and lost digits, of which `decimal(25,16)` has exactly
+  // sixteen. The full proof is in `rounding.test.ts`; below remains what
+  // this file always checked: the link between cell state and rounding.
 
   it('ФВ-9.16c: значення, що вкладається в масштаб, не округлюється і не позначається', () => {
-    // ⛔ `null` тут значуще: позначка ставиться ЛИШЕ на змінені комірки,
-    // інакше лічильник «округлено N значень» показував би всю таблицю.
+    // ⛔ `null` is meaningful here: the mark is set ONLY on changed cells,
+    // otherwise the "N values rounded" counter would show the whole table.
     expect(roundToScale('12.34', column({ scale: 2 }))).toBeNull();
   });
 
@@ -159,15 +159,15 @@ describe('Округлення при вставці (ФВ-9.16c, D-116)', () =>
   });
 
   it("від'ємне значення округлюється від нуля — як на сервері", () => {
-    // ⛔ `Math.round(-2.5)` дає −2 (до +∞), а .NET з `AwayFromZero` — −3.
-    // Розбіжність в один знак означала б, що клієнт надішле число, яке сервер
-    // вважатиме неокругленим, і вставка відхилиться там, де мала пройти.
+    // ⛔ `Math.round(-2.5)` gives −2 (toward +∞), while .NET with `AwayFromZero` gives −3.
+    // A one-digit divergence would mean the client sends a number that the server
+    // considers unrounded, and the paste would be rejected where it should pass.
     expect(roundToScale('-2.5', column({ scale: 0 }))).toBe('-3');
     expect(roundToScale('2.5', column({ scale: 0 }))).toBe('3');
   });
 
   it('половина на межі подвійної точності округлюється вгору', () => {
-    // `1.005 * 100` у подвійній точності дає 100.49999999999999.
+    // `1.005 * 100` in double precision gives 100.49999999999999.
     expect(roundToScale('1.005', column({ scale: 2 }))).toBe('1.01');
   });
 

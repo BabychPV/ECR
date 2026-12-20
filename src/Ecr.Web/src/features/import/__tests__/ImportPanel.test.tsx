@@ -16,11 +16,11 @@ vi.mock('@/shared/ui/notify', async (importOriginal) => ({
 }));
 
 /**
- * Діалог перегляду імпорту (`V-10`).
+ * Import review dialog (`V-10`).
  *
- * ⚠ Відповідь прев'ю підмінено на рівні `fetch`: предмет — те, що діалог
- * ПОКАЗУЄ з готової відповіді сервера, а не те, як сервер її будує (це —
- * `ImportRoundTripScenarios` на справжньому SQL Server).
+ * ⚠ The preview response is replaced at the `fetch` level: the subject is what the dialog
+ * SHOWS from a ready server response, not how the server builds it (that is
+ * `ImportRoundTripScenarios` on a real SQL Server).
  */
 
 function mockPreview(preview: ImportPreview): void {
@@ -131,7 +131,7 @@ describe('ImportPanel: перелік змін і відмов', () => {
 
     await openPreview();
 
-    // ✎ P1 12.11: обчислювана комірка — у переліку попереджень, відмова правами — у переліку відмов (дві таблиці).
+    // ✎ P1 12.11: a computed cell — in the warnings list, a rights rejection — in the rejections list (two tables).
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText('⟦err.ECR-CELL-4221.importCalculated⟧')).toBeTruthy();
     expect(within(dialog).getByText('⟦deny.RowReadOnly⟧')).toBeTruthy();
@@ -163,7 +163,7 @@ describe('ImportPanel: перелік змін і відмов', () => {
     expect(within(table).getByRole('cell', { name: 'B3' })).toBeTruthy();
     expect(within(table).getByText('⟦err.ECR-ROW-0404.importOutsideRows⟧')).toBeTruthy();
 
-    // Відмова блокує застосування — і діалог НЕ каже «файл збігається з аркушем».
+    // A rejection blocks apply — and the dialog does NOT say «the file matches the sheet».
     expect(screen.queryByText('⟦import.noChanges⟧')).toBeNull();
     expect(screen.getByRole('button', { name: '⟦import.apply⟧' }).hasAttribute('disabled')).toBe(true);
   });
@@ -171,10 +171,10 @@ describe('ImportPanel: перелік змін і відмов', () => {
 
 describe('ImportPanel: індикація за тривалістю розбору книги (ФВ-14.26)', () => {
   /**
-   * Прев'ю, відповідь якого тест віддає тоді, коли сам вирішить.
+   * Preview whose response the test returns when it decides to.
    *
-   * ⚠ `fireEvent`, а не `userEvent`: під фейковими таймерами `userEvent` чекає
-   * власних затримок і завис би.
+   * ⚠ `fireEvent`, not `userEvent`: under fake timers `userEvent` waits for
+   * its own delays and would hang.
    */
   function slowPreview(): { finish: () => void; pick: () => void } {
     let finish = (): void => undefined;
@@ -247,7 +247,7 @@ describe('ImportPanel: індикація за тривалістю розбор
     preview.finish();
     await advance(10);
 
-    // Відповідь прийшла — індикація згасла, перегляд відкрито.
+    // The response arrived — the indicator faded, the review is open.
     expect(screen.getByRole('dialog')).toBeTruthy();
     expect(screen.queryByTestId('duration-progress')).toBeNull();
     expect(pickButton().hasAttribute('data-loading')).toBe(false);
@@ -258,7 +258,7 @@ describe('ImportPanel: індикація за тривалістю розбор
     preview.pick();
 
     await advance(50);
-    // ⛔ Мутація: `loading={load.isPending}` (як було доти) — тут `true`.
+    // ⛔ Mutation: `loading={load.isPending}` (as it was before) — here it is `true`.
     expect(pickButton().hasAttribute('data-loading')).toBe(false);
 
     preview.finish();
@@ -294,10 +294,10 @@ describe('ImportPanel: четвертий раунд (F-01, F-06)', () => {
     const table = screen.getByRole('table');
     expect(within(table).getByText('⟦err.ECR-CELL-0422.importExpectsNumber⟧')).toBeTruthy();
 
-    // ⛔ T3-06: сирого коду причини в людському тексті немає (мутація: повернути `({reasonCode})` - червоний).
+    // ⛔ T3-06: no raw reason code in the human text (mutation: bring back `({reasonCode})` - red).
     expect(within(table).queryByText(/\(ECR-CELL-0422\)/)).toBeNull();
 
-    // Код для підтримки не втрачено: окремий дрібний елемент, а не частина речення й не messageKey.
+    // The code for support is not lost: a separate small element, not part of the sentence and not the messageKey.
     const code = within(table).getByTestId('import-reason-code');
     expect(code.textContent).toBe('ECR-CELL-0422');
     expect(code.closest('td')?.textContent).not.toContain('(');
@@ -337,7 +337,7 @@ describe('ImportPanel: четвертий раунд (F-01, F-06)', () => {
     await openPreview();
     await userEvent.click(screen.getByRole('button', { name: '⟦import.apply⟧' }));
 
-    // ⛔ Мутація: прибрати гілку `isQueued` — тут буде `⟦import.applied⟧`.
+    // ⛔ Mutation: remove the `isQueued` branch — here it will be `⟦import.applied⟧`.
     await vi.waitFor(() => expect(vi.mocked(showDone)).toHaveBeenCalledWith('⟦import.queued⟧'));
     expect(vi.mocked(showDone)).not.toHaveBeenCalledWith('⟦import.applied⟧');
   });
@@ -345,21 +345,21 @@ describe('ImportPanel: четвертий раунд (F-01, F-06)', () => {
 
 describe('ImportPanel: застосування впирається в блокування аркуша (ECR-DOC-4091)', () => {
   /*
-   * ⚠ Застосування імпорту бере блокування аркуша (`SheetEditGate`); поки
-   * аркуш подають (або зберігають/перераховують), сервер після очікування
-   * відповідає `409 ECR-DOC-4091` з `messageKey` і `detail`, УЖЕ зібраним із
-   * каталогу мовою користувача (`ExceptionHandlingMiddleware`,
-   * `SheetEditGateTimeoutTests`). Людина має побачити саме цей текст —
-   * «аркуш зараз подають, спробуйте за мить», — а не голе «Conflict».
+   * ⚠ Import apply takes the sheet lock (`SheetEditGate`); while
+   * the sheet is being submitted (or saved/recalculated), the server after waiting
+   * responds `409 ECR-DOC-4091` with `messageKey` and `detail` ALREADY assembled from
+   * the catalogue in the user's language (`ExceptionHandlingMiddleware`,
+   * `SheetEditGateTimeoutTests`). The person must see exactly this text —
+   * «the sheet is being submitted right now, try again in a moment» — not a bare «Conflict».
    *
-   * ⛔ Мутація: `onError: showApiError` застосування замінити загальною
-   * помилкою (`() => showApiError(new Error('x'))`) — тут буде
-   * `⟦state.errorTitle⟧` замість тексту каталогу.
+   * ⛔ Mutation: replace the apply `onError: showApiError` with a generic
+   * error (`() => showApiError(new Error('x'))`) — here it will be
+   * `⟦state.errorTitle⟧` instead of the catalogue text.
    */
   const DefaultRetryDelays = [...importBusyRetry.delaysMs];
 
   beforeEach(() => {
-    // Z1-02: `sheetBeingSubmitted` повторюється сам; без очікування, щоб тест не чекав секунди.
+    // Z1-02: `sheetBeingSubmitted` is repeated by itself; without waiting, so the test does not wait seconds.
     importBusyRetry.delaysMs = [0, 0, 0];
   });
 
@@ -426,7 +426,7 @@ describe('ImportPanel: застосування впирається в блок
     expect(show).not.toHaveBeenCalledWith(expect.objectContaining({ message: '⟦state.errorTitle⟧' }));
     expect(vi.mocked(showDone)).not.toHaveBeenCalledWith('⟦import.applied⟧');
 
-    // Перегляд лишається відкритим — людина може повторити застосування.
+    // The review stays open — the person can repeat the apply.
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 });
@@ -484,8 +484,8 @@ describe('ImportPanel: «все або нічого» — 403 ECR-ACCS-0403 impo
     await openPreview();
     await userEvent.click(screen.getByRole('button', { name: '⟦import.apply⟧' }));
 
-    // ⛔ Мутація: `onError: showApiError` застосування замінити загальною помилкою — тут буде
-    // `⟦state.errorTitle⟧` без числа заборонених комірок.
+    // ⛔ Mutation: replace the apply `onError: showApiError` with a generic error — here it will be
+    // `⟦state.errorTitle⟧` without the number of forbidden cells.
     await vi.waitFor(() =>
       expect(show).toHaveBeenCalledWith(expect.objectContaining({ color: 'statusError', message: detail })),
     );
@@ -572,7 +572,7 @@ describe('ImportPanel: синхронне застосування повтор�
     await openPreview();
     await userEvent.click(screen.getByRole('button', { name: '⟦import.apply⟧' }));
 
-    // ⛔ Мутація: прибрати `withSheetBusyRetry` — перший 409 одразу тост помилки, `import.applied` немає.
+    // ⛔ Mutation: remove `withSheetBusyRetry` — the first 409 immediately gives an error toast, no `import.applied`.
     await vi.waitFor(() => expect(vi.mocked(showDone)).toHaveBeenCalledWith('⟦import.applied⟧'));
     expect(server.applyCalls()).toBe(3);
     expect(show).not.toHaveBeenCalledWith(expect.objectContaining({ color: 'statusError' }));

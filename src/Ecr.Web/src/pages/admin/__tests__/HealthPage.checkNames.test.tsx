@@ -6,13 +6,13 @@ import { loadCatalog } from '@/shared/i18n';
 import { HealthPage, checkLabel } from '@/pages/admin/HealthPage';
 
 /**
- * `U-14`: картки стану були названі іменами реєстрації перевірок — `db`,
- * `jobs`, `sources` (`Program.cs`), маленькими літерами, над цілком людським
- * реченням під ними («Database is available.»).
+ * `U-14`: status cards were named by the check registration names — `db`,
+ * `jobs`, `sources` (`Program.cs`), in lowercase, above a fully human
+ * sentence under them ("Database is available.").
  *
- * ⚠ Другий випадок так само обов'язковий: набір перевірок задає СЕРВЕР, і
- * четверта з'явиться у звіті раніше, ніж рядок під неї в `09-seed.sql`. Тоді
- * на картці має лишитися її ім'я, а не `⟦health.check.smtp⟧`.
+ * ⚠ The second case is just as mandatory: the set of checks is defined by the SERVER, and
+ * a fourth will appear in the report before the string for it in `09-seed.sql`. Then
+ * the card must keep its name, not `⟦health.check.smtp⟧`.
  */
 
 const SeededStrings: Record<string, string> = {
@@ -29,7 +29,7 @@ const report = {
     { name: 'db', status: 'Healthy', description: 'Database is available.', durationMs: 1, data: {} },
     { name: 'jobs', status: 'Healthy', description: 'The scheduler is running.', durationMs: 1, data: {} },
     { name: 'sources', status: 'Healthy', description: 'No active collection sources.', durationMs: 1, data: {} },
-    // ⛔ Перевірка, якої в каталозі рядків немає.
+    // ⛔ A check that is not in the string catalog.
     { name: 'smtp', status: 'Healthy', description: 'Mail transport is configured.', durationMs: 1, data: {} },
   ],
 };
@@ -76,13 +76,13 @@ describe('Картки стану названі людською мовою (U-
   it('ФВ-10.8: заголовок картки — рядок каталогу, а не ідентифікатор перевірки', async () => {
     show();
 
-    // ⛔ Це й ламається поверненням `{check.name}` у заголовок картки.
+    // ⛔ This is exactly what breaks by returning `{check.name}` in the card heading.
     expect(await screen.findByText('Database')).not.toBeNull();
     expect(await screen.findByText('Background jobs')).not.toBeNull();
     expect(await screen.findByText('Collection sources')).not.toBeNull();
 
-    // ⚠ І самих ідентифікаторів на екрані більше немає — інакше «назва
-    // з'явилася» означало б лише «додали ще один рядок поруч із кодом».
+    // ⚠ And the identifiers themselves are no longer on screen — otherwise "the name
+    // appeared" would only mean "another string was added next to the code".
     expect(screen.queryByText('db')).toBeNull();
     expect(screen.queryByText('jobs')).toBeNull();
     expect(screen.queryByText('sources')).toBeNull();

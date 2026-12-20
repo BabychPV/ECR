@@ -9,8 +9,8 @@ import { DocumentGrid } from '@/features/grid/DocumentGrid';
 import { manualIndexOf } from '@/features/grid/formulaOverride';
 
 /**
- * ✎ D-461: «Лише рядки з ручними значеннями» — лічильник ручних комірок, фільтр рядків сітки (джерело RevoGrid),
- * вимкнення повертає всі рядки; без `formulaOverride` перемикача немає.
+ * ✎ D-461: "Only rows with manual values" — a counter of manual cells, a grid row filter (RevoGrid source),
+ * turning it off returns all rows; without `formulaOverride` there is no toggle.
  */
 
 vi.mock('@revolist/react-datagrid', () => ({
@@ -121,7 +121,7 @@ describe('DocumentGrid · «Лише рядки з ручними значенн
   it('лічильник ручних комірок; увімкнено — лише рядки 4–5; вимкнено — усі', async () => {
     show(true);
 
-    // ✎ AC-5 п.3: фільтр — у меню «View ▾».
+    // ✎ AC-5 item 3: the filter is in the "View ▾" menu.
     fireEvent.click((await screen.findByText('⟦grid.toolbar.view⟧')).closest('button') as HTMLElement);
     const toggle = (await screen.findByText('⟦grid.formulaOverride.filterManual⟧')).closest('button');
     expect(toggle).not.toBeNull();

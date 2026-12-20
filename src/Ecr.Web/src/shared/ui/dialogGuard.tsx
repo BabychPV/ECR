@@ -2,52 +2,52 @@ import { useCallback, useEffect, useState, type JSX, type KeyboardEvent, type Mo
 import type { DiscardPrompt as DiscardPromptType } from './DiscardPrompt';
 
 /**
- * «Відкинути зміни?» для діалогу з НЕзбереженим введеним (G1, тестер 06.12: «Esc/бекдроп мовчки губить введене»).
+ * «Discard changes?» for a dialog with UNSAVED input (G1, tester 06.12: «Esc/backdrop silently loses what was typed»).
  *
- * Неявне закриття — `Esc`, клік по фону, хрестик — з введеним питає, а без введеного закриває одразу (питання на
- * порожньому діалозі привчає відповідати «так», не читаючи; той самий аргумент, що в `Wizard.onExitUnsaved`). Явна
- * «Cancel» у футері діалогу кличе `onClose` власника напряму й не питає: людина сама сказала «скасувати».
+ * Implicit closing - `Esc`, backdrop click, the close icon - asks if there is input, and closes immediately if there is none (the question on
+ * an empty dialog trains people to answer «yes» without reading; the same argument as in `Wizard.onExitUnsaved`). An explicit
+ * «Cancel» in the dialog footer calls the owner's `onClose` directly and does not ask: the person themselves said «cancel».
  *
- * «Введене» — або `dirty` власника (знає точно), або будь-яка подія `input`/`change` у полях діалогу після
- * відкриття (працює без правки форми; повернений до початкового текст однаково вважається введеним — питання
- * зайве на один клік, а не втрата даних).
+ * «Input» is either the owner's `dirty` (knows exactly) or any `input`/`change` event in the dialog fields after
+ * opening (works without touching the form; text restored to the initial value is still considered input - the question
+ * is an extra click, not data loss).
  *
- * ⚠ Питання — рядок усередині самого діалогу, а не другий `Modal` поверх: друга модалка ділила б пастку фокуса й
- * `Esc` з першою. Фокус стає на «Keep editing» (безпечна дія, як `L6` у `ConfirmModal`), повторний `Esc` чи клік по
- * фону знімають питання й лишають введене.
+ * ⚠ The question is a row inside the dialog itself, not a second `Modal` on top: a second modal would share the focus trap and
+ * `Esc` with the first. Focus goes to «Keep editing» (the safe action, like `L6` in `ConfirmModal`), a repeated `Esc` or a click on the
+ * backdrop dismisses the question and keeps the input.
  */
 export interface DialogGuardOptions {
   readonly opened: boolean;
   readonly onClose: () => void;
 
-  /** `false` — діалог без даних (підтвердження, перегляд): закриття без питань. */
+  /** `false` - a dialog without data (confirmation, viewing): closes without questions. */
   readonly guard: boolean;
 
-  /** Точна ознака власника; без неї — «було введення в поля після відкриття». */
+  /** The owner's exact flag; without it - «there was input in the fields after opening». */
   readonly dirty?: boolean | undefined;
 }
 
 export interface DialogGuard {
-  /** Замість `onClose` власника для `Modal`: його кличуть `Esc`, фон і хрестик. */
+  /** Instead of the owner's `onClose` for `Modal`: it is called by `Esc`, the backdrop and the close icon. */
   readonly requestClose: () => void;
 
-  /** На обгортку вмісту діалогу: ловить введення в поля. */
+  /** On the dialog content wrapper: catches input in the fields. */
   readonly onInputCapture: () => void;
   readonly onChangeCapture: () => void;
 
   /**
-   * Вибір пункту списку (`Select`/`MultiSelect`/`Combobox` Mantine): подій `input`/`change` він не дає, а випадний
-   * список — у порталі, тож ловиться через дерево React (події порталу спливають до власника). Клік по `role=option`
-   * або `Enter` у відкритому полі-списку — теж «введене».
+   * Picking a list item (Mantine `Select`/`MultiSelect`/`Combobox`): it gives no `input`/`change` events, and the dropdown
+   * list is in a portal, so it is caught through the React tree (portal events bubble to the owner). A click on `role=option`
+   * or `Enter` in an open list field - is also «input».
    */
   readonly onClickCapture: (event: MouseEvent<HTMLElement>) => void;
   readonly onKeyDownCapture: (event: KeyboardEvent<HTMLElement>) => void;
 
-  /** Рядок питання (або `null`) — у кінець тіла діалогу. */
+  /** The question row (or `null`) - at the end of the dialog body. */
   readonly prompt: JSX.Element | null;
 }
 
-/** Модуль рядка питання — один на застосунок, вантажиться при першому відкритті діалогу з охороною. */
+/** The question row module - one per app, loaded at the first opening of a guarded dialog. */
 let promptModule: Promise<typeof DiscardPromptType> | null = null;
 
 function loadPrompt(): Promise<typeof DiscardPromptType> {
@@ -61,7 +61,7 @@ export function useDialogGuard({ opened, onClose, guard, dirty }: DialogGuardOpt
   const [asking, setAsking] = useState(false);
   const [Prompt, setPrompt] = useState<typeof DiscardPromptType | null>(null);
 
-  // ⚠ Рядок питання вантажиться, щойно відкрито діалог з охороною (не з маршрутом — бюджет D-132): до першого Esc він уже тут.
+  // ⚠ The question row is loaded as soon as a guarded dialog opens (not with the route - budget D-132): it is already here before the first Esc.
   useEffect(() => {
     if (!opened || !guard || Prompt !== null) return undefined;
     let live = true;
@@ -74,7 +74,7 @@ export function useDialogGuard({ opened, onClose, guard, dirty }: DialogGuardOpt
     };
   }, [Prompt, guard, opened]);
 
-  // ⚠ Скидання на КОЖНЕ відкриття: введене попереднього разу не робить «брудним» новий діалог.
+  // ⚠ Reset on EVERY open: input from the previous time does not make the new dialog «dirty».
   useEffect(() => {
     if (!opened) return;
     setTyped(false);

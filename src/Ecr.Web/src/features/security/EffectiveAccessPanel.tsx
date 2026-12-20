@@ -9,7 +9,7 @@ import { FilterRow } from '@/shared/ui/FilterBar';
 
 type Kind = 'Registry' | 'Project' | 'Sheet' | 'Table' | 'Column';
 
-/** Аркуш, таблиця й колонка — id версії шаблону, спільної для проєктів: без проєкту рівень невизначений. */
+/** Sheet, table and column: id of a template version shared between projects; without a project the level is undefined. */
 function needsProject(kind: Kind): boolean {
   return kind === 'Sheet' || kind === 'Table' || kind === 'Column';
 }
@@ -19,7 +19,7 @@ interface Asked {
   projectId: number | null;
 }
 
-/** Підпис області внеску (`EffectiveAccessContribution.scope`); ключі — літерали, щоб їх бачив сторож каталогу. */
+/** Label of the contribution scope (`EffectiveAccessContribution.scope`); keys are literals so the catalogue guard can see them. */
 function scopeLabel(scope: string): string {
   switch (scope) {
     case 'Unscoped':
@@ -36,17 +36,17 @@ function scopeLabel(scope: string): string {
 }
 
 /**
- * Розріз «ресурс → підсумковий рівень → який грант якої ролі його дав» (`ФВ-6.16`, `D-220`).
+ * Breakdown "resource → resulting level → which grant of which role gave it" (`FR-6.16`, `D-220`).
  *
- * ⚠ Панель нічого не вирішує: рівень приходить із сервера тим самим профілем доступу, що й усі
- * рішення, а таблиця лише пояснює його. Внесок, що НЕ порахувався (чужий проєкт, область, строк),
- * показується теж, зі словом «ні» у колонці «Враховано» — саме він відповідає на «чому в мене
- * немає доступу», коли роль начебто є.
+ * ⚠ The panel decides nothing: the level comes from the server with the same access profile as all
+ * decisions, and the table only explains it. A contribution that was NOT counted (another project, scope, term)
+ * is shown too, with the word "no" in the "Counted" column: it is what answers "why do I
+ * have no access" when the role seemingly exists.
  *
- * ⚠ Запит іде лише після «Пояснити»: порожня форма нічого не питає в сервера.
+ * ⚠ The request goes only after "Explain": an empty form asks the server nothing.
  *
- * ⚠ Аркуш, таблиця, колонка (`ФВ-6.16`): потрібен проєкт, відповідь несе застереження про стан документа,
- * а внески — «успадковано від …» (`inheritedFrom`).
+ * ⚠ Sheet, table, column (`FR-6.16`): a project is required, the response carries a caveat about the document state,
+ * and the contributions say "inherited from …" (`inheritedFrom`).
  */
 export function EffectiveAccessPanel({ userId }: { userId: number }): JSX.Element {
   const [kind, setKind] = useState<Kind>('Registry');
@@ -67,8 +67,8 @@ export function EffectiveAccessPanel({ userId }: { userId: number }): JSX.Elemen
 
   return (
     <Stack gap="sm" mt="md" data-testid="effective-access-panel">
-      {/* ⚠ Рівень 3, а не 5: панель живе в діалозі доступу, чий заголовок — `h2`; стрибок h2→h5 читалка
-          подає як пропущені розділи (WCAG 1.3.1). Вигляд той самий — `size="h5"`. */}
+      {/* ⚠ Level 3, not 5: the panel lives in the access dialog whose heading is `h2`; a jump h2→h5 is announced
+          by the screen reader as skipped sections (WCAG 1.3.1). The look is the same: `size="h5"`. */}
       <Title order={3} size="h5">
         {t('effectiveAccess.title')}
       </Title>
@@ -147,7 +147,7 @@ function EffectiveAccessResult({ view }: { view: EffectiveAccessView }): JSX.Ele
         </Badge>
       </Group>
 
-      {/* ✎ P-1129-ACCESS: режим проєкту — чому показаний рівень діє (чи не діє) у чужих документах. */}
+      {/* ✎ P-1129-ACCESS: project mode: why the shown level applies (or does not) in other people's documents. */}
       {view.documentAccessMode != null && (
         <Text size="sm" data-testid="effective-access-mode" data-mode={view.documentAccessMode}>
           {view.documentAccessMode !== 'OwnerScoped'
@@ -161,8 +161,8 @@ function EffectiveAccessResult({ view }: { view: EffectiveAccessView }): JSX.Ele
         </Text>
       )}
 
-      {/* ⛔ Для аркуша, таблиці й колонки сервер не знає стану документа й звужень за періодом: без цього
-          застереження поруч із рівнем розріз брехав би про те, що людина зможе зробити з коміркою зараз. */}
+      {/* ⛔ For a sheet, table and column the server does not know the document state or period narrowing: without this
+          caveat next to the level the breakdown would lie about what the person can do with the cell now. */}
       {view.caveat != null && (
         <Alert color="statusWarning" data-testid="effective-access-caveat">
           {t('effectiveAccess.caveat')}
@@ -175,7 +175,7 @@ function EffectiveAccessResult({ view }: { view: EffectiveAccessView }): JSX.Ele
         </Alert>
       )}
 
-      {/* ⛔ Слово, а не лише колір: заборона виграє над усім, і це читається тими, хто не бачить кольору. */}
+      {/* ⛔ A word, not just colour: a prohibition wins over everything, and this is read by those who cannot see colour. */}
       {view.isDenied && (
         <Alert color="statusError" title={t('effectiveAccess.deny')}>
           {t('effectiveAccess.denied')}
@@ -187,7 +187,7 @@ function EffectiveAccessResult({ view }: { view: EffectiveAccessView }): JSX.Ele
         </Text>
       )}
 
-      {/* ⚠ Для чужого запису групи з квитка невідомі (`P-02`): без цього рядка порожній перелік брехав би. */}
+      {/* ⚠ The ticket's groups are unknown for another person's record (`P-02`): without this row an empty list would lie. */}
       {!view.groupsFromTicket && (
         <Text size="sm" c="dimmed">
           {t('effectiveAccess.groupsUnknown')}

@@ -6,26 +6,26 @@ import { OwnerTransferModal, ParticipantModal } from '@/features/editAssignments
 import { holdWrites, renderKeepMounted, settle } from '@/test/closedDialogProbe';
 import { January, February } from './fixture';
 
-// ⚠ Спінер (`usePendingLoading`) вмикається за 100 мс РЕАЛЬНОГО часу й вимикає кнопку: під навантаженням CPU тест
-// доходив би до другого кліку вже після нього й був би зеленим і без захисту в обробнику. Подвійний клік людини
-// швидший за 100 мс, тож тут спінера немає — доказ лише про обробник.
+// ⚠ The spinner (`usePendingLoading`) turns on after 100 ms of REAL time and disables the button: under CPU load the test
+// would reach the second click after it and would be green even without protection in the handler. A person's double click is
+// faster than 100 ms, so there is no spinner here — the proof is only about the handler.
 vi.mock('@/features/common/usePendingLoading', () => ({ usePendingLoading: () => false }));
 
 /**
- * B149: «Add participant» і «Transfer ownership» — один запит на відкриття.
+ * B149: «Add participant» and «Transfer ownership» — one request per opening.
  *
- * Зонд на рівні власника (`EditAssignmentsDrawer`, база 826f654e4):
- * - закриття — ЗАКРИТО: власник знімає обидва діалоги з дерева (`{participantOpen ? … : null}`), кнопка від'єднана;
- * - подвійний клік — ВІДКРИТО: обробник кнопки не дивився на `isPending`, а спінер вмикається лише через 100 мс
- *   (`usePendingLoading`), тож другий клік (наступний тік) слав другий `POST …/edit-assignments` / `POST …/owner`.
+ * Probe at the owner level (`EditAssignmentsDrawer`, base 826f654e4):
+ * - closing — CLOSED: the owner removes both dialogs from the tree (`{participantOpen ? … : null}`), the button is detached;
+ * - double click — OPEN: the button handler did not look at `isPending`, and the spinner turns on only after 100 ms
+ *   (`usePendingLoading`), so the second click (next tick) sent a second `POST …/edit-assignments` / `POST …/owner`.
  *
- * Захист — у діалогах (`if (!opened || isPending …) return;`).
+ * Protection — in the dialogs (`if (!opened || isPending …) return;`).
  *
- * Другий шар — `!opened` у тих самих обробниках: третій тест тримає діалоги закритими в DOM (мутація: прибрати
- * `!opened ||` з обох → червоний `expected "vi.fn()" to not be called at all, but actually been called 1 times`).
+ * Second layer — `!opened` in the same handlers: the third test keeps the dialogs closed in the DOM (mutation: remove
+ * `!opened ||` from both → red `expected "vi.fn()" to not be called at all, but actually been called 1 times`).
  *
- * Мутаційні докази: прибрати `|| isPending` з обробника «Grant» / «Transfer» у `ParticipantDialogs.tsx` → червоний
- * відповідний тест (`expected [ …(2) ] to deeply equal [ Array(1) ]` /
+ * Mutation proofs: remove `|| isPending` from the «Grant» / «Transfer» handler in `ParticipantDialogs.tsx` → the red
+ * corresponding test (`expected [ …(2) ] to deeply equal [ Array(1) ]` /
  * `… to deeply equal [ 'POST /api/v1/documents/42/owner' ]`).
  */
 
@@ -51,7 +51,7 @@ function write(_method: string, url: string): { body: unknown } {
     : { body: { ...January, id: 99 } };
 }
 
-/** Наступний тік: `isPending` мутації вже дійшов до рендера (так приходить другий клік подвійного кліку). */
+/** Next tick: the mutation's `isPending` has already reached the render (this is how the second click of a double click arrives). */
 async function nextTick(): Promise<void> {
   await act(async () => {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -118,7 +118,7 @@ describe('B149: діалоги учасника й власника — один
     expect(server.sent).toEqual([Transfer]);
   });
 
-  // Другий шар (не залежить від власника): діалог, лишений у дереві закритим, нічого не подає.
+  // Second layer (does not depend on the owner): a dialog left in the tree closed submits nothing.
   it('закриті ParticipantModal / OwnerTransferModal (ще в DOM) не викликають onSubmit', async () => {
     holdWrites({ read });
     const grant = vi.fn();

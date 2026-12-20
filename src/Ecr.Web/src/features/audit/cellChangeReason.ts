@@ -1,14 +1,14 @@
 import { t } from '@/shared/i18n';
 
 /**
- * ✎ D-461: причина зміни комірки (`aud.CellChange.Reason`) мовою інтерфейсу; `null` — причини немає.
+ * ✎ D-461: the cell change reason (`aud.CellChange.Reason`) in the interface language; `null` — no reason.
  *
- * ⚠ Причину вводить людина, коли ставить ручне значення замість формули (`Origin = FormulaOverride`), — вона
- * показується як є. Без людини сервер пише рівно три літерали: «Excel import» (`PatchCellsHandler.ExcelImportOverrideReason`
- * — імпорт книги замінив формулу), «Version migration» (`FormulaOverrideMigration.Reason` — перенос версії повернув
- * формулу); ✎ аудит 31.10 (F2) — «Version migration: no formula» (`FormulaOverrideMigration.UnformulatedReason` — у
- * цільовій версії комірку не рахує жодна формула, значення лишилося введеним). Лише вони перекладаються, точним збігом: схожий текст людини — її слова, а не системний літерал.
- * Ключі — ЛІТЕРАЛАМИ, щоб сторож `EndpointCoverageTests` звіряв кожен із `09-seed.sql`.
+ * ⚠ The reason is entered by a person when they set a manual value instead of a formula (`Origin = FormulaOverride`) — it is
+ * shown as is. Without a person the server writes exactly three literals: «Excel import» (`PatchCellsHandler.ExcelImportOverrideReason`
+ * — the workbook import replaced a formula), «Version migration» (`FormulaOverrideMigration.Reason` — the version transfer returned
+ * the formula); ✎ audit 31.10 (F2) — «Version migration: no formula» (`FormulaOverrideMigration.UnformulatedReason` — in
+ * the target version no formula calculates the cell, the value stayed as entered). Only they are translated, by exact match: a similar human text is their words, not a system literal.
+ * Keys — as LITERALS, so that the guard `EndpointCoverageTests` checks each against `09-seed.sql`.
  */
 export function cellChangeReasonText(reason: string | null | undefined): string | null {
   if (reason === null || reason === undefined || reason.trim().length === 0) return null;

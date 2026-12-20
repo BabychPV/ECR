@@ -4,36 +4,36 @@ import { Link } from 'react-router-dom';
 import type { HeaderAction } from './PageHeader';
 
 /**
- * Кластер дій у шапці сторінки — **окремий модуль рівно заради бюджету**
- * (`D-132`: 250 КБ gzip на маршрут), а не заради декомпозиції.
+ * The action cluster in the page header — **a separate module exactly for the budget**
+ * (`D-132`: 250 KB gzip per route), not for decomposition.
  *
- * ⛔ Чому саме він. `PageHeader` стоїть на КОЖНІЙ сторінці, тож усе, що
- * лежить у ньому статично, лягає в усі 24 маршрутні чанки. Розширення шапки
- * додало туди +0.6 КБ gzip (виміряно: `TemplateVersionPage` 249.8 → 250.4 без
- * решти змін), і два маршрути, що стояли за пів кілобайта від межі,
- * перевалили за неї. Кластер дій — найбільша частина цього приросту і єдина,
- * яку можна винести БЕЗ наслідків для доступності.
+ * ⛔ Why this one. `PageHeader` stands on EVERY page, so everything that
+ * lies in it statically lands in all 24 route chunks. Extending the header
+ * added +0.6 KB gzip there (measured: `TemplateVersionPage` 249.8 → 250.4 without
+ * the other changes), and two routes that stood half a kilobyte from the limit
+ * went over it. The action cluster is the biggest part of this growth and the only one
+ * that can be extracted WITHOUT consequences for accessibility.
  *
- * ⛔ Лівий блок (назва, `badge`, `count`, `meta`, `back`) винести не можна, і
- * це не забудькуватість. У ньому живе `<Title ref>`, який приймає фокус
- * (`ФВ-14.19`). Лінивий лівий блок дав би один із двох поганих кінців:
- * `fallback` із копією заголовка → заголовок ПЕРЕМОНТОВУЄТЬСЯ, коли модуль
- * приїде, `ref` переїжджає на новий вузол, а ефект фокуса вже відпрацював —
- * фокус утрачено назавжди; `fallback={null}` → шапка порожня до приїзду
- * чанка, тобто оголошення маршруту читалці спізнюється на цілий мережевий
- * обмін. Обидва — регрес того, що цей PR зобов'язаний був не зачепити.
+ * ⛔ The left block (title, `badge`, `count`, `meta`, `back`) cannot be extracted, and
+ * this is not forgetfulness. `<Title ref>` lives in it, which takes focus
+ * (`FR-14.19`). A lazy left block would give one of two bad outcomes:
+ * `fallback` with a copy of the heading → the heading is REMOUNTED when the module
+ * arrives, `ref` moves to the new node, and the focus effect has already run —
+ * focus is lost forever; `fallback={null}` → the header is empty until the
+ * chunk arrives, i.e. the route announcement to the screen reader is late by a whole network
+ * round trip. Both are a regression of what this PR was obliged not to touch.
  *
- * ⚠ Тут же — чому `fallback` цього `Suspense` саме `actions`, а не `null`:
- * 24 чинні сторінки передають дії САМЕ цим пропом, і вони мусять лишитися на
- * екрані незмінно. Нові ж кнопки з'являються на кадр пізніше — та сама
- * оборудка, що вже прийнята для `DocumentGrid` (`lazy()`, коментар
+ * ⚠ Here too — why the `fallback` of this `Suspense` is exactly `actions`, not `null`:
+ * 24 existing pages pass actions EXACTLY via this prop, and they must stay on
+ * screen unchanged. The new buttons appear a frame later — the same
+ * trade-off already accepted for `DocumentGrid` (`lazy()`, comment
  * `scripts/check-bundle-budget.mjs`).
  *
- * ⚠ `import type { HeaderAction }` назад у `PageHeader` циклу НЕ створює:
- * під `verbatimModuleSyntax` імпорт типу стирається компілятором цілком.
+ * ⚠ `import type { HeaderAction }` back into `PageHeader` does NOT create a cycle:
+ * under `verbatimModuleSyntax` a type import is erased by the compiler entirely.
  */
 
-/** Скільки `secondary`-кнопок лишається на видноті (директива №15, §2). */
+/** How many `secondary` buttons stay visible (directive No. 15, §2). */
 const MaxInlineSecondary = 2;
 
 export default function PageHeaderActions({
@@ -50,10 +50,10 @@ export default function PageHeaderActions({
   readonly moreLabel: string;
 }): JSX.Element {
   /*
-   * ⛔ Межа саме тут: ДВІ другорядні кнопки лишаються на видноті, ТРЕТЯ
-   * забирає з видноти всі три. Не «третя їде в меню, а дві лишаються» —
-   * інакше поруч стояли б два способи дістатися до сусідніх за змістом дій,
-   * і користувач мусив би пам'ятати, які з них де.
+   * ⛔ The limit is exactly here: TWO secondary buttons stay visible, the THIRD
+   * removes all three from view. Not "the third goes to the menu and two stay" —
+   * otherwise two ways of reaching neighboring actions would stand side by side,
+   * and the user would have to remember which of them is where.
    */
   const inline = secondary ?? [];
   const overflow = inline.length > MaxInlineSecondary;
@@ -102,13 +102,13 @@ export default function PageHeaderActions({
 }
 
 /**
- * Кнопка дії.
+ * Action button.
  *
- * ⚠ `variant` заданий ЯВНО, а не лишений на дефолт Mantine: правило `L1`
- * (одна головна дія на екран) перевіряється тестом екрана по `data-variant`,
- * і атрибут з'являється лише тоді, коли проп переданий.
+ * ⚠ `variant` is set EXPLICITLY, not left to the Mantine default: the `L1` rule
+ * (one main action per screen) is checked by the screen test via `data-variant`,
+ * and the attribute appears only when the prop is passed.
  *
- * ⚠ Фіксованої ширини немає (`ФВ-14.30`): підписи приходять трьома мовами.
+ * ⚠ There is no fixed width (`FR-14.30`): labels come in three languages.
  */
 function actionButton(action: HeaderAction, variant: 'filled' | 'default'): JSX.Element {
   if (action.href !== undefined) {

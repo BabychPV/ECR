@@ -15,22 +15,22 @@ export {
 } from './rowAttentionStore';
 
 /**
- * ✎ UAT 08.11 (Water Report, рядок «Sea Water Intake»; людина: «чому строка червона і зі знаками оклику в
- * кутку?», «треба перевірити список issues він мені здається не працює»).
+ * ✎ UAT 08.11 (Water Report, row "Sea Water Intake"; the person: "why is the row red and with exclamation marks in
+ * the corner?", "we need to check the issues list, it seems not to work to me").
  *
- * Червоний рядок зі знаком «!» у куті кожної комірки — стан `orphaned` (`cell-states.css`): нічна перевірка
- * посилань (`OrphanScanPlan`) позначила рядок, бо його значення довідника (тут — «Permit number») не дійсне
- * в цьому періоді. Сітка показувала ЛИШЕ колір і знак: ні підказки в комірці, ні слова біля підпису рядка, ні
- * пункту в Issues (Issues — результати перевірки правил, а ця позначка не з них). Місяці рядка закриті
- * (`PeriodClosed`), і ще й тому оператор не міг нічого змінити — про це теж ніде не було сказано.
+ * A red row with a "!" sign in the corner of each cell is the `orphaned` state (`cell-states.css`): the nightly
+ * reference check (`OrphanScanPlan`) marked the row because its registry value (here — "Permit number") is not valid
+ * in this period. The grid showed ONLY the colour and the sign: no hint in the cell, no word next to the row label, and no
+ * item in Issues (Issues are the results of rule checks, and this mark is not one of them). The row's months are closed
+ * (`PeriodClosed`), and for that reason too the operator could not change anything — this was not stated anywhere either.
  *
- * Тут — причина СЛОВАМИ для рядка (поруч із підписом) і стан таблиці для спільного сховища
- * (`rowAttentionStore.ts`), з якого її читають Issues і рядок стану збереження.
+ * Here — the reason IN WORDS for the row (next to the label) and the table state for the shared store
+ * (`rowAttentionStore.ts`), from which Issues and the save-status line read it.
  */
 
 /**
- * Перелік назв колонок: кожна серія з трьох і більше колонок, що йдуть поспіль у зрізі, — діапазоном
- * («January–August»), решта — через кому. Порядок — порядок колонок зрізу.
+ * List of column names: every run of three or more consecutive columns in the slice is given as a range
+ * ("January–August"), the rest — comma-separated. The order is the slice's column order.
  */
 export function describeColumns(slice: TableSliceDto, codes: ReadonlySet<string>): string | null {
   const indices = slice.columns.flatMap((column, index) => (codes.has(column.code) ? [index] : []));
@@ -51,7 +51,7 @@ export function describeColumns(slice: TableSliceDto, codes: ReadonlySet<string>
     .join(', ');
 }
 
-/** Колонки зрізу, у яких сервер відмовив хоч одній комірці (рядка `rowKey`, якщо задано) через закритий період. */
+/** Slice columns in which the server rejected at least one cell (of row `rowKey`, if given) because of a closed period. */
 export function lockedColumnsOf(slice: TableSliceDto, rowKey?: string): Set<string> {
   const rows = rowKey === undefined ? slice.rows : slice.rows.filter((row) => row.rowKey === rowKey);
   const codes = new Set<string>();
@@ -62,7 +62,7 @@ export function lockedColumnsOf(slice: TableSliceDto, rowKey?: string): Set<stri
   return codes;
 }
 
-/** Місяць колонки таблиці `MonthsInColumns` (D-441): номер 1..12 і період, якому вона відповідає. */
+/** Month of a `MonthsInColumns` table column (D-441): number 1..12 and the period it corresponds to. */
 export interface ColumnMonth {
   readonly monthNumber: number;
   readonly periodKey: number;
@@ -70,16 +70,16 @@ export interface ColumnMonth {
 
 const NoColumnMonths: ReadonlyMap<string, ColumnMonth> = new Map();
 
-/** Назва запису довідника за довідником і id; `undefined` — невідома (перелік ще не прийшов). */
+/** Registry entry name by registry and id; `undefined` — unknown (the list has not arrived yet). */
 export type LookupLabelOf = (registryId: number, id: number) => string | undefined;
 
 /**
- * ✎ B51 (3): колонки, що описують рядок динамічної таблиці, у порядку пріоритету: опис («Description of equipment»),
- * потім тип («Type of equipment»). Заголовки — мовою читача, тож і ru/kz. Підпису шаблону в динамічного рядка немає.
+ * ✎ B51 (3): columns that describe a dynamic table row, in priority order: description ("Description of equipment"),
+ * then type ("Type of equipment"). Headers are in the reader's language, hence ru/kz too. A dynamic row has no template label.
  */
 const DescriptiveHeaders: readonly RegExp[] = [/descr|опис|сипаттама/i, /\btype\b|(^|\s)тип|түр/i];
 
-/** Текст комірки для назви: рядок — як є; довідник — назва запису; інше (числа, дати, id без назви) — ні. */
+/** Cell text for a name: a string — as is; a registry — the entry name; anything else (numbers, dates, ids without a name) — no. */
 function cellName(column: TableSliceDto['columns'][number], raw: unknown, lookupLabel: LookupLabelOf | undefined): string {
   if (column.dataType === 'String') return typeof raw === 'string' ? raw.trim() : '';
   if (column.dataType !== 'Lookup' || column.lookupRegistryDefId === null || lookupLabel === undefined) return '';
@@ -89,8 +89,8 @@ function cellName(column: TableSliceDto['columns'][number], raw: unknown, lookup
 }
 
 /**
- * Назва рядка для пункту в Issues: підпис шаблону; немає — перша непорожня описова колонка (опис, далі тип);
- * немає й її — `null` (речення лишає код рядка).
+ * Row name for an Issues item: the template label; if none — the first non-empty descriptive column (description, then type);
+ * if none either — `null` (the sentence keeps the row code).
  */
 function rowNameOf(slice: TableSliceDto, row: TableSliceDto['rows'][number], lookupLabel: LookupLabelOf | undefined): string | null {
   const label = row.label?.trim() ?? '';
@@ -108,10 +108,10 @@ function rowNameOf(slice: TableSliceDto, row: TableSliceDto['rows'][number], loo
 }
 
 /**
- * ✎ 12.11 (людина, doc 96 жовтень 2026, T3_00): закриті місяці — ПО РЯДКУ, назвою рядка й назвами місяців, а не
- * одним реченням на таблицю з сирими заголовками колонок («Running hours per month (hour)–Gas consumption (Sm3),
- * January. RH during exceeding–…»). Місяць колонки — з `monthOf` (стан місячних колонок аркуша, уже на клієнті);
- * колонка не місячна — місяць самого зрізу. Рядки без закритих комірок — не пункт.
+ * ✎ 12.11 (the person, doc 96 October 2026, T3_00): closed months — PER ROW, by row name and month names, not
+ * one sentence per table with raw column headers ("Running hours per month (hour)–Gas consumption (Sm3),
+ * January. RH during exceeding–…"). The column's month — from `monthOf` (state of the sheet's month columns, already on the client);
+ * a non-month column — the slice's own month. Rows without closed cells are not an item.
  */
 export function lockedRowsOf(
   slice: TableSliceDto,
@@ -148,22 +148,22 @@ export function lockedRowsOf(
 }
 
 /**
- * ✎ UAT 08.11 (F13-p209 P2-2): ЯКЕ значення довідника рядка недійсне і чому — назва запису і його чинність
- * («KZ35VTE00340032, чинний 01.03.2026 – …»), а не лише «значення недійсне». Формулювання — як у правила (h)
+ * ✎ UAT 08.11 (F13-p209 P2-2): WHICH registry value of the row is invalid and why — the entry name and its validity
+ * ("KZ35VTE00340032, valid 01.03.2026 – …"), not just "value is invalid". The wording is as in rule (h)
  * (`err.ECR-CELL-4223.permitNotCoveringMonths`: «permit {permit} is valid {validity} and does not cover …»).
  */
 export interface RowLookupProblem {
-  /** Колонка — ціль «Permits» (шапка типу дозволу або група): текст про дозвіл. */
+  /** Column is a "Permits" target (permit type header or group): text about the permit. */
   readonly permit: boolean;
-  /** Назва колонки (для не-дозволів). */
+  /** Column name (for non-permits). */
   readonly column: string;
-  /** Назва запису. */
+  /** Entry name. */
   readonly value: string;
-  /** Чинність `dd.MM.yyyy – dd.MM.yyyy` (`…` — без межі). */
+  /** Validity `dd.MM.yyyy – dd.MM.yyyy` (`…` — no bound). */
   readonly validity: string;
 }
 
-/** Що відомо про запис довідника: назва і чинність (`validTo` — виключна межа, як на сервері). */
+/** What is known about a registry entry: name and validity (`validTo` — exclusive bound, as on the server). */
 export interface LookupEntryValidity {
   readonly label: string;
   readonly validFrom: string | null;
@@ -176,7 +176,7 @@ function ddmmyyyy(iso: string): string {
   return `${day ?? ''}.${month ?? ''}.${year ?? ''}`;
 }
 
-/** Чинність так само, як `PermitMonthCoverage.DescribeValidity` сервера: `validTo` виключна, тож показ — день перед нею. */
+/** Validity the same as the server's `PermitMonthCoverage.DescribeValidity`: `validTo` is exclusive, so the display is the day before it. */
 export function describeValidity(validFrom: string | null, validTo: string | null): string {
   const from = validFrom === null ? '…' : ddmmyyyy(validFrom);
   let to = '…';
@@ -189,7 +189,7 @@ export function describeValidity(validFrom: string | null, validTo: string | nul
   return `${from} – ${to}`;
 }
 
-/** Чи запис чинний хоч один день місяця `periodKey` (`YYYYMM`). */
+/** Whether the entry is valid on at least one day of month `periodKey` (`YYYYMM`). */
 export function coversPeriod(entry: Pick<LookupEntryValidity, 'validFrom' | 'validTo'>, periodKey: number): boolean {
   const year = Math.floor(periodKey / 100);
   const month = periodKey % 100;
@@ -203,9 +203,9 @@ export function coversPeriod(entry: Pick<LookupEntryValidity, 'validFrom' | 'val
 }
 
 /**
- * Для кожного рядка з утраченим посиланням — перше значення довідника, чинність якого не покриває період зрізу.
- * `entryOf` дає запис за довідником і id (перелік на дату або добраний закритий); невідомий запис — пропуск
- * (тоді лишається загальний текст).
+ * For each row with a lost reference — the first registry value whose validity does not cover the slice period.
+ * `entryOf` gives the entry by registry and id (list as of a date or a fetched closed one); an unknown entry is skipped
+ * (then the general text remains).
  */
 export function rowLookupProblemsOf(
   slice: TableSliceDto,
@@ -253,8 +253,8 @@ function problemText(problem: RowLookupProblem, periodKey: number): string {
 }
 
 /**
- * Причина для рядка словами; `null` — рядок уваги не потребує. Порядок дій: спершу — що виправити (дозвіл,
- * чинний у періоді), потім — що місяць закритий і його треба відкрити повторно.
+ * Reason for the row in words; `null` — the row needs no attention. Order of actions: first — what to fix (a permit
+ * valid in the period), then — that the month is closed and must be reopened.
  */
 export function rowAttentionReason(slice: TableSliceDto, rowKey: string, problem?: RowLookupProblem): string | null {
   const row = slice.rows.find((candidate) => candidate.rowKey === rowKey);
@@ -267,10 +267,10 @@ export function rowAttentionReason(slice: TableSliceDto, rowKey: string, problem
 }
 
 /**
- * ✎ F13-p210: попередження перевірки на рядку — правило (h) `PERMIT-VALIDITY`, рівень `Warning` (дозвіл не
- * покриває місяці лише з обчисленими значеннями). Береться з результату перевірки, який уже читає Issues: лише
- * знахідки цього періоду, цієї таблиці і в комірці дозволу (колонка-довідник зрізу); текст — сервера, мовою
- * читача. Кілька знахідок рядка — через пробіл. Порожньо — рядок попередження не має.
+ * ✎ F13-p210: check warning on the row — rule (h) `PERMIT-VALIDITY`, level `Warning` (the permit does not
+ * cover months with only computed values). Taken from the check result that Issues already reads: only
+ * findings of this period, this table and in the permit cell (the slice's registry column); the text is the server's, in the
+ * reader's language. Several findings of a row — separated by a space. Empty — the row has no warning.
  */
 export function rowWarningsOf(
   slice: TableSliceDto,
@@ -293,7 +293,7 @@ export function rowWarningsOf(
   return warnings;
 }
 
-/** Куди веде «!» попередження: перший пункт перевірки цього рядка в Issues. */
+/** Where the warning "!" leads: the first check item of this row in Issues. */
 export function rowWarningFocusKey(tableDefId: number, rowKey: string): string {
   return `finding:${String(tableDefId)}:${rowKey}`;
 }
@@ -313,9 +313,9 @@ const bySlice = new WeakMap<
 >();
 
 /**
- * Стан таблиці для сховища; пам'ятається за об'єктом зрізу, переліком проблем і попереджень (ті самі — той
- * самий стан). Рядок з утраченим посиланням — помилка (його попередження, якщо є, дописується в причину);
- * рядок лише з попередженням — пункт `severity: 'Warning'`, що веде на знахідку перевірки.
+ * Table state for the store; remembered by slice object, the issue list and warnings (the same — the same
+ * state). A row with a lost reference is an error (its warning, if any, is appended to the reason);
+ * a row with only a warning — an item with `severity: 'Warning'` that leads to the check finding.
  */
 export function tableAttentionOf(
   slice: TableSliceDto,

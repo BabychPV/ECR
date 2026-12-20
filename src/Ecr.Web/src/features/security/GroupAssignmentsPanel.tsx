@@ -40,9 +40,9 @@ import {
 } from './roleScope';
 
 /**
- * Поле дати — за `import()` (`D-132`), як скрізь у продукті. A1-02: доти тут був статичний імпорт
- * `@mantine/dates`, і поле строгого розбору (`StrictDateInput`) ставало окремим спільним чанком, чиє
- * ім'я осідало в карті передзавантаження кожного маршруту з полем дати.
+ * The date field is behind `import()` (`D-132`), as everywhere in the product. A1-02: until then there was a static import of
+ * `@mantine/dates` here, and the strict-parse field (`StrictDateInput`) became a separate shared chunk, whose
+ * name settled in the preload map of every route with a date field.
  */
 const DateInput = lazy(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }));
 
@@ -53,14 +53,14 @@ type Assigned = components['schemas']['GroupRoleAssignedResult'];
 const URL = '/api/v1/security/group-assignments';
 
 /**
- * Межа, якої немає: «діє без кінця» / «від завжди».
+ * A boundary that does not exist: "valid without end" / "from always".
  *
- * ⛔ Не тире: тире в цьому застосунку означає «значення немає», а тут значення
- * є — необмеженість. Так само зроблено в `RegistriesPage` і константах методик.
+ * ⛔ Not a dash: in this application a dash means "there is no value", and here a value
+ * exists - unboundedness. The same is done in `RegistriesPage` and the methodology constants.
  */
 const Unbounded = '…';
 
-/** Небезпечні права з відмови `409`; `null` — відмова про інше. */
+/** Dangerous permissions from a `409` refusal; `null` - a refusal about something else. */
 export function dangerousPermissions(error: unknown): string[] | null {
   if (!(error instanceof EcrApiError)) return null;
 
@@ -69,9 +69,9 @@ export function dangerousPermissions(error: unknown): string[] | null {
 }
 
 /**
- * Ролі, призначені групам каталогу: перелік, відкликання, призначення.
+ * Roles assigned to catalog groups: list, revocation, assignment.
  *
- * ⚠ Мінімальний споживач ендпоінтів; повноцінна вкладка «Групи» — окремо.
+ * ⚠ A minimal consumer of the endpoints; the full "Groups" tab is separate.
  */
 export function GroupAssignmentsPanel({ roles }: { roles: RoleView[] }): JSX.Element {
   const queryClient = useQueryClient();
@@ -82,30 +82,30 @@ export function GroupAssignmentsPanel({ roles }: { roles: RoleView[] }): JSX.Ele
   const [validFrom, setValidFrom] = useState<Date | null>(null);
   const [validTo, setValidTo] = useState<Date | null>(null);
 
-  // ФВ-6.14: область дії; порожні проєкти — усі проєкти (поле `scope` не
-  // шлеться). D-214: аркуші й періоди звужують роль усередині проєктів.
-  // ⚠ Змінити область наявного призначення можна лише «відкликати й
-  // призначити знову» — так і на сервері, окремого редагування немає.
+  // FR-6.14: scope; empty projects - all projects (the `scope` field is not
+  // sent). D-214: sheets and periods narrow the role inside projects.
+  // ⚠ The scope of an existing assignment can be changed only by "revoke and
+  // assign again" - the same on the server, there is no separate editing.
   const [scope, setScope] = useState<ScopeEntry>(EmptyScope);
   const { projects } = useGrantableProjects(true);
   const { sheets } = useProjectSheets(true);
   const scopeDto = scopeToDto(scope);
 
-  // ⛔ R-06/X-01: відкликання ролі в групи йшло одним натисканням — а це
-  // права ВСІХ членів групи каталогу одразу.
+  // ⛔ R-06/X-01: revoking a role from groups went with one press - and that is
+  // the rights of ALL members of the catalog group at once.
   const [revoking, setRevoking] = useState<Assignment | null>(null);
 
-  // Календарна дата для сервера (`DateOnly`) — та доба, яку обрано (L9-17: `shared/format/dateOnly`).
+  // A calendar date for the server (`DateOnly`) - the day that was chosen (L9-17: `shared/format/dateOnly`).
   const from = formatDateOnly(validFrom);
   const to = formatDateOnly(validTo);
-  // `YYYY-MM-DD` порівнюється як рядок; рівні дати дозволені — `validTo` включно.
+  // `YYYY-MM-DD` is compared as a string; equal dates are allowed - `validTo` is inclusive.
   const orderBroken = from !== null && to !== null && to < from;
 
   const list = useQuery({ queryKey: ['group-assignments'], queryFn: () => apiFetch<Assignment[]>(URL) });
   const refresh = (): Promise<void> => queryClient.invalidateQueries({ queryKey: ['group-assignments'] });
 
-  // ⚠ `handled`: відмову «роль небезпечна» показує сама форма — з переліком
-  // прав і кнопкою підтвердження; решта відмов іде звичайним сповіщенням.
+  // ⚠ `handled`: the "role is dangerous" refusal is shown by the form itself - with the list of
+  // permissions and a confirmation button; the other refusals go as an ordinary notification.
   const assign = useMutation<Assigned, Error, boolean>({
     meta: { handled: true },
     mutationFn: (confirmDangerous) =>
@@ -115,7 +115,7 @@ export function GroupAssignmentsPanel({ roles }: { roles: RoleView[] }): JSX.Ele
           roleId: Number(roleId),
           principal: principal.trim(),
           confirmDangerous,
-          // Незадана межа не шлеться взагалі: для сервера це те саме, що `null`.
+          // An unset boundary is not sent at all: for the server it is the same as `null`.
           ...(from !== null && { validFrom: from }),
           ...(to !== null && { validTo: to }),
           ...(scopeDto !== null && { scope: scopeDto }),
@@ -135,7 +135,7 @@ export function GroupAssignmentsPanel({ roles }: { roles: RoleView[] }): JSX.Ele
   });
 
   const revoke = useMutation({
-    // ⚠ Шлях літералом: сторож `EndpointCoverageTests` шукає споживача за текстом.
+    // ⚠ The path as a literal: the `EndpointCoverageTests` guard looks for the consumer by text.
     mutationFn: (id: number) =>
       apiFetch<void>(`/api/v1/security/group-assignments/${id}`, { method: 'DELETE' }),
     onSuccess: async () => {
@@ -152,13 +152,13 @@ export function GroupAssignmentsPanel({ roles }: { roles: RoleView[] }): JSX.Ele
     <Stack gap="xs" mb="lg">
       <Title order={5}>{t('groupRoles.title')}</Title>
 
-      {/* ⛔ Відмова переліку — НЕ «групам нічого не призначено»: порожня таблиця
-          під заголовком читалася саме так. Форма нижче лишається — вона від
-          переліку не залежить. */}
+      {/* ⛔ A list failure is NOT "no groups have anything assigned": an empty table
+          under the header read exactly that way. The form below stays - it does not
+          depend on the list. */}
       <ErrorAlert error={list.error} onRetry={() => void list.refetch()} />
 
-      {/* ⛔ X-14: доти перелік у дорозі й порожній перелік виглядали однаково —
-          голий заголовок таблиці без жодного рядка. */}
+      {/* ⛔ X-14: until then a list in flight and an empty list looked the same -
+          a bare table header without a single row. */}
       {list.error === null && list.isPending && (
         <Skeleton height={80} radius="sm" data-group-assignments="pending" />
       )}
@@ -224,14 +224,14 @@ export function GroupAssignmentsPanel({ roles }: { roles: RoleView[] }): JSX.Ele
       <Text size="xs" c="dimmed">
         {t('security.roleDatesZoneHint')}
       </Text>
-      {/* ✎ C-04 (тестер 06.12): «Role/Valid from/Valid to нижче за Group name». Підказки й помилки полів — під полем
-          (`dialogDefaults.ts`), тож ряд вирівняний за ВЕРХОМ: підписи й рамки на одній лінії, а кнопка — окремим рядком
-          під полями, а не притиснута до низу найвищого з них. */}
+      {/* ✎ C-04 (tester 06.12): "Role/Valid from/Valid to lower than Group name". Hints and field errors are under the field
+          (`dialogDefaults.ts`), so the row is aligned by the TOP: labels and borders on one line, and the button is a separate row
+          under the fields, not pressed to the bottom of the tallest of them. */}
       <Group align="flex-start" gap="xs">
         <Select
           label={t('security.role')}
-          // C-07: назва ролі мовою інтерфейсу, а не код (`roleLabel` — та сама, що в переліку ролей); перелік — на
-          // клієнті, тож «фільтр + Enter» бере єдиний збіг, Esc повертає пошук до обраної ролі (`useSearchSelect`).
+          // C-07: the role name in the interface language, not the code (`roleLabel` - the same as in the role list); the list is on
+          // the client, so "filter + Enter" takes the only match, Esc returns the search to the chosen role (`useSearchSelect`).
           data={roleOptions}
           value={roleId}
           onChange={setRoleId}
@@ -243,7 +243,7 @@ export function GroupAssignmentsPanel({ roles }: { roles: RoleView[] }): JSX.Ele
           value={principal}
           onChange={(event) => setPrincipal(event.currentTarget.value)}
         />
-        {/* Формат показу `YYYY-MM-DD` задає `StrictDateInput` — однозначний і не залежить від локалі браузера. */}
+        {/* The display format `YYYY-MM-DD` is set by `StrictDateInput` - unambiguous and independent of the browser locale. */}
         <Suspense fallback={<Skeleton height={60} />}>
           <DateInput
             label={t('groupRoles.validFrom')}
@@ -279,8 +279,8 @@ export function GroupAssignmentsPanel({ roles }: { roles: RoleView[] }): JSX.Ele
             !scopeValid(scope) ||
             (assign.isPending && assign.variables === true)
           }
-          // ⚠ Лише своя дія: «Assign anyway» нижче — та сама мутація з іншим
-          // аргументом, і крутитися має саме та кнопка, яку натиснули.
+          // ⚠ Only its own action: "Assign anyway" below is the same mutation with a different
+          // argument, and exactly the button that was pressed must spin.
           loading={assign.isPending && assign.variables === false}
           onClick={() => assign.mutate(false)}
         >
@@ -299,8 +299,8 @@ export function GroupAssignmentsPanel({ roles }: { roles: RoleView[] }): JSX.Ele
           <Button
             mt="xs"
             color="statusError"
-            // ⛔ X-14: без `loading` друге натискання поки летить перше давало
-            // ДВА призначення небезпечної ролі.
+            // ⛔ X-14: without `loading` a second press while the first was in flight gave
+            // TWO assignments of a dangerous role.
             loading={assign.isPending && assign.variables === true}
             onClick={() => assign.mutate(true)}
           >

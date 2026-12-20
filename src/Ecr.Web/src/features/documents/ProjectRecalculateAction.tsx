@@ -20,7 +20,7 @@ import { showApiError, showDone } from '@/shared/ui/notify';
 type CalendarPeriod = PeriodCalendarDto['periods'][number];
 
 /**
- * Відкриті місяці стислим рядком: суцільний відрізок — «September–November 2026», інакше перелік через кому.
+ * Open months as a compact string: a contiguous range — «September–November 2026», otherwise a comma-separated list.
  */
 export function openMonthsText(periods: readonly CalendarPeriod[], kind: string): string {
   if (periods.length === 0) return '';
@@ -41,9 +41,9 @@ export function openMonthsText(periods: readonly CalendarPeriod[], kind: string)
 }
 
 /**
- * Область перерахунку проєкту для діалогу підтвердження (сценарій a1; P2 живого проходу 08.11): ВІДКРИТІ місяці
- * (за ефективним станом — заблоковані сервер вилучає з річного перерахунку), кількість документів, і що
- * пропускається. Замість старого «Every document of every period…», яке було неправдою.
+ * Project recalculation scope for the confirmation dialog (scenario a1; P2 of the live pass 08.11): OPEN months
+ * (by effective state — locked ones are excluded by the server from the annual recalculation), the number of documents, and what
+ * is skipped. Instead of the old «Every document of every period…», which was untrue.
  */
 export function recalcScopeText(
   calendar: PeriodCalendarDto | null | undefined,
@@ -54,7 +54,7 @@ export function recalcScopeText(
   const documents = documentCount ?? '—';
   const counted = documentCountText(documentCount);
 
-  // ⚠ Календар ще не приїхав (або відповідь без періодів) — область без місяців, а не падіння діалогу.
+  // ⚠ The calendar has not arrived yet (or the response has no periods) — a scope without months, not a dialog crash.
   if (calendar === undefined || calendar === null || !Array.isArray(calendar.periods)) {
     return t('recalcProgress.confirmScopeUnknown', { project: projectCode, documents, documentCount: counted });
   }
@@ -70,34 +70,34 @@ export function recalcScopeText(
 }
 
 /**
- * Перерахунок УСЬОГО проєкту (Q-151/Q-162) — дія переліку документів і сторінки Periods.
+ * Recalculation of the WHOLE project (Q-151/Q-162) — an action of the document list and the Periods page.
  *
- * ✎ UAT recalc-progress (08.11, a-P3): тост «finished: figures up to date» за секунду після розкладу прибрано.
- * Після підтвердження — лише «поставлено в чергу»; прогрес, завершення з лічильниками й провалені документи
- * показує `ProjectRecalcBanner`, який читає стан із СЕРВЕРА (переживає перехід на іншу сторінку). Кнопка
- * зайнята, поки перерахунок цього проєкту йде, — теж за сервером.
+ * ✎ UAT recalc-progress (08.11, a-P3): the toast «finished: figures up to date» one second after scheduling was removed.
+ * After confirmation — only «queued»; progress, completion with counters and failed documents are
+ * shown by `ProjectRecalcBanner`, which reads the state from the SERVER (survives navigating to another page). The button
+ * is busy while this project's recalculation is running — also per the server.
  *
- * ⚠ `periodKey: null` — повний рік (`RecalculationJob`, Q-162).
+ * ⚠ `periodKey: null` — the full year (`RecalculationJob`, Q-162).
  */
 export function ProjectRecalculateAction({
   project,
   label,
 }: {
-  /** `documentCount` — з переліку проєктів (`ProjectSummary.documentCount`); без нього діалог пише «—». */
+  /** `documentCount` — from the project list (`ProjectSummary.documentCount`); without it the dialog writes «—». */
   readonly project: { readonly id: number; readonly code: string; readonly documentCount?: number | undefined };
-  /** ✎ UAT-p3: підпис кнопки, коли він має назвати область («Recalculate project…» на Periods); типово — «Recalculate». */
+  /** ✎ UAT-p3: button label when it must name the scope («Recalculate project…» on Periods); default — «Recalculate». */
   readonly label?: string | undefined;
 }): JSX.Element {
   const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
 
-  // ✎ UAT-recalc-ux: відповідь несе пропущені (затверджені) аркуші; `jobId: null` — рахувати нічого.
+  // ✎ UAT-recalc-ux: the response carries skipped (approved) sheets; `jobId: null` — nothing to calculate.
   const [recalcRequest, setRecalcRequest] = useState<RecalcRequestOutcome | null>(null);
 
   const progress = useProjectRecalcProgress(project.id);
   const running = progress.items.some(isRecalcActive);
 
-  // Календар — той самий ключ `['periods', id]`, що й скрізь: зазвичай уже в кеші.
+  // Calendar — the same key `['periods', id]` as everywhere: usually already in the cache.
   const calendar = useQuery({
     queryKey: ['periods', project.id],
     queryFn: () => apiFetch<PeriodCalendarDto>(`/api/v1/projects/${String(project.id)}/periods`),
@@ -114,9 +114,9 @@ export function ProjectRecalculateAction({
       setRecalcRequest(job);
       if (job.jobId === null || job.jobId === undefined) return;
 
-      // ⛔ a1: «Queued…», ніколи «finished» — завершення скаже банер, коли завершаться всі документи.
-      // ✎ a1 (08.11, P3): «Queued N documents» з реальним N — рік розкладає всі документи проєкту (= documentCount);
-      // банер бере те саме N, поки сервер ще не розклав (`withExpectedTotal`). Без числа — текст без N.
+      // ⛔ a1: «Queued…», never «finished» — completion is announced by the banner when all documents are done.
+      // ✎ a1 (08.11, P3): «Queued N documents» with a real N — the year lays out all project documents (= documentCount);
+      // the banner takes the same N while the server has not laid out yet (`withExpectedTotal`). Without a number — text without N.
       const total = project.documentCount;
       if (total === undefined) {
         showDone(t('recalcProgress.queuedToast', { project: project.code }));
@@ -143,7 +143,7 @@ export function ProjectRecalculateAction({
         </Button>
       </FilterInline>
 
-      {/* ✎ UAT-recalc-ux: пропущені затверджені аркуші — одразу, коли рахувати нічого, або коли перерахунок завершився. */}
+      {/* ✎ UAT-recalc-ux: skipped approved sheets — immediately when there is nothing to calculate, or when the recalculation has finished. */}
       {recalcRequest !== null && (recalcRequest.nothingToRecalculate === true || (recalcRequest.jobId !== null && !running)) && (
         <RecalcSkippedList outcome={recalcRequest} />
       )}

@@ -5,10 +5,10 @@ import { hasText, t } from '@/shared/i18n';
 type Schemas = components['schemas'];
 
 /**
- * ✎ project-window (етап 5): типізовані виклики переходу проєкту на наступний рік — стан і дія «Створити чернетку
- * наступного року». Екрани — `NextYearPanel` (Lifecycle) і `ProjectRolloverSection` (General); права перевіряє сервер.
+ * ✎ project-window (stage 5): typed calls for the project's year rollover — state and the "Create next year
+ * draft" action. Screens — `NextYearPanel` (Lifecycle) and `ProjectRolloverSection` (General); rights are checked by the server.
  *
- * ⚠ Типи — прямо зі схеми: рукописних копій відповідей тут немає.
+ * ⚠ Types come straight from the schema: there are no handwritten copies of responses here.
  */
 export type ProjectRolloverView = Schemas['ProjectRolloverView'];
 export type ProjectRolloverNeighbour = Schemas['ProjectRolloverNeighbour'];
@@ -16,14 +16,14 @@ export type ProjectRolloverStatus = Schemas['ProjectRolloverStatus'];
 export type ProjectRolloverCopySummary = Schemas['ProjectRolloverCopySummary'];
 
 /**
- * ✎ §8.5: ключ стану переходу року проєкту — ПОЗА префіксом `['projects']` (сторож `projectsQueryKey.guard`). Екрани
- * інвалідують його самі після активації, створення наступника й зміни налаштувань.
+ * ✎ §8.5: the key of the project's year rollover state — OUTSIDE the `['projects']` prefix (guard `projectsQueryKey.guard`). Screens
+ * invalidate it themselves after activation, creating a successor and changing settings.
  */
 export const projectRolloverKey = (projectId: number): readonly ['project-rollover', number] => ['project-rollover', projectId];
 
 /**
- * ✎ 15.12: пояснення рядка переходу (що не перенесено, чому не створено) мовою інтерфейсу — за `messageKey` з
- * параметрами; старий рядок без ключа (записаний до 15.12) або ключ, якого ще немає в каталозі, — запасний `message`.
+ * ✎ 15.12: explanation of a rollover row (what was not carried over, why not created) in the interface language — by `messageKey` with
+ * parameters; an old row without a key (written before 15.12) or a key not yet in the catalog — the fallback `message`.
  */
 export function rolloverMessageText(
   view: Pick<ProjectRolloverView, 'message' | 'messageKey' | 'messageParams'>,
@@ -34,21 +34,21 @@ export function rolloverMessageText(
   return t(view.messageKey, view.messageParams ?? undefined);
 }
 
-/** Ключ системних налаштувань переходу року. */
+/** Key of the system year rollover settings. */
 export const projectRolloverDefaultsKey = ['project-rollover-defaults'] as const;
 
 /**
- * `GET /api/v1/projects/{id}/rollover` — попередній і наступний рік, стан переходу, пропонований код, чи можна
- * створити чернетку (`Project.Manage` і грант Manage на проєкт).
+ * `GET /api/v1/projects/{id}/rollover` — previous and next year, rollover state, proposed code, whether a draft
+ * can be created (`Project.Manage` and the Manage grant on the project).
  */
 export function fetchProjectRollover(projectId: number): Promise<ProjectRolloverView> {
   return apiFetch<ProjectRolloverView>(`/api/v1/projects/${String(projectId)}/rollover`);
 }
 
 /**
- * `POST /api/v1/projects/{id}/rollover` — створити проєкт наступного року чернеткою. `code` не передано — код за
- * правилом (рік у коді замінюється, інакше суфікс `_РРРР`). Наступник уже є, код зайнятий, проєкт не на один
- * календарний рік — 409 (`rolloverSuccessorExists`, `rolloverCodeTaken`, `rolloverNotSingleYear`); код не за правилом —
+ * `POST /api/v1/projects/{id}/rollover` — create the next year project as a draft. `code` not passed — the code by
+ * rule (the year in the code is replaced, otherwise the suffix `_YYYY`). A successor already exists, the code is taken, the project is not a single
+ * calendar year — 409 (`rolloverSuccessorExists`, `rolloverCodeTaken`, `rolloverNotSingleYear`); a code not by rule —
  * 422 `rolloverCodeInvalid`.
  */
 export function createNextYearProject(projectId: number, code?: string | null): Promise<ProjectRolloverView> {
@@ -61,8 +61,8 @@ export function createNextYearProject(projectId: number, code?: string | null): 
 export type ProjectRolloverSettingsView = Schemas['ProjectRolloverSettingsView'];
 
 /**
- * ✎ етап 5b. `PUT /api/v1/projects/{id}/rollover/settings` — налаштування переходу року на проєкті: чи створювати
- * чернетку саму і за скільки днів до кінця року. `null` — «як у системі». Число поза межами — 422
+ * ✎ stage 5b. `PUT /api/v1/projects/{id}/rollover/settings` — year rollover settings on a project: whether to create
+ * the draft automatically and how many days before the year end. `null` — "as in the system". A number out of range — 422
  * `rolloverDaysOutOfRange`.
  */
 export function saveProjectRolloverSettings(
@@ -76,14 +76,14 @@ export function saveProjectRolloverSettings(
 }
 
 /**
- * `GET /api/v1/settings/project-rollover` — системні типові переходу року: перемикач завдання, N (днів до кінця року)
- * і K (днів до 1 січня для нагадування), з межами. Право — глобальне `Project.Manage`.
+ * `GET /api/v1/settings/project-rollover` — system rollover defaults: the job switch, N (days before the year end)
+ * and K (days before 1 January for the reminder), with limits. The right is global `Project.Manage`.
  */
 export function fetchProjectRolloverSettings(): Promise<ProjectRolloverSettingsView> {
   return apiFetch<ProjectRolloverSettingsView>('/api/v1/settings/project-rollover');
 }
 
-/** `PUT /api/v1/settings/project-rollover` — зберегти системні типові переходу року. */
+/** `PUT /api/v1/settings/project-rollover` — save the system year rollover defaults. */
 export function saveProjectRolloverDefaults(
   settings: Schemas['SaveProjectRolloverDefaultsRequest'],
 ): Promise<ProjectRolloverSettingsView> {

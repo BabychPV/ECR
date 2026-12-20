@@ -4,10 +4,10 @@ import { t } from '@/shared/i18n';
 import { useJoinColumns, useJoinTargetColumns } from './api';
 import type { DatasetColumnSpec, DatasetMapSpec, DatasetSourceColumn, DatasetSourceSpec } from './draftModel';
 
-/** Службові значення рядка джерела — той самий перелік, що приймає сервер (`DatasetMapSpec.ServiceValues`). */
+/** Service values of a source row — the same list the server accepts (`DatasetMapSpec.ServiceValues`). */
 const ServiceValues = ['year', 'month', 'periodKey', 'projectCode', 'templateVersion', 'sheetDisplayName', 'rowKey'] as const;
 
-/** Псевдонім вбудованого приєднання шапки документа. */
+/** Alias of the built-in document header join. */
 const HeaderAlias = 'header';
 
 type CellKind = DatasetMapSpec['kind'] | 'None';
@@ -47,11 +47,11 @@ function blankOf(kind: DatasetMapSpec['kind'], join: string | null): DatasetMapS
 }
 
 /**
- * Редактор однієї клітинки матриці: як колонка набору береться з цього джерела — колонка джерела, перша непорожня з
- * кількох, стала, службове значення рядка, свідомо порожньо або «не задано». Зміна застосовується одразу.
+ * Editor of one matrix cell: how the dataset column is taken from this source — a source column, the first non-empty of
+ * several, a constant, a row service value, deliberately empty or «not set». A change is applied immediately.
  *
- * Колонки приєднання (дозвіл, реєстр, шапка документа) вибираються з вʼюхи приєднання; поки її колонки не приїхали або
- * вʼюхи ще немає, імʼя вводиться текстом — перевірка назве помилку. Самі приєднання описує діалог панелі джерел.
+ * Join columns (permit, register, document header) are chosen from the join view; while its columns have not arrived or
+ * the view does not exist yet, the name is typed as text — the check will name the error. The joins themselves are described by the source panel dialog.
  */
 function MappingCellEditorBody({
   column,
@@ -64,7 +64,7 @@ function MappingCellEditorBody({
   readonly column: DatasetColumnSpec;
   readonly source: DatasetSourceSpec;
   readonly map: DatasetMapSpec | undefined;
-  /** Колонки вʼюхи джерела; `undefined` — ще не приїхали або вʼюхи немає. */
+  /** Source view columns; `undefined` — not arrived yet or the view does not exist. */
   readonly sourceColumns: readonly DatasetSourceColumn[] | undefined;
   readonly readOnly: boolean;
   readonly onChange: (next: DatasetMapSpec | null) => void;
@@ -81,7 +81,7 @@ function MappingCellEditorBody({
       })),
     [sourceColumns],
   );
-  // Вʼюха, з якої бере клітинка: шапка документа шаблону джерела або описане приєднання; без приєднання запит не йде.
+  // The view the cell takes from: the source template document header or a described join; without a join no request goes.
   const joinSpec = fromJoin && join !== HeaderAlias ? (source.joins ?? []).find((item) => item.alias === join) : undefined;
   const headerSchema = useJoinColumns(null, fromJoin && join === HeaderAlias ? source.templateCode : '', null);
   const describedSchema = useJoinTargetColumns(joinSpec, source.templateCode);
@@ -103,7 +103,7 @@ function MappingCellEditorBody({
 
   return (
     <Stack gap="sm">
-      {/* «Очистити» стоїть над полями: випадні списки нижче розкриваються вниз і не накривають кнопку. */}
+      {/* «Clear» stands above the fields: the dropdown lists below open downward and do not cover the button. */}
       {!readOnly && kind !== 'None' && (
         <Group>
           <Button variant="default" size="xs" onClick={() => onChange(null)}>
@@ -253,9 +253,9 @@ function MappingCellEditorBody({
 }
 
 /**
- * ⚠ Швидкість вводу. Список колонок джерела — сотні пунктів, і перемальовувати його на кожне натискання клавіші в
- * сусідньому полі сторінки задорого. Редактор малюється знову лише коли змінилися його власні дані: колонка, клітинка,
- * колонки вʼюхи, приєднання чи шаблон джерела (підпис і межі джерела на нього не впливають).
+ * ⚠ Input speed. The source column list is hundreds of items, and redrawing it on every key press in
+ * a neighbouring page field is expensive. The editor is redrawn only when its own data changed: column, cell,
+ * view columns, joins or the source template (the source label and bounds do not affect it).
  */
 export const MappingCellEditor = memo(
   MappingCellEditorBody,

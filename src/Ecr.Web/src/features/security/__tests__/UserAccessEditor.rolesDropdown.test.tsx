@@ -7,20 +7,20 @@ import { UserAccessEditor } from '@/features/security/UserAccessEditor';
 import { testTheme } from '@/test/render';
 
 /**
- * UI-аудит, lane 1 (`lane1-roles-dropdown-traps-clicks.md`): жодне з
- * `Escape`, кліку по шеврону мультиселекту чи кліку деінде в діалозі не
- * закривало відкритий список опцій ролей — він лишався ПОВЕРХ Save/Cancel і
- * перехоплював кліки, призначені для них (клік по координатах "Save" обирав
- * роль замість збереження). Єдиний робочий спосіб закрити список, лишившись
- * у діалозі, був `Tab` (blur).
+ * UI audit, lane 1 (`lane1-roles-dropdown-traps-clicks.md`): none of
+ * `Escape`, a click on the multiselect chevron, or a click elsewhere in the dialog
+ * closed the open roles options list — it stayed ON TOP of Save/Cancel and
+ * intercepted clicks meant for them (a click at the "Save" coordinates selected a
+ * role instead of saving). The only working way to close the list while staying
+ * in the dialog was `Tab` (blur).
  *
- * ✎ Тут `MultiSelect` підмінявся заглушником, що САМ малював свій
- * «дропдаун» (`roles-dropdown-state`, власна `role="listbox"`), — нібито
- * тому, що справжній «зависає під jsdom». Причина зависання знайдена й
- * усунена: взаємна рекурсія jsdom ↔ nwsapi на станових псевдокласах
- * (коментар у `src/test/setup.ts`). Тепер відкритість списку читається з
- * САМОГО компонента — за наявністю видимих `role="option"`, — тож тест
- * нарешті перевіряє ту поведінку, заради якої написаний, а не імітацію.
+ * ✎ Here `MultiSelect` used to be replaced by a stub that drew its OWN
+ * "dropdown" (`roles-dropdown-state`, its own `role="listbox"`), — supposedly
+ * because the real one "hangs under jsdom". The cause of the hang was found and
+ * eliminated: mutual recursion jsdom ↔ nwsapi on state pseudo-classes
+ * (comment in `src/test/setup.ts`). Now the openness of the list is read from
+ * the component ITSELF — by the presence of visible `role="option"` — so the test
+ * finally verifies the behaviour it was written for, not an imitation.
  */
 
 const user: UserView = {
@@ -70,19 +70,19 @@ function show(onClose: () => void): void {
 const RolesLabel = '⟦security.roles⟧';
 
 /**
- * Чи розкритий список ролей. Читається з самого `MultiSelect`: доки список
- * закритий, Mantine ховає випадний блок, і жодної ВИДИМОЇ `role="option"` у
- * дереві немає (перевірено: `queryAllByRole('option', { hidden: true })`
- * теж порожній).
+ * Whether the roles list is open. Read from `MultiSelect` itself: while the list is
+ * closed, Mantine hides the dropdown block, and there is no VISIBLE `role="option"` in
+ * the tree (verified: `queryAllByRole('option', { hidden: true })`
+ * is empty too).
  */
 function rolesDropdownState(): 'open' | 'closed' {
   return screen.queryAllByRole('option').length > 0 ? 'open' : 'closed';
 }
 
 /**
- * Обрані ролі так, як їх показує сам `MultiSelect` — «пігулками» над полем.
- * Це те саме твердження, що читав `data-testid="roles-value"` заглушника,
- * але з реального дерева компонента.
+ * Selected roles as `MultiSelect` itself shows them — as "pills" above the field.
+ * This is the same assertion that `data-testid="roles-value"` of the stub used to read,
+ * but from the real component tree.
  */
 function selectedRoles(): string[] {
   return Array.from(document.querySelectorAll('.mantine-Pill-label')).map(
@@ -91,9 +91,9 @@ function selectedRoles(): string[] {
 }
 
 /**
- * ⚠ Повертає саме поле пошуку: щойно список розкрито, підпис «ролі» мають
- * ДВА елементи (видиме поле й приховане поле значення), і `getByLabelText`
- * після відкриття вже неоднозначний.
+ * ⚠ Returns precisely the search field: as soon as the list is open, the "roles" label belongs to
+ * TWO elements (the visible field and the hidden value field), and `getByLabelText`
+ * after opening is already ambiguous.
  */
 async function openRolesDropdown(): Promise<HTMLElement> {
   const field = await screen.findByLabelText(RolesLabel);
@@ -116,8 +116,8 @@ describe('UserAccessEditor: відкритий список ролей не бл
     show(onClose);
     const rolesField = await openRolesDropdown();
 
-    // ⛔ Мутаційний доказ (RED до фіксу): без `closeOnEscape={!rolesOpened}`
-    // на `Modal` цей самий `Escape` викликав би `onClose` (Modal's власний
+    // ⛔ Mutation proof (RED before the fix): without `closeOnEscape={!rolesOpened}`
+    // on `Modal` this same `Escape` would call `onClose` (the Modal's own
     // window-level capture-listener).
     fireEvent.keyDown(rolesField, { key: 'Escape' });
 
@@ -133,9 +133,9 @@ describe('UserAccessEditor: відкритий список ролей не бл
 
     const toggle = screen.getByTestId('roles-dropdown-toggle');
 
-    // ⛔ Мутаційний доказ: стоковий `MultiSelect.onClick` для `searchable`
-    // викликає лише `openDropdown()` — без власного toggle-обробника цей
-    // клік не міняв би стан узагалі, якщо він уже відкритий.
+    // ⛔ Mutation proof: the stock `MultiSelect.onClick` for `searchable`
+    // only calls `openDropdown()` — without its own toggle handler this
+    // click would not change the state at all if it is already open.
     fireEvent.click(toggle);
     expect(rolesDropdownState()).toBe('open');
 
@@ -148,14 +148,14 @@ describe('UserAccessEditor: відкритий список ролей не бл
     show(() => {});
     await openRolesDropdown();
 
-    // Роль `DataEntry` вже призначена (відповідь сервера вище), тож клік по
-    // її опції — це зняття вибору.
+    // The `DataEntry` role is already assigned (server response above), so a click on
+    // its option is a deselection.
     expect(selectedRoles()).toEqual(['Data entry']);
 
     fireEvent.click(screen.getByRole('option', { name: 'Data entry' }));
 
-    // Клік усередині випадного блоку НЕ мав бути перехоплений
-    // capture-обробником — `onChange` мультиселекту спрацював як зазвичай.
+    // A click inside the dropdown block must NOT have been intercepted by the
+    // capture handler — the multiselect's `onChange` fired as usual.
     expect(selectedRoles()).toEqual([]);
   });
 
@@ -165,16 +165,16 @@ describe('UserAccessEditor: відкритий список ролей не бл
     show(onClose);
     await openRolesDropdown();
 
-    // ⛔ Найважливіший мутаційний доказ: до фіксу цей клік або скасовував
-    // би ВЕСЬ діалог (якщо влучав по Cancel), або (в реальному, не
-    // заглушеному компоненті) обирав би роль під дропдауном, що лишався
-    // поверх кнопки, — жодного разу не робив «просто закрий список».
+    // ⛔ The most important mutation proof: before the fix this click either cancelled
+    // the WHOLE dialog (if it hit Cancel), or (in the real, non-stubbed
+    // component) selected a role under the dropdown that stayed
+    // on top of the button — never once doing "just close the list".
     fireEvent.click(screen.getByRole('button', { name: '⟦common.cancel⟧' }));
 
     expect(rolesDropdownState()).toBe('closed');
     expect(onClose).not.toHaveBeenCalled();
 
-    // Другий клік, коли список уже закритий, працює як звичайна кнопка.
+    // The second click, when the list is already closed, works as a regular button.
     fireEvent.click(screen.getByRole('button', { name: '⟦common.cancel⟧' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });

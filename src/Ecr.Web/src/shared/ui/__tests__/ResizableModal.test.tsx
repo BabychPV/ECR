@@ -9,13 +9,13 @@ import { ResizableModal } from '@/shared/ui/ResizableModal';
 import { useInResizableModal } from '@/shared/ui/resizableModalContext';
 
 /**
- * Вікно формул і методологій, яке можна розгорнути чи потягнути за кут (P44).
+ * A window for formulas and methodologies that can be expanded or dragged by the corner (P44).
  *
- * ⚠ Тема — справжня (`theme.ts`): саме з неї вікно бере `aria-label` хрестика й тривалість
- * переходу через `useProps('Modal')`; на голій темі цього не перевірити.
+ * ⚠ The theme is real (`theme.ts`): the window takes the close button's `aria-label` and the transition
+ * duration from it via `useProps('Modal')`; this cannot be checked on a bare theme.
  *
- * ⚠ У jsdom немає розкладки: `getBoundingClientRect()` вікна дає нулі, тож перший крок стрілкою
- * відштовхується від мінімуму (`MinWidth × MinHeight`). Сама арифметика меж — у `modalSize.test.ts`.
+ * ⚠ jsdom has no layout: the window's `getBoundingClientRect()` gives zeros, so the first arrow step
+ * pushes off from the minimum (`MinWidth × MinHeight`). The boundary arithmetic itself is in `modalSize.test.ts`.
  */
 
 const Key = 'test.formula';
@@ -62,7 +62,7 @@ afterEach(() => {
   try {
     globalThis.localStorage.clear();
   } catch {
-    // Див. тест зі сховищем, що кидає.
+    // See the test with the throwing storage.
   }
 });
 
@@ -70,7 +70,7 @@ describe('ResizableModal: на весь екран', () => {
   it('кнопка перемикає повний екран, стан — в aria-pressed, назва діалогу не змінюється', async () => {
     render(<Host />);
 
-    // ⛔ Кнопка НЕ в заголовку: доступне ім'я діалогу лишається назвою вікна.
+    // ⛔ The button is NOT in the title: the dialog's accessible name stays the window title.
     expect(await screen.findByRole('dialog', { name: 'Formula' })).toBeDefined();
     expect(toggle().getAttribute('aria-pressed')).toBe('false');
     expect(content().getAttribute('data-rm-size')).toBe('normal');
@@ -79,7 +79,7 @@ describe('ResizableModal: на весь екран', () => {
     expect(toggle().getAttribute('aria-pressed')).toBe('true');
     expect(content().getAttribute('data-rm-size')).toBe('full');
     expect(content().hasAttribute('data-full-screen')).toBe(true);
-    // На весь екран тягнути кут нема чого.
+    // There is nothing to drag the corner to in full screen.
     expect(screen.queryByRole('button', { name: 'Resize window' })).toBeNull();
 
     fireEvent.click(toggle());
@@ -116,17 +116,17 @@ describe('ResizableModal: на весь екран', () => {
 
 describe('ResizableModal: початковий фокус — як до P44', () => {
   /**
-   * ⛔ Кнопка «Full screen» стоїть у DOM перед хрестиком, а пастка фокуса Mantine бере перший
-   * табульований вузол — без `tabIndex=-1` до першої взаємодії фокус переїхав би на неї.
-   * Мутаційний доказ (вручну): прибрати `tabIndex={armed || !trapsFocus ? 0 : -1}` — перший тест
-   * червоний (фокус на «Full screen»).
+   * ⛔ The «Full screen» button comes in the DOM before the close button, and the Mantine focus trap takes the first
+   * tabbable node — without `tabIndex=-1` focus would move to it before the first interaction.
+   * Mutation proof (manual): remove `tabIndex={armed || !trapsFocus ? 0 : -1}` — the first test is
+   * red (focus on «Full screen»).
    */
   it('без data-autofocus фокус на хрестику, а не на «Full screen»', async () => {
     render(<Host autofocus={false} />);
     const close = await screen.findByRole('button', { name: 'Close' });
 
     await waitFor(() => expect(document.activeElement).toBe(close));
-    // Друга спроба пастки (вона ставить фокус двічі) теж не переїжджає на кнопку.
+    // The trap's second attempt (it sets focus twice) also does not move to the button.
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(document.activeElement).toBe(close);
     expect(toggle().tabIndex).toBe(-1);
@@ -155,7 +155,7 @@ describe('ResizableModal: ручка розміру з клавіатури', ()
     await screen.findByRole('dialog');
     const handle = screen.getByRole('button', { name: 'Resize window' });
 
-    // Від нульового прямокутника jsdom — перший крок упирається в мінімум.
+    // From jsdom's zero rectangle — the first step hits the minimum.
     fireEvent.keyDown(handle, { key: 'ArrowRight' });
     expect(content().getAttribute('data-rm-size')).toBe('custom');
     expect(content().getAttribute('data-rm-width')).toBe(String(MinWidth));
@@ -167,7 +167,7 @@ describe('ResizableModal: ручка розміру з клавіатури', ()
     fireEvent.keyDown(handle, { key: 'ArrowDown', shiftKey: true });
     expect(content().getAttribute('data-rm-height')).toBe(String(MinHeight + KeyStepLarge));
 
-    // Менше мінімуму не стискається.
+    // It does not shrink below the minimum.
     for (let i = 0; i < 10; i += 1) fireEvent.keyDown(handle, { key: 'ArrowLeft', shiftKey: true });
     expect(content().getAttribute('data-rm-width')).toBe(String(MinWidth));
   });

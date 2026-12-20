@@ -4,29 +4,29 @@ import { t } from '@/shared/i18n';
 import './documentToolbar.css';
 
 /**
- * Рядок дій сторінки документа (UI-14; макет `docs/design/hybrid/screen-document.js`,
- * `renderActions` + `renderSave`; KIT §1 п.2 «одна головна дія, ≤ 2 другорядні,
- * решта — у меню More»).
+ * Action row of the document page (UI-14; mockup `docs/design/hybrid/screen-document.js`,
+ * `renderActions` + `renderSave`; KIT §1 item 2 "one primary action, ≤ 2 secondary,
+ * the rest in the More menu").
  *
- * Ліворуч — стан (чип аркуша, прогрес, стан збереження словами); праворуч — дії
- * в порядку макета: другорядні → «More» → головна.
+ * On the left — state (sheet chip, progress, save state in words); on the right — actions
+ * in mockup order: secondary → "More" → primary.
  *
- * ⛔ Знімок людини (1290 px): усі дії стояли ОДНИМ пласким рядком разом із
- * полем періоду в шапці, і при нестачі місця flex переносив їх по одній —
- * «Delete document» опинявся сам на другому рядку під полем періоду, окремо
- * від решти. Звідси два правила, що лишаються:
- * - поле періоду — у шапці поруч із заголовком, а дії — ОКРЕМИЙ рядок;
- * - дії праворуч — ОДНА група з `wrap="nowrap"`: при нестачі місця переноситься
- *   вся група цілою (під стан ліворуч), а не одна кнопка з середини. Їх тепер
- *   щонайбільше чотири (дві другорядні, «More», головна), тож група вміщається.
+ * ⛔ Human screenshot (1290 px): all actions sat in ONE flat row together with the
+ * period field in the header, and when space ran short flex wrapped them one by one —
+ * "Delete document" ended up alone on the second row under the period field, apart
+ * from the rest. Hence two rules that remain:
+ * - the period field is in the header next to the title, and the actions are a SEPARATE row;
+ * - the actions on the right are ONE group with `wrap="nowrap"`: when space runs short the
+ *   whole group wraps as a unit (under the state on the left), not one button from the middle. There are now
+ *   at most four of them (two secondary, "More", primary), so the group fits.
  *
- * ⛔ Місце групи дій НЕ залежить від вмісту стану (e2e-stand 14.11, `submissionTargetLive.spec.ts`: «More»
- * стрибала на рядок, y 148 → 124). Стан мав ширину вмісту, тож на межі переносу (рядок 996 px, стан ~500, дії
- * ~510) саме напис збереження вирішував, чи вміщаються дії поруч: «All changes saved» (~88 px) — дії на
- * другому рядку, «Read-only» (~50 px) — на першому. Тепер (`documentToolbar.css`):
- * - стан має СТАЛУ flex-базу й росте на решту рядка: чи переноситься група дій, вирішують лише ширина рядка
- *   й самої групи; коли стану тісно, переноситься ВІН усередині себе (напис збереження — під прогрес);
- * - група дій притиснута до верху рядка, а не центрується: двоповерховий стан не зсуває її по вертикалі.
+ * ⛔ The position of the action group does NOT depend on the state content (e2e-stand 14.11, `submissionTargetLive.spec.ts`: "More"
+ * jumped to another row, y 148 → 124). The state had content width, so at the wrap boundary (row 996 px, state ~500, actions
+ * ~510) the save label decided whether the actions fit alongside: "All changes saved" (~88 px) — actions on the
+ * second row, "Read-only" (~50 px) — on the first. Now (`documentToolbar.css`):
+ * - the state has a CONSTANT flex basis and grows into the rest of the row: whether the action group wraps is decided only by the width of the row
+ *   and of the group itself; when the state is cramped, IT wraps inside itself (the save label goes under the progress);
+ * - the action group is pinned to the top of the row rather than centered: a two-line state does not shift it vertically.
  */
 export function DocumentToolbar({
   status,
@@ -38,33 +38,33 @@ export function DocumentToolbar({
   tools,
   below,
 }: {
-  /** Стан документа й аркуша ліворуч (чип, прогрес, збереження). */
+  /** Document and sheet state on the left (chip, progress, save). */
   readonly status?: ReactNode;
-  /** Другорядні дії (≤ 2) перед меню. */
+  /** Secondary actions (≤ 2) before the menu. */
   readonly children?: ReactNode;
-  /** Пункти меню «More»; `null` — дії немає (права/стан). */
+  /** "More" menu items; `null` — no action (rights/state). */
   readonly more: readonly (JSX.Element | null)[];
-  /** Головна дія екрана (одна `primary`, `L1`). */
+  /** The screen's primary action (one `primary`, `L1`). */
   readonly primary?: ReactNode;
   /**
-   * ✎ D-441 CLS: дії ще не в остаточній формі (сервер не сказав, чи й який період подавати) — замість них скелет.
-   * Див. `ActionsPlaceholder`.
+   * ✎ D-441 CLS: the actions are not yet in their final form (the server has not said whether and which period to submit) — a skeleton instead of them.
+   * See `ActionsPlaceholder`.
    */
   readonly pending?: boolean;
   /**
-   * ✎ doc-header-redesign (макет v5): блок дій СТАЛОЇ ширини (≥1181 px, `docHead.css`) — кнопки міняються всередині нього, а
-   * сам блок при перемиканні місяців не рухається.
+   * ✎ doc-header-redesign (mockup v5): an action block of CONSTANT width (≥1181 px, `docHead.css`) — buttons change inside it, and
+   * the block itself does not move when switching months.
    */
   readonly fixedActions?: boolean;
   /**
-   * ✎ doc-head-a2 (макет A″): інструменти поруч із діями — «Issues · Discussion · History» (місце інспектора); стоять перед
-   * блоком дій і НЕ замінюються скелетом, поки дії вантажаться.
+   * ✎ doc-head-a2 (mockup A″): tools next to the actions — "Issues · Discussion · History" (the inspector's place); they stand before
+   * the action block and are NOT replaced by the skeleton while the actions load.
    */
   readonly tools?: ReactNode;
   /**
-   * ✎ fx-sheet-header-ui (людина, live b89: «перенеси Discussion і History під кнопки Approve»): другорядні інструменти — окремим
-   * рядком ПІД кнопками дій, праворуч (місце Discussion · History інспектора). Рядок завжди в одному вузлі з діями, тож не рухає
-   * їх і не залежить від вмісту.
+   * ✎ fx-sheet-header-ui (human, live b89: "move Discussion and History under the Approve buttons"): secondary tools — a separate
+   * row UNDER the action buttons, on the right (the place of the inspector's Discussion · History). The row is always in the same node as the actions, so it does not move
+   * them and does not depend on the content.
    */
   readonly below?: ReactNode;
 }): JSX.Element {
@@ -88,9 +88,9 @@ export function DocumentToolbar({
         </Group>
       )}
 
-      {/* ✎ fx-sheet-header-ui: дії + рядок «Discussion · History» під ними — одна колонка, притиснута праворуч. */}
+      {/* ✎ fx-sheet-header-ui: actions + the "Discussion · History" row under them — one column, pinned to the right. */}
       <div className="ecr-doc-right" data-testid="document-right" {...(tools === undefined ? { style: { marginInlineStart: 'auto' } } : {})}>
-        {/* ⚠ Контейнер дій — той самий вузол і в скелеті, і в остаточній формі: замінюється лише вміст. */}
+        {/* ⚠ The actions container is the same node in both the skeleton and the final form: only the content is replaced. */}
         <Group
           gap="xs"
           wrap="nowrap"
@@ -111,20 +111,20 @@ export function DocumentToolbar({
 }
 
 /**
- * Скелет рядка дій, доки його остаточна форма невідома (✎ D-441 CLS).
+ * Skeleton of the action row while its final form is unknown (✎ D-441 CLS).
  *
- * ⛔ Чому скелет ЗАМІСТЬ дій, а не лише на місці «Подати». Головна дія стоїть праворуч від «More», а група дій
- * притиснута до правого краю: будь-що, що з'являється праворуч від «More», зсуває її ліворуч, а ширше за рядок —
- * переносить усю групу вниз. Ширину остаточної «Подати» наперед не знати: вона називає період, який вибрав
- * сервер («Submit: September 2026» ≠ «Submit: May 2026»), а поруч бувають ▾ і «Next to submit: …» (D-441). Тож
- * заглушка «Подати» сталої ширини лише зменшила б стрибок, а не прибрала б. Пізня «Подати» зсувала «More» на
- * ~200 px між натиском і відпуском миші, і клік губився (e2e-stand 39994116932, 40023308269). Тепер «More» (як і
- * решта дій) з'являється одразу на остаточному місці й більше не рухається; скелет займає приблизно те саме
- * місце, тож рядок під ним не стрибає.
+ * ⛔ Why the skeleton INSTEAD of the actions, and not only in place of "Submit". The primary action stands to the right of "More", and the action group is
+ * pinned to the right edge: anything that appears to the right of "More" shifts it left, and if wider than the row —
+ * wraps the whole group down. The width of the final "Submit" cannot be known in advance: it names the period the server
+ * chose ("Submit: September 2026" ≠ "Submit: May 2026"), and there may also be ▾ and "Next to submit: …" (D-441). So
+ * a constant-width "Submit" stub would only reduce the jump, not remove it. A late "Submit" shifted "More" by
+ * ~200 px between mouse press and release, and the click was lost (e2e-stand 39994116932, 40023308269). Now "More" (like the
+ * rest of the actions) appears at once in its final place and no longer moves; the skeleton takes roughly the same
+ * space, so the row under it does not jump.
  *
- * ⚠ Не кнопки: жодної дії, яку можна натиснути «наосліп» до відповіді (вона подала б не той період). Для
- * читалки — прихований напис «завантаження» в `role="status"`, як в `AsyncBoundary` (`ФВ-14.25`): порожні
- * прямокутники самі собою не чутні. Форма — «Validate · More · Submit» (макет UI-14, чернетка).
+ * ⚠ Not buttons: no action that can be pressed "blindly" before the response (it would submit the wrong period). For
+ * the screen reader — a hidden "loading" label in `role="status"`, as in `AsyncBoundary` (`FR-14.25`): empty
+ * rectangles are not audible by themselves. The shape is "Validate · More · Submit" (mockup UI-14, draft).
  */
 function ActionsPlaceholder(): JSX.Element {
   return (
@@ -138,15 +138,15 @@ function ActionsPlaceholder(): JSX.Element {
 }
 
 /**
- * ✎ fg5 (b11): ширина заглушки — flex-basis, а не `width`. Фіксована `width` входить у min-content рядка дій (88 + 96 + 176
- * + проміжки ≈ 380 px), тож на 375 px сторінка на час завантаження прокручувалась убік на ~5 px; основа з `min-width: 0`
- * дає ту саму ширину на широкому екрані й стискається на вузькому.
+ * ✎ fg5 (b11): the stub width is a flex-basis, not `width`. A fixed `width` enters the min-content of the action row (88 + 96 + 176
+ * + gaps ≈ 380 px), so at 375 px the page scrolled sideways by ~5 px during loading; a basis with `min-width: 0`
+ * gives the same width on a wide screen and shrinks on a narrow one.
  */
 function placeholderSize(px: number): CSSProperties {
   return { flex: `0 1 ${String(px)}px`, minWidth: 0 };
 }
 
-/** Остаточні дії: другорядні → «More» → головна. */
+/** Final actions: secondary → "More" → primary. */
 function ActionsContent({
   children,
   items,
@@ -160,8 +160,8 @@ function ActionsContent({
     <>
       {children}
 
-      {/* ⛔ Меню без пунктів не малюється: оператор без жодної рідкісної дії
-          не мусить відкривати порожній список, щоб це дізнатися. */}
+      {/* ⛔ A menu without items is not drawn: an operator with no rare action
+          does not have to open an empty list to find that out. */}
       {items.length > 0 && (
         <Menu shadow="md" position="bottom-end" withinPortal>
           <Menu.Target>
@@ -176,7 +176,7 @@ function ActionsContent({
           </Menu.Target>
 
           <Menu.Dropdown>
-            {/* ⚠ Порядок пунктів сталий (задає сторінка), тож індекс — чесний ключ. */}
+            {/* ⚠ The order of items is constant (set by the page), so the index is an honest key. */}
             {items.map((item, index) => (
               <Fragment key={index}>{item}</Fragment>
             ))}
@@ -190,11 +190,11 @@ function ActionsContent({
 }
 
 /**
- * Група елементів, що переноситься ЦІЛОЮ.
+ * A group of elements that wraps AS A WHOLE.
  *
- * ⚠ Порожня група (усе сховано правами чи станом) ховається CSS
- * (`:empty`, `documentToolbar.css`): порожній flex-елемент займав би проміжок,
- * а при переносі — окремий порожній рядок.
+ * ⚠ An empty group (everything hidden by rights or state) is hidden by CSS
+ * (`:empty`, `documentToolbar.css`): an empty flex element would take up a gap,
+ * and on wrap — a separate empty row.
  */
 export function ActionGroup({
   name,

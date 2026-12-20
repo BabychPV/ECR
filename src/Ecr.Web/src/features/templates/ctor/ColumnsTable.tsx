@@ -10,31 +10,31 @@ import { groupPath } from './columnGroupPath';
 import type { TemplateTable } from './ctorModel';
 
 /**
- * ⚠ Лінивий чанк (бюджет маршруту D-132, 250 КБ gzip): діалог потрібен лише після «Edit selected…», а статичний
- * імпорт додавав його до графа `TemplateVersionPage` (251.5 КБ). Той самий прийом, що в редакторах сторінки.
+ * ⚠ A lazy chunk (route budget D-132, 250 KB gzip): the dialog is needed only after "Edit selected…", and a static
+ * import added it to the `TemplateVersionPage` graph (251.5 KB). The same technique as in the page editors.
  */
 const BulkGroupDialog = lazy(async () => ({
   default: (await import('./BulkGroupDialog')).BulkGroupDialog,
 }));
 
 /**
- * Колонки однієї таблиці версії шаблону (вкладка «Columns» конструктора, `UI-36`).
+ * Columns of one table of a template version (the "Columns" tab of the constructor, `UI-36`).
  *
- * ⚠ Винесено з `TemplateVersionPage.tsx` без зміни поведінки: стан і мутації
- * лишаються на сторінці, тут — лише розмітка рядка й виклики назад.
+ * ⚠ Extracted from `TemplateVersionPage.tsx` without a behaviour change: the state and mutations
+ * stay on the page, here — only the row markup and callbacks.
  *
- * ✎ 10.11 (план PERMITES §3, макет `?dialog=edit-selected`, KIT §6.5.1): колонка «Group» (шлях групи
- * заголовка) і вибір рядків із панеллю «N selected · Edit selected… · Clear selection». Вибір — локальний
- * стан таблиці; масова правка — `BulkGroupDialog`, один PATCH «все або нічого».
+ * ✎ 10.11 (PERMITES §3 plan, mockup `?dialog=edit-selected`, KIT §6.5.1): the "Group" column (the heading
+ * group path) and row selection with the panel "N selected · Edit selected… · Clear selection". The selection is the local
+ * state of the table; the bulk edit is `BulkGroupDialog`, one all-or-nothing PATCH.
  */
 export interface ColumnsTableProps {
   readonly table: TemplateTable;
-  /** Версія і її поточна ревізія вигляду — для масової правки з `expectedPresentationRevision`. */
+  /** The version and its current look revision — for the bulk edit with `expectedPresentationRevision`. */
   readonly templateVersionId: number;
   readonly presentationRevision: number;
   /** `Template.Edit`: перестановка й «Appearance» законні й в опублікованій версії (`ФВ-7.2`). */
   readonly canEditPresentation: boolean;
-  /** `Template.Edit` І `isEditable` версії: структура (правка, видалення, формула). */
+  /** `Template.Edit` AND `isEditable` of the version: structure (edit, delete, formula). */
   readonly canEditStructure: boolean;
   readonly reorderPending: boolean;
   readonly deletingCode: string | null;
@@ -64,7 +64,7 @@ export function ColumnsTable({
   const [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
   const [bulkOpen, setBulkOpen] = useState(false);
 
-  // Після перечитування структури зниклі колонки випадають із вибору самі.
+  // After the structure is re-read, vanished columns drop out of the selection by themselves.
   const selected = table.columns.filter((column) => picked.has(column.id));
   const allPicked = table.columns.length > 0 && selected.length === table.columns.length;
 
@@ -178,7 +178,7 @@ export function ColumnsTable({
                     <Button size="xs" variant="subtle" data-column-usage="trigger" onClick={() => onUsage(column)}>
                       {t('registries.tabUsage')}
                     </Button>
-                    {/* ⚠ Правка тут не потребує нової версії: підпис, порядок, формат і
+                    {/* ⚠ An edit here does not need a new version: the label, order, format and
                         видимість — презентаційний шар (`ФВ-7.2`). */}
                     {canEditPresentation && (
                       <Button size="xs" variant="subtle" onClick={() => onPresentation(column)}>
@@ -199,8 +199,8 @@ export function ColumnsTable({
                         >
                           {t('columns.delete')}
                         </Button>
-                        {/* p3-1110: формула колонки — лише на обчислюваній колонці (ColumnDef.IsComputed, сервер
-                            відмовляє ECR-TMPL-4227) або щоб прибрати вже наявну. */}
+                        {/* p3-1110: the column formula — only on a computed column (ColumnDef.IsComputed, the server
+                            refuses ECR-TMPL-4227) or to remove an existing one. */}
                         {columnOffersFormula(column) && (
                           <Button size="xs" variant="subtle" onClick={() => onFormula(column)} data-column-formula="trigger">
                             {t('formulas.edit')}

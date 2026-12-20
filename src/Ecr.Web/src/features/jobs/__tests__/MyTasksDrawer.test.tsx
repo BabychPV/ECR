@@ -8,17 +8,17 @@ import { testTheme } from '@/test/render';
 import { MyTasksDrawer } from '@/features/jobs/MyTasksDrawer';
 
 /**
- * Вміст шухляди «My tasks»: порожній стан (`L10`) і факти задачі (`BE-08`).
+ * Content of the "My tasks" drawer: empty state (`L10`) and task facts (`BE-08`).
  *
- * ⚠ Шухляда рендериться НАПРЯМУ, з пропами, а не через `MyTasksLauncher`:
- * лаунчер у сусідньому файлі навмисно підмінений заглушкою (сторож бюджету
- * `D-132`), і перевіряти крізь нього справжній вміст означало б зламати саме
- * ту перевірку.
+ * ⚠ The drawer is rendered DIRECTLY, with props, not through `MyTasksLauncher`:
+ * the launcher in the neighbouring file is deliberately replaced by a stub (budget guard
+ * `D-132`), and checking the real content through it would break exactly
+ * that check.
  *
- * ⚠ `QueryClientProvider` тут обов'язковий і для рядків, де кнопка «Повторити»
- * НЕ показується: `JobFacts.JobRetry` кличе `useRestartJob` (тобто
- * `useMutation`) БЕЗУМОВНО, до власної перевірки `canRestartJob` — React
- * забороняє умовний виклик хука. Без провайдера падає навіть рендер задачі
+ * ⚠ `QueryClientProvider` is mandatory here even for rows where the «Повторити» button
+ * is NOT shown: `JobFacts.JobRetry` calls `useRestartJob` (i.e.
+ * `useMutation`) UNCONDITIONALLY, before its own `canRestartJob` check — React
+ * forbids conditional hook calls. Without a provider even rendering a task fails
  * `Running`.
  */
 
@@ -65,9 +65,9 @@ describe('шухляда «My tasks»', () => {
     show([]);
 
     /*
-     * ⛔ Мутаційний доказ. Приберіть `emptyHint` із `MyTasksDrawer.tsx` — і
-     * другий рядок почервоніє, лишивши в шухляді саме той стан, проти якого
-     * `L10` і написане: «порожньо» без причини не відрізняється від збою.
+     * ⛔ Mutation proof. Remove `emptyHint` from `MyTasksDrawer.tsx` — and the
+     * second row goes red, leaving in the drawer exactly the state `L10`
+     * is written against: "empty" without a reason is indistinguishable from a failure.
      */
     expect(screen.getByText('⟦jobs.recentEmpty⟧')).toBeTruthy();
     expect(screen.getByText('⟦jobs.myTasksHint⟧')).toBeTruthy();
@@ -121,19 +121,19 @@ describe('шухляда «My tasks»', () => {
       }),
     ]);
 
-    // Код провалу — через каталог помилок, а не сирим рядком сервера.
+    // Failure code — through the error catalogue, not the raw server string.
     expect(screen.getByText('⟦err.ECR-JOB-0409⟧')).toBeTruthy();
     expect(screen.getByText('corr-abc-123')).toBeTruthy();
 
-    // Спроба показується лише з другої — тут третя з чотирьох.
+    // The attempt is shown only from the second — here it is the third of four.
     expect(document.querySelector('[data-job-attempt]')).not.toBeNull();
 
     const link = screen.getByRole('link');
     expect(link.getAttribute('href')).toBe('/documents/42');
   });
 
-  // ⚠ Позначка ФВ-14.26: мутаційно НЕ доведено (класифікатор дозволів,
-  // 2026-09-27/28; рішення людини — здавати з приміткою).
+  // ⚠ Mark FR-14.26: NOT proven by mutation (permission classifier,
+  // 2026-09-27/28; human decision — hand in with a note).
   it('ФВ-14.26: смуга прогресу лише в активної задачі, і рядок несе свій jobId', () => {
     show([row({ jobId: 'a', state: 'Running', percent: 40 })]);
     expect(document.querySelector('[data-my-task][data-job-id="a"]')).not.toBeNull();
@@ -142,8 +142,8 @@ describe('шухляда «My tasks»', () => {
     cleanup();
 
     /*
-     * ⛔ Завершена задача смуги не має: «100 %» у `Succeeded` нічого не
-     * повідомляє, а в `Failed` прямо бреше про результат.
+     * ⛔ A finished task has no bar: "100 %" in `Succeeded` conveys nothing,
+     * and in `Failed` it outright lies about the result.
      */
     show([row({ jobId: 'b', state: 'Failed', percent: 100 })]);
     expect(document.querySelectorAll('[role="progressbar"]')).toHaveLength(0);
@@ -164,16 +164,16 @@ describe('шухляда «My tasks»', () => {
 });
 
 /**
- * «Повторити» й посилання на результат (`UX-09`).
+ * "Retry" and the result link (`UX-09`).
  *
- * ⛔ Перелік шухляди — ЗАВЖДИ `mine=true` (`Q-156`, `useMyTasks`), тож кожен
- * рядок тут ВЛАСНИЙ за побудовою: перевірка «чужа задача без ViewHealth»
- * лишається доказом `JobFacts.canRestartJob` (чистої функції, без мережі й
- * без дерева) — тут її повторювати нема чим підмінити «чужість», бо шухляда
- * чужих задач не показує НІКОЛИ.
+ * ⛔ The drawer list is ALWAYS `mine=true` (`Q-156`, `useMyTasks`), so every
+ * row here is OWN by construction: the check "foreign task without ViewHealth"
+ * remains the proof of `JobFacts.canRestartJob` (a pure function, without network and
+ * without a tree) — there is nothing here to substitute "foreignness" with, because the drawer
+ * never shows foreign tasks.
  */
 describe('«Повторити» і посилання на результат (UX-09)', () => {
-  /** Перехоплює запит на `/restart` і повертає надіслані адресу й метод. */
+  /** Intercepts the request to `/restart` and returns the address and method that were sent. */
   function stubRestart(): { url: () => string; method: () => string | undefined } {
     let url = '';
     let method: string | undefined;
@@ -201,8 +201,8 @@ describe('«Повторити» і посилання на результат (
 
     fireEvent.click(screen.getByRole('button', { name: '⟦jobs.restart⟧' }));
 
-    // ⚠ Той самий привід, що в `cancelJob.test.ts`: `#` у `jobId` починає
-    // фрагмент URL і мусить бути закодований, інакше сервер бачить інший шлях.
+    // ⚠ The same reason as in `cancelJob.test.ts`: `#` in `jobId` starts a
+    // URL fragment and must be encoded, otherwise the server sees a different path.
     await waitFor(() => expect(sent.url()).toBe('/api/v1/jobs/IExcelExportJob%239/restart'));
     expect(sent.method()).toBe('POST');
   });
@@ -224,9 +224,9 @@ describe('«Повторити» і посилання на результат (
     ]);
 
     /*
-     * ⛔ Мутаційний доказ. Підставте замість `resultUrl` побудову з `message`
-     * чи з `documentId` — і `href` перестане збігатися з тим, що віддав
-     * сервер: посилання поведе на неіснуючий файл.
+     * ⛔ Mutation proof. Substitute for `resultUrl` a construction from `message`
+     * or from `documentId` — and `href` stops matching what the
+     * server returned: the link would lead to a non-existent file.
      */
     const link = screen.getByRole('link', { name: '⟦jobs.resultDownload⟧' });
     expect(link.getAttribute('href')).toBe('/api/v1/documents/42/export/abc-123');
@@ -258,7 +258,7 @@ describe('«Повторити» і посилання на результат (
     expect(screen.queryByText('3f1c0b0e9a2d4c6e8b7a5f4d3c2b1a09')).toBeNull();
     expect(screen.getByRole('link', { name: '⟦jobs.resultDownload⟧' })).toBeTruthy();
 
-    // ⛔ Мутація: прибрати `filter(isShownInMyTasks)` — рядок перерахунку повернеться.
+    // ⛔ Mutation: remove `filter(isShownInMyTasks)` — the recalculation row will return.
     expect(document.querySelector('[data-job-id="recalc"]')).toBeNull();
     expect(screen.queryByText('Recalculated cells: 0.')).toBeNull();
   });

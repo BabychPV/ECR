@@ -6,10 +6,10 @@ import { PeriodPicker } from '@/shared/ui/PeriodPicker';
 import { renderWithMantine } from '@/test/render';
 
 /**
- * Поле вибору періоду показує ЛЮДСЬКУ назву місяця мовою інтерфейсу («October 2026» /
- * «Октябрь 2026» / «Қазан 2026»), а не технічний ключ `202610`, і без дублювання підписом.
- * Ключ лишається значенням для API (`onChange`) і видно його лише при редагуванні.
- * Форматер — той самий, що в `A2-10` (`formatMonthYear` через `formatPeriodKey`).
+ * The period picker field shows the HUMAN name of the month in the interface language ("October 2026" /
+ * "October 2026" in Russian / "October 2026" in Kazakh), not the technical key `202610`, and without duplicating it in a label.
+ * The key stays the value for the API (`onChange`) and is visible only when editing.
+ * The formatter is the same as in `A2-10` (`formatMonthYear` via `formatPeriodKey`).
  */
 
 const Catalogs: Record<string, Record<string, string>> = {
@@ -33,8 +33,8 @@ beforeAll(async () => {
     await loadCatalog(lang, 'public');
     vi.unstubAllGlobals();
   }
-  // `loadCatalog` робить завантажену мову активною: без скидання перший тест у
-  // перемішаному порядку (`--sequence.shuffle`) стартує з `kz`, а не з `en`.
+  // `loadCatalog` makes the loaded language active: without a reset the first test in
+  // shuffled order (`--sequence.shuffle`) starts with `kz`, not with `en`.
   setLanguage('en');
 });
 
@@ -62,7 +62,7 @@ describe('PeriodPicker: людська назва в полі', () => {
 
     expect(field().value).toBe(expected);
     expect(screen.queryByDisplayValue('202610')).toBeNull();
-    // Без дублювання: назва лише в полі, окремого підпису-тексту немає.
+    // Without duplication: the name is only in the field, there is no separate label text.
     expect(screen.queryByText(expected)).toBeNull();
   });
 
@@ -72,11 +72,11 @@ describe('PeriodPicker: людська назва в полі', () => {
     renderWithMantine(<PeriodPicker value={202610} onChange={onChange} />);
 
     await user.click(field());
-    // ⛔ UI-13: у фокусі людина бачить назву, а не технічний `202610`.
+    // ⛔ UI-13: in focus the person sees the name, not the technical `202610`.
     expect(field().value).toBe('October 2026');
 
     await user.type(field(), '202611', { initialSelectionStart: 0, initialSelectionEnd: field().value.length });
-    // Поки людина друкує, поле показує набране.
+    // While the user is typing, the field shows what was typed.
     expect(field().value).toBe('202611');
     expect(onChange).toHaveBeenLastCalledWith(202611);
 

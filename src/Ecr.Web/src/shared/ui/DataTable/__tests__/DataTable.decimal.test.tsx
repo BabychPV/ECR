@@ -4,21 +4,21 @@ import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
 import { renderWithMantine } from '@/test/render';
 
 /**
- * Десяткове в `DataTable` після `e470777a`: сервер віддає `decimal` РЯДКОМ, бо
- * `JSON.parse` беззворотно губить 16-й знак.
+ * Decimals in `DataTable` after `e470777a`: the server returns `decimal` as a STRING, because
+ * `JSON.parse` irreversibly loses the 16th digit.
  *
- * ⛔ Наслідків два, і обидва мовчазні. Порівняння `typeof a === 'number'` у
- * `compareKeys` більше не спрацьовує — десяткова колонка йде через
- * `Intl.Collator`, тобто сортується як ТЕКСТ (`'10' < '9'`). Показ
- * `typeof raw === 'number'` у `Cell` так само не спрацьовує — у клітинці
- * лишається сире `9007199254740993.5` без роздільників розрядів.
+ * ⛔ There are two consequences, and both are silent. The comparison `typeof a === 'number'` in
+ * `compareKeys` no longer fires — the decimal column goes through
+ * `Intl.Collator`, i.e. it sorts as TEXT (`'10' < '9'`). The display
+ * `typeof raw === 'number'` in `Cell` likewise does not fire — the cell
+ * keeps the raw `9007199254740993.5` without digit group separators.
  *
- * ⚠ Числа тут підібрані так, щоб `double` їх ГАРАНТОВАНО зіпсував: інакше
- * мутація «пропустити рядок через `Number`» лишилася б зеленою й нічого не
- * довела б (`String(Number('0.4535923700000001')) === '0.4535923700000001'`).
+ * ⚠ The numbers here are chosen so that `double` is GUARANTEED to corrupt them: otherwise
+ * the mutation «pass the row through `Number`» would stay green and prove
+ * nothing (`String(Number('0.4535923700000001')) === '0.4535923700000001'`).
  */
 
-/** Рядок переліку: `amount` приходить рядком, `count` — справжнім числом. */
+/** List row: `amount` arrives as a string, `count` as a real number. */
 interface Reading {
   readonly id: string;
   readonly code: string;
@@ -27,18 +27,18 @@ interface Reading {
 }
 
 /**
- * ⛔ `9007199254740993.5` обране навмисно: це `2^53 + 1` із половиною, тобто
- * перше місце, де IEEE-754 уже не має чим розрізнити сусідні значення.
- * `Number('9007199254740993.5')` дає `9007199254740994` — а `String(...)` від
- * нього повертає `'9007199254740994'`, тобто ані показ, ані порівняння через
- * `number` цього входу не переживають.
+ * ⛔ `9007199254740993.5` is chosen deliberately: it is `2^53 + 1` with a half, i.e.
+ * the first place where IEEE-754 no longer has a way to distinguish neighbouring values.
+ * `Number('9007199254740993.5')` gives `9007199254740994` — and `String(...)` of
+ * it returns `'9007199254740994'`, so neither display nor comparison via
+ * `number` survives this input.
  */
 const Exact = '9007199254740993.5';
 
-/** Те, у що `double` перетворює `Exact` ще до будь-якого форматування. */
+/** What `double` turns `Exact` into before any formatting. */
 const Lossy = '9,007,199,254,740,994';
 
-/** Те, як `Exact` мусить виглядати на екрані (локаль продукту — `en`). */
+/** What `Exact` must look like on screen (product locale — `en`). */
 const Shown = '9,007,199,254,740,993.5';
 
 const columns: readonly DataTableColumn<Reading>[] = [
@@ -48,12 +48,12 @@ const columns: readonly DataTableColumn<Reading>[] = [
 ];
 
 /**
- * ⚠ Порядок навмисно НЕ збігається з жодним очікуваним: масив приходить «як
- * віддав сервер», і будь-яке сортування мусить його змінити.
+ * ⚠ The order deliberately does NOT match any expected one: the array arrives «as
+ * the server returned it», and any sorting must change it.
  *
- * ⚠ `'007'` у текстовій колонці — не декорація: це рядок, який
- * `normalizeDecimal` цілком законно зводить до `'7'`. Він тут, щоб числове
- * поводження не поїхало на колонку, якій воно не належить.
+ * ⚠ `'007'` in the text column is not decoration: it is a string that
+ * `normalizeDecimal` would quite legitimately reduce to `'7'`. It is here so the numeric
+ * behaviour does not spill onto a column it does not belong to.
  */
 const rows: readonly Reading[] = [
   { id: 'a', code: '007', amount: '9', count: 7 },
@@ -76,20 +76,20 @@ afterEach(cleanup);
 describe('Середовище: Intl приймає рядок', () => {
   it('Intl.NumberFormat.format форматує десятковий РЯДОК, не лише number', () => {
     /*
-     * ⛔ Це не перевірка платформи «про всяк випадок», а підстава для
-     * приведення типу в `DataTable.tsx`: `tsconfig.json` стоїть на `lib:
-     * ES2022`, де перевантаження `format(string)` ще немає, тож компілятор про
-     * цю можливість не знає й підтвердити її не може. Якщо ICU колись перестане
-     * приймати рядок, впаде саме цей рядок — з назвою причини, а не десяток
-     * тверджень про розмітку.
+     * ⛔ This is not a platform check «just in case», but the basis for
+     * the type cast in `DataTable.tsx`: `tsconfig.json` is set to `lib:
+     * ES2022`, where the `format(string)` overload does not exist yet, so the compiler does not know about
+     * this capability and cannot confirm it. If ICU ever stops
+     * accepting a string, exactly this line will fail — with the name of the cause, not ten
+     * assertions about markup.
      */
     const intl = new Intl.NumberFormat('en');
     const format = intl.format as unknown as (value: string) => string;
 
     expect(format(Exact)).toBe(Shown);
 
-    // І доказ, що вхід справді нетривіальний: через `number` те саме значення
-    // втрачає і дробову частину, і останній знак цілої.
+    // And proof that the input is really non-trivial: via `number` the same value
+    // loses both the fractional part and the last digit of the integer part.
     expect(intl.format(Number(Exact))).toBe(Lossy);
   });
 });
@@ -105,10 +105,10 @@ describe('Показ: десяткове з рядка доходить до е�
     );
 
     /*
-     * ⛔ Мутаційний доказ №1: у `Cell` приберіть гілку `column.num === true`
-     * разом із `formatDecimal` — клітинка покаже сире `9007199254740993.5`.
-     * ⛔ Мутаційний доказ №2: замініть `formatDecimal(canonical)` на
-     * `formatNumber(Number(canonical))` — покаже `9,007,199,254,740,994`.
+     * ⛔ Mutation proof #1: in `Cell` remove the `column.num === true` branch
+     * together with `formatDecimal` — the cell will show the raw `9007199254740993.5`.
+     * ⛔ Mutation proof #2: replace `formatDecimal(canonical)` with
+     * `formatNumber(Number(canonical))` — it will show `9,007,199,254,740,994`.
      */
     expect(screen.getByText(Shown)).toBeDefined();
     expect(screen.queryByText(Exact)).toBeNull();
@@ -124,9 +124,9 @@ describe('Показ: десяткове з рядка доходить до е�
       />,
     );
 
-    // `decimal(28,16)` несе масштаб КОЛОНКИ, а не значення: та сама одиниця
-    // приходить як `'5'` або `'5.0000000000'` залежно від того, звідки її
-    // прочитали. На екрані це одне й те саме число.
+    // `decimal(28,16)` carries the COLUMN's scale, not the value's: the same unit
+    // arrives as `'5'` or `'5.0000000000'` depending on where it was
+    // read from. On screen it is the same number.
     expect(screen.getByText('5')).toBeDefined();
     expect(screen.queryByText('5.0000000000')).toBeNull();
   });
@@ -137,9 +137,9 @@ describe('Показ: десяткове з рядка доходить до е�
     );
 
     /*
-     * ⛔ Мутаційний доказ: приберіть умову `column.num === true` в `Cell` —
-     * `'007'` перетвориться на `7`, і цей рядок падає. Колонка кодів не є
-     * числовою лише тому, що її значення схоже на число.
+     * ⛔ Mutation proof: remove the `column.num === true` condition in `Cell` —
+     * `'007'` turns into `7`, and this line fails. A code column is not numeric
+     * just because its value looks like a number.
      */
     expect(screen.getByText('007')).toBeDefined();
     expect(screen.getByText('009')).toBeDefined();
@@ -154,7 +154,7 @@ describe('Показ: десяткове з рядка доходить до е�
       />,
     );
 
-    // Гілка `typeof raw === 'number'` лишилася першою і незмінною.
+    // The `typeof raw === 'number'` branch stays first and unchanged.
     expect(screen.getByText('1,234,567')).toBeDefined();
   });
 });
@@ -169,15 +169,15 @@ describe('Сортування: десяткова колонка — число
     sortBy('Обсяг');
 
     /*
-     * ⛔ Мутаційний доказ: у `compareKeys` приберіть блок `if (numeric)` (або
-     * передайте `false` замість `column.num === true`) — порівняння піде через
-     * `Intl.Collator`, і за спаданням вийде `['c', 'a', 'b']`: `'9.5'` > `'9'`
-     * > `'10'` як текст. Саме так виглядала колонка після `e470777a`.
+     * ⛔ Mutation proof: in `compareKeys` remove the `if (numeric)` block (or
+     * pass `false` instead of `column.num === true`) — the comparison goes through
+     * `Intl.Collator`, and in descending order you get `['c', 'a', 'b']`: `'9.5'` > `'9'`
+     * > `'10'` as text. This is exactly how the column looked after `e470777a`.
      *
-     * ⚠ `'9.5000000000'` проти `'9'` перевіряє й другу половину: числовий
-     * порядок не можна отримати порівнянням довжин або `Intl.Collator` із
-     * `numeric: true` (той порівнює `5` з `25` посегментно й ставить `1.5`
-     * нижче за `1.25`).
+     * ⚠ `'9.5000000000'` against `'9'` checks the second half as well: numeric
+     * order cannot be obtained by comparing lengths or via `Intl.Collator` with
+     * `numeric: true` (it compares `5` with `25` segment by segment and puts `1.5`
+     * below `1.25`).
      */
     expect(renderedOrder()).toEqual(['b', 'c', 'a']);
   });
@@ -194,16 +194,16 @@ describe('Сортування: десяткова колонка — число
 
   it('останній знак вирішує порядок: через `number` ці два значення РІВНІ', () => {
     /*
-     * ⛔ Це найтонше твердження файлу, і воно єдине ловить мутацію «порівняти
-     * через `Number`». Заміряно тут-таки (Node 24, V8):
+     * ⛔ This is the subtlest assertion in the file, and it is the only one that catches the mutation «compare
+     * via `Number`». Measured right here (Node 24, V8):
      *     Number('9007199254740993') === Number('9007199254740992')  // true
-     * Обидва дають `9007199254740992` — `2^53`, перше ціле, після якого
-     * IEEE-754 уже не має чим розрізнити сусідів. Отже компаратор на `double`
-     * поверне `0`, стабільне сортування лишить порядок сервера, і рядок
-     * нижче впаде. `bigint` у `compareDecimals` різницю бачить.
+     * Both give `9007199254740992` — `2^53`, the first integer after which
+     * IEEE-754 has no way to distinguish neighbours. So a comparator on `double`
+     * will return `0`, the stable sort will keep the server order, and the line
+     * below will fail. `bigint` in `compareDecimals` sees the difference.
      *
-     * ⚠ Порядок рядків тут НАВМИСНО зворотний до очікуваного: інакше «нічого
-     * не переставилося» й «переставилося правильно» виглядали б однаково.
+     * ⚠ The row order here is DELIBERATELY the reverse of the expected one: otherwise «nothing
+     * was reordered» and «reordered correctly» would look the same.
      */
     renderWithMantine(
       <DataTable<Reading>
@@ -222,8 +222,8 @@ describe('Сортування: десяткова колонка — число
     sortBy('Обсяг');
     expect(renderedOrder()).toEqual(['big', 'small']);
 
-    // І на екрані ці два числа теж різні — через `number` обидва показалися б
-    // як `9,007,199,254,740,992`.
+    // And on screen these two numbers are different too — via `number` both would show up
+    // as `9,007,199,254,740,992`.
     expect(screen.getByText('9,007,199,254,740,993')).toBeDefined();
     expect(screen.getByText('9,007,199,254,740,992')).toBeDefined();
   });
@@ -235,7 +235,7 @@ describe('Сортування: десяткова колонка — число
 
     sortBy('Кількість');
 
-    // 3, 7, 12 — числовий порядок. Текстовий дав би `12, 3, 7`.
+    // 3, 7, 12 — numeric order. Text order would give `12, 3, 7`.
     expect(renderedOrder()).toEqual(['c', 'a', 'b']);
   });
 
@@ -246,8 +246,8 @@ describe('Сортування: десяткова колонка — число
 
     sortBy('Код');
 
-    // `'007' < '009' < '010'` — і як текст, і як число; тут важливо, що
-    // числова гілка сюди НЕ втрутилася й не зняла провідні нулі.
+    // `'007' < '009' < '010'` — both as text and as numbers; what matters here is that
+    // the numeric branch did NOT intervene and did not strip the leading zeros.
     expect(renderedOrder()).toEqual(['a', 'c', 'b']);
   });
 
@@ -266,11 +266,11 @@ describe('Сортування: десяткова колонка — число
     sortBy('Обсяг');
 
     /*
-     * ⛔ Мутаційний доказ: у `compareKeys` поверніть `order ?? 0` замість
-     * відкату на колатор — пара «число, не-число» дасть `0`, стабільне
-     * сортування лишить порядок сервера (`['junk', 'num']`), і рядок падає.
-     * `compareDecimals` віддає `null` саме щоб таке значення не випало з
-     * порядку, а не щоб його ховати.
+     * ⛔ Mutation proof: in `compareKeys` return `order ?? 0` instead of
+     * falling back to the collator — a «number, non-number» pair will give `0`, the stable
+     * sort will keep the server order (`['junk', 'num']`), and the line fails.
+     * `compareDecimals` returns `null` precisely so that such a value does not drop out of
+     * the order, not so that it is hidden.
      */
     expect(renderedOrder()).toEqual(['num', 'junk']);
     expect(screen.getByText('н/д')).toBeDefined();

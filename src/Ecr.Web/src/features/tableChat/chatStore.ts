@@ -36,7 +36,7 @@ function subscribe(listener: () => void): () => void {
  */
 let override: string | null = null;
 
-/** `chatKey` of the chosen table: `КОД` for the original, `КОД#sheetCopyId` for a copy (TC02). */
+/** `chatKey` of the chosen table: `CODE` for the original, `CODE#sheetCopyId` for a copy (TC02). */
 export function setChatTable(key: string | null): void {
   if (override === key) return;
   override = key;
@@ -110,7 +110,7 @@ export function useTableSummaryItem(
   sheetCode: string | null = null,
 ): DiscussionSummaryItem | undefined {
   const key = chatKey(tableCode, sheetCopyId);
-  // Portion 6: a code that lives on several sheets comes as `КОД@АРКУШ`; a unique one — as a plain code.
+  // Portion 6: a code that lives on several sheets comes as `CODE@SHEET`; a unique one — as a plain code.
   const bySheet = chatKey(tableCode, sheetCopyId, sheetCode);
 
   return useSyncExternalStore(

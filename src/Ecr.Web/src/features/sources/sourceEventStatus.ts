@@ -2,11 +2,11 @@ import { t } from '@/shared/i18n';
 import type { SourceEventLinkStatus } from './sourceEventsApi';
 
 /**
- * Стани зв'язку «подія джерела ↔ рядок документа» (`ext.SourceEventLink.Status`, FEATURE-HSE301-VIEW §4.7.4) у
- * порядку показу у фільтрі.
+ * States of the "source event ↔ document row" link (`ext.SourceEventLink.Status`, FEATURE-HSE301-VIEW §4.7.4) in
+ * filter display order.
  *
- * ⚠ Той самий перелік, що `SourceEventLinkStatus` у `schema.d.ts`: `satisfies` нижче не дасть пропустити новий
- * стан мовчки — компілятор вимагатиме його і тут, і в обох `switch`.
+ * ⚠ The same list as `SourceEventLinkStatus` in `schema.d.ts`: the `satisfies` below will not let a new
+ * state be skipped silently: the compiler will require it both here and in both `switch`es.
  */
 export const SourceEventStatuses = [
   'Synced',
@@ -20,11 +20,11 @@ export const SourceEventStatuses = [
 ] as const satisfies readonly SourceEventLinkStatus[];
 
 /**
- * Назва стану мовою інтерфейсу.
+ * State name in the interface language.
  *
- * ⛔ Кожна гілка — ЛІТЕРАЛ ключа, а не `t(\`sourceEvents.status.${status}\`)`: сторож
- * `Кожен_рядок_якого_просить_клієнт_є_в_каталозі` бачить лише літерали, а ключ, зібраний шаблоном, пройшов би
- * повз нього без рядка в сіді.
+ * ⛔ Every branch is a key LITERAL, not `t(\`sourceEvents.status.${status}\`)`: the guard
+ * `Кожен_рядок_якого_просить_клієнт_є_в_каталозі` sees only literals, and a key built from a template would pass
+ * by it without a row in the seed.
  */
 export function statusLabel(status: SourceEventLinkStatus): string {
   switch (status) {
@@ -47,7 +47,7 @@ export function statusLabel(status: SourceEventLinkStatus): string {
   }
 }
 
-/** Що стан означає для рядка документа і що з ним робити (підказка бейджа). */
+/** What the state means for the document row and what to do about it (badge hint). */
 export function statusExplanation(status: SourceEventLinkStatus): string {
   switch (status) {
     case 'Synced':
@@ -70,10 +70,10 @@ export function statusExplanation(status: SourceEventLinkStatus): string {
 }
 
 /**
- * Колір бейджа: лише токени теми (`W4.2`) і нейтральний сірий.
+ * Badge color: theme tokens only (`W4.2`) and neutral gray.
  *
- * ⚠ `Missing`, `PeriodChanged`, `Unmapped` — увага людини (рядок лишився, але розійшовся з PI); `RowLimit` —
- * подію не записано взагалі; `Open`, `PeriodNotOpen`, `PeriodClosed` — очікуваний стан, який дії не просить.
+ * ⚠ `Missing`, `PeriodChanged`, `Unmapped` need the person's attention (the row remained but diverged from PI); `RowLimit`:
+ * the event was not written at all; `Open`, `PeriodNotOpen`, `PeriodClosed` are an expected state that asks for no action.
  */
 export function statusColor(status: SourceEventLinkStatus): string {
   switch (status) {

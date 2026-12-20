@@ -10,7 +10,7 @@ import { queryKeys } from '@/api/queryKeys';
 import { MinCandidateQuery, getCandidates, getEditorSets } from './api';
 import type { Candidate, EditorSet } from './types';
 
-/** Дані майстра; живуть лише в `Wizard` (стан кроків — локальний, не в адресі). */
+/** Wizard data; lives only in `Wizard` (step state is local, not in the URL). */
 export interface AssignWizardData {
   readonly months: readonly number[];
   readonly sheetCode: string | null;
@@ -19,7 +19,7 @@ export interface AssignWizardData {
   readonly saveAsSet: boolean;
   readonly setName: string;
   readonly note: string;
-  /** Галочка «дозволити й іншим за ролями»: знімає ексклюзивність (D1). */
+  /** The «allow others by roles too» checkbox: removes exclusivity (D1). */
   readonly alsoOthers: boolean;
 }
 
@@ -40,14 +40,14 @@ export interface AssignWizardProps {
   readonly documentId: number;
   readonly sheets: readonly { readonly code: string; readonly name: string }[];
   readonly initialData: AssignWizardData;
-  /** Місяці, що вже передані: майстер попереджає, що їх склад буде замінено. */
+  /** Months already handed over: the wizard warns that their composition will be replaced. */
   readonly takenMonths: readonly number[];
   readonly isApplying: boolean;
   readonly onApply: (data: AssignWizardData, api: WizardApi) => void;
   readonly onClose: () => void;
 }
 
-/** Склад виконавців з урахуванням набору: набір + вручну додані, без дублів. */
+/** Executor composition taking the set into account: the set + manually added, without duplicates. */
 export function resolveUsers(data: AssignWizardData, sets: readonly EditorSet[]): readonly Candidate[] {
   const set = sets.find((s) => String(s.id) === data.setId);
   const fromSet: Candidate[] = (set?.members ?? []).map((m) => ({
@@ -210,10 +210,10 @@ function WhoStep({
 }
 
 /**
- * Майстер «Передати місяць» (3 кроки: що → кому → підсумок), `Wizard` додає крок підсумку сам.
+ * The «Hand over a month» wizard (3 steps: what → to whom → summary), `Wizard` adds the summary step itself.
  *
- * ⛔ Склад виконавців з набору — ЗНІМОК на момент застосування (дизайн §4): сервер приймає
- * `recipientUserIds`, а `appliedSetId` лише позначає походження.
+ * ⛔ The executor composition from a set is a SNAPSHOT at the moment of applying (design §4): the server accepts
+ * `recipientUserIds`, and `appliedSetId` merely marks the origin.
  */
 export function AssignWizard({
   documentId,
@@ -226,11 +226,11 @@ export function AssignWizard({
 }: AssignWizardProps): JSX.Element {
   const sets = useQuery({ queryKey: queryKeys.editAssignments.editorSets(), queryFn: getEditorSets });
 
-  // Галочка підсумку живе тут, а не в даних `Wizard`: `summary` не отримує `update`.
+  // The summary checkbox lives here, not in the `Wizard` data: `summary` does not receive `update`.
   const [alsoOthers, setAlsoOthers] = useState(initialData.alsoOthers);
 
-  // ⛔ T2-06 (як у `CreateDocumentModal`): `Wizard` має ПЕРЕЙТИ в `opened`, інакше Mantine не
-  // запам'ятає відкривач і фокус після Esc падає на BODY. Спершу закритий, наступним рендером відкритий.
+  // ⛔ T2-06 (as in `CreateDocumentModal`): `Wizard` must GO to `opened`, otherwise Mantine does not
+  // remember the opener and focus after Esc falls on BODY. First closed, opened by the next render.
   const [armed, setArmed] = useState(false);
   useEffect(() => {
     setArmed(true);
@@ -300,9 +300,9 @@ export function AssignWizard({
       }}
       onApply={(d, api) => onApply({ ...d, alsoOthers }, api)}
       onClose={onClose}
-      // ⛔ `true`, не `false`: `false` означає «майстер лишається, викликач покаже власне підтвердження» — а тут його
-      // немає, тож після першого ж вибраного місяця Cancel, «X» і Esc мовчки нічого не робили (дефект 21.10). Введене —
-      // місяці й виконавці, не робота на години; так само `CreateDocumentModal` і `NewPermitWizard`.
+      // ⛔ `true`, not `false`: `false` means «the wizard stays, the caller will show its own confirmation» — and here there is
+      // none, so after the first chosen month Cancel, «X» and Esc silently did nothing (defect 21.10). What was entered —
+      // months and executors, not hours of work; likewise `CreateDocumentModal` and `NewPermitWizard`.
       onExitUnsaved={() => true}
     />
   );

@@ -6,14 +6,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { JobsPage } from '@/pages/admin/JobsPage';
 
 /**
- * Поля `BE-08` на екрані задач: спроба, причина провалу, кореляція,
- * документ, автор, повідомлення.
+ * `BE-08` fields on the tasks screen: attempt, failure reason, correlation,
+ * document, author, message.
  *
- * ⚠ Каталог тут не завантажено, тож `t()` віддає позначений ключ із
- * параметрами (`⟦jobs.attemptOf (n=3, max=4)⟧`) — саме він доводить, що
- * текст пройшов через каталог, і з якими числами.
+ * ⚠ The catalog is not loaded here, so `t()` returns a marked key with
+ * parameters (`⟦jobs.attemptOf (n=3, max=4)⟧`) — which proves that the
+ * text went through the catalog, and with which numbers.
  *
- * ⚠ Коди — лише наявні в `ErrorCodes.cs` (`ECR-JOB-0409`).
+ * ⚠ Codes — only those present in `ErrorCodes.cs` (`ECR-JOB-0409`).
  */
 
 const failedStatus = {
@@ -69,7 +69,7 @@ function mockFetch(status: unknown, rows: unknown[]): void {
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      // S-2 (`D-496`): сторінка читає профіль `/api/v1/me` (право `System.RunJob`, власність задачі).
+      // S-2 (`D-496`): the page reads the `/api/v1/me` profile (the `System.RunJob` right, task ownership).
       const me = { userId: 7, userName: 'tester', permissions: ['System.ViewHealth'], denies: [], grants: {}, isSimulation: false, language: 'uk', mustChangePassword: false };
       const body = url.endsWith('/api/v1/me') ? me : /\/api\/v1\/jobs\/[^/?]+/.test(url) ? status : rows;
 
@@ -95,7 +95,7 @@ function show(entry: string): void {
   );
 }
 
-/** Вміст шторки задачі (UI-28: картка стеження стала шторкою `?panel=`). */
+/** Content of the task drawer (UI-28: the tracking card became a `?panel=` drawer). */
 function card(): HTMLElement {
   return document.querySelector('[data-job-detail]') as HTMLElement;
 }
@@ -111,7 +111,7 @@ describe('JobsPage: шторка задачі — поля BE-08', () => {
 
     expect(await screen.findByText('⟦jobs.attemptOf (n=3, max=4)⟧')).toBeTruthy();
 
-    // Код — рядком каталогу, не сирим кодом.
+    // The code is a catalog string, not the raw code.
     expect(screen.getByText('⟦err.ECR-JOB-0409⟧')).toBeTruthy();
     expect(screen.queryByText('ECR-JOB-0409')).toBeNull();
 
@@ -120,7 +120,7 @@ describe('JobsPage: шторка задачі — поля BE-08', () => {
       await screen.findByRole('button', { name: '⟦jobs.copyCorrelation⟧' }),
     ).toBeTruthy();
 
-    // Документ — кнопкою-посиланням «Open document» у підвалі шторки.
+    // The document — a link button "Open document" in the drawer footer.
     const link = await screen.findByRole('link', { name: '⟦audit.documentGone (id=42)⟧' });
     expect(link.getAttribute('href')).toBe('/documents/42');
 
@@ -193,34 +193,34 @@ describe('JobsPage: перелік задач — поля BE-08', () => {
     mockFetch(null, list);
     show('/admin/jobs');
 
-    // Спроба 2, maxAttempts=4 — `JobSummary` тепер несе те саме поле, що
-    // й `JobStatus` картки, тож рядок переліку показує «з M» так само.
+    // Attempt 2, maxAttempts=4 — `JobSummary` now carries the same field as
+    // the card's `JobStatus`, so the list row shows "of M" the same way.
     expect(await screen.findByText('⟦jobs.attemptOf (n=2, max=4)⟧')).toBeTruthy();
     expect(screen.queryByText(/^⟦jobs\.attempt \(/)).toBeNull();
 
-    // Спроба 1 — нічого.
+    // Attempt 1 — nothing.
     expect(document.querySelectorAll('[data-job-attempt]')).toHaveLength(1);
 
-    // Повідомлення вже перекладене сервером — як є, не через `t()`.
+    // The message is already translated by the server — as is, not through `t()`.
     expect(screen.getByText('Перераховано 5 комірок')).toBeTruthy();
     expect(screen.queryByText(/⟦Перераховано/)).toBeNull();
 
-    // Автор: null — система.
+    // Author: null — the system.
     expect(screen.getByText('⟦jobs.system⟧')).toBeTruthy();
     expect(screen.getByText('Олена Коваль')).toBeTruthy();
 
-    // ✎ UI-28: документ — другим рядком назви задачі (макет: `twoLine(type,
-    // target)`); перехід до нього — у підвалі шторки.
+    // ✎ UI-28: the document — the second line of the task name (mockup: `twoLine(type,
+    // target)`); navigation to it is in the drawer footer.
     expect(screen.getByText('⟦audit.documentGone (id=77)⟧')).toBeTruthy();
 
-    // ✎ UI-28: причина провалу й момент постановки — у шторці, не в рядку
-    // (макет: колонки Job / Started by / Started / Progress / State).
+    // ✎ UI-28: the failure reason and the queue time — in the drawer, not in the row
+    // (mockup: columns Job / Started by / Started / Progress / State).
     expect(document.querySelectorAll('[data-job-failure]')).toHaveLength(0);
     await waitFor(() =>
       expect(document.querySelector('time[datetime="2026-09-20T09:00:00Z"]')).not.toBeNull(),
     );
 
-    // L5: не більше семи колонок.
+    // L5: no more than seven columns.
     expect(document.querySelectorAll('thead th').length).toBeLessThanOrEqual(7);
   });
 

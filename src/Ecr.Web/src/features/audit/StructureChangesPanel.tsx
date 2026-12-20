@@ -18,20 +18,20 @@ import { AuditChangedAt } from './AuditChangedAt';
 import './auditTable.css';
 
 /**
- * Журнал структурних змін (`BE-16`) — друга вкладка екрана аудиту.
+ * Structure changes journal (`BE-16`) — the second tab of the audit screen.
  *
- * ⛔ Вікно приходить ЗЗОВНІ, від сторінки: це те саме поле дат, що й у журналі
- * комірок. Дві пари дат на одному екрані розійшлися б першого ж дня, і людина
- * порівнювала б «зміни чисел за тиждень» зі «змінами структури за місяць».
+ * ⛔ The window comes from OUTSIDE, from the page: it is the same date field as in the cell
+ * journal. Two date pairs on one screen would diverge on the first day, and a person
+ * would compare «number changes over a week» with «structure changes over a month».
  *
- * ⚠ Сторінка ставить панелі `key` з вікна, тож зміна дат скидає курсор
- * перемонтуванням: курсор позначає позицію в КОНКРЕТНІЙ видачі.
+ * ⚠ The page gives the panel a `key` from the window, so changing the dates resets the cursor
+ * by remounting: the cursor marks a position in a SPECIFIC result set.
  */
 export function StructureChangesPanel({ from, to }: { from: string; to: string }): JSX.Element {
   const [entityType, setEntityType] = useUrlState('entityType');
   const [changedBy, setChangedBy] = useUrlNumber('changedBy');
 
-  // ✎ P-1124-4: тип сутності — ВИБОРОМ (дискретне значення, без паузи); автор — як у журналі комірок.
+  // ✎ P-1124-4: entity type — a SELECT (discrete value, no pause); author — as in the cell journal.
   const appliedChangedBy = useDebouncedFilter(changedBy);
   const [sort, setSort] = useAuditSort();
 
@@ -43,7 +43,7 @@ export function StructureChangesPanel({ from, to }: { from: string; to: string }
     sort,
     limit: 100,
   };
-  // ✎ W-3e: курсор — параметр сторінки `useInfiniteQuery`; ключ — застосований (відкладений) фільтр без курсора.
+  // ✎ W-3e: the cursor is a `useInfiniteQuery` page parameter; the key is the applied (deferred) filter without the cursor.
   const listKey = structureChangesQuery(applied);
   const changes = useStructureChangePages(applied);
   const changePage = useMemo(() => mergePages(changes.data?.pages), [changes.data]);
@@ -62,8 +62,8 @@ export function StructureChangesPanel({ from, to }: { from: string; to: string }
   return (
     <>
       <FilterRow mb="xs" data-audit-filter-row="structure">
-        {/* ⛔ Було: вільний текст із точним збігом КОДУ (`cfg.RegistryDef`) на сервері. Тепер — типи, що є у вікні,
-            підписами мовою інтерфейсу; значення — код сервера. */}
+        {/* ⛔ It was: free text with an exact match of the CODE (`cfg.RegistryDef`) on the server. Now — the types present in the window,
+            with labels in the interface language; the value is the server code. */}
         <Select
           size="xs"
           miw={200}
@@ -78,7 +78,7 @@ export function StructureChangesPanel({ from, to }: { from: string; to: string }
             setEntityType(value);
           }}
         />
-        {/* ⛔ `R-18`: автор — вибором за іменем, а не номером `UserId`. */}
+        {/* ⛔ `R-18`: author — a select by name, not by the `UserId` number. */}
         <Select
           size="xs"
           miw={180}
@@ -97,7 +97,7 @@ export function StructureChangesPanel({ from, to }: { from: string; to: string }
         />
       </FilterRow>
 
-      {/* ⚠ `U-21`: та сама будова ряду, що в журналі комірок, — див. `FilterHints`. */}
+      {/* ⚠ `U-21`: the same row structure as in the cell journal — see `FilterHints`. */}
       <FilterHints texts={[t('audit.authorHint')]} />
 
       <AsyncBoundary<StructureChangePage>
@@ -125,25 +125,25 @@ export function StructureChangesPanel({ from, to }: { from: string; to: string }
               <Table.Tbody>
                 {page.items.map((change, index) => (
                   <Table.Tr key={`${change.changedAt}:${change.entityType}:${change.entityId}:${index}`}>
-                    {/* ⛔ Останнє з сімнадцяти місць, де дата з сервера
-                        друкувалася сирим рядком. Той самий аргумент, що й у
-                        журналі комірок (`AuditPage`): журнал — доказ, і доказ
-                        мусить лишатися однозначним. Він не порушений —
-                        точне значення лишається в `dateTime`/`title`,
-                        читабельним стає лише те, що бачить око.
-                        ⚠ `key` рядка й далі бере СИРИЙ `changedAt`: ключ — для
-                        React, а не для ока. */}
+                    {/* ⛔ The last of seventeen places where a date from the server
+                        was printed as a raw string. The same argument as in
+                        the cell journal (`AuditPage`): the journal is evidence, and evidence
+                        must stay unambiguous. It is not violated —
+                        the exact value stays in `dateTime`/`title`,
+                        only what the eye sees becomes readable.
+                        ⚠ The row `key` still takes the RAW `changedAt`: the key is for
+                        React, not for the eye. */}
                     <Table.Td data-audit-time-cell="">
-                      {/* ✎ P-1124-4: місцевий час читача; пояс майданчика з конверта «Reopen» — у підказці. */}
+                      {/* ✎ P-1124-4: the reader's local time; the site zone from the «Reopen» envelope is in the tooltip. */}
                       <AuditChangedAt value={change.changedAt} zone={structureChangeReasonZone(change.changeReason)} />
                     </Table.Td>
-                    {/* ⛔ `R-18`: ім'я з сервера; номер — у підказці. */}
+                    {/* ⛔ `R-18`: name from the server; the number is in the tooltip. */}
                     <Table.Td title={`#${String(change.changedByUserId)}`} data-audit-author="">
                       {authorName(change)}
                     </Table.Td>
                     <Table.Td>
-                      {/* Читабельний код сутності (якщо сервер його визначив), номер — другим рядком: журнал є
-                          доказом, номер лишається доступним. Видалена сутність — як і раніше номер. */}
+                      {/* A readable entity code (if the server determined it), the number on the second line: the journal is
+                          evidence, the number stays available. A deleted entity — the number, as before. */}
                       <Text size="xs" title={`${change.entityType} #${String(change.entityId)}`}>
                         {entityTypeLabel(change.entityType)} · {change.entityLabel ?? change.entityId}
                       </Text>
@@ -162,7 +162,7 @@ export function StructureChangesPanel({ from, to }: { from: string; to: string }
               </Table.Tbody>
             </Table>
 
-            {/* ✎ W-3e: сторінки ДОПИСУЮТЬСЯ прокруткою (`InfiniteListFooter`). */}
+            {/* ✎ W-3e: pages are APPENDED by scrolling (`InfiniteListFooter`). */}
             <InfiniteListFooter key={listKey} pager={changes} shown={page.items.length} total={page.totalCount} />
           </>
         )}

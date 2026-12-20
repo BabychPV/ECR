@@ -6,22 +6,22 @@ import type { UnitOption } from './names';
 import { MonthGroupCode, buildMonthColumns } from './ops';
 
 /**
- * Підтвердження «Add 12 month columns?» (мокап `add-series`; Permits, PM-08c).
+ * The «Add 12 month columns?» confirmation (mockup `add-series`; Permits, PM-08c).
  *
- * Дванадцять числових стовпців січень…грудень у групі «Estimated volume by month» з однією
- * одиницею. Підтвердження, а не форма: усе вирішено заздалегідь, людина лише погоджується.
+ * Twelve numeric columns January…December in the «Estimated volume by month» group with one
+ * unit. A confirmation, not a form: everything is decided in advance, the person only agrees.
  *
- * ⚠ `unit === null` — у довіднику немає одиниці серії (`thousand_m3`): тоді діалог чесно каже, що
- * одиницю треба обрати для групи після додавання, а не підставляє першу-ліпшу.
+ * ⚠ `unit === null` — the reference has no series unit (`thousand_m3`): then the dialog honestly says that the
+ * unit must be chosen for the group after adding, rather than substituting the first one that comes.
  */
 export interface AddSeriesConfirmProps {
   readonly opened: boolean;
   readonly tableCode: string;
 
-  /** Коди стовпців таблиці, які вже є. */
+  /** Codes of the table columns that already exist. */
   readonly existingCodes: readonly string[];
 
-  /** Одиниця серії або `null`, якщо її в довіднику немає. */
+  /** Series unit or `null` if it is absent from the reference. */
   readonly unit: UnitOption | null;
   readonly onApply: (columns: PermitTypeColumn[]) => void;
   readonly onClose: () => void;
@@ -66,7 +66,7 @@ export function AddSeriesConfirm({
         onClose();
       }}
       onClose={onClose}
-      // ⚠ Таблиця — у тексті заголовка контексту, не в назві кнопки: дієслово лишається коротким.
+      // ⚠ The table is in the context heading text, not in the button name: the verb stays short.
       text={t('permits.editor.dialogs.addSeries.table', { table: tableCode })}
     />
   );

@@ -15,7 +15,7 @@ import { focusHeadingAfterNavigation, pageHeading } from './focusHeadingAfterNav
 import { localName } from './names';
 import { permitKeys } from './usePermitData';
 
-/** Мінімальна довжина причини дострокового завершення: дзеркало сервера (`EndPermitRequest.reason`). */
+/** Minimum length of the early-termination reason: a mirror of the server (`EndPermitRequest.reason`). */
 export const MinEndReasonLength = 10;
 
 export interface LifecycleDialogsProps {
@@ -25,11 +25,11 @@ export interface LifecycleDialogsProps {
 }
 
 /**
- * Activate / End early / Renew / Delete draft (мокап `activate-permit`, `end-permit`, `renew-permit`).
+ * Activate / End early / Renew / Delete draft (mockup `activate-permit`, `end-permit`, `renew-permit`).
  *
- * Це ВЛАСНІ діалоги екрана дозволу: список дозволів має свої (`features/permits/list/`). Відмови сервера
- * (`4092` перетин чинності, `4095` уже поновлено, `4096` не той стан) показує `showApiError` із каталогу; після
- * `4096` дозвіл перечитується, і кнопки відповідають справжньому стану.
+ * These are the permit screen's OWN dialogs: the permit list has its own (`features/permits/list/`). Server refusals
+ * (`4092` validity overlap, `4095` already renewed, `4096` wrong state) are shown by `showApiError` from the catalog; after
+ * `4096` the permit is re-read, and the buttons match the real state.
  */
 export function LifecycleDialogs({ permit, dialog, onClose }: LifecycleDialogsProps): JSX.Element {
   const queryClient = useQueryClient();
@@ -67,7 +67,7 @@ export function LifecycleDialogs({ permit, dialog, onClose }: LifecycleDialogsPr
       showDone(t('permits.page.done.ended', { number: permit.number }));
       onClose();
     },
-    // PUI-5: дата завершення поза вікном (дозвіл почався сьогодні) - причина показується в діалозі, він лишається відкритим.
+    // PUI-5: the end date is outside the window (the permit started today) - the reason is shown in the dialog, it stays open.
     onError: (error) => {
       const text = endDateOutOfRangeText(error);
       if (text === null) fail(error);
@@ -105,11 +105,11 @@ export function LifecycleDialogs({ permit, dialog, onClose }: LifecycleDialogsPr
 
   const from = formatDate(permit.validFrom ?? '');
   const to = formatDate(permit.validTo ?? '');
-  // PUI-10: `{to}` стоїть наприкінці речення «…по {to}.» - крапка скорочення «г.» не має подвоюватись.
+  // PUI-10: `{to}` stands at the end of the sentence "…to {to}." - the abbreviation period "г." must not be doubled.
   const toEnd = sentenceDate(to);
 
-  // P3-F2: «End this permit early…» і «Delete draft…» відкриваються пунктами меню «More»; пункт зникає разом із випадним
-  // списком, тож після Esc фокус повертається на кнопку «More» (її позначає `data-permit-more` на сторінці дозволу).
+  // P3-F2: "End this permit early…" and "Delete draft…" are opened by "More" menu items; the item disappears together with the dropdown
+  // list, so after Esc focus returns to the "More" button (marked by `data-permit-more` on the permit page).
   const moreButton = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-permit-more]');
 
   switch (dialog) {
@@ -120,7 +120,7 @@ export function LifecycleDialogs({ permit, dialog, onClose }: LifecycleDialogsPr
           danger={false}
           title={t('permits.page.activate.title', { number: permit.number })}
           consequences={[
-            // U-4 (аудит 2026-11): назва типу мовою інтерфейсу (як діалог активації в переліку), код — запасом.
+            // U-4 (audit 2026-11): the type name in the interface language (like the activation dialog in the list), the code — as a fallback.
             t('permits.page.activate.reads', { type: localName(permit.typeNameL10n) || permit.typeCode, from, to: toEnd }),
             { text: t('permits.page.activate.edits'), note: true },
             { text: t('permits.page.activate.overlap'), note: true },
@@ -145,7 +145,7 @@ export function LifecycleDialogs({ permit, dialog, onClose }: LifecycleDialogsPr
           error={endError}
           onEdit={() => setEndError(null)}
           onConfirm={(reason) => {
-            // Спінер відкладено (usePendingLoading), кнопка ще клікабельна: другий клік не шле мутацію вдруге.
+            // The spinner is deferred (usePendingLoading), the button is still clickable: a second click does not send the mutation twice.
             if (end.isPending) return;
             setEndError(null);
             end.mutate(reason);

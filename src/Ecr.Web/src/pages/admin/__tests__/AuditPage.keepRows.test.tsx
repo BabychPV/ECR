@@ -9,9 +9,9 @@ import { testTheme } from '@/test/render';
 configure({ asyncUtilTimeout: 20_000 });
 
 /**
- * `R-18`, затримка друку у фільтрі журналу (живцем 72–117 мс): кожен
- * застосований debounce клав скелет на місце таблиці й будував її наново.
- * Тепер попередня сторінка лишається, доки їде нова.
+ * `R-18`, typing delay in the log filter (live 72–117 ms): every
+ * applied debounce put a skeleton in place of the table and rebuilt it anew.
+ * Now the previous page stays while the new one is on the way.
  */
 
 const row = {
@@ -40,7 +40,7 @@ describe('AuditPage: зміна фільтра не прибирає табли�
         }
 
         if (url.includes('/api/v1/audit/cells') && url.includes('lateOnly=true')) {
-          // Друга сторінка «в дорозі», доки тест її не відпустить.
+          // The second page is «in flight» until the test releases it.
           await new Promise<void>((resolve) => {
             release = resolve;
           });
@@ -62,14 +62,14 @@ describe('AuditPage: зміна фільтра не прибирає табли�
 
     expect(await screen.findByText('AKT-001')).toBeTruthy();
 
-    // ✎ audit-filters-live D2: «Document» — вибір із переліку, тож зміну фільтра дає прапорець «Late edits only».
+    // ✎ audit-filters-live D2: «Document» is a choice from a list, so the filter change is given by the «Late edits only» checkbox.
     fireEvent.click(screen.getByRole('checkbox', { name: /audit\.lateOnly/ }));
 
-    // Застосований фільтр дійшов до запиту…
+    // The applied filter reached the request…
     await waitFor(() => expect(release).not.toBeNull());
 
-    // ⛔ …а таблиця на місці. Мутація «`data={changes.data}`» (без
-    // `useLastData`) дає тут скелет і жодного рядка.
+    // ⛔ …and the table is in place. The mutation «`data={changes.data}`» (without
+    // `useLastData`) gives a skeleton here and no rows.
     expect(screen.getByText('AKT-001')).toBeTruthy();
 
     (release as unknown as () => void)();

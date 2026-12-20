@@ -8,21 +8,21 @@ import { errorCodeText } from '@/shared/ui/problemText';
 import { useLastTrackedJobId, useTrackedJob } from './jobTracker';
 
 /*
- * ✎ all1217-pi-data-flow (дефект людини 17.12, потік FLERT_CONT_SG_PI): хід синку потоку на панелі замість нескінченного
- * тосту-спінера. Читає той самий `GET /api/v1/jobs/{id}` (опитування — `jobTracker`), що й шторка: відсоток і вже
- * розв'язаний сервером текст прогресу (`jobs.calcSubjectSync.step` — «місяць 3 з 12 (2026-03): 420 рядків»), час від постановки,
- * «Скасувати» (своя задача — без окремого права, `CancelJobHandler`). Після кінця — підсумок: виконано / збій з текстом /
- * скасовано; закривається хрестиком.
+ * ✎ all1217-pi-data-flow (human defect 17.12, stream FLERT_CONT_SG_PI): stream sync progress on the panel instead of an endless
+ * toast spinner. Reads the same `GET /api/v1/jobs/{id}` (polling — `jobTracker`) as the drawer: percentage and the progress text
+ * already resolved by the server (`jobs.calcSubjectSync.step` — «month 3 of 12 (2026-03): 420 rows»), time since queuing,
+ * «Cancel» (own job — no separate right, `CancelJobHandler`). After the end — a summary: done / failure with text /
+ * cancelled; closed with the cross.
  */
 
-/** «чч:хх:сс» — без слів, однаково для ru/en/kz. */
+/** «hh:mm:ss» — no words, the same for ru/en/kz. */
 export function elapsedText(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   const pad = (n: number): string => String(n).padStart(2, '0');
   return `${pad(Math.floor(total / 3600))}:${pad(Math.floor((total % 3600) / 60))}:${pad(total % 60)}`;
 }
 
-/** Годинник раз на секунду, лише поки задача йде. */
+/** Clock once per second, only while the job is running. */
 function useNow(active: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -49,8 +49,8 @@ function resultTitle(state: string): string {
 export function SyncProgress({ subjectId }: { readonly subjectId: number }): JSX.Element | null {
   const [jobId, dismiss] = useLastTrackedJobId(`sync:${String(subjectId)}`);
   const job = useTrackedJob(jobId);
-  // ✎ огляд L #1312 MED-1: стан не читається (404 — задачу прибрано / перезапуск; мережа) — кінцевий «стан невідомий», а не
-  // «в черзі» назавжди. Ключ трекера знімає Watcher (outcomeOf(…, isError)); тут — чесний підсумок без «Скасувати».
+  // ✎ review L #1312 MED-1: state cannot be read (404 — job removed / restart; network) — final «state unknown», not
+  // «queued» forever. The tracker key is removed by the Watcher (outcomeOf(…, isError)); here is an honest summary without «Cancel».
   const state = job.isError ? 'Unknown' : (job.data?.state ?? (jobId === undefined ? undefined : 'Queued'));
   const running = state === 'Queued' || state === 'Running';
   const now = useNow(running);

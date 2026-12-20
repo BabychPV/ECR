@@ -7,7 +7,7 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
 
-/** Один рядок журналу переходів. */
+/** One row of the transition log. */
 function EventRow({ event }: { event: WorkflowEvent }): JSX.Element {
   return (
     <Group gap="xs" role="listitem" data-testid="workflow-history-event">
@@ -25,7 +25,7 @@ function EventRow({ event }: { event: WorkflowEvent }): JSX.Element {
           {t('workflow.historyStep', { step: event.stepOrdinal })}
         </Text>
       )}
-      {/* D-440: чотири очі скасовано, але самопогодження лишається видимим у журналі. */}
+      {/* D-440: four eyes cancelled, but self-approval remains visible in the log. */}
       {event.approvedBySubmitter && (
         <Text size="sm" c="dimmed" data-testid="workflow-history-approved-by-submitter">
           {t('workflow.historyApprovedBySubmitter')}
@@ -37,8 +37,8 @@ function EventRow({ event }: { event: WorkflowEvent }): JSX.Element {
 }
 
 /**
- * ✎ LAND-YEAR L7b: події року групами за місяцем (`periodKey` події): заголовок — назва місяця, найновіший місяць першим.
- * Подія без `periodKey` (старіший сервер) — у групі `null` наприкінці, без заголовка-місяця.
+ * ✎ LAND-YEAR L7b: year events grouped by month (the event `periodKey`): heading — month name, newest month first.
+ * An event without `periodKey` (older server) — in the `null` group at the end, without a month heading.
  */
 export function groupEventsByMonth(events: readonly WorkflowEvent[]): { periodKey: number | null; events: WorkflowEvent[] }[] {
   const groups = new Map<number | null, WorkflowEvent[]>();
@@ -79,41 +79,41 @@ function YearHistory({ events }: { events: readonly WorkflowEvent[] }): JSX.Elem
   );
 }
 
-/** Чию історію показувати. */
+/** Whose history to show. */
 export interface WorkflowHistoryProps {
-  /** Документ. */
+  /** Document. */
   documentId: number;
 
-  /** Період: стан затвердження існує окремо на кожен (`R-A6`). */
+  /** Period: approval state exists separately for each (`R-A6`). */
   periodKey: number;
 
   /**
-   * Показ усередині діалогу «More → History» (макет не має окремого блока на
-   * сторінці): без кнопки-перемикача, розгорнуто одразу; порожній журнал —
-   * текстом, бо діалог без вмісту читався б як помилка.
+   * Display inside the "More → History" dialog (the mockup has no separate block on
+   * the page): without a toggle button, expanded at once; an empty log —
+   * as text, because a dialog without content would read as an error.
    */
   embedded?: boolean;
 
   /**
-   * ✎ LAND-YEAR L7b (п. 8 плану): документ «рік» (`YearWithMonthColumns`) — подання й погодження йдуть по місяцях, а
-   * журнал одного періоду показував лише якір. `year` — події всіх місяців року (`?year=true`), групами за місяцем
-   * (найновіший місяць першим, усередині — як віддав сервер, найновіші перші). Не задано — один період, як доти.
+   * ✎ LAND-YEAR L7b (item 8 of the plan): a "year" document (`YearWithMonthColumns`) — submission and approval go by month, while
+   * the log of one period showed only the anchor. `year` — events of all months of the year (`?year=true`), grouped by month
+   * (newest month first, within — as the server returned, newest first). Not set — one period, as before.
    */
   year?: boolean;
 }
 
 /**
- * Хто й коли подав, погодив, відхилив або повернув аркуші (`BE-11b`).
+ * Who submitted, approved, rejected or returned sheets, and when (`BE-11b`).
  *
- * ⚠ Згорнутий за замовчуванням, і запит іде ЛИШЕ після розгортання: сторінка
- * документа вже робить чотири запити на відкриття, а історію читає одиниця з
- * тих, хто її відкрив.
+ * ⚠ Collapsed by default, and the request goes ONLY after expanding: the document
+ * page already makes four requests on opening, and the history is read by one in
+ * those who opened it.
  *
- * ⛔ Порожня історія — блок не малюється ЗОВСІМ (разом із кнопкою).
- * `wf.ApprovalEvent` починається порожньою, і для документа, старшого за
- * міграцію, порожній перелік під заголовком «History» читався б як «ніхто
- * нічого не подавав» — а це неправда. Знати, що вона порожня, можна лише
- * спитавши, тому до першого розгортання кнопка є завжди.
+ * ⛔ An empty history — the block is not drawn AT ALL (together with the button).
+ * `wf.ApprovalEvent` starts empty, and for a document older than the
+ * migration an empty list under the "History" heading would read as "nobody
+ * submitted anything" — and that is untrue. One can know it is empty only
+ * by asking, so until the first expansion the button is always there.
  */
 export function WorkflowHistory({ documentId, periodKey, embedded = false, year = false }: WorkflowHistoryProps): JSX.Element | null {
   const [toggled, setOpened] = useState(false);
@@ -150,8 +150,8 @@ export function WorkflowHistory({ documentId, periodKey, embedded = false, year 
       {opened && history.data !== undefined && !year && (
         <Stack gap="xs" role="list">
           {history.data.map((event, index) => (
-            // ⚠ Свого ідентифікатора подія не має; перелік лише читається й
-            // замінюється цілком, тож позиція — чесний ключ.
+            // ⚠ The event has no identifier of its own; the list is only read and
+            // replaced wholesale, so the position is an honest key.
             <EventRow key={index} event={event} />
           ))}
         </Stack>

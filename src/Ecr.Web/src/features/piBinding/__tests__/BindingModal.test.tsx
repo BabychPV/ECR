@@ -63,7 +63,7 @@ const dryRunOk = {
   columns: [],
 };
 
-/** Відповідь `dryRun` з підсумком кожної колонки: `legacy` — колонки, що їх уже наповнює мапінг поля. */
+/** `dryRun` response with a per-column summary: `legacy` — columns already populated by a field mapping. */
 function dryRunWith(ids: readonly number[], legacy: readonly number[]) {
   return {
     ...dryRunOk,
@@ -97,11 +97,11 @@ function mount(over: Partial<BindingTarget> = {}) {
 }
 
 /**
- * ✎ D-603 крок 8: «Прив'язати до PI…» — пробний запуск рядка з відмовами ПО МІСЯЦЯХ (ключі каталогу сервера), потім
- * один `POST` на рядок M1..M12 з тими місяцями, що пройшли.
+ * ✎ D-603 step 8: «Bind to PI…» — a dry run of the row with PER-MONTH refusals (server catalog keys), then
+ * one `POST` per row M1..M12 with the months that passed.
  *
- * Мутаційний доказ: у `checkRow` не розкладати `columns` відповіді — M3 не з'являється серед відмов, а
- * `POST` іде з 10 колонками; `targetColumns` без `applyToRow` — у запиті лише M7.
+ * Mutation proof: in `checkRow` do not unfold the response `columns` — M3 does not appear among refusals, and
+ * `POST` goes with 10 columns; `targetColumns` without `applyToRow` — only M7 in the request.
  */
 describe('features/piBinding/BindingModal', () => {
   beforeEach(() => {
@@ -117,7 +117,7 @@ describe('features/piBinding/BindingModal', () => {
     fireEvent.click(await screen.findByTestId('binding-check'));
     const result = await screen.findByTestId('binding-check-result');
 
-    // Пробний запит — один, без M2 (формула) і M5 (зайнято): 10 колонок; усі відмови сервера — з однієї відповіді.
+    // The dry-run request is one, without M2 (formula) and M5 (occupied): 10 columns; all server refusals come from one response.
     expect(createCellBindings).toHaveBeenCalledTimes(1);
     expect(createCellBindings.mock.calls[0]![0].columnDefIds).toHaveLength(10);
     expect(createCellBindings.mock.calls[0]![0].dryRun).toBe(true);
@@ -129,7 +129,7 @@ describe('features/piBinding/BindingModal', () => {
     expect(conflictOf(9)).toBe('err.ECR-INT-0409.bindingTargetHasLegacyMap');
     expect(conflictOf(5)).toBe('err.ECR-INT-0409.bindingCellTaken');
     expect(conflictOf(1)).toBe('');
-    // Текст відмови — каталогом сервера з параметрами (код колонки).
+    // Refusal text comes from the server catalog with parameters (column code).
     expect(within(result).getAllByText(/bindingTargetHasLegacyMap/)[0]!.textContent).toContain('M3');
     expect(screen.getByTestId('binding-confirm').textContent).toContain('8');
   });
@@ -153,7 +153,7 @@ describe('features/piBinding/BindingModal', () => {
 
     fireEvent.click(await screen.findByTestId('binding-check'));
     await screen.findByTestId('binding-check-result');
-    // ✎ D-603: пробний запуск — ще не запис (сітка документа не перечитує зріз).
+    // ✎ D-603: a dry run is not yet a write (the document grid does not reread the slice).
     expect(onSaved).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('binding-confirm'));
 

@@ -7,7 +7,7 @@ import { TestProviders } from '@/test/render';
 import { Catalog } from '@/test/__tests__/a11yFixtures';
 import { TemplateVersionImpactNote } from '../TemplateVersionImpactNote';
 
-/** Наслідки публікації версії шаблону для звітних наборів: показ зауваг, мовчання без зауваг, рядок при відмові. */
+/** Consequences of publishing a template version for report datasets: remarks shown, silence without remarks, a line on refusal. */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
   t: (key: string, params?: Record<string, string | number>) =>

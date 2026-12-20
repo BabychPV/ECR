@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { recalcBlockOf, serverEligibility } from '../recalcAvailability';
 
 /**
- * ✎ Q3 координатора: рішення «можна перерахувати» — одна функція; поле сервера (контракт L3) має першість над правилом
- * клієнта, а до нього — правило сервера: блок лише над ЗАТВЕРДЖЕНИМ, річна розкладка — без якоря.
+ * ✎ Q3 of the coordinator: the "can recalculate" decision is one function; the server field (contract L3) takes precedence over the client
+ * rule, and before it the server rule: block only above APPROVED, yearly layout without an anchor.
  */
 describe('recalcBlockOf', () => {
   it('без поля сервера — правило: Submitted можна, Approved ні, усі Approved ні, рік — завжди можна', () => {

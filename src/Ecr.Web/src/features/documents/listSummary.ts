@@ -3,25 +3,25 @@ import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
 /*
- * Зведення переліку документів (`BE-09`) — окремим модулем від `./api` (бюджет `D-132`): його бере бейдж меню
- * оболонки (`useStaleResultsNavCount`), тобто вхідний чанк КОЖНОГО маршруту, а решта API документів йому не потрібна.
+ * Document list summary (`BE-09`) — a separate module from `./api` (budget `D-132`): it is used by the shell menu badge
+ * (`useStaleResultsNavCount`), i.e. the entry chunk of EVERY route, and the rest of the documents API is not needed by it.
  */
 
-/** Лічильники над переліком документів (`BE-09`); тип — зі згенерованої схеми. */
+/** Counters above the document list (`BE-09`); type — from the generated schema. */
 type DocumentListSummary = components['schemas']['DocumentListSummaryResponse'];
 
 /**
- * Зведення переліку за період (і, за потреби, проєкт).
+ * Summary of the list for a period (and, if needed, a project).
  *
- * ⚠ Адреса — через `URLSearchParams` у шаблоні з одним літералом `/api/v1/documents/summary?…`, як і в
- * `listDocuments`: сторож споживачів бере весь вміст між лапками.
+ * ⚠ The address goes through `URLSearchParams` in a template with a single literal `/api/v1/documents/summary?…`, as in
+ * `listDocuments`: the consumer guard takes the whole content between quotes.
  */
 function documentListSummary(
   periodKey: number | null,
   projectId: number | null,
   year: number | null,
 ): Promise<DocumentListSummary> {
-  // ✎ Period clarity: місяць важить більше; без нього — зведення за рік (`year`, те саме правило, що фільтр стану).
+  // ✎ Period clarity: the month takes precedence; without it — summary by year (`year`, the same rule as the state filter).
   const query = new URLSearchParams(
     periodKey !== null ? { periodKey: String(periodKey) } : { year: String(year ?? 0) },
   );
@@ -31,18 +31,18 @@ function documentListSummary(
 }
 
 /**
- * Зведення переліку документів.
+ * Document list summary.
  *
- * ⚠ Без періоду й без року запит НЕ йде: стан документа поза періодом не визначений
- * (`D-93`), і сервер на це відповів би `422`. ✎ Period clarity: з роком — зведення за рік.
+ * ⚠ Without a period and without a year the request does NOT go: the document state outside a period is undefined
+ * (`D-93`), and the server would answer `422`. ✎ Period clarity: with a year — summary by year.
  *
- * ⚠ Ключ починається з `'documents'` навмисно: усе, що інвалідовує перелік
- * (створення документа), тим самим префіксом оновлює і смугу над ним.
+ * ⚠ The key starts with `'documents'` on purpose: everything that invalidates the list
+ * (document creation) with the same prefix also refreshes the strip above it.
  *
- * ⛔ Y7-02: `projectId` — той самий фільтр, що й у переліку (`?projectId=`). Сервер уміє зводити за проєктом
- * (`GET /documents/summary?projectId=`), а клієнт його не передавав: за вибраного проєкту смуга над таблицею
- * рахувала ВСІ видимі документи, тобто числа розходились із рядками під нею. Без проєкту ключ лишається
- * `['documents','summary',periodKey]` — на нього спираються інвалідації (`refreshStaleness`).
+ * ⛔ Y7-02: `projectId` — the same filter as in the list (`?projectId=`). The server can summarize by project
+ * (`GET /documents/summary?projectId=`), but the client did not pass it: with a chosen project the strip above the table
+ * counted ALL visible documents, i.e. the numbers diverged from the rows below it. Without a project the key stays
+ * `['documents','summary',periodKey]` — invalidations (`refreshStaleness`) rely on it.
  */
 export function useDocumentListSummary(
   periodKey: number | null,
@@ -50,7 +50,7 @@ export function useDocumentListSummary(
   projectId: number | null = null,
   year: number | null = null,
 ): UseQueryResult<DocumentListSummary> {
-  // ✎ Period clarity: без місяця, але з роком — зведення за рік (окремий ключ, той самий префікс `'documents'`).
+  // ✎ Period clarity: without a month but with a year — summary by year (a separate key, the same `'documents'` prefix).
   const yearScope = periodKey === null && year !== null;
   const monthKey = projectId === null ? ['documents', 'summary', periodKey] : ['documents', 'summary', periodKey, projectId];
 
@@ -63,10 +63,10 @@ export function useDocumentListSummary(
 }
 
 /**
- * Власна політика свіжості спостерігача зведення (AN-108 / P2-01).
+ * The summary observer's own freshness policy (AN-108 / P2-01).
  *
- * ⚠ Бейдж меню — підказка, а не стан, який треба тримати секундно точним: зведення — найдорожчий запит
- * переліку (агрегат по всіх документах + лічильники застарілості по журналу правок).
+ * ⚠ The menu badge is a hint, not a state that must be kept accurate to the second: the summary is the most expensive list
+ * query (an aggregate over all documents + staleness counters from the edit log).
  */
 export interface DocumentListSummaryPolicy {
   readonly staleTime?: number;

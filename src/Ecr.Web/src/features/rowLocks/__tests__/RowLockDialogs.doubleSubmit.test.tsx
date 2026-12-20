@@ -8,20 +8,20 @@ import { holdWrites, renderKeepMounted, settle } from '@/test/closedDialogProbe'
 import { RowLockControl } from '../RowLockControl';
 import { useRowLocks } from '../useRowLocks';
 
-// ⚠ Спінер (`usePendingLoading`) вмикається за 100 мс РЕАЛЬНОГО часу й вимикає кнопку: під навантаженням CPU тест
-// доходив би до другого кліку вже після нього й був би зеленим і без захисту в обробнику. Подвійний клік людини
-// швидший за 100 мс, тож тут спінера немає — доказ лише про обробник.
+// ⚠ The spinner (`usePendingLoading`) turns on after 100 ms of REAL time and disables the button: under CPU load the test
+// would reach the second click only after it and would be green even without the guard in the handler. A person's double click
+// is faster than 100 ms, so there is no spinner here — the proof is only about the handler.
 vi.mock('@/features/common/usePendingLoading', () => ({ usePendingLoading: () => false }));
 
 /**
- * B149: «Lock rows…» і перелік блокувань — один запит на дію (зонд: ЗАКРИТО, база 826f654e4).
+ * B149: «Lock rows…» and the lock list — one request per action (probe: CLOSED, base 826f654e4).
  *
- * Власник (`RowLockControl`) монтує діалог і перелік лише відкритими (`{open === 'lock' && …}`), самі вони —
- * `<Modal opened>` без закритого стану. Обидва обробники вже звіряють `isPending`, тож другий клік подвійного кліку
- * (наступний тік) нічого не шле; діалог закривається в `onSuccess` до перечитування, а перелік чекає перечитування
- * блокувань у тому самому запиті, тож знятого рядка з активною кнопкою не лишається.
+ * The owner (`RowLockControl`) mounts the dialog and the list only when open (`{open === 'lock' && …}`), they themselves are
+ * `<Modal opened>` without a closed state. Both handlers already check `isPending`, so the second click of a double click
+ * (next tick) sends nothing; the dialog closes in `onSuccess` before the refetch, and the list waits for the refetch
+ * of locks in the same request, so there is no unlocked row left with an active button.
  *
- * Тест тримає це: без `create.isPending` / `release.isPending` в обробниках — червоний відповідний тест.
+ * The test holds this: without `create.isPending` / `release.isPending` in the handlers — the corresponding test goes red.
  */
 
 const DocumentId = 42;
@@ -37,14 +37,14 @@ const Lock: RowLockDto = {
 
 const Me = { denies: [], grants: {}, isSimulation: false, language: 'en', mustChangePassword: false, permissions: ['Document.View', 'Document.RowLock'], simulatedForUserId: null, userId: 9, userName: 't' };
 
-/** Власник як у сітці документа: перелік блокувань — із того самого запиту, що його перечитує дія. */
+/** Owner as in the document grid: the lock list comes from the same request the action refetches. */
 function Owner(): JSX.Element | null {
   const locks = useRowLocks(DocumentId, PeriodKey);
 
   return <RowLockControl documentId={DocumentId} periodKey={PeriodKey} tableInstanceId={TableInstanceId} table={Table} slice={Slice} locks={locks.data ?? []} />;
 }
 
-/** Наступний тік: `isPending` мутації вже дійшов до рендера (так приходить другий клік подвійного кліку). */
+/** Next tick: the mutation's `isPending` has already reached render (this is how the second click of a double click arrives). */
 async function nextTick(): Promise<void> {
   await act(async () => {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));

@@ -21,7 +21,7 @@ import {
 
 const n = constNumber;
 
-/** Дані сітки без коментарів і вихідних текстів записів. */
+/** Grid data without comments and entry source texts. */
 function shape(grid: ConstGrid): Omit<ConstGrid, 'notes'> {
   return { rowKeys: grid.rowKeys, columnKeys: grid.columnKeys, cells: grid.cells };
 }
@@ -269,7 +269,7 @@ describe('F13: літерал і сервер читають одне й те с
   it('невідоме екранування лишається як є (сервер: невідома послідовність лишається двома літерами), а не з’їдає скісну', () => {
     const grid = parse('{ k: "a@tb" }'.replace('@', BSL));
     expect(grid.cells).toEqual([['a' + BSL + 'tb']]);
-    // друк → розбір не змінює значення
+    // print → parse does not change the value
     expect(parse(printConstGrid(grid)).cells).toEqual(grid.cells);
   });
 
@@ -293,7 +293,7 @@ describe('F13: літерал і сервер читають одне й те с
     const grid = parse('{ A: "007", B: "1,5", C: "true", D: "", E: " x ", F: 7 }');
     const texts = grid.cells.map((row) => cellToText(row[0] ?? null));
     expect(texts).toEqual(['"007"', '"1,5"', '"true"', '""', '" x "', '7']);
-    // те, що людина бачить у полі й не чіпала, повертається тим самим значенням
+    // what the person sees in the field and did not touch is returned as the same value
     expect(texts.map((text) => parseCellText(text))).toEqual(['007', '1,5', 'true', '', ' x ', n('7')]);
     expect(cellToText('abc')).toBe('abc');
   });
@@ -371,7 +371,7 @@ describe('F13c: коментарі в літералі переживають «
   it('коментар усередині вкладеної мапи лишається в записі, поки запис не змінено', () => {
     const grid = parse('{\n  A: { x: 1, // про x\n       y: 2 },\n}');
     expect(printConstGrid(grid)).toContain('A: { x: 1, // про x\n       y: 2 },');
-    // змінений запис друкується каноном — коментар усередині зникає, тож лічильник це покаже
+    // a changed entry is printed canonically: the comment inside disappears, so the counter will show it
     const changed = printConstGrid({ ...grid, cells: [[n('5'), n('2')]] });
     expect(countComments(changed)).toBe(0);
     expect(countComments('{\n  A: { x: 1, // про x\n       y: 2 },\n}')).toBe(1);

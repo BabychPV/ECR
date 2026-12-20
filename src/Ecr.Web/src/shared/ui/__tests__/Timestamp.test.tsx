@@ -4,14 +4,14 @@ import { Timestamp } from '@/shared/ui/Timestamp';
 import { formatDate, formatDateTime } from '@/shared/format';
 
 /**
- * `D15-09`, крок `UI-07`: момент часу читабельний на екрані й точний у розмітці.
+ * `D15-09`, step `UI-07`: a point in time is readable on screen and exact in the markup.
  *
- * ⛔ Чому набір виглядає саме так. Спокуса — перевірити дослівний рядок
- * («Sep 19, 2026, 6:51 PM»). Це був би тест НЕ продукту, а поточної мови
- * набору й версії ICU у Node: він почервонів би від оновлення Node, нічого не
- * зламавши. Тому очікуване береться з того самого `shared/format`, а окремим
- * твердженням доводиться, що результат ВІДРІЗНЯЄТЬСЯ від сирого входу — інакше
- * рівність лишилася б зеленою й на компоненті, який нічого не форматує.
+ * ⛔ Why the suite looks this way. The temptation is to check the verbatim string
+ * («Sep 19, 2026, 6:51 PM»). That would be a test NOT of the product but of the current language
+ * of the suite and the ICU version in Node: it would turn red from a Node upgrade without breaking
+ * anything. So the expected value is taken from the same `shared/format`, and a separate
+ * assertion proves that the result DIFFERS from the raw input — otherwise
+ * the equality would stay green even on a component that formats nothing.
  */
 
 function show(node: React.ReactElement): void {
@@ -26,16 +26,16 @@ describe('Timestamp: видиме читабельне, точне — в роз
 
     const node = screen.getByText(formatDateTime(Moment));
 
-    // ⛔ Головне твердження: видимий текст НЕ дорівнює тому, що прийшло.
+    // ⛔ The main assertion: the visible text does NOT equal what came in.
     expect(node.textContent).not.toBe(Moment);
     expect(node.textContent).not.toMatch(/T\d{2}:\d{2}/);
   });
 
   it('точне значення лишається в розмітці — доказ не втрачено', () => {
     /*
-     * ⛔ Це та половина, заради якої аргумент «у журналі аудиту потрібен сирий
-     * ISO» перестає бути аргументом ПРОТИ форматування: значення нікуди не
-     * діло́ся, воно в `dateTime` і в `title`.
+     * ⛔ This is the half because of which the argument «the audit log needs the raw
+     * ISO» stops being an argument AGAINST formatting: the value has not gone anywhere,
+     * it is in `dateTime` and in `title`.
      */
     show(<Timestamp value={Moment} />);
 
@@ -55,11 +55,11 @@ describe('Timestamp: видиме читабельне, точне — в роз
 
   it('календарна дата не зʼїжджає на добу', () => {
     /*
-     * ⛔ Зміряна пастка, а не гіпотеза: `new Date('2026-01-01')` специфікація
-     * велить читати як UTC, і в мінусовому зсуві це дає попередній день
-     * (`Intl(en, America/New_York)` → «Dec 31, 2025»). Тут перевіряється
-     * наслідок, який видно в БУДЬ-ЯКОМУ поясі: розібрана календарна дата — це
-     * МІСЦЕВА північ, тобто рівно той самий день і нульова година.
+     * ⛔ A measured trap, not a hypothesis: the specification says `new Date('2026-01-01')`
+     * must be read as UTC, and with a negative offset this gives the previous day
+     * (`Intl(en, America/New_York)` → «Dec 31, 2025»). What is checked here is
+     * the consequence visible in ANY zone: a parsed calendar date is
+     * LOCAL midnight, i.e. exactly the same day and hour zero.
      */
     show(<Timestamp value="2026-01-01" />);
 
@@ -74,14 +74,14 @@ describe('Timestamp: видиме читабельне, точне — в роз
 
   it('precise додає секунди, і саме цим відрізняється від дефолту', () => {
     /*
-     * ⛔ Дефолт навмисно БЕЗ секунд: зайва точність на екрані читається як
-     * важливість і змушує вчитуватися в число, яке не має змісту. `precise`
-     * заведено під один конкретний випадок — мітки телеметрії в перегляді
-     * мапінгу, де сусідні виміри відрізняються саме секундою.
+     * ⛔ The default is deliberately WITHOUT seconds: excess precision on screen is read as
+     * importance and makes one scrutinize a number that has no meaning. `precise`
+     * exists for one specific case — telemetry labels in the mapping
+     * view, where adjacent measurements differ by exactly a second.
      *
-     * ⚠ Обидва твердження обов'язкові: перше — що секунди Є, друге — що без
-     * прапорця їх НЕМАЄ. Без другого перевірка лишилася б зеленою, якби
-     * `precise` перестав на щось впливати.
+     * ⚠ Both assertions are mandatory: the first — that seconds ARE there, the second — that without
+     * the flag they are NOT. Without the second the check would stay green if
+     * `precise` stopped affecting anything.
      */
     show(<Timestamp value={Moment} precise />);
 
@@ -94,16 +94,16 @@ describe('Timestamp: видиме читабельне, точне — в роз
   it('немає моменту — видима позначка, а не порожня комірка', () => {
     show(<Timestamp value={null} />);
 
-    // ⚠ Порожня комірка читається двояко («немає» чи «не завантажилось») —
-    // те саме вже ловили на `DocumentsPage` (UI-walkthrough F6).
+    // ⚠ An empty cell is read two ways («none» or «failed to load») —
+    // the same was already caught on `DocumentsPage` (UI-walkthrough F6).
     expect(screen.getByText('—')).toBeDefined();
     expect(document.querySelector('time')).toBeNull();
   });
 
   it('зіпсоване значення показується як є, а не ховається за тире', () => {
     /*
-     * ⛔ Інакше зіпсоване значення сервера виглядало б точно так само, як
-     * відсутнє, і дефект даних читався б як порожня комірка.
+     * ⛔ Otherwise a corrupted server value would look exactly like
+     * a missing one, and a data defect would be read as an empty cell.
      */
     show(<Timestamp value="не дата" />);
 

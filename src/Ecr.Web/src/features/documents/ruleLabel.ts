@@ -1,12 +1,12 @@
 /**
- * Підпис колонки «Rule» панелі зауважень (A2-04).
+ * Label of the "Rule" column of the remarks panel (A2-04).
  *
- * ⚠ Сервер віддає код знахідки Check як `REL-<код зв'язку>`, а клон версії шаблону дописує до коду
- * зв'язку `_v<id нової версії>` (код зв'язку глобально унікальний, `TemplateVersionStore.ClonedRelationCode`).
- * Оператор бачив `REL-CHK_TOT_v5` — службовий префікс і номер версії, жодного з яких немає в шаблоні,
- * який він налаштовував. Показуємо код зв'язку без обох; повний код лишається в підказці.
+ * ⚠ The server returns the Check finding code as `REL-<relation code>`, and the template version clone appends to the relation
+ * code `_v<new version id>` (the relation code is globally unique, `TemplateVersionStore.ClonedRelationCode`).
+ * The operator saw `REL-CHK_TOT_v5` — a service prefix and a version number, neither of which exists in the template
+ * they configured. We show the relation code without both; the full code stays in the tooltip.
  *
- * Коди інших правил (`cfg.ValidationRule`, `ECR-…`) — як є: їх суфікс `_vN`, якщо він є, задав автор.
+ * Codes of other rules (`cfg.ValidationRule`, `ECR-…`) — as is: their `_vN` suffix, if any, was set by the author.
  */
 export function ruleLabel(ruleCode: string): string {
   if (!ruleCode.startsWith('REL-')) return ruleCode;

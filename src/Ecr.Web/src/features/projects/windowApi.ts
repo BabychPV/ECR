@@ -4,10 +4,10 @@ import type { components } from '@/api/schema';
 type Schemas = components['schemas'];
 
 /**
- * ✎ project-window (етап 2): типізовані виклики дій над вікном проєкту, правилом шаблону в проєкті, власником і
- * системним типовим. Екранів ще немає (§5.3 плану — окремою порцією); права перевіряє сервер.
+ * ✎ project-window (stage 2): typed calls for actions on the project window, the template rule in the project, the owner and
+ * the system default. There are no screens yet (§5.3 of the plan — a separate portion); rights are checked by the server.
  *
- * ⚠ Типи — прямо зі схеми: рукописних копій відповідей тут немає.
+ * ⚠ Types come straight from the schema: there are no handwritten copies of responses here.
  */
 export type ProjectWindowPreview = Schemas['ProjectWindowPreview'];
 export type ProjectWindowChangeResult = Schemas['ProjectWindowChangeResult'];
@@ -18,7 +18,7 @@ export type ProjectWindowSettingsInput = Schemas['ProjectWindowSettingsInput'];
 export type SaveProjectWindowSettingsRequest = Schemas['SaveProjectWindowSettingsRequest'];
 export type ProjectWindowSettingsPreview = Schemas['ProjectWindowSettingsPreview'];
 
-/** `POST /api/v1/projects/{id}/window/preview` — наслідки зміни вікна; `null` — «як у системі». Нічого не змінює. */
+/** `POST /api/v1/projects/{id}/window/preview` — consequences of a window change; `null` — "as in the system". Changes nothing. */
 export function previewProjectWindow(projectId: number, offsetDays: number | null): Promise<ProjectWindowPreview> {
   return apiFetch<ProjectWindowPreview>(`/api/v1/projects/${String(projectId)}/window/preview`, {
     method: 'POST',
@@ -26,7 +26,7 @@ export function previewProjectWindow(projectId: number, offsetDays: number | nul
   });
 }
 
-/** `PUT /api/v1/projects/{id}/window` — зміна вікна проєкту з причиною (`Project.Manage` і грант Manage). */
+/** `PUT /api/v1/projects/{id}/window` — change the project window with a reason (`Project.Manage` and the Manage grant). */
 export function changeProjectWindow(
   projectId: number,
   offsetDays: number | null,
@@ -38,7 +38,7 @@ export function changeProjectWindow(
   });
 }
 
-/** `PUT /api/v1/projects/{id}/templates/{projectTemplateId}/rule` — правило шаблону в проєкті. */
+/** `PUT /api/v1/projects/{id}/templates/{projectTemplateId}/rule` — the template rule in the project. */
 export function setProjectTemplateRule(
   projectId: number,
   projectTemplateId: number,
@@ -50,7 +50,7 @@ export function setProjectTemplateRule(
   );
 }
 
-/** `PUT /api/v1/projects/{id}/owner` — власник проєкту; `null` — зняти. */
+/** `PUT /api/v1/projects/{id}/owner` — the project owner; `null` — remove. */
 export function setProjectOwner(projectId: number, userId: number | null): Promise<ProjectOwnerView> {
   return apiFetch<ProjectOwnerView>(`/api/v1/projects/${String(projectId)}/owner`, {
     method: 'PUT',
@@ -58,14 +58,14 @@ export function setProjectOwner(projectId: number, userId: number | null): Promi
   });
 }
 
-/** `GET /api/v1/settings/project-window` — системне типове зміщення й перемикач автоповернення (глобальне `Project.Manage`). */
+/** `GET /api/v1/settings/project-window` — the system default offset and the auto-return switch (global `Project.Manage`). */
 export function fetchProjectWindowSettings(): Promise<ProjectWindowSettingsView> {
   return apiFetch<ProjectWindowSettingsView>('/api/v1/settings/project-window');
 }
 
 /**
- * `POST /api/v1/settings/project-window/preview` — які проєкти зсунуться, які буде зафіксовано і які шаблони блокують
- * зміну (`blocking`). Нічого не змінює.
+ * `POST /api/v1/settings/project-window/preview` — which projects will shift, which will be pinned and which templates block
+ * the change (`blocking`). Changes nothing.
  */
 export function previewProjectWindowSettings(input: ProjectWindowSettingsInput): Promise<ProjectWindowSettingsPreview> {
   return apiFetch<ProjectWindowSettingsPreview>('/api/v1/settings/project-window/preview', {
@@ -75,8 +75,8 @@ export function previewProjectWindowSettings(input: ProjectWindowSettingsInput):
 }
 
 /**
- * `PUT /api/v1/settings/project-window` — зберегти системне типове (і, якщо передано, перемикач) з причиною. Шаблон,
- * ширший за нове вікно свого проєкту, — 409 `err.ECR-PRD-0409.templateWindowWider`.
+ * `PUT /api/v1/settings/project-window` — save the system default (and, if passed, the switch) with a reason. A template
+ * wider than the new window of its project — 409 `err.ECR-PRD-0409.templateWindowWider`.
  */
 export function saveProjectWindowSettings(
   input: SaveProjectWindowSettingsRequest,

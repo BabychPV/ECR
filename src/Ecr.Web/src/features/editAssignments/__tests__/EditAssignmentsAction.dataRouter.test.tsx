@@ -44,11 +44,11 @@ afterEach(() => {
 });
 
 /**
- * ⛔ e2e `editAssignments.spec.ts` («майстер закривається через Cancel, X і Esc; шторка лишається»): Esc у
- * майстрі ловлять ОБИДВА Mantine-вікна (`Modal` майстра і `Drawer` шторки слухають `keydown` на `window`), тож
- * одна клавіша кликала і `setDialog(null)`, і `setPanel(null)`. Доки сеттери `useUrlState` будували адресу зі
- * знімка останнього рендеру, другий виклик відкочував перший і шторка «випадково» лишалась; щойно сеттери
- * почали компонуватися, Esc закривав і шторку. Корінь — шторка не мала слухати Esc під вкладеним вікном.
+ * ⛔ e2e `editAssignments.spec.ts` («the wizard closes via Cancel, X and Esc; the drawer stays»): Esc in the
+ * wizard is caught by BOTH Mantine windows (the wizard's `Modal` and the drawer's `Drawer` listen to `keydown` on `window`), so
+ * one key called both `setDialog(null)` and `setPanel(null)`. While the `useUrlState` setters built the URL from
+ * the snapshot of the last render, the second call rolled back the first and the drawer «accidentally» stayed; as soon as the setters
+ * began to compose, Esc closed the drawer too. The root — the drawer should not listen to Esc under a nested window.
  */
 describe('шторка «Edit access» під дата-роутером (як у застосунку)', () => {
   it('Esc у майстрі закриває лише майстер, шторка й `?panel=` лишаються', async () => {

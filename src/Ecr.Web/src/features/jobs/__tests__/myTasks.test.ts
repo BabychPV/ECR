@@ -13,12 +13,12 @@ import {
 import { jobDocumentName } from '@/features/jobs/JobFacts';
 
 /**
- * Лічильник позначки «My tasks» (`UI-07`, `UX-09`).
+ * Counter of the "My tasks" badge (`UI-07`, `UX-09`).
  *
- * ⛔ Мутаційний доказ. Замініть фільтр у `activeJobCount` на `list.length` — і
- * перший же випадок нижче почервоніє: у наборі три задачі, активна одна.
- * Саме ця мутація й описує дефект, заради якого лічильник винесений окремо:
- * позначка «3» над переліком, де все давно завершилось, повідомляє неправду.
+ * ⛔ Mutation proof. Replace the filter in `activeJobCount` with `list.length` — and the
+ * very first case below turns red: the set has three tasks, one active.
+ * This very mutation describes the defect for which the counter was extracted separately:
+ * a "3" badge above a list where everything finished long ago reports an untruth.
  */
 
 function job(state: string): JobSummary {
@@ -50,9 +50,9 @@ describe('activeJobCount', () => {
     ['Succeeded', false],
     ['Failed', false],
     ['Cancelled', false],
-    // ⚠ `state` доходить до клієнта простим `string` (`schema.d.ts`), тож
-    // невідоме значення має бути НЕактивним: позначка, що рахує стани, яких
-    // клієнт не розуміє, ніколи не згасне.
+    // ⚠ `state` reaches the client as a plain `string` (`schema.d.ts`), so
+    // an unknown value must be NOT active: a badge that counts states the
+    // client does not understand would never go out.
     ['Unavailable', false],
   ])('стан %s: активний = %s', (state, expected) => {
     expect(isActiveJob(state)).toBe(expected);
@@ -75,7 +75,7 @@ describe('F-27: що і як показує «My tasks»', () => {
     const recalc = (state: string): JobSummary =>
       ({ ...base, jobCode: 'Ecr.Application.Ports.IFormulaRecalculationJob', state }) as JobSummary;
 
-    // ⛔ Мутація: `isShownInMyTasks` повертає `true` завжди — перший вираз червоний.
+    // ⛔ Mutation: `isShownInMyTasks` always returns `true` — the first expression is red.
     expect(isShownInMyTasks(recalc('Succeeded'))).toBe(false);
     expect(isShownInMyTasks(recalc('Failed'))).toBe(true);
     expect(isShownInMyTasks(recalc('Running'))).toBe(true);
@@ -88,14 +88,14 @@ describe('F-27: що і як показує «My tasks»', () => {
       message: '3f1c0b0e9a2d4c6e8b7a5f4d3c2b1a09',
     } as JobSummary;
 
-    // ⛔ Мутація: повертати `job.message` як є — тут hex.
+    // ⛔ Mutation: return `job.message` as is — here is the hex.
     expect(myTaskMessage(exported)).toBe('⟦jobs.exportReady⟧');
     expect(myTaskMessage({ ...exported, message: 'Exporting sheet 2 of 5' } as JobSummary)).toBe(
       'Exporting sheet 2 of 5',
     );
     expect(myTaskMessage({ ...exported, message: null } as JobSummary)).toBeNull();
 
-    // Той самий hex у НЕ-експорті — не наш випадок, лишається як є.
+    // The same hex in a NON-export — not our case, stays as is.
     expect(
       myTaskMessage({ ...exported, jobCode: 'Ecr.Application.Ports.IExcelImportJob' } as JobSummary),
     ).toBe('3f1c0b0e9a2d4c6e8b7a5f4d3c2b1a09');
@@ -103,11 +103,11 @@ describe('F-27: що і як показує «My tasks»', () => {
 });
 
 /**
- * P2-05: шухляда шапки просить не 50 рядків, а `MyTasksLimit`, а працюючий каскадний перерахунок формул
- * (ставиться на кожне автозбереження) не тримає 3-секундний темп.
+ * P2-05: the header drawer asks not for 50 rows but for `MyTasksLimit`, and a running cascading formula recalculation
+ * (queued on every autosave) does not hold the 3-second pace.
  *
- * ⛔ Мутаційні докази: прибери `limit` з `myTasksUrl` — падає перший тест; поверни `activeJobCount` у
- * `myTasksPollMs` — падає другий.
+ * ⛔ Mutation proofs: remove `limit` from `myTasksUrl` — the first test fails; return `activeJobCount` into
+ * `myTasksPollMs` — the second one fails.
  */
 describe('P2-05: навантаження шапки', () => {
   const recalc = (state: string): JobSummary =>

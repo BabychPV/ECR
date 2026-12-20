@@ -1,7 +1,7 @@
 import type { PermitType, PermitTypeColumn, PermitTypeTable } from '../../api/types';
 import { draftOf, newColumn, type TypeDraft } from '../draftModel';
 
-/* Заготовки для тестів редактора типу (PM-08b): повний `PermitTypeDto` і його робоча копія. */
+/* Fixtures for the type editor tests (PM-08b): the full `PermitTypeDto` and its working copy. */
 
 export function column(code: string, over: Partial<PermitTypeColumn> = {}): PermitTypeColumn {
   return {
@@ -26,7 +26,7 @@ export function permitType(over: Partial<PermitType> = {}): PermitType {
     nameL10n: { en: 'Water discharge', ru: 'Сброс воды' },
     category: 'Water',
     status: 'Draft',
-    // Сервер для ніколи не опублікованого типу віддає `version = 1` (майбутня перша), не 0.
+    // The server returns `version = 1` for a never-published type (the future first), not 0.
     version: 1,
     draftVersion: 1,
     hasUnpublishedChanges: true,

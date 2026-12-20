@@ -4,18 +4,18 @@ import { jobKindLabel } from '@/features/workflow/jobLabel';
 import { formatDate } from '@/shared/format';
 import { t } from '@/shared/i18n';
 
-/** Статистика продуктивності задач (`GET /jobs/statistics`). */
+/** Job productivity statistics (`GET /jobs/statistics`). */
 export type JobStatistics = components['schemas']['JobStatistics'];
 export type JobStatisticsGroup = components['schemas']['JobStatisticsGroup'];
 export type JobStatisticsTotals = components['schemas']['JobStatisticsTotals'];
 export type JobStatisticsHour = components['schemas']['JobStatisticsHour'];
 export type JobStatisticsSlowRun = components['schemas']['JobStatisticsSlowRun'];
 
-/** Період статистики — календарний, щоб його можна було чесно порівняти з попереднім. */
+/** Statistics period — calendar-based, so that it can be fairly compared with the previous one. */
 export type PeriodKind = 'day' | 'week' | 'month';
 export const PeriodKinds: readonly PeriodKind[] = ['day', 'week', 'month'];
 
-/** Групування таблиці; значення — параметр `groupBy` сервера. */
+/** Table grouping; the value is the server's `groupBy` parameter. */
 export type GroupBy = 'type' | 'project' | 'document' | 'author';
 export const Groupings: readonly GroupBy[] = ['type', 'project', 'document', 'author'];
 
@@ -27,7 +27,7 @@ export function groupByOf(value: string | null): GroupBy {
   return Groupings.find((grouping) => grouping === value) ?? 'type';
 }
 
-/** Вікно періоду в місцевому часі читача: `[from, to)` і початок попереднього періоду. */
+/** Period window in the reader's local time: `[from, to)` and the start of the previous period. */
 export interface PeriodWindow {
   readonly from: Date;
   readonly to: Date;
@@ -38,13 +38,13 @@ function startOf(kind: PeriodKind, anchor: Date): Date {
   const day = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate());
 
   if (kind === 'month') return new Date(day.getFullYear(), day.getMonth(), 1);
-  // Тиждень — з понеділка (ISO), як у звітних періодах; `getDay()` неділі — 0.
+  // The week starts on Monday (ISO), as in reporting periods; `getDay()` of Sunday is 0.
   if (kind === 'week') day.setDate(day.getDate() - ((day.getDay() + 6) % 7));
 
   return day;
 }
 
-/** Початок періоду, зсунутого на `steps` періодів (від'ємне — назад). Календарно: літній час не зсуває межу. */
+/** Start of a period shifted by `steps` periods (negative — back). Calendar-wise: daylight saving does not shift the boundary. */
 function shifted(kind: PeriodKind, start: Date, steps: number): Date {
   if (kind === 'month') return new Date(start.getFullYear(), start.getMonth() + steps, 1);
 
@@ -57,19 +57,19 @@ export function periodWindow(kind: PeriodKind, anchor: Date): PeriodWindow {
   return { from, to: shifted(kind, from, 1), compareFrom: shifted(kind, from, -1) };
 }
 
-/** Якір сусіднього періоду — для стрілок «попередній / наступний». */
+/** Anchor of the neighbouring period — for the "previous / next" arrows. */
 export function shiftAnchor(kind: PeriodKind, anchor: Date, steps: number): Date {
   return shifted(kind, startOf(kind, anchor), steps);
 }
 
-/** Якір в адресі: `YYYY-MM-DD` місцевої дати (без часового поясу — це день календаря, а не момент). */
+/** Anchor in the address: `YYYY-MM-DD` of the local date (no time zone — this is a calendar day, not a moment). */
 export function anchorParam(anchor: Date): string {
   const pad = (value: number): string => String(value).padStart(2, '0');
 
   return `${String(anchor.getFullYear())}-${pad(anchor.getMonth() + 1)}-${pad(anchor.getDate())}`;
 }
 
-/** Якір з адреси; негодящий рядок — сьогодні. */
+/** Anchor from the address; an invalid string — today. */
 export function anchorOf(value: string | null, now: Date): Date {
   const match = value === null ? null : /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (match === null) return now;
@@ -79,7 +79,7 @@ export function anchorOf(value: string | null, now: Date): Date {
   return Number.isNaN(parsed.getTime()) ? now : parsed;
 }
 
-/** Підпис періоду: день, діапазон тижня або місяць із роком. */
+/** Period label: a day, a week range or a month with the year. */
 export function periodLabel(kind: PeriodKind, window: PeriodWindow): string {
   if (kind === 'day') return formatDate(window.from, { dateStyle: 'full' });
   if (kind === 'month') return formatDate(window.from, { month: 'long', year: 'numeric' });
@@ -90,8 +90,8 @@ export function periodLabel(kind: PeriodKind, window: PeriodWindow): string {
 }
 
 /**
- * Тривалість словами: «< 1 s», «18 s», «4 m 10 s», «3 h 47 m». Старша одиниця з молодшою сусідньою — точніше око не
- * розрізняє, а довший рядок не вміщується в колонку.
+ * Duration in words: "< 1 s", "18 s", "4 m 10 s", "3 h 47 m". The larger unit with the next smaller one — the eye does not
+ * distinguish more precisely, and a longer string does not fit in the column.
  */
 export function durationText(ms: number): string {
   const seconds = Math.round(ms / 1000);
@@ -107,19 +107,19 @@ export function durationText(ms: number): string {
   return t('jobStats.durHours', { h: Math.floor(totalMinutes / 60), m: totalMinutes % 60 });
 }
 
-/** Зміна у відсотках до попереднього значення; `null` — порівнювати нема з чим. */
+/** Change in percent relative to the previous value; `null` — nothing to compare with. */
 export function changePercent(now: number, before: number | null | undefined): number | null {
   if (before === null || before === undefined || before <= 0) return null;
 
   return Math.round(((now - before) / before) * 100);
 }
 
-/** «+22%» / «−8%» / «0%». Мінус — типографський, не дефіс. */
+/** "+22%" / "−8%" / "0%". The minus is typographic, not a hyphen. */
 export function signedPercent(value: number): string {
   return `${value > 0 ? '+' : value < 0 ? '−' : ''}${String(Math.abs(value))}%`;
 }
 
-/** Назва групи та уточнення (другий рядок) — залежно від групування. */
+/** Group name and clarification (second line) — depending on the grouping. */
 export function groupName(group: JobStatisticsGroup, groupBy: GroupBy): { readonly primary: string; readonly secondary: string | null } {
   switch (groupBy) {
     case 'type':
@@ -136,7 +136,7 @@ export function groupName(group: JobStatisticsGroup, groupBy: GroupBy): { readon
   }
 }
 
-/** Назва типу задачі; перерахунок проєкту й документа — окремі назви, хоч код задачі в них один. */
+/** Job type name; project and document recalculation have separate names, although they share one job code. */
 export function kindLabel(jobCode: string, kind: string | null | undefined): string {
   if (kind === 'projectRecalculation') return t('jobStats.kindProjectRecalculation');
   if (kind === 'documentRecalculation') return t('jobStats.kindDocumentRecalculation');
@@ -150,7 +150,7 @@ function projectLabel(projectId: number | null | undefined, code: string | null 
   return code ?? `#${String(projectId)}`;
 }
 
-/** Фільтр журналу, що відповідає групі: рядок статистики веде в перелік задач цієї групи. */
+/** Log filter corresponding to the group: a statistics row leads to the job list of this group. */
 export function journalSearchOf(group: JobStatisticsGroup, groupBy: GroupBy): string | null {
   const params = new URLSearchParams();
 
@@ -164,7 +164,7 @@ export function journalSearchOf(group: JobStatisticsGroup, groupBy: GroupBy): st
   return search === '' ? null : `?${search}`;
 }
 
-/** Пороги висновків: зміни, менші за них, — шум, а не подія. */
+/** Conclusion thresholds: changes smaller than these are noise, not an event. */
 export const SlowerRatio = 1.25;
 export const SlowerMinRuns = 5;
 export const SlowerMinGainMs = 1000;
@@ -177,13 +177,13 @@ export type Finding =
   | { readonly kind: 'failedTime'; readonly failed: number; readonly failedMs: number };
 
 /**
- * Висновки над показниками: що погіршилось проти попереднього періоду, коли задачі чекали в черзі, скільки часу пішло
- * на провали. Порожній перелік — блоку висновків немає.
+ * Conclusions over the metrics: what got worse compared with the previous period, when jobs waited in the queue, how much time went
+ * on failures. An empty list — there is no conclusions block.
  */
 export function findingsOf(stats: JobStatistics): readonly Finding[] {
   const findings: Finding[] = [];
 
-  // Найбільше відносне сповільнення серед груп, де запусків досить в ОБОХ періодах (один довгий запуск — не тренд).
+  // The largest relative slowdown among groups where there are enough runs in BOTH periods (one long run is not a trend).
   let slower: { group: JobStatisticsGroup; ratio: number } | null = null;
   for (const group of stats.groups) {
     const before = group.previousP95Ms;
@@ -207,14 +207,14 @@ export function findingsOf(stats: JobStatistics): readonly Finding[] {
   return findings;
 }
 
-/** Клітинка карти навантаження: година одного дня. */
+/** Workload map cell: an hour of one day. */
 export interface HeatCell {
   readonly hour: number;
   readonly busyMs: number;
   readonly runs: number;
   readonly maxWaitMs: number;
 
-  /** Частка від найзавантаженішої години періоду, 0–1. */
+  /** Share of the busiest hour of the period, 0–1. */
   readonly level: number;
 }
 
@@ -224,9 +224,9 @@ export interface HeatRow {
 }
 
 /**
- * Година доби як НОМЕР стовпця карти (0–23): скільки повних годин минуло від місцевої півночі. Це індекс, а не запис
- * часу (`D15-09`); у добу переходу на літній час стовпці після переходу зсунуті на годину — для карти навантаження
- * це несуттєво.
+ * Hour of the day as the column NUMBER of the map (0–23): how many full hours have passed since local midnight. This is an index, not a record
+ * of time (`D15-09`); on the daylight saving transition day the columns after the transition are shifted by an hour — for the workload map
+ * this is insignificant.
  */
 function hourOfDay(date: Date): number {
   const midnight = new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -235,8 +235,8 @@ function hourOfDay(date: Date): number {
 }
 
 /**
- * Карта «день × година» в місцевому часі читача. Сервер віддає години UTC лише там, де щось було; тут вони лягають
- * у повну сітку періоду. Година переходу на літній/зимовий час просто отримує дві години UTC або жодної.
+ * "Day × hour" map in the reader's local time. The server returns UTC hours only where something happened; here they fall
+ * into the full grid of the period. The daylight saving transition hour simply gets two UTC hours or none.
  */
 export function heatRows(hours: readonly JobStatisticsHour[], window: PeriodWindow): readonly HeatRow[] {
   const byCell = new Map<string, { busyMs: number; runs: number; maxWaitMs: number }>();

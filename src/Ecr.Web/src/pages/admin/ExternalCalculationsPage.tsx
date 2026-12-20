@@ -29,7 +29,7 @@ import { PeriodPicker } from '@/shared/ui/PeriodPicker';
 import { TwoLine } from '@/shared/ui/TwoLine';
 import { useUrlParamsSetter } from '@/shared/ui/useUrlState';
 
-/** Екран потоку й редактор «Нового потоку» — окремі чанки (бюджет маршруту `D-132`, 250 КБ gzip). */
+/** The flow screen and the «New flow» editor are separate chunks (route budget `D-132`, 250 KB gzip). */
 const StreamScreen = lazy(async () => ({ default: (await import('./ExternalCalculationsScreen')).StreamScreen }));
 const DiscardModal = lazy(async () => ({ default: (await import('./ExternalCalculationsDiscard')).DiscardModal }));
 const StreamEditor = lazy(async () => ({ default: (await import('@/features/calcSubjects/StreamEditor')).StreamEditor }));
@@ -38,21 +38,21 @@ function EditorFallback(): JSX.Element {
   return <Skeleton h={240} />;
 }
 
-/** Значення `?panel=` шторки потоку (префікс збережено зі старого екрана «Факели»: закладки живі). */
+/** Value of the flow drawer's `?panel=` (prefix kept from the old «Flares» screen: bookmarks are alive). */
 export function subjectPanelId(id: number): string {
   return `subject-${String(id)}`;
 }
 
-/** Значення `?panel=` шторки «Новий потік». */
+/** Value of the «New flow» drawer's `?panel=`. */
 export const NewStreamPanel = 'new-stream';
 
 /**
- * «Зовнішні розрахунки» (✎ integ-calc-pi-4, DESIGN calc-universal-pi §7): перелік потоків із міні-ланцюгом стану; шторка
- * потоку — ланцюг, періоди з діями (синхронізувати, порахувати, погодити), рядки «вхід | розраховане | дозвіл» і
- * редактор без коду. Усе — з конфігурації потоку; у клієнті немає нічого під конкретний потік.
+ * «External calculations» (✎ integ-calc-pi-4, DESIGN calc-universal-pi §7): list of flows with a mini state chain; the flow
+ * drawer — chain, periods with actions (synchronize, calculate, approve), «input | calculated | permit» rows and
+ * a no-code editor. Everything comes from the flow configuration; the client has nothing specific to any flow.
  */
 export function ExternalCalculationsPage(): JSX.Element {
-  // Задачі (синхронізація, прогін) відстежуються НАД вкладками й шторкою: див. `jobTracker.tsx`.
+  // Jobs (synchronization, run) are tracked ABOVE the tabs and the drawer: see `jobTracker.tsx`.
   return (
     <JobTrackerProvider>
       <ExternalCalculations />
@@ -62,7 +62,7 @@ export function ExternalCalculationsPage(): JSX.Element {
 
 function ExternalCalculations(): JSX.Element {
   const [panel, setPanel] = useDetailPanel();
-  // ✎ SRC-4: сервер вимагає для запису й синку потоку обидва права — без них кнопки не обіцяють дію, що дасть 403.
+  // ✎ SRC-4: the server requires both rights to write and sync a flow — without them the buttons do not promise an action that would give 403.
   const session = useSession();
   const canWrite = can(session.data, 'Integration.Manage') && can(session.data, 'Calculation.ManageSourceBinding');
   const [draftMap, setDraftMap] = useState<Readonly<Record<string, CalcSubjectStream>>>({});
@@ -99,7 +99,7 @@ function ExternalCalculations(): JSX.Element {
   const subjects = list.data?.items;
   const open = subjects?.find((s) => subjectPanelId(s.id) === panel);
 
-  // Міні-ланцюг у рядку: по одному запиту `…/pipeline` на потік (потоків одиниці; кеш спільний зі шторкою).
+  // Mini chain in the row: one `…/pipeline` request per flow (flows are few; cache shared with the drawer).
   const chains = useQueries({
     queries: (subjects ?? []).map((s) => ({
       queryKey: streamKeys.pipeline(s.id),
@@ -137,7 +137,7 @@ function ExternalCalculations(): JSX.Element {
       key: 'name',
       label: t('extcalc.col.stream'),
       sortValue: (s) => s.name,
-      // ⚠ Назва — кнопка шторки: клац по рядку не має клавіатурного шляху, кнопка — має.
+      // ⚠ The name is the drawer button: a click on the row has no keyboard path, the button does.
       render: (s) => (
         <TwoLine
           primary={
@@ -244,7 +244,7 @@ function ExternalCalculations(): JSX.Element {
             ),
           };
 
-  // Після збереження нового потоку фокус — на заголовок його шторки (інакше він лишається на знятій кнопці).
+  // After saving a new flow, focus goes to the heading of its drawer (otherwise it stays on the removed button).
   const openId = open?.id;
   useEffect(() => {
     if (openId === undefined || created.current !== openId) return;

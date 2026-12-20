@@ -3,13 +3,13 @@ import type { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import type { ReasonModal } from '@/shared/ui/ReasonModal';
 
 /*
- * Підтвердження «Activate»/«Recalculate» і причина «Make current» на сторінці періодів — лінивими чанками
- * (D-132, бюджет маршруту `PeriodsPage`): `ConfirmModal` тягне `List`, а потрібні обидва діалоги лише після кліку.
+ * The "Activate"/"Recalculate" confirmation and the "Make current" reason on the periods page — as lazy chunks
+ * (D-132, `PeriodsPage` route budget): `ConfirmModal` pulls in `List`, and both dialogs are needed only after a click.
  *
- * ⚠ Обгортки змонтовані ЗАВЖДИ, як і статичні діалоги до них — НЕ `features/workflow/lazyDialogs.tsx`, що монтує
- * діалог з першого відкриття: закрита Mantine `Modal` нічого не малює, тож розмітка сторінки та сама, чанк
- * вантажиться разом зі сторінкою, а повернення фокуса на кнопку після закриття працює, як і було (Mantine
- * запам'ятовує відкривача на переході `opened` false → true).
+ * ⚠ The wrappers are ALWAYS mounted, like the static dialogs before them — NOT `features/workflow/lazyDialogs.tsx`, which mounts
+ * the dialog from the first opening: a closed Mantine `Modal` draws nothing, so the page markup is the same, the chunk
+ * loads together with the page, and returning focus to the button after closing works as before (Mantine
+ * remembers the opener on the `opened` false → true transition).
  */
 const ConfirmModalChunk = lazy(async () => ({
   default: (await import('@/shared/ui/ConfirmModal')).ConfirmModal,
@@ -19,7 +19,7 @@ const ReasonModalChunk = lazy(async () => ({
   default: (await import('@/shared/ui/ReasonModal')).ReasonModal,
 }));
 
-/** `ConfirmModal` лінивим чанком, змонтований завжди. */
+/** `ConfirmModal` as a lazy chunk, always mounted. */
 export function MountedLazyConfirmModal(props: ComponentProps<typeof ConfirmModal>): JSX.Element {
   return (
     <Suspense fallback={null}>
@@ -28,7 +28,7 @@ export function MountedLazyConfirmModal(props: ComponentProps<typeof ConfirmModa
   );
 }
 
-/** `ReasonModal` лінивим чанком, змонтований завжди. */
+/** `ReasonModal` as a lazy chunk, always mounted. */
 export function MountedLazyReasonModal(props: ComponentProps<typeof ReasonModal>): JSX.Element {
   return (
     <Suspense fallback={null}>

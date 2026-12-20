@@ -18,13 +18,13 @@ import { keptIn, kindLabel, usedCountText, valueLabels, type ListRow, type ListU
 import { useChangeListItems, useListDetail } from './useLists';
 import './lists.css';
 
-/** Скільки значень показує шторка лише для читання; решта — «ще N» і довідник. */
+/** How many values the read-only drawer shows; the rest — "N more" and the reference. */
 export const DrawerValueLimit = 12;
 
-/** Скільки значень показує шторка, де їх можна правити: без ліміту додане наприкінці значення не було б видно. */
+/** How many values the drawer shows where they can be edited: without a limit a value added at the end would not be visible. */
 export const DrawerEditLimit = 200;
 
-/** `404 ECR-REG-0404`: запису (значення списку) з запиту вже немає (`RegistryAccess.EntryNotFound`). */
+/** `404 ECR-REG-0404`: the entry (list value) from the request no longer exists (`RegistryAccess.EntryNotFound`). */
 const EntryGoneCode = 'ECR-REG-0404';
 
 function usedText(use: ListUse): string {
@@ -40,7 +40,7 @@ interface ValuesProps {
   readonly detail: PermitListDetail;
 }
 
-/** Значення списку: читання, а з правом — додати, перейменувати, прибрати (кожна дія — окремий запит `PUT …/items`). */
+/** List values: reading, and with the right — add, rename, remove (each action is a separate `PUT …/items` request). */
 function ValueList({ row, detail }: ValuesProps): JSX.Element {
   const client = useQueryClient();
   const change = useChangeListItems(row.id);
@@ -51,7 +51,7 @@ function ValueList({ row, detail }: ValuesProps): JSX.Element {
   const limit = row.editable ? DrawerEditLimit : DrawerValueLimit;
   const shown = detail.items.slice(0, limit);
   const root = useRef<HTMLDivElement>(null);
-  // PA4-U-01: куди повернути фокус після дії (елемент, який дія прибрала, лишив би його на BODY); ключ - data-focus-key.
+  // PA4-U-01: where to return focus after an action (an element the action removed would leave it on BODY); key - data-focus-key.
   const pendingFocus = useRef<string | null>(null);
 
   useEffect(() => {
@@ -69,8 +69,8 @@ function ValueList({ row, detail }: ValuesProps): JSX.Element {
         showDone(done);
         after();
       },
-      // PUI-4: значення вже прибрали деінде (друга вкладка, застарілий екран) - людське пояснення, а не «Registry entry 30 was
-      // not found.», і перечитування списку, щоб рядка-привида не лишилось.
+      // PUI-4: the value was already removed elsewhere (a second tab, a stale screen) - a human explanation, not "Registry entry 30 was
+      // not found.", and a re-read of the list so that no ghost row remains.
       onError: (error) => {
         if (!(error instanceof EcrApiError) || error.problem.errorCode !== EntryGoneCode) {
           showListChangeError(error, row.name, value);
@@ -169,7 +169,7 @@ function ValueList({ row, detail }: ValuesProps): JSX.Element {
             ) : (
               <li key={item.id}>
                 <Group justify="space-between" gap="xs" wrap="nowrap">
-                  {/* PA4-U-03: значення без пробілів (код, URL) переноситься, а не виштовхує Rename/Remove за край шторки. */}
+                  {/* PA4-U-03: a value without spaces (code, URL) wraps instead of pushing Rename/Remove past the drawer edge. */}
                   <Text size="sm" className="pl-value-text">
                     {label}
                   </Text>
@@ -271,13 +271,13 @@ function note(row: ListRow): string {
 }
 
 /**
- * Шторка списку (макет `screens-permits.js`, екран Lists). Значення читаються з `GET /permit-lists/{key}`; з правом
- * (`row.editable` — рішення сервера) їх додають, перейменовують і прибирають тут же (PM-08e). Список-таблиця дозволу
- * значень не має: це рядки самого дозволу.
+ * List drawer (mockup `screens-permits.js`, Lists screen). Values are read from `GET /permit-lists/{key}`; with the right
+ * (`row.editable` — a server decision) they are added, renamed and removed right here (PM-08e). A permit's list table
+ * has no values: those are the rows of the permit itself.
  */
 export function ListDrawer({ row }: { readonly row: ListRow }): JSX.Element {
-  // PA4-U-01: шторка змонтована вже відкритою, а на широкому екрані без пастки фокуса Mantine його не переносить - ставимо
-  // фокус на саму шторку (діалог з іменем), далі Tab іде її вмістом. Закриття повертає фокус на рядок (DetailDrawer).
+  // PA4-U-01: the drawer is mounted already open, and on a wide screen without a focus trap Mantine does not move focus — we put
+  // focus on the drawer itself (a dialog with a name), then Tab goes through its content. Closing returns focus to the row (DetailDrawer).
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const root = [...document.querySelectorAll<HTMLElement>('[data-panel]')].find((element) => element.getAttribute('data-panel') === row.id);

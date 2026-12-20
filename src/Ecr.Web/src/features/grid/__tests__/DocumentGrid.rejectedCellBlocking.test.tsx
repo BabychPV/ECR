@@ -10,22 +10,22 @@ import { pendingSlice, resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * `V-01` (критично, втрата даних): одна відхилена сервером комірка блокувала
- * збереження всіх наступних правок.
+ * `V-01` (critical, data loss): a single cell rejected by the server blocked
+ * saving of all subsequent edits.
  *
- * ⛔ Відтворено на живому стенді двічі (лінія FTPL): `abc` у колонці `Int` →
- * `422`; правка лишалася в сховищі звичайною незбереженою, і автозбереження
- * везло її з КОЖНИМ наступним пакетом. Сервер часткового застосування не робить
- * — відхиляв усе, і нова правка ІНШОЇ комірки не зберігалась і зникала після
- * перезавантаження.
+ * ⛔ Reproduced on the live stand twice (FTPL line): `abc` in an `Int` column →
+ * `422`; the edit stayed in the store as an ordinary unsaved one, and autosave
+ * carried it with EVERY following batch. The server does no partial application
+ * - it rejected everything, and a new edit of ANOTHER cell was not saved and vanished after
+ * reload.
  *
- * ⚠ Сервер тут — мок, що поводиться як справжній: пакет із нечисловим значенням
- * у `C1` відхиляється ЦІЛКОМ (`ECR-CELL-0422`, `columnCode: 'C1'`), будь-який
- * інший — приймається. Тобто «друга правка збереглась» тут можливо рівно тоді,
- * коли `abc` у другому пакеті НЕМАЄ.
+ * ⚠ The server here is a mock that behaves like the real one: a batch with a non-numeric value
+ * in `C1` is rejected WHOLE (`ECR-CELL-0422`, `columnCode: 'C1'`), any
+ * other is accepted. So "the second edit was saved" is possible here exactly when
+ * `abc` is NOT in the second batch.
  *
- * ⚠ Шлях — той самий, що в користувача: `afteredit` → сховище → дебаунс
- * документа (`useDocumentPending`, справжній, 500 мс) → зберігач сітки.
+ * ⚠ The path is the same as the user's: `afteredit` → store → document debounce
+ * (`useDocumentPending`, real, 500 ms) → grid saver.
  */
 
 type CellProps = { class?: string; title?: string; 'data-cell-state'?: string };
@@ -132,7 +132,7 @@ interface SentCell {
   value: unknown;
 }
 
-/** Кожен PATCH: що в ньому було і що відповів «сервер». */
+/** Each PATCH: what it contained and what the "server" answered. */
 const patches: { cells: SentCell[]; status: number }[] = [];
 
 function cellsOf(body: string): SentCell[] {
@@ -154,8 +154,8 @@ function mockServer(): void {
       if (init?.method === 'PATCH') {
         const cells = cellsOf(String(init.body));
 
-        // ⛔ Як справжній `CellValueReader`: нечислове в `Int` — відмова ВСЬОГО
-        // пакета, без часткового застосування.
+        // ⛔ Like the real `CellValueReader`: a non-numeric in `Int` - refusal of the WHOLE
+        // batch, no partial application.
         const bad = cells.find((cell) => cell.columnCode === 'C1' && typeof cell.value !== 'number');
         if (bad !== undefined) {
           patches.push({ cells, status: 422 });
@@ -168,7 +168,7 @@ function mockServer(): void {
               errorCode: 'ECR-CELL-0422',
               correlationId: 'c1',
               columnCode: 'C1',
-              // Сервер локалізує цю відмову (`CellValueReader`, `U-02`).
+              // The server localizes this refusal (`CellValueReader`, `U-02`).
               messageKey: 'err.ECR-CELL-0422.expectsNumber',
             }),
             { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
@@ -226,7 +226,7 @@ async function wait(ms: number): Promise<void> {
   });
 }
 
-/** Дебаунс 500 мс + оберт до мок-сервера. */
+/** 500 ms debounce + a round trip to the mock server. */
 const passDebounce = (): Promise<void> => wait(900);
 
 const has = (cells: readonly SentCell[], rowKey: string, columnCode: string): boolean =>
@@ -250,11 +250,11 @@ describe('V-01: відхилена комірка не блокує збереж
     expect(patches).toHaveLength(1);
     expect(patches[0]?.status).toBe(422);
 
-    // Відхилена комірка ПОЗНАЧЕНА: червоний кут і причина — як і було.
+    // The rejected cell is MARKED: red corner and reason - as before.
     await waitFor(() => expect(screen.getByTestId('cell-r1:C1').dataset['class']).toContain('ecr-cell-save-error'));
     expect(screen.getByTestId('cell-r1:C1').getAttribute('title')).toContain(Refusal);
 
-    // ⛔ Ось сам сценарій дефекту: правка ІНШОЇ комірки того самого рядка.
+    // ⛔ Here is the defect scenario itself: an edit of ANOTHER cell of the same row.
     fireEvent.click(screen.getByRole('button', { name: 'edit-good' }));
     await passDebounce();
 
@@ -264,16 +264,16 @@ describe('V-01: відхилена комірка не блокує збереж
     expect(has(second?.cells ?? [], 'r1', 'C1')).toBe(false);
     expect(second?.status).toBe(200);
 
-    // Нова правка прийнята й знята зі сховища; відхилена — лишилась із маркером.
+    // The new edit was accepted and removed from the store; the rejected one remained with a marker.
     const left = pendingSlice(Table, Period);
     expect([...left.keys()]).toEqual(['r1:C1']);
     expect(screen.getByTestId('cell-r1:C2').textContent).toBe('none');
     expect(screen.getByTestId('cell-r1:C1').dataset['class']).toContain('ecr-cell-save-error');
 
-    // ⛔ І в комірці видно САМЕ відхилене значення, а не старе збережене.
+    // ⛔ And the cell shows exactly the REJECTED value, not the old saved one.
     expect(screen.getByTestId('shown-r1:C1').textContent).toBe('abc');
 
-    // Причина й «Retry save» не зникли через УСПІХ чужого пакета.
+    // The reason and "Retry save" did not disappear because of ANOTHER batch's SUCCESS.
     expect(screen.getByText(Refusal)).toBeTruthy();
     expect(screen.getByRole('button', { name: /grid\.retrySave/ })).toBeTruthy();
   });
@@ -346,7 +346,7 @@ describe('V-01: відхилена комірка не блокує збереж
     show();
     await screen.findByTestId('revogrid-stub');
 
-    // Дві правки в одному вікні дебаунсу — один пакет, відхилений цілком.
+    // Two edits in one debounce window - one batch, rejected whole.
     fireEvent.click(screen.getByRole('button', { name: 'edit-bad' }));
     fireEvent.click(screen.getByRole('button', { name: 'edit-other-row' }));
     await passDebounce();
@@ -354,8 +354,8 @@ describe('V-01: відхилена комірка не блокує збереж
     expect(patches[0]?.status).toBe(422);
     expect(has(patches[0]?.cells ?? [], 'r2', 'C2')).toBe(true);
 
-    // ⛔ Без повтору `r2:C2` чекав би наступної правки — або зник би з
-    // перезавантаженням.
+    // ⛔ Without a retry `r2:C2` would wait for the next edit - or vanish with
+    // a reload.
     await passDebounce();
 
     expect(patches).toHaveLength(2);

@@ -5,39 +5,39 @@ import { loadCatalog, resetMissingReports } from '@/shared/i18n';
 import { renderWithQuery } from '@/test/render';
 
 /**
- * Обмін перекладом інтерфейсу через CSV (`BE-13` ч.2), з боку клієнта.
+ * Interface translation exchange via CSV (`BE-13` part 2), client side.
  *
- * ⛔ Що саме тут доводиться — і чим кожне твердження ламається:
- *   • вибір файлу надсилає `dryRun=true` і НІЧОГО більше. Прибери перегляд —
- *     падає перший тест;
- *   • «Застосувати» шле ТОЙ САМИЙ об'єкт `File` із `dryRun=false`. Збери
- *     новий `File` замість збереженого — падає другий;
- *   • «Застосувати» недоступне при непорожньому `errors`. Зніми умову —
- *     падає третій;
- *   • причина відмови показана текстом КАТАЛОГУ. Виведи `messageKey` як є —
- *     падає третій-таки;
- *   • без права `System.ManageLocalization` панелі немає. Прибери перевірку —
- *     падає четвертий.
+ * ⛔ What exactly is proven here — and how each claim breaks:
+ *   • choosing a file sends `dryRun=true` and NOTHING more. Remove the review —
+ *     the first test fails;
+ *   • «Apply» sends THE SAME `File` object with `dryRun=false`. Build
+ *     a new `File` instead of the stored one — the second fails;
+ *   • «Apply» is unavailable with a non-empty `errors`. Remove the condition —
+ *     the third fails;
+ *   • the refusal reason is shown as CATALOGUE text. Output `messageKey` as is —
+ *     the third one fails again;
+ *   • without the `System.ManageLocalization` right there is no panel. Remove the check —
+ *     the fourth fails.
  *
- * ⚠ Каталог тут ПІДНІМАЄТЬСЯ (`loadCatalog`), а не підставляється: інакше
- * `t()` віддає позначений ключ, і перевірка «текст, а не ключ» перевіряла б
- * сама себе. Що ці рядки є в `09-seed.sql` — стереже
- * `EndpointCoverageTests.Кожен_рядок_якого_просить_клієнт_є_в_каталозі`, і
- * саме тому `rowErrorText` перелічує їх літералами.
+ * ⚠ The catalogue is RAISED here (`loadCatalog`), not substituted: otherwise
+ * `t()` returns the marked key, and the «text, not key» check would check
+ * itself. That these strings are in `09-seed.sql` is guarded by
+ * `EndpointCoverageTests.Кожен_рядок_якого_просить_клієнт_є_в_каталозі`, and
+ * that is exactly why `rowErrorText` lists them as literals.
  */
 
 const SlowEnvTimeout = 400_000;
 
 /**
- * Рядки каталогу, які потрібні саме цьому екранові.
+ * Catalogue strings needed by exactly this screen.
  *
- * ⚠ П'ять `uiStrings.exportCsv`/`uiStrings.import*` у `09-seed.sql` з'являться
- * НАСТУПНИМ комітом — сід заводить інтегратор. Доти
- * `EndpointCoverageTests.Кожен_рядок_якого_просить_клієнт_є_в_каталозі` і гейт
- * `a11y` червоні, і це очікуваний стан, а не те, що цей набір має замаскувати.
- * Тут рядки підставлені, бо набір перевіряє ІНШЕ: що напис береться з
- * КАТАЛОГУ, а не з коду. Питання «чи є цей рядок у сіді» — робота сторожа, і
- * відповідати на неї звідси означало б зробити його хибнозеленим.
+ * ⚠ The five `uiStrings.exportCsv`/`uiStrings.import*` in `09-seed.sql` will appear in the
+ * NEXT commit — the seed is added by the integrator. Until then
+ * `EndpointCoverageTests.Кожен_рядок_якого_просить_клієнт_є_в_каталозі` and the
+ * `a11y` gate are red, and this is an expected state, not something this suite should mask.
+ * Here the strings are substituted, because the suite checks something ELSE: that a label is taken from the
+ * CATALOGUE, not from the code. The question «is this string in the seed» is the guard's job, and
+ * answering it from here would make it falsely green.
  */
 const Strings: Record<string, string> = {
   'uiStrings.key': 'Key',
@@ -66,7 +66,7 @@ const Strings: Record<string, string> = {
     'The placeholders of "{key}" differ from the default language: expected [{expected}], got [{actual}].',
 };
 
-/** Мови реєстру: еталон і дві мови перекладу — як у сіді. */
+/** Registry languages: the reference and two translation languages — as in the seed. */
 const Languages = [
   { code: 'en', nameNative: 'English', isDefault: true },
   { code: 'ru', nameNative: 'Русский', isDefault: false },
@@ -167,7 +167,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-/** Піднімає каталог і малює панель. */
+/** Raises the catalogue and draws the panel. */
 async function show(language = 'ru'): Promise<void> {
   await act(async () => {
     await loadCatalog('en', 'private');
@@ -176,15 +176,15 @@ async function show(language = 'ru'): Promise<void> {
   renderWithQuery(<UiStringsCsvPanel language={language} />);
 }
 
-/** Кладе файл у прихований `input[type=file]` і повідомляє про вибір. */
+/** Puts a file into the hidden `input[type=file]` and announces the selection. */
 function pick(name: string): void {
   const file = new File(['key,ru\r\na.key,Альфа\r\n'], name, { type: 'text/csv' });
   const input = document.querySelector<HTMLInputElement>('input[type="file"]');
 
   if (input === null) throw new Error('прихованого input[type=file] немає в DOM');
 
-  // ⚠ `files` у jsdom має лише читача, тож значення ставиться дескриптором:
-  // `fireEvent.change(input, { target: { files } })` мовчки не робить нічого.
+  // ⚠ `files` in jsdom has only a getter, so the value is set by a descriptor:
+  // `fireEvent.change(input, { target: { files } })` silently does nothing.
   Object.defineProperty(input, 'files', { value: [file], configurable: true });
   fireEvent.change(input);
 }
@@ -216,9 +216,9 @@ describe('UiStringsCsvPanel: обмін перекладом через CSV', ()
 
       await screen.findByTestId('ui-strings-import-report', {}, { timeout: SlowEnvTimeout });
 
-      // ⛔ Мутаційний доказ: постав у виклику `dryRun: false` (або прапорець зі
-      // стану, який на першому кроці ще `false`) — обидва твердження нижче
-      // падають одночасно.
+      // ⛔ Mutation proof: put `dryRun: false` in the call (or a flag from
+      // state that is still `false` at the first step) — both assertions below
+      // fail at once.
       expect(imports).toHaveLength(1);
       expect(imports[0]?.url).toContain('dryRun=true');
       expect(imports.some((call) => call.url.includes('dryRun=false'))).toBe(false);
@@ -237,8 +237,8 @@ describe('UiStringsCsvPanel: обмін перекладом через CSV', ()
 
       const apply = await applyButton();
 
-      // Дзеркало до наступного тесту: порожній `errors` — кнопка жива, і на
-      // екрані сказано, що виправляти нічого.
+      // Mirror to the next test: an empty `errors` — the button is alive, and the
+      // screen says there is nothing to fix.
       expect(apply.disabled).toBe(false);
       expect(screen.getByText(/nothing to fix/i)).toBeTruthy();
       expect(screen.queryByText('This file cannot be applied as it is')).toBeNull();
@@ -247,13 +247,13 @@ describe('UiStringsCsvPanel: обмін перекладом через CSV', ()
 
       await waitFor(() => expect(imports).toHaveLength(2), { timeout: SlowEnvTimeout });
 
-      // ⛔ Мутаційний доказ: збери новий `File` замість збереженого — ім'я
-      // розійдеться; лиши `dryRun=true` вдруге — запису не буде взагалі.
+      // ⛔ Mutation proof: build a new `File` instead of the stored one — the name
+      // will differ; leave `dryRun=true` the second time — there will be no write at all.
       expect(imports[1]?.url).toContain('dryRun=false');
       expect(imports[1]?.fileName).toBe('translation.csv');
       expect(imports[0]?.fileName).toBe('translation.csv');
 
-      // Звіт закривається лише після успішного запису.
+      // The report closes only after a successful write.
       await waitFor(() => expect(screen.queryByTestId('ui-strings-import-report')).toBeNull(), {
         timeout: SlowEnvTimeout,
       });
@@ -286,34 +286,34 @@ describe('UiStringsCsvPanel: обмін перекладом через CSV', ()
 
       const apply = await applyButton();
 
-      // ⛔ Мутаційний доказ №1: зніми `!isApplicable(report)` з `disabled` —
-      // кнопка стає живою при двох відхилених стрічках, і клієнт обіцяє
-      // часткове застосування, якого сервер не робить ніколи.
+      // ⛔ Mutation proof no. 1: remove `!isApplicable(report)` from `disabled` —
+      // the button becomes alive with two rejected rows, and the client promises
+      // a partial apply that the server never does.
       expect(apply.disabled).toBe(true);
 
-      // ⛔ Мутаційний доказ №2: покажи `failure.messageKey` замість
-      // `rowErrorText(...)` — обидва речення зникнуть, а на екрані лишиться
+      // ⛔ Mutation proof no. 2: show `failure.messageKey` instead of
+      // `rowErrorText(...)` — both sentences disappear, and what stays on screen is
       // `err.ECR-REQ-0422.uiStringUnknownKey`.
       expect(screen.getByText('This key does not exist in the default language.')).toBeTruthy();
       expect(screen.getByText('This key already appears earlier in the file.')).toBeTruthy();
       expect(screen.queryByText('err.ECR-REQ-0422.uiStringUnknownKey')).toBeNull();
       expect(screen.queryByText('err.ECR-REQ-0422.uiStringDuplicateKey')).toBeNull();
 
-      // ⛔ Клас D1, мутаційний доказ: не передай `failure.params` у `rowErrorText` — лишаться
-      // «[{expected}]» і «[{actual}]» фігурними дужками.
+      // ⛔ Class D1, mutation proof: do not pass `failure.params` to `rowErrorText` — what stays is
+      // «[{expected}]» and «[{actual}]» in curly braces.
       expect(
         screen.getByText(
           'The placeholders of "a.window" differ from the default language: expected [from, to], got [from].',
         ),
       ).toBeTruthy();
 
-      // Причина «нічого не записано» названа, і номери стрічок на місці.
+      // The reason «nothing was written» is named, and the row numbers are in place.
       expect(screen.getByText('This file cannot be applied as it is')).toBeTruthy();
       expect(screen.getByText('2')).toBeTruthy();
       expect(screen.getByText('5')).toBeTruthy();
 
-      // ⛔ І головне: натискання нічого не надсилає — лишається один виклик,
-      // і він перевірка.
+      // ⛔ And the main thing: the click sends nothing — one call remains,
+      // and it is the check.
       fireEvent.click(apply);
       expect(imports).toHaveLength(1);
       expect(imports[0]?.url).toContain('dryRun=true');
@@ -328,8 +328,8 @@ describe('UiStringsCsvPanel: обмін перекладом через CSV', ()
 
       await show();
 
-      // ⚠ Чекаємо саме на відповідь `/me`: без очікування «кнопок немає» було
-      // б правдою просто тому, що профіль ще не доїхав.
+      // ⚠ We wait exactly for the `/me` response: without waiting, «no buttons» would
+      // be true simply because the profile has not arrived yet.
       await waitFor(
         () => {
           expect(
@@ -339,8 +339,8 @@ describe('UiStringsCsvPanel: обмін перекладом через CSV', ()
         { timeout: SlowEnvTimeout },
       );
 
-      // ⛔ Мутаційний доказ: прибери `if (!can(...)) return null` — обидві
-      // кнопки з'являться тому, кому сервер відповість `403`.
+      // ⛔ Mutation proof: remove `if (!can(...)) return null` — both
+      // buttons will appear for someone to whom the server answers `403`.
       await waitFor(
         () => {
           expect(screen.queryByRole('button', { name: /Import CSV/ })).toBeNull();
@@ -359,7 +359,7 @@ describe('UiStringsCsvPanel: обмін перекладом через CSV', ()
     async () => {
       await show('kz');
 
-      // ⛔ Мутаційний доказ: поверни `Select` «CSV language» — перший `expect` почервоніє.
+      // ⛔ Mutation proof: bring back `Select` «CSV language» — the first `expect` turns red.
       expect(screen.queryByLabelText('CSV language')).toBeNull();
       expect(document.querySelector('[data-testid="ui-strings-csv-language"]')).toBeNull();
 
@@ -380,8 +380,8 @@ describe('UiStringsCsvPanel: обмін перекладом через CSV', ()
         { timeout: SlowEnvTimeout },
       )) as HTMLButtonElement;
 
-      // ⛔ Мутаційний доказ: поверни `translationLanguages` без фільтра еталона / зніми `disabled` —
-      // кожен експорт еталоном дає 422 `uiStringCsvLanguage`.
+      // ⛔ Mutation proof: bring back `translationLanguages` without the reference filter / remove `disabled` —
+      // every export of the reference gives 422 `uiStringCsvLanguage`.
       expect(exportButton.disabled).toBe(true);
       expect((screen.getByRole('button', { name: /Import CSV/ }) as HTMLButtonElement).disabled).toBe(true);
       expect(screen.getByTestId('ui-strings-csv-hint').textContent).toBe(

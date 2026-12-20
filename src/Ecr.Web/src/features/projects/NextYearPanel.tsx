@@ -24,8 +24,8 @@ import {
 } from './rolloverApi';
 
 /**
- * Текст попередження перед активацією — коди `activationWarnings` (`ProjectRolloverHandlers.Warning*`); невідомий код
- * (новіший сервер) — як є, щоб не зникав мовчки.
+ * Warning text before activation — `activationWarnings` codes (`ProjectRolloverHandlers.Warning*`); an unknown code
+ * (newer server) — as is, so it does not vanish silently.
  */
 export function activationWarningText(code: string): string {
   switch (code) {
@@ -42,7 +42,7 @@ export function activationWarningText(code: string): string {
   }
 }
 
-/** Стан сусіднього проєкту — ключами-літералами (`status.project.*`, ті самі рядки, що в `StatusBadge`). */
+/** State of a neighbouring project — by literal keys (`status.project.*`, the same strings as in `StatusBadge`). */
 function projectStatusText(status: ProjectRolloverNeighbour['status']): string {
   switch (status) {
     case 'Draft':
@@ -54,7 +54,7 @@ function projectStatusText(status: ProjectRolloverNeighbour['status']): string {
   }
 }
 
-/** Сусідній рік — посилання на вкладку Lifecycle того проєкту і його стан. */
+/** Neighbouring year — a link to that project's Lifecycle tab and its state. */
 function NeighbourLink({ neighbour }: { readonly neighbour: ProjectRolloverNeighbour }): JSX.Element {
   return (
     <Group gap="xs" wrap="wrap">
@@ -68,7 +68,7 @@ function NeighbourLink({ neighbour }: { readonly neighbour: ProjectRolloverNeigh
   );
 }
 
-/** Стан наступного року, коли посилання на наступника немає. */
+/** State of the next year when there is no link to a successor. */
 function missingSuccessorText(view: ProjectRolloverView): string {
   switch (view.status) {
     case 'Created':
@@ -86,7 +86,7 @@ function missingSuccessorText(view: ProjectRolloverView): string {
   }
 }
 
-/** Результат дії «створити»: що перенесено і що ні — лічильники з відповіді сервера (`copied`). */
+/** Result of the "create" action: what was carried over and what not — counters from the server response (`copied`). */
 function CreateResult({ code, copied }: { readonly code: string; readonly copied: ProjectRolloverCopySummary }): JSX.Element {
   const skipped = copied.streamBindingsSkipped + copied.sourceProjectsSkipped;
 
@@ -123,7 +123,7 @@ function CreateResult({ code, copied }: { readonly code: string; readonly copied
   );
 }
 
-/** Підтвердження створення: що переноситься і код нового проєкту (запропонований сервером, можна змінити). */
+/** Create confirmation: what is carried over and the new project code (proposed by the server, can be changed). */
 function CreateDialog({
   opened,
   onClose,
@@ -139,7 +139,7 @@ function CreateDialog({
 }): JSX.Element {
   const [code, setCode] = useState(view.suggestedCode ?? '');
   const create = useMutation({
-    // Відмову (код зайнятий, наступник уже є) показує банер діалогу — глобальний тост її не дублює.
+    // A refusal (code taken, successor already exists) is shown by the dialog banner — the global toast does not duplicate it.
     meta: { handled: true },
     mutationFn: () => createNextYearProject(projectId, code.trim()),
     onSuccess: onCreated,
@@ -176,7 +176,7 @@ function CreateDialog({
               loading={creating}
               data-dialog-primary
               onClick={() => {
-                // ⛔ B149 (KIT §6.9): кнопка закритого `Modal` нічого не створює; і один запит за раз.
+                // ⛔ B149 (KIT §6.9): the button of a closed `Modal` creates nothing; and one request at a time.
                 if (!opened || create.isPending || reason !== null) return;
                 create.mutate();
               }}
@@ -190,7 +190,7 @@ function CreateDialog({
   );
 }
 
-/** Вміст блоку, коли стан прочитано. */
+/** Block content when the state has been read. */
 function NextYearBody({
   projectId,
   projectStatus,
@@ -201,7 +201,7 @@ function NextYearBody({
   readonly view: ProjectRolloverView;
 }): JSX.Element {
   const queryClient = useQueryClient();
-  // Діалог монтується з першим відкриттям; повторне відкриття бере свіжий запропонований код.
+  // The dialog is mounted on first opening; reopening takes a fresh proposed code.
   const [dialogKey, setDialogKey] = useState(0);
   const [opened, setOpened] = useState(false);
   const [result, setResult] = useState<{ code: string; copied: ProjectRolloverCopySummary } | null>(null);
@@ -216,7 +216,7 @@ function NextYearBody({
     const code = next.successor?.code ?? '';
     if (next.copied != null) setResult({ code, copied: next.copied });
     showDone(t('projects.rollover.created', { code }));
-    // ⚠ Як після клону: грант Manage на НОВИЙ проєкт приходить лише з /me; перелік проєктів — новий рядок.
+    // ⚠ As after a clone: the Manage grant on the NEW project comes only from /me; the project list — a new row.
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: MeQueryKey }),
       queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey }),
@@ -267,7 +267,7 @@ function NextYearBody({
         ]}
       />
 
-      {/* Чернетка наступника ще не діє: активують її на ЇЇ вкладці Lifecycle (дія «Activate» з підтвердженням). */}
+      {/* The successor draft is not in effect yet: it is activated on ITS Lifecycle tab (the "Activate" action with confirmation). */}
       {successor?.status === 'Draft' && (
         <Group gap="sm" wrap="wrap" data-rollover-successor-draft="">
           <Text size="sm">{t('projects.rollover.draftHint', { code: successor.code })}</Text>
@@ -282,7 +282,7 @@ function NextYearBody({
         </Group>
       )}
 
-      {/* Цей проєкт — чернетка наступного року: активація — дія «Activate» цієї ж вкладки. */}
+      {/* This project is a next-year draft: activation is the "Activate" action of this same tab. */}
       {projectStatus === 'Draft' && view.predecessor !== null && (
         <Text size="sm" data-rollover-this-draft="">
           {t('projects.rollover.thisDraft')}
@@ -351,14 +351,14 @@ function NextYearBody({
 }
 
 /**
- * ✎ project-window (етап 5, §8.5 плану): блок «Проєкт наступного року» вкладки Lifecycle — попередній і наступний рік
- * посиланнями, позначка «створено автоматично», стан чернетки наступника з переходом до її активації, попередження перед
- * активацією (якщо цей проєкт — чернетка) і дія «Створити проєкт наступного року» з підтвердженням і результатом
- * (лічильники перенесеного й пропущеного — з відповіді сервера).
+ * ✎ project-window (stage 5, §8.5 of the plan): the "Next year project" block of the Lifecycle tab — previous and next year as
+ * links, an "auto-created" mark, the successor draft state with a transition to its activation, a warning before
+ * activation (if this project is a draft) and the "Create next year project" action with confirmation and result
+ * (counters of carried over and skipped — from the server response).
  *
- * ⛔ `F-19`: стан читає лише `Project.Manage` з грантом Manage (`ProjectRolloverHandlers.GetAsync`) — без них блоку
- * немає зовсім, а не 403 на екрані. Дію показує сервер (`canCreate`: проєкт на один календарний рік і наступника ще
- * немає); право на неї — те саме, що в клону.
+ * ⛔ `F-19`: the state is read only by `Project.Manage` with the Manage grant (`ProjectRolloverHandlers.GetAsync`) — without them the block
+ * is absent entirely, not a 403 on screen. The action is shown by the server (`canCreate`: a project of one calendar year and no successor
+ * yet); the right to it is the same as for clone.
  */
 export function NextYearPanel({
   projectId,

@@ -9,14 +9,14 @@ import { pickName } from '../dialogs/names';
 import { flattenRules, type RuleRow } from './ruleOps';
 
 /**
- * Вкладка «Checks» конструктора типу (мокап §4, `rulesTab`; Permits, PM-08c): вступне речення,
- * таблиця перевірок [Check, Applies to, Rule, If it fails] і кнопка «Add check».
+ * Tab "Checks" of the type builder (mockup §4, `rulesTab`; Permits, PM-08c): an intro sentence,
+ * a table of checks [Check, Applies to, Rule, If it fails] and the "Add check" button.
  *
- * Самодостатня: бачить лише `type`; відкриває діалог не сама, а через `onAddCheck` (хост
- * ставить `?dialog=add-rule`). Порожній стан — «No checks yet.».
+ * Self-sufficient: sees only `type`; does not open the dialog itself but via `onAddCheck` (the host
+ * sets `?dialog=add-rule`). Empty state — "No checks yet.".
  *
- * ⚠ `canEdit={false}` ховає «Add check» (тип опублікований і без відкритої чернетки: правити
- * можна лише в новій версії).
+ * ⚠ `canEdit={false}` hides "Add check" (the type is published and has no open draft: editing
+ * is possible only in a new version).
  */
 export interface TypeChecksTabProps {
   readonly type: PermitType;

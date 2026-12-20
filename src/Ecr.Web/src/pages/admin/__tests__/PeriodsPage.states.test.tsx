@@ -7,11 +7,11 @@ import { PeriodsPage } from '@/pages/admin/PeriodsPage';
 import { testTheme } from '@/test/render';
 
 /**
- * Сторінка періодів: стани «помилка», «порожньо», «завантаження» двох
- * основних запитів — перелік проєктів і календар періодів (`ФВ-14.22`).
+ * The periods page: the "error", "empty", "loading" states of the two
+ * main requests — the projects list and the period calendar (`FR-14.22`).
  *
- * ⚠ Проєктів у фікстурі ДВА: з одним спрацював би автовибір (`U-10`) і
- * підмішав би запит календаря туди, де перевіряється лише перелік.
+ * ⚠ There are TWO projects in the fixture: with one, the auto-select (`U-10`) would fire and
+ * mix the calendar request in where only the list is checked.
  */
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -39,7 +39,7 @@ const problem = (status: number, errorCode: string): Promise<Response> =>
 
 const pending = (): Promise<Response> => new Promise<Response>(() => undefined);
 
-/** Адреси, куди сторінка сходила. */
+/** The addresses the page went to. */
 let requested: string[] = [];
 
 function serve(answer: { projects: () => Promise<Response>; periods?: () => Promise<Response> }): void {
@@ -63,7 +63,7 @@ function serve(answer: { projects: () => Promise<Response>; periods?: () => Prom
         });
       }
 
-      // ⚠ Календар — раніше за перелік: його адреса містить адресу переліку.
+      // ⚠ The calendar comes before the list: its address contains the list's address.
       if (/\/api\/v1\/projects\/\d+\/periods/.test(url)) return (answer.periods ?? pending)();
       if (url.includes('/api/v1/projects')) return answer.projects();
 
@@ -123,8 +123,8 @@ describe('PeriodsPage — стани календаря обраного про�
     show('/admin/periods?projectId=1');
 
     expect(await screen.findByText('⟦periods.noPeriods⟧')).toBeTruthy();
-    // ✎ UI-33: таблиця «All projects» під календарем — інша таблиця; календаря
-    // проєкту (рядків періодів) немає.
+    // ✎ UI-33: the "All projects" table under the calendar is a different table; there is no project
+    // calendar (period rows).
     const tables = screen.queryAllByRole('table');
     expect(tables.filter((table) => table.closest('[data-testid="periods-overview"]') === null)).toHaveLength(0);
     expect(document.querySelector('[data-period-row]')).toBeNull();
@@ -134,7 +134,7 @@ describe('PeriodsPage — стани календаря обраного про�
     serve({ projects: listed, periods: pending });
     show('/admin/periods?projectId=1');
 
-    // Запит календаря справді пішов — у дорозі саме він.
+    // The calendar request really went out — exactly it is in flight.
     await waitFor(() => {
       expect(requested.some((url) => url.includes('/api/v1/projects/1/periods'))).toBe(true);
     });

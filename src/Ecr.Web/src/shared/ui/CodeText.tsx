@@ -3,51 +3,51 @@ import { Button, Code, Group } from '@mantine/core';
 import { showApiError, showDone } from './notify';
 
 /**
- * Код моноширинним (`KIT.md` §6.7 `CodeText`, крок `UI-04` директиви №15).
+ * Monospaced code (`KIT.md` §6.7 `CodeText`, step `UI-04` of directive №15).
  *
- * ⚠ Рядковий варіант — це `Document.Approve`, `ECR-PRD-4223`, `B12`; блоковий
- * — текст формули або правила, і саме він має кнопку копіювання: формулу
- * переносять у редактор виразів або в звернення до підтримки, і виділяти її
- * мишею в таблиці — це та дрібниця, через яку люди роблять знімок екрана
- * замість того, щоб надіслати текст.
+ * ⚠ The inline variant is `Document.Approve`, `ECR-PRD-4223`, `B12`; the block one
+ * is the text of a formula or rule, and it has the copy button: a formula
+ * is carried over into the expression editor or into a support request, and selecting it
+ * with the mouse in a table is the small annoyance that makes people take a screenshot
+ * instead of sending the text.
  */
 
 /**
- * Написи кнопки й підтвердження.
+ * Button and confirmation labels.
  *
- * ⚠ Літерали, а не `t()`, — той самий свідомий компроміс, що вже прийнятий
- * для `notificationCloseButtonProps` у `notify.ts` і для
- * `passwordToggleProps` у `pages/LoginPage.tsx`: рядки застосунку йдуть із
- * серверного каталогу (`09-seed.sql`), ключа під ці два написи там немає, а
- * голий `t()` без рядка показав би користувачеві позначений ключ (`⟦…⟧`)
- * замість підпису кнопки. Заводити ключі в сід заради компонента без екрана
- * заборонено `D15-06`; вони приїдуть із `UI-09` і заміняться пропами нижче
- * без переробки.
+ * ⚠ Literals, not `t()` - the same deliberate compromise already accepted
+ * for `notificationCloseButtonProps` in `notify.ts` and for
+ * `passwordToggleProps` in `pages/LoginPage.tsx`: app strings come from the
+ * server catalog (`09-seed.sql`), there is no key for these two labels there, and
+ * a bare `t()` without a string would show the user a marked key (`⟦…⟧`)
+ * instead of the button label. Adding keys to the seed for a component without a screen is
+ * forbidden by `D15-06`; they will arrive with `UI-09` and replace the props below
+ * without rework.
  */
 const DefaultCopyLabel = 'Copy';
 const DefaultCopiedMessage = 'Copied';
 
 interface CodeTextProps {
-  /** Сам код. */
+  /** The code itself. */
   readonly children: string;
 
-  /** Блоком (`<pre>`) і з кнопкою копіювання — для формул і правил. */
+  /** As a block (`<pre>`) with a copy button - for formulas and rules. */
   readonly block?: boolean | undefined;
 
-  /** Підпис кнопки копіювання; він же її доступне ім'я. */
+  /** Copy button label; it is also its accessible name. */
   readonly copyLabel?: string | undefined;
 
-  /** Текст тоста після вдалого копіювання. */
+  /** Toast text after a successful copy. */
   readonly copiedMessage?: string | undefined;
 }
 
 /**
- * Код моноширинним; блоком — із копіюванням.
+ * Monospaced code; as a block - with copying.
  *
- * ⛔ Порожній код не малюється (`D15-06`): ні `<code>` без вмісту, ні кнопки
- * «Copy», що кладе в буфер порожній рядок. Порожня рамка коду в шторці
- * читається як «код є, і він порожній», а це інше твердження, ніж «коду
- * немає».
+ * ⛔ Empty code is not drawn (`D15-06`): neither an empty `<code>` nor a «Copy»
+ * button that puts an empty string on the clipboard. An empty code frame in a drawer
+ * reads as «there is code, and it is empty», which is a different claim than «there is
+ * no code».
  */
 export function CodeText({
   children,
@@ -62,18 +62,18 @@ export function CodeText({
   }
 
   /**
-   * ⛔ `try`/`catch` тут обов'язковий, і не «про всяк випадок»:
-   * `navigator.clipboard` ВІДСУТНІЙ у незахищеному контексті (`http://` не на
-   * `localhost`) — тобто саме там, де цей застосунок і живе в корпоративній
-   * мережі. Без перехоплення звернення до `undefined.writeText` кидає
-   * `TypeError` з обробника події, React 19 піднімає його до межі помилок, і
-   * натискання «Copy» гасить ЕКРАН. Відмова буфера обміну не є приводом
-   * втратити сторінку з незбереженими правками.
+   * ⛔ `try`/`catch` is mandatory here, and not «just in case»:
+   * `navigator.clipboard` is ABSENT in an insecure context (`http://` not on
+   * `localhost`) - i.e. exactly where this app lives in a corporate
+   * network. Without catching, a call to `undefined.writeText` throws
+   * `TypeError` from the event handler, React 19 raises it to the error boundary, and
+   * pressing «Copy» takes down the SCREEN. A clipboard failure is no reason
+   * to lose a page with unsaved edits.
    *
-   * ⚠ Причина показується словами сервера/браузера (`showApiError`), а не
-   * «не вдалося»: «Document is not focused» і «Write permission denied» — це
-   * дві різні дії користувача, і узагальнення викинуло б єдину підказку
-   * (`ФВ-14.24`).
+   * ⚠ The cause is shown in the words of the server/browser (`showApiError`), not as
+   * «failed»: «Document is not focused» and «Write permission denied» are
+   * two different user actions, and generalizing would throw away the only hint
+   * (`FR-14.24`).
    */
   async function copy(): Promise<void> {
     try {
@@ -90,8 +90,8 @@ export function CodeText({
         {children}
       </Code>
 
-      {/* ⚠ Без фіксованої ширини (`ФВ-14.30`): казахський і російський
-          переклади напису на 20–40 % довші за англійський. */}
+      {/* ⚠ No fixed width (`FV-14.30`): the Kazakh and Russian
+          translations of the label are 20-40 % longer than the English one. */}
       <Button
         variant="default"
         data-code-text-copy=""

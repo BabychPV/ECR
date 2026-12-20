@@ -1,40 +1,40 @@
 import type { ColumnDto, RowDto, TableSliceDto } from '@/api/types';
 
 /**
- * Пошук рядка й колонки зрізу за ключем — за сталий час (`CL-03`,
+ * Lookup of a slice's row and column by key — in constant time (`CL-03`,
  * `DIRECTIVE-14-ARCH.md` §3.5).
  *
- * ⛔ До цього модуля кожне звернення до рядка було `slice.rows.find(...)`, і
- * стояло воно рівно в двох найгарячіших місцях клієнта:
- *   • `cellState.ts` — на **кожну видиму комірку кожного перемальовування**;
- *   • `edits.ts` — на кожну з 30 000 комірок вставки (знімок undo).
- * На таблиці 500×60 це до 15 млн порівнянь рядків у синхронному `onPaste`,
- * тобто вкладка, яка не відповідає, доки вставка не добіжить.
+ * ⛔ Before this module every access to a row was `slice.rows.find(...)`, and
+ * it stood in exactly the two hottest places of the client:
+ *   • `cellState.ts` — for **every visible cell on every redraw**;
+ *   • `edits.ts` — for each of the 30,000 cells of a paste (undo snapshot).
+ * On a 500×60 table that is up to 15 million row comparisons in a synchronous `onPaste`,
+ * i.e. a tab that does not respond until the paste finishes.
  *
- * ⚠ Мемоїзація — за МАСИВОМ `slice.rows`, а не за самим зрізом і не за
- * `tableInstanceId`. Масив — те, що насправді визначає вміст мапи: новий зріз
- * із кеша TanStack Query приносить новий масив (і мапа будується заново), а
- * новий об'єкт-обгортка з тими самими рядками не коштує нічого. Ключ
- * `tableInstanceId` був би відверто небезпечний: після збереження зріз той
- * самий, а рядки — інші.
+ * ⚠ Memoization is by the `slice.rows` ARRAY, not by the slice itself nor by
+ * `tableInstanceId`. The array is what actually determines the map's content: a new slice
+ * from the TanStack Query cache brings a new array (and the map is rebuilt), while
+ * a new wrapper object with the same rows costs nothing. A `tableInstanceId`
+ * key would be plainly dangerous: after saving, the slice is the
+ * same, but the rows are different.
  *
- * ⚠ `WeakMap`, а не `Map`: запис живе рівно доти, доки живий сам масив рядків.
- * Звичайна мапа тримала б у пам'яті кожен зріз, який колись показували, —
- * тобто до 91 таблиці × кожна версія після кожного збереження, за вісім годин
- * зміни (та сама природа дефекту, що й `CL-06`).
+ * ⚠ `WeakMap`, not `Map`: an entry lives exactly as long as the rows array itself.
+ * An ordinary map would keep in memory every slice ever shown —
+ * i.e. up to 91 tables × every version after every save, over an eight-hour
+ * shift (the same nature of defect as `CL-06`).
  *
- * ⚠ Мапа будується **на місці читання**, а не передається згори, і це свідоме
- * відхилення від букви `CL-03` («параметром у всі три місця»). Єдиний
- * викликач усіх трьох — `DocumentGrid.tsx`, а він у цьому пакеті недоторканний
- * (рядок плану `D14-12` іде окремо). Обидва входи лишилися: параметр `rows`
- * необов'язковий, тож коли `DocumentGrid` дійде черга, мемоїзована згори мапа
- * підставляється без зміни цих функцій.
+ * ⚠ The map is built **at the point of reading**, not passed from above, and this is a deliberate
+ * deviation from the letter of `CL-03` ("as a parameter into all three places"). The only
+ * caller of all three is `DocumentGrid.tsx`, and it is untouchable in this package
+ * (plan row `D14-12` goes separately). Both entry points remain: the `rows` parameter
+ * is optional, so when `DocumentGrid`'s turn comes, a map memoized from above
+ * is passed in without changing these functions.
  */
 
 const rowCache = new WeakMap<readonly RowDto[], ReadonlyMap<string, RowDto>>();
 const columnCache = new WeakMap<readonly ColumnDto[], ReadonlyMap<string, ColumnDto>>();
 
-/** Рядки зрізу за `rowKey`. */
+/** Slice rows by `rowKey`. */
 export function rowIndexOf(slice: TableSliceDto): ReadonlyMap<string, RowDto> {
   const rows: readonly RowDto[] = slice.rows;
   const known = rowCache.get(rows);
@@ -42,9 +42,9 @@ export function rowIndexOf(slice: TableSliceDto): ReadonlyMap<string, RowDto> {
 
   const index = new Map<string, RowDto>();
 
-  // ⚠ Перший запис виграє: два рядки з однаковим `rowKey` — дефект даних, але
-  // `find()` віддавав саме перший, і поведінка тут не змінюється разом зі
-  // швидкістю.
+  // ⚠ The first entry wins: two rows with the same `rowKey` are a data defect, but
+  // `find()` returned exactly the first, and the behavior here does not change along with the
+  // speed.
   for (const row of rows) {
     if (!index.has(row.rowKey)) index.set(row.rowKey, row);
   }
@@ -54,7 +54,7 @@ export function rowIndexOf(slice: TableSliceDto): ReadonlyMap<string, RowDto> {
   return index;
 }
 
-/** Колонки зрізу за кодом. */
+/** Slice columns by code. */
 export function columnIndexOf(slice: TableSliceDto): ReadonlyMap<string, ColumnDto> {
   const columns: readonly ColumnDto[] = slice.columns;
   const known = columnCache.get(columns);

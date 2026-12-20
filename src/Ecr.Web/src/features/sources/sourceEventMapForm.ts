@@ -7,19 +7,19 @@ import type {
 } from './sourceEventsApi';
 
 /**
- * Модель форми мапінгу подій (HSE301 A6, FEATURE-HSE301-VIEW §4.7.3, §10.6) — чиста логіка без інтерфейсу:
- * стан форми, перевірки до надсилання і збирання тіла `POST`/`PUT`.
+ * Event mapping form model (HSE301 A6, FEATURE-HSE301-VIEW §4.7.3, §10.6): pure logic without UI:
+ * form state, pre-submit checks and building the `POST`/`PUT` body.
  *
- * ⛔ Перевірки тут — підказка ДО надсилання, а не заміна серверних: сервер лишається остаточним
- * (`err.ECR-INT-0422.eventMapStartEndRequired`, `.eventMapValueKindMismatch` …), форма лише не дає натиснути
- * «Зберегти», коли відмова відома наперед.
+ * ⛔ The checks here are a hint BEFORE submit, not a replacement for the server's: the server stays final
+ * (`err.ECR-INT-0422.eventMapStartEndRequired`, `.eventMapValueKindMismatch` …), the form only prevents pressing
+ * "Save" when the refusal is known in advance.
  */
 
 export type AttributeScope = components['schemas']['SourceEventAttributeScope'];
 export type ValueKind = components['schemas']['SourceEventValueKind'];
 export type VolumeMode = components['schemas']['SourceEventVolumeMode'];
 
-/** Зарезервовані атрибути: час і назва самої події (§4.7.3). */
+/** Reserved attributes: the event's own time and name (§4.7.3). */
 export const StartAttribute = '$start';
 export const EndAttribute = '$end';
 export const NameAttribute = '$name';
@@ -28,7 +28,7 @@ export const ReservedAttributes = [StartAttribute, EndAttribute, NameAttribute] 
 export const VolumeModes = ['None', 'EventAttribute', 'RowWindow'] as const satisfies readonly VolumeMode[];
 export const ValueKinds = ['Direct', 'LookupByCode', 'LookupByName', 'ValueMap'] as const satisfies readonly ValueKind[];
 
-/** Колонка динамічної таблиці — лише те, що форма читає з `ColumnDto`. */
+/** Dynamic table column: only what the form reads from `ColumnDto`. */
 export interface MapColumn {
   readonly id: number;
   readonly code: string;
@@ -38,13 +38,13 @@ export interface MapColumn {
   readonly unitId: number | null;
 }
 
-/** Пара «значення PI → запис довідника»; `registryEntryId = null` — ще не обрано. */
+/** Pair "PI value → reference record"; `registryEntryId = null` means not yet chosen. */
 export interface ValuePair {
   readonly sourceValue: string;
   readonly registryEntryId: number | null;
 }
 
-/** Рядок сітки «колонка ↔ атрибут». `key` — лише для React, на сервер не йде. */
+/** Grid row "column ↔ attribute". `key` is for React only and does not go to the server. */
 export interface FieldRow {
   readonly key: string;
   readonly targetColumnDefId: number | null;
@@ -66,15 +66,15 @@ export interface MapFormState {
   readonly isActive: boolean;
   readonly fields: readonly FieldRow[];
   /**
-   * Версія мапінгу, з якої відкрито форму (AN-40 / L9-06); `null` — новий мапінг. Повертається в `PUT`: правка чи
-   * пауза зі застарілого стану дає `409`, а не мовчки відкочує чужу зміну полів.
+   * Mapping version from which the form was opened (AN-40 / L9-06); `null` means a new mapping. Returned in `PUT`: an edit or
+   * pause from a stale state gives `409`, rather than silently rolling back someone else's field change.
    */
   readonly rowVersion: string | null;
 }
 
 let rowSeed = 0;
 
-/** Новий порожній рядок сітки. */
+/** New empty grid row. */
 export function newFieldRow(patch: Partial<Omit<FieldRow, 'key'>> = {}): FieldRow {
   rowSeed += 1;
 
@@ -92,8 +92,8 @@ export function newFieldRow(patch: Partial<Omit<FieldRow, 'key'>> = {}): FieldRo
 }
 
 /**
- * Стан нового мапінгу: `$start` і `$end` уже стоять рядками (без колонки) — вони обов'язкові, і людина лише
- * обирає, куди вони лягають.
+ * State of a new mapping: `$start` and `$end` are already rows (without a column): they are required, and the person only
+ * chooses where they go.
  */
 export function emptyForm(): MapFormState {
   return {
@@ -109,7 +109,7 @@ export function emptyForm(): MapFormState {
   };
 }
 
-/** Стан форми з мапінгу, що вже є на сервері. */
+/** Form state from a mapping that already exists on the server. */
 export function formFromMap(map: SourceEventMap): MapFormState {
   return {
     documentId: map.documentId,
@@ -137,32 +137,32 @@ export function formFromMap(map: SourceEventMap): MapFormState {
   };
 }
 
-/** Чи атрибут зарезервований (`$start`/`$end`/`$name`): його область завжди `Event`. */
+/** Whether the attribute is reserved (`$start`/`$end`/`$name`): its scope is always `Event`. */
 export function isReserved(attribute: string): boolean {
   return (ReservedAttributes as readonly string[]).includes(attribute);
 }
 
-/** Чи колонка — довідник: лише для неї мають сенс пошук за кодом, назвою і таблиця відповідностей. */
+/** Whether the column is a reference: lookup by code, name and the correspondence table make sense only for it. */
 export function isLookupColumn(column: MapColumn | undefined): boolean {
   return column?.dataType === 'Lookup';
 }
 
-/** Чи колонка — дата (ціль `$start`/`$end`). */
+/** Whether the column is a date (target of `$start`/`$end`). */
 export function isDateColumn(column: MapColumn | undefined): boolean {
   return column?.dataType === 'Date';
 }
 
-/** Чи колонка числова: лише для неї показуються одиниці. */
+/** Whether the column is numeric: units are shown only for it. */
 export function isNumericColumn(column: MapColumn | undefined): boolean {
   return column?.dataType === 'Decimal' || column?.dataType === 'Int';
 }
 
-/** Які способи запису значення має сенс пропонувати для колонки. */
+/** Which value write methods make sense to offer for the column. */
 export function valueKindsFor(column: MapColumn | undefined): readonly ValueKind[] {
   return isLookupColumn(column) ? ValueKinds : ['Direct'];
 }
 
-/** Чому форму не можна зберегти; порожньо — можна. */
+/** Why the form cannot be saved; empty means it can. */
 export type MapFormProblem =
   | 'documentRequired'
   | 'tableRequired'
@@ -175,9 +175,9 @@ export type MapFormProblem =
   | 'filterIncomplete';
 
 /**
- * Перевірка форми до надсилання — ті самі правила, що в обробнику (§4.7.3):
- * обов'язкові `$start`/`$end` на Date-колонки, звуження — трьома значеннями разом або жодним, способи
- * Lookup — лише на Lookup-колонці, таблиця відповідностей — без порожніх пар.
+ * Pre-submit form validation: the same rules as in the handler (§4.7.3):
+ * required `$start`/`$end` on Date columns, narrowing as three values together or none, Lookup
+ * methods only on a Lookup column, the correspondence table without empty pairs.
  */
 export function validateForm(state: MapFormState, columns: readonly MapColumn[]): MapFormProblem[] {
   const problems: MapFormProblem[] = [];
@@ -249,7 +249,7 @@ function fieldInput(field: FieldRow): SourceEventFieldInput {
   };
 }
 
-/** Звуження: три значення разом або три `null` — половинчастого сервер не приймає. */
+/** Narrowing: three values together or three `null`; the server accepts no half-way. */
 function filterOf(state: MapFormState): Pick<CreateSourceEventMapRequest, 'filterAttribute' | 'filterScope' | 'filterValue'> {
   const attribute = state.filterAttribute.trim();
   const value = state.filterValue.trim();
@@ -259,7 +259,7 @@ function filterOf(state: MapFormState): Pick<CreateSourceEventMapRequest, 'filte
     : { filterAttribute: null, filterScope: null, filterValue: null };
 }
 
-/** Тіло `POST /source-event-maps`. Кличеться лише для форми без проблем (`validateForm`). */
+/** `POST /source-event-maps` body. Called only for a form without problems (`validateForm`). */
 export function toCreateRequest(sourceEntityId: number, state: MapFormState): CreateSourceEventMapRequest {
   return {
     sourceEntityId,
@@ -271,7 +271,7 @@ export function toCreateRequest(sourceEntityId: number, state: MapFormState): Cr
   };
 }
 
-/** Тіло `PUT /source-event-maps/{id}` — повна заміна, `isActive: false` — пауза. */
+/** `PUT /source-event-maps/{id}` body: full replacement, `isActive: false` is a pause. */
 export function toUpdateRequest(state: MapFormState): UpdateSourceEventMapRequest {
   return {
     volumeMode: state.volumeMode,
@@ -282,7 +282,7 @@ export function toUpdateRequest(state: MapFormState): UpdateSourceEventMapReques
   };
 }
 
-/** Тіло паузи/відновлення: той самий мапінг без жодної зміни, крім `isActive`. */
+/** Pause/resume body: the same mapping without any change except `isActive`. */
 export function toggleActiveRequest(map: SourceEventMap): UpdateSourceEventMapRequest {
   return toUpdateRequest({ ...formFromMap(map), isActive: !map.isActive });
 }

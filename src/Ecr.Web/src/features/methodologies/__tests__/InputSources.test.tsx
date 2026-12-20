@@ -5,8 +5,8 @@ import { MantineProvider } from '@mantine/core';
 import { collectorText, InputSourceCell, InputStreams, type MethodologyInputSources } from '../InputSources';
 
 /**
- * ✎ all1217-pi-data-flow (PI-FLOW v2, Q3 людини): у «Read by the script» видно, звідки поле — з PI (джерело · вид ·
- * власник › код ← атрибут) чи вводиться в документі; потоки розрахунку — з їхньою сутністю.
+ * ✎ all1217-pi-data-flow (PI-FLOW v2, human Q3): in "Read by the script" it is visible where the field comes from — PI (source · kind ·
+ * owner › code ← attribute) or entered in the document; the calculation flows — with their entity.
  */
 const Collector = {
   sourceId: 2,

@@ -10,19 +10,19 @@ import { pendingSlice, resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * `B-09`: повтор після відмови везе ЧИННУ версію рядка, а конфлікт версії має
- * вихід — «Keep mine» / «Discard mine».
+ * `B-09`: a retry after a rejection carries the CURRENT row version, and a version conflict has
+ * a way out — "Keep mine" / "Discard mine".
  *
- * ⛔ Що ламалося, живцем на стенді. `baseVersion` запам'ятовувалась у мить
- * введення (`edits.captureEdit`) і їхала такою назавжди, а `buildRequest` брав
- * її з першої правки рядка. Правка, яку сервер раз відхилив, чекала повтору зі
- * СТАРОЮ версією, хоча сусідня комірка того самого рядка вже зберіглась і
- * підняла версію: «Retry save» діставав `409` — і так при кожному натисканні.
- * А справжній конфлікт (чужа правка) взагалі не мав виходу: панель показувала
- * чуже значення, а повтор ішов тією самою старою версією.
+ * ⛔ What broke, live on the stand. `baseVersion` was remembered at the moment of
+ * input (`edits.captureEdit`) and travelled like that forever, and `buildRequest` took
+ * it from the row's first edit. An edit that the server once rejected waited for a retry with the
+ * OLD version, although a neighbouring cell of the same row had already been saved and
+ * raised the version: "Retry save" got `409` — and so on every press.
+ * And a real conflict (someone else's edit) had no way out at all: the panel showed
+ * the foreign value, while the retry went with the same old version.
  *
- * ⚠ Мок-сервер тут ПЕРЕВІРЯЄ версію, на відміну від `conflictHold.test.tsx`:
- * саме без цього стара версія й лишалась непоміченою жодним тестом.
+ * ⚠ The mock server here CHECKS the version, unlike `conflictHold.test.tsx`:
+ * without this the old version stayed unnoticed by any test.
  */
 
 vi.mock('@revolist/react-datagrid', () => ({
@@ -75,7 +75,7 @@ function column(code: string, ordinal: number): ColumnDto {
   };
 }
 
-/** Стан «сервера»: одна версія й значення рядка `r1`. */
+/** "Server" state: one version and the value of row `r1`. */
 interface ServerRow {
   version: string;
   cells: Record<string, unknown>;
@@ -83,10 +83,10 @@ interface ServerRow {
 
 let server: ServerRow;
 
-/** Скільки разів відмовити `C1` значенням `422` (тимчасова відмова). */
+/** How many times to reject `C1` with a `422` value (temporary rejection). */
 let refuseC1: number;
 
-/** Ключ і підпис рядка зрізу (за замовчуванням 
+/** Key and label of the slice row (by default
 1 / «Row one»). */
 let rowId = 'r1';
 let rowLabel: string | null = 'Row one';
@@ -127,7 +127,7 @@ function mockServer(initial: ServerRow, shown: ServerRow = initial): void {
   patches.length = 0;
   sliceReads = 0;
 
-  // ⚠ Перший зріз — те, що бачив екран; далі — те, що є на «сервері».
+  // ⚠ The first slice is what the screen saw; then — what is on the "server".
   let firstRead = true;
 
   vi.stubGlobal(
@@ -225,7 +225,7 @@ async function wait(ms: number): Promise<void> {
   });
 }
 
-/** Дебаунс 500 мс + оберт до мок-сервера. */
+/** Debounce of 500 ms + a round trip to the mock server. */
 const passDebounce = (): Promise<void> => wait(900);
 
 afterEach(() => {
@@ -248,7 +248,7 @@ describe('B-09: повтор після відмови — з чинною ве�
     await passDebounce();
     expect(patches[0]).toEqual({ baseVersion: 'v1', cells: ['C1'], status: 422 });
 
-    // Сусідня комірка того самого рядка зберігається й піднімає версію.
+    // A neighbouring cell of the same row is saved and raises the version.
     fireEvent.click(screen.getByRole('button', { name: 'edit-c2-7' }));
     await passDebounce();
     expect(patches[1]).toEqual({ baseVersion: 'v1', cells: ['C2'], status: 200 });
@@ -256,7 +256,7 @@ describe('B-09: повтор після відмови — з чинною ве�
     fireEvent.click(await screen.findByTestId('grid-retry-save'));
     await wait(300);
 
-    // ⛔ До виправлення тут їхало `v1` і сервер відповідав `409` — щоразу.
+    // ⛔ Before the fix `v1` went here and the server answered `409` — every time.
     expect(patches[2]).toEqual({ baseVersion: 'v1+', cells: ['C1'], status: 200 });
     expect(pendingSlice(Table, Period).size).toBe(0);
   });
@@ -264,7 +264,7 @@ describe('B-09: повтор після відмови — з чинною ве�
 
 describe('B-09: справжній конфлікт — моє проти чинного, і два виходи', () => {
   it('панель показує обидва значення; «Keep mine» повторює з версією від сервера й перечитує зріз', async () => {
-    // Екран бачив `v1`, а хтось уже записав 99 → `v5`.
+    // The screen saw `v1`, but someone had already written 99 → `v5`.
     mockServer({ version: 'v5', cells: { C1: 99, C2: 2 } }, { version: 'v1', cells: { C1: 1, C2: 2 } });
     show();
     await screen.findByTestId('revogrid-stub');
@@ -275,11 +275,11 @@ describe('B-09: справжній конфлікт — моє проти чин
 
     const panel = await screen.findByTestId('grid-conflict');
 
-    // ⚠ Каталог у тестах порожній: `t()` віддає `⟦ключ (параметри)⟧`, тож
-    // значення видно саме як параметри підпису.
+    // ⚠ The catalog is empty in the tests: `t()` returns `⟦key (parameters)⟧`, so the
+    // value is visible exactly as the label's parameters.
     expect(panel.textContent).toContain('yours=42');
     expect(panel.textContent).toContain('value=99');
-    // AC-1: ключ рядка не показується; підпис «Row one» з даних зрізу.
+    // AC-1: the row key is not shown; the label "Row one" comes from the slice data.
     expect(panel.textContent).toContain('row=Row one');
     expect(panel.textContent).toContain('column=Header C1');
 
@@ -301,14 +301,14 @@ describe('B-09: справжній конфлікт — моє проти чин
     fireEvent.click(screen.getByRole('button', { name: 'edit-c1-42' }));
     await passDebounce();
 
-    // AC-2 (doc-flow-ui-polish): відмова конфлікту показує банер «не збережено» до рішення людини.
+    // AC-2 (doc-flow-ui-polish): a conflict rejection shows the "not saved" banner until the person decides.
     expect(await screen.findByText('⟦grid.saveError⟧')).toBeTruthy();
     fireEvent.click(await screen.findByTestId('grid-conflict-discard'));
     await wait(300);
 
-    // …а після «Discard mine» правки немає, тож і банер відмови («The server rejected / NOT SAVED») зникає.
+    // …and after "Discard mine" there is no edit, so the rejection banner ("The server rejected / NOT SAVED") disappears too.
     expect(screen.queryByText('⟦grid.saveError⟧')).toBeNull();
-    // fx-discard-chip: і чип «Not saved» над сіткою гасне — незбережених комірок не лишилось.
+    // fx-discard-chip: and the "Not saved" chip above the grid goes out too — no unsaved cells remain.
     expect(screen.queryByText('⟦grid.saveFailedMark⟧')).toBeNull();
     expect(document.querySelector('[data-save-status="error"]')).toBeNull();
     expect(patches).toHaveLength(1);

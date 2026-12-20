@@ -9,31 +9,31 @@ import {
 } from '../SheetTables';
 
 /**
- * Сітки аркуша монтуються за прокруткою, а не всі одразу.
+ * Sheet grids mount on scroll, not all at once.
  *
- * ⛔ Що тут тримається закритим. Документ чинного розміру — 91 таблиця на
- * аркуші (`Ecr.DataGen/DistributionProfile.cs`), а оператор бачить одночасно
- * одну-дві. До цієї картки `tables.map` монтував УСІ 91 `DocumentGrid`, і
- * кожен із них одразу йшов по власний зріз — найважчий регулярний запит
- * системи (`GetTableSliceHandler`, бюджет p95 1.5 с на 500×60).
+ * ⛔ What is held closed here. A document of the actual size has 91 tables per
+ * sheet (`Ecr.DataGen/DistributionProfile.cs`), while the operator sees one or
+ * two at a time. Before this card `tables.map` mounted ALL 91 `DocumentGrid`s, and
+ * each of them immediately went for its own slice - the heaviest regular request
+ * in the system (`GetTableSliceHandler`, p95 budget 1.5 s at 500x60).
  *
- * ⛔ ЧОМУ ТУТ ТРИ ПЕРЕВІРКИ, А НЕ ОДНА. Механізм ламається трьома різними
- * способами, і кожен із них виглядає як робочий код:
- *   1. монтувати все одразу — тоді лінивість лише на словах;
- *   2. дати заглушці нульову (чи дрібну) висоту — тоді 91 слот схлопується в
- *      один екран, спостерігач бачить їх усі й монтується знову все; саме ця
- *      помилка найпоширеніша в цьому патерні, і зовні вона НЕ ВИДНА;
- *   3. розмонтовувати те, що поїхало геть, — тоді мовчки гинуть незбережені
- *      правки, історія Undo/Redo і виділення, а повернення прокрутки коштує
- *      ще одного запиту зрізу.
+ * ⛔ WHY THREE CHECKS HERE, NOT ONE. The mechanism breaks in three different
+ * ways, and each of them looks like working code:
+ *   1. mount everything at once - then lazy is lazy only in words;
+ *   2. give the placeholder zero (or small) height - then 91 slots collapse into
+ *      one screen, the observer sees them all and everything mounts again; this
+ *      mistake is the most common in this pattern, and from outside it is NOT VISIBLE;
+ *   3. unmount what scrolled away - then unsaved edits, Undo/Redo history and
+ *      selection silently die, and scrolling back costs
+ *      another slice request.
  *
- * ⚠ `DocumentGrid` підмінений: тут перевіряється РІШЕННЯ про монтування, а не
- * сітка. Справжній `DocumentGrid` тягне `RevoGrid` і йде по зріз — тобто
- * перевірка вимірювала б чужу поведінку і падала б із чужих причин.
+ * ⚠ `DocumentGrid` is replaced: what is checked here is the mounting DECISION, not
+ * the grid. The real `DocumentGrid` pulls in `RevoGrid` and goes for a slice - so
+ * the check would measure someone else's behaviour and fail for someone else's reasons.
  *
- * ⚠ Спостерігач теж підмінений — і саме тому, що заглушка з `src/test/setup.ts`
- * інертна за побудовою: у jsdom немає розкладки, і «що видно» там не визначено
- * зовсім. Подію перетину тут задає сам тест, поіменно.
+ * ⚠ The observer is replaced too - precisely because the stub from `src/test/setup.ts`
+ * is inert by construction: jsdom has no layout, and "what is visible" is not defined
+ * there at all. The test itself sets the intersection event, by name.
  */
 vi.mock('@/features/grid/DocumentGrid', () => ({
   DocumentGrid: ({ tableInstanceId }: { tableInstanceId: number }) => (
@@ -41,23 +41,23 @@ vi.mock('@/features/grid/DocumentGrid', () => ({
   ),
 }));
 
-/** Скільки таблиць у документі чинного розміру. */
+/** How many tables in a document of the actual size. */
 const TablesPerSheet = 91;
 
 interface ObserverProbe {
   readonly observed: () => Element[];
-  /** Повідомляє спостерігачів про появу вузлів із цими `tableInstanceId`. */
+  /** Notifies observers that nodes with these `tableInstanceId`s appeared. */
   readonly appear: (ids: readonly number[]) => void;
   readonly disconnects: () => number;
 }
 
 /**
- * Підміна `IntersectionObserver`, якою керує тест.
+ * A replacement for `IntersectionObserver` driven by the test.
  *
- * ⚠ Живих екземплярів може бути кілька: компонент створює спостерігача
- * НАНОВО на кожну зміну складу змонтованих (так він добирає слоти, що доїхали
- * у видиму область після зсуву розмітки). Тому `appear` розсилає подію всім
- * живим — так само, як це зробив би браузер.
+ * ⚠ There can be several live instances: the component creates an observer
+ * ANEW on every change of the mounted set (this is how it picks up slots that moved
+ * into the visible area after a layout shift). So `appear` sends the event to all
+ * live ones - the same as a browser would.
  */
 function installObserver(): ObserverProbe {
   const live = new Set<{ targets: Set<Element>; notify: IntersectionObserverCallback }>();
@@ -120,12 +120,12 @@ function installObserver(): ObserverProbe {
 }
 
 /**
- * `tableInstanceId` таблиці за порядковим номером.
+ * `tableInstanceId` of a table by ordinal number.
  *
- * ⚠ Окрема функція, а не `tables[i].tableInstanceId`: під
- * `noUncheckedIndexedAccess` кожне таке звертання довелося б розкривати `!`
- * або перевіркою на `undefined`, і сам тест читався б гірше за те, що він
- * перевіряє.
+ * ⚠ A separate function, not `tables[i].tableInstanceId`: under
+ * `noUncheckedIndexedAccess` every such access would have to be unwrapped with `!`
+ * or an `undefined` check, and the test itself would read worse than what it
+ * verifies.
  */
 function idAt(index: number): number {
   return 1000 + index;
@@ -173,24 +173,24 @@ describe('SheetTables монтує сітки за прокруткою', () => 
   it('до першої появи слота не монтує ЖОДНОЇ сітки, але показує всі заголовки', () => {
     renderSheet();
 
-    // ⛔ Саме нуль, а не «менше за 91»: доки спостерігач не сказав, що щось
-    // видно, видимого немає нічого, і будь-яка змонтована сітка тут — це
-    // запит зрізу, якого ніхто не просив.
+    // ⛔ Exactly zero, not "fewer than 91": until the observer has said something is
+    // visible, nothing is visible, and any mounted grid here is
+    // a slice request nobody asked for.
     expect(document.querySelectorAll('[data-testid^="grid-"]')).toHaveLength(0);
 
-    // ⚠ Заголовки — навпаки, ВСІ: інакше прокрутка сторінкою заглушок
-    // безглузда, і розмір документа з екрана не видно.
+    // ⚠ Headers, on the contrary, ALL of them: otherwise scrolling a page of placeholders
+    // is pointless, and the document size is not visible from the screen.
     expect(screen.getAllByText(/^Table \d+$/)).toHaveLength(TablesPerSheet);
 
-    // ⚠ Слот є на кожну таблицю (розмір сторінки видно) і кожен спостерігається.
+    // ⚠ There is a slot for every table (the page size is visible) and each one is observed.
     expect(document.querySelectorAll(`[${TableSlotAttribute}]`)).toHaveLength(TablesPerSheet);
     expect(probe.observed()).toHaveLength(TablesPerSheet);
   });
 
   /**
-   * ⛔ `X-39`: живцем — ~90 однакових мерехтливих смуг без жодного слова, що
-   * читалися як «сторінка зависла». Заглушка каже, що станеться, і не
-   * мерехтить: чекати там нема на що, доки таблицю не прогорнули.
+   * ⛔ `X-39`: live - ~90 identical flickering stripes without a word, which
+   * read as "the page hung". The placeholder says what will happen and does not
+   * flicker: there is nothing to wait for until the table is scrolled to.
    */
   it('кожна ще не змонтована таблиця каже, що завантажиться при прокрутці, і не мерехтить', () => {
     renderSheet();
@@ -209,9 +209,9 @@ describe('SheetTables монтує сітки за прокруткою', () => 
 
     const slots = [...document.querySelectorAll<HTMLElement>(`[${TableSlotAttribute}]`)];
 
-    // ⛔ Це і є та сама «найпоширеніша помилка патерну»: заглушки нульової
-    // висоти складаються в один екран, спостерігач повідомляє про всі 91
-    // одразу — і лінива сторінка поводиться як нелінива, не подаючи знаку.
+    // ⛔ This is exactly that "most common mistake of the pattern": placeholders of zero
+    // height stack into one screen, the observer reports all 91
+    // at once - and the lazy page behaves as non-lazy, giving no sign.
     expect(slots).not.toHaveLength(0);
     for (const slot of slots) {
       expect(slot.style.minHeight).toBe(TableSlotMinHeight);
@@ -227,13 +227,13 @@ describe('SheetTables монтує сітки за прокруткою', () => 
     expect(screen.getByTestId(`grid-${String(idAt(1))}`)).toBeDefined();
     expect(document.querySelectorAll('[data-testid^="grid-"]')).toHaveLength(2);
 
-    // ⚠ Слот змонтованої таблиці більше не спостерігається: він своє відпрацював.
+    // ⚠ The slot of a mounted table is no longer observed: it has done its job.
     expect(probe.observed()).toHaveLength(TablesPerSheet - 2);
 
-    // ⛔ Рівно цими селекторами рахує змонтовані сітки замір на живому стенді
-    // (`e2e/lazyTables.spec.ts`). React віддає булеве значення `data-*`
-    // рядком — але якщо це колись зміниться, замір мовчки почав би рахувати
-    // нуль і друкувати «лінивість ідеальна». Хай падає ТУТ і одразу.
+    // ⛔ Exactly these selectors are used to count mounted grids by the measurement on the live stand
+    // (`e2e/lazyTables.spec.ts`). React renders a boolean `data-*` value as a
+    // string - but if that ever changes, the measurement would silently start counting
+    // zero and print "laziness is perfect". Let it fail HERE and immediately.
     expect(document.querySelectorAll('[data-table-mounted="true"]')).toHaveLength(2);
     expect(document.querySelectorAll('[data-table-mounted="false"]')).toHaveLength(
       TablesPerSheet - 2,
@@ -246,9 +246,9 @@ describe('SheetTables монтує сітки за прокруткою', () => 
     probe.appear([idAt(0)]);
     probe.appear([idAt(50)]);
 
-    // ⛔ Перша сітка НЕ зникає. У ній живе те, чого немає більше ніде:
-    // незбережені правки, підтверджені значення, історія Undo/Redo (≥50
-    // кроків — `B21` §12), виділення. Розмонтування викинуло б це мовчки.
+    // ⛔ The first grid does NOT disappear. It holds what exists nowhere else:
+    // unsaved edits, confirmed values, Undo/Redo history (>=50
+    // steps - `B21` §12), selection. Unmounting would throw this away silently.
     expect(screen.getByTestId(`grid-${String(idAt(0))}`)).toBeDefined();
     expect(screen.getByTestId(`grid-${String(idAt(50))}`)).toBeDefined();
     expect(document.querySelectorAll('[data-testid^="grid-"]')).toHaveLength(2);
@@ -260,9 +260,9 @@ describe('SheetTables монтує сітки за прокруткою', () => 
     probe.appear([idAt(0)]);
     const afterFirst = probe.disconnects();
 
-    // ⚠ Та сама таблиця вдруге: множина змонтованих не змінюється, отже не
-    // змінюється і стан — а без цієї умови кожне спрацювання спостерігача
-    // давало б новий `Set`, новий рендер і нового спостерігача по колу.
+    // ⚠ The same table a second time: the mounted set does not change, hence
+    // the state does not change either - and without this condition every observer
+    // firing would produce a new `Set`, a new render and a new observer, in a loop.
     probe.appear([idAt(0)]);
 
     expect(probe.disconnects()).toBe(afterFirst);

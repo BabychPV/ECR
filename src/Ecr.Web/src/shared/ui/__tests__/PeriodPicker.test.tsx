@@ -4,15 +4,15 @@ import { PeriodPicker } from '@/shared/ui/PeriodPicker';
 import { renderWithMantine } from '@/test/render';
 
 /**
- * `PeriodPicker` (UI-06, `docs/build/DIRECTIVE-15-FRONTEND.md:129`; той самий
- * пункт — `DIRECTIVE-14-UIUX.md` U.3).
+ * `PeriodPicker` (UI-06, `docs/build/DIRECTIVE-15-FRONTEND.md:129`; the same
+ * item — `DIRECTIVE-14-UIUX.md` U.3).
  *
- * ⛔ Замінює `NumberInput` із написом `Period: 202609` у `DocumentsPage` і
- * `DocumentPage` (`DIRECTIVE-14-UIUX.md:110-112`). Перевіряється ПОВЕДІНКА:
- * (1) пряме введення `periodKey` працює так само, як у старого поля — той
- * самий підпис `documents.period`, той самий формат числа `YYYYMM`;
- * (2) стрілки крокують КАЛЕНДАРЕМ, а не `periodKey ± 1` (`R-A6`) — грудень
- * веде в січень наступного року, не в невалідний `…13`.
+ * ⛔ Replaces the `NumberInput` labelled `Period: 202609` in `DocumentsPage` and
+ * `DocumentPage` (`DIRECTIVE-14-UIUX.md:110-112`). BEHAVIOUR is checked:
+ * (1) direct entry of `periodKey` works the same as in the old field — the same
+ * `documents.period` label, the same `YYYYMM` number format;
+ * (2) the arrows step by CALENDAR, not `periodKey ± 1` (`R-A6`) — December
+ * leads to January of the next year, not to the invalid `…13`.
  */
 
 afterEach(() => {
@@ -69,10 +69,10 @@ describe('PeriodPicker: стрілки крокують КАЛЕНДАРЕМ (R-
       fireEvent.click(screen.getByRole('button', { name: '⟦period.next⟧' }));
 
       /*
-       * ⛔ Мутаційний доказ: поверніть `shiftPeriod` до `value + delta` —
-       * клік дасть `onChange(202513)` (невалідний periodKey), і цей рядок
-       * почервоніє. Саме цей дефект описує DIRECTIVE-14-UIUX.md:110-112 і
-       * забороняє R-A6.
+       * ⛔ Mutation proof: return `shiftPeriod` to `value + delta` —
+       * the click would give `onChange(202513)` (invalid periodKey), and this line
+       * would turn red. This is exactly the defect described by DIRECTIVE-14-UIUX.md:110-112 and
+       * forbidden by R-A6.
        */
       expect(onChange).toHaveBeenCalledWith(202601);
       expect(onChange).not.toHaveBeenCalledWith(202513);
@@ -129,36 +129,36 @@ describe('PeriodPicker: стрілки крокують КАЛЕНДАРЕМ (R-
 });
 
 /**
- * Корінь дефекту `e2e/keyboardPath.spec.ts:39` (прогін 2026-09-22, 28/29,
- * `keyboardPath.spec.ts:101`): `page.getByLabel(/Period|Період/i).first()`
- * резолвиться НЕ в поле вводу, а в кнопку «‹» (`period.previous`). Обидва
- * aria-label стрілок теж містять підрядок «period» («Previous period»/«Next
- * period», `Sql/09-seed.sql:1214-1215`), а тест вище (рядок 100-108) уже
- * доводить: коли `value === null` (документи одразу після входу, період ще
- * не обрано), ОБИДВІ стрілки вимкнені. Вимкнений елемент не є «focusable
- * area» (HTML-специфікація) — `target.focus()` на ньому фокус НЕ переставляє,
- * і перевірка `expectFocusRing` падала «фокус на <body>»: не тому, що поле
- * недоступне з клавіатури, а тому що локатор резолвився не в поле.
+ * Root of the defect `e2e/keyboardPath.spec.ts:39` (run 2026-09-22, 28/29,
+ * `keyboardPath.spec.ts:101`): `page.getByLabel(/Period|Period/i).first()`
+ * resolves NOT to the input field but to the «‹» button (`period.previous`). Both
+ * arrow aria-labels also contain the substring «period» («Previous period»/«Next
+ * period», `Sql/09-seed.sql:1214-1215`), and the test above (line 100-108) already
+ * proves: when `value === null` (documents right after login, period not yet
+ * chosen), BOTH arrows are disabled. A disabled element is not a «focusable
+ * area» (HTML specification) — `target.focus()` on it does NOT move focus,
+ * and the `expectFocusRing` check failed with «focus on <body>»: not because the field
+ * is unreachable from the keyboard, but because the locator resolved to something other than the field.
  *
- * Той самий клас дефекту вже описаний у файлі для `Password`
- * (`e2e/keyboardPath.spec.ts:256-261`): кнопка-тумблер видимості пароля теж
- * мала aria-label із підрядком «password». Фікс той самий: звузити пошук до
- * ролі `textbox` — `NumberInput` рендерить `<input type="text">`
- * (роль `textbox`), `ActionIcon` — `<button>` (роль `button`), тож роль
- * однозначно відкидає обидві стрілки.
+ * The same class of defect is already described in the file for `Password`
+ * (`e2e/keyboardPath.spec.ts:256-261`): the password visibility toggle button also
+ * had an aria-label with the substring «password». The fix is the same: narrow the search to
+ * the `textbox` role — `NumberInput` renders `<input type="text">`
+ * (role `textbox`), `ActionIcon` — `<button>` (role `button`), so the role
+ * unambiguously rejects both arrows.
  */
 describe('PeriodPicker: e2e/keyboardPath.spec.ts:101 — локатор поля не має плутати його зі стрілками', () => {
   it('getAllByLabelText(/period/i) без ролі повертає П\'ЯТЬ елементів, коли період не обрано', () => {
     renderWithMantine(<PeriodPicker value={null} onChange={vi.fn()} />);
 
-    // ⛔ Це й є пастка, у яку впав старий e2e-локатор: три елементи, а не
-    // один, — обидві стрілки й поле водночас підпадають під /period/i.
-    // ⚠ Порядок цього масиву НЕ відтворює порядок DOM (RTL спершу повертає
-    // елементи, знайдені через асоціацію з `<label>`, і лише потім —
-    // знайдені через `aria-label`), тому індекс `[0]` тут навмисно не
-    // перевіряється: наступний тест бере справжній DOM-порядок напряму.
-    // ✎ UI-13: ще двоє — група контрола (`period.group`) і кнопка сітки
-    // (`period.choose`); роль `textbox` і далі однозначна.
+    // ⛔ This is the trap the old e2e locator fell into: three elements, not
+    // one — both arrows and the field at once match /period/i.
+    // ⚠ The order of this array does NOT reproduce the DOM order (RTL first returns
+    // elements found via association with `<label>`, and only then —
+    // those found via `aria-label`), so index `[0]` is deliberately not
+    // checked here: the next test takes the real DOM order directly.
+    // ✎ UI-13: two more — the control group (`period.group`) and the grid button
+    // (`period.choose`); the `textbox` role is still unambiguous.
     expect(screen.getAllByLabelText(/period/i)).toHaveLength(5);
     expect(screen.getAllByRole('textbox', { name: /period/i })).toHaveLength(1);
   });
@@ -169,10 +169,10 @@ describe('PeriodPicker: e2e/keyboardPath.spec.ts:101 — локатор поля
     const previousButton = screen.getByRole('button', { name: '⟦period.previous⟧' });
     const field = screen.getByRole('textbox', { name: /period/i });
 
-    // `DOCUMENT_POSITION_FOLLOWING`: `field` йде ПІСЛЯ `previousButton` у
-    // документі — саме в такому порядку Playwright обходить DOM для
-    // `getByLabel(...).first()` (на відміну від `getAllByLabelText` вище,
-    // Playwright не розрізняє джерело accessible name — лише порядок DOM).
+    // `DOCUMENT_POSITION_FOLLOWING`: `field` comes AFTER `previousButton` in the
+    // document — this is the order in which Playwright walks the DOM for
+    // `getByLabel(...).first()` (unlike `getAllByLabelText` above,
+    // Playwright does not distinguish the source of the accessible name — only DOM order).
     const fieldFollowsButton = Boolean(
       previousButton.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING,
     );
@@ -182,19 +182,19 @@ describe('PeriodPicker: e2e/keyboardPath.spec.ts:101 — локатор поля
   it('мутаційний доказ: перший у DOM-порядку елемент — вимкнена кнопка «previous», і вона НЕ приймає programmatic-фокус', () => {
     renderWithMantine(<PeriodPicker value={null} onChange={vi.fn()} />);
 
-    // Те, у що фактично резолвиться `page.getByLabel(/Period|Період/i).first()`
-    // до фіксу: перший елемент з підрядком «period» у мітці за DOM-порядком.
+    // What `page.getByLabel(/Period|Period/i).first()` actually resolves to
+    // before the fix: the first element with the substring «period» in its label in DOM order.
     const previousButton = screen.getByRole('button', { name: '⟦period.previous⟧' });
     expect(previousButton).toHaveProperty('disabled', true);
 
     expect(document.activeElement).toBe(document.body);
     previousButton.focus();
 
-    // ⛔ Рядок, що ловить регресію самого припущення тесту: якби стрілку
-    // випадково зробили фокусованою (прибрали `disabled` без зміни причини
-    // дефекту), `.focus()` спрацював би, `activeElement` змінився б на
-    // `previousButton`, і це порівняння почервоніло б — сигналізуючи, що
-    // сценарій вище вже не відтворює те, що зловив e2e ("фокус на <body>").
+    // ⛔ A line that catches a regression of the test's own assumption: if the arrow
+    // were accidentally made focusable (`disabled` removed without changing the cause
+    // of the defect), `.focus()` would work, `activeElement` would change to
+    // `previousButton`, and this comparison would turn red — signalling that
+    // the scenario above no longer reproduces what the e2e caught ("focus on <body>").
     expect(document.activeElement).toBe(document.body);
     expect(document.activeElement).not.toBe(previousButton);
   });
@@ -208,11 +208,11 @@ describe('PeriodPicker: e2e/keyboardPath.spec.ts:101 — локатор поля
     expect(document.activeElement).not.toBe(field);
     field.focus();
 
-    // ⛔ Мутаційний доказ: поверніть локатор `e2e/keyboardPath.spec.ts:101`
-    // до `getByLabel(...).first()` — тест вище («мутаційний доказ: перший у
-    // DOM-порядку...») прямо показує, чому це червоніє: перший елемент за
-    // DOM-порядком — вимкнена кнопка «previous», а не це поле, і фокус на
-    // нього programmatically ніколи не потрапляє.
+    // ⛔ Mutation proof: return the locator `e2e/keyboardPath.spec.ts:101`
+    // to `getByLabel(...).first()` — the test above («mutation proof: first in
+    // DOM order...») shows directly why this turns red: the first element in
+    // DOM order is the disabled «previous» button, not this field, and focus
+    // never reaches it programmatically.
     expect(document.activeElement).toBe(field);
   });
 });

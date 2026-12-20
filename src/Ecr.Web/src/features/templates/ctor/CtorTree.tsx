@@ -10,7 +10,7 @@ import './ctor.css';
 export const tableNameOf = (table: TemplateTable): string => localized(table.nameL10n) || table.code;
 export const sheetNameOf = (sheet: TemplateSheet): string => localized(sheet.nameL10n) || sheet.code;
 
-/** Видимий рядок дерева: корінь версії, аркуш або таблиця. */
+/** A visible tree row: the version root, a sheet or a table. */
 type TreeRow =
   | { readonly key: string; readonly node: CtorNode; readonly level: 1; readonly kind: 'root' }
   | { readonly key: string; readonly node: CtorNode; readonly level: 1; readonly kind: 'sheet'; readonly sheet: TemplateSheet; readonly no: number; readonly total: number; readonly expanded: boolean }
@@ -26,16 +26,16 @@ export interface CtorTreeProps {
 }
 
 /**
- * Дерево «Structure» конструктора версії (`UI-36`): корінь версії → аркуш → таблиця,
- * з пошуком «Find a table».
+ * The "Structure" tree of the version constructor (`UI-36`): the version root → a sheet → a table,
+ * with the "Find a table" search.
  *
- * ⚠ Макет (`screens-templates.js`) малює ще й групи таблиць («1 · STATIONARY
- * COMBUSTION»), але в структурі версії поля групи немає (D15-06): дерево плоске
- * за аркушами. Позначок помилок біля таблиць теж немає — перелік проблем
- * публікації сервер віддає лише на спробу опублікувати (`PublishProblemsAlert`).
+ * ⚠ The mockup (`screens-templates.js`) also draws table groups ("1 · STATIONARY
+ * COMBUSTION"), but the version structure has no group field (D15-06): the tree is flat
+ * by sheets. There are no error marks near tables either — the publication problem list
+ * is returned by the server only on a publish attempt (`PublishProblemsAlert`).
  *
- * Клавіатура — патерн WAI-ARIA tree: ↑/↓/Home/End між видимими рядками,
- * → розгортає аркуш, ← згортає (або веде з таблиці на її аркуш), Enter/Space вибирає.
+ * The keyboard — the WAI-ARIA tree pattern: ↑/↓/Home/End between visible rows,
+ * → expands a sheet, ← collapses (or leads from a table to its sheet), Enter/Space selects.
  */
 export function CtorTree({ id, structure, version, selected, onSelect, hidden = false }: CtorTreeProps): JSX.Element {
   const [query, setQuery] = useState('');
@@ -45,12 +45,12 @@ export function CtorTree({ id, structure, version, selected, onSelect, hidden = 
       : selected.kind === 'table'
         ? structure.sheets.find((sheet) => sheet.tables.some((table) => table.id === selected.id))?.code
         : undefined;
-  // ⚠ Розгорнуто: аркуш вибраного вузла + те, що людина розгорнула сама.
+  // ⚠ Expanded: the sheet of the chosen node + what the person expanded themselves.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(selectedSheet === undefined ? [] : [selectedSheet]));
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const tree = useRef<HTMLDivElement>(null);
 
-  // Вибір прийшов з адреси чи з робочої області (клац по таблиці аркуша) — його аркуш розгорнутий.
+  // The choice came from the address or from the workspace (a click on a sheet table) — its sheet is expanded.
   useEffect(() => {
     if (selectedSheet !== undefined) setExpanded((prev) => (prev.has(selectedSheet) ? prev : new Set([...prev, selectedSheet])));
   }, [selectedSheet]);
@@ -61,7 +61,7 @@ export function CtorTree({ id, structure, version, selected, onSelect, hidden = 
   const rows = useMemo<TreeRow[]>(() => {
     const out: TreeRow[] = [{ key: 'root', node: { kind: 'root' }, level: 1, kind: 'root' }];
     for (const { sheet, sheetNo, tables } of filtered) {
-      // Під час пошуку збіги видно одразу — інакше людина шукала б їх удруге.
+      // During a search matches are visible at once — otherwise the person would search for them a second time.
       const open = searching || expanded.has(sheet.code);
       out.push({ key: `s:${sheet.code}`, node: { kind: 'sheet', code: sheet.code }, level: 1, kind: 'sheet', sheet, no: sheetNo, total: sheet.tables.length, expanded: open });
       if (open) {
@@ -207,7 +207,7 @@ export function CtorTree({ id, structure, version, selected, onSelect, hidden = 
                   title={`${name} · ${row.sheet.code}`}
                   onClick={() => {
                     setActiveKey(row.key);
-                    // Перший клац вибирає й розгортає; клац по вже вибраному аркушу згортає/розгортає.
+                    // The first click selects and expands; a click on an already chosen sheet collapses/expands.
                     if (!searching) toggle(row.sheet.code, row.key !== selectedKey || !row.expanded);
                     onSelect(row.node);
                   }}
@@ -216,8 +216,8 @@ export function CtorTree({ id, structure, version, selected, onSelect, hidden = 
                     <Icon path="M9 6l6 6-6 6" size={12} />
                   </span>
                   <span className="ecr-tnav-name">{name}</span>
-                  {/* ⚠ Прапорець `isVisible` — із самої структури версії (адміністратору шаблону
-                      її показують повністю); числа поруч — кількість таблиць з тієї ж відповіді. */}
+                  {/* ⚠ The `isVisible` flag is from the version structure itself (the template administrator
+                      sees it in full); the numbers next to it are the number of tables from the same response. */}
                   {!row.sheet.isVisible && <span className="ecr-ctor-hidden">{t('version.hidden')}</span>}
                   <span className="ecr-ctor-total" aria-label={t('ctor.tablesCount', { count: row.total })}>
                     {row.total}

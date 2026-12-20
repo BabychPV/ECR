@@ -1,11 +1,11 @@
 import type { ValidationResultResponse } from '@/api/types';
 
 /**
- * ✎ UAT 08.11 (d4, F13-p209): КОЛИ була показана перевірка — для порожнього переліку Issues.
+ * ✎ UAT 08.11 (d4, F13-p209): WHEN the validation was shown — for an empty Issues list.
  *
- * Свіжий прогін у цій вкладці — момент із відповіді сервера (`validatedAt`), інакше момент завершення запиту.
- * Збережений результат — `validatedAt` з `GET …/validation` (раніше сервер його не віддавав, і порожній перелік
- * казав «нічого не знайдено», не кажучи коли). `validated: false` — перевірки не було, моменту немає.
+ * A fresh run in this tab — the moment from the server response (`validatedAt`), otherwise the moment the request completed.
+ * A saved result — `validatedAt` from `GET …/validation` (the server used not to return it, and an empty list
+ * said "nothing found" without saying when). `validated: false` — there was no validation, no moment.
  */
 export function validationCheckedAt(
   fresh: { readonly result: ValidationResultResponse; readonly at: Date } | null,

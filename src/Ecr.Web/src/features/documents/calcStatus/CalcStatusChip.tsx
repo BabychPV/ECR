@@ -13,36 +13,36 @@ export { CalcStatusPollMs } from './useDocumentCalcStatus';
 interface CalcStatusChipProps {
   readonly documentId: number;
   readonly periodKey: number;
-  /** Запас із картки (до відповіді `calc-status`). */
+  /** Fallback from the card (before the `calc-status` response). */
   readonly card: CardStaleness;
   readonly local: LocalRecalc;
-  /** «Recalculate» / «Retry» — та сама дія, що в «More» і F9; `null` — ролі її не дано. */
+  /** «Recalculate» / «Retry» — the same action as in «More» and F9; `null` — the role does not have it. */
   readonly recalculate: { readonly run: () => void; readonly loading: boolean; readonly blockedReason: string | null } | null;
   /**
-   * ✎ DOCUX (живий прохід 27.11): у рядку повідомлень є проблеми розрахунку (рядки не пораховано, помилки формул). Прогін
-   * ЗАВЕРШИВСЯ, але не чисто: чип «Calculated with issues» (тон попередження) замість «✓ Calculated» — і рядок, і чип кажуть
-   * одне.
+   * ✎ DOCUX (live pass 27.11): the messages row has calculation problems (rows not calculated, formula errors). The run
+   * FINISHED, but not cleanly: the chip «Calculated with issues» (warning tone) instead of «✓ Calculated» — and the row and the chip say
+   * the same thing.
    */
   readonly issues?: boolean;
   /**
-   * ✎ submitted-months AC-4: перелік проблем розрахунку ще вантажиться — «✓ Calculated» було б неправдою (проблеми можуть
-   * бути), тому чип «актуально» мовчить, доки відповідь не прийшла. Стани «застаріло / у черзі / помилка» — правдиві й без неї.
+   * ✎ submitted-months AC-4: the list of calculation problems is still loading — «✓ Calculated» would be untrue (there may be
+   * problems), so the «up to date» chip stays silent until the response arrives. The states «stale / queued / error» are truthful without it.
    */
   readonly issuesPending?: boolean;
   /**
-   * ✎ recalc-window (рішення людини 12.12): чернетку активного аркуша перераховано в місяці, закритому для вводу, — рядок
-   * довідки чипа (той самий факт, що позначка біля банера; картка документа, `sheets[].recalculatedAfterInputClosed`).
+   * ✎ recalc-window (human's decision 12.12): a draft of an active sheet was recalculated in a month closed for input — the chip's
+   * help line (the same fact as the mark near the banner; document card, `sheets[].recalculatedAfterInputClosed`).
    */
   readonly recalculatedAfterInputClosed?: boolean;
-  /** ✎ doc-header-redesign (макет v5): підпис факту перед чипом («Last calculation:»); немає чипа — немає й підпису. */
+  /** ✎ doc-header-redesign (mockup v5): label of the fact before the chip («Last calculation:»); no chip — no label either. */
   readonly label?: string;
-  /** ✎ doc-head-a2: актуальний розрахунок без проблем — чипа немає (шапка мовчить про звичайне). */
+  /** ✎ doc-head-a2: an up-to-date calculation without problems — no chip (the header stays silent about the ordinary). */
   readonly quiet?: boolean;
 }
 
 const short = (periodKey: number): string => formatMonthName(periodKey % 100).slice(0, 3);
 
-/** Довідка про застарілі місяці, яких перерахувати не можна (Q3) — ключі літералами. */
+/** Help about stale months that cannot be recalculated (Q3) — keys as literals. */
 function lockedNote(reason: LockedReason, months: string): string {
   switch (reason) {
     case 'approved':
@@ -52,7 +52,7 @@ function lockedNote(reason: LockedReason, months: string): string {
     case 'archived':
       return t('calcStatus.archivedMonths', { months });
     case 'closed':
-      // ✎ recalc-window (рішення людини 12.12): закритий місяць «не перераховується» лише ПОЗА вікном проєкту.
+      // ✎ recalc-window (human's decision 12.12): a closed month is «not recalculated» only OUTSIDE the project window.
       return t('calcStatus.windowClosedMonths', { months });
   }
 }
@@ -65,7 +65,7 @@ function notesOf(view: CalcStatusView): string[] {
   });
 }
 
-/** Хто поставив задачу: «· automatic», «· after a source change», «· scheduled», «· started by X». */
+/** Who set the task: «· automatic», «· after a source change», «· scheduled», «· started by X». */
 function originText(origin: JobOrigin | null): string {
   if (origin === null) return '';
   if (origin.kind === 'auto') return ` · ${t('calcStatus.kind.auto')}`;
@@ -76,12 +76,12 @@ function originText(origin: JobOrigin | null): string {
 }
 
 /**
- * ✎ DOCUX L4 (§3.2 плану; рішення людини Q2, Q3, Q5): ОДИН чип розрахунку в рядку стану — «Calculated 14:02» /
+ * ✎ DOCUX L4 (§3.2 of the plan; human's decisions Q2, Q3, Q5): ONE calculation chip in the status row — «Calculated 14:02» /
  * «Results out of date · Recalculate» / «Queued · position 3» / «Recalculating · Mar (3 of 9) · automatic» /
- * «Recalculation failed · Retry» (код і кореляція для підтримки — в ⓘ). Закриті / затверджені / не відкриті застарілі
- * місяці — сіра довідка поруч, не попередження.
+ * «Recalculation failed · Retry» (code and correlation for support — in ⓘ). Closed / approved / unopened stale
+ * months — a grey help note next to it, not a warning.
  *
- * Стан — із сервера (`calc-status`): переживає перезавантаження, показує свої й чужі задачі, тихий автоперерахунок (Q2).
+ * State — from the server (`calc-status`): survives a reload, shows own and others' tasks, quiet auto-recalculation (Q2).
  */
 export function CalcStatusChip({
   documentId,
@@ -96,7 +96,7 @@ export function CalcStatusChip({
   quiet = false,
 }: CalcStatusChipProps): JSX.Element | null {
   const server = useDocumentCalcStatus(documentId, periodKey, local.queued || local.running);
-  // Пояснення — опис чипа (`aria-describedby`), не частина назви: «Recalculate» лишається назвою лише кнопки дії.
+  // The explanation is the chip description (`aria-describedby`), not part of the name: «Recalculate» remains the name of the action button only.
   const detailId = useId();
   const view = calcStatusOf(server, card, local);
   const { status } = view;
@@ -106,10 +106,10 @@ export function CalcStatusChip({
     : notesOf(view);
   if (status.kind === 'unknown' && notes.length === 0) return null;
   if (status.kind === 'upToDate' && issuesPending && notes.length === 0) return null;
-  // ✎ doc-head-a2 (макет A″): «✓ Calculated 10:42» — звичайний стан, у шапці його не видно; чип — лише коли щось не так.
+  // ✎ doc-head-a2 (mockup A″): «✓ Calculated 10:42» — the ordinary state, not visible in the header; the chip — only when something is wrong.
   if (quiet && status.kind === 'upToDate' && !issues && notes.length === 0) return null;
 
-  // ✎ DOCUX: актуально, але з проблемами розрахунку — попередження, а не нейтральне «✓».
+  // ✎ DOCUX: up to date, but with calculation problems — a warning, not a neutral «✓».
   const withIssues = status.kind === 'upToDate' && issues;
   const tone =
     status.kind === 'failed'
@@ -155,7 +155,7 @@ export function CalcStatusChip({
       case 'failed':
         return [t('calcStatus.failedHint'), status.errorCode, status.correlationId].filter((part) => part !== null && part !== '').join(' · ');
       case 'queued':
-        // ✎ perf-doc-cold-open (A-14): без часу старту (медіани кроку ще немає) — хоча б скільки задач попереду, а не голе
+        // ✎ perf-doc-cold-open (A-14): without the start time (no step median yet) — at least how many tasks are ahead, not a bare
         // «Waiting for other recalculations».
         if (status.estimatedStartAt !== null) return t('calcStatus.queuedEta', { time: formatTime(status.estimatedStartAt) });
         if (status.position === null) return t('calcStatus.queuedHint');

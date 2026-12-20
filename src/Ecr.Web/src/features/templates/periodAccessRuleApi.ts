@@ -9,12 +9,12 @@ import type { CreatePeriodAccessRuleDraft, UpdatePeriodAccessRuleDraft } from '.
 /**
  * Звернення редактора правил доступу до періоду (`ФВ-2.15`, W5.4).
  *
- * ⛔ Три дії, а не PUT-за-кодом/DELETE, як у `sheetApi.ts`: у
- * `PeriodAccessRuleDef` немає поля `Code`, тож `POST` заводить нове правило,
- * а `PUT …/{id}` лише змінює наявне — докладна причина в `periodAccessRule.ts`.
+ * ⛔ Three actions, not PUT-by-code/DELETE as in `sheetApi.ts`: in
+ * `PeriodAccessRuleDef` there is no `Code` field, so `POST` creates a new rule,
+ * and `PUT …/{id}` only changes an existing one — the detailed reason is in `periodAccessRule.ts`.
  */
 
-/** Заводить нове правило. */
+/** Creates a new rule. */
 export function createPeriodAccessRule(
   templateVersionId: number,
   draft: CreatePeriodAccessRuleDraft,
@@ -29,7 +29,7 @@ export function createPeriodAccessRule(
   );
 }
 
-/** Змінює прив'язку й поведінку наявного правила. */
+/** Changes the binding and behaviour of an existing rule. */
 export function savePeriodAccessRule(
   templateVersionId: number,
   ruleId: number,
@@ -45,7 +45,7 @@ export function savePeriodAccessRule(
   );
 }
 
-/** Прибирає правило (фізично). */
+/** Removes the rule (physically). */
 export function deletePeriodAccessRule(templateVersionId: number, ruleId: number): Promise<void> {
   return apiFetch<void>(
     `/api/v1/template-versions/${String(templateVersionId)}/period-access-rules/${String(ruleId)}`,
@@ -53,7 +53,7 @@ export function deletePeriodAccessRule(templateVersionId: number, ruleId: number
   );
 }
 
-/** Тіло запиту `POST …/period-access-rules`. */
+/** Body of the request `POST …/period-access-rules`. */
 function createBody(draft: CreatePeriodAccessRuleDraft): CreatePeriodAccessRuleRequest {
   return {
     ruleKind: draft.ruleKind,
@@ -70,7 +70,7 @@ function createBody(draft: CreatePeriodAccessRuleDraft): CreatePeriodAccessRuleR
   };
 }
 
-/** Тіло запиту `PUT …/period-access-rules/{id}`. */
+/** Body of the request `PUT …/period-access-rules/{id}`. */
 function updateBody(draft: UpdatePeriodAccessRuleDraft): UpdatePeriodAccessRuleRequest {
   return {
     onOutOfWindow: draft.onOutOfWindow,

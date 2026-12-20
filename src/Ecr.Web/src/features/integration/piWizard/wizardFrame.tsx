@@ -4,17 +4,17 @@ import { t } from '@/shared/i18n';
 import { Hint } from '@/shared/ui/Hint';
 
 /**
- * Рамка майстра «Add PI data»: розтягується за край/кут і розгортається на майже весь екран (12.12, людина:
- * «зроби можливість розтягувати вікно»). Розмір живе в `sessionStorage` вкладки — повторне відкриття його тримає.
+ * The "Add PI data" wizard frame: stretchable by an edge/corner and expandable to almost the whole screen (12.12, human:
+ * "make it possible to stretch the window"). The size lives in the tab's `sessionStorage` — reopening keeps it.
  */
 
 const StorageKey = 'ecr.piWizard.frame';
 export const MinWidth = 720;
 export const MinHeight = 480;
-/** Відступи вікна від країв екрана у розгорнутому вигляді (≥ 90 % екрана). */
+/** Window margins from the screen edges when expanded (≥ 90 % of the screen). */
 const MaxWidthCss = '98vw';
 const MaxHeightCss = '96dvh';
-/** Типова ширина — як було до розтягування. */
+/** Default width — as it was before stretching. */
 const DefaultWidthCss = 'min(1280px, 96vw)';
 
 interface Frame {
@@ -43,13 +43,13 @@ function save(frame: Frame): void {
   try {
     globalThis.sessionStorage.setItem(StorageKey, JSON.stringify(frame));
   } catch {
-    // сховище недоступне — розмір просто не збережеться
+    // storage unavailable — the size is simply not saved
   }
 }
 
 export interface WizardFrame {
   readonly maximized: boolean;
-  /** Стилі `Modal.Content`: розмір, колонка flex і висота панелі кроку 1 (змінна `--pi-wizard-pane-h`). */
+  /** `Modal.Content` styles: size, flex column and the height of the step 1 pane (variable `--pi-wizard-pane-h`). */
   readonly contentStyle: CSSProperties;
   readonly toggleMaximized: () => void;
   readonly startResize: (edge: ResizeEdge, e: ReactPointerEvent<HTMLElement>) => void;
@@ -83,7 +83,7 @@ export function useWizardFrame(): WizardFrame {
       const startY = e.clientY;
       let latest: Frame = { ...frame, maximized: false };
       const move = (ev: PointerEvent): void => {
-        // Вікно по центру за шириною: край йде за курсором, тож зміщення подвоюється; зверху вікно прив'язане.
+        // The window is centred by width: the edge follows the cursor, so the offset doubles; at the top the window is anchored.
         const width = edge === 's' ? rect.width : Math.max(MinWidth, rect.width + (ev.clientX - startX) * 2);
         const height = edge === 'e' ? rect.height : Math.max(MinHeight, rect.height + (ev.clientY - startY));
         latest = { width: Math.round(width), height: Math.round(height), maximized: false };
@@ -108,14 +108,14 @@ export function useWizardFrame(): WizardFrame {
   const contentStyle = {
     width,
     maxWidth: MaxWidthCss,
-    // Mantine дає вікну lex: 0 0 var(--modal-size) — без цього ширина з width ігнорується.
+    // Mantine gives the window flex: 0 0 var(--modal-size) — without this the width from `width` is ignored.
     flex: 'none',
     height,
     display: 'flex',
     flexDirection: 'column',
     position: 'relative',
     overflow: 'hidden',
-    // Висота прокручуваних панелей кроку 1 росте разом з вікном (було фіксовані 52vh).
+    // The height of the scrollable step 1 panes grows with the window (it used to be a fixed 52vh).
     '--pi-wizard-pane-h': sized ? `calc(${height ?? '72dvh'} - 300px)` : '52vh',
   } as CSSProperties;
 
@@ -129,7 +129,7 @@ const Handles: readonly { readonly edge: ResizeEdge; readonly style: CSSProperti
   { edge: 'se', style: { ...HandleBase, right: 0, bottom: 0, width: 16, height: 16, cursor: 'nwse-resize' } },
 ];
 
-/** Краї й кут для миші/дотику; з клавіатури розмір міняє кнопка «розгорнути». Лише в нерозгорнутому стані. */
+/** Edges and corner for mouse/touch; from the keyboard the size is changed by the "expand" button. Only when not expanded. */
 export function ResizeHandles({ frame }: { readonly frame: WizardFrame }): JSX.Element | null {
   if (frame.maximized) {
     return null;

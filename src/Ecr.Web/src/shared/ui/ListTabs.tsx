@@ -1,25 +1,25 @@
 import type { JSX, ReactNode } from 'react';
 import { Stack, Tabs } from '@mantine/core';
 
-/** Вкладки сторінки-переліку. Вибрана вкладка — стан сторінки (зазвичай `?tab=` в адресі). */
+/** List page tabs. The selected tab is page state (usually `?tab=` in the address). */
 export interface ListTabsProps {
-  /** Вибрана вкладка. */
+  /** The selected tab. */
   readonly value: string;
   readonly onChange: (value: string) => void;
 
-  /** Вкладка, що несе сам перелік (показники, фільтри, таблицю). */
+  /** The tab that carries the list itself (metrics, filters, table). */
   readonly list: { readonly value: string; readonly label: string };
 
-  /** Інші вкладки; вміст невибраної не монтується. */
+  /** Other tabs; the content of an unselected one is not mounted. */
   readonly others: readonly { readonly value: string; readonly label: string; readonly content: ReactNode }[];
 
-  /** Тіло переліку — те, що `ListPage` передає у `wrapList`. */
+  /** The list body - what `ListPage` passes into `wrapList`. */
   readonly children: ReactNode;
 }
 
 /**
- * Вкладки під шапкою сторінки-переліку: перелік — одна з них, решта несуть власний вміст (напр. «Statistics» на екрані
- * задач). Підключається через `ListPage.wrapList`, окремим модулем — щоб `Tabs` не потрапляв у маршрути без вкладок.
+ * Tabs under the list page header: the list is one of them, the rest carry their own content (e.g. «Statistics» on the
+ * tasks screen). Attached via `ListPage.wrapList`, as a separate module - so that `Tabs` does not end up in routes without tabs.
  */
 export function ListTabs({ value, onChange, list, others, children }: ListTabsProps): JSX.Element {
   return (

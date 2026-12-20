@@ -7,12 +7,12 @@ import { hasDocumentGrant } from './projectGrant';
 import { MigrateDocumentVersionPermission } from './versionMigrationApi';
 
 /**
- * Сам діалог — окремим чанком.
+ * The dialog itself — a separate chunk.
  *
- * ⛔ Не «про запас»: із діалогом у статичному графі маршрут `DocumentPage`
- * виходив на 255.4 КБ gzip при межі 250 (`D-132`, `check-bundle-budget.mjs`) —
- * `SegmentedControl`, `Table` і сам діалог потрібні лише тому, хто відкрив
- * перенос. Стиль — `loadX`/`lazy(async () => ...)`, як у `DocumentPage.tsx`.
+ * ⛔ Not "just in case": with the dialog in the static graph the `DocumentPage` route
+ * reached 255.4 KB gzip against a limit of 250 (`D-132`, `check-bundle-budget.mjs`) —
+ * `SegmentedControl`, `Table` and the dialog itself are needed only by whoever opened
+ * the migration. The style — `loadX`/`lazy(async () => ...)`, as in `DocumentPage.tsx`.
  */
 const loadVersionMigrationHost = () => import('./VersionMigrationHost');
 const VersionMigrationHost = lazy(loadVersionMigrationHost);
@@ -20,44 +20,44 @@ const VersionMigrationHost = lazy(loadVersionMigrationHost);
 interface VersionMigrationActionArgs {
   readonly documentId: number;
 
-  /** `undefined` — документ ще не приїхав: пункту немає. */
+  /** `undefined` — the document has not arrived yet: no item. */
   readonly document: DocumentSummary | undefined;
 }
 
 interface VersionMigrationAction {
-  /** Пункт меню «More» сторінки документа; `null`, якщо права немає. */
+  /** Menu item "More" of the document page; `null` if there is no right. */
   readonly menuItem: JSX.Element | null;
 
-  /** Діалог — окремо від пункту: меню розмонтовує вміст, щойно закривається. */
+  /** The dialog — separate from the item: the menu unmounts its content as soon as it closes. */
   readonly dialog: JSX.Element | null;
 }
 
 /**
- * «Перенести на нову версію шаблону» (ФВ-7.5): пункт меню за правом
- * `Template.Edit` і лінивий діалог сухого прогону й переносу
+ * "Migrate to a new template version" (FR-7.5): a menu item guarded by the right
+ * `Template.Edit` and a lazy dry-run and migration dialog
  * (`VersionMigrationDialog.tsx`).
  *
- * ⚠ Діалог монтується лише відкритим і розмонтовується при закритті — кожне
- * відкриття починає з чистого вибору й без звіту.
+ * ⚠ The dialog is mounted only open and unmounted on close — every
+ * opening starts with a clean choice and without a report.
  */
 export function useVersionMigrationAction({ documentId, document }: VersionMigrationActionArgs): VersionMigrationAction {
   const session = useSession();
   const [opened, setOpened] = useState(false);
 
-  // ✎ b18 D-132: задача переносу, її завершення й сам діалог живуть у `VersionMigrationHost` (окремий чанк, D-2): хост
-  // лишається змонтованим після першого відкриття, тож завершення переживає закриття діалогу.
+  // ✎ b18 D-132: the migration job, its completion and the dialog itself live in `VersionMigrationHost` (a separate chunk, D-2): the host
+  // stays mounted after the first opening, so completion survives closing the dialog.
   const [everOpened, setEverOpened] = useState(false);
   if (opened && !everOpened) setEverOpened(true);
-  // P3 (AU-13 pass B): діалог розмонтовується одразу, а пункт меню зникає разом із меню - Esc лишав фокус на BODY.
-  // Тригер - кнопка меню, з якого відкрито діалог (`aria-labelledby` випадного списку Mantine); йому й повертаємо фокус.
+  // P3 (AU-13 pass B): the dialog unmounts at once, and the menu item disappears with the menu - Esc left focus on BODY.
+  // The trigger is the menu button the dialog was opened from (`aria-labelledby` of the Mantine dropdown); we return focus to it.
   const trigger = useRef<HTMLElement | null>(null);
 
-  // ⛔ L1-08 (HU-11 Q3=A): дзеркало сервера — `Template.Edit` І грант Manage на проєкт документа.
+  // ⛔ L1-08 (HU-11 Q3=A): a server mirror — `Template.Edit` AND the Manage grant on the document's project.
   const allowed =
     can(session.data, MigrateDocumentVersionPermission)
     && document !== undefined
     && hasDocumentGrant(session.data, document, 'Manage')
-    // P-1129-ACCESS: перенос версії — дія над проєктом: у режимі власника лише той, хто бачить усі документи.
+    // P-1129-ACCESS: version migration is an action over a project: in owner mode only someone who sees all documents.
     && (document.documentAccessMode !== 'OwnerScoped' || document.myAccess === 'ViewAll' || can(session.data, 'Document.ViewAll'));
 
   const menuItem = allowed ? (

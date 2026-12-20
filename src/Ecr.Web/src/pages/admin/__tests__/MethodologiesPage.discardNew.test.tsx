@@ -7,8 +7,8 @@ import { MethodologiesPage } from '@/pages/admin/MethodologiesPage';
 import { testTheme } from '@/test/render';
 
 /**
- * fx-live-fails-1210 (live 10.12): Esc у діалозі «New methodology» з набраним кодом питає «Відкинути зміни?»
- * (спільна оболонка `ResizableModal guard`); без введеного закриває одразу; «Cancel» — без питання.
+ * fx-live-fails-1210 (live 10.12): Esc in the «New methodology» dialog with a typed code asks «Discard changes?»
+ * (shared shell `ResizableModal guard`); with nothing entered it closes immediately; «Cancel» — without a question.
  */
 const json = (body: unknown): Response =>
   new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });

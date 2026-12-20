@@ -8,9 +8,9 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * AN-39 / L8-11 для сітки: фоновий збій перезапиту зрізу (дані вже є) підміняв усю
- * сітку на ErrorAlert - розмонтовувались редактор, Undo і панель конфлікту. Перезапити
- * зрізів після L8-02 (Recall/Return/Reopen) роблять цей шлях частішим.
+ * AN-39 / L8-11 for the grid: a background failure of a slice refetch (the data is already there) replaced the whole
+ * grid with ErrorAlert - the editor, Undo and conflict panel were unmounted. Slice refetches
+ * after L8-02 (Recall/Return/Reopen) make this path more frequent.
  */
 
 vi.mock('@revolist/react-datagrid', () => ({

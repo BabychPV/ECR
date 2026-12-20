@@ -9,9 +9,9 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * Зауваження `Warning`/`Info` УСПІШНОГО патчу (`PatchCellsResponse.validation`)
- * доходять до оператора. До фіксу сітка брала звідти лише `ECR-CALC-0437`, а
- * решту відкидала мовчки. Заглушка RevoGrid — та сама, що й у
+ * The `Warning`/`Info` remarks of a SUCCESSFUL patch (`PatchCellsResponse.validation`)
+ * reach the operator. Before the fix the grid took only `ECR-CALC-0437` from there, and
+ * silently discarded the rest. The RevoGrid stub is the same as in
  * `DocumentGrid.saveError.test.tsx`.
  */
 
@@ -143,13 +143,13 @@ describe('DocumentGrid: Warning/Info успішного патчу видно', 
     expect(notices.getAttribute('data-patch-notices')).toBe('Warning');
     expect(within(notices).getByText(WARNING)).toBeTruthy();
     expect(within(notices).getByText(INFO)).toBeTruthy();
-    // 0437 має власний блок «обов'язкові вхідні» — не дублюється тут (✎ 25.11: згорнута кнопка в рядку інструментів).
+    // 0437 has its own "required inputs" block — it is not duplicated here (✎ 25.11: a collapsed button in the toolbar).
     expect(within(notices).queryByText(REQUIRED)).toBeNull();
-    // ⚠ Комірку C1 у тесті щойно заповнено ('abc'), тож вимогу вже виконано — поточні дані її знімають
-    // (`liveRequiredInputs`), а не показують другим блоком.
+    // ⚠ Cell C1 in the test was just filled in ('abc'), so the requirement is already met — the current data removes it
+    // (`liveRequiredInputs`), rather than showing it as a second block.
     expect(screen.queryByText(REQUIRED)).toBeNull();
 
-    // Закрити можна; більше нічого не з'являється без нового патчу.
+    // It can be closed; nothing more appears without a new patch.
     await user.click(within(notices).getByRole('button'));
     expect(document.querySelector('[data-patch-notices]')).toBeNull();
   });

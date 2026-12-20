@@ -4,8 +4,8 @@ import { catalogKindHint, catalogKindLabel, type CatalogKind } from '@/features/
 import { Hint } from '@/shared/ui/Hint';
 
 /**
- * Бейдж виду об'єкта PI (макет 11.12: подія — фіолетовий, елемент — блакитний). Кольори — палітра теми з варіантом
- * `light`: у темній і світлій темі Mantine сам бере відповідні відтінки (без власних hex).
+ * PI object kind badge (layout 11.12: event — purple, element — blue). Colours — the theme palette with the `light`
+ * variant: in the dark and light theme Mantine itself takes the corresponding shades (no own hex).
  */
 export function KindBadge({ kind, size = 'sm' }: { readonly kind: CatalogKind; readonly size?: 'xs' | 'sm' }): JSX.Element {
   const color = kind === 'EventTemplate' ? 'violet' : kind === 'ElementTemplate' || kind === 'Element' ? 'cyan' : 'indigo';

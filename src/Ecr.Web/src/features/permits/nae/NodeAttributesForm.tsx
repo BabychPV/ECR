@@ -43,27 +43,27 @@ type RegistryField = components['schemas']['RegistryFieldDto'];
 export interface NodeAttributesFormProps {
   readonly registryCode: string;
   readonly registryId: number;
-  /** Код запису видає система (`CodeMode = Auto`): поля коду для нового вузла немає, у правці він лише показаний. */
+  /** The record code is issued by the system (`CodeMode = Auto`): a new node has no code field, when editing it is only shown. */
   readonly codeAutomatic: boolean;
   readonly fields: readonly RegistryField[];
   readonly target: NodeFormTarget;
-  /** Шлях до батька (для підпису «куди додається»); порожній - корінь. */
+  /** Path to the parent (for the "where it is added" label); empty - the root. */
   readonly parentPath?: readonly TreeNode[];
-  /** Без права запису: поля видно, але не змінити, «Save» немає. */
+  /** No write right: the fields are visible but cannot be changed, no "Save". */
   readonly readOnly: boolean;
-  /** Збережено; `id` - запис (для вибору в дереві після створення). */
+  /** Saved; `id` - the record (to select in the tree after creation). */
   readonly onSaved: (id: number) => void;
   readonly onCancel?: (() => void) | undefined;
-  /** «Відкрити вузол» з відмови «номер NAE зайнятий»: тримач номера. Без нього посилання не показується. */
+  /** "Open node" from the "NAE number is taken" failure: the holder of the number. Without it the link is not shown. */
   readonly onOpenNode?: ((id: number) => void) | undefined;
 }
 
-/** Поля, від яких залежить ідентичність номера NAE: сам номер і коди регіону/району (каскад на джерела під вузлом). */
+/** Fields on which the identity of the NAE number depends: the number itself and the region/district codes (cascade to the sources under the node). */
 function ownsNaeIdentity(field: RegistryField): boolean {
   return field.code === NaeCodeField || field.code === 'RegionCode' || field.code === 'AreaCode';
 }
 
-/** Ключ `GET …/entries/{id}` - під префіксом `entries(code)`, тож інвалідується разом із переліком і деревом. */
+/** Key of `GET …/entries/{id}` - under the `entries(code)` prefix, so it is invalidated together with the list and the tree. */
 function detailKey(code: string, id: number): readonly unknown[] {
   return [...queryKeys.registries.entries(code), 'detail', id] as const;
 }
@@ -73,13 +73,13 @@ function detailPath(code: string, id: number): string {
 }
 
 /**
- * Форма вузла структури NAE за ТИПОМ вузла (рівнем реєстру, 03.11): код, назва трьома мовами (англійська обов'язкова) і
- * поля довідника, що належать саме цьому рівню або всім рівням. Поля, які веде сервер (регіон і район - з предків,
- * шлях AF - із завантаження), показані текстом, а не полем вводу.
- * Створення - під батьком на вказаному рівні (кнопка «Add child»), правка - вибраного вузла.
+ * NAE structure node form by node TYPE (registry level, 03.11): code, name in three languages (English required) and
+ * the reference fields that belong to exactly this level or to all levels. Fields maintained by the server (region and district - from ancestors,
+ * AF path - from loading) are shown as text, not as an input field.
+ * Creation - under a parent at the given level ("Add child" button), editing - of the selected node.
  *
- * ⛔ Один ендпоінт на створення й правку (`POST …/entries`, `id: null` - створення): рівень і батько їдуть у тілі,
- * порядок рівнів і унікальність номера NAE перевіряє сервер, а його відмова не губиться - біля поля або сповіщенням.
+ * ⛔ One endpoint for creation and editing (`POST …/entries`, `id: null` - creation): the level and parent go in the body,
+ * the level order and NAE number uniqueness are checked by the server, and its failure is not lost - next to the field or as a notification.
  */
 export function NodeAttributesForm(props: NodeAttributesFormProps): JSX.Element {
   const { target, registryCode } = props;
@@ -87,8 +87,8 @@ export function NodeAttributesForm(props: NodeAttributesFormProps): JSX.Element 
     queryKey: detailKey(registryCode, target.mode === 'edit' ? Number(target.node.id) : 0),
     queryFn: () => apiFetch<NodeDetail>(detailPath(registryCode, target.mode === 'edit' ? Number(target.node.id) : 0)),
     enabled: target.mode === 'edit',
-    // ⚠ Форма бере стан із відповіді один раз при монтуванні: кешована з минулого відкриття відповідь підставила б
-    // те, чого вже немає.
+    // ⚠ The form takes its state from the response once on mount: a response cached from a past opening would substitute
+    // what no longer exists.
     gcTime: 0,
   });
   const pending = usePendingLoading(detail.isPending && target.mode === 'edit');
@@ -123,8 +123,8 @@ function Form({
   parentEntryId,
 }: NodeAttributesFormProps & { readonly initial: NodeFormState; readonly parentEntryId: number | null }): JSX.Element {
   const queryClient = useQueryClient();
-  // Базовий стан: те, що збережено на сервері. Після збереження правки він береться з відповіді сервера заново, бо сервер
-  // нормалізує значення (номер `36_pod` -> `0036_pod`) і виводить регіон та район.
+  // Base state: what is saved on the server. After saving an edit it is taken from the server response anew, because the server
+  // normalizes values (number `36_pod` -> `0036_pod`) and derives the region and district.
   const [baseline, setBaseline] = useState<NodeFormState>(initial);
   const [code, setCode] = useState(initial.code);
   const [display, setDisplay] = useState<LocalizedValue>({ ...initial.display });
@@ -134,7 +134,7 @@ function Form({
   const [holder, setHolder] = useState<string | null>(null);
   const [naeHolder, setNaeHolder] = useState<NaeCodeHolder | null>(null);
 
-  // Поля свого типу: одні вводить людина, інші веде сервер.
+  // Fields of its own type: some are entered by the person, others maintained by the server.
   const levelFields = fieldsForLevel(fields, targetLevelCode(target));
   const levelCode = targetLevelCode(target);
   const inputFields = levelFields.filter((field) => !isServerField(field, levelCode));
@@ -146,7 +146,7 @@ function Form({
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
 
-  // Незбережені атрибути не губляться мовчки при виході зі сторінки чи закритті вкладки.
+  // Unsaved attributes are not lost silently when leaving the page or closing the tab.
   useEffect(
     () => registerUnsavedSource('nae-node-form', { hasUnsaved: () => dirtyRef.current && !readOnly }),
     [readOnly],
@@ -164,7 +164,7 @@ function Form({
     onSuccess: async (result) => {
       await invalidateRegistryTree(queryClient, registryCode);
       if (target.mode === 'edit') {
-        // Нормалізований номер і виведені регіон/район - зі збереженого запису, а не з того, що ввела людина.
+        // The normalized number and derived region/district - from the saved record, not from what the person entered.
         try {
           const fresh = await queryClient.fetchQuery({
             queryKey: detailKey(registryCode, Number(target.node.id)),
@@ -177,7 +177,7 @@ function Form({
           setDisplay({ ...next.display });
           setValues({ ...next.values });
         } catch {
-          // Збережено, а перечитати не вдалося: форма лишається з введеним, наступне відкриття прочитає сервер.
+          // Saved, but re-reading failed: the form stays with the entered values, the next opening will read from the server.
         }
       }
       setTried(false);
@@ -185,7 +185,7 @@ function Form({
       onSaved(result.id);
     },
     onError: (error: unknown) => {
-      // Відмова про поле - біля поля; решта - сповіщенням (текст бере каталог за `messageKey`).
+      // A failure about a field - next to the field; the rest - a notification (the text is taken by the catalog by `messageKey`).
       setServerProblem(serverFieldProblem(error));
       setHolder(serverKeyHolder(error));
       setNaeHolder(serverNaeCodeHolder(error));
@@ -219,8 +219,8 @@ function Form({
           : undefined;
 
   const fieldError = (field: RegistryField): JSX.Element | string | undefined => {
-    // Дубль номера NAE - біля поля, що його спричинило: номер на SRC або код регіону/району на REGION/AREA, чий каскад
-    // на джерела під ним дав би дубль (сервер нічого не змінює).
+    // A duplicate NAE number - next to the field that caused it: the number on SRC or the region/district code on REGION/AREA, whose cascade
+    // to the sources under it would give a duplicate (the server changes nothing).
     if (ownsNaeIdentity(field) && serverProblem === 'naeCodeTaken' && naeHolder !== null) {
       return (
         <span data-nae-code-taken="">
@@ -313,7 +313,7 @@ function Form({
                 value={values[field.code] ?? ''}
                 error={fieldError(field)}
                 onChange={(event) => {
-                  // ⛔ `currentTarget` обнуляється після обробника, а апдейтер `setValues` читає ліниво (StrictMode).
+                  // ⛔ `currentTarget` is nulled after the handler, and the `setValues` updater reads lazily (StrictMode).
                   const next = event.currentTarget.value;
                   setValues((previous) => ({ ...previous, [field.code]: next }));
                   if (ownsNaeIdentity(field)) setServerProblem(null);

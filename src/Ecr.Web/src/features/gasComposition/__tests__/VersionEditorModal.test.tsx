@@ -9,12 +9,12 @@ import type { GasComponent, GasVersion } from '../api';
 import { VersionEditorModal, type VersionEditorTarget } from '../VersionEditorModal';
 
 /**
- * Редактор версії складу газу (D-NEW): жива Σ, підтвердження Σ поза 100 ± 0.5, колонка «Попередня» з позначкою змін і
- * значення `decimal` рядками повної точності — незмінене значення FLERT іде на сервер тим самим рядком.
+ * Gas composition version editor (D-NEW): live Σ, confirmation of Σ outside 100 ± 0.5, a "Previous" column with change marks and
+ * `decimal` values as full-precision strings — an unchanged FLERT value goes to the server as the same string.
  *
- * ⛔ Доказ: прибрати `(!off || accept)` з `canSave` → «Σ поза допуском…» червоний (кнопка доступна без підтвердження);
- * повернути `Number(...)` у `parse` → «незмінені значення…» червоний (`0.0169820827685202` → `0.0169820827685202` лише
- * випадково; `97.1234567890123456` округлюється до `97.12345678901235`).
+ * ⛔ Proof: remove `(!off || accept)` from `canSave` → "Σ outside tolerance…" is red (the button is available without confirmation);
+ * return `Number(...)` into `parse` → "unchanged values…" is red (`0.0169820827685202` → `0.0169820827685202` only
+ * by chance; `97.1234567890123456` is rounded to `97.12345678901235`).
  */
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -75,12 +75,12 @@ describe('D-NEW: редактор версії складу газу', () => {
   it('компонент показано людською назвою поруч із кодом: власна з довідника, інакше типова; без назви — сам код', () => {
     show({ kind: 'newCase' });
 
-    // Типова назва з каталогу рядків, код лишається видимим.
+    // Default name from the string catalog, the code stays visible.
     expect(input(`${Catalog['gasComposition.component.H2S']!} (H2S)`)).toBeTruthy();
     expect(screen.getAllByTestId('gas-component-code').map((n) => n.textContent)).toContain('H2S');
-    // Власна назва запису COMPONENT перекриває типову.
+    // The COMPONENT record's own name overrides the default.
     expect(input('Carbonyl sulphide, plant name (COS)')).toBeTruthy();
-    // Назва, рівна коду, не дублюється; невідомий код — лише код.
+    // A name equal to the code is not duplicated; an unknown code — only the code.
     expect(input('Methane')).toBeTruthy();
     expect(input('CN1_2')).toBeTruthy();
   });
@@ -154,8 +154,8 @@ describe('D-NEW: редактор версії складу газу', () => {
     expect(calls[0]).toMatchObject({ temperatureC: '21', validFrom: '2022-01-01' });
   });
 
-  // AC-2 картки number-format-consistent. ⛔ Доказ: `parse` без `expandExponentInput` і поле без розгортання на blur →
-  // «1e-9» — помилка «не число», збереження недоступне; тест червоний.
+  // AC-2 of card number-format-consistent. ⛔ Proof: `parse` without `expandExponentInput` and a field without expansion on blur →
+  // "1e-9" is a "not a number" error, saving is unavailable; the test is red.
   it('AC-2: введене «1e-9» приймається і йде на сервер тим самим значенням звичайним десятковим', async () => {
     const calls: unknown[] = [];
     vi.stubGlobal(
@@ -170,7 +170,7 @@ describe('D-NEW: редактор версії складу газу', () => {
     const exact = version(8, '2022-01-01', null, [['Methane', '100']]);
     const onSaved = show({ kind: 'edit', caseName: 'SOR', version: exact, previous: undefined, readOnly: false });
 
-    // Без blur — розбір уже приймає експоненту (збереження Enter-ом не чекає blur).
+    // Without blur — parsing already accepts the exponent (saving with Enter does not wait for blur).
     fireEvent.change(input(`${Catalog['gasComposition.component.H2S']!} (H2S)`), { target: { value: '1e-9' } });
     expect(screen.queryByText(Catalog['gasComposition.editor.invalidNumber']!)).toBeNull();
     fireEvent.blur(input(`${Catalog['gasComposition.component.H2S']!} (H2S)`));

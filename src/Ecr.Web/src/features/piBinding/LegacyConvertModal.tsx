@@ -11,23 +11,23 @@ import { cellBindingKeys } from './bindingQueries';
 import { legacyRefusalText, legacyRequestOf, pickedIds, type LegacyScope } from './legacyConversionModel';
 
 export interface LegacyConvertModalProps {
-  /** Межі переводу (сутність джерела або таблиця шаблону). */
+  /** Conversion bounds (source entity or template table). */
   readonly scope: LegacyScope;
-  /** Ширші межі на вибір (з таблиці — уся версія шаблону); `null` — без перемикача. */
+  /** Wider bounds to choose from (for a table — the whole template version); `null` — no switch. */
   readonly wider?: LegacyScope | null | undefined;
   readonly opened: boolean;
   readonly onClose: () => void;
-  /** Мапінги переведено (сторінка перечитує свої дані). */
+  /** Mappings converted (the page rereads its data). */
   readonly onDone?: (() => void) | undefined;
 }
 
 /**
- * ✎ D-603 крок 10: діалог «Перевести на прив'язку» — пробний запуск одразу після відкриття (`dryRun`), таблиця з
- * підсумком кожного мапінгу (тег, таблиця й колонка, рядок, згортка, скільки ручних значень лишиться, відмова з текстом
- * сервера), позначки «переводити» на мапінгах, що проходять, і одна дія «Перевести (N)».
+ * ✎ D-603 step 10: the «Convert to binding» dialog — a dry run right after opening (`dryRun`), a table with
+ * a summary of each mapping (tag, table and column, row, aggregation, how many manual values remain, refusal with the
+ * server text), «convert» marks on mappings that pass, and one action «Convert (N)».
  *
- * ⚠ Лінивий чанк (`useLegacyConvertModal`): ні сторінка сутності, ні вкладка «PI» конструктора не несуть цього коду, доки
- * діалог не відкрили.
+ * ⚠ Lazy chunk (`useLegacyConvertModal`): neither the entity page nor the builder's «PI» tab carries this code until
+ * the dialog is opened.
  */
 export function LegacyConvertModal({ scope, wider = null, opened, onClose, onDone }: LegacyConvertModalProps): JSX.Element {
   const queryClient = useQueryClient();
@@ -39,7 +39,7 @@ export function LegacyConvertModal({ scope, wider = null, opened, onClose, onDon
     queryKey: cellBindingKeys.legacy(active),
     queryFn: () => convertLegacyMaps(legacyRequestOf(active, true, null)),
     enabled: opened,
-    // Пробний запуск — знімок стану бази на мить відкриття: кожне відкриття питає заново.
+    // A dry run is a snapshot of the database state at the moment of opening: each opening asks anew.
     gcTime: 0,
     staleTime: 0,
   });
@@ -51,7 +51,7 @@ export function LegacyConvertModal({ scope, wider = null, opened, onClose, onDon
     mutationFn: () => convertLegacyMaps(legacyRequestOf(active, false, picked)),
     onSuccess: (result) => {
       showDone(t('piBinding.legacy.done', { converted: result.converted, kept: result.manualCellsKept }));
-      // Прив'язки таблиць — перечитати; пробний запуск цього діалогу — ні (діалог закривається).
+      // Table bindings — reread; this dialog's dry run — not (the dialog is closing).
       void queryClient.invalidateQueries({
         queryKey: cellBindingKeys.all,
         predicate: (query) => query.queryKey[1] !== 'convert-legacy',
@@ -61,7 +61,7 @@ export function LegacyConvertModal({ scope, wider = null, opened, onClose, onDon
     },
     onError: (error) => {
       showApiError(error);
-      // Між пробним запуском і записом стан міг змінитися — показати актуальний.
+      // The state could have changed between the dry run and the write — show the current one.
       void trial.refetch();
     },
   });

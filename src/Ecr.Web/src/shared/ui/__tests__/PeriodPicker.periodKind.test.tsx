@@ -4,12 +4,12 @@ import { PeriodPicker } from '@/shared/ui/PeriodPicker';
 import { renderWithMantine } from '@/test/render';
 
 /**
- * `X-34`: квартал 202504 у виборі періоду підписано «April 2025», а стрілка ›
- * вела на 202505 — неіснуючий у квартальному проєкті період. `Sequence` —
- * номер періоду в році, а не місяць (`R-A6`).
+ * `X-34`: quarter 202504 in the period picker was labelled «April 2025», and the › arrow
+ * led to 202505 — a period that does not exist in a quarterly project. `Sequence` is
+ * the period number within the year, not the month (`R-A6`).
  *
- * ⚠ Без `periodKind` поведінка — та сама місячна (`PeriodPicker.test.tsx`):
- * проп доданий, а не змінений.
+ * ⚠ Without `periodKind` the behaviour is the same monthly one (`PeriodPicker.test.tsx`):
+ * the prop is added, not changed.
  */
 
 afterEach(() => {
@@ -20,7 +20,7 @@ describe('PeriodPicker: періодичність проєкту', () => {
   it('квартальний проєкт — «четвертий квартал», а не квітень', () => {
     renderWithMantine(<PeriodPicker value={202504} onChange={vi.fn()} periodKind="Quarterly" />);
 
-    // ⛔ Мутація «ігнорувати `periodKind`» повертає «April 2025».
+    // ⛔ The mutation «ignore `periodKind`» returns «April 2025».
     expect(screen.getByDisplayValue('⟦periods.quarterOf (quarter=4, year=2025)⟧')).toBeTruthy();
     expect(screen.queryByDisplayValue('April 2025')).toBeNull();
   });
@@ -31,7 +31,7 @@ describe('PeriodPicker: періодичність проєкту', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '⟦period.next⟧' }));
 
-    // ⛔ Місячний крок дав би 202505 — такого періоду в проєкті немає.
+    // ⛔ A monthly step would give 202505 — there is no such period in the project.
     expect(onChange).toHaveBeenCalledWith(202601);
   });
 

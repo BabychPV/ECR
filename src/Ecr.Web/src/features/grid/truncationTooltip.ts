@@ -1,56 +1,56 @@
 import './truncationTooltip.css';
 
 /**
- * Підказка повного тексту для ОБРІЗАНИХ заголовків, групових смуг і комірок сітки документа.
+ * Full-text tooltip for TRUNCATED headers, group bands and cells of the document grid.
  *
- * Слова людини (11.11): «додайте щоб для документів були тултипи якщо він повністю не відображається
- * рішення має бути продуктивним … я мав на увазі про заголовки та комірки» (документ 96, таблиця 3.00:
+ * Human's words (11.11): "add tooltips for documents when something is not fully displayed;
+ * the solution must be performant … I meant headers and cells" (document 96, table 3.00:
  * «Stat…», «Description of equi…», «Rot…»).
  *
- * ⛔ Продуктивність — умова, а не побажання. Тому:
- * - жодного компонента чи слухача на комірку: на корінь сітки ставиться ФІКСОВАНИЙ набір делегованих
- *   слухачів (`pointerover`, `pointerout`, `pointerdown`, `focusin`, `focusout`, `scroll` у фазі
- *   перехоплення) — незалежно від кількості комірок;
- * - жодного читання розмітки під час малювання чи прокрутки: `scrollWidth`/`clientWidth` і
- *   `getBoundingClientRect` читаються лише в момент ПОКАЗУ і лише для тієї однієї комірки, на якій
- *   стоїть миша чи фокус (через ~350 мс наведення або одразу на фокусі з клавіатури);
- * - ОДИН спільний вузол підказки (звичайний `div`, без Mantine і `floating-ui` — бюджет маршруту `D-132`).
+ * ⛔ Performance is a condition, not a wish. Therefore:
+ * - no component or listener per cell: a FIXED set of delegated listeners is placed on the grid root
+ *   (`pointerover`, `pointerout`, `pointerdown`, `focusin`, `focusout`, `scroll` in the capture
+ *   phase) - regardless of the number of cells;
+ * - no layout reads during rendering or scrolling: `scrollWidth`/`clientWidth` and
+ *   `getBoundingClientRect` are read only at the moment of SHOWING and only for the one cell under
+ *   the mouse or focus (after ~350 ms of hover or at once on keyboard focus);
+ * - ONE shared tooltip node (a plain `div`, without Mantine and `floating-ui` - route budget `D-132`).
  *
- * Що вважається текстом: межа — комірка RevoGrid (`.rgCell`, `.rgHeaderCell`); перевіряється елемент
- * під курсором і його предки до межі включно, перший обрізаний (`scrollWidth > clientWidth`) і дає
- * текст. Для фокуса з клавіатури — сама комірка, потім її нащадки. Кнопки й приховані для очей
- * підписи читалки (`.ecr-header-sr`, крім розділювачів «, ») у текст не входять.
+ * What counts as text: the boundary is a RevoGrid cell (`.rgCell`, `.rgHeaderCell`); the element
+ * under the cursor and its ancestors up to the boundary inclusive are checked, and the first truncated one (`scrollWidth > clientWidth`) gives
+ * the text. For keyboard focus - the cell itself, then its descendants. Buttons and screen-reader-only
+ * labels (`.ecr-header-sr`, except the ", " separators) are not part of the text.
  *
- * ⚠ `title` комірки (підказка «обов'язкова колонка», причина уваги рядка): поки видно нашу підказку,
- * атрибут знімається, а його текст стає другим приглушеним рядком — інакше браузер показав би ДРУГУ
- * підказку поверх. Після приховування атрибут повертається, якщо його тим часом не переписала сітка.
+ * ⚠ Cell `title` ("required column" hint, row attention reason): while our tooltip is visible,
+ * the attribute is removed and its text becomes a second dimmed line - otherwise the browser would show a SECOND
+ * tooltip on top. After hiding, the attribute is restored unless the grid rewrote it in the meantime.
  *
- * ⚠ a11y: `role="tooltip"`, не фокусується. Повний текст комірки читалка чує й так (обрізання лише
- * візуальне), тому `aria-describedby` не ставиться — інакше текст звучав би двічі. Escape ховає;
- * наведення на саму підказку її тримає (WCAG 1.4.13).
+ * ⚠ a11y: `role="tooltip"`, not focusable. A screen reader hears the full cell text anyway (truncation is only
+ * visual), so `aria-describedby` is not set - otherwise the text would be read twice. Escape hides;
+ * hovering the tooltip itself keeps it (WCAG 1.4.13).
  */
 
-/** Затримка показу на наведенні, мс. На фокусі з клавіатури — без затримки. */
+/** Show delay on hover, ms. On keyboard focus - no delay. */
 export const TruncationTooltipDelayMs = 350;
 
-/** Фокус, що прийшов слідом за натисканням миші, — не «клавіатурний»: підказку там показує наведення. */
+/** Focus that follows a mouse press is not "keyboard": the tooltip is shown there by hover. */
 const PointerFocusWindowMs = 500;
 
-/** Межа пошуку тексту: комірка даних і комірка шапки (колонка або група) RevoGrid. */
+/** Text search boundary: a RevoGrid data cell and header cell (column or group). */
 const CellSelector = '.rgCell, .rgHeaderCell';
 
-/** Атрибут для тексту з `line-clamp`: для нього обрізання перевіряється ще й за висотою. */
+/** Attribute for `line-clamp` text: for it truncation is also checked by height. */
 export const ClampAttribute = 'data-truncation-clamp';
 
-/** Скільки нащадків комірки перевіряється на фокусі (вміст комірок неглибокий; межа — від патологій). */
+/** How many cell descendants are checked on focus (cell content is shallow; the limit guards against pathologies). */
 const MaxFocusCandidates = 16;
 
-/** Відступ підказки від країв вікна, px. */
+/** Tooltip margin from the window edges, px. */
 const ViewportGap = 8;
 
 const SeparatorPattern = /^[\s\p{P}]*$/u;
 
-/** Текст, який бачить людина: без кнопок і без підписів лише для читалки (розділювачі «, » лишаються). */
+/** Text a person sees: without buttons and screen-reader-only labels (the ", " separators remain). */
 export function displayedText(element: Element): string {
   const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode(node: Node): number {
@@ -69,11 +69,11 @@ export function displayedText(element: Element): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
-/** Чи обрізаний текст елемента. Читає розмітку — кличеться лише в момент показу. */
+/** Whether the element's text is truncated. Reads layout - called only at show time. */
 export function isTruncated(element: HTMLElement): boolean {
   if (element.classList.contains('ecr-header-sr')) return false;
   const width = element.clientWidth;
-  // Прихований підпис читалки (1×1 px із `clip`) теж «переповнений», але його не видно взагалі.
+  // A hidden screen-reader label (1x1 px with `clip`) is also "overflowing", but is not visible at all.
   if (width <= 2) return false;
   if (element.scrollWidth - width > 1) return true;
 
@@ -89,10 +89,10 @@ interface Shown {
 }
 
 /**
- * Ставить підказки обрізаного тексту на корінь сітки.
+ * Attaches truncated-text tooltips to the grid root.
  *
- * @param root предок `revo-grid` (події з комірок спливають до нього).
- * @returns функція зняття: прибирає слухачі й вузол підказки.
+ * @param root ancestor of `revo-grid` (cell events bubble up to it).
+ * @returns teardown function: removes the listeners and the tooltip node.
  */
 export function installTruncationTooltip(root: HTMLElement): () => void {
   const doc = root.ownerDocument;
@@ -103,10 +103,10 @@ export function installTruncationTooltip(root: HTMLElement): () => void {
   let shown: Shown | null = null;
   let lastPointerDown = Number.NEGATIVE_INFINITY;
   /**
-   * Де вказівник був у ОСТАННІЙ події миші. ⛔ Браузер шле `pointerover`/`pointerout` і НЕРУХОМІЙ миші, коли під нею
-   * змінюється розмітка (перехід фокуса з клавіатури перемальовує комірку/шапку під курсором). Така подія — не рух, і
-   * підказку, показану фокусом із клавіатури, вона не ховає (e2e `gridTooltip.spec.ts`: стрілка після кліку — підказка
-   * з'являлась і за ~3 мс зникала від `pointerover` на `header-content` під курсором).
+   * Where the pointer was in the LAST mouse event. ⛔ The browser sends `pointerover`/`pointerout` even for a STATIONARY mouse when the layout
+   * under it changes (a keyboard focus move repaints the cell/header under the cursor). Such an event is not movement, and
+   * it does not hide a tooltip shown by keyboard focus (e2e `gridTooltip.spec.ts`: arrow after a click - the tooltip
+   * appeared and vanished in ~3 ms from `pointerover` on `header-content` under the cursor).
    */
   let lastPointer: { x: number; y: number } | null = null;
 
@@ -141,7 +141,7 @@ export function installTruncationTooltip(root: HTMLElement): () => void {
     if (shown === null) return;
 
     for (const [element, title] of shown.stashed) {
-      // Сітка могла за цей час перемалювати комірку з новим `title` — його не затираємо.
+      // The grid may have repainted the cell with a new `title` in the meantime - we do not overwrite it.
       if (!element.hasAttribute('title')) element.setAttribute('title', title);
     }
     shown = null;
@@ -158,7 +158,7 @@ export function installTruncationTooltip(root: HTMLElement): () => void {
     tip.setAttribute('role', 'tooltip');
     tip.setAttribute('data-truncation-tooltip', '');
     tip.hidden = true;
-    // Наведення на саму підказку її тримає; вихід з неї не в ту саму комірку — ховає.
+    // Hovering the tooltip itself keeps it; leaving it to anything but the same cell hides it.
     tip.addEventListener('pointerleave', (event) => {
       if (shown === null) return;
       const next = (event as MouseEvent).relatedTarget;
@@ -188,7 +188,7 @@ export function installTruncationTooltip(root: HTMLElement): () => void {
   const show = (cell: Element, target: Element, via: Via): void => {
     cancelPending();
     if (!cell.isConnected) return;
-    // Відкритий редактор у комірці — людина бачить і править повне значення.
+    // An open editor in the cell - the person sees and edits the full value.
     if (cell.querySelector('input, textarea, select') !== null) return;
 
     const element = pick(cell, target, via);
@@ -215,7 +215,7 @@ export function installTruncationTooltip(root: HTMLElement): () => void {
       node.appendChild(line);
     }
 
-    // Розмітка читається тут і лише тут: одна комірка + сам вузол підказки.
+    // Layout is read here and only here: one cell plus the tooltip node itself.
     const box = element.getBoundingClientRect();
     node.style.left = '0px';
     node.style.top = '0px';
@@ -225,7 +225,7 @@ export function installTruncationTooltip(root: HTMLElement): () => void {
     const vw = view.innerWidth;
     const vh = view.innerHeight;
     const left = Math.max(ViewportGap, Math.min(box.left, vw - width - ViewportGap));
-    // Під коміркою впритул (миша переходить на підказку, не зачепивши сусіда); не влазить — над нею.
+    // Right under the cell (the mouse moves onto the tooltip without touching a neighbour); if it does not fit - above it.
     let top = box.bottom;
     if (top + height > vh - ViewportGap) top = box.top - height;
     top = Math.max(ViewportGap, top);
@@ -240,7 +240,7 @@ export function installTruncationTooltip(root: HTMLElement): () => void {
 
   const onPointerOver = (event: Event): void => {
     if ((event as PointerEvent).pointerType === 'touch') return;
-    // Підказку з клавіатури тримає лише справжній рух миші, а не перемальована під нерухомим курсором розмітка.
+    // A keyboard-shown tooltip is held only by real mouse movement, not by layout repainted under a stationary cursor.
     if (!pointerMoved(event) && shown !== null && shown.via === 'focus') return;
     const target = event.target;
     const cell = cellOf(target);

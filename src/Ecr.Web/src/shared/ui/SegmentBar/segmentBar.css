@@ -1,10 +1,10 @@
 /*
- * SegmentBar (`UI-15`/`UI-19`, макет `index.html` `.segbar*`, KIT.md §6.7).
+ * SegmentBar (`UI-15`/`UI-19`, mockup `index.html` `.segbar*`, KIT.md §6.7).
  *
- * ⚠ Форма + колір, не лише колір (`ФВ-14.18`): затверджений — суцільний
- * приглушений, поданий — наполовину акцентний, чернетка — пунктирна рамка,
- * відхилений — суцільний червоний. Невідомий стан — суцільний «увага» (той
- * самий тон, що й у бейджа, `UnknownStateTone`). Лише токени `--ecr-*`.
+ * ⚠ Shape + color, not color alone (`FV-14.18`): approved — solid
+ * muted, submitted — half accent, draft — dashed border,
+ * rejected — solid red. Unknown state — solid "attention" (the
+ * same tone as in the badge, `UnknownStateTone`). Only `--ecr-*` tokens.
  */
 .ecr-segbar {
   display: inline-flex;
@@ -52,7 +52,7 @@
   border-color: var(--ecr-faint);
 }
 
-/* Затверджений — суцільний приглушений: «готово», але не зелений (KIT §1, «Тони»). */
+/* Approved — solid muted: "done", but not green (KIT §1, "Tones"). */
 .ecr-segbar__sg[data-state='Approved'][data-tone='neutral'] {
   background: var(--ecr-muted);
   border-color: var(--ecr-muted);

@@ -1,17 +1,17 @@
 import type { TemplateSummary, TemplateVersionSummary } from '@/api/types';
 import { localized, type LocalizedText } from '@/shared/i18n/localized';
 
-/** Стан версії шаблону (`schema.d.ts` → `TemplateVersionStatus`). */
+/** The template version state (`schema.d.ts` → `TemplateVersionStatus`). */
 type TemplateVersionStatus = TemplateVersionSummary['status'];
 
 /**
- * Шаблон переліку з полями, що їх додає контракт «Аналізу»
+ * A list template with the fields added by the "Analysis" contract
  * (`lane/analiz/ui-template-summary-ext`).
  *
- * ⚠ Поля НЕОБОВ'ЯЗКОВІ навмисно: гілка мусить збиратися й працювати і до, і
- * після того контракту. Без поля (старий сервер) колонка/показник не
- * малюються (`D15-06`), а не показують «0». Коли контракт у `schema.d.ts`,
- * перетин просто збігається з `TemplateSummary`.
+ * ⚠ The fields are OPTIONAL deliberately: the branch must build and work both before and
+ * after that contract. Without the field (old server) the column/metric is not
+ * drawn (`D15-06`), rather than showing "0". When the contract is in `schema.d.ts`,
+ * the intersection simply coincides with `TemplateSummary`.
  */
 export type TemplateListSummary = TemplateSummary & {
   readonly nameL10n?: LocalizedText | null;
@@ -22,46 +22,46 @@ export type TemplateListSummary = TemplateSummary & {
   readonly draftCreatedAt?: string | null;
 };
 
-/** Стан шаблону в переліку: стан версій або архів самого шаблону. */
+/** The template state in the list: the version state or the archive of the template itself. */
 export type TemplateListState = TemplateVersionStatus | 'Archived';
 
 /**
- * Рядок переліку шаблонів (`UI-34`, макет `screens-templates.js` → «1.
- * /admin/templates — перелік»): поточна опублікована версія, чернетка і стан
- * шаблону — з `TemplateSummary` (назва, архів, документи, дата, автор
- * чернетки) і пакета версій.
+ * A template list row (`UI-34`, mockup `screens-templates.js` → "1.
+ * /admin/templates — list"): the current published version, the draft and the
+ * template state — from `TemplateSummary` (name, archive, documents, date, draft
+ * author) and the version bundle.
  *
- * ⛔ Того, чого сервер не віддає (момент останньої правки чернетки, дата
- * архівування), тут НЕМАЄ навмисно (`D15-06`): вигадана клітинка збрехала б.
+ * ⛔ What the server does not return (the moment of the last draft edit, the
+ * archiving date) is deliberately ABSENT here (`D15-06`): an invented cell would lie.
  */
 export interface TemplateListRow {
   readonly template: TemplateListSummary;
 
-  /** Назва мовою інтерфейсу; порожньо — сервер назви не дав. */
+  /** The name in the interface language; empty — the server gave no name. */
   readonly name: string;
 
-  /** Версії шаблону в порядку відповіді сервера (за зростанням Id). */
+  /** Template versions in the server response order (by ascending Id). */
   readonly versions: readonly TemplateVersionSummary[];
 
-  /** Остання опублікована версія — за нею створюються нові документи. */
+  /** The latest published version — new documents are created from it. */
   readonly current: TemplateVersionSummary | null;
 
-  /** Відкрита чернетка — остання версія у стані `Draft`. */
+  /** The open draft — the latest version in the `Draft` state. */
   readonly draft: TemplateVersionSummary | null;
 
   /**
-   * Остання застаріла версія — показується лише тоді, коли поточної немає:
-   * «1.0.0 — no current version» каже більше, ніж порожня клітинка.
+   * The latest deprecated version — shown only when there is no current one:
+   * "1.0.0 — no current version" says more than an empty cell.
    */
   readonly lastDeprecated: TemplateVersionSummary | null;
 
   /**
-   * Стан шаблону для колонки й фільтра «State».
+   * The template state for the column and the "State" filter.
    *
-   * ⚠ Архів шаблону (`isArchived`) перемагає версії: архівований шаблон не
-   * пропонується для нових документів, хоч би яка версія була опублікована.
-   * Інакше — похідний від версій: є опублікована → `Published`; інакше є
-   * чернетка → `Draft`; інакше лише застарілі → `Deprecated`; версій немає →
+   * ⚠ The template archive (`isArchived`) beats the versions: an archived template is not
+   * offered for new documents, whichever version is published.
+   * Otherwise — derived from the versions: a published exists → `Published`; otherwise a
+   * draft exists → `Draft`; otherwise only deprecated → `Deprecated`; no versions →
    * `null`.
    */
   readonly state: TemplateListState | null;
@@ -79,7 +79,7 @@ function lastOf(
   return null;
 }
 
-/** Будує рядок переліку з шаблону і його версій. */
+/** Builds a list row from a template and its versions. */
 export function toTemplateListRow(
   template: TemplateListSummary,
   versions: readonly TemplateVersionSummary[],
@@ -101,7 +101,7 @@ export function toTemplateListRow(
   return { template, name: localized(template.nameL10n), versions, current, draft, lastDeprecated, state };
 }
 
-/** Чи проходить рядок обраний показник смуги. */
+/** Whether the row passes the chosen strip metric. */
 export function matchesStat(row: TemplateListRow, stat: string | null): boolean {
   if (stat === 'published') return row.current !== null;
   if (stat === 'drafts') return row.draft !== null;
@@ -111,39 +111,39 @@ export function matchesStat(row: TemplateListRow, stat: string | null): boolean 
 }
 
 /**
- * Значення плитки «published»: скільки шаблонів проходять фільтр цієї ж плитки (`matchesStat`).
+ * The value of the "published" tile: how many templates pass the filter of the same tile (`matchesStat`).
  *
- * ⚠ N4-03: раніше плитка рахувала ВЕРСІЇ, а клац по ній показував ШАБЛОНИ — число і список розходились.
- * Тепер один предикат на обидва.
+ * ⚠ N4-03: earlier the tile counted VERSIONS, while a click on it showed TEMPLATES — the number and the list diverged.
+ * Now one predicate for both.
  */
 export function publishedCount(rows: readonly TemplateListRow[]): number {
   return rows.filter((row) => matchesStat(row, 'published')).length;
 }
 
 /**
- * Скільки документів спирається на шаблони (макет: «documents using them»).
+ * How many documents rely on the templates (mockup: "documents using them").
  *
- * ⚠ Сервер рахує лише документи проєктів, видимих цьому читачеві: сума — «ваші
- * документи», не всі в системі.
+ * ⚠ The server counts only documents of projects visible to this reader: the sum is "your
+ * documents", not all in the system.
  */
 export function documentCount(rows: readonly TemplateListRow[]): number | null {
-  // ⚠ `null` — сервер лічильника не віддає (до контракту): показника немає.
+  // ⚠ `null` — the server does not return the counter (before the contract): no metric.
   if (!rows.some((row) => row.template.documentCount !== undefined)) return null;
 
   return rows.reduce((sum, row) => sum + (row.template.documentCount ?? 0), 0);
 }
 
-/** Скільки шаблонів мають відкриту чернетку (макет: «drafts in progress»). */
+/** How many templates have an open draft (mockup: "drafts in progress"). */
 export function draftCount(rows: readonly TemplateListRow[]): number {
   return rows.filter((row) => matchesStat(row, 'drafts')).length;
 }
 
 /**
- * Фільтр переліку: пошук за кодом (без регістру), стан і показник смуги.
+ * The list filter: search by code (case-insensitive), state and the strip metric.
  *
- * ⚠ Пошук — за кодом і назвою мовою інтерфейсу: рівно тим, що видно в
- * рядку. Шукати за тим, чого на екрані немає (назва іншою мовою), означало б
- * знаходити рядки «ні за що».
+ * ⚠ The search is by the code and the name in the interface language: exactly what is visible in
+ * the row. Searching by what is not on screen (a name in another language) would mean
+ * finding rows "for no reason".
  */
 export function filterTemplateRows(
   rows: readonly TemplateListRow[],

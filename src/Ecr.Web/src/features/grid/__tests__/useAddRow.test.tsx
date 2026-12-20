@@ -6,11 +6,11 @@ import { EcrApiError, SheetBeingSubmittedMessageKey } from '@/api/client';
 import { addRowRetryDelayMs, shouldRetryAddRow, useAddRow } from '../useAddRow';
 
 /**
- * Y7-03 (клієнт): додавання рядка повторюється саме після минущої `409 sheetBeingSubmitted`, але не після
- * стелі рядків (`ECR-ROW-0409`).
+ * Y7-03 (client): adding a row is retried after a transient `409 sheetBeingSubmitted`, but not after
+ * the row ceiling (`ECR-ROW-0409`).
  *
- * ⛔ Мутаційні докази: прибери `retry` з `useAddRow` — падає «повторюється після sheetBeingSubmitted»;
- * зроби `shouldRetryAddRow` безумовним — падає «ECR-ROW-0409 не повторюється».
+ * ⛔ Mutation proofs: remove `retry` from `useAddRow` — "retried after sheetBeingSubmitted" fails;
+ * make `shouldRetryAddRow` unconditional — "ECR-ROW-0409 is not retried" fails.
  */
 const showApiError = vi.hoisted(() => vi.fn());
 vi.mock('@/shared/ui/notify', () => ({ showApiError, showWarning: vi.fn() }));
@@ -72,7 +72,7 @@ describe('useAddRow', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  // ✎ SHEETNAME (борг 09.11). Мутація: прибери `followRecalculation` з `onSuccess` — падає.
+  // ✎ SHEETNAME (debt 09.11). Mutation: remove `followRecalculation` from `onSuccess` — fails.
   it('стежить за задачею формул нового рядка (SHEETNAME) і оновлює зріз', async () => {
     followRecalculation.mockReset();
     fetchMock.mockResolvedValue(json({ rowKey: 'r1', recalculationJobId: 'job-7' }, 201));

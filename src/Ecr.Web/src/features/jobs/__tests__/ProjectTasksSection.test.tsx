@@ -8,9 +8,9 @@ import { ProjectTasksSection } from '@/features/jobs/ProjectTasksSection';
 import type { ProjectTaskItem } from '@/features/jobs/useProjectTasks';
 
 /**
- * ✎ project-window (етап 6, §9 п.5): блок «Завдання проєктів» - мок `GET /api/v1/me/project-tasks` за схемою контракту.
- * Мутації: посилання активації не на `/lifecycle`, посилання джерела без `panel=subject-…`, курсор не в запиті
- * наступної сторінки, лічильники архівації переставлені - тести червоні.
+ * ✎ project-window (stage 6, §9 item 5): the «Завдання проєктів» block: mock of `GET /api/v1/me/project-tasks` per the contract schema.
+ * Mutations: an activation link not to `/lifecycle`, a source link without `panel=subject-…`, the cursor missing from the request for
+ * the next page, archiving counters swapped: the tests go red.
  */
 
 const calls: string[] = [];

@@ -7,44 +7,44 @@ import { reportFailure } from './sync';
 import { PreferencesQueryKey } from './usePreferenceSync';
 
 /**
- * Ширини колонок — на КОРИСТУВАЧА і ВИЗНАЧЕННЯ таблиці (`ФВ-14.29`, `D-201`).
+ * Column widths — per USER and table DEFINITION (`FR-14.29`, `D-201`).
  *
- * - Сервер (`BE-20`): ключ `grid.columnWidths.{tableDefId}`, значення
- *   `{ [columnCode]: px }` — лише відхилення від типової ширини.
- * - `localStorage` — кеш першого рендера (без блимання типових ширин), не
- *   джерело правди: значення сервера, щойно воно є в кеші запиту
- *   `['me','preferences']`, перемагає.
+ * - Server (`BE-20`): key `grid.columnWidths.{tableDefId}`, value
+ *   `{ [columnCode]: px }` — only deviations from the default width.
+ * - `localStorage` — first-render cache (no flash of default widths), not
+ *   the source of truth: the server value, as soon as it is in the
+ *   `['me','preferences']` query cache, wins.
  *
- * ⛔ Ключ — `tableDefId`, а не `tableInstanceId`: екземпляр таблиці новий на
- * кожен документ × період, тож ширини губилися б щомісяця, а на сервері такі
- * ключі за рік вичерпали б ліміт 200 налаштувань користувача.
+ * ⛔ The key is `tableDefId`, not `tableInstanceId`: a table instance is new for
+ * every document × period, so widths would be lost every month, and on the server such
+ * keys would exhaust the limit of 200 user settings within a year.
  *
- * ⚠ Компроміс названо в `D-201`: ширини однакові на всіх робочих місцях
- * користувача.
+ * ⚠ The trade-off is named in `D-201`: widths are the same on all of the user's
+ * workstations.
  */
 
-/** Затримка запису на сервер: перетягування межі дає серію подій. */
+/** Server write delay: dragging a border produces a series of events. */
 export const ColumnWidthsDebounceMs = 500;
 
-/** Ширини: код колонки → пікселі. */
+/** Widths: column code → pixels. */
 type ColumnWidthMap = Readonly<Record<string, number>>;
 
-/** Ключ налаштування на сервері. */
+/** Setting key on the server. */
 export function columnWidthsKey(tableDefId: number): string {
   return `grid.columnWidths.${String(tableDefId)}`;
 }
 
 /**
- * Ключ кешу в `localStorage` - на КОРИСТУВАЧА й визначення таблиці (`cacheUser.ts`). Старі ключі без користувача
- * (`ecr.columnWidths.def:{id}`, ще давніші `ecr.columnWidths:{tableInstanceId}`) не читаються.
+ * Cache key in `localStorage` - per USER and table definition (`cacheUser.ts`). Old keys without a user
+ * (`ecr.columnWidths.def:{id}`, and the even older `ecr.columnWidths:{tableInstanceId}`) are not read.
  */
 export function columnWidthsCacheKey(userId: number, tableDefId: number): string {
   return `ecr.u:${String(userId)}.columnWidths.def:${String(tableDefId)}`;
 }
 
 /**
- * Лишає лише придатні ширини; сміття (чужий вміст, пошкоджений JSON із
- * сервера) — не ширина. Налаштування вигляду не має права ламати таблицю.
+ * Keeps only usable widths; garbage (foreign content, corrupted JSON from the
+ * server) is not a width. A view setting must not be able to break the table.
  */
 function sanitizeWidths(value: unknown): Record<string, number> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return {};
@@ -57,7 +57,7 @@ function sanitizeWidths(value: unknown): Record<string, number> {
   return widths;
 }
 
-/** Лише відхилення від типової ширини: типова не зберігається ніде. */
+/** Only deviations from the default width: the default is stored nowhere. */
 function widthDeviations(
   widths: ColumnWidthMap,
   defaultWidth: number = DefaultColumnWidth,
@@ -71,9 +71,9 @@ function widthDeviations(
 }
 
 /**
- * Серверні ширини таблиці з відповіді `GET /me/preferences`.
+ * Server widths of a table from the `GET /me/preferences` response.
  *
- * @returns `undefined` — ключа на сервері немає.
+ * @returns `undefined` — there is no key on the server.
  */
 export function serverColumnWidths(
   preferences: readonly UserPreference[],
@@ -87,7 +87,7 @@ export function serverColumnWidths(
   return entry === undefined ? undefined : sanitizeWidths(entry.value);
 }
 
-/** Кеш першого рендера. Ніколи не падає; користувач невідомий - кешу немає. */
+/** First-render cache. Never throws; user unknown - no cache. */
 function readCachedWidths(userId: number | null, tableDefId: number): Record<string, number> {
   if (userId === null) return {};
   try {
@@ -100,7 +100,7 @@ function readCachedWidths(userId: number | null, tableDefId: number): Record<str
   }
 }
 
-/** Записує кеш; порожні ширини прибирають ключ; користувач невідомий - нічого не пише. */
+/** Writes the cache; empty widths remove the key; user unknown - writes nothing. */
 function writeCachedWidths(userId: number | null, tableDefId: number, widths: ColumnWidthMap): void {
   if (userId === null) return;
   try {
@@ -108,42 +108,42 @@ function writeCachedWidths(userId: number | null, tableDefId: number, widths: Co
     if (Object.keys(widths).length === 0) globalThis.localStorage?.removeItem(key);
     else globalThis.localStorage?.setItem(key, JSON.stringify(widths));
   } catch {
-    // Приватне вікно чи заблоковані дані сайту: лишиться лише сервер.
+    // Private window or blocked site data: only the server remains.
   }
 }
 
-/** Залежності запису — підміняються в тестах. */
+/** Write dependencies — replaced in tests. */
 interface ColumnWidthsWriterDeps {
   /**
-   * Останнє відоме серверне значення: `undefined` — ключа немає,
-   * `null` — стан сервера невідомий (запит не прийшов або впав).
+   * Last known server value: `undefined` — there is no key,
+   * `null` — server state unknown (the request did not arrive or failed).
    */
   readServer(): Record<string, number> | undefined | null;
-  /** Оновлює відоме серверне значення; `undefined` — ключ прибрано. */
+  /** Updates the known server value; `undefined` — the key was removed. */
   writeServer(value: Record<string, number> | undefined): void;
-  /** `PUT`; за замовчуванням — `api.ts`. */
+  /** `PUT`; by default — `api.ts`. */
   put?(key: string, value: unknown): Promise<unknown>;
-  /** `DELETE`; за замовчуванням — `api.ts`. */
+  /** `DELETE`; by default — `api.ts`. */
   remove?(key: string): Promise<unknown>;
-  /** Власник локального дзеркала (`cacheUser.ts`); `null`/немає — дзеркала немає. */
+  /** Owner of the local mirror (`cacheUser.ts`); `null`/absent — there is no mirror. */
   readonly userId?: number | null;
 }
 
 /**
- * Відкладений запис ширин однієї таблиці на сервер.
+ * Deferred write of one table's widths to the server.
  *
- * Правила:
- * - серія змін за `delayMs` дає один запит;
- * - перед `PUT` зміни зливаються з останнім відомим серверним значенням —
- *   колонки, яких ця сесія не чіпала, не затираються;
- * - стан сервера НЕвідомий (`readServer() === null`: `GET` ще не прийшов або
- *   впав, а за `retry: false` + `staleTime: Infinity` відмова тримається весь
- *   сеанс) — зливаються з локальним дзеркалом `localStorage` (останнє відоме
- *   серверне + правки цієї сесії, `L9-12`). Доти `PUT` ніс самі лише зміни
- *   сесії й стирав ширини інших колонок, збережені раніше;
- * - усі ширини типові → `DELETE` ключа (якщо відомо, що ключа немає, — нічого);
- * - значення, яке сервер уже має, не пишеться вдруге;
- * - відмова — тихо і без повтору: наступна зміна людини спробує знову.
+ * Rules:
+ * - a series of changes within `delayMs` gives one request;
+ * - before `PUT` the changes are merged with the last known server value —
+ *   columns this session did not touch are not overwritten;
+ * - server state UNKNOWN (`readServer() === null`: `GET` has not arrived yet or
+ *   failed, and with `retry: false` + `staleTime: Infinity` the failure holds for the whole
+ *   session) — merged with the local `localStorage` mirror (last known
+ *   server value + this session's edits, `L9-12`). Before that `PUT` carried only this
+ *   session's changes and wiped the widths of other columns saved earlier;
+ * - all widths default → `DELETE` the key (if it is known there is no key — nothing);
+ * - a value the server already has is not written a second time;
+ * - failure — silent and without retry: the person's next change will try again.
  */
 export class ColumnWidthsWriter {
   private changes: Record<string, number> = {};
@@ -157,12 +157,12 @@ export class ColumnWidthsWriter {
     private readonly delayMs: number = ColumnWidthsDebounceMs,
   ) {}
 
-  /** Чи є зміни, ще не відправлені на сервер. */
+  /** Whether there are changes not yet sent to the server. */
   get pending(): boolean {
     return this.timer !== undefined;
   }
 
-  /** Людина змінила ширини. */
+  /** The person changed the widths. */
   change(changed: ColumnWidthMap): void {
     const clean = sanitizeWidths(changed);
     if (Object.keys(clean).length === 0) return;
@@ -174,14 +174,14 @@ export class ColumnWidthsWriter {
     }, this.delayMs);
   }
 
-  /** Відкидає ще не відправлені зміни (скидання ширин: інакше вони воскресли б). */
+  /** Discards changes not yet sent (width reset: otherwise they would resurrect). */
   discard(): void {
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
     this.changes = {};
   }
 
-  /** Відправляє накопичене негайно (розмонтування, зміна таблиці). */
+  /** Sends what has accumulated immediately (unmount, table change). */
   flush(): void {
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
@@ -214,20 +214,20 @@ export class ColumnWidthsWriter {
   }
 }
 
-/** Що хук віддає сітці. */
+/** What the hook gives the grid. */
 interface ColumnWidths {
-  /** Відхилення від типової ширини; решта колонок — `DefaultColumnWidth`. */
+  /** Deviations from the default width; the other columns — `DefaultColumnWidth`. */
   readonly widths: ColumnWidthMap;
-  /** Зміна ширин (результат `widthsFromEvent`). */
+  /** Width change (the result of `widthsFromEvent`). */
   readonly onResize: (changed: ColumnWidthMap) => void;
-  /** «Скинути ширину» (D-234): прибирає ширини користувача — лишаються шаблонні/типові. */
+  /** «Reset width» (D-234): removes the user's widths — template/default ones remain. */
   readonly reset: () => void;
 }
 
 interface LocalState {
   readonly tableDefId: number;
   readonly widths: Record<string, number>;
-  /** Людина змінювала ширини цієї таблиці: її вибір свіжіший за сервер. */
+  /** The person changed this table's widths: their choice is fresher than the server. */
   readonly touched: boolean;
 }
 
@@ -236,7 +236,7 @@ function upsertPreference(
   key: string,
   value: Record<string, number> | undefined,
 ): UserPreference[] | undefined {
-  // ⚠ Кешу ще немає — не вигадуємо його: відповідь `GET` прийде сама.
+  // ⚠ No cache yet — we do not invent one: the `GET` response will arrive by itself.
   if (current === undefined || !Array.isArray(current)) return current;
 
   const rest = current.filter((item) => item.key !== key);
@@ -246,12 +246,12 @@ function upsertPreference(
 }
 
 /**
- * Ширини колонок таблиці `tableDefId` для поточного користувача.
+ * Column widths of table `tableDefId` for the current user.
  *
- * ⚠ Читає той самий запит `['me','preferences']`, що й оболонка
- * (`usePreferenceSync`), з тими самими опціями: `GET` — один за сеанс.
- * Після запису кеш запиту оновлюється, тож інший період тієї самої таблиці
- * відкривається вже з новими ширинами.
+ * ⚠ Reads the same `['me','preferences']` query as the shell
+ * (`usePreferenceSync`), with the same options: `GET` — once per session.
+ * After a write the query cache is updated, so another period of the same table
+ * opens already with the new widths.
  */
 export function useColumnWidths(
   tableDefId: number,
@@ -266,7 +266,7 @@ export function useColumnWidths(
     refetchOnWindowFocus: false,
   });
 
-  // Власник кешу `localStorage` (P3 05.11): без id профілю кеш не читається й не пишеться.
+  // Owner of the `localStorage` cache (P3 05.11): without a profile id the cache is neither read nor written.
   const userId = cacheUserId(queryClient);
 
   const [state, setState] = useState<LocalState>(() => ({
@@ -275,7 +275,7 @@ export function useColumnWidths(
     touched: false,
   }));
 
-  // Інша таблиця — інший стан (похідний стан під час рендера, без ефекту).
+  // Another table — another state (derived state during render, without an effect).
   let local = state;
   if (state.tableDefId !== tableDefId) {
     local = { tableDefId, widths: readCachedWidths(userId, tableDefId), touched: false };
@@ -287,10 +287,10 @@ export function useColumnWidths(
     [query.data, tableDefId],
   );
 
-  // Сервер перемагає кеш — доки людина сама не змінила ширини.
+  // The server wins over the cache — until the person changes the widths themselves.
   const widths = !local.touched && server !== undefined ? server : local.widths;
 
-  // Значення сервера стає кешем наступного першого рендера.
+  // The server value becomes the cache of the next first render.
   useEffect(() => {
     if (!local.touched && server !== undefined) writeCachedWidths(userId, tableDefId, server);
   }, [local.touched, server, tableDefId, userId]);
@@ -317,7 +317,7 @@ export function useColumnWidths(
     writer.current = current;
 
     return () => {
-      // Розмонтування чи інша таблиця: накопичене не губиться.
+      // Unmount or another table: what has accumulated is not lost.
       current.flush();
       if (writer.current === current) writer.current = null;
     };
@@ -342,7 +342,7 @@ export function useColumnWidths(
     writeCachedWidths(userId, tableDefId, {});
     setState({ tableDefId, widths: {}, touched: true });
 
-    // Ключа на сервері вже немає — нічого видаляти (і кеш не вигадуємо).
+    // There is no key on the server anymore — nothing to delete (and we do not invent a cache).
     const data = queryClient.getQueryData<UserPreference[]>(PreferencesQueryKey);
     if (data !== undefined && serverColumnWidths(data, tableDefId) === undefined) return;
 

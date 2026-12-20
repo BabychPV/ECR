@@ -105,7 +105,7 @@ describe('withHeaderGroups', () => {
     ];
     const tree = withHeaderGroups(months, monthGroups, monthColumns);
 
-    // «January» над «January» - без групового рівня (колонка сама), «Year total» над «February» - лишається.
+    // "January" above "January" - no group level (the column itself), "Year total" above "February" - stays.
     expect((tree[0] as ColumnRegular).prop).toBe('January');
     expect((tree[1] as ColumnGrouping).name).toBe('Year total');
     expect(classOf(tree[0] as ColumnRegular)).toContain('ecr-hg-up-1');

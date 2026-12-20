@@ -12,24 +12,24 @@ import { formatDateTime24 } from '@/shared/format/datetime';
 import { testTheme } from '@/test/render';
 
 /**
- * `UI-07`: моменти на адмінських екранах читабельні, а точні — в розмітці.
+ * `UI-07`: moments on admin screens are readable, and the exact ones are in the markup.
  *
- * ⛔ Навіщо цей набір окремо від `shared/ui/__tests__/Timestamp.test.tsx`. Той
- * доводить поведінку КОМПОНЕНТА і лишиться зеленим, якщо жодна сторінка його
- * не викличе. Рівно в цьому стані модуль `shared/format` і прожив увесь час:
- * написаний, протестований, і **жодного продуктового споживача** — сімнадцять
- * місць друкували сирий ISO просто в таблицю. Тому тут перевіряється інше
- * твердження: конкретний екран показує момент через набір.
+ * ⛔ Why this suite is separate from `shared/ui/__tests__/Timestamp.test.tsx`. That one
+ * proves the behavior of the COMPONENT and would stay green if no page
+ * called it. The `shared/format` module lived in exactly that state all along:
+ * written, tested, and **no product consumer** - seventeen
+ * places printed raw ISO straight into a table. So a different assertion is checked here:
+ * a specific screen shows the moment through the suite.
  *
- * ⚠ Обидві половини обов'язкові, і поодинці кожна порожня:
- *   • сама лише рівність із `formatDateTime(...)` лишилася б зеленою на
- *     компоненті, що нічого не форматує (якби `formatDateTime` повертав вхід);
- *   • сама лише «текст не дорівнює входу» лишилася б зеленою на чому завгодно,
- *     що зіпсувало значення.
+ * ⚠ Both halves are mandatory, and each alone is empty:
+ *   • mere equality with `formatDateTime(...)` would stay green on a
+ *     component that formats nothing (if `formatDateTime` returned its input);
+ *   • mere «text is not equal to the input» would stay green on anything
+ *     that corrupted the value.
  *
- * ⚠ Очікуваний текст береться з `shared/format`, а НЕ пишеться літералом:
- * літерал був би перевіркою версії ICU у Node і червонів би від оновлення
- * середовища, нічого не зламавши.
+ * ⚠ The expected text is taken from `shared/format`, NOT written as a literal:
+ * a literal would be a check of the ICU version in Node and would go red from an environment
+ * update without anything having broken.
  */
 
 const Session = {
@@ -44,7 +44,7 @@ const Session = {
   userName: 'tester',
 };
 
-/** Заглушка: одна відповідь за підрядком адреси, решта — `null`. */
+/** Stub: one response by address substring, the rest - `null`. */
 function respond(routes: readonly (readonly [string, unknown])[]): void {
   vi.stubGlobal(
     'fetch',
@@ -84,7 +84,7 @@ function show(node: React.ReactElement, url: string): void {
   );
 }
 
-/** Вузол `<time>` із точно цим `dateTime`. */
+/** A `<time>` node with exactly this `dateTime`. */
 function timeNode(iso: string): HTMLElement | null {
   return document.querySelector(`time[datetime="${iso}"]`);
 }
@@ -131,12 +131,12 @@ describe('AuditPage: момент правки', () => {
       const node = timeNode(ChangedAt);
 
       /*
-       * ⛔ Саме тут аргумент «журнал — доказ, тож сирий ISO» і знімається:
-       * точне значення нікуди не діло́ся — воно в `dateTime`. Змінилося лише
-       * те, що бачить око.
+       * ⛔ This is exactly where the argument «the log is evidence, so raw ISO» is dropped:
+       * the exact value has not gone anywhere - it is in `dateTime`. Only
+       * what the eye sees has changed.
        */
       expect(node, 'момент не пройшов через набір').not.toBeNull();
-      // ✎ P-1124-4: журнали аудиту — 24-годинний запис у поясі читача (`formatDateTime24`).
+      // ✎ P-1124-4: audit logs - 24-hour format in the reader's time zone (`formatDateTime24`).
       expect(node?.textContent).toBe(formatDateTime24(ChangedAt));
       expect(node?.textContent).not.toBe(ChangedAt);
       expect(node?.textContent).not.toMatch(/T\d{2}:\d{2}/);
@@ -152,9 +152,9 @@ describe('Журнал структурних змін: момент правк�
     'останнє з сімнадцяти місць — теж через набір',
     async () => {
       /*
-       * ⚠ Панель рендериться НАПРЯМУ, а не через `AuditPage`: у сторінці вона
-       * схована за перемикачем «Structure changes», і клік по ньому додав би
-       * до тесту крок, який до предмета — формату моменту — стосунку не має.
+       * ⚠ The panel is rendered DIRECTLY, not via `AuditPage`: on the page it is
+       * hidden behind the «Structure changes» switch, and clicking it would add
+       * to the test a step that has nothing to do with the subject - the moment format.
        */
       respond([
         [
@@ -233,9 +233,9 @@ describe('PeriodsPage: межі періоду і крайні строки', ()
   };
 
   /*
-   * ✎ Period clarity (людина 07.11, п. a): у рядку місяця ОДНА дата — «Locks on» (мить блокування). Місяць названо
-   * підписом (без дати), а колонок Range і Grace until більше немає. Намір тесту лишається: КРАЙНІЙ СТРОК — із
-   * годиною і в поясі майданчика; дат без години (межі періоду) на рядку більше немає взагалі.
+   * ✎ Period clarity (human 07.11, item a): a month row has ONE date - «Locks on» (the lock moment). The month is named
+   * by a label (without a date), and the Range and Grace until columns are gone. The test intent stays: the DEADLINE - with
+   * the hour and in the site time zone; dates without an hour (period boundaries) are no longer on the row at all.
    */
   it(
     'Locks on — крайній строк із годиною в поясі майданчика; меж періоду й пільгового строку в рядку немає',
@@ -253,18 +253,18 @@ describe('PeriodsPage: межі періоду і крайні строки', ()
         timeout: SlowEnvTimeout,
       });
 
-      // ⛔ Мутація «повернути колонки Range/Grace until» дає тут <time> початку й пільгового строку.
+      // ⛔ The mutation «bring back the Range/Grace until columns» gives here the <time> of the start and of the grace deadline.
       expect(timeNode(StartsAt)).toBeNull();
       expect(timeNode(GraceEndsAt)).toBeNull();
 
       const grace = timeNode(LocksAt);
       /*
-       * ⚠ `timeZone` тут ОБОВ'ЯЗКОВИЙ і має збігатися з тим, що передає
-       * `SiteTime`/`siteMomentText` у `PeriodsPage.tsx` (`calendar.timeZoneId`,
-       * а не системний пояс раннера): без нього `formatDateTime` мовчки бере
-       * `Intl.DateTimeFormat().resolvedOptions().timeZone` середовища
-       * виконання, і твердження випадково збігається лише там, де системний
-       * пояс збігається з поясом майданчика (тобто НЕ на CI-раннері з UTC).
+       * ⚠ `timeZone` is REQUIRED here and must match what is passed by
+       * `SiteTime`/`siteMomentText` in `PeriodsPage.tsx` (`calendar.timeZoneId`,
+       * not the runner's system zone): without it `formatDateTime` silently takes
+       * the runtime environment's `Intl.DateTimeFormat().resolvedOptions().timeZone`,
+       * and the assertion coincidentally matches only where the system
+       * zone equals the site zone (i.e. NOT on a CI runner with UTC).
        */
       expect(grace?.textContent).toBe(
         formatDateTime(LocksAt, { dateStyle: 'medium', timeStyle: 'short', timeZone: calendar.timeZoneId }),

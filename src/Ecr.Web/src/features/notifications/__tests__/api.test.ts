@@ -83,7 +83,7 @@ describe('features/notifications/api', () => {
       'PUT /api/v1/notifications/rules',
     ]);
 
-    // ⚠ Клітинки їдуть ПІД ключем `rules`, а не голим масивом: тіло PUT — запис.
+    // ⚠ The cells go UNDER the `rules` key, not as a bare array: the PUT body is a record.
     expect(JSON.parse(String(apiFetch.mock.calls[1]?.[1]?.body))).toEqual({
       rules: [{ eventKind: 'JobFailed', channelId: 7, minSeverity: 'Error', isEnabled: true }],
     });
@@ -104,9 +104,9 @@ describe('features/notifications/api', () => {
     await listNotificationDeliveries(50, null, { status: 'Failed' });
     await listNotificationDeliveries(20, 'MTA=', { channelId: 7, status: 'Suppressed' });
 
-    // ⛔ Порожній фільтр не додає ні `channelId=`, ні `status=`: сервер читає
-    // порожній `status` як «усі», але `channelId=` порожнім рядком — це вже
-    // невдале приведення типу, тобто 400 замість переліку.
+    // ⛔ An empty filter adds neither `channelId=` nor `status=`: the server reads
+    // an empty `status` as "all", but `channelId=` with an empty string is already
+    // a failed type cast, i.e. 400 instead of the list.
     expect(apiFetch.mock.calls.map(([path]) => path)).toEqual([
       '/api/v1/notifications/deliveries?limit=50&channelId=7',
       '/api/v1/notifications/deliveries?limit=50&status=Failed',

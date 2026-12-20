@@ -2,13 +2,13 @@ import type { MappingOutcome } from '@/api/types';
 import { t } from '@/shared/i18n';
 
 /**
- * Підпис стану мапінгу.
+ * The mapping state label.
  *
- * ⛔ `switch` із явними ключами, а не `t(\`mapping.outcome.${outcome}\`)`.
- * Зібраний ключ невидимий для сторожа «кожен рядок, якого просить клієнт, є в
- * каталозі» — тобто новий різновид розриву мовчки з'явився б на екрані як
- * `⟦mapping.…⟧`. Тут же він не збереться взагалі: TypeScript вимагає розібрати
- * кожен випадок переліку.
+ * ⛔ A `switch` with explicit keys, not `t(\`mapping.outcome.${outcome}\`)`.
+ * A composed key is invisible to the "every string the client asks for is in the
+ * catalog" guard - i.e. a new kind of gap would silently appear on screen as
+ * `⟦mapping.…⟧`. Here it will not compile at all: TypeScript requires handling
+ * every case of the list.
  */
 export function outcomeLabel(outcome: MappingOutcome): string {
   switch (outcome) {
@@ -28,10 +28,10 @@ export function outcomeLabel(outcome: MappingOutcome): string {
 }
 
 /**
- * Колір стану.
+ * The state colour.
  *
- * ⚠ `RawOnly` — сірий, а не жовтий: це свідомий вибір людини (`D-118`), і
- * попереджати про нього означало б привчити не читати попередження.
+ * ⚠ `RawOnly` is grey, not yellow: it is a person's deliberate choice (`D-118`), and
+ * warning about it would train people not to read warnings.
  */
 export function outcomeColor(outcome: MappingOutcome): string {
   switch (outcome) {

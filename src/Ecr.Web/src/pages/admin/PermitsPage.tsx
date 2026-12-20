@@ -26,8 +26,8 @@ import { permitStateLabel } from '@/features/permits/shell/permitStatus';
 import { PermitsSubnav } from '@/features/permits/shell/PermitsSubnav';
 
 /*
- * ⚠ Майстер і діалоги життєвого циклу — лінивими чанками: `Modal` Mantine і поля форм не потрібні, доки людина
- * не натисне «New permit» чи дію рядка, а чанк маршруту стоїть під бюджетом D-132.
+ * ⚠ The wizard and lifecycle dialogs are lazy chunks: Mantine `Modal` and form fields are not needed until the person
+ * clicks "New permit" or a row action, and the route chunk is under the D-132 budget.
  */
 const NewPermitWizard = lazy(async () => ({
   default: (await import('@/features/permits/list/NewPermitWizard')).NewPermitWizard,
@@ -37,14 +37,14 @@ const PermitLifecycleDialogs = lazy(async () => ({
 }));
 
 /**
- * Перелік дозволів (`/admin/permits`, PM-07; макет `screens-permits.js` §1): шапка з дією «New permit», смуга
- * розділів, показники (permits · active · ending within 120 days · not read by any sheet), пошук і фільтри типу
- * та стану, таблиця; клік по рядку відкриває сторінку дозволу (перехід, не шухляда). Дії життєвого циклу — у меню
- * рядка, лише з правом запису.
+ * Permit list (`/admin/permits`, PM-07; mockup `screens-permits.js` §1): a header with the "New permit" action, a strip of
+ * sections, stats (permits · active · ending within 120 days · not read by any sheet), search and type
+ * and state filters, a table; clicking a row opens the permit page (navigation, not a drawer). Lifecycle actions are in the row
+ * menu, only with write permission.
  *
- * ⚠ Будова `ListPage` (шапка → смуга розділів → показники → фільтри → таблиця) зібрана без нього самого, як у
- * `PermitTypesPage`: смуга розділів Permits стоїть МІЖ шапкою і показниками. Пошук, тип, стан і показник живуть
- * в адресі (`?q=`, `?type=`, `?state=`, `?stat=`, ФВ-14.29).
+ * ⚠ The `ListPage` structure (header → section strip → stats → filters → table) is assembled without it, as in
+ * `PermitTypesPage`: the Permits section strip sits BETWEEN the header and the stats. Search, type, state and stat live
+ * in the URL (`?q=`, `?type=`, `?state=`, `?stat=`, FR-14.29).
  */
 export function PermitsPage(): JSX.Element {
   const navigate = useNavigate();
@@ -64,7 +64,7 @@ export function PermitsPage(): JSX.Element {
   const all = useMemo(() => permits.data ?? [], [permits.data]);
   const hasPermits = all.length > 0;
   const lang = language();
-  // ⛔ `undefined` лишається `undefined`: «ще не приїхало» ≠ «дозволів немає».
+  // ⛔ `undefined` stays `undefined`: "not arrived yet" ≠ "no permits".
   const rows = useMemo(
     () =>
       permits.data === undefined
@@ -83,7 +83,7 @@ export function PermitsPage(): JSX.Element {
     setDialogsMounted(true);
     setTarget({ item, action });
   };
-  // ⛔ Без права запису колонки дій немає взагалі (прихована, не вимкнена).
+  // ⛔ Without write permission there is no actions column at all (hidden, not disabled).
   const columns = useMemo(() => permitColumns(mayWrite ? runAction : undefined), [mayWrite]);
 
   return (
@@ -94,7 +94,7 @@ export function PermitsPage(): JSX.Element {
       />
       <PermitsSubnav current="permits" />
 
-      {/* `D15-06`: без жодного дозволу ні показників, ні фільтрів — лише порожній стан таблиці. */}
+      {/* `D15-06`: with no permits at all, no stats and no filters - only the table empty state. */}
       {hasPermits && (
         <StatStrip
           label={t('permits.list.stats.aria')}
@@ -109,7 +109,7 @@ export function PermitsPage(): JSX.Element {
               value: stats.ending,
               tone: 'warning',
             },
-            // ✎ AC-22: «not read by any sheet» без пояснення не читається — підказка каже, що це означає.
+            // ✎ AC-22: "not read by any sheet" is unreadable without explanation - the hint says what it means.
             { id: 'free', label: t('permits.list.stat.free'), value: stats.free, hint: t('permits.list.stat.freeHint') },
           ]}
         />
@@ -153,7 +153,7 @@ export function PermitsPage(): JSX.Element {
           emptyHeadingOrder={2}
           emptyAction={mayWrite ? <Button onClick={openWizard}>{t('permits.empty.new')}</Button> : undefined}
           noMatchTitle={t('permits.list.noMatches')}
-          // ⛔ Один перехід на всі параметри: кілька сеттерів поспіль губили б зміни (`useUrlState.ts`).
+          // ⛔ One navigation for all parameters: several setters in a row would lose changes (`useUrlState.ts`).
           onClearFilters={() => setParams({ q: null, type: null, state: null, stat: null })}
           clearFiltersLabel={t('filters.clear')}
           onRowClick={(item) => void navigate(permitHref(item.id))}

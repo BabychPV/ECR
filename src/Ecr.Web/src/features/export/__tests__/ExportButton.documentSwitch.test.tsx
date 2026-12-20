@@ -9,9 +9,9 @@ import { ExportButton } from '../ExportButton';
 import { testTheme } from '@/test/render';
 
 /**
- * AN-39 / L8-19: експорт не був прив'язаний до документа/періоду, для яких його запущено.
- * Перехід на інший документ (кнопка лишається змонтованою) давав посилання з НОВИМ id на
- * книгу старого, а «Формується…» крутилось на чужому документі.
+ * AN-39 / L8-19: the export was not bound to the document/period for which it was started.
+ * Switching to another document (the button stays mounted) gave a link with a NEW id to the
+ * old document's workbook, and «Building…» spun on someone else's document.
  */
 vi.mock('@mantine/notifications', () => ({ notifications: { show: vi.fn() } }));
 
@@ -66,10 +66,10 @@ describe('ExportButton: прив’язка до документа (L8-19)', ()
     await user.click(screen.getByRole('button'));
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.some((call) => String(call[0]).includes('/jobs/job-1'))).toBe(true));
 
-    // Перехід на документ 2, поки задача документа 1 ще будується.
+    // Switch to document 2 while document 1's job is still being built.
     view.rerender(tree(2));
 
-    // Кнопка нового документа - не в стані «формується» чужого експорту.
+    // The new document's button is not in the «building» state of someone else's export.
     expect(screen.getByRole('button').getAttribute('data-export-state')).toBe('idle');
 
     jobState = 'Succeeded';

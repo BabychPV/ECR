@@ -1,9 +1,9 @@
 import { t } from '@/shared/i18n';
 
 /**
- * ✎ AC-13: номер чернетки має хвіст-сентинел `9999` («1.1.1.9999») — технічне число «ще не опубліковано», а не
- * номер, який людина мала б читати. У переліках чернетка називається словом «Draft»; номер публікованих — як є.
- * ⚠ Лише для чернетки: опублікована версія з таким хвостом лишає номер (дані не чіпаємо).
+ * ✎ AC-13: a draft number has a sentinel tail `9999` ("1.1.1.9999") — a technical number "not published yet", not a
+ * number a person should read. In lists a draft is called by the word "Draft"; published numbers — as is.
+ * ⚠ Only for a draft: a published version with such a tail keeps its number (we do not touch the data).
  */
 const DraftSentinel = /(?:^|\.)9999$/;
 

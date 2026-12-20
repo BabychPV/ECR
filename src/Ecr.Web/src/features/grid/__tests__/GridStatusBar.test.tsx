@@ -14,7 +14,7 @@ vi.mock('@/features/grid/selectionStats', async (importOriginal) => {
   return { ...actual, selectionStats: vi.fn(actual.selectionStats) };
 });
 
-/** UI-23: рядок стану під сіткою. */
+/** UI-23: the status bar under the grid. */
 
 const slice = {
   tableInstanceId: 9,
@@ -67,12 +67,12 @@ describe('GridStatusBar', () => {
   });
 
   /*
-   * ⛔ C1-05: сума виділення рахувалась на КОЖЕН рендер батька. Перемальовка з тими самими входами
-   * (виділення, зріз, колонки, рядки не змінились) не має перераховувати нічого.
+   * ⛔ C1-05: the selection sum was computed on EVERY render of the parent. A repaint with the same inputs
+   * (selection, slice, columns, rows unchanged) must not recompute anything.
    */
   it('перемальовка батька з тими самими входами не перераховує підсумок виділення', () => {
     const columns = [{ prop: 'A' }, { prop: 'B' }];
-    // Новий елемент на кожен виклик (як перемальовка батька), входи — ті самі посилання.
+    // A new element on every call (like a parent repaint), the inputs are the same references.
     const tree = (): JSX.Element => (
       <MantineProvider theme={testTheme}>
         <GridStatusBar tableInstanceId={9} periodKey={202610} slice={slice} columns={columns} rows={rows} />

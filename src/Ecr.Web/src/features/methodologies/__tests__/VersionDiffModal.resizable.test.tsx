@@ -8,11 +8,11 @@ import { storageKey } from '@/shared/ui/modalSize';
 import { testTheme } from '@/test/render';
 
 /**
- * Порівняння версій методології — у вікні зі змінним розміром (P44): людина розгортає довгий
- * diff на весь екран або тягне кут, і вікно пам'ятає це для наступного порівняння.
+ * Comparison of methodology versions in a resizable window (P44): a person expands a long
+ * diff to full screen or drags the corner, and the window remembers it for the next comparison.
  *
- * ⚠ Справжній компонент і справжній запит (`fetch`-стаб): перевіряється, що обгортка дійшла
- * до вікна методології, а не лише до себе самої (`ResizableModal.test.tsx`).
+ * ⚠ A real component and a real query (`fetch` stub): it checks that the wrapper reached
+ * the methodology window, and not only itself (`ResizableModal.test.tsx`).
  */
 
 function version(id: number, status: 'Draft' | 'Published', number: string): MethodologyDraftVersionDto {
@@ -62,7 +62,7 @@ afterEach(() => {
   try {
     globalThis.localStorage.clear();
   } catch {
-    // Сховища може не бути.
+    // Storage may be absent.
   }
 });
 

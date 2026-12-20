@@ -1,16 +1,16 @@
 import type { CalculationIssues } from '@/features/calculationIssues/api';
 
 /**
- * ✎ fx-doc-workflow-ux AC-1 (A-05): скільки проблем розрахунку (чип «Calculated with issues») назвати в діалозі подання /
- * затвердження. Це ПОПЕРЕДЖЕННЯ, а не блок: блокують лише помилки формул (рішення людини 12.11, сервер) — діалог
- * лише каже кількість, підтвердження лишається за людиною.
+ * ✎ fx-doc-workflow-ux AC-1 (A-05): how many calculation problems (the "Calculated with issues" chip) to name in the submit /
+ * approve dialog. This is a WARNING, not a block: only formula errors block (human decision 12.11, server) — the dialog
+ * only states the count, the confirmation stays with the person.
  *
- * Лічильник той самий, що в чипі: проблеми правил (крім підсумку «RowInactive» — відсіяні фільтром активності рядки не є
- * проблемою), помилки формул (корені) і проблеми джерела. `month` — річна розкладка: лише місяць, що вирішується
- * (`monthNumber` рядка); `null` — відповідь одного періоду.
+ * The counter is the same as in the chip: rule problems (except the "RowInactive" total — rows filtered out by the activity filter are not a
+ * problem), formula errors (roots) and source problems. `month` — yearly layout: only the month being resolved
+ * (the row's `monthNumber`); `null` — a single-period response.
  */
 export function issueWarningCount(data: CalculationIssues | null | undefined, month: number | null): number {
-  // ⚠ null: тіло відповіді може бути порожнім (старіший сервер, заглушка) — проблем немає.
+  // ⚠ null: the response body may be empty (older server, stub) — no problems.
   if (data === undefined || data === null || !Array.isArray(data.items)) return 0;
 
   const inMonth = (row: { readonly monthNumber?: number | null }): boolean =>

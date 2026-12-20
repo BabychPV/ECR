@@ -8,7 +8,7 @@ import { DATA_TYPES } from './streamModel';
 interface UnpackRuleEditorProps {
   readonly stream: CalcSubjectStream;
   readonly onChange: (patch: Partial<CalcSubjectStream>) => void;
-  /** Помилка валідації сервера біля поля (`unpackKind`, `unpackColumnPattern`, …). */
+  /** Server validation error next to the field (`unpackKind`, `unpackColumnPattern`, …). */
   readonly errorOf: (...fields: string[]) => string | undefined;
   readonly columnHints: readonly string[];
 }
@@ -24,7 +24,7 @@ function dataTypeText(type: string): string {
   }
 }
 
-/** Розпакування: колонки з упакованими значеннями → слоти (імена й типи) за роздільником; ключові слоти. */
+/** Unpacking: columns with packed values → slots (names and types) by separator; key slots. */
 export function UnpackRuleEditor({ stream, onChange, errorOf, columnHints }: UnpackRuleEditorProps): JSX.Element {
   const split = stream.unpackKind === 'SplitSlots';
   return (

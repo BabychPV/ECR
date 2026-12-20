@@ -1,7 +1,7 @@
 /*
- * ✎ integ-ux-inspector-textsize-required AC-5: панель таблиці з двома зонами постійного порядку — ліворуч редагування,
- * праворуч дії з рядками (притиснута до правого краю); статуси — окремим рядком стану постійної висоти під панеллю.
- * Зміна тексту статусу не зсуває жодної кнопки; на вузькому екрані зона рядків переноситься цілою, порядок не змінюється.
+ * ✎ integ-ux-inspector-textsize-required AC-5: a table panel with two zones in a fixed order — editing on the left,
+ * row actions on the right (pressed to the right edge); statuses — a separate status line of constant height under the panel.
+ * A status text change does not shift any button; on a narrow screen the rows zone wraps whole, the order does not change.
  */
 .ecr-grid-toolbar {
   display: flex;
@@ -15,7 +15,7 @@
   margin-inline-start: auto;
 }
 
-/* ✎ fx-live-b64-meds AC-3: підказка «Select a cell…» і рядок стану в одному ряду - між підказкою й сіткою лише один проміжок. */
+/* ✎ fx-live-b64-meds AC-3: the "Select a cell…" hint and the status line in one row - only one gap between the hint and the grid. */
 .ecr-grid-hintrow {
   display: flex;
   align-items: stretch;
@@ -34,25 +34,25 @@
 }
 
 .ecr-grid-statusline {
-  /* Висота кнопки статусу («N required cells empty») = шкала контролів: інакше поява кнопки штовхає сітку (6 px). */
+  /* Height of the status button ("N required cells empty") = the controls scale: otherwise the button appearing pushes the grid (6 px). */
   min-height: var(--ecr-ctl-height, 28px);
 }
 
 /*
- * ✎ fx-grid-toolbar-gap: резерв висоти двох рядків (doc-header-1366-2/4) прибрано - він лишав порожню смугу ~32 px між панеллю
- * й підказкою «Select a cell…» (поряд ще й рядок стану). Сітка не стрибає інакше: з відкритим інспектором/Discussion у
- * 1181-1800 px дії з рядками йдуть у «⋯» (`DocumentGrid`, `PanelNarrowQuery`), тож панель - один рядок і без панелей, і з ними;
- * рядок стану стоїть під підказкою.
+ * ✎ fx-grid-toolbar-gap: the two-row height reserve (doc-header-1366-2/4) is removed - it left an empty ~32 px strip between the panel
+ * and the "Select a cell…" hint (the status line is also next to it). The grid does not jump otherwise: with the inspector/Discussion open at
+ * 1181-1800 px the row actions go to "⋯" (`DocumentGrid`, `PanelNarrowQuery`), so the panel is one line both without panels and with them;
+ * the status line sits under the hint.
  */
 
 /*
- * ✎ doc-header-1366-3 (Water Report, режим «на весь екран»): резерв двох рядків панелі потрібен лише під відкритий
- * інспектор/Discussion у звичайному режимі. На весь екран панелей немає - порожня смуга (~30 px) між панеллю й підказкою
- * «Select a cell…» забирала висоту в сітки.
+ * ✎ doc-header-1366-3 (Water Report, "full screen" mode): the two-row panel reserve is needed only under an open
+ * inspector/Discussion in normal mode. In full screen there are no panels - an empty strip (~30 px) between the panel and the
+ * "Select a cell…" hint took height from the grid.
  */
 .ecr-doc-work--full .ecr-grid-toolbar {
   min-height: 0;
-  /* Порожній рядок стану (немає статусів) у режимі на весь екран не займає місця. */
+  /* An empty status line (no statuses) in full screen mode takes no space. */
 }
 
 .ecr-doc-work--full .ecr-grid-statusline:empty {

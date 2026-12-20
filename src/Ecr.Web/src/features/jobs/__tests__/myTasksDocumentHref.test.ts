@@ -5,18 +5,18 @@ import { myTaskDocumentHref } from '@/features/jobs/MyTasksDrawer';
 import { staleDocumentHref } from '@/features/jobs/myTasks';
 
 /**
- * Посилання на документ із шухляди веде туди ж, куди реєстр маршрутів.
+ * The link to a document from the drawer leads to the same place as the route registry.
  *
- * ⛔ `features` не імпортують `app` (правило зафіксоване в `JobFacts.tsx`), тож
- * адреса в шухляді — літерал. Літерал, ніким не звірений із реєстром, — це
- * рівно той дефект, що вже стався в `AppLayout` до `navRoutes`: той самий шлях
- * набирався рядком у ДВОХ місцях і нічого не заважало їм розійтися.
+ * ⛔ `features` do not import `app` (a rule recorded in `JobFacts.tsx`), so
+ * the address in the drawer is a literal. A literal checked by nobody against the registry is
+ * exactly the defect that already happened in `AppLayout` before `navRoutes`: the same path
+ * was typed as a string in TWO places and nothing stopped them from diverging.
  *
- * ⚠ Тому звірка живе в ТЕСТІ — місці, якому імпортувати `app` можна; той самий
- * прийом, що вже вживає `features/search/__tests__/searchRoute.test.ts`.
+ * ⚠ So the comparison lives in a TEST — a place that may import `app`; the same
+ * technique that `features/search/__tests__/searchRoute.test.ts` already uses.
  *
- * Мутація: змініть `/documents/` на `/document/` у `MyTasksDrawer.tsx` — тест
- * червоний.
+ * Mutation: change `/documents/` to `/document/` in `MyTasksDrawer.tsx` — the test
+ * goes red.
  */
 describe('адреса документа в шухляді «My tasks»', () => {
   it('збігається з routes.documentDetail', () => {

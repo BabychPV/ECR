@@ -7,16 +7,16 @@ import { RegistryDeletionModal } from './RegistryDeletionModal';
 import { useRegistryDeletionPreview, type RegistryDeletionAction } from './registryDeletion';
 
 /**
- * Перелік довідників — літерал, як `AdminSourcesPath` у `PurgeProjectModal`: шар features не імпортує `app/routes`
+ * The registry list — a literal, like `AdminSourcesPath` in `PurgeProjectModal`: the features layer does not import `app/routes`
  * (ClientLayerRulesTests).
  */
 const AdminRegistriesPath = '/admin/registries';
 
 /**
- * ✎ 29.11 (P-1129-REGDEL): «Архів і видалення» на сторінці опису довідника (Configure → Registries → довідник).
+ * ✎ 29.11 (P-1129-REGDEL): "Archive and deletion" on the registry description page (Configure → Registries → a registry).
  *
- * Не архівований — «Archive registry…»; архівований — «Restore» і «Delete permanently…». Діалог кожного кроку сам
- * показує, що заважає. Рендерить сторінка лише з правом `Registry.Delete` і не під симуляцією.
+ * Not archived — "Archive registry…"; archived — "Restore" and "Delete permanently…". The dialog of each step itself
+ * shows what interferes. The page renders it only with the `Registry.Delete` right and not under simulation.
  */
 export function RegistryDeletionPanel({ code }: { readonly code: string }): JSX.Element {
   const navigate = useNavigate();

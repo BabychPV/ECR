@@ -8,8 +8,8 @@ import { SessionSettingsPanel } from '@/features/security/SessionSettingsPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * PSS-24: строк зберігання спроб входу — поле на екрані «Безпека → Сеанс»: межі приходять із сервера, поза межами
- * кнопка збереження вимкнена, збереження шле обидва значення одним PUT.
+ * PSS-24: sign-in attempt retention period — a field on the "Security → Session" screen: bounds come from the server, outside the bounds
+ * the save button is disabled, saving sends both values in one PUT.
  */
 configure({ asyncUtilTimeout: 10_000 });
 

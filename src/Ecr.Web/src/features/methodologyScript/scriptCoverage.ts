@@ -2,9 +2,9 @@ import type { MethodologyCoverageDto } from '@/features/methodologies/api';
 import type { ScriptOutlineDto } from './types';
 
 /**
- * Виходи скрипта без активної прив'язки до колонки — за наявним ендпоінтом
- * покриття версії (`GET …/coverage`): вихід без прив'язок, або якого покриття
- * ще не знає (скрипт не збережено чи без діагностик).
+ * Script outputs without an active column binding, via the existing version
+ * coverage endpoint (`GET …/coverage`): an output without bindings, or one the coverage
+ * does not know yet (script not saved or without diagnostics).
  */
 export function outputsWithoutColumn(
   outline: ScriptOutlineDto | null,

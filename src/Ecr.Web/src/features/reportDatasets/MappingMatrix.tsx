@@ -17,7 +17,7 @@ import {
 import { copyText, liveCells, pasteResult, rectangle, sameCell, toggleCell, type MapChange } from './matrixSelection';
 import { createValueStore, useStoreValue, type ValueStore } from './valueStore';
 
-// Панель масових дій (з діалогом підтвердження) — окремим чанком: бюджет маршруту редактора (D-132, 250 КБ gzip).
+// Bulk actions panel (with a confirmation dialog) — as a separate chunk: the editor route budget (D-132, 250 KB gzip).
 const ColumnBulkBar = lazy(async () => ({ default: (await import('./ColumnBulkBar')).ColumnBulkBar }));
 
 const ColumnKinds: readonly DatasetColumnKind[] = ['Text', 'Number', 'WideNumber', 'Date', 'Bool', 'Key'];
@@ -27,7 +27,7 @@ function kindOf(value: string | null): DatasetColumnKind {
   return ColumnKinds.find((kind) => kind === value) ?? 'Text';
 }
 
-/** Підпис стовпця джерела: номер і власний підпис або таблиця. */
+/** Source column label: the number and its own label or the table. */
 export function sourceTitle(spec: DatasetSpec, ordinal: number): string {
   const source = spec.sources[ordinal - 1];
   if (!source) {
@@ -42,10 +42,10 @@ export function sourceTitle(spec: DatasetSpec, ordinal: number): string {
 type PickKeys = { readonly shiftKey: boolean; readonly ctrlKey: boolean; readonly metaKey: boolean };
 
 /**
- * Дії рядка. Обʼєкт один на все життя матриці (функції всередині звертаються до свіжого стану через посилання) — тому
- * рядок, у якому нічого не змінилося, не перемальовується. ⚠ Рядок не знає свого номера: номер міняється в усіх рядках
- * нижче прибраної колонки, і рядок, що тримав його у властивостях, перемальовувався б разом з ними (на 532 колонках —
- * близько двох секунд на кожне видалення). Дії приймають код колонки, а номер шукають у свіжому описі.
+ * Row actions. One object for the whole life of the matrix (functions inside reach fresh state via a reference) — so a
+ * row in which nothing changed is not redrawn. ⚠ A row does not know its own number: the number changes in all rows
+ * below a removed column, and a row that held it in props would be redrawn along with them (at 532 columns —
+ * about two seconds per deletion). Actions take the column code, and look the number up in the fresh description.
  */
 interface RowApi {
   readonly pick: (cell: CellRef, keys: PickKeys) => void;
@@ -62,11 +62,11 @@ interface RowApi {
 }
 
 /**
- * Виділення по рядках: код колонки → номери виділених джерел через кому. Рядок підписаний на своє значення, тому зміна
- * виділення (клік, стрілки) малює знову лише рядки, де воно змінилося, а не таблицю.
+ * Selection by rows: column code → numbers of selected sources joined by commas. A row subscribes to its own value, so a selection
+ * change (click, arrows) redraws only the rows where it changed, not the table.
  *
- * ⚠ Чому не властивість рядка: `Table` бібліотеки на кожне своє малювання дає новий контекст, і всі комірки всіх рядків
- * малюються знову, хоч би що казав `memo` рядка. На двохстах колонках це понад сто мілісекунд на кожну стрілку.
+ * ⚠ Why not a row prop: the library `Table` creates a new context on every one of its renders, and all cells of all rows
+ * are redrawn, whatever the row `memo` says. At two hundred columns that is over a hundred milliseconds per arrow press.
  */
 interface SelectionStore {
   readonly subscribe: (listener: () => void) => () => void;
@@ -95,7 +95,7 @@ function createSelectionStore(): SelectionStore {
   };
 }
 
-/** Що малює тіло таблиці: опис і стан перетягування. Живе в сховищі — див. `MatrixBody`. */
+/** What the table body renders: the description and the drag state. Lives in the store — see `MatrixBody`. */
 interface BodyState {
   readonly spec: DatasetSpec;
   readonly dragCode: string | null;
@@ -107,9 +107,9 @@ interface RowProps {
   readonly isFirst: boolean;
   readonly isLast: boolean;
   readonly readOnly: boolean;
-  /** Є стовпець прапорців для масових дій. */
+  /** There is a checkbox column for bulk actions. */
   readonly bulk: boolean;
-  /** Відповідність колонки в кожному джерелі за порядком; `undefined` — не задано. */
+  /** The column mapping in each source in order; `undefined` — not set. */
   readonly maps: readonly (DatasetMapSpec | undefined)[];
   readonly titles: readonly string[];
   readonly selection: SelectionStore;
@@ -124,7 +124,7 @@ function sameItems<T>(a: readonly T[], b: readonly T[]): boolean {
 
 const noop = (): void => undefined;
 
-/** Прапорець колонки: підписаний на власне значення, тож вибір десятків колонок не малює рядки заново. */
+/** Column checkbox: subscribed to its own value, so selecting dozens of columns does not redraw the rows. */
 const RowCheck = memo(function RowCheck({ code, checks, api }: { readonly code: string; readonly checks: ValueStore<CheckedColumns>; readonly api: RowApi }): JSX.Element {
   const on = useStoreValue(checks, (value) => value.has(code));
   return (
@@ -139,7 +139,7 @@ const RowCheck = memo(function RowCheck({ code, checks, api }: { readonly code: 
   );
 });
 
-/** Прапорець у шапці: вибрати всі / зняти вибір; «частково», коли вибрано не всі. */
+/** Header checkbox: select all / clear selection; «partial» when not all are selected. */
 const AllCheck = memo(function AllCheck({
   checks,
   spec,
@@ -164,9 +164,9 @@ const AllCheck = memo(function AllCheck({
 });
 
 /**
- * Рядок матриці. ⚠ Швидкість: у рядку — випадний список типу й по кнопці на джерело; на наборі з двох сотень колонок
- * перемальовування всіх рядків на кожне натискання клавіші давало помітну затримку вводу. Рядок перемальовується лише
- * тоді, коли змінилося щось його власне.
+ * A matrix row. ⚠ Speed: a row has a type dropdown and one button per source; on a dataset of two hundred columns
+ * redrawing all rows on every key press gave a noticeable input lag. A row is redrawn only
+ * when something of its own changed.
  */
 const MatrixRow = memo(
   function MatrixRow({ column, isFirst, isLast, readOnly, bulk, maps, titles, selection, checks, dropTarget, api }: RowProps): JSX.Element {
@@ -201,7 +201,7 @@ const MatrixRow = memo(
                 ⠿
               </Text>
             )}
-            {/* Довгі коди (60+ знаків) переносяться: інакше таблиця ширша за екран і перша колонка тікає за край. */}
+            {/* Long codes (60+ characters) wrap: otherwise the table is wider than the screen and the first column runs off the edge. */}
             <Text size="sm" ff="monospace" style={{ overflowWrap: 'anywhere' }}>
               {column.code}
             </Text>
@@ -304,8 +304,8 @@ const MatrixRow = memo(
 );
 
 /**
- * Рядок «нова колонка» під матрицею. Окремий компонент зі своїм станом: поки людина набирає код, матриця над ним не
- * перемальовується.
+ * The «new column» row under the matrix. A separate component with its own state: while a person types a code, the matrix above it is not
+ * redrawn.
  */
 const AddColumnRow = memo(function AddColumnRow({
   columns,
@@ -372,11 +372,11 @@ const AddColumnRow = memo(function AddColumnRow({
 });
 
 /**
- * Тіло таблиці й рядок «нова колонка». Опис бере зі сховища, а не з властивостей.
+ * The table body and the «new column» row. The description is taken from the store, not from props.
  *
- * ⚠ Чому так: `Table` бібліотеки на кожне власне малювання дає НОВИЙ контекст, і всі його `Td`/`Th` малюються знову
- * попри `memo` рядків (виміряно: переставити одну колонку з 532 — ~2 с). Поки опис приходив властивістю таблиці, будь-яка
- * його зміна перемальовувала саму таблицю. Тепер таблиця (оболонка) стоїть на місці, а зміну опису підхоплює лише тіло.
+ * ⚠ Why: the library `Table` creates a NEW context on every own render, and all its `Td`/`Th` are redrawn again
+ * despite the row `memo` (measured: moving one column out of 532 — ~2 s). While the description came as a table prop, any
+ * change of it redrew the table itself. Now the table (the shell) stays in place, and only the body picks up a description change.
  */
 const MatrixBody = memo(function MatrixBody({
   store,
@@ -434,20 +434,20 @@ const MatrixBody = memo(function MatrixBody({
 });
 
 /**
- * Матриця відповідностей (PLAN.md 7.3): рядки — колонки набору, стовпці — джерела, клітинка — як колонка береться з
- * джерела. Незаповнена клітинка позначена. Клік виділяє клітинку; редагує її бічна панель сторінки.
+ * The mapping matrix (PLAN.md 7.3): rows — dataset columns, columns — sources, a cell — how the column is taken from
+ * the source. An unfilled cell is marked. A click selects a cell; the page side panel edits it.
  *
- * Кілька клітинок: Shift + клік — прямокутник від виділеної, Ctrl + клік — додати чи зняти одну; стрілки ведуть
- * клітинками, Shift + стрілка тягне прямокутник. Ctrl+C кладе виділення в буфер написами матриці (рядки й табуляція),
- * Ctrl+V розбирає такий самий текст назад у відповідності, Delete очищує виділені клітинки. Рядок перетягують за
- * ручку; кнопки «вище / нижче» лишаються — це шлях для клавіатури.
+ * Several cells: Shift + click — a rectangle from the selected one, Ctrl + click — add or remove one; arrows move
+ * between cells, Shift + arrow stretches the rectangle. Ctrl+C puts the selection into the clipboard with matrix labels (rows and tabs),
+ * Ctrl+V parses the same text back into mappings, Delete clears the selected cells. A row is dragged by its
+ * handle; the «up / down» buttons remain — that is the keyboard path.
  *
- * Масові дії над колонками (`onRemoveColumns`): прапорець у кожному рядку (Shift + клік — діапазон, Ctrl+A на прапорці —
- * усі), панель «вибрано N · видалити · перемістити» над таблицею. Без `onRemoveColumns` прапорців немає.
+ * Bulk actions over columns (`onRemoveColumns`): a checkbox in every row (Shift + click — a range, Ctrl+A on a checkbox —
+ * all), a «selected N · delete · move» panel above the table. Without `onRemoveColumns` there are no checkboxes.
  *
- * ⚠ Звичайна таблиця, не сітка `@revolist/react-datagrid` (PLAN.md 7.8): віртуальної прокрутки немає. Матриця — сотні
- * рядків, а таблиця дає заголовки рядків і стовпців читачеві екрана без власної обвʼязки; швидкість тримається на тому,
- * що дія перемальовує лише змінені рядки (див. `MatrixBody`, `RowApi`).
+ * ⚠ A plain table, not the `@revolist/react-datagrid` grid (PLAN.md 7.8): there is no virtual scrolling. The matrix is hundreds of
+ * rows, and a table gives row and column headers to the screen reader without its own wiring; speed is kept by
+ * an action redrawing only the changed rows (see `MatrixBody`, `RowApi`).
  */
 export const MappingMatrix = memo(function MappingMatrix({
   spec,
@@ -470,27 +470,27 @@ export const MappingMatrix = memo(function MappingMatrix({
   readonly selected: CellRef | null;
   readonly readOnly: boolean;
   readonly onSelect: (cell: CellRef) => void;
-  /** Джерело, виділене на смузі часу: заголовок його стовпця підсвічено. */
+  /** The source selected on the timeline: its column header is highlighted. */
   readonly highlightSource?: number | null;
-  /** Усі виділені клітинки разом з головною; не передано — виділяється лише одна. */
+  /** All selected cells together with the main one; not passed — only one is selected. */
   readonly selection?: readonly CellRef[];
   readonly onSelectionChange?: (cells: readonly CellRef[]) => void;
-  /** Вставка з буфера й очищення виділених клітинок; не передано — матриця цього не вміє. */
+  /** Paste from the clipboard and clearing of selected cells; not passed — the matrix cannot do it. */
   readonly onMapsChange?: (changes: readonly MapChange[]) => void;
   readonly onAddColumn: (column: DatasetColumnSpec) => void;
   readonly onUpdateColumn: (code: string, patch: Partial<DatasetColumnSpec>) => void;
   readonly onRemoveColumn: (code: string) => void;
   readonly onMoveColumn: (code: string, toIndex: number) => void;
-  /** Видалити вибрані колонки однією дією; не передано — прапорців і панелі масових дій немає. */
+  /** Delete the selected columns in one action; not passed — there are no checkboxes and no bulk actions panel. */
   readonly onRemoveColumns?: (codes: readonly string[]) => void;
   readonly onMoveColumns?: (codes: readonly string[], shift: ColumnShift) => void;
-  /** Недавнє видалення, яке ще можна скасувати. */
+  /** A recent deletion that can still be undone. */
   readonly removedNotice?: RemovedNotice | null;
 }): JSX.Element {
   const root = useRef<HTMLDivElement>(null);
   const [dragCode, setDragCode] = useState<string | null>(null);
   const [dropCode, setDropCode] = useState<string | null>(null);
-  /** Скільки клітинок останньої вставки пропущено (посилання на приєднання, якого в джерелі немає); 0 — нічого. */
+  /** How many cells of the last paste were skipped (a reference to a join that the source does not have); 0 — none. */
   const [pasteSkipped, setPasteSkipped] = useState(0);
   const cells = liveCells(spec, selection ?? (selected === null ? [] : [selected]));
   const bulk = !readOnly && onRemoveColumns !== undefined;
@@ -513,7 +513,7 @@ export const MappingMatrix = memo(function MappingMatrix({
         return;
       }
 
-      // Зняли головну клітинку — головною стає перша з решти: бічний редактор не лишається на невиділеній.
+      // The main cell was deselected — the first of the rest becomes the main one: the side editor does not stay on an unselected one.
       if (selected === null || !next.some((item) => sameCell(item, selected))) {
         onSelect(head);
       }
@@ -553,11 +553,11 @@ export const MappingMatrix = memo(function MappingMatrix({
     }
   };
 
-  /** Буфер слухаємо лише з клітинок матриці: у полі «код нової колонки» Ctrl+C / Ctrl+V лишаються звичайними. */
+  /** The clipboard is listened to only from matrix cells: in the «new column code» field Ctrl+C / Ctrl+V stay ordinary. */
   const fromCell = (target: EventTarget): boolean => target instanceof HTMLElement && target.closest('[data-matrix-cell]') !== null;
 
-  // Підписи джерел — рядком-ключем: масив лишається тим самим, доки підписи не змінилися (інакше будь-яка правка
-  // відповідності, що дає нову копію `sources`, перемальовувала б усю таблицю).
+  // Source labels — as a key string: the array stays the same until the labels change (otherwise any edit
+  // of a mapping that yields a new copy of `sources` would redraw the whole table).
   const titlesKey = spec.sources.map((_, index) => sourceTitle(spec, index + 1)).join('\u0001');
   const titles = useMemo(() => (titlesKey.length === 0 ? [] : titlesKey.split('\u0001')), [titlesKey]);
   const [selectionStore] = useState(createSelectionStore);
@@ -582,12 +582,12 @@ export const MappingMatrix = memo(function MappingMatrix({
   const [specStore] = useState(() => createValueStore<DatasetSpec>(spec));
   useLayoutEffect(() => specStore.set(spec));
 
-  // Вибір колонок прапорцями. Колонку, якої вже немає в описі, з вибору прибираємо.
+  // Column selection by checkboxes. A column that is no longer in the description is removed from the selection.
   const [checks] = useState(() => createValueStore<CheckedColumns>(NoChecked));
   const anchor = useRef<string | null>(null);
   useLayoutEffect(() => checks.set(pruneChecked(checks.get(), spec.columns)), [checks, spec.columns]);
 
-  // Свіжі дії цього малювання — за посиланням: сам `api` не змінюється, тож рядки не перемальовуються через нього.
+  // Fresh actions of this render — by reference: `api` itself does not change, so rows are not redrawn because of it.
   const latest = useRef({ pick, cellKey, onUpdateColumn, onMoveColumn, onRemoveColumn, dragCode, spec });
   useLayoutEffect(() => {
     latest.current = { pick, cellKey, onUpdateColumn, onMoveColumn, onRemoveColumn, dragCode, spec };
@@ -644,8 +644,8 @@ export const MappingMatrix = memo(function MappingMatrix({
     [checks],
   );
 
-  // Оболонка таблиці — той самий елемент, доки не змінилися підписи джерел, режим чи підсвічене джерело: зміна опису
-  // (колонки, відповідності) її не чіпає, а отже не міняє контекст `Table` і не малює комірки заново.
+  // The table shell is the same element until the source labels, the mode or the highlighted source change: a description change
+  // (columns, mappings) does not touch it, hence does not change the `Table` context and does not redraw the cells.
   const table = useMemo(
     () => (
       <Table.ScrollContainer minWidth={480}>
@@ -692,7 +692,7 @@ export const MappingMatrix = memo(function MappingMatrix({
       gap="xs"
       ref={root}
       onKeyDown={(event) => {
-        // Ctrl+A на прапорці колонки — вибрати всі колонки (на клітинках і в полях лишається звичайним).
+        // Ctrl+A on a column checkbox — select all columns (on cells and in fields it stays ordinary).
         if (bulk && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a' && event.target instanceof HTMLElement && event.target.closest('[data-matrix-check]') !== null) {
           event.preventDefault();
           checks.set(allChecked(spec.columns));

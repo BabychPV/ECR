@@ -1,13 +1,13 @@
 import { t } from '@/shared/i18n';
 
 /**
- * Текст повідомлення, ключ якого прийшов ІЗ СЕРВЕРА: помилка рядка пакета
- * (`RegistryBatchRowError.messageKey`) чи порушення правила довідника
+ * A message text whose key came FROM THE SERVER: a batch row error
+ * (`RegistryBatchRowError.messageKey`) or a registry rule violation
  * (`RegistryRuleViolationDto.messageKey`).
  *
- * ⚠ Одне місце на весь редактор master-detail — так сторож `EndpointCoverageTests.DynamicKeySites`
- * знає рівно один виклик `t()` зі змінною з цієї лінії. Набір ключів відкритий (валідація записів
- * і правил на сервері), клієнт його не перелічує.
+ * ⚠ One place for the whole master-detail editor — so the guard `EndpointCoverageTests.DynamicKeySites`
+ * knows exactly one `t()` call with a variable from this line. The key set is open (record and rule validation
+ * on the server), the client does not enumerate it.
  */
 export function serverMessage(messageKey: string, params: Readonly<Record<string, string>>): string {
   return t(messageKey, { ...params });

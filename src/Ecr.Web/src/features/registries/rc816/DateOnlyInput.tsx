@@ -3,8 +3,8 @@ import { Skeleton } from '@mantine/core';
 import { formatDateOnly, parseDateOnly } from '@/shared/format';
 
 /**
- * `@mantine/dates` — за `import()` (`D-132`): дата в редакторі частин потрібна не кожному, хто
- * його відкрив, і чанк не має важити в бюджет маршруту. Той самий прийом, що в `CollectionRunsPanel`.
+ * `@mantine/dates` — behind `import()` (`D-132`): a date in the parts editor is not needed by everyone who
+ * opened it, and the chunk must not weigh on the route budget. The same technique as in `CollectionRunsPanel`.
  */
 const DateInput = lazy(async () => {
   const module = await import('@/shared/dates/DateInputWithStyles');
@@ -12,9 +12,9 @@ const DateInput = lazy(async () => {
 });
 
 /**
- * Поле бізнес-дати: значення — рядок `yyyy-MM-dd`, як його віддає і приймає сервер.
+ * A business date field: the value is a `yyyy-MM-dd` string, as the server returns and accepts it.
  *
- * ⛔ Не нативне `type="date"` (D15-09): воно бере формат з ОС, а не з локалі продукту.
+ * ⛔ Not the native `type="date"` (D15-09): it takes the format from the OS, not from the product locale.
  */
 export function DateOnlyInput({
   value,

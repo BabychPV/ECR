@@ -6,12 +6,12 @@ import type { IssueSummary } from './issues/documentIssuesModel';
 import { validationToastFor } from './validationToast';
 
 /**
- * Тост результату «Validate» — з того самого підсумку, що Issues (✎ fx-issues-counters-1215: обидві області названо).
+ * The "Validate" result toast — from the same summary as Issues (✎ fx-issues-counters-1215: both areas are named).
  *
- * ✎ b27 route-budget: окремий лінивий чанк — тост з'являється лише після дії користувача («Validate»), тож код
- * показу не лежить у чанку маршруту `DocumentPage`.
+ * ✎ b27 route-budget: a separate lazy chunk — the toast appears only after a user action ("Validate"), so the display
+ * code does not sit in the `DocumentPage` route chunk.
  *
- * ⚠ Ключі — літералами (сторож `EndpointCoverageTests` не знає, які рядки йдуть у змінний ключ).
+ * ⚠ Keys are literals (the `EndpointCoverageTests` guard does not know which strings go into a variable key).
  */
 export function showValidationToast(summary: IssueSummary, sheetName: string): void {
   const toast = validationToastFor(summary, sheetName);

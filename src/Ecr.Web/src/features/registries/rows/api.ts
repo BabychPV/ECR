@@ -2,48 +2,48 @@ import { apiFetch, apiFetchResponse } from '@/api/client';
 import type { components } from '@/api/schema';
 import { fileNameOf } from '@/shared/download/fileName';
 
-/** Рядок довідника зі значеннями полів (`GET …/rows`, RT-13). */
+/** A registry row with field values (`GET …/rows`, RT-13). */
 export type RegistryRow = components['schemas']['RegistryRowDto'];
 
-/** Значення поля рядка: `value` рядком (число — без втрати знаків), `display`, `unit`. */
+/** A row field value: `value` as a string (a number — without losing digits), `display`, `unit`. */
 export type RegistryRowValue = components['schemas']['RegistryRowValueDto'];
 
-/** Сторінка рядків: `items`, `nextCursor` (`null` — кінець), `totalCount`. */
+/** A page of rows: `items`, `nextCursor` (`null` — end), `totalCount`. */
 export type RegistryRowsPage = components['schemas']['PagedResultOfRegistryRowDto'];
 
-/** Пакет змін рядків (`POST …/entries/batch`, RT-14). */
+/** A batch of row changes (`POST …/entries/batch`, RT-14). */
 export type RegistryBatchRequest = components['schemas']['RegistryBatchRequest'];
 
-/** Рядок пакета: `clientRowId`, `op` (`upsert`/`delete`), `id?`, `code?`, `baseVersion?`, `values`. */
+/** A batch row: `clientRowId`, `op` (`upsert`/`delete`), `id?`, `code?`, `baseVersion?`, `values`. */
 export type RegistryBatchItem = components['schemas']['RegistryBatchItemDto'];
 
-/** Звіт пакета: `applied`, `dryRun`, лічильники, `rows[]` у порядку пакета. */
+/** Batch report: `applied`, `dryRun`, counters, `rows[]` in batch order. */
 export type RegistryBatchResult = components['schemas']['RegistryBatchResult'];
 
-/** Параметри читання рядків довідника. */
+/** Parameters for reading registry rows. */
 export interface RegistryRowsQuery {
-  /** Бізнес-дата чинності `yyyy-MM-dd`; обов'язкова для темпорального довідника. */
+  /** Business effective date `yyyy-MM-dd`; required for a temporal registry. */
   readonly asOf?: string;
-  /** Системний момент ISO UTC — значення «станом на» (історія); без нього — поточні. */
+  /** System moment ISO UTC — the "as of" value (history); without it — current. */
   readonly asOfUtc?: string;
-  /** Батько композиції (для частини) або каскаду. */
+  /** Composition parent (for a part) or cascade. */
   readonly parentEntryId?: number;
-  /** Лише ці записи (≤ 500); правило видимості на `asOf` діє й тут. */
+  /** Only these entries (≤ 500); the visibility rule at `asOf` applies here too. */
   readonly ids?: readonly number[];
-  /** Підрядок коду, назви або текстового поля. */
+  /** Substring of the code, name or text field. */
   readonly q?: string;
-  /** Код поля → точне значення в поданні `value`. */
+  /** Field code → exact value in the `value` representation. */
   readonly fields?: Readonly<Record<string, string>>;
-  /** Курсор із попередньої сторінки. */
+  /** Cursor from the previous page. */
   readonly cursor?: string | null;
-  /** Розмір сторінки, 1…500 (сервер відхиляє більше, а не обрізає). */
+  /** Page size, 1…500 (the server rejects more, rather than truncating). */
   readonly limit?: number;
 }
 
-/** Типовий розмір сторінки. */
+/** Default page size. */
 export const REGISTRY_ROWS_PAGE = 100;
 
-/** Рядок запиту: порожні параметри не надсилаються, фільтри полів — `field.<КОД>`. */
+/** Query string: empty parameters are not sent, field filters — `field.<CODE>`. */
 export function registryRowsQuery(query: RegistryRowsQuery): string {
   const params = new URLSearchParams();
 
@@ -54,7 +54,7 @@ export function registryRowsQuery(query: RegistryRowsQuery): string {
   if (query.q?.trim()) params.set('q', query.q.trim());
 
   for (const [field, value] of Object.entries(query.fields ?? {})) {
-    // Очищене поле фільтра — «фільтра немає», а не «порожнє значення».
+    // A cleared filter field means "no filter", not "an empty value".
     if (value.trim()) params.set(`field.${field}`, value.trim());
   }
 
@@ -65,11 +65,11 @@ export function registryRowsQuery(query: RegistryRowsQuery): string {
 }
 
 /**
- * Сторінка рядків довідника зі значеннями (FEATURE-REGISTRY-TABLES §7.1). Споживач — сітка
- * редактора даних (RT-30).
+ * A page of registry rows with values (FEATURE-REGISTRY-TABLES §7.1). Consumer — the data editor
+ * grid (RT-30).
  *
- * ⛔ `version` рядка — непрозорий жетон: його повертають як `baseVersion` у пакеті (RT-14), а не
- * розбирають. Числа приходять рядком і так і лишаються — `Number(...)` зрізав би знаки.
+ * ⛔ A row's `version` is an opaque token: it is returned as `baseVersion` in the batch (RT-14), not
+ * parsed. Numbers arrive as strings and stay so — `Number(...)` would cut digits.
  */
 export function getRegistryRows(code: string, query: RegistryRowsQuery = {}): Promise<RegistryRowsPage> {
   return apiFetch<RegistryRowsPage>(
@@ -78,11 +78,11 @@ export function getRegistryRows(code: string, query: RegistryRowsQuery = {}): Pr
 }
 
 /**
- * Пакетний запис рядків довідника (FEATURE-REGISTRY-TABLES §7.1, RT-14). Споживач — сітка редактора
- * даних (RT-31): жива перевірка (`dryRun`) і `Ctrl+S`.
+ * Batch write of registry rows (FEATURE-REGISTRY-TABLES §7.1, RT-14). Consumer — the data editor
+ * grid (RT-31): the live check (`dryRun`) and `Ctrl+S`.
  *
- * ⛔ Відповідь — завжди звіт (200): помилки рядків (`entryChanged`, `keyTaken`, значення) лежать у
- * `rows[].errors`, а не у відмові. `applied: false` означає, що не записано НІЧОГО.
+ * ⛔ The response is always a report (200): row errors (`entryChanged`, `keyTaken`, values) lie in
+ * `rows[].errors`, not in a refusal. `applied: false` means NOTHING was written.
  */
 export function saveBatch(
   code: string,
@@ -99,18 +99,18 @@ export function saveBatch(
   );
 }
 
-/** Рядок історії запису (`GET …/entries/{id}/history`, RT-15). */
+/** A record history row (`GET …/entries/{id}/history`, RT-15). */
 export type RegistryEntryHistoryItem = components['schemas']['RegistryEntryHistoryItemDto'];
 
-/** Сторінка історії: від найновішого, `nextCursor` (`null` — кінець), `totalCount`. */
+/** History page: newest first, `nextCursor` (`null` — end), `totalCount`. */
 export type RegistryEntryHistoryPage = components['schemas']['PagedResultOfRegistryEntryHistoryItemDto'];
 
 /**
- * Історія запису довідника: хто, коли й що змінив (FEATURE-REGISTRY-TABLES §8.5, RT-15). Споживач —
- * вкладка «History» шторки запису (RT-33).
+ * Registry entry history: who changed what and when (FEATURE-REGISTRY-TABLES §8.5, RT-15). Consumer —
+ * the "History" tab of the record drawer (RT-33).
  *
- * ⚠ `kind` — `created`, `value`, `name`, `validity`, `active`, `deleted`; значення — рядком, у поданні
- * `GET …/rows` (`Lookup` — Id, назва цілі — в `oldDisplay`/`newDisplay`).
+ * ⚠ `kind` — `created`, `value`, `name`, `validity`, `active`, `deleted`; the value is a string, in the
+ * `GET …/rows` representation (`Lookup` — Id, the target name — in `oldDisplay`/`newDisplay`).
  */
 export function getRegistryEntryHistory(
   code: string,
@@ -126,26 +126,26 @@ export function getRegistryEntryHistory(
   );
 }
 
-/** Формат експорту довідника. */
+/** Registry export format. */
 export type RegistryExportFormat = 'csv' | 'xlsx';
 
-/** Завантажений файл експорту: тіло й ім'я, яке запропонував сервер (або `null`). */
+/** The downloaded export file: the body and the name the server suggested (or `null`). */
 export interface RegistryExportFile {
   readonly blob: Blob;
   readonly fileName: string | null;
 }
 
 /**
- * Експорт записів довідника, чинних на `asOf` (RT-16): CSV (приймає назад імпорт) або XLSX. Посилання —
- * кодами. Споживач — меню експорту редактора даних (RT-33).
+ * Export of registry entries valid at `asOf` (RT-16): CSV (import accepts it back) or XLSX. References —
+ * by codes. Consumer — the export menu of the data editor (RT-33).
  *
- * `includeChildren` додає частини композиції (ФВ-8.16), рекурсивно: CSV приходить архівом ZIP
- * (`01-БАТЬКО.csv`, `02-ЧАСТИНА.csv`… — номер задає порядок імпорту), XLSX — аркуш на довідник.
+ * `includeChildren` adds the composition parts (FR-8.16), recursively: CSV comes as a ZIP archive
+ * (`01-PARENT.csv`, `02-PART.csv`… — the number sets the import order), XLSX — a sheet per registry.
  *
- * ⛔ `fetch` → blob, а не посилання: за посиланням браузер показав би відмову (`422`, `403`) сирим JSON.
+ * ⛔ `fetch` → blob, not a link: with a link the browser would show the refusal (`422`, `403`) as raw JSON.
  *
- * ⚠ `method: 'GET'` названо явно: сторож `EndpointCoverageTests` виводить метод із назви функції, а
- * `apiFetchResponse` у його переліку немає.
+ * ⚠ `method: 'GET'` is named explicitly: the guard `EndpointCoverageTests` derives the method from the function name, and
+ * `apiFetchResponse` is not in its list.
  */
 export async function fetchRegistryExport(
   code: string,

@@ -7,9 +7,9 @@ import { MethodologiesPage } from '@/pages/admin/MethodologiesPage';
 import { testTheme } from '@/test/render';
 
 /**
- * L9-37: «Run» у діалозі прогону без запису слав ДВА прогони на подвійний
- * клік чи повторний Enter. Спінер (`usePendingLoading`) вмикається лише через
- * 100 мс — до того кнопка активна, і другий клік ішов у `simulate.mutate`.
+ * L9-37: «Run» in the dry-run dialog sent TWO runs on a double
+ * click or repeated Enter. The spinner (`usePendingLoading`) turns on only after
+ * 100 ms — before that the button is active, and the second click went into `simulate.mutate`.
  */
 
 const methodology = {
@@ -40,7 +40,7 @@ function mockFetch(): ReturnType<typeof vi.fn> {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
 
-    // ⚠ `endsWith`, НЕ `includes`: `/api/v1/methodologies` містить `/api/v1/me`.
+    // ⚠ `endsWith`, NOT `includes`: `/api/v1/methodologies` contains `/api/v1/me`.
     if (url.endsWith('/api/v1/me')) {
       return json({
         denies: [],
@@ -55,7 +55,7 @@ function mockFetch(): ReturnType<typeof vi.fn> {
       });
     }
 
-    // Прогін тримається «у польоті», доки тест не скінчиться.
+    // The run is held «in flight» until the test ends.
     if (url.endsWith('/simulate') && init?.method === 'POST') return new Promise<Response>(() => {});
 
     if (url.includes('/api/v1/methodologies')) return json([methodology]);
@@ -91,7 +91,7 @@ describe('MethodologiesPage: подвійна відправка прогону 
     const fetchMock = mockFetch();
     show();
 
-    // ✎ B-16: «Simulate» чинної версії — у меню «More».
+    // ✎ B-16: «Simulate» of the current version — in the «More» menu.
     fireEvent.click(await screen.findByRole('button', { name: '⟦methodologies.moreActions⟧' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: '⟦methodologies.simulate⟧' }));
     const dialog = await screen.findByRole('dialog');
@@ -99,12 +99,12 @@ describe('MethodologiesPage: подвійна відправка прогону 
 
     fireEvent.click(run);
 
-    // ⚠ Пауза менша за 100 мс `usePendingLoading`: спінера ще немає.
+    // ⚠ The pause is shorter than the 100 ms of `usePendingLoading`: there is no spinner yet.
     await new Promise((resolve) => setTimeout(resolve, 10));
     fireEvent.click(run);
     await new Promise((resolve) => setTimeout(resolve, 10));
 
-    // ⛔ Мутація «прибрати `if (simulate.isPending) return;`» — два POST, червоний.
+    // ⛔ Mutation «remove `if (simulate.isPending) return;`» — two POSTs, red.
     const simulateCalls = fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/simulate'));
     expect(simulateCalls).toHaveLength(1);
   });

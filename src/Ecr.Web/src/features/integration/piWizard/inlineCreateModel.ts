@@ -4,17 +4,17 @@ import type { CalcSubjectStream, PiStreamFromRoles } from '../piWizardApi';
 import { hasRole, type WizardColumn } from './wizardModel';
 
 /*
- * ✎ integ-pi-wizard-inline-create (людина 13.12: «хочу щоб в цьому вікні я все одразу зробив а не стрибати»): чиста модель
- * «+ New stream» і «+ New registry» на кроці 3 майстра. Нічого нового сервер не отримує — лише наявні
- * `POST /calc-subjects/streams`, `POST /registries` і `PUT /registries/{code}/definition`.
+ * ✎ integ-pi-wizard-inline-create (human 13.12: "I want to do everything in this window at once, not jump around"): the pure model of
+ * "+ New stream" and "+ New registry" in step 3 of the wizard. The server receives nothing new — only the existing
+ * `POST /calc-subjects/streams`, `POST /registries` and `PUT /registries/{code}/definition`.
  */
 
 type RegistryFieldSave = components['schemas']['RegistryFieldSaveDto'];
 
-/** Шаблон коду ECR (`EcrCode.Pattern` на сервері): латинська літера, далі літери, цифри, `_`; до 64. */
+/** ECR code pattern (`EcrCode.Pattern` on the server): a Latin letter, then letters, digits, `_`; up to 64. */
 export const EcrCodePattern = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
-/** Код ECR з довільного тексту: лише `A-Za-z0-9_`, перша — літера (інакше префікс `F`), до 64. Порожній — `fallback`. */
+/** An ECR code from arbitrary text: only `A-Za-z0-9_`, the first a letter (otherwise the prefix `F`), up to 64. Empty — `fallback`. */
 export function codeOf(text: string, fallback = 'Code'): string {
   const cleaned = text.replace(/[^A-Za-z0-9_]+/g, '');
   const code = cleaned.length === 0 ? fallback : /^[A-Za-z]/.test(cleaned) ? cleaned : `F${cleaned}`;
@@ -22,14 +22,14 @@ export function codeOf(text: string, fallback = 'Code'): string {
   return code.slice(0, 64);
 }
 
-/** Форма «+ New stream». */
+/** The "+ New stream" form. */
 export interface NewStreamForm {
   readonly code: string;
   readonly name: string;
   readonly methodologyId: number | null;
 }
 
-/** Чого бракує формі (порожньо — можна «Create»). */
+/** What the form lacks (empty — "Create" is possible). */
 export function newStreamMissing(form: NewStreamForm): ('code' | 'name' | 'methodology')[] {
   const missing: ('code' | 'name' | 'methodology')[] = [];
   if (form.code.trim().length === 0) missing.push('code');
@@ -40,13 +40,13 @@ export function newStreamMissing(form: NewStreamForm): ('code' | 'name' | 'metho
 }
 
 /**
- * Тіло нового потоку: код, назва, методологія — з форми; джерело, ID події, ключ, діапазон, дата, водяний знак, запит і
- * колонки `Input` — з ролей кроку 2 (`GET /sources/{id}/stream-config`, той самий розбір, що й «Add input from PI»).
- * Решта — як у порожнього потоку редактора: без проєктів, правил і розкладу.
+ * New stream body: code, name, methodology — from the form; source, event ID, key, range, date, watermark, query and
+ * the `Input` columns — from the step 2 roles (`GET /sources/{id}/stream-config`, the same parsing as "Add input from PI").
+ * The rest — as in an empty stream of the editor: without projects, rules and schedule.
  */
 export function newStreamBody(roles: PiStreamFromRoles, form: NewStreamForm): CalcSubjectStream {
-  // ⚠ Порожні поля — як `emptyStream()` редактора, але літералами: імпорт `calcSubjects/streamModel` виносив його окремим
-  // чанком у статичний граф маршруту ExternalCalculationsPage (бюджет D-132).
+  // ⚠ Empty fields — like the editor's `emptyStream()`, but as literals: importing `calcSubjects/streamModel` pulled it out as a separate
+  // chunk into the static graph of the ExternalCalculationsPage route (budget D-132).
   return {
     id: null,
     grain: 'Event',
@@ -79,7 +79,7 @@ export function newStreamBody(roles: PiStreamFromRoles, form: NewStreamForm): Ca
   };
 }
 
-/** Тип поля довідника за роллю колонки: Value — число, дати — дата, решта (Key, Dimension, Text) — рядок. */
+/** Reference field type by column role: Value — number, dates — date, the rest (Key, Dimension, Text) — string. */
 export function registryDataTypeOf(column: Pick<WizardColumn, 'role'>): 'String' | 'Decimal' | 'Date' {
   switch (column.role) {
     case 'Value':
@@ -93,15 +93,15 @@ export function registryDataTypeOf(column: Pick<WizardColumn, 'role'>): 'String'
   }
 }
 
-/** Поле нового довідника і колонка кроку 2, з якої воно взялося. */
+/** A field of the new reference and the step 2 column it came from. */
 export interface PlannedField {
   readonly column: string;
   readonly field: RegistryFieldSave;
 }
 
 /**
- * Поля нового довідника з обраних колонок кроку 2: код — з назви ECR (унікальний), підпис — назва ECR. Колонка Key — ключове
- * поле (сервер не зберігає опис без ключового поля, `noKeyField`); жодне поле не обов'язкове — довідник наповнює синк.
+ * Fields of the new reference from the chosen step 2 columns: code — from the ECR name (unique), label — the ECR name. The Key column is the key
+ * field (the server does not store a description without a key field, `noKeyField`); no field is required — the reference is filled by sync.
  */
 export function plannedRegistryFields(columns: readonly WizardColumn[]): PlannedField[] {
   const taken = new Set<string>();
@@ -131,7 +131,7 @@ export function plannedRegistryFields(columns: readonly WizardColumn[]): Planned
     }));
 }
 
-/** Мапінг кроку 3 (колонка → поле) для щойно заведеного довідника: поле шукається за кодом. */
+/** Step 3 mapping (column → field) for a freshly created reference: the field is looked up by code. */
 export function registryFieldsByColumn(
   registry: Pick<RegistryDefDto, 'fields'>,
   planned: readonly PlannedField[],

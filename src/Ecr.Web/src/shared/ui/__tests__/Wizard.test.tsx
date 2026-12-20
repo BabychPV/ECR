@@ -8,17 +8,17 @@ import { theme } from '@/shared/theme/theme';
 import { Wizard, type WizardStep } from '@/shared/ui/Wizard';
 
 /**
- * `Wizard` (директива №15 §2, шар 3; `KIT.md:374-376`).
+ * `Wizard` (directive no. 15 §2, layer 3; `KIT.md:374-376`).
  *
- * ⛔ Перевіряється ПОВЕДІНКА, а не наявність вузлів. Тест, який монтує
- * майстер і бачить три `<div>`, лишиться зеленим над майстром, що пускає далі
- * з порожнім обов'язковим полем, губить введене на «Назад» і закривається
- * мовчки — тобто над усім, заради чого цей компонент і написаний.
+ * ⛔ BEHAVIOR is checked, not the presence of nodes. A test that mounts
+ * the wizard and sees three `<div>`s would stay green over a wizard that lets you proceed
+ * with an empty required field, loses the input on "Back", and closes
+ * silently - i.e. over everything this component was written for.
  *
- * ⚠ Стелі часу названі явно, а не підібрані «щоб не падало»: рендер Mantine
- * у jsdom коштує реального часу (див. `vite.config.ts` про `vmThreads` і
- * `src/test/setup.ts` про рекурсію `nwsapi` на `:modal`). Заміряно на цій
- * машині: найдовший опис тут — «Apply перевіряє ВСІ кроки» — ~2.5 с.
+ * ⚠ Time ceilings are named explicitly, not tuned "so it doesn't fail": Mantine rendering
+ * in jsdom costs real time (see `vite.config.ts` on `vmThreads` and
+ * `src/test/setup.ts` on `nwsapi` recursion on `:modal`). Measured on this
+ * machine: the longest describe here - "Apply checks ALL steps" - is ~2.5 s.
  */
 
 interface Draft {
@@ -30,7 +30,7 @@ const Labels = { back: 'Back', next: 'Next', review: 'Review', cancel: 'Cancel' 
 
 const EmptyDraft: Draft = { name: '', scope: '' };
 
-/** Два змістові кроки; `Review` майстер додає САМ (`KIT.md:375`). */
+/** Two content steps; the wizard adds `Review` ITSELF (`KIT.md:375`). */
 function twoSteps(): readonly WizardStep<Draft>[] {
   return [
     {
@@ -72,7 +72,7 @@ interface HostSpies {
   readonly searches: string[];
 }
 
-/** Записує пошуковий рядок адреси на кожному рендері (для «стан не в URL»). */
+/** Records the address search string on every render (for "state not in URL"). */
 function LocationProbe({ into }: { into: string[] }): null {
   const { search } = useLocation();
   into.push(search);
@@ -131,7 +131,7 @@ function renderWizard(
   return { onApply, onClose, onExitUnsaved, searches };
 }
 
-/** Пастка фокуса Mantine переносить фокус у `setTimeout`, не синхронно. */
+/** Mantine's focus trap moves focus in a `setTimeout`, not synchronously. */
 async function focusSettled(): Promise<void> {
   await waitFor(() => {
     expect(document.activeElement).not.toBe(document.body);
@@ -153,8 +153,8 @@ describe('Wizard — крок Review додається САМ', { timeout: 20_0
 
     await focusSettled();
 
-    // ⛔ У `steps` описано ДВА кроки, у смузі їх ТРИ — третій майстер додав
-    // сам. Якби його треба було описувати, цей рядок був би `2`.
+    // ⛔ `steps` describes TWO steps, the strip has THREE - the third was added by the wizard
+    // itself. If it had to be described, this line would be `2`.
     expect(
       within(screen.getByTestId('wizard-steps')).getAllByText(/Details|Coverage|Review/),
     ).toHaveLength(3);
@@ -167,13 +167,13 @@ describe('Wizard — крок Review додається САМ', { timeout: 20_0
     await user.type(screen.getByLabelText('Scope'), 'Boilers');
     await user.click(screen.getByTestId('wizard-next'));
 
-    // ⛔ Головне: на Review видно САМЕ введене, а не заголовок «Review» і
-    // порожнеча. Підсумок перед застосуванням — єдине, заради чого майстер
-    // відрізняється від форми.
+    // ⛔ Main point: Review shows EXACTLY what was entered, not the heading «Review» and
+    // emptiness. The summary before applying is the only thing the wizard exists for
+    // differs from the form.
     expect(currentStepId()).toBe('review');
     expect(screen.getByTestId('wizard-summary').textContent).toBe('Version 3 / Boilers');
 
-    // Кнопки «Далі» на Review немає — там дієслово застосування.
+    // There is no «Next» button on Review - there is the apply verb instead.
     expect(screen.queryByTestId('wizard-next')).toBeNull();
     expect(screen.getByTestId('wizard-apply').textContent).toBe('Publish version');
   });
@@ -212,16 +212,16 @@ describe('Wizard — validate не пускає далі й пояснює В К
     await focusSettled();
     await user.click(screen.getByTestId('wizard-next'));
 
-    // ⛔ Не пустило.
+    // ⛔ It did not let through.
     expect(currentStepId()).toBe('name');
 
-    // ⛔ Банер — УСЕРЕДИНІ тіла кроку, а не десь на екрані: тост живе поза
-    // діалогом, зникає сам і не має зв'язку з полем, яке треба виправити.
+    // ⛔ The banner is INSIDE the step body, not somewhere on the screen: a toast lives outside
+    // the dialog, disappears on its own and has no link to the field that needs fixing.
     const banner = screen.getByTestId('wizard-step-error');
     expect(banner.textContent).toContain('Name is required.');
     expect(screen.getByTestId('wizard-step-body').contains(banner)).toBe(true);
 
-    // ⚠ `role="alert"` — читалка озвучує негайно (`Banner`, тон `danger`).
+    // ⚠ `role="alert"` - the screen reader announces it immediately (`Banner`, tone `danger`).
     expect(banner.getAttribute('role')).toBe('alert');
   });
 
@@ -280,12 +280,12 @@ describe('Wizard — validate не пускає далі й пояснює В К
 
 describe('Wizard — Apply перевіряє ВСІ кроки, а не лише останній', { timeout: 20_000 }, () => {
   /**
-   * Крок 1 залежить від того, що вводять на кроці 2.
+   * Step 1 depends on what is entered in step 2.
    *
-   * ⚠ Сценарій не вигаданий: «назва версії не може збігатися з областю»,
-   * «період документа має бути в межах періоду шаблону» — те саме за формою.
-   * Крок 1 проходить перевірку в момент, коли його проходять, і ПЕРЕСТАЄ її
-   * проходити через два кроки.
+   * ⚠ The scenario is not invented: «a version name cannot match the scope»,
+   * «the document period must be within the template period» - the same in form.
+   * Step 1 passes validation at the moment it is passed, and STOPS passing it
+   * two steps later.
    */
   function crossSteps(): readonly WizardStep<Draft>[] {
     return [
@@ -328,7 +328,7 @@ describe('Wizard — Apply перевіряє ВСІ кроки, а не лиш�
     await user.type(screen.getByLabelText('Name'), 'x');
     await user.click(screen.getByTestId('wizard-next'));
 
-    // Тут крок 1 ще проходив: `name` = 'x', `scope` = ''.
+    // Here step 1 still passed: `name` = 'x', `scope` = ''.
     expect(currentStepId()).toBe('scope');
     await user.type(screen.getByLabelText('Scope'), 'x');
     await user.click(screen.getByTestId('wizard-next'));
@@ -336,15 +336,15 @@ describe('Wizard — Apply перевіряє ВСІ кроки, а не лиш�
 
     await user.click(screen.getByTestId('wizard-apply'));
 
-    // ⛔ Застосування НЕ відбулося, майстер повернувся туди, де проблема.
+    // ⛔ Applying did NOT happen, the wizard returned to where the problem is.
     expect(onApply).toHaveBeenCalledTimes(0);
     expect(currentStepId()).toBe('name');
     expect(screen.getByTestId('wizard-step-error').textContent).toContain(
       'Name must differ from scope.',
     );
 
-    // ⛔ Фокус — на полі кроку, якого в DOM не було в момент натискання:
-    // саме тому постановка фокуса живе в ефекті, а не в обробнику.
+    // ⛔ Focus is on a field of the step that was not in the DOM at the moment of the click:
+    // that is exactly why setting focus lives in an effect, not in the handler.
     await waitFor(() => {
       expect(document.activeElement).toBe(screen.getByLabelText('Name'));
     });
@@ -380,7 +380,7 @@ describe('Wizard — «Назад» зберігає введене', { timeout:
     expect(currentStepId()).toBe('name');
     expect(screen.getByLabelText('Name')).toHaveProperty('value', 'Version 3');
 
-    // ⛔ І крок 2 теж не втратив свого: пройти вперед — значення на місці.
+    // ⛔ And step 2 did not lose its own either: go forward - the value is in place.
     await user.click(screen.getByTestId('wizard-next'));
     expect(screen.getByLabelText('Scope')).toHaveProperty('value', 'Boilers');
   });
@@ -415,10 +415,10 @@ describe('Wizard — стан кроків НЕ потрапляє в адрес
     expect(currentStepId()).toBe('scope');
 
     /*
-     * ⛔ Обидва боки: і адреса роутера (`useLocation`), і адреса вікна.
-     * Перевірка лише одного з них лишилася б зеленою над майстром, що пише
-     * крок повз роутер (`history.replaceState`) або, навпаки, лише в
-     * пам'ять роутера.
+     * ⛔ Both sides: both the router address (`useLocation`) and the window address.
+     * Checking only one of them would stay green over a wizard that writes
+     * the step bypassing the router (`history.replaceState`) or, conversely, only into
+     * the router's memory.
      */
     expect([...new Set(searches)]).toEqual(['']);
     expect(window.location.search).toBe(before);
@@ -449,7 +449,7 @@ describe('Wizard — L1: одна primary-кнопка в діалозі', { tim
     await user.type(screen.getByLabelText('Name'), 'Version 3');
     await user.click(screen.getByTestId('wizard-next'));
 
-    // На проміжному кроці кнопок три (Back, Cancel, Next) — і лише одна filled.
+    // On an intermediate step there are three buttons (Back, Cancel, Next) - and only one is filled.
     expect(filledButtons()).toHaveLength(1);
 
     await user.click(screen.getByTestId('wizard-next'));
@@ -481,8 +481,8 @@ describe('Wizard — вихід із незбереженим', { timeout: 20_00
     await focusSettled();
     await user.click(screen.getByTestId('wizard-cancel'));
 
-    // ⚠ Питання на порожньому майстрі — та сама звичка відповідати «так» не
-    // читаючи, про яку йдеться в `UnsavedGuard.tsx`.
+    // ⚠ A question on an empty wizard - the same habit of answering «yes» without
+    // reading, which `UnsavedGuard.tsx` talks about.
     expect(onExitUnsaved).toHaveBeenCalledTimes(0);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -514,7 +514,7 @@ describe('Wizard — вихід із незбереженим', { timeout: 20_00
 
     expect(onExitUnsaved).toHaveBeenCalledTimes(1);
 
-    // ⛔ Ось воно: мовчазного закриття немає. Дані на місці.
+    // ⛔ Here it is: there is no silent close. The data is in place.
     expect(onClose).toHaveBeenCalledTimes(0);
     expect(screen.getByLabelText('Name')).toHaveProperty('value', 'Version 3');
   });
@@ -535,7 +535,7 @@ describe('Wizard — вихід із незбереженим', { timeout: 20_00
 });
 
 describe('Wizard — фокус і підписи', { timeout: 20_000 }, () => {
-  // ✎ A-18 (тестер 06.12, «немає початкового фокуса»): фокус проходить через НАЗВАНЕ тіло кроку в його перше поле.
+  // ✎ A-18 (tester 06.12, «no initial focus»): focus goes through the NAMED step body into its first field.
   it('фокус при відкритті — у першому полі НАЗВАНОГО тіла кроку, а не на хрестику', async () => {
     renderWizard();
     await focusSettled();
@@ -545,7 +545,7 @@ describe('Wizard — фокус і підписи', { timeout: 20_000 }, () => {
     expect(body.contains(document.activeElement)).toBe(true);
     expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Close' }));
 
-    // Область названа — читалка оголошує підпис кроку, а не «група».
+    // The region is named - the screen reader announces the step label, not «group».
     const labelId = body.getAttribute('aria-labelledby');
     expect(labelId).not.toBeNull();
     expect(document.getElementById(labelId ?? '')?.textContent).toBe('Details');
@@ -577,7 +577,7 @@ describe('Wizard — фокус і підписи', { timeout: 20_000 }, () => {
     await user.type(screen.getByLabelText('Name'), 'Version 3');
     await user.click(screen.getByTestId('wizard-next'));
 
-    // У кроку `scope` `hint` не заданий.
+    // The `scope` step has no `hint` set.
     expect(screen.queryByText('Shown in the list of versions.')).toBeNull();
   });
 
@@ -586,11 +586,11 @@ describe('Wizard — фокус і підписи', { timeout: 20_000 }, () => {
     await focusSettled();
 
     /*
-     * ⚠ Каталог у компонентному тесті не завантажений, тож `t()` чесно
-     * повертає ПОЗНАЧЕНИЙ ключ (`shared/i18n`, `Missing`). Саме це тут і
-     * доводиться: підпис береться з ключа `common.cancel` (єдиного
-     * придатного, що є в `09-seed.sql`), а не з літерала в коді — літерал
-     * дав би тут слово, а не дужки.
+     * ⚠ The catalog is not loaded in a component test, so `t()` honestly
+     * returns the MARKED key (`shared/i18n`, `Missing`). That is exactly what is
+     * proven here: the label comes from the key `common.cancel` (the only
+     * suitable one in `09-seed.sql`), not from a literal in the code - a literal
+     * would give a word here, not brackets.
      */
     expect(screen.getByTestId('wizard-cancel').textContent).toBe('⟦common.cancel⟧');
   });
@@ -642,19 +642,19 @@ describe('Wizard — повторне відкриття не тягне поп�
     await user.click(screen.getByRole('button', { name: 'Open' }));
 
     /*
-     * ⛔ Тут `focusSettled()` НЕ підходить, і саме на цьому тест червонів на
-     * CI, лишаючись зеленим локально. Його умова — «фокус уже не на `body`», а
-     * після клацання по «Open» фокус тримає сама кнопка, тобто очікування
-     * повертається НЕГАЙНО — ще до того, як Mantine домалює тіло модалки.
-     * Локально перемальовування встигає в тому ж такті, на повільнішому
-     * агенті — ні, і `getByTestId` падає на порожньому `mantine-Modal-root`.
+     * ⛔ `focusSettled()` is NOT suitable here, and that is exactly why the test went red on
+     * CI while staying green locally. Its condition is «focus is no longer on `body`», and
+     * after clicking «Open» focus is held by the button itself, i.e. the wait
+     * returns IMMEDIATELY - before Mantine finishes drawing the modal body.
+     * Locally the redraw manages in the same tick, on a slower
+     * agent it does not, and `getByTestId` fails on an empty `mantine-Modal-root`.
      *
-     * ⚠ Твердження від цього не ослабло: `waitFor` повторює саме ПОРІВНЯННЯ.
-     * Якби майстер лишив попередній крок, `currentStepId()` повертав би
-     * `'scope'` до самого таймауту — і випадок упав би, як і має.
+     * ⚠ The assertion did not weaken from this: `waitFor` repeats the COMPARISON itself.
+     * If the wizard kept the previous step, `currentStepId()` would return
+     * `'scope'` until the timeout - and the case would fail, as it should.
      */
     await waitFor(() => {
-      // ⛔ Інакше параметри ПОПЕРЕДНЬОЇ публікації поїхали б у наступну.
+      // ⛔ Otherwise the parameters of the PREVIOUS publication would carry over into the next one.
       expect(currentStepId()).toBe('name');
     });
 
@@ -665,9 +665,9 @@ describe('Wizard — повторне відкриття не тягне поп�
 
 describe('Wizard — помилки опису падають у розробці, а не мовчать', { timeout: 20_000 }, () => {
   /*
-   * ⚠ React друкує впійманий виняток рендера в консоль — це шум самого
-   * React, а не сигнал тесту; глушиться на час опису, щоб він не читався як
-   * падіння.
+   * ⚠ React prints a caught render exception to the console - this is React's own
+   * noise, not a test signal; it is silenced for the duration of the describe so it is not read as
+   * a failure.
    */
   let consoleError: ReturnType<typeof vi.spyOn>;
 

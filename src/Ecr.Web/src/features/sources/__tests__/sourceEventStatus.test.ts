@@ -3,8 +3,8 @@ import { SourceEventStatuses, statusColor, statusExplanation, statusLabel } from
 import { readSeedSql } from '@/test/seedSql';
 
 /**
- * Вісім станів зв'язку події (`SourceEventLinkStatus`): кожен має назву й пояснення в каталозі всіма трьома
- * мовами продукту — інакше бейдж у таблиці подій показав би позначений ключ.
+ * Eight event link states (`SourceEventLinkStatus`): each has a name and an explanation in the catalog in all three
+ * product languages: otherwise the badge in the event table would show a marked key.
  */
 describe('sourceEventStatus', () => {
   const seed = readSeedSql();

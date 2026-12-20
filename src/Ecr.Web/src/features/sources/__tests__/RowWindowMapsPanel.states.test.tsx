@@ -6,9 +6,9 @@ import { RowWindowMapsPanel } from '@/features/sources/RowWindowMapsPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * Прив'язки за вікном рядка: стани «помилка», «порожньо», «завантаження»
- * (`ФВ-14.22`). Панель гілкує за `isError`/`isPending`/`isSuccess`, тож
- * відмова чи запит у дорозі не мають давати «прив'язок немає».
+ * Row-window bindings: "error", "empty", "loading" states
+ * (`FR-14.22`). The panel branches on `isError`/`isPending`/`isSuccess`, so
+ * a failure or an in-flight request must not give "no bindings".
  */
 configure({ asyncUtilTimeout: 10_000 });
 

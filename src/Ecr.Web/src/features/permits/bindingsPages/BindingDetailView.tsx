@@ -22,12 +22,12 @@ import { parseBindingLocation, templateEditorPath } from './scanModel';
 import { fetchVersionsBatch } from './useBindingsScan';
 
 /**
- * Екран прив'язки (`/admin/permits/bindings/:id`, макет `screens-permits.js` §6): стрілка «таблиця аркуша ← таблиця
- * дозволу», режим і правило вибору, зіставлення колонок з ролями. Лише читання.
+ * Binding screen (`/admin/permits/bindings/:id`, layout `screens-permits.js` §6): the arrow "sheet table ← permit
+ * table", mode and selection rule, column mapping with roles. Read-only.
  *
- * ⚠ `:id` - код прив'язки; версія шаблону й шаблон - у параметрах адреси (`?template=&version=`), бо код сам не вказує
- * на версію. Без них екран не вгадує версію, а каже, що посилання неповне.
- * ⛔ Попереднього перегляду аркуша (`…/preview`) тут немає: він живе на вкладці Permit версії шаблону.
+ * ⚠ `:id` - the binding code; the template version and the template - in address parameters (`?template=&version=`), because the code itself does not point
+ * to a version. Without them the screen does not guess the version, but says the link is incomplete.
+ * ⛔ There is no sheet preview (`…/preview`) here: it lives on the Permit tab of the template version.
  */
 export function BindingDetailView(): JSX.Element {
   const { id } = useParams();
@@ -42,7 +42,7 @@ export function BindingDetailView(): JSX.Element {
     queryFn: () => getPermitBinding(location?.versionId ?? 0, code),
     enabled: location !== null && code.length > 0 && mayView,
   });
-  // Назва шаблону й стан версії - лише підпис: їхня відмова не ховає саму прив'язку.
+  // Template name and version state - only a label: their failure does not hide the binding itself.
   const card = useQuery({
     queryKey: ['permits', 'bindingTemplate', location?.templateId],
     queryFn: () => fetchTemplateCard(location?.templateId ?? 0),

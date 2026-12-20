@@ -7,7 +7,7 @@ import { contractColumnsText, contractSelectText } from '../contractText';
 import { DatasetContractDialog } from '../DatasetContractDialog';
 import { specFromTable, type DatasetSourceSchema, type DatasetSpec } from '../draftModel';
 
-/** Контракт набору: імʼя вʼюхи, колонки, заготовка запиту й копіювання. Тексти — із сіду. */
+/** Dataset contract: view name, columns, query template and copying. Texts — from the seed. */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
   t: (key: string, params?: Record<string, string | number>) =>

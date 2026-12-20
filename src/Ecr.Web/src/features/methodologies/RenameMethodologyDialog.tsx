@@ -8,10 +8,10 @@ import { showApiError, showDone } from '@/shared/ui/notify';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { renameMethodology } from './api';
 
-/** Найбільша довжина назви — та сама межа, що й на сервері (`Methodology.MaxNameLength`). */
+/** Maximum name length — the same limit as on the server (`Methodology.MaxNameLength`). */
 export const MethodologyNameMaxLength = 200;
 
-/** Методологія, яку перейменовують: id, код і поточна назва (як у переліку). */
+/** The methodology being renamed: id, code and current name (as in the list). */
 export interface RenameTarget {
   readonly id: number;
   readonly code: string;
@@ -19,14 +19,14 @@ export interface RenameTarget {
 }
 
 /**
- * Діалог «Rename» методології (ms-rename, рішення людини 08.12): одна назва на всі мови інтерфейсу.
+ * The "Rename" dialog of a methodology (ms-rename, human decision 08.12): one name for all interface languages.
  *
- * ⚠ Підпис і поле — на одній лінії; фокус — у полі. Enter = Save дає сама оболонка (`ResizableModal` → `submitOnEnter`:
- * головна кнопка діалогу), Esc = Cancel — `Modal` закривається сам.
- * Порожня назва дозволена: сервер повертає назвою код (перелік тоді показує код один раз).
+ * ⚠ The label and the field are on one line; focus is in the field. Enter = Save is given by the shell itself (`ResizableModal` → `submitOnEnter`:
+ * the dialog's main button), Esc = Cancel — `Modal` closes by itself.
+ * An empty name is allowed: the server returns the code as the name (the list then shows the code once).
  *
- * ⛔ B145b (як у перейменуванні шаблону): «Save» діалогу, що вже закрився (~200 мс у DOM), і запит у польоті
- * не перейменовують удруге.
+ * ⛔ B145b (as in template renaming): "Save" of a dialog that has already closed (~200 ms in the DOM), and a request in flight
+ * do not rename a second time.
  */
 export function RenameMethodologyDialog({
   target,
@@ -38,7 +38,7 @@ export function RenameMethodologyDialog({
   const opened = target !== null;
   return (
     <ResizableModal sizeKey="methodology.rename" opened={opened} onClose={onClose} title={t('methodologies.renameTitle')}>
-      {/* ⚠ Форма монтується наново для кожної методології: чернетка стартує з її поточної назви. */}
+      {/* ⚠ The form is mounted anew for each methodology: the draft starts from its current name. */}
       {target !== null && <RenameForm key={target.id} target={target} opened={opened} onClose={onClose} />}
     </ResizableModal>
   );

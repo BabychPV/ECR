@@ -4,23 +4,23 @@ import { NoLocalFlags } from '../cellState';
 import { gridColumns } from '../DocumentGrid';
 
 /**
- * Підпис рядка видно в сітці документа.
+ * The row label is visible in the document grid.
  *
- * ⛔ Дефект, який це закриває: сервер РАХУЄ Й ЛОКАЛІЗУЄ підпис
- * (`GetTableSliceHandler`: `Label: r.Def?.LabelL10n.Get(language)`) і кладе
- * його в контракт (`TableSliceDto.Label`) — а сітка документа не читала його
- * ЖОДНОГО РАЗУ (`git grep "\.label"` по `features/grid` не давав нічого).
- * Для державної форми з фіксованими рядками це означає таблицю, у якій рядки
- * нічим не відрізняються: стовпчик чисел, і жодної ознаки, котре з них викиди,
- * а котре витрата палива. Показував підпис лише адміністративний екран версії
- * шаблону — той, куди оператор не заходить.
+ * ⛔ The defect this closes: the server COMPUTES AND LOCALIZES the label
+ * (`GetTableSliceHandler`: `Label: r.Def?.LabelL10n.Get(language)`) and puts
+ * it into the contract (`TableSliceDto.Label`) — while the document grid never read it
+ * EVEN ONCE (`git grep "\.label"` over `features/grid` found nothing).
+ * For a government form with fixed rows this means a table where rows
+ * differ in nothing: a column of numbers and no sign of which is emissions
+ * and which is fuel consumption. Only the template-version administrative screen showed the label —
+ * one the operator never visits.
  *
- * ⚠ Перевіряється `gridColumns`, а не змонтована сітка: саме ця функція
- * вирішує, що потрапить у розмітку, і твердження про неї не залежить від
- * того, чи вміє jsdom розкласти віртуалізовану таблицю.
+ * ⚠ `gridColumns` is verified, not a mounted grid: this function
+ * decides what goes into the markup, and an assertion about it does not depend on
+ * whether jsdom can lay out a virtualized table.
  */
 
-/** Зріз із двома рядками; підписи задає викликач. */
+/** A slice with two rows; labels are set by the caller. */
 function slice(labels: (string | null)[]): TableSliceDto {
   return {
     cellConfirmations: {},
@@ -56,7 +56,7 @@ function slice(labels: (string | null)[]): TableSliceDto {
   };
 }
 
-/** Виклик із дефолтами, як це робить сам компонент. */
+/** A call with defaults, as the component itself does it. */
 function columnsOf(dto: TableSliceDto) {
   return gridColumns(dto, false, NoLocalFlags, {}, { blocked: new Map(), warning: new Map() });
 }
@@ -65,8 +65,8 @@ describe('підпис рядка в сітці', () => {
   it('фіксовані рядки дістають ПЕРШУ колонку з підписом', () => {
     const columns = columnsOf(slice(['Валові викиди', 'Витрата палива']));
 
-    // ⛔ Саме перша: підпис ідентифікує рядок, і місце ідентифікатора там, де
-    // око починає читати. Після неї — колонки даних, у своєму порядку.
+    // ⛔ Specifically first: the label identifies the row, and the identifier belongs where the
+    // eye starts reading. After it — the data columns, in their own order.
     expect(columns[0]?.prop).toBe('__rowLabel');
     expect(columns[1]?.prop).toBe('C1');
   });
@@ -74,16 +74,16 @@ describe('підпис рядка в сітці', () => {
   it('колонка підпису тільки для читання', () => {
     const columns = columnsOf(slice(['Валові викиди', null]));
 
-    // ⚠ Це не дані документа, а опис структури: правити підпис можна рівно
-    // там, де його заведено, — у версії шаблону.
+    // ⚠ This is not document data but a structure description: the label can be edited exactly
+    // where it is defined — in the template version.
     expect(columns[0]?.readonly).toBe(true);
   });
 
   it('таблиця без жодного підпису колонки не дістає', () => {
     const columns = columnsOf(slice([null, null]));
 
-    // ⛔ Динамічні рядки підписів не мають за побудовою. Колонка з самими
-    // технічними ключами відбирала б ширину в даних, нічого не пояснюючи.
+    // ⛔ Dynamic rows have no labels by construction. A column of purely
+    // technical keys would take width from the data while explaining nothing.
     expect(columns).toHaveLength(1);
     expect(columns[0]?.prop).toBe('C1');
   });

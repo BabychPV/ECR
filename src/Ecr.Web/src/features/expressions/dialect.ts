@@ -1,48 +1,48 @@
 import type { ExpressionDialect } from '@/api/types';
 
 /**
- * Діалект мови виразів — **параметр**, а не зашита константа (`D-113`).
+ * The expression language dialect is a **parameter**, not a hard-coded constant (`D-113`).
  *
- * ⛔ Причина саме така, як записано у `ФВ-9.15a`: редактор обслуговує три
- * області одразу — методології, правила валідації і формули шаблону, — і
- * колись до них додасться режим C# (`K-1`). Зашитий діалект означав би, що
- * четверта область почнеться з переписування редактора.
+ * ⛔ The reason is exactly as written in `FR-9.15a`: the editor serves three
+ * areas at once - methodologies, validation rules and template formulas - and
+ * a C# mode will be added to them someday (`K-1`). A hard-coded dialect would mean that
+ * a fourth area would start with rewriting the editor.
  *
- * ⚠ Режим C# тут **відсутній, а не прихований заглушкою**: `ФВ-9.15a` вимагає
- * саме цього. Вимкнений пункт у переліку обіцяє те, чого немає, і кожен, хто
- * його побачить, спитає, коли ввімкнуть. Сам перелік діалектів приходить із
- * СЕРВЕРА (`@/api/types`): коли режим C# ухвалять, тип розшириться сам.
+ * ⚠ The C# mode is **absent here, not hidden by a stub**: `FR-9.15a` requires
+ * exactly this. A disabled item in the list promises what does not exist, and everyone who
+ * sees it will ask when it will be enabled. The list of dialects itself comes from the
+ * SERVER (`@/api/types`): when the C# mode is adopted, the type will extend by itself.
  */
 export type { ExpressionDialect };
 
 /**
- * Ідентифікатор мови в Monaco для діалекту.
+ * The Monaco language identifier for a dialect.
  *
- * ⚠ Два ідентифікатори, а не один з перемикачем: Monaco тримає токенізатор
- * за ідентифікатором мови, і один спільний означав би, що відкриті поруч
- * формула шаблону і формула методології підсвічуються ОДНАКОВО — за правилами
- * того, хто зареєструвався останнім.
+ * ⚠ Two identifiers, not one with a switch: Monaco keeps the tokenizer
+ * by language identifier, and one shared one would mean that a template formula
+ * and a methodology formula opened side by side are highlighted IDENTICALLY - by the rules
+ * of whichever registered last.
  */
 export function languageIdOf(dialect: ExpressionDialect): string {
   return dialect === 'Template' ? 'ecr-template' : 'ecr-methodology';
 }
 
 /**
- * Чи дозволені в діалекті посилання методології — `@арг`, `CST.`, `!формула`.
+ * Whether methodology references are allowed in the dialect - `@arg`, `CST.`, `!formula`.
  *
- * `02b` §3.4: методологія працює з підготовленими аргументами, а не лізе в
- * документ сама.
+ * `02b` §3.4: a methodology works with prepared arguments and does not reach into
+ * the document itself.
  */
 export function allowsMethodologyRefs(dialect: ExpressionDialect): boolean {
   return dialect === 'Methodology';
 }
 
 /**
- * Чи дозволені в діалекті посилання на комірки документа —
- * `[Аркуш].[Таблиця].[Рядок].[Колонка]`.
+ * Whether references to document cells are allowed in the dialect -
+ * `[Sheet].[Table].[Row].[Column]`.
  *
- * ⛔ У методології заборонені (`02b` §3.4) — і це не обмеження, а межа, яка
- * робить методологію переносною між шаблонами.
+ * ⛔ They are forbidden in a methodology (`02b` §3.4) - and this is not a restriction but a boundary that
+ * makes a methodology portable between templates.
  */
 export function allowsCellRefs(dialect: ExpressionDialect): boolean {
   return dialect === 'Template';

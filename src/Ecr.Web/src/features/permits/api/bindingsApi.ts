@@ -9,17 +9,17 @@ import type {
 } from './bindingsTypes';
 
 /*
- * ⛔ Адреса кожної дії записана повністю, а не збирається з помічника: сторож
- * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` шукає літерал `/api/v1/…` разом із методом поруч
- * (Permits, PM-09; споживач — вкладка «Permit binding» конструктора, PM-11).
+ * ⛔ The address of each action is written in full, not assembled from a helper: the guard
+ * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` looks for the literal `/api/v1/…` with the method next to it
+ * (Permits, PM-09; the consumer — the «Permit binding» tab of the constructor, PM-11).
  */
 
-/** Прив'язки версії та ознака редагування (`isEditable = false` для опублікованої). Право `Template.View`. */
+/** Version bindings and the edit flag (`isEditable = false` for a published one). The `Template.View` right. */
 export function listPermitBindings(templateVersionId: number): Promise<PermitBindings> {
   return apiFetch<PermitBindings>(`/api/v1/template-versions/${String(templateVersionId)}/permit-bindings`);
 }
 
-/** Одна прив'язка за кодом. `404 ECR-PRM-0404`, якщо її немає у версії. */
+/** One binding by code. `404 ECR-PRM-0404` if the version has none. */
 export function getPermitBinding(templateVersionId: number, code: string): Promise<PermitBinding> {
   return apiFetch<PermitBinding>(
     `/api/v1/template-versions/${String(templateVersionId)}/permit-bindings/${encodeURIComponent(code)}`,
@@ -27,8 +27,8 @@ export function getPermitBinding(templateVersionId: number, code: string): Promi
 }
 
 /**
- * Створює чи замінює прив'язку чернетки (колонки замінюються цілком). `409 ECR-PRM-4101` — таблицю аркуша зайнято чи код
- * зайнятий; `422 ECR-PRM-0422` — прив'язка не складається (`details.caseKeys` — усі випадки). Право `Template.Edit`.
+ * Creates or replaces a draft binding (columns are replaced entirely). `409 ECR-PRM-4101` — the sheet table is occupied or the code
+ * is taken; `422 ECR-PRM-0422` — the binding does not hold together (`details.caseKeys` — all cases). The `Template.Edit` right.
  */
 export function savePermitBinding(
   templateVersionId: number,
@@ -45,7 +45,7 @@ export function savePermitBinding(
   );
 }
 
-/** Видаляє прив'язку чернетки разом з колонками. `409 ECR-SCHM-0409` — у версії є документи. */
+/** Deletes a draft binding together with its columns. `409 ECR-SCHM-0409` — the version has documents. */
 export function deletePermitBinding(templateVersionId: number, code: string): Promise<void> {
   return apiFetch<void>(
     `/api/v1/template-versions/${String(templateVersionId)}/permit-bindings/${encodeURIComponent(code)}`,
@@ -54,8 +54,8 @@ export function deletePermitBinding(templateVersionId: number, code: string): Pr
 }
 
 /**
- * Перегляд аркуша очима користувача: дозвіл, колонки з ролями, рядки з дозволу, попередження. Дозвіл не знайдено — це
- * `200` із `permit.reasonIfNone`, а не помилка.
+ * Sheet preview through the user's eyes: permit, columns with roles, rows from the permit, warnings. A permit not found is
+ * a `200` with `permit.reasonIfNone`, not an error.
  */
 export function previewPermitBinding(
   templateVersionId: number,

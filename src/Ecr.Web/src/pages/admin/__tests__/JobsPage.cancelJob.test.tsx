@@ -8,26 +8,26 @@ import { JobsPage } from '@/pages/admin/JobsPage';
 import { openDrawerOf, rowOfState } from './jobsTestKit';
 
 /**
- * BE-02: скасування фонової задачі з екрана.
+ * BE-02: cancelling a background job from the screen.
  *
- * ⛔ Серверна частина (`CancelJobHandler`, `POST /api/v1/jobs/{jobId}/cancel`)
- * і клієнтський хук `useCancelJob` існували, а КЛІКНУТИ не було де: сторож
- * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` задовольняється літеральним
- * шляхом у хуку, тож нічого не червоніло — а двадцятихвилинний перерахунок,
- * запущений помилково, спинити було НІЯК.
+ * ⛔ The server part (`CancelJobHandler`, `POST /api/v1/jobs/{jobId}/cancel`)
+ * and the client hook `useCancelJob` existed, but there was nowhere to CLICK: the guard
+ * `Every_server_action_has_a_UI_consumer` is satisfied by a literal
+ * path in the hook, so nothing went red — and a twenty-minute recalculation
+ * started by mistake could NOT be stopped.
  *
- * ⚠ Перелік станів у тестах узятий з сервера, не з голови:
- * `CancelJobHandler.Active` — рівно `["Queued", "Running"]`
- * (`IntegrationHandlers.cs`). Решта термінальні: сервер відповів би `409`
- * (`ECR-JOB-0409`), тобто кнопка на них — підтвердження, заздалегідь
- * приречене на відмову.
+ * ⚠ The list of states in the tests is taken from the server, not from memory:
+ * `CancelJobHandler.Active` is exactly `["Queued", "Running"]`
+ * (`IntegrationHandlers.cs`). The rest are terminal: the server would answer `409`
+ * (`ECR-JOB-0409`), i.e. a button on them is a confirmation doomed in advance
+ * to be refused.
  */
 
 /**
- * ⚠ `#` у `jobId` — не екзотика, а звичайний формат повторюваної задачі, і
- * саме на ньому падав крок 17 `smoke.ps1`: незакодований `#` в URL ПОЧИНАЄ
- * ФРАГМЕНТ, шлях обрізається до `/api/v1/jobs/IRecalculationJob`, сервер
- * віддає 404 — і виглядає це як «задачі немає», а не як зламана адреса.
+ * ⚠ `#` in `jobId` is not exotic but the ordinary format of a recurring job, and
+ * it was on it that step 17 of `smoke.ps1` failed: an unencoded `#` in a URL STARTS
+ * a FRAGMENT, the path is cut to `/api/v1/jobs/IRecalculationJob`, the server
+ * returns 404 — and it looks like "no such job", not like a broken address.
  */
 const RunningJobId = 'IRecalculationJob#42';
 
@@ -49,9 +49,9 @@ const jobs: Record<string, unknown>[] = [
 ];
 
 /**
- * Профіль `/api/v1/me` (S-2 аудиту 2026-11, `D-496`): чужу чи системну задачу скасовує й повторює лише носій
- * `System.RunJob`; `System.ViewHealth` відкриває екран, але дає лише перегляд. Задачі цього файлу автора не
- * мають (`createdByUserId` відсутній → системні), якщо тест не задав його сам.
+ * Profile `/api/v1/me` (S-2 of the 2026-11 audit, `D-496`): someone else's or a system job is cancelled and retried only by a holder of
+ * `System.RunJob`; `System.ViewHealth` opens the screen but gives view only. The jobs in this file have no
+ * author (`createdByUserId` absent → system) unless the test sets it itself.
  */
 const MeUserId = 7;
 let permissions: string[] = ['System.ViewHealth', 'System.RunJob'];
@@ -72,10 +72,10 @@ function meResponse(): Response {
   );
 }
 
-/** Усі адреси, куди сторінка сходила методом POST. */
+/** All addresses the page went to with the POST method. */
 const posted: string[] = [];
 
-/** Чи тримати відповідь на скасування «у польоті» (L9-37). */
+/** Whether to hold the cancel response "in flight" (L9-37). */
 let holdCancel = false;
 
 function mockFetch(): void {
@@ -146,22 +146,22 @@ describe('JobsPage: скасування задачі зі шторки', () => 
     const drawer = await openDrawerOf('Running');
     await user.click(await within(drawer).findByRole('button', { name: '⟦jobs.cancel⟧' }));
 
-    // ⛔ Підтвердження — ОКРЕМИЙ крок, а не тост після факту: скасування
-    // обриває роботу, яку вже почали рахувати, і випадковий клік коштує
-    // двадцяти хвилин чужого часу.
+    // ⛔ Confirmation is a SEPARATE step, not a toast after the fact: cancelling
+    // interrupts work that has already started being computed, and an accidental click costs
+    // twenty minutes of someone else's time.
     const dialog = await screen.findByRole('dialog', { name: '⟦jobs.cancel⟧' });
     expect(within(dialog).getByText('⟦jobs.cancelConfirm⟧')).toBeTruthy();
 
-    // ⚠ Доки підтвердження не натиснуте — запиту немає. Інакше «підтвердження»
-    // було б лише декорацією навколо вже надісланої дії.
+    // ⚠ Until the confirmation is pressed — there is no request. Otherwise the "confirmation"
+    // would be mere decoration around an action already sent.
     expect(posted).toEqual([]);
 
     await user.click(within(dialog).getByRole('button', { name: '⟦jobs.cancel⟧' }));
 
     await waitFor(() => expect(posted.length).toBe(1));
 
-    // ⛔ Саме ЗАКОДОВАНИЙ `#` (`%23`), а не сирий: із сирим шлях обрізається
-    // до `/api/v1/jobs/IRecalculationJob` і сервер віддає 404.
+    // ⛔ Exactly the ENCODED `#` (`%23`), not the raw one: with the raw one the path is cut
+    // to `/api/v1/jobs/IRecalculationJob` and the server returns 404.
     expect(posted[0]).toContain('/api/v1/jobs/IRecalculationJob%2342/cancel');
     expect(posted[0]).not.toContain('#');
   });
@@ -170,31 +170,31 @@ describe('JobsPage: скасування задачі зі шторки', () => 
     mockFetch();
     show();
 
-    // ⛔ Мутаційний доказ: приберіть умову видимості за станом
-    // (`isCancellable(openState) &&` у `JobsPage.tsx`) — і кнопка з'явиться в
-    // шторці успішної задачі, а цей тест впаде. Шторка `Running` нижче
-    // доводить, що кнопка взагалі рендериться і відсутність тут — не
-    // «нічого не намалювалося».
+    // ⛔ Mutation proof: remove the state-based visibility condition
+    // (`isCancellable(openState) &&` in `JobsPage.tsx`) — and the button will appear in
+    // the drawer of a successful job, and this test will fail. The `Running` drawer below
+    // proves that the button does render at all and its absence here is not
+    // "nothing was drawn".
     const done = await openDrawerOf('Succeeded');
-    // ⚠ Підвал уже намальований (кнопка закриття шторки є), а скасування — ні.
+    // ⚠ The footer is already drawn (the drawer close button is there), but cancel is not.
     expect(within(done).queryByRole('button', { name: '⟦jobs.cancel⟧' })).toBeNull();
 
     const running = await openDrawerOf('Running');
     expect(await within(running).findByRole('button', { name: '⟦jobs.cancel⟧' })).toBeTruthy();
 
-    // ⚠ У рядку переліку кнопок дій більше немає (UI-28).
+    // ⚠ There are no action buttons in the list row any more (UI-28).
     expect(within(rowOfState('Running')).queryByRole('button', { name: '⟦jobs.cancel⟧' })).toBeNull();
   });
 
   it('S-2: чужа й системна задача з самим System.ViewHealth — кнопки скасування немає', async () => {
-    // ⛔ Мутаційний доказ: поверніть `isCancellable(openState) &&` замість `canCancelJob(...)` у `JobsPage.tsx` —
-    // кнопка з'явиться, а сервер відповість на неї `403` (`CancelJobHandler`, `System.RunJob`).
+    // ⛔ Mutation proof: bring back `isCancellable(openState) &&` instead of `canCancelJob(...)` in `JobsPage.tsx` —
+    // the button will appear, and the server will answer it with `403` (`CancelJobHandler`, `System.RunJob`).
     permissions = ['System.ViewHealth'];
     mockFetch();
     show();
 
     const system = await openDrawerOf('Running');
-    // ⚠ Підвал намальований (шторка відкрита), профіль уже прийшов — інакше «немає» було б «ще немає».
+    // ⚠ The footer is drawn (the drawer is open), the profile has already arrived — otherwise "absent" would be "not yet present".
     await waitFor(() => expect(posted).toEqual([]));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(within(system).queryByRole('button', { name: '⟦jobs.cancel⟧' })).toBeNull();
@@ -233,12 +233,12 @@ describe('JobsPage: скасування задачі зі шторки', () => 
 
     await user.click(within(dialog).getByRole('button', { name: '⟦jobs.cancel⟧' }));
 
-    // ⚠ Спінер (`usePendingLoading`) вмикається лише через 100 мс, тож кнопка
-    // ще активна — саме в це вікно влучає подвійний клік чи повторний Enter.
+    // ⚠ The spinner (`usePendingLoading`) turns on only after 100 ms, so the button
+    // is still active — exactly this window is hit by a double click or a repeated Enter.
     const pending = await within(dialog).findByRole('button', { name: '⟦jobs.cancelling⟧' });
     await user.click(pending);
 
-    // ⛔ Мутація «прибрати `if (cancel.isPending) return;`» — два POST, червоний.
+    // ⛔ Mutation "remove `if (cancel.isPending) return;`" — two POSTs, red.
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(posted).toHaveLength(1);
   });

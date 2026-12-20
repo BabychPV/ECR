@@ -6,28 +6,28 @@ import type {
   ValidateExpressionBody,
 } from '@/api/types';
 
-/** Де живе вираз — визначає, наскільки повно його можна перевірити. */
+/** Where the expression lives — determines how fully it can be validated. */
 export interface ExpressionPlacement {
-  /** Версія шаблону; без неї перевіряється лише синтаксис. */
+  /** Template version; without it only the syntax is checked. */
   readonly templateVersionId?: number | undefined;
-  /** Версія методології — джерело `CST.`, `!`, `@`. */
+  /** Methodology version — the source of `CST.`, `!`, `@`. */
   readonly methodologyVersionId?: number | undefined;
-  /** Таблиця, в якій живе вираз. */
+  /** The table the expression lives in. */
   readonly tableDefId?: number | undefined;
-  /** Рядок формули; `null` для формул рівня колонки. */
+  /** Formula row; `null` for column-level formulas. */
   readonly rowKey?: string | undefined;
-  /** Колонка — для підстановки `{Month}`. */
+  /** Column — for the `{Month}` substitution. */
   readonly columnDefId?: number | undefined;
 }
 
 /**
- * Перевіряє вираз на сервері.
+ * Validates the expression on the server.
  *
- * ⛔ Перевірку робить СЕРВЕР, а не клієнт. У `shared/formula/evaluate.ts` є
- * власний обчислювач, і спокуса перевіряти ним велика — але він уміє лише
- * арифметику літералів: він не знає ані структури шаблону, ані типів колонок,
- * ані одиниць. Перевіряти ним означало б показувати зелене там, де публікація
- * відмовить, — тобто рівно те, чого редактор має не допускати.
+ * ⛔ Validation is done by the SERVER, not the client. `shared/formula/evaluate.ts` has
+ * its own evaluator, and the temptation to validate with it is great — but it can only do
+ * arithmetic on literals: it knows neither the template structure, nor column types,
+ * nor units. Validating with it would mean showing green where publishing
+ * would refuse — exactly what the editor must not allow.
  */
 export function validateExpression(
   expression: string,
@@ -52,7 +52,7 @@ export function validateExpression(
   });
 }
 
-/** Склад мови: функції діалекту і символи контексту. */
+/** The language composition: dialect functions and context symbols. */
 export function expressionMetadata(
   dialect: ExpressionDialect,
   placement: ExpressionPlacement,

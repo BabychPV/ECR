@@ -7,15 +7,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { JobsPage } from '@/pages/admin/JobsPage';
 
 /**
- * Поле ідентифікатора задачі не реагувало на Enter — лише клік по «Watch».
- * Ідентифікатор найчастіше приходить вставленим із чужого повідомлення
- * («подивись, чому впало»), і природний наступний рух — Enter, не потяг
- * миші до кнопки.
+ * The job id field did not react to Enter — only a click on «Watch».
+ * The id most often arrives pasted from someone else's message
+ * («look at why it failed»), and the natural next move is Enter, not reaching
+ * for the mouse to the button.
  *
- * ⛔ Мутаційний доказ: перевіряється, що Enter приводить до ТОГО САМОГО
- * спостережуваного ефекту, що й клік «Watch» — ідентифікатор потрапляє в
- * адресу (`?id=...`, `useUrlState`). Відкіт до поля без `onKeyDown` залишає
- * адресу незмінною після Enter, і тест падає.
+ * ⛔ Mutation proof: checks that Enter leads to the SAME
+ * observable effect as a click on «Watch» — the id ends up in
+ * the address (`?id=...`, `useUrlState`). Rolling back to a field without `onKeyDown` leaves
+ * the address unchanged after Enter, and the test fails.
  */
 function LocationProbe(): null {
   const location = useLocation();
@@ -58,14 +58,14 @@ describe('JobsPage: Enter у полі ідентифікатора запуск�
     const user = userEvent.setup();
     show();
 
-    // ✎ UI-28: поле ідентифікатора — у діалозі «Find a job by id» з шапки
-    // (макет поля над переліком не має), задача відкривається шторкою.
+    // ✎ UI-28: the id field is in the «Find a job by id» dialog from the header
+    // (the mockup has no field above the list), the job opens in a drawer.
     await user.click(await screen.findByRole('button', { name: '⟦jobs.findById⟧' }));
     const input = await screen.findByLabelText('⟦jobs.id⟧');
     await user.type(input, 'job-abc-123{Enter}');
 
     await waitFor(() => expect((globalThis as { __search?: string }).__search).toBe('?panel=job-abc-123'));
-    // Діалог закрився — ідентифікатор не лишається висіти над шторкою.
+    // The dialog closed — the id does not stay hanging over the drawer.
     await waitFor(() => expect(screen.queryByLabelText('⟦jobs.id⟧')).toBeNull());
   });
 });

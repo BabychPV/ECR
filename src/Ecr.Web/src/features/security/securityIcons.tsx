@@ -1,12 +1,12 @@
 import type { JSX } from 'react';
 
 /**
- * Лінійні іконки екрана безпеки — шляхи з набору макета (`kit.js`, `E.icon`):
+ * Line icons of the security screen — paths from the mockup set (`kit.js`, `E.icon`):
  * `lock`, `pencil`, `shieldAlert`, `check`, `minus`, `chevronR`.
  *
- * ⚠ Рукописний inline SVG, як `app/navIcons.tsx`: нова npm-залежність заради
- * шести значків — це `package-lock.json` (гарячий файл) і бюджет маршруту.
- * Кожна — `aria-hidden`: поруч завжди стоїть слово, яке і є доступним ім'ям.
+ * ⚠ Handwritten inline SVG, like `app/navIcons.tsx`: a new npm dependency for
+ * six glyphs means `package-lock.json` (a hot file) and the route budget.
+ * Each is `aria-hidden`: a word always stands next to it, and that is the accessible name.
  */
 const Paths = {
   lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',

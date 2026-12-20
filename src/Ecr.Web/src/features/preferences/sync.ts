@@ -1,22 +1,22 @@
 import { deletePreference, putPreference, type UserPreference } from './api';
 
 /**
- * Одне налаштування, що синхронізується з сервером (`BE-20`).
+ * One setting synchronised with the server (`BE-20`).
  *
- * ⚠ Ширини колонок сітки — окремо, у `columnWidthsSync.ts` (`D-201`): ключ на
- * кожну таблицю і відкладений запис не вкладаються в цю модель одного значення.
- * `sessionStorage` (`lostEdits`, симуляція) на сервер не йде.
+ * ⚠ Grid column widths are separate, in `columnWidthsSync.ts` (`D-201`): a key per
+ * table and a deferred write do not fit this single-value model.
+ * `sessionStorage` (`lostEdits`, simulation) does not go to the server.
  */
 export interface PreferenceBinding {
-  /** Ключ на сервері. */
+  /** Key on the server. */
   readonly key: string;
-  /** Локальний ВИБІР користувача; `undefined` — вибору не було. */
+  /** The user's local CHOICE; `undefined` — there was no choice. */
   stored(): unknown;
-  /** Застосовує значення сервера; `false` — значення непридатне. */
+  /** Applies the server value; `false` — the value is unusable. */
   apply(value: unknown): boolean;
 }
 
-/** Запис на сервер — підміняється в тестах. */
+/** Write to the server — replaced in tests. */
 interface PreferenceTransport {
   put(key: string, value: unknown): Promise<unknown>;
   remove(key: string): Promise<unknown>;
@@ -25,19 +25,19 @@ interface PreferenceTransport {
 const HttpTransport: PreferenceTransport = { put: putPreference, remove: deletePreference };
 
 /**
- * Узгодження локальних налаштувань із сервером.
+ * Reconciliation of local settings with the server.
  *
- * Правила:
- * - значення сервера перемагає локальне (`reconcile`);
- * - локальне без серверного переноситься на сервер один раз (міграція);
- * - вибір людини пишеться одразу (`changed`), відмова його не відкочує;
- * - той самий вибір двічі не пишеться: `known` — останнє, що має сервер.
+ * Rules:
+ * - the server value wins over the local one (`reconcile`);
+ * - a local value without a server one is moved to the server once (migration);
+ * - the person's choice is written immediately (`changed`), a refusal does not roll it back;
+ * - the same choice is not written twice: `known` — the last thing the server has.
  */
 export class PreferenceSync {
-  /** Ключ → JSON значення, яке (наскільки відомо) лежить на сервері. */
+  /** Key → JSON of the value that (as far as is known) lies on the server. */
   private readonly known = new Map<string, string>();
 
-  /** Ключі, які людина змінила ДО відповіді сервера: її вибір свіжіший. */
+  /** Keys the person changed BEFORE the server response: their choice is fresher. */
   private readonly touched = new Set<string>();
 
   constructor(
@@ -46,17 +46,17 @@ export class PreferenceSync {
   ) {}
 
   /**
-   * Застосовує відповідь `GET`. Повертає ключі, значення яких застосовано.
+   * Applies the `GET` response. Returns the keys whose values were applied.
    *
-   * ⚠ `known` ставиться ДО `apply`: застосування саме сповіщає про «вибір»
-   * (`setDensity`/`setLanguage`/тема), і без цього відлуння пішло б на сервер.
+   * ⚠ `known` is set BEFORE `apply`: applying itself notifies about a «choice»
+   * (`setDensity`/`setLanguage`/theme), and without this the echo would go to the server.
    */
   reconcile(server: readonly UserPreference[]): string[] {
     const applied: string[] = [];
 
-    // ⛔ Відповідь сервера — не наш об'єкт: проксі чи заглушка можуть віддати
-    // не масив. Виняток тут падав би в ефекті оболонки, тобто білий екран
-    // через налаштування вигляду. Невідомий стан сервера = нічого не робимо.
+    // ⛔ The server response is not our object: a proxy or a stub may return
+    // a non-array. An exception here would crash in the shell effect, i.e. a white screen
+    // because of a view setting. Unknown server state = do nothing.
     if (!Array.isArray(server)) {
       reportFailure('GET', new TypeError('preferences response is not an array'));
       return applied;
@@ -74,8 +74,8 @@ export class PreferenceSync {
           continue;
         }
 
-        // Непридатне значення на сервері: локальне його замінить, а без
-        // локального — прибираємо, щоб не застосовувати його щоразу.
+        // Unusable value on the server: the local one will replace it, and without
+        // a local one — we remove it so as not to apply it every time.
         this.known.delete(binding.key);
         if (binding.stored() === undefined) {
           this.transport.remove(binding.key).catch((error: unknown) => {
@@ -92,7 +92,7 @@ export class PreferenceSync {
     return applied;
   }
 
-  /** Людина обрала значення. */
+  /** The person chose a value. */
   changed(key: string, value: unknown): void {
     if (this.known.get(key) === JSON.stringify(value)) return;
 
@@ -107,15 +107,15 @@ export class PreferenceSync {
     this.known.set(key, json);
 
     this.transport.put(key, value).catch((error: unknown) => {
-      // ⚠ Вибір не відкочується; лише забуваємо, що сервер його має, щоб
-      // наступна зміна спробувала знову.
+      // ⚠ The choice is not rolled back; we only forget that the server has it, so that
+      // the next change tries again.
       if (this.known.get(key) === json) this.known.delete(key);
       reportFailure(key, error);
     });
   }
 }
 
-/** Тихий збій: користувача не турбуємо, розробнику — рядок у консолі. */
+/** Silent failure: we do not bother the user, a console line for the developer. */
 export function reportFailure(key: string, error: unknown): void {
   if (import.meta.env.DEV) console.warn(`Preference sync failed: ${key}`, error);
 }

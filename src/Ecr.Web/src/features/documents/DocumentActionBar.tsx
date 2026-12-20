@@ -9,8 +9,8 @@ import type { DocumentLock } from './documentLock';
 import { DocumentSheetBanner } from './DocumentSheetBanner';
 import { DocumentSaveState } from './DocumentSaveState';
 import { DocumentToolbar } from './DocumentToolbar';
-// ✎ doc-head-a2 (макет A″, вада 8): ▾ біля головної дії (`SubmitPeriodPicker`, `DecisionPeriodPicker`) прибрано — місяць
-// вибирають у смузі, чипом «Waiting for you» або в «More» («Submit another month» / «Approve or return another month»).
+// ✎ doc-head-a2 (mockup A″, defect 8): the ▾ next to the primary action (`SubmitPeriodPicker`, `DecisionPeriodPicker`) was removed — the month
+// is chosen in the strip, via the «Waiting for you» chip or in «More» («Submit another month» / «Approve or return another month»).
 import { useActionMonth } from './useActionMonth';
 import { DueText, MonthHead, MonthStrip, ResultRow, RoleText, WarnRow, type WaitingKind } from './header/DocumentHeadParts';
 import { afterApproveOf, dueOf, nextWaitingOf, roleLineOf, type HeadPeriod } from './header/headModel';
@@ -21,89 +21,89 @@ import { useStaleResultsReminder, type StaleReminderState } from './useStaleResu
 import { publishIssueRecalcAction } from './issues/issueRecalcAction';
 import { t } from '@/shared/i18n';
 
-// ⚠ `import()` — той самий чанк, що й раніше в `DocumentPage` (`D-132`): імпорт
-// не потрібен у мить першого малюнка сторінки.
+// ⚠ `import()` — the same chunk as before in `DocumentPage` (`D-132`): the import
+// is not needed at the moment of the first paint of the page.
 const ImportPanel = lazy(async () => ({ default: (await import('@/features/import/ImportPanel')).ImportPanel }));
-// ✎ DOCUX L4: чип стану розрахунку (замість банера «Calculation results are out of date») — окремим чанком (`D-132`).
+// ✎ DOCUX L4: calculation state chip (instead of the «Calculation results are out of date» banner) — a separate chunk (`D-132`).
 const CalcStatusChip = lazy(async () => ({ default: (await import('./calcStatus/CalcStatusChip')).CalcStatusChip }));
-// Експорт (задача, опитування, тост із посиланням) — окремим чанком, з першим запуском (`D-132`).
+// Export (task, polling, toast with a link) — a separate chunk, loaded with the first run (`D-132`).
 const loadExportButton = () => import('@/features/export/ExportButton');
 const ExportButton = lazy(async () => ({ default: (await loadExportButton()).ExportButton }));
 
-/** Що сторінка знає про документ і аркуш для рядка дій. */
+/** What the page knows about the document and the sheet for the actions row. */
 interface DocumentActionBarProps {
   readonly documentId: number;
   readonly periodKey: number;
   readonly sheetDefId: number;
-  /** Код активного аркуша — для банера «хто, коли» (UI-26). */
+  /** Code of the active sheet — for the «who, when» banner (UI-26). */
   readonly sheetCode: string;
-  /** RS: копія активного аркуша; `null`/не задано — оригінал. */
+  /** RS: copy of the active sheet; `null`/unset — the original. */
   readonly sheetCopyId?: number | null;
   readonly sheetName: string;
-  /** Стан активного аркуша за період. */
+  /** State of the active sheet for the period. */
   readonly state: string;
   readonly lock: DocumentLock | null;
-  /** Сітки не редагуються (стан аркуша чи `F-18`). */
+  /** Grids are not editable (sheet state or `F-18`). */
   readonly readOnly: boolean;
-  /** Мова книги експорту. */
+  /** Language of the export workbook. */
   readonly language: string;
   readonly canImport: boolean;
   readonly canExport: boolean;
-  /** Числа методологій застаріли: пункт перерахунку в «More» називається «Recalculate calculations». */
+  /** Methodology numbers are out of date: the recalculation item in «More» is called «Recalculate calculations». */
   readonly calculationsStale?: boolean;
-  /** Перевірка: лише читає збережене. */
+  /** Check: only reads what is saved. */
   readonly validate: { readonly loading: boolean; readonly run: () => void };
-  /** Рідкісні дії документа (зміна ключа, перенос версії, видалення) — кінцем меню. */
+  /** Rare document actions (key change, version transfer, deletion) — at the end of the menu. */
   readonly documentItems: readonly (JSX.Element | null)[];
-  /** Ліва частина рядка: чип аркуша, прогрес, стан збереження. */
+  /** Left part of the row: sheet chip, progress, save state. */
   readonly status?: ReactNode;
-  /** Результати методологій застаріли (сервер виводить; `null`/відсутнє — банера немає). */
+  /** Methodology results are out of date (derived by the server; `null`/absent — no banner). */
   readonly resultsStale?: boolean | null;
-  /** Відколи застаріло (UTC ISO); `null`/відсутнє — без дати. */
+  /** Since when it is out of date (UTC ISO); `null`/absent — no date. */
   readonly resultsStaleSince?: string | null;
-  /** ✎ DOCUX: є проблеми розрахунку (рядок повідомлень) — чип «Calculated with issues», а не «✓ Calculated». */
+  /** ✎ DOCUX: there are calculation issues (messages row) — the «Calculated with issues» chip, not «✓ Calculated». */
   readonly calcIssues?: boolean;
-  /** ✎ submitted-months AC-4: проблеми розрахунку ще вантажаться — чип розрахунку не каже «Calculated». */
+  /** ✎ submitted-months AC-4: calculation issues are still loading — the calculation chip does not say «Calculated». */
   readonly calcIssuesPending?: boolean;
-  /** Власник нагадування «вихід із застарілим» - сторінка (N3-08); без нього нагадує сам рядок. */
+  /** Owner of the «leaving with stale results» reminder is the page (N3-08); without it the row itself reminds. */
   readonly staleReminderHost?: RefObject<StaleReminderState>;
-  /** ✎ UAT-recalc-ux: поданий аркуш перераховано після подання — позначка в банері для погоджувача. */
+  /** ✎ UAT-recalc-ux: a submitted sheet was recalculated after submission — a mark in the banner for the approver. */
   readonly recalculatedAfterSubmission?: boolean;
-  /** ✎ recalc-window: чернетку перераховано в місяці, закритому для вводу, — позначка біля банера й довідка в чипі розрахунку. */
+  /** ✎ recalc-window: the draft was recalculated in a month closed for input — a mark next to the banner and a hint in the calculation chip. */
   readonly recalculatedAfterInputClosed?: boolean;
-  /** Приймальна 08.11 (i1): дія банера закритого періоду — «Reopen … for this document…». */
+  /** Acceptance 08.11 (i1): action of the closed-period banner — «Reopen … for this document…». */
   readonly periodAction?: JSX.Element | null;
-  /** ✎ LAND-YEAR L7a: документ «рік» — банер замка називає «Year YYYY» замість місяця-якоря. */
+  /** ✎ LAND-YEAR L7a: a «year» document — the lock banner says «Year YYYY» instead of the anchor month. */
   readonly yearLayout?: boolean;
-  /** ✎ D-6: місяць із посилання черги погодження (`?decide=`) — ціль «Approve» за замовчуванням, якщо він чекає затвердження. */
+  /** ✎ D-6: month from the approval queue link (`?decide=`) — the default «Approve» target, if it awaits approval. */
   readonly decideMonth?: number | null;
-  /** ✎ D-6: `?decide` застосовано (чи аркуш змінився) — сторінка прибирає його з адреси. */
+  /** ✎ D-6: `?decide` was applied (or the sheet changed) — the page removes it from the address. */
   readonly onDecideConsumed?: () => void;
-  /** ✎ B143 (B75): шаблон без подання й затвердження — чипа стану й рядка процесу немає («Nothing to do»). */
+  /** ✎ B143 (B75): a template without submission and approval — no state chip and no process row («Nothing to do»). */
   readonly workflowOff?: boolean;
-  /** ✎ doc-head-a2: календар проєкту — термін «Due …» і стан періоду в смузі (Late, замок); порожньо — без терміну. */
+  /** ✎ doc-head-a2: project calendar — the «Due …» deadline and period state in the strip (Late, lock); empty — no deadline. */
   readonly periods?: readonly HeadPeriod[];
-  /** ✎ doc-head-a2: місяці, відкриті для ЦЬОГО документа (`reopenedPeriods`) — ↺ у смузі, без «Due». */
+  /** ✎ doc-head-a2: months open for THIS document (`reopenedPeriods`) — ↺ in the strip, without «Due». */
   readonly reopenedMonths?: readonly number[];
   /**
-   * ✎ doc-head-a2 (вада 3): затверджені місяці, чиє джерело змінилося після затвердження (`sourceChangedPeriods` чи причина
-   * проблем розрахунку `sourceChangedAt`) — рядок «PROBLEM · Source changed after approval · Review changes».
+   * ✎ doc-head-a2 (defect 3): approved months whose source changed after approval (`sourceChangedPeriods` or the reason
+   * of the calculation issues `sourceChangedAt`) — the row «PROBLEM · Source changed after approval · Review changes».
    */
   readonly sourceChangedMonths?: readonly number[];
 }
 
 /**
- * Дії документа за макетом (UI-14; `docs/design/hybrid/screen-document.js`,
- * `renderActions`): Draft — «Validate · More · Submit»; Submitted для
- * погоджувача — «Reject · More · Approve»; затверджений — «Return for edits ·
- * More». Імпорт, експорт (формати), перерахунок, відкликання й рідкісні дії
- * документа — у «More».
+ * Document actions per the mockup (UI-14; `docs/design/hybrid/screen-document.js`,
+ * `renderActions`): Draft — «Validate · More · Submit»; Submitted for the
+ * approver — «Reject · More · Approve»; approved — «Return for edits ·
+ * More». Import, export (formats), recalculation, recall and rare document
+ * actions — in «More».
  *
- * ⛔ ЯКІ дії дозволені — вирішує `useSheetActions` (стан, право, грант,
- * симуляція, `F-18`, A2-08 «автор не погоджує свого»), тут лише розкладка.
- * Імпорт і експорт лишаються змонтованими ПОЗА меню (поле файлу, діалог
- * перегляду, стеження за задачею експорту): меню розмонтовує вміст, щойно
- * закривається, а пункти лише запускають їх.
+ * ⛔ WHICH actions are allowed is decided by `useSheetActions` (state, right, grant,
+ * simulation, `F-18`, A2-08 «the author does not approve their own»), here only the layout.
+ * Import and export stay mounted OUTSIDE the menu (file field, preview
+ * dialog, export task tracking): the menu unmounts its content as soon as it
+ * closes, and the items only trigger them.
  */
 export function DocumentActionBar({
   documentId,
@@ -138,7 +138,7 @@ export function DocumentActionBar({
   reopenedMonths = NoMonths,
   sourceChangedMonths = NoMonths,
 }: DocumentActionBarProps): JSX.Element {
-  // ✎ perf-live-doc96 (бюджет D-132): пункти «More» від лінивого `DocumentMenuActionsHost` сторінки — після переданих.
+  // ✎ perf-live-doc96 (D-132 budget): «More» items from the page's lazy `DocumentMenuActionsHost` — after the passed ones.
   const publishedItems = useDocumentMenuItems();
   const actions = useSheetActions({
     documentId,
@@ -154,8 +154,8 @@ export function DocumentActionBar({
     onDecideConsumed,
   });
   useStaleResultsReminder(documentId, resultsStale === true, actions.recalculate !== null, staleReminderHost);
-  // ✎ issue-recalc-action: та сама дія перерахунку — для пункту Issues «результати застаріли» (інспектор — сусід, не нащадок).
-  // Без списку залежностей: `run` свіжий кожен рендер, а знімок для підписників змінюється лише коли змінилося видиме.
+  // ✎ issue-recalc-action: the same recalculation action — for the Issues item «results are out of date» (the inspector is a neighbour, not a descendant).
+  // No dependency list: `run` is fresh on every render, and the snapshot for subscribers changes only when something visible changed.
   useEffect(() => {
     const recalculate = actions.recalculate;
     publishIssueRecalcAction(
@@ -165,20 +165,20 @@ export function DocumentActionBar({
     );
   });
   useEffect(() => () => publishIssueRecalcAction(null), []);
-  // ✎ D-441 CLS: доки сервер не відповів, ЧИ і ЯКИЙ період подавати, остаточна форма рядка дій невідома
-  // (кнопка «Подати: <період>», ▾, «Next to submit: …» або нічого) — скелет замість дій (`DocumentToolbar`,
-  // `ActionsPlaceholder`). Рішення — у моделі (`useSheetActions().submitPending`):
-  // - лише ПЕРША відповідь і лише перша спроба: збій із повторами не тримає дії схованими; `isLoading`, а не
-  //   `isPending`: без мережі запит стоїть на паузі і скелет висів би вічно;
-  // - ✎ зміна аркуша/періоду скелета НЕ дає: лишається відповідь попереднього ключа (`keepPreviousData`), рядок на
-  //   місці, а «Подати» недоступна (`submit.checking`), доки не прийде ціль нового;
-  // - ✎ людина без права подання скелета не бачить: «Подати» їй не буде за будь-якої відповіді.
-  // ✎ D-6 (п. 5): річна розкладка — і доки не відомі стани й права місяців (дій рішення ще немає, місце тримає скелет).
+  // ✎ D-441 CLS: until the server answers WHETHER and WHICH period to submit, the final shape of the actions row is unknown
+  // (a «Submit: <period>» button, ▾, «Next to submit: …» or nothing) — a skeleton instead of the actions (`DocumentToolbar`,
+  // `ActionsPlaceholder`). The decision lives in the model (`useSheetActions().submitPending`):
+  // - only the FIRST response and only the first attempt: a failure with retries does not keep the actions hidden; `isLoading`, not
+  //   `isPending`: without a network the query is paused and the skeleton would hang forever;
+  // - ✎ a sheet/period change does NOT bring the skeleton: the previous key's response stays (`keepPreviousData`), the row is
+  //   in place, and «Submit» is unavailable (`submit.checking`) until the new target arrives;
+  // - ✎ a person without the submit right does not see the skeleton: they will not get «Submit» whatever the response.
+  // ✎ D-6 (item 5): the yearly layout — also while month states and rights are unknown (no decision actions yet, a skeleton holds the place).
   const actionsPending = actions.submitPending || actions.decisionPending;
-  // ✎ LIVE-STATUS: чужий перехід, новий стан у дорозі — кнопки процесу на місці, але недоступні (фокус лишається).
+  // ✎ LIVE-STATUS: a foreign transition, the new state is on the way — process buttons are in place but unavailable (focus stays).
   const staleProps = actions.stale ? { 'data-disabled': true, 'aria-disabled': true } : {};
   const month = useActionMonth(documentId, sheetDefId, actions, decideMonth);
-  // ✎ P-1204-ACTION-BAR-A: річний документ — дії лише ВИБРАНОГО місяця й без його назви; решта — як було.
+  // ✎ P-1204-ACTION-BAR-A: a yearly document — actions only of the SELECTED month and without its name; the rest — as before.
   const eff = month.active
     ? {
         submit: actions.submit !== null && actions.submit.periodKey === month.selected ? actions.submit : null,
@@ -191,10 +191,10 @@ export function DocumentActionBar({
   const labelPeriod = (key: number | null): number | null => (month.active ? null : key);
 
   /*
-   * ✎ doc-header-redesign (макет v5): шапка показує ОДИН місяць — вибраний у смужці (річний документ) чи період сторінки — і
-   * його стан. Немає місяця з діями цієї людини — місяць, про який доти казав банер (найраніший поданий, далі затверджений,
-   * `monthBanner`), інакше період сторінки, якщо він серед місяців, інакше перший. Стан — лише з відповіді сервера
-   * (`monthColumns`), до неї — невідомий (`null`).
+   * ✎ doc-header-redesign (mockup v5): the header shows ONE month — the one selected in the strip (yearly document) or the page period — and
+   * its state. If there is no month with this person's actions — the month the banner talked about until then (the earliest submitted, then approved,
+   * `monthBanner`), otherwise the page period if it is among the months, otherwise the first. State — only from the server response
+   * (`monthColumns`), before it — unknown (`null`).
    */
   const shownMonth: number | null = month.active
     ? (month.selected ??
@@ -205,9 +205,9 @@ export function DocumentActionBar({
     ? (actions.monthStates.find((m) => m.periodKey === shownMonth)?.status ?? null)
     : state;
   const headActions = { submit: eff.submit !== null, decide: eff.approve !== null || eff.reject !== null, reopen: eff.reopen !== null };
-  // ✎ doc-head-a2 (вада 7): роль словами лише там, де дії немає чи вона одна («You can return this month»), без «Read-only».
+  // ✎ doc-head-a2 (defect 7): the role in words only where there is no action or only one («You can return this month»), without «Read-only».
   const roleLine = actionsPending ? null : roleLineOf(shownStatus, headActions, workflowOff);
-  // ✎ doc-head-a2 (вада 6): «Due <дата>» місяця шапки — з календаря проєкту (`graceEndsAt`), лише поки його треба подати.
+  // ✎ doc-head-a2 (defect 6): «Due <date>» of the header month — from the project calendar (`graceEndsAt`), only while it still has to be submitted.
   const dueMonth = shownMonth ?? periodKey;
   const due = dueOf(
     periods.find((period) => period.periodKey === dueMonth),
@@ -220,8 +220,8 @@ export function DocumentActionBar({
     const state = periods.find((period) => period.periodKey === key)?.state ?? null;
     return state === null || state === 'Open' || state === 'Grace' || reopenedMonths.includes(key);
   };
-  // ✎ doc-head-a2 (огляд L): підсумок рішення живе, доки людина на тому місяці, куди її привело рішення; будь-яка зміна місяця
-  // (смуга, маркер колонки, `?decide`, «Waiting for you») його прибирає — `at` звіряємо з `month.selected`.
+  // ✎ doc-head-a2 (review L): the decision summary lives while the person is on the month the decision took them to; any month change
+  // (strip, column marker, `?decide`, «Waiting for you») removes it — `at` is compared with `month.selected`.
   const [result, setResult] = useState<{
     readonly sheetDefId: number;
     readonly approved: number;
@@ -238,18 +238,18 @@ export function DocumentActionBar({
     const last = actions.lastApproved;
     if (last === null || last.seq === seenApproval.current) return;
     seenApproval.current = last.seq;
-    // Після «Approve» — наступний місяць, що чекає цієї людини (затвердження не скасувати, тож без Undo: лише підсумок).
+    // After «Approve» — the next month awaiting this person (approval cannot be undone, so no Undo: only the summary).
     const next = month.active ? afterApproveOf(actions.approve?.options ?? [], last.periodKey) : null;
     if (next !== null) month.choose(next);
     setResult({ sheetDefId, approved: last.periodKey, next, at: next ?? month.selected });
   }, [approvedSeq]);
   const shownResult =
     result !== null && result.sheetDefId === sheetDefId && (!month.active || result.at === month.selected) ? result : null;
-  // «Повернути можна через Return for edits» — лише тому, кому сервер дає повернення цього місяця.
+  // «Can be returned via Return for edits» — only for the one to whom the server gives the return of this month.
   const canUndoResult = shownResult !== null && (actions.reopen?.options ?? []).includes(shownResult.approved);
   const requiredHeader = useRequiredHeader();
   const stripSlot = useHeadSlot('strip');
-  // «Submitted … by …» / «Approved … by …» — про місяць шапки (річний документ), а не про найраніший поданий.
+  // «Submitted … by …» / «Approved … by …» — about the header month (yearly document), not about the earliest submitted.
   const factTarget = !yearLayout
     ? undefined
     : !month.active
@@ -260,13 +260,13 @@ export function DocumentActionBar({
   const openImport = useRef<((returnTo?: HTMLElement | null) => void) | null>(null);
   const startExport = useExportStarter();
 
-  // ✎ P-1201-SUBMIT-LOCK: на поданому аркуші імпорту немає нікому (D-445 скасовано).
+  // ✎ P-1201-SUBMIT-LOCK: on a submitted sheet nobody has import (D-445 cancelled).
   const showImport = canImport && !readOnly;
 
-  // ⚠ «Validate» ховається в меню лише там, де панель зайнята рішенням
-  // погоджувача чи поверненням у роботу (макет: «Reject · More · Approve»,
-  // «Return for edits · More»); на чернетці й там, де дій процесу немає
-  // (перегляд, закритий період), перевірка лишається видимою.
+  // ⚠ «Validate» hides in the menu only where the panel is occupied by the approver's
+  // decision or a return to work (mockup: «Reject · More · Approve»,
+  // «Return for edits · More»); on a draft and where there are no process actions
+  // (view, closed period) the check stays visible.
   const validateVisible =
     eff.submit !== null || (eff.approve === null && eff.reject === null && eff.reopen === null);
 
@@ -276,11 +276,11 @@ export function DocumentActionBar({
     </Button>
   );
 
-  // ⛔ Одна головна дія (L1): подання або затвердження — ніколи обидві; submitPrimary потрібен і меню нижче.
+  // ⛔ One primary action (L1): submission or approval — never both; submitPrimary is also needed by the menu below.
   const submitPrimary = eff.submit !== null && eff.approve === null;
 
-  // ✎ doc-head-a2 (вада 2): причина недоступності головної дії — та сама, що відмовить сервер: власний перерахунок іде
-  // (`ownRecalculationPending`), місяць джерела HSE400 не затверджено, порожні обов'язкові поля шапки (`ECR-HDR-0422`).
+  // ✎ doc-head-a2 (defect 2): the reason the primary action is unavailable — the same one the server will refuse with: own recalculation is in progress
+  // (`ownRecalculationPending`), the HSE400 source month is not approved, empty required header fields (`ECR-HDR-0422`).
   const whyId = useId();
   const submitWait = submitPrimary && eff.submit !== null && !eff.submit.checking ? eff.submit.waitText : null;
   const approveWait = eff.approve !== null ? eff.approve.waitText : null;
@@ -310,7 +310,7 @@ export function DocumentActionBar({
     showImport ? (
       <Menu.Item
         key="import"
-        // ⚠ Фокус після перегляду — на «More»: пункт меню на той час розмонтовано.
+        // ⚠ Focus after the preview — on «More»: the menu item is unmounted by then.
         onClick={() => openImport.current?.(document.querySelector<HTMLElement>('[data-testid="document-more"]'))}
       >
         {`${t('import.pick')}…`}
@@ -330,7 +330,7 @@ export function DocumentActionBar({
           )),
         ]
       : []),
-    // ✎ fx-doc-workflow-ux AC-0 (A-04): головна дія одна — на поданому аркуші це «Approve»; подання іншого періоду — у «More».
+    // ✎ fx-doc-workflow-ux AC-0 (A-04): there is one primary action — on a submitted sheet it is «Approve»; submitting another period — in «More».
     eff.submit !== null && !submitPrimary ? (
       <Menu.Item
         key="submit-other"
@@ -342,21 +342,21 @@ export function DocumentActionBar({
         {month.active ? t('document.submit') : submitLabel(eff.submit.periodKey)}
       </Menu.Item>
     ) : null,
-    // ✎ doc-head-a2 (вада 8): замість ▾ біля головної дії — інший місяць тут (для клавіатури й рідкісних випадків); пункт лише
-    // ВИБИРАЄ місяць (головна кнопка називає його), саму дію людина підтверджує кнопкою, як і доти.
+    // ✎ doc-head-a2 (defect 8): instead of ▾ next to the primary action — another month here (for the keyboard and rare cases); the item only
+    // SELECTS the month (the primary button names it), the person confirms the action itself with the button, as before.
     ...otherMonthItems(month.active, eff, acceptsSubmit),
     actions.recalculate !== null || eff.recall.length > 0 ? <Menu.Divider key="workflow-divider" /> : null,
     actions.recalculate !== null ? (
       <Menu.Item
         key="recalculate"
         disabled={actions.recalculate.loading}
-        // RC14-B: поданий сусідній аркуш - пункт лишається, `aria-disabled` + причина замість підказки.
+        // RC14-B: a submitted neighbouring sheet - the item stays, `aria-disabled` + the reason instead of a hint.
         {...(actions.recalculate.blockedReason !== null ? { 'data-disabled': true, 'aria-disabled': true } : {})}
         onClick={actions.recalculate.run}
-        // `UI-41` (пачка batch-3): F9 — та сама дія; клавішу видно й чути і в меню «More».
+        // `UI-41` (batch-3): F9 — the same action; the key is visible and audible in the «More» menu too.
         aria-keyshortcuts="F9"
         rightSection={<RecalculateKbd />}
-        // ✎ ux-typing-1366: назва пункту — лише заголовок, підказка — опис; інакше два блоки склеюються
+        // ✎ ux-typing-1366: the item name is only the title, the hint is the description; otherwise the two blocks stick together
         // («RecalculateRecalculate…»).
         aria-labelledby="menu-recalculate-title"
         aria-describedby="menu-recalculate-hint"
@@ -373,7 +373,7 @@ export function DocumentActionBar({
         </Text>
       </Menu.Item>
     ) : null,
-    // ✎ PERF-01 (D-564a): «Повний перерахунок» року — лише з правом Calculation.Recalculate (межа — на сервері).
+    // ✎ PERF-01 (D-564a): the year's «Full recalculation» — only with the Calculation.Recalculate right (the boundary is on the server).
     actions.recalculate?.runFull != null ? (
       <Menu.Item
         key="recalculate-full"
@@ -389,8 +389,8 @@ export function DocumentActionBar({
         </Text>
       </Menu.Item>
     ) : null,
-    // ✎ b29 (P-1202-RECALC-FULL-DOC): увесь документ — усі незатверджені аркуші в порядку залежностей; право
-    // Calculation.Recalculate (межа — на сервері), затверджені — переліком пропущених.
+    // ✎ b29 (P-1202-RECALC-FULL-DOC): the whole document — all unapproved sheets in dependency order; the right
+    // Calculation.Recalculate (the boundary is on the server), approved ones — as a list of skipped.
     actions.recalculate?.runWholeDocument != null ? (
       <Menu.Item
         key="recalculate-whole"
@@ -406,8 +406,8 @@ export function DocumentActionBar({
         </Text>
       </Menu.Item>
     ) : null,
-    // ✎ D-6 (п. 4): відкликання — по пункту на кожен місяць, який людина може відкликати («Recall: <місяць>»), окремо
-    // від цілі «Approve»: автор не погоджує, і ціль рішення йому нічого не каже.
+    // ✎ D-6 (item 4): recall — one item per each month the person can recall («Recall: <month>»), separately
+    // from the «Approve» target: the author does not approve, and the decision target says nothing to them.
     ...eff.recall.map((recall) => (
       <Menu.Item
         key={`recall-${String(recall.periodKey ?? 'sheet')}`}
@@ -428,13 +428,13 @@ export function DocumentActionBar({
   const rare = [...documentItems, ...publishedItems].filter((item) => item !== null);
   if (rare.length > 0) items.push(<Menu.Divider key="document-divider" />, ...rare);
 
-  // ⛔ Одна головна дія (`L1`): подання або затвердження — ніколи обидві `filled`.
-  // ✎ D-441: подання йде в НАЙРАНІШИЙ неподаний період, а не у відкритий, тож на поданому аркуші
-  // погоджувач-автор може мати обидві дії: тоді головна — затвердження (воно про те, що на екрані),
-  // а подання — другорядною кнопкою поруч.
+  // ⛔ One primary action (`L1`): submission or approval — never both `filled`.
+  // ✎ D-441: submission goes to the EARLIEST unsubmitted period, not to the open one, so on a submitted sheet
+  // the approver-author may have both actions: then the primary one is approval (it is about what is on screen),
+  // and submission is a secondary button next to it.
   const primary =
     eff.submit !== null && submitPrimary ? (
-      // ⚠ `variant="filled"` явно: за ним екранний тест рахує головні дії (`L1`).
+      // ⚠ `variant="filled"` explicitly: the screen test counts primary actions by it (`L1`).
       <SubmitAction
         submit={eff.submit}
         variant="filled"
@@ -444,10 +444,10 @@ export function DocumentActionBar({
       />
     ) : eff.approve !== null ? (
       <>
-        {/* ⛔ `X-05`: `statusSuccess` підібрано до AA 4.5:1 (`theme.ts`, `contrast.test.ts`).
-            ✎ D-6: сервер відхилить затвердження цілі (місяць джерела HSE400 не затверджено) — кнопка на місці, але
-            недоступна, підказка й опис для читача кажуть чому; ▾ лишається (інший місяць), «Reject» — доступна.
-            ⚠ `Hint` завжди (лише `disabled`): умовна обгортка перемонтовувала б кнопку й губила фокус. */}
+        {/* ⛔ `X-05`: `statusSuccess` is picked for AA 4.5:1 (`theme.ts`, `contrast.test.ts`).
+            ✎ D-6: the server will reject approval of the target (the HSE400 source month is not approved) — the button is in place but
+            unavailable, the hint and the description for the reader say why; ▾ stays (another month), «Reject» — available.
+            ⚠ `Hint` always (only `disabled`): a conditional wrapper would remount the button and lose focus. */}
         <Hint label={eff.approve.blockedReason ?? ''} disabled={eff.approve.blockedReason === null}>
           <Button
             variant="filled"
@@ -467,12 +467,12 @@ export function DocumentActionBar({
       </>
     ) : null;
 
-  // ✎ doc-head-a2 (вада 3): попередження — лише коли є причина, кожне з дією.
-  // ✎ ux-head-waiting-in-strip: окремого рядка немає — місяці, що чекають ЦЮ людину, позначені в смузі місяців:
-  // погоджувач — подані до рішення, виконавець — місяці «треба подати» (його варіанти, що приймають подання).
+  // ✎ doc-head-a2 (defect 3): a warning — only when there is a reason, each with an action.
+  // ✎ ux-head-waiting-in-strip: there is no separate row — months awaiting THIS person are marked in the month strip:
+  // the approver — submitted pending decision, the performer — months «to submit» (their options that accept submission).
   const waiting = new Map<number, WaitingKind>();
   if (month.active && !workflowOff) {
-    // Може погоджувати цей документ (є що рішати) — лише місяці, що чекають РІШЕННЯ; інакше — місяці, які треба подати.
+    // Can approve this document (there is something to decide) — only months awaiting a DECISION; otherwise — months that have to be submitted.
     const decide = actions.approve?.options ?? [];
     if (decide.length > 0) for (const key of decide) waiting.set(key, 'decide');
     else for (const key of actions.submit?.options ?? []) if (acceptsSubmit(key)) waiting.set(key, 'submit');
@@ -482,9 +482,9 @@ export function DocumentActionBar({
     recalculatedAfterSubmission && shownStatus === 'Submitted' && (!month.active || shownMonth === periodKey);
   const sourceChangedShown = shownMonth !== null && shownStatus === 'Approved' && sourceChangedMonths.includes(shownMonth);
   const earlierPeriod = eff.submit !== null && !eff.submit.checking ? eff.submit.earlierPeriodKey : null;
-  // ✎ doc-head-a2 (огляд L): «Submit <month> first» — лише коли той місяць можна подати: є серед варіантів сервера І його
-  // період приймає подання (`SubmissionPeriodSelector.AcceptsSubmission`: Open/Grace) або відкритий для цього документа.
-  // Замкнений місяць (`Submittable` у DTO не зважає на стан періоду) — рядок CHECK без дії.
+  // ✎ doc-head-a2 (review L): «Submit <month> first» — only when that month can be submitted: it is among the server's options AND its
+  // period accepts submission (`SubmissionPeriodSelector.AcceptsSubmission`: Open/Grace) or is open for this document.
+  // A locked month (`Submittable` in the DTO ignores period state) — a CHECK row without an action.
   const earlierSubmittable = earlierPeriod !== null && acceptsSubmit(earlierPeriod);
   const strip = month.active ? (
     <MonthStrip months={actions.monthStates} selected={shownMonth} onSelect={choose} periods={periods} reopened={reopenedMonths} waiting={waiting} next={nextWaiting} />
@@ -493,13 +493,13 @@ export function DocumentActionBar({
   return (
     <>
       <div className="ecr-doc-head" data-testid="document-head" data-year-layout={month.active || undefined}>
-      {/* ✎ doc-head-a2 (рядок 1): смуга місяців — у рядку назви документа (місце `strip` у `PageHeader`); без нього — тут. */}
+      {/* ✎ doc-head-a2 (row 1): month strip — in the document name row (the `strip` slot in `PageHeader`); without it — here. */}
       {strip !== null && (stripSlot === null ? <div className="ecr-head-strip-inline">{strip}</div> : createPortal(strip, stripSlot))}
       <DocumentToolbar
         status={
           <>
-            {/* ✎ doc-head-a2 (рядок 2): «<аркуш> · <Місяць YYYY>» + стан, хто · коли, термін, роль; збереження й розрахунок —
-                лише коли щось не так (вада «нормальне кричить»). */}
+            {/* ✎ doc-head-a2 (row 2): «<sheet> · <Month YYYY>» + state, who · when, deadline, role; saving and calculation —
+                only when something is wrong (defect «the normal screams»). */}
             {shownMonth !== null && !workflowOff && <MonthHead periodKey={shownMonth} status={shownStatus} sheetName={sheetName} />}
             <DocumentSheetBanner
               part="chips"
@@ -518,8 +518,8 @@ export function DocumentActionBar({
             {due !== null && <DueText due={due} />}
             {roleLine !== null && <RoleText role={roleLine} />}
             <DocumentSaveState readOnly={readOnly} periodKey={periodKey} quiet />
-            {/* ✎ DOCUX L4 (Q2, Q3): стан розрахунку — один чип (застаріло · Recalculate / у черзі / рахується / збій · Retry /
-                з проблемами); актуальний без проблем — нічого. Стан — `GET …/calc-status` (сервер), до відповіді — картка. */}
+            {/* ✎ DOCUX L4 (Q2, Q3): calculation state — one chip (out of date · Recalculate / queued / calculating / failed · Retry /
+                with issues); up to date without issues — nothing. State — `GET …/calc-status` (server), before the response — a card. */}
             <Suspense fallback={null}>
               <CalcStatusChip
                 documentId={documentId}
@@ -542,7 +542,7 @@ export function DocumentActionBar({
               />
             </Suspense>
             {status}
-            {/* Задача експорту триває — «Building…» тут, поруч зі станом. */}
+            {/* The export task is in progress — «Building…» here, next to the state. */}
             {canExport && startExport.mounted && (
               <Suspense fallback={null}>
                 <ExportButton
@@ -556,21 +556,21 @@ export function DocumentActionBar({
             )}
           </>
         }
-        // ✎ doc-head-a2: «Issues · Discussion · History» — поруч із діями (порталом інспектора, `headSlots.ts`).
+        // ✎ doc-head-a2: «Issues · Discussion · History» — next to the actions (via the inspector portal, `headSlots.ts`).
         tools={<div className="ecr-head-tools-inspector" ref={headSlotRef.inspector} />}
-        // ✎ fx-sheet-header-ui (людина, live b89): «Discussion · History» — окремим рядом ПІД кнопками дій, праворуч.
+        // ✎ fx-sheet-header-ui (human, live b89): «Discussion · History» — a separate row BELOW the action buttons, on the right.
         below={<div className="ecr-head-tools-inspector" ref={headSlotRef.inspectorBelow} />}
         more={items}
         primary={primary}
         pending={actionsPending}
         fixedActions
       >
-        {/* ✎ doc-head-a2 (вада 2): чому головна дія зараз недоступна — коротко ЛІВОРУЧ від кнопок (і в її описі). */}
+        {/* ✎ doc-head-a2 (defect 2): why the primary action is unavailable now — briefly to the LEFT of the buttons (and in its description). */}
         {blockReason}
 
         {validateVisible && validateButton}
 
-        {/* ⛔ Затвердження і відхилення — пара: «Reject» поруч з «Approve». */}
+        {/* ⛔ Approval and rejection are a pair: «Reject» next to «Approve». */}
         {eff.reject !== null && (
           <Button
             color="statusError"
@@ -584,8 +584,8 @@ export function DocumentActionBar({
           </Button>
         )}
 
-        {/* ⚠ На затвердженому аркуші головної дії немає — повернення в роботу
-            (окреме небезпечне право, причина обов'язкова) лишається видимим. */}
+        {/* ⚠ On an approved sheet there is no primary action — the return to work
+            (a separate dangerous right, a reason is required) stays visible. */}
         {eff.reopen !== null && (
           <Button
             variant="default"
@@ -599,8 +599,8 @@ export function DocumentActionBar({
         )}
       </DocumentToolbar>
 
-      {/* ✎ doc-head-a2: рядки під станом — ЛИШЕ коли є причина: підсумок рішення, попередження з дією, «Waiting for you»,
-          повернення з причиною і «Reply» (⛔ `F-18`: ЧОМУ тут нічого не змінити — одразу під рядком дій). */}
+      {/* ✎ doc-head-a2: rows under the state — ONLY when there is a reason: decision summary, a warning with an action, «Waiting for you»,
+          a return with a reason and «Reply» (⛔ `F-18`: WHY nothing can be changed here — right under the actions row). */}
       <div className="ecr-doc-head-rows" data-testid="document-head-rows">
         {shownResult !== null && (
           <ResultRow>
@@ -634,8 +634,8 @@ export function DocumentActionBar({
             onAction={requestIssuesTab}
           />
         )}
-        {/* ⛔ D-441: кнопка подає ВИБРАНИЙ місяць, а раніший неподаний не має загубитися — CHECK із переходом на нього
-            (без ▾ біля кнопки: вада 8). */}
+        {/* ⛔ D-441: the button submits the SELECTED month, and an earlier unsubmitted one must not get lost — a CHECK with a jump to it
+            (without ▾ next to the button: defect 8). */}
         {earlierPeriod !== null && (
           <WarnRow
             tone="check"
@@ -658,7 +658,7 @@ export function DocumentActionBar({
           sheetCopyId={sheetCopyId}
           state={state}
           lock={lock}
-          // ✎ D-6: річна розкладка — банер місяця (поданий / затверджений), а не «увесь аркуш»; якірний Rejected — свій.
+          // ✎ D-6: yearly layout — a month banner (submitted / approved), not «the whole sheet»; an anchored Rejected has its own.
           monthTarget={yearLayout ? actions.monthBanner : undefined}
           canDecide={actions.approve !== null || actions.reject !== null}
           recalculatedAfterInputClosed={recalculatedAfterInputClosed}
@@ -666,7 +666,7 @@ export function DocumentActionBar({
           yearLayout={yearLayout}
         />
       </div>
-      {/* ✎ fx-dochead-legend-popup (людина 11.12): «Document header» — окремий рядок на всю ширину. */}
+      {/* ✎ fx-dochead-legend-popup (human 11.12): «Document header» — a separate full-width row. */}
       <div className="ecr-head-header-row" data-testid="document-head-header-row" ref={headSlotRef.header} />
       </div>
 
@@ -682,12 +682,12 @@ export function DocumentActionBar({
 }
 
 /**
- * «Почати експорт у формат» для пунктів «More», коли сама кнопка експорту — лінивий чанк (`D-132`).
+ * «Start export to format» for «More» items when the export button itself is a lazy chunk (`D-132`).
  *
- * ⚠ До першого запуску `ExportButton` не змонтована (стежити ще нема за чим): пункт меню запам'ятовує
- * формат і монтує її, а щойно кнопка покладе свій запуск у `ref` (ефект `ExportButton`), запам'ятований
- * формат іде в нього — рівно один раз. Далі кнопка лишається змонтованою: задача, «Building…» і тост
- * живуть у ній, як і доти.
+ * ⚠ Before the first run `ExportButton` is not mounted (there is nothing to track yet): the menu item remembers
+ * the format and mounts it, and as soon as the button puts its launcher into the `ref` (the `ExportButton` effect), the remembered
+ * format goes into it — exactly once. After that the button stays mounted: the task, «Building…» and the toast
+ * live in it, as before.
  */
 function useExportStarter(): {
   readonly mounted: boolean;
@@ -735,8 +735,8 @@ function useExportStarter(): {
 }
 
 /**
- * «Подати: <період>» (D-441): кнопка називає період, який подасть, — найраніший неподаний Open/Grace.
- * ✎ doc-head-a2 (вада 8): ▾ поруч прибрано — інший місяць вибирають у смузі чи в «More» (`otherMonthItems`).
+ * «Submit: <period>» (D-441): the button names the period it will submit — the earliest unsubmitted Open/Grace.
+ * ✎ doc-head-a2 (defect 8): the ▾ next to it was removed — another month is chosen in the strip or in «More» (`otherMonthItems`).
  */
 function SubmitAction({
   submit,
@@ -746,26 +746,26 @@ function SubmitAction({
   describedBy,
 }: {
   readonly submit: NonNullable<SheetActionsModel['submit']>;
-  /** ✎ doc-head-a2: id видимої причини блоку поруч (Hint додає свій опис до цього). */
+  /** ✎ doc-head-a2: id of the visible reason of the adjacent block (Hint adds its description to it). */
   readonly describedBy?: string | undefined;
   readonly variant: 'filled' | 'default';
-  /** ✎ P-1204-ACTION-BAR-A: місяць уже вибрано зверху — кнопка без його назви. */
+  /** ✎ P-1204-ACTION-BAR-A: the month is already selected above — a button without its name. */
   readonly monthFirst?: boolean;
   /**
-   * ✎ doc-head-a2 (вада 2): порожніх обов'язкових полів шапки за збереженими значеннями — сервер відмовить (`ECR-HDR-0422`,
-   * `RequiredHeaderCheck`); кнопка недоступна, причина — посилання «Fill N required fields» поруч.
+   * ✎ doc-head-a2 (defect 2): number of empty required header fields by saved values — the server will refuse (`ECR-HDR-0422`,
+   * `RequiredHeaderCheck`); the button is unavailable, the reason is a «Fill N required fields» link next to it.
    */
   readonly requiredMissing?: number;
 }): JSX.Element {
-  // ✎ D-441 «миготіння скелета»: аркуш/період щойно змінився, ціль ще від попереднього (`submit.checking`) —
-  // кнопка лишається ТІЄЮ САМОЮ (той самий текст і ширина: «More» не рухається), але недоступна: `aria-disabled`
-  // + `data-disabled` (не `disabled`: фокус і наведення лишаються) і підказка «Loading…» в описі; клік гаситься,
-  // а `run` моделі й сам нічого не шле. ⚠ `Hint` — завжди (лише `disabled`), а не умовна обгортка: та
-  // перемонтовувала б кнопку при кожному перемиканні, і фокус клавіатури падав би на `body` (WCAG 2.4.3).
-  // ⚠ `data-period-key` — лише підтверджена ціль: під час перевірки атрибута немає.
+  // ✎ D-441 «skeleton flicker»: the sheet/period just changed, the target is still the previous one (`submit.checking`) —
+  // the button stays THE SAME (same text and width: «More» does not move), but unavailable: `aria-disabled`
+  // + `data-disabled` (not `disabled`: focus and hover stay) and the hint «Loading…» in the description; the click is swallowed,
+  // and the model's `run` sends nothing itself. ⚠ `Hint` — always (only `disabled`), not a conditional wrapper: that one
+  // would remount the button on every toggle, and keyboard focus would fall to `body` (WCAG 2.4.3).
+  // ⚠ `data-period-key` — only a confirmed target: there is no attribute during the check.
   const checking = submit.checking;
-  // ✎ D-6 (п. 11): сервер відхилить подання цього періоду (місяць джерела HSE400 не затверджено, іде власний перерахунок) —
-  // кнопка на місці, але недоступна, а підказка (і опис для читача) каже чому.
+  // ✎ D-6 (item 11): the server will reject submission of this period (the HSE400 source month is not approved, own recalculation is running) —
+  // the button is in place but unavailable, and the hint (and the description for the reader) say why.
   const blockedByServerRule = !checking && submit.blockedReason !== null;
   const blockedByHeader = !checking && !blockedByServerRule && requiredMissing > 0;
   const blocked = blockedByServerRule || blockedByHeader;
@@ -800,7 +800,7 @@ function SubmitAction({
 const NoPeriods: readonly HeadPeriod[] = [];
 const NoMonths: readonly number[] = [];
 
-/** Дії над місяцем, що лишилися після вибору місяця смугою (річна розкладка) чи без неї. */
+/** Actions on the month left after the month is chosen by the strip (yearly layout) or without it. */
 interface MonthTargets {
   readonly submit: SheetActionsModel['submit'];
   readonly approve: SheetActionsModel['approve'];
@@ -808,9 +808,9 @@ interface MonthTargets {
 }
 
 /**
- * ✎ doc-head-a2 (вада 8): «Submit another month» / «Approve or return another month» у «More» замість ▾ біля головної дії —
- * лише поза річною розкладкою (там місяць вибирають у смузі). Пункт ВИБИРАЄ місяць (той самий `pick`, що доти ▾); головна
- * кнопка називає його, а дію людина підтверджує нею.
+ * ✎ doc-head-a2 (defect 8): «Submit another month» / «Approve or return another month» in «More» instead of ▾ next to the primary action —
+ * only outside the yearly layout (there the month is chosen in the strip). The item SELECTS the month (the same `pick` as ▾ before); the primary
+ * button names it, and the person confirms the action with it.
  */
 function otherMonthItems(yearStrip: boolean, eff: MonthTargets, acceptsSubmit: (key: number) => boolean): JSX.Element[] {
   if (yearStrip) return [];

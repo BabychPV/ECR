@@ -9,11 +9,11 @@ import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { testTheme } from '@/test/render';
 
 /**
- * P-1201-OWNER-ROLE / P-1201-DEPUTY (AC-7, AC-8): строк дії ролі у формі користувача й область ролей «лише проєкт цілком».
+ * P-1201-OWNER-ROLE / P-1201-DEPUTY (AC-7, AC-8): the role validity period in the user form and the "whole project only" role scope.
  *
- * ⛔ МУТАЦІЇ: `validityToSend` → `undefined` — червоні «шле дати» і «змінити строк»; `datesReversed` → `false` — червоний
- * «з пізніше за по»; `roleIsWholeProjectOnly` → `false` — червоний «аркуші не задаються»; у `useUserRoleScopes` пропускати
- * область строкового рядка — червоний «змінити строк» (область зникла б).
+ * ⛔ MUTATIONS: `validityToSend` → `undefined` - "sends dates" and "change the period" turn red; `datesReversed` → `false` - "from later than to"
+ * turns red; `roleIsWholeProjectOnly` → `false` - "sheets are not set" turns red; in `useUserRoleScopes` skip the
+ * scope of the period row - "change the period" turns red (the scope would disappear).
  */
 const user: UserView = {
   id: 7, userName: 'ivanov', displayName: 'Іванов', email: null, provider: 'Local', isActive: true, isBootstrapAdmin: false,
@@ -110,7 +110,7 @@ describe('UserAccessEditor: строк дії ролі', () => {
     expect(((await from('DocumentDeputy')) as HTMLInputElement).value).toBe('2026-01-01');
     await waitFor(() => expect(screen.getByText('Land (P5)')).toBeTruthy());
 
-    // P-1201-LIMITS: заступникові можна вибрати аркуші й місяці; форма пояснює, що вони відкриють.
+    // P-1201-LIMITS: a deputy can choose sheets and months; the form explains what they will open.
     expect(screen.getByText('⟦security.scopeDocumentRoleHint⟧')).toBeTruthy();
     expect((screen.getByRole('textbox', { name: '⟦security.scopeSheets⟧ · Document deputy' }) as HTMLInputElement).disabled).toBe(false);
     const month = screen.getByRole('textbox', { name: '⟦security.scopePeriodFrom⟧ · Document deputy' }) as HTMLInputElement;

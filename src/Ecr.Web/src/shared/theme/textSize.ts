@@ -2,19 +2,19 @@ import { useSyncExternalStore } from 'react';
 import { applyDensity, density } from './preferences';
 
 /**
- * Розмір тексту (`ux-inspector-textsize-required` AC-1): три стандартні — «A / A+ / A++».
+ * Text size (`ux-inspector-textsize-required` AC-1): three standard ones - "A / A+ / A++".
  *
- * ⚠ Один кореневий атрибут `data-ecr-text-size` на `<html>`: `tokens.css` перемикає
- * `--mantine-scale` (усі розміри Mantine — шрифти, відступи, елементи керування) і
- * висоти рядків сітки. Жодних перевизначень по компонентах.
- * Дзеркало `density` (`preferences.ts`): локальний кеш першого рендера, значення сервера
- * (`textSize`, `BE-20`) перемагає.
+ * ⚠ One root attribute `data-ecr-text-size` on `<html>`: `tokens.css` switches
+ * `--mantine-scale` (all Mantine sizes - fonts, paddings, controls) and
+ * the grid row heights. No per-component overrides.
+ * A mirror of `density` (`preferences.ts`): a local cache of the first render, the server value
+ * (`textSize`, `BE-20`) wins.
  */
 export type TextSize = 'normal' | 'large' | 'xlarge';
 
 export const TextSizes: readonly TextSize[] = ['normal', 'large', 'xlarge'];
 
-/** Ключ налаштування на сервері. */
+/** Setting key on the server. */
 export const TextSizePreferenceKey = 'textSize';
 
 const TextSizeKey = 'ecr.textSize';
@@ -23,12 +23,12 @@ export function isTextSize(value: unknown): value is TextSize {
   return value === 'normal' || value === 'large' || value === 'xlarge';
 }
 
-/** Обраний розмір; без вибору — `normal`. Читання не падає ніколи (приватне вікно). */
+/** The chosen size; without a choice - `normal`. Reading never fails (private window). */
 export function textSize(): TextSize {
   return storedTextSize() ?? 'normal';
 }
 
-/** Розмір, який людина колись обирала; `null` — вибору не було (це вирішує, чи переносити на сервер). */
+/** The size the person once chose; `null` - there was no choice (this decides whether to carry it over to the server). */
 export function storedTextSize(): TextSize | null {
   try {
     const raw = globalThis.localStorage?.getItem(TextSizeKey);
@@ -40,7 +40,7 @@ export function storedTextSize(): TextSize | null {
 
 const chosenListeners = new Set<(value: TextSize) => void>();
 
-/** Підписує на ВИБІР розміру (синхронізація з сервером); повертає відписку. */
+/** Subscribes to the size CHOICE (synchronization with the server); returns an unsubscribe. */
 export function onTextSizeChosen(listener: (value: TextSize) => void): () => void {
   chosenListeners.add(listener);
 
@@ -49,12 +49,12 @@ export function onTextSizeChosen(listener: (value: TextSize) => void): () => voi
   };
 }
 
-/** Запам'ятовує вибір розміру. */
+/** Remembers the size choice. */
 export function setTextSize(value: TextSize): void {
   try {
     globalThis.localStorage?.setItem(TextSizeKey, value);
   } catch {
-    // Налаштування вигляду — не привід ламати роботу.
+        // An appearance setting is no reason to break work.
   }
 
   for (const notify of [...chosenListeners]) notify(value);
@@ -62,12 +62,12 @@ export function setTextSize(value: TextSize): void {
 
 const listeners = new Set<() => void>();
 
-/** Застосовує розмір до документа (атрибут кореня; решту робить `tokens.css`). */
+/** Applies the size to the document (root attribute; the rest is done by `tokens.css`). */
 export function applyTextSize(value: TextSize): void {
   document.documentElement.dataset['ecrTextSize'] = value;
 
-  // ⚠ Висота рядка залежить і від розміру тексту: RevoGrid бере її ЧИСЛОМ (`useRowHeight`),
-  // а підписники щільності — ті самі, тож повторно «застосовуємо» щільність, щоб вони перечитали.
+    // ⚠ The row height also depends on the text size: RevoGrid takes it as a NUMBER (`useRowHeight`),
+    // and the density subscribers are the same ones, so we "apply" density again so they re-read.
   applyDensity(density());
 
   for (const notify of [...listeners]) notify();
@@ -81,7 +81,7 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-/** Підписка на розмір для компонента (перемикач). */
+/** Subscription to the size for a component (the switcher). */
 export function useTextSize(): TextSize {
   return useSyncExternalStore(subscribe, textSize, textSize);
 }

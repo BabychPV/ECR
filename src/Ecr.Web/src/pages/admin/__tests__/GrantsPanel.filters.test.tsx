@@ -9,15 +9,15 @@ import type { RoleView } from '@/api/types';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * UI-37: смуга показників, пошук і шкала рівня над грантами ролі (макет
+ * UI-37: indicator band, search and level scale above the role grants (mockup
  * `screens-ops.js` `secGrants`: `stats`, `search`, `ladder()`).
  *
- * ⛔ Мутаційні докази в тестах нижче:
- *  - `matchesStat` завжди `true` → «deny» не ховає дозволи (червоний 1-й);
- *  - `visible` без гілки `resourceId <= 0` → щойно доданий рядок зникає під
- *    пошуком (червоний 3-й);
- *  - індекс поля з відфільтрованого переліку → «Level 3» стає «Level 1»
- *    (червоний 1-й).
+ * ⛔ Mutation proofs in the tests below:
+ *  - `matchesStat` always `true` → "deny" does not hide the allows (1st red);
+ *  - `visible` without the `resourceId <= 0` branch → a just-added row disappears under
+ *    the search (3rd red);
+ *  - field index from the filtered list → "Level 3" becomes "Level 1"
+ *    (1st red).
  */
 
 const SeededStrings: Record<string, string> = {
@@ -88,7 +88,7 @@ async function openAuditor(): Promise<void> {
   await screen.findByText('EmissionSources');
 }
 
-/** Рядки таблиці грантів (без заголовка). */
+/** Rows of the grants table (without the header). */
 function grantRows(): HTMLElement[] {
   const table = screen.getByText('Resource kind').closest('table') as HTMLElement;
   return within(table).getAllByRole('row').slice(1);
@@ -107,7 +107,7 @@ describe('GrantsPanel: смуга, пошук і шкала рівня (UI-37)',
     const rows = grantRows();
     expect(rows).toHaveLength(1);
     expect(within(rows[0] as HTMLElement).getByText('AIR')).not.toBeNull();
-    // ⚠ Номер у підписі поля — з усієї чернетки: заборона третя.
+    // ⚠ The number in the field label is from the whole draft: the ban is the third.
     expect(within(rows[0] as HTMLElement).getByRole('textbox', { name: 'Level 3' })).not.toBeNull();
   });
 

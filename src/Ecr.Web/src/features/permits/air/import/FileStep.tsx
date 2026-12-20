@@ -14,7 +14,7 @@ import { InputOrder } from './inputOrder';
 export interface FileStepProps {
   readonly draft: ImportDraft;
   readonly onChange: (patch: Partial<ImportDraft>) => void;
-  /** Текст помилки поля (перша невдала спроба «Next»). */
+  /** Field error text (the first failed "Next" attempt). */
   readonly problem: 'file' | 'extension' | null;
   /** Right `Registry.EditDefinition`: «Edit profile» / «Delete profile…» (pass 3). */
   readonly mayEditProfile?: boolean;
@@ -111,12 +111,12 @@ function ProfileActions({
   );
 }
 
-/** Крок «Файл»: книга й профіль імпорту. Профіль за замовчуванням — перший (`ERA_TABLE_33`). */
+/** The "File" step: workbook and import profile. The default profile is the first (`ERA_TABLE_33`). */
 export function FileStep({ draft, onChange, problem, mayEditProfile = false, onEditProfile }: FileStepProps): JSX.Element {
   const profiles = useImportProfiles();
   const firstCode = profiles.data?.[0]?.code;
 
-  // Показаний профіль і відправлений мають збігатись: вибір за замовчуванням записується в чернетку.
+  // The shown profile and the submitted one must match: the default choice is written into the draft.
   useEffect(() => {
     if (draft.profileCode === '' && firstCode !== undefined) onChange({ profileCode: firstCode });
   }, [draft.profileCode, firstCode, onChange]);

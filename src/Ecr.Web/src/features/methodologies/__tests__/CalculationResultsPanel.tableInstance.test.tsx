@@ -7,11 +7,11 @@ import { CalculationResultsPanel } from '@/features/methodologies/CalculationRes
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ 12.11 (живий прохід координатора): блок під аркушами друкував ГОЛИЙ ідентифікатор екземпляра таблиці (56724…) у
- * колонці «Table» і числа трьох аркушів одним переліком. Перелік-дубль прибрано на користь огляду «усі місяці»
- * (`/documents/:id/results`, назви аркушів і таблиць по таблицях); блок дає лічильник і перехід туди.
+ * ✎ 12.11 (coordinator's live pass): the block under the sheets printed the BARE table instance identifier (56724…) in the
+ * "Table" column and the numbers of three sheets in one list. The duplicate list was removed in favour of the "all months" overview
+ * (`/documents/:id/results`, sheet and table names per table); the block gives a counter and a link there.
  *
- * Мутація: повернути перелік з `tableInstanceId` — перший тест червоний (ідентифікатор і число на екрані).
+ * Mutation: restore the list with `tableInstanceId` — the first test is red (the identifier and the number on screen).
  */
 
 function json(body: unknown): Response {
@@ -53,7 +53,7 @@ function show(rows: unknown[], inRouter: boolean): void {
 }
 
 describe('CalculationResultsPanel — без переліку з ідентифікаторами таблиць (12.11)', () => {
-  // Блок за замовчуванням згорнуто — тести перевіряють ВМІСТ, тож розгортають його вибором людини.
+  // The block is collapsed by default — the tests check the CONTENT, so they expand it by the person's choice.
   beforeEach(() => {
     window.localStorage.setItem('ecr.calcResults.collapsed', '0');
   });

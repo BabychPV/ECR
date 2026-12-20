@@ -6,10 +6,10 @@ import { TableNavigator } from '../TableNavigator';
 import { buildTableTree } from '../tableTreeModel';
 
 /**
- * Дерево таблиць (`UI-22`): клавіатура шаблону WAI-ARIA «tree view», фільтр, стан словами.
+ * Table tree (`UI-22`): keyboard of the WAI-ARIA "tree view" pattern, filter, state in words.
  *
- * ⛔ Головне, що тут закрито: дерево з 91 рядка — ОДНА зупинка Tab. Інакше між шапкою
- * документа і сіткою стало б 91 натискання (`e2e/keyboardPath.spec.ts`).
+ * ⛔ The main thing closed here: a tree of 91 rows is ONE Tab stop. Otherwise there would be 91 presses between
+ * the document header and the grid (`e2e/keyboardPath.spec.ts`).
  */
 function table(ordinal: number, name: string): DocumentTableDto {
   return {
@@ -57,7 +57,7 @@ describe('TableNavigator', () => {
     expect(rows()[1]!.getAttribute('aria-selected')).toBe('true');
     expect(rows().filter((row) => row.tabIndex === 0)).toEqual([rows()[1]]);
 
-    // Лічильник помилок і стан словами (не лише колір).
+    // Error counter and state in words (not just colour).
     expect(rows()[1]!.textContent).toContain('3');
     expect(rows()[1]!.getAttribute('aria-label')).toContain('grid.tree.state.error');
     expect(rows()[2]!.getAttribute('aria-label')).toContain('grid.tree.warnings');
@@ -80,7 +80,7 @@ describe('TableNavigator', () => {
     fireEvent.keyDown(rows()[0]!, { key: 'ArrowUp' });
     expect(document.activeElement).toBe(rows()[0]);
 
-    // Хода стрілками нічого не вибирає — вибір лише Enter/пробілом/кліком.
+    // Arrow-key navigation selects nothing — selection only by Enter/space/click.
     expect(onSelect).not.toHaveBeenCalled();
 
     fireEvent.keyDown(rows()[0]!, { key: 'ArrowDown' });
@@ -99,7 +99,7 @@ describe('TableNavigator', () => {
 
     fireEvent.change(screen.getByRole('searchbox', { name: '⟦grid.tree.filter⟧' }), { target: { value: 'fuel' } });
     expect(rows().map((row) => row.textContent)).toEqual([expect.stringContaining('Fuel use')]);
-    // Вибрана таблиця відсічена — зупинку Tab тримає показаний рядок.
+    // The selected table is filtered out — the Tab stop is held by the shown row.
     expect(rows()[0]).toHaveProperty('tabIndex', 0);
 
     fireEvent.change(screen.getByRole('searchbox', { name: '⟦grid.tree.filter⟧' }), { target: { value: '' } });
@@ -127,8 +127,8 @@ describe('TableNavigator', () => {
   });
 
   it('роль зі scope на один аркуш: чужий аркуш не рахується, лічильники null — «—», не 0', () => {
-    // Відповіді API після фіксу «прихований аркуш»: таблиці — лише аркуш S1; лічильники для
-    // вузької ролі — null. Статус аркуша HIDDEN, навіть якби прийшов, у дерево не потрапляє.
+    // API responses after the "hidden sheet" fix: tables — only sheet S1; counters for
+    // a narrow role — null. The HIDDEN sheet status, even if it arrived, does not get into the tree.
     const scoped = buildTableTree(tables, [
       { tableDefId: 1, sheetCode: 'S1', filledCells: 5, inputCells: 5, errorCount: null, warningCount: null, isClosed: false, rowCount: 0 },
       { tableDefId: 2, sheetCode: 'S1', filledCells: 1, inputCells: 5, errorCount: null, warningCount: null, isClosed: false, rowCount: 0 },
@@ -142,13 +142,13 @@ describe('TableNavigator', () => {
     );
 
     expect(rows()).toHaveLength(3);
-    // Таблиця 3 існує на S1, але її статус прийшов лише з чужого аркуша — стан невідомий.
+    // Table 3 exists on S1, but its status came only from another sheet — the state is unknown.
     expect(rows()[2]!.getAttribute('data-state')).toBe('unknown');
     expect(rows().some((row) => row.textContent?.includes('7') === true)).toBe(false);
 
     const progress = screen.getByTestId('table-navigator-progress').textContent ?? '';
     expect(progress).not.toContain('grid.tree.issues');
-    // Невідома кількість помилок — «—» у тексті стану, а не «0».
+    // Unknown error count — "—" in the state text, not "0".
     expect(rows()[0]!.getAttribute('aria-label')).toContain('—');
     expect(rows()[0]!.getAttribute('aria-label')).not.toMatch(/\b0\b/);
   });

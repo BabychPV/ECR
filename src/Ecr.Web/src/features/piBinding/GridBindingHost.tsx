@@ -4,15 +4,15 @@ import { useBindingModal } from './useBindingModal';
 
 export interface GridBindingRequest {
   readonly target: BindingTarget;
-  /** Номер натискання: кожне відкриває діалог заново (інша комірка — свіжа форма). */
+  /** Press number: each one opens the dialog anew (another cell — a fresh form). */
   readonly seq: number;
 }
 
 /**
- * ✎ D-603: «Прив'язати до PI…» з сітки документа — хост `useBindingModal` для `DocumentGrid`.
+ * ✎ D-603: «Bind to PI…» from the document grid — the `useBindingModal` host for `DocumentGrid`.
  *
- * ⛔ Бюджет чанка сітки (`check-bundle-budget.mjs`): сітка вантажить цей модуль `lazy` лише після першого натискання;
- * у чанку сітки немає ні `useBindingModal` (з переліком залежностей діалогу для попереднього завантаження), ні діалогу.
+ * ⛔ Grid chunk budget (`check-bundle-budget.mjs`): the grid loads this module `lazy` only after the first press;
+ * the grid chunk has neither `useBindingModal` (with the dialog's dependency list for preloading) nor the dialog.
  */
 export default function GridBindingHost({
   request,
@@ -27,7 +27,7 @@ export default function GridBindingHost({
 
   useEffect(() => {
     open(target);
-    // `seq` — нове натискання тієї самої комірки теж відкриває діалог.
+    // `seq` — a new press of the same cell also opens the dialog.
   }, [open, target, seq]);
 
   return <>{binding.modal}</>;

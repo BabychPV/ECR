@@ -4,23 +4,23 @@ import { t } from '@/shared/i18n';
 import { formatDateTime } from '@/shared/format/datetime';
 
 /**
- * ✎ D-461: «ручне значення замість формули» на сітці.
+ * ✎ D-461: "manual value instead of a formula" on the grid.
  *
- * ⚠ Клієнт НЕ вирішує доступ (коментар `permissions.ts`): що можна, каже сервер — `slice.formulaOverride`
- * (`canOverride`, `overridableColumns`, `overridableCells`, `manualCells`) і `cellPermissions` (відмова з іншої причини
- * стоїть там і перевіряється ПЕРШОЮ). Тут лише читання цих фактів і правила форми запиту:
+ * ⚠ The client does NOT decide access (`permissions.ts` comment): what is allowed is told by the server — `slice.formulaOverride`
+ * (`canOverride`, `overridableColumns`, `overridableCells`, `manualCells`) and `cellPermissions` (a refusal for another reason
+ * stands there and is checked FIRST). Here we only read these facts and apply the request-shape rules:
  * <list>
- * — нове значення в комірці формули, що ЗАРАЗ дозволяє ручне, — лише з причиною (`overrideReason`);
- * — видалення в ручній комірці — повернення формули (причина не потрібна);
- * — видалення в комірці формули без ручного значення — нічого (сервер теж нічого не робить, а сітка показала б порожнечу);
- * — ручна комірка, чия формула вже НЕ дозволяє ручного, — лише повернення формули (нове значення сервер відхилить 403).
+ * — a new value in a formula cell that CURRENTLY allows manual — only with a reason (`overrideReason`);
+ * — deletion in a manual cell — returning the formula (no reason needed);
+ * — deletion in a formula cell with no manual value — nothing (the server does nothing too, while the grid would show emptiness);
+ * — a manual cell whose formula NO LONGER allows manual — only returning the formula (the server rejects a new value with 403).
  * </list>
  */
 
 export type FormulaManualCell = components['schemas']['FormulaManualCellDto'];
 type FormulaOverrideSlice = components['schemas']['FormulaOverrideSliceDto'];
 
-/** Межа причини — та сама, що на сервері (`CellFormulaOverride.MaxReasonLength`). */
+/** The reason limit is the same as on the server (`CellFormulaOverride.MaxReasonLength`). */
 export const OverrideReasonMaxLength = 1000;
 
 interface Index {
@@ -28,7 +28,7 @@ interface Index {
   readonly cells: ReadonlySet<string>;
 }
 
-// ⚠ `CL-03`: колбеки сітки питають на КОЖНУ видиму комірку — множини будуються раз на об'єкт зрізу.
+// ⚠ `CL-03`: grid callbacks ask for EVERY visible cell — the sets are built once per slice object.
 const indexes = new WeakMap<FormulaOverrideSlice, Index>();
 
 function indexOf(info: FormulaOverrideSlice): Index {
@@ -45,12 +45,12 @@ function keyOf(rowKey: string, columnCode: string): string {
   return `${rowKey}:${columnCode}`;
 }
 
-/** Ручне значення комірки (причина, хто, коли) або `null`. Видно й без права. */
+/** The cell's manual value (reason, who, when) or `null`. Visible even without the right. */
 export function manualCellOf(slice: Pick<TableSliceDto, 'formulaOverride'>, rowKey: string, columnCode: string): FormulaManualCell | null {
   return slice.formulaOverride?.manualCells[keyOf(rowKey, columnCode)] ?? null;
 }
 
-/** Формула комірки ЗАРАЗ дозволяє ручне значення (прапорець увімкнено) — незалежно від права людини. */
+/** The cell's formula CURRENTLY allows a manual value (flag on) — regardless of the person's right. */
 export function allowsManual(slice: Pick<TableSliceDto, 'formulaOverride'>, rowKey: string, columnCode: string): boolean {
   const info = slice.formulaOverride;
   if (info === null || info === undefined) return false;
@@ -61,8 +61,8 @@ export function allowsManual(slice: Pick<TableSliceDto, 'formulaOverride'>, rowK
 }
 
 /**
- * Людина може писати в цю комірку формули як «ручне значення» (поставити чи повернути формулу):
- * право є, і формула дозволяє або комірка вже ручна. Інші причини відмови (`cellPermissions`) — окремо, раніше.
+ * The person can write to this formula cell as a "manual value" (set or return the formula):
+ * the right is there, and the formula allows it or the cell is already manual. Other refusal reasons (`cellPermissions`) — separately, earlier.
  */
 export function overridesFormula(slice: Pick<TableSliceDto, 'formulaOverride'>, rowKey: string, columnCode: string): boolean {
   if (slice.formulaOverride?.canOverride !== true) return false;
@@ -70,25 +70,25 @@ export function overridesFormula(slice: Pick<TableSliceDto, 'formulaOverride'>, 
   return allowsManual(slice, rowKey, columnCode) || manualCellOf(slice, rowKey, columnCode) !== null;
 }
 
-/** Що робити з правкою комірки формули. */
+/** What to do with an edit of a formula cell. */
 export type OverrideIntent =
-  /** Не комірка формули з ручним значенням — звичайна правка. */
+  /** Not a formula cell with a manual value — an ordinary edit. */
   | 'none'
-  /** Нове ручне значення: потрібна причина. */
+  /** New manual value: a reason is needed. */
   | 'reason'
-  /** Повернути формулу (видалення в ручній комірці). */
+  /** Return the formula (deletion in a manual cell). */
   | 'restore'
-  /** Видалення в комірці, яку й так рахує формула, — нічого. */
+  /** Deletion in a cell that the formula computes anyway — nothing. */
   | 'noop'
-  /** Ручна комірка, формула якої вже не дозволяє ручного, — лише повернення формули. */
+  /** A manual cell whose formula no longer allows manual — only returning the formula. */
   | 'restoreOnly';
 
-/** Чи значення означає «стерти» (порожньо). */
+/** Whether the value means "erase" (empty). */
 export function isEmptyValue(value: unknown): boolean {
   return value === null || value === undefined || (typeof value === 'string' && value.trim().length === 0);
 }
 
-/** Намір правки комірки (`value` — уже приведене значення, `null` — стерти). */
+/** Intent of a cell edit (`value` — the already coerced value, `null` — erase). */
 export function overrideIntentOf(
   slice: Pick<TableSliceDto, 'formulaOverride'>,
   rowKey: string,
@@ -104,8 +104,8 @@ export function overrideIntentOf(
 }
 
 /**
- * Причина з поля діалогу в тому вигляді, що піде на сервер, — або `null`, якщо сервер її відхилить
- * (`ValidReason`: обрізана, непорожня, ≤ 1000, без керівних символів, крім переносу рядка).
+ * The reason from the dialog field in the form that will go to the server — or `null` if the server rejects it
+ * (`ValidReason`: trimmed, non-empty, ≤ 1000, no control characters except line break).
  */
 export function normalizeOverrideReason(raw: string): string | null {
   const reason = raw.replace(/\r\n/g, '\n').trim();
@@ -120,7 +120,7 @@ export function normalizeOverrideReason(raw: string): string | null {
   return reason;
 }
 
-/** Підказка ручної комірки: «Ручне значення · причина · хто, коли». */
+/** Manual cell hint: "Manual value · reason · who, when". */
 export function manualCellHint(cell: FormulaManualCell): string {
   return t('grid.formulaOverride.hint', {
     reason: cell.reason,
@@ -129,19 +129,19 @@ export function manualCellHint(cell: FormulaManualCell): string {
   });
 }
 
-/** Пакет правок (вставка, протягування), розкладений за `overrideIntentOf`. */
+/** Edit batch (paste, drag), split by `overrideIntentOf`. */
 export interface OverrideSplit<T> {
-  /** Що надсилати (звичайні правки, повернення формули, нові ручні значення). */
+  /** What to send (ordinary edits, formula returns, new manual values). */
   readonly kept: T[];
-  /** Комірки нових ручних значень — потрібна ОДНА причина на пакет. */
+  /** Cells of new manual values — ONE reason per batch is needed. */
   readonly reasonCells: T[];
-  /** Відкинуто: видалення в комірці, яку й так рахує формула (нічого не змінює). */
+  /** Dropped: deletion in a cell that the formula computes anyway (changes nothing). */
   readonly noop: T[];
-  /** Відкинуто: нове значення в ручній комірці, формула якої вже не дозволяє ручного. */
+  /** Dropped: a new value in a manual cell whose formula no longer allows manual. */
   readonly restoreOnly: T[];
 }
 
-/** Розкладає пакет правок за наміром (`overrideIntentOf`); без формул у таблиці — усе в `kept`. */
+/** Splits an edit batch by intent (`overrideIntentOf`); with no formulas in the table — everything goes to `kept`. */
 export function splitOverrideEdits<T extends { rowKey: string; columnCode: string; value: unknown; isEmpty?: boolean }>(
   slice: Pick<TableSliceDto, 'formulaOverride'>,
   edits: readonly T[],
@@ -167,8 +167,8 @@ export function splitOverrideEdits<T extends { rowKey: string; columnCode: strin
 }
 
 /**
- * Ручні комірки виділення, які людина може повернути до формули (кнопка «Повернути формулу»).
- * Індекси діапазону — сітки (`labelOffset` — колонка підписів рядків), як у `colourableCells`.
+ * Manual cells of the selection that the person can return to the formula (the "Return formula" button).
+ * Range indexes are grid ones (`labelOffset` — the row-label column), as in `colourableCells`.
  */
 export function restorableCellsIn(
   slice: Pick<TableSliceDto, 'formulaOverride' | 'rows' | 'columns'>,
@@ -199,23 +199,23 @@ export function restorableCellsIn(
   return cells;
 }
 
-/** Що потрібно `annotateOverrideHistory` поза зрізом (сховище правок і причин). */
+/** What `annotateOverrideHistory` needs beyond the slice (the store of edits and reasons). */
 export interface OverrideHistoryLookups {
-  /** Незбережена правка комірки (те, що людина зараз бачить), або `undefined`. */
+  /** Unsaved edit of the cell (what the person currently sees), or `undefined`. */
   readonly held: (cell: { rowKey: string; columnCode: string }) => { value: unknown; isEmpty: boolean } | undefined;
-  /** Чинна причина комірки (`overrideReasons.ts`). */
+  /** The cell's current reason (`overrideReasons.ts`). */
   readonly reason: (cell: { rowKey: string; columnCode: string }) => string | undefined;
-  /** Причина до останньої позначки (`previousOverrideReasonOf`). */
+  /** The reason before the last mark (`previousOverrideReasonOf`). */
   readonly previousReason: (cell: { rowKey: string; columnCode: string }) => string | undefined;
 }
 
 /**
- * ✎ D-461: позначає кроки історії станом «ручне значення / формула» до і після (`CellEdit.manualBefore/After`) —
- * лише для комірок формул, які людина може замінювати. Викликається в мить запису кроку: причина нового ручного
- * значення ВЖЕ позначена (діалог ставить її до захоплення правки), тож для комірки з новим значенням «до» — це
- * причина ДО цієї позначки.
+ * ✎ D-461: marks history steps with the "manual value / formula" state before and after (`CellEdit.manualBefore/After`) —
+ * only for formula cells that the person can replace. Called at the moment a step is recorded: the reason of the new manual
+ * value is ALREADY marked (the dialog sets it before capturing the edit), so for a cell with a new value "before" is the
+ * reason BEFORE this mark.
  *
- * @param revert крок «повернення до збереженого» (правку знято): стан «після» — той, що в зрізі.
+ * @param revert a "return to saved" step (the edit was dropped): the "after" state is the one in the slice.
  */
 export function annotateOverrideHistory<T extends { rowKey: string; columnCode: string; after: unknown }>(
   slice: Pick<TableSliceDto, 'formulaOverride'>,
@@ -251,8 +251,8 @@ export function annotateOverrideHistory<T extends { rowKey: string; columnCode: 
 }
 
 /**
- * ✎ D-461: що записати, застосовуючи крок історії (Undo/Redo): стан «після» `null` — повернути формулу (значення
- * `null`, без причини); `{ reason }` — ручне значення з цією причиною; без стану — звичайне значення кроку.
+ * ✎ D-461: what to write when applying a history step (Undo/Redo): "after" state `null` — return the formula (value
+ * `null`, no reason); `{ reason }` — a manual value with this reason; no state — the step's ordinary value.
  */
 export function historyWriteOf(edit: {
   after: unknown;
@@ -264,7 +264,7 @@ export function historyWriteOf(edit: {
   return { value: edit.after, reason: edit.manualAfter.reason };
 }
 
-/** ✎ D-461: ручні комірки зрізу в порядку сітки (рядки × колонки) і рядки, що їх містять. */
+/** ✎ D-461: manual cells of the slice in grid order (rows × columns) and the rows containing them. */
 export interface ManualIndex {
   readonly rowKeys: ReadonlySet<string>;
   readonly cells: readonly { readonly rowKey: string; readonly columnCode: string }[];
@@ -273,10 +273,10 @@ export interface ManualIndex {
 const EmptyManualIndex: ManualIndex = { rowKeys: new Set(), cells: [] };
 
 /**
- * Індекс ручних комірок для фільтра «Лише рядки з ручними значеннями» і переходу «попередня/наступна».
+ * Index of manual cells for the "Only rows with manual values" filter and the "previous/next" jump.
  *
- * ⚠ Рахується з `formulaOverride.manualCells` (сервер віддає лише видимі колонки) один раз на зріз — викликач
- * мемоїзує за `formulaOverride`/`rows`/`columns`; рядки зрізу не скануються, крім однієї мапи порядку.
+ * ⚠ Computed from `formulaOverride.manualCells` (the server returns only visible columns) once per slice — the caller
+ * memoizes by `formulaOverride`/`rows`/`columns`; slice rows are not scanned, except for one order map.
  */
 export function manualIndexOf(
   slice: Pick<TableSliceDto, 'formulaOverride' | 'rows' | 'columns'> | undefined,

@@ -15,14 +15,14 @@ import { PreferencesQueryKey } from '../usePreferenceSync';
 import { DefaultColumnWidth } from '@/features/grid/columnWidths';
 import { MeQueryKey } from '@/shared/session/useSession';
 
-/** Поточний користувач тестів (власник кешу `localStorage`, `cacheUser.ts`). */
+/** Current test user (owner of the `localStorage` cache, `cacheUser.ts`). */
 const Me = 7;
 
 /**
- * Ширини колонок на користувача й визначення таблиці (`ФВ-14.29`, `D-201`).
+ * Column widths per user and table definition (`FR-14.29`, `D-201`).
  *
- * ⚠ Мережа — мок `api.ts`: доводи тут — кількість і вміст викликів
- * `putPreference`/`deletePreference`, а не «не впало».
+ * ⚠ The network is a `api.ts` mock: the evidence here is the number and content of calls to
+ * `putPreference`/`deletePreference`, not «did not fail».
  */
 
 vi.mock('@/features/preferences/api', () => ({
@@ -57,7 +57,7 @@ beforeEach(() => {
   localStorage.clear();
   put.mockReset().mockImplementation(async (key, value) => pref(key, value));
   remove.mockReset().mockResolvedValue(undefined);
-  // Відповідь GET не приходить, доки тест не засіяв кеш сам.
+  // The GET response does not arrive until the test seeds the cache itself.
   get.mockReset().mockImplementation(() => new Promise<UserPreference[]>(() => undefined));
 });
 
@@ -174,12 +174,12 @@ describe('ФВ-14.29: відкладений запис на сервер', () =
     await vi.advanceTimersByTimeAsync(10 * ColumnWidthsDebounceMs);
 
     expect(put).toHaveBeenCalledTimes(1);
-    // ⛔ Відмова ПІЙМАНА (тихий рядок розробнику), а не втекла необробленою:
-    // без `.catch` цей рядок не з'являється.
+    // ⛔ The failure is CAUGHT (a quiet line for the developer), not escaped unhandled:
+    // without `.catch` this line does not appear.
     expect(warn).toHaveBeenCalledWith('Preference sync failed: grid.columnWidths.5', expect.any(Error));
     warn.mockRestore();
 
-    // Наступна зміна людини — нова спроба.
+    // The person's next change — a new attempt.
     instance.change({ NAME: 210 });
     await vi.advanceTimersByTimeAsync(ColumnWidthsDebounceMs);
     expect(put).toHaveBeenCalledTimes(2);
@@ -194,7 +194,7 @@ describe('ФВ-14.29: хук useColumnWidths', () => {
     const { result } = renderHook(() => useColumnWidths(9), { wrapper: wrapperFor(client) });
 
     expect(result.current.widths).toEqual({ NAME: 260 });
-    // Серверне стає кешем наступного першого рендера.
+    // The server value becomes the cache of the next first render.
     expect(JSON.parse(localStorage.getItem(columnWidthsCacheKey(Me, 9)) ?? '{}')).toEqual({ NAME: 260 });
   });
 
@@ -228,7 +228,7 @@ describe('ФВ-14.29: хук useColumnWidths', () => {
 
   it('ФВ-14.29: інший період тієї самої таблиці (інший tableInstanceId, той самий tableDefId) — ті самі ширини', () => {
     const client = makeClient([]);
-    // Період 202608: екземпляр 1001 визначення 9.
+    // Period 202608: instance 1001 of definition 9.
     const first = renderHook(() => useColumnWidths(9), { wrapper: wrapperFor(client) });
     act(() => first.result.current.onResize({ NAME: 310 }));
     act(() => {
@@ -236,8 +236,8 @@ describe('ФВ-14.29: хук useColumnWidths', () => {
     });
     first.unmount();
 
-    // Період 202609: екземпляр 2002 того самого визначення 9. Кеш
-    // localStorage прибрано — ширини мусять прийти з кешу запиту сервера.
+    // Period 202609: instance 2002 of the same definition 9. The `localStorage`
+    // cache is removed — the widths must come from the server query cache.
     localStorage.clear();
     const second = renderHook(() => useColumnWidths(9), { wrapper: wrapperFor(client) });
 
@@ -278,7 +278,7 @@ describe('P3 05.11: кеш localStorage належить користувачу'
     expect(columnWidthsCacheKey(7, 9)).toBe('ecr.u:7.columnWidths.def:9');
     localStorage.setItem(columnWidthsCacheKey(7, 9), JSON.stringify({ NAME: 180 }));
 
-    // Б (id 8) відкриває ту саму таблицю, GET /me/preferences ще не прийшов.
+    // B (id 8) opens the same table, GET /me/preferences has not arrived yet.
     const client = makeClient(undefined, 8);
     const { result } = renderHook(() => useColumnWidths(9), { wrapper: wrapperFor(client) });
 

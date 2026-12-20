@@ -8,10 +8,10 @@ import { publishFocus, resetFocus } from '../focusStore';
 import { isDeletableRow } from '../useDeleteRow';
 
 /**
- * D3-A (клієнт): «Видалити рядок» діє лише на рядок, доданий користувачем, і лише після підтвердження.
+ * D3-A (client): "Delete row" acts only on a user-added row, and only after confirmation.
  *
- * ⛔ Мутаційні докази: прибери `ConfirmModal` (виклич `mutate` одразу в `onClick`) — падає «жодного запиту до
- * підтвердження»; зроби `isDeletableRow` безумовним `true` — падає «рядок шаблону не видаляється».
+ * ⛔ Mutation proofs: remove `ConfirmModal` (call `mutate` right in `onClick`) - "no request before
+ * confirmation" fails; make `isDeletableRow` unconditionally `true` - "a template row is not deletable" fails.
  */
 const showApiError = vi.hoisted(() => vi.fn());
 const followRecalculation = vi.hoisted(() => vi.fn());
@@ -103,7 +103,7 @@ describe('DeleteRowControl', () => {
 
     await user.click(screen.getByRole('button', { name: /grid\.deleteRow\b/ }));
 
-    // Діалог відкрито, запиту ще немає; без підпису рядка в назві — ключ рядка.
+    // The dialog is open, no request yet; without a row label in the name - the row key.
     await screen.findByTestId('confirm-verb');
     expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.getByText(/grid\.deleteRowTitle/)).toBeTruthy();

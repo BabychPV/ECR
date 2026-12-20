@@ -2,13 +2,13 @@ import { localized } from '@/shared/i18n/localized';
 import type { DataSource } from './dataSourceApi';
 
 /**
- * Назва з'єднання мовою користувача; немає жодної — код.
+ * Connection name in the user's language; none at all — the code.
  *
- * ⚠ `nameL10n` у `DataSourceView` — ПЛОСКА мапа мов, а не `{ values }`, як
- * у решті `…L10n`; тому обгортка тут, а не зміна `localized`.
+ * ⚠ `nameL10n` in `DataSourceView` is a FLAT language map, not `{ values }` as
+ * in the other `…L10n`; hence the wrapper here, not a change to `localized`.
  *
- * ⚠ Окремим модулем (`D-132`): перелік з'єднань і журнал прогонів тягнуть лише назву, а не шухляду з'єднання
- * (`DataSourceDrawer` — лінивий чанк). Шухляда реекспортує — наявні імпорти й тести без змін.
+ * ⚠ A separate module (`D-132`): the connection list and the run log pull only the name, not the connection drawer
+ * (`DataSourceDrawer` — a lazy chunk). The drawer re-exports — existing imports and tests unchanged.
  */
 export function dataSourceName(source: DataSource): string {
   const name = localized({ values: source.nameL10n });

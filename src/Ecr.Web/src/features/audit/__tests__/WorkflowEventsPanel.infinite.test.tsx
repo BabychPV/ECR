@@ -5,8 +5,8 @@ import { WorkflowEventsPanel } from '@/features/audit/WorkflowEventsPanel';
 import { servePages, showPanel, SlowEnvTimeout } from './panels.infinite.helpers';
 
 /**
- * W-3f (рішення PO 11.11): журнал погодження дописує сторінку.
- * ⛔ Червоний без фіксу: після «Load more» `DOC-7` зникав (курсор жив у ключі запиту).
+ * W-3f (PO decision 11.11): the approval journal appends a page.
+ * ⛔ Red without the fix: after «Load more» `DOC-7` disappeared (the cursor lived in the request key).
  */
 function event(documentBusinessKey: string): Record<string, unknown> {
   return {

@@ -1,6 +1,6 @@
 /*
- * Експорт у роботі (`U-25`, `ExportButton.tsx`): смужка внизу кнопки замість
- * зміни підпису — ширина кнопки лишається рівною сусідам і не стрибає.
+ * Export in progress (`U-25`, `ExportButton.tsx`): a strip at the bottom of the button instead of
+ * changing the label — the button width stays equal to its neighbours and does not jump.
  */
 .ecr-export-button {
   position: relative;

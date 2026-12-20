@@ -10,38 +10,38 @@ import { formatDate } from '@/shared/format';
 import { testTheme } from '@/test/render';
 
 /**
- * `UI-07`: дата набуття чинності версії методології — читабельна на екрані,
- * точна в розмітці.
+ * `UI-07`: the effective date of a methodology version is readable on screen,
+ * exact in the markup.
  *
- * ⛔ Навіщо окремо від `shared/ui/__tests__/Timestamp.test.tsx`. Той доводить
- * поведінку КОМПОНЕНТА і лишиться зеленим, якщо жодна сторінка його не
- * викличе — рівно в цьому стані модуль `shared/format` і прожив увесь час
- * (написаний, протестований, без жодного споживача, сімнадцять місць друкували
- * сирий ISO). Тут перевіряється інше твердження: конкретний екран показує
- * момент через набір.
+ * ⛔ Why separately from `shared/ui/__tests__/Timestamp.test.tsx`. That one proves
+ * the COMPONENT's behaviour and stays green if no page ever
+ * calls it — exactly in this state the `shared/format` module lived the whole time
+ * (written, tested, without a single consumer, seventeen places printed
+ * the raw ISO). Here a different assertion is checked: a specific screen shows
+ * the moment through the suite.
  *
- * ⚠ Обидві половини обов'язкові, і поодинці кожна порожня:
- *   • сама лише рівність із `formatDate(...)` лишилася б зеленою на
- *     форматувальнику, що повертає вхід;
- *   • саме лише «текст не дорівнює входу» лишилося б зеленим на чому завгодно,
- *     що зіпсувало значення.
+ * ⚠ Both halves are mandatory, and each alone is empty:
+ *   • mere equality with `formatDate(...)` would stay green on
+ *     a formatter that returns its input;
+ *   • mere «the text does not equal the input» would stay green on anything
+ *     that corrupted the value.
  *
- * ⚠ Очікуваний текст береться з `shared/format`, а НЕ пишеться літералом:
- * літерал був би перевіркою версії ICU у Node і червонів би від оновлення
- * середовища, нічого не зламавши.
+ * ⚠ The expected text is taken from `shared/format`, NOT written as a literal:
+ * a literal would be a check of the ICU version in Node and would go red from an environment
+ * update without anything being broken.
  */
 
 /*
- * ⛔ Панелі вмісту версії тут вимкнені — той самий прийом, що в
- * `MethodologyVersionsPage.publish.test.tsx`. Предмет цього набору — одна
- * колонка таблиці версій; з живими панелями до неї домішалися б сім чужих
- * запитів, і падіння читалося б як дефект дати.
+ * ⛔ The version content panels are disabled here — the same technique as in
+ * `MethodologyVersionsPage.publish.test.tsx`. The subject of this suite is one
+ * column of the versions table; with live panels seven foreign
+ * requests would be mixed in, and a failure would read as a date defect.
  */
 vi.mock('@/features/methodologies/MethodologyContentPanels', () => ({
   MethodologyBindingsPanel: () => null,
   MethodologyModesForm: () => null,
 }));
-// ✎ 24.11: методологічні панелі стоять на сторінці завжди; заглушка мережі віддає `null` на їхні адреси — вимкнені й вони.
+// ✎ 24.11: methodology panels are always on the page; the network stub returns `null` for their addresses — they are disabled too.
 vi.mock('@/features/methodologies/MethodologyPublicationsPanel', () => ({ MethodologyPublicationsPanel: () => null }));
 vi.mock('@/features/methodologies/TraceStepsPanel', () => ({ MethodologyTraceStepsPanel: () => null }));
 
@@ -57,10 +57,10 @@ const Session = {
   userName: 'tester',
 };
 
-/** Дата набуття чинності опублікованої версії — календарна (`Format: date`). */
+/** The effective date of a published version is a calendar date (`Format: date`). */
 const EffectiveFrom = '2026-03-01';
 
-/** Версія конфігуратора (`MethodologyDraftVersionDto`). */
+/** Configurator version (`MethodologyDraftVersionDto`). */
 const PublishedDraftVersion = {
   id: 10,
   versionNumber: '1.0',
@@ -75,7 +75,7 @@ const PublishedDraftVersion = {
   engine: 'Script',
 };
 
-/** Чернетка: дати чинності ще НЕМАЄ — це не «безстроково», це «нема чого». */
+/** Draft: there is NO effective date yet — this is not «indefinite», it is «nothing to show». */
 const DraftVersion = {
   ...PublishedDraftVersion,
   id: 11,
@@ -86,15 +86,15 @@ const DraftVersion = {
 };
 
 /**
- * Заглушка мережі.
+ * Network stub.
  *
- * ⚠ `endsWith('/api/v1/me')`, а не `includes`: `/api/v1/methodologies` містить
- * підрядок `/api/v1/me` (перші літери «me»thodologies) — та сама пастка, що
- * вже описана в `MethodologyVersionsPage.publish.test.tsx`.
+ * ⚠ `endsWith('/api/v1/me')`, not `includes`: `/api/v1/methodologies` contains
+ * the substring `/api/v1/me` (the first letters «me»thodologies) — the same trap as
+ * already described in `MethodologyVersionsPage.publish.test.tsx`.
  *
- * ⚠ Форми відповідей звірені з викликами сторінок, а не вгадані:
- * `MethodologiesPage` читає `apiFetch<MethodologyDto[]>('/api/v1/methodologies')`
- * — МАСИВ, не `{ items: [...] }`; `methodologyVersions()` — теж масив.
+ * ⚠ Response shapes are checked against the page calls, not guessed:
+ * `MethodologiesPage` reads `apiFetch<MethodologyDto[]>('/api/v1/methodologies')`
+ * — an ARRAY, not `{ items: [...] }`; `methodologyVersions()` — also an array.
  */
 function respond(routes: readonly (readonly [string, unknown])[]): void {
   vi.stubGlobal(
@@ -135,7 +135,7 @@ function show(node: ReactElement, path: string, url: string): void {
   );
 }
 
-/** Вузол `<time>` із точно цим `dateTime`. */
+/** The `<time>` node with exactly this `dateTime`. */
 function timeNode(iso: string): HTMLElement | null {
   return document.querySelector(`time[datetime="${iso}"]`);
 }
@@ -168,15 +168,15 @@ describe('MethodologyVersionsPage: дата набуття чинності ве
       expect(node, 'дата чинності не пройшла через набір').not.toBeNull();
       expect(node?.textContent).toBe(formatDate(EffectiveFrom));
 
-      // ⛔ Друга половина: точне значення нікуди не діло́ся — воно в `dateTime`.
+      // ⛔ Second half: the exact value did not go anywhere — it is in `dateTime`.
       expect(node?.getAttribute('title')).toBe(EffectiveFrom);
 
-      // ⛔ Перша половина: видимий текст НЕ дорівнює сирому входу.
+      // ⛔ First half: the visible text does NOT equal the raw input.
       expect(node?.textContent).not.toBe(EffectiveFrom);
 
       /*
-       * ⚠ `dateOnly`: календарна дата не має години взагалі, і приписати їй
-       * «12:00 AM» означало б показати точність, якої в даних немає.
+       * ⚠ `dateOnly`: a calendar date has no hour at all, and assigning it
+       * «12:00 AM» would show precision the data does not have.
        */
       expect(node?.textContent).not.toMatch(/\d{1,2}:\d{2}/);
     },
@@ -200,9 +200,9 @@ describe('MethodologyVersionsPage: дата набуття чинності ве
       await screen.findByRole('table', {}, { timeout: SlowEnvTimeout });
 
       /*
-       * ⚠ Тут дефолт `Timestamp` доречний, на відміну від вікна дії константи:
-       * `effectiveFrom: null` у `MethodologyDraftVersionDto` означає «чернетка,
-       * ще не опублікована» — значення справді немає.
+       * ⚠ Here the `Timestamp` default is appropriate, unlike the constant's action window:
+       * `effectiveFrom: null` in `MethodologyDraftVersionDto` means «draft,
+       * not yet published» — there really is no value.
        */
       expect(document.querySelector('[data-timestamp="none"]')?.textContent).toBe('—');
       expect(document.querySelector('time')).toBeNull();
@@ -228,15 +228,15 @@ describe('MethodologiesPage: дата чинності в бейджі верс�
         traceLevel: 'Off',
         effectiveFrom: EffectiveFrom,
         effectiveTo: null,
-        // ✎ P-1124-1: перелік показує лише версії-скрипти (формульні — лише в базі, рішення людини 24.11).
+        // ✎ P-1124-1: the list shows only script versions (formula ones — only in the database, human decision 24.11).
         engine: 'Script',
       },
     ],
   };
 
   it(
-    // ✎ AC-16: дата набуття чинності — службова (в імпортованих версіях штучна), у переліку її немає; вона лишається в
-    // таблиці версій (`MethodologyVersionsPage`), де за нею сервер вибирає версію на період.
+    // ✎ AC-16: the effective date is internal (artificial in imported versions), it is not in the list; it stays in
+    // the versions table (`MethodologyVersionsPage`), where the server uses it to pick the version for a period.
     'перелік не показує дату набуття чинності у бейджі версії',
     async () => {
       respond([['/api/v1/methodologies', [methodology]]]);

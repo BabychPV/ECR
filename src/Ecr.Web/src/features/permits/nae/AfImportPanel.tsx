@@ -15,7 +15,7 @@ export interface AfImportPanelProps {
   readonly onClose: () => void;
 }
 
-/** Текст знахідки за її кодом: ключі - літерали в `t(...)` (сторож каталогу), невідомий код показується як є. */
+/** Finding text by its code: keys are literals in `t(...)` (catalog guard), an unknown code is shown as is. */
 function issueText(issue: AfImportIssue): string {
   switch (issue.code) {
     case 'noCode':
@@ -42,16 +42,16 @@ function severityText(severity: string): string {
   return severity;
 }
 
-/** Є що застосовувати: нові вузли або довідник, якого ще немає. */
+/** There is something to apply: new nodes or a reference list that does not exist yet. */
 export function hasNewWork(report: AfImportReport): boolean {
   return report.registryProvisioned || report.levels.some((level) => level.create > 0);
 }
 
 /**
- * Завантаження структури NAE з PI AF: джерело й корінь -> «Перегляд» (dry run) -> «Завантажити».
+ * Loading the NAE structure from PI AF: source and root -> "Preview" (dry run) -> "Load".
  *
- * ⛔ Застосувати можна лише після перегляду з ТИМИ САМИМИ джерелом і коренем: зміна поля скидає перегляд, щоб людина
- * не застосувала не те, що бачила. Сервер створює лише відсутнє, тому повторне застосування безпечне.
+ * ⛔ Applying is possible only after a preview with the SAME source and root: changing a field resets the preview so that the person
+ * does not apply something other than what they saw. The server creates only what is missing, so repeated application is safe.
  */
 export function AfImportPanel({ registryCode, onClose }: AfImportPanelProps): JSX.Element {
   const queryClient = useQueryClient();
@@ -76,7 +76,7 @@ export function AfImportPanel({ registryCode, onClose }: AfImportPanelProps): JS
       setReport({ inputs, value });
       if (!dryRun) {
         showDone(t('permits.nae.import.applied'));
-        // Довідник міг з'явитися: визначення, дерево й рівні читаються заново.
+        // The reference list may have appeared: definition, tree and levels are read anew.
         await queryClient.invalidateQueries({ queryKey: queryKeys.registries.all() });
       }
     },

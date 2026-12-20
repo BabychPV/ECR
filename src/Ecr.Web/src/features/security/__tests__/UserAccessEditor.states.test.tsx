@@ -7,12 +7,12 @@ import { UserAccessEditor } from '@/features/security/UserAccessEditor';
 import { testTheme } from '@/test/render';
 
 /**
- * Ролі наявного користувача: стани «немає права» і «завантаження» (`ФВ-14.22`).
+ * Roles of an existing user: the "no right" and "loading" states (`FR-14.22`).
  *
- * ⚠ 5xx і порожній перелік уже стереже `user-access-editor.test.tsx` (`Q-254`).
- * Тут — решта: 403 і запит у дорозі НЕ виглядають як «ролей немає», а
- * «Зберегти» вимкнене — PUT ролей є повною заміною, і порожній `selected`
- * мовчки зняв би всі права.
+ * ⚠ 5xx and an empty list are already guarded by `user-access-editor.test.tsx` (`Q-254`).
+ * Here — the rest: 403 and a request in flight do NOT look like "no roles", and
+ * "Save" is disabled — PUT of roles is a full replacement, and an empty `selected`
+ * would silently remove all rights.
  */
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -44,7 +44,7 @@ function serve(rolesAnswer: () => Promise<Response>): void {
 
       if (path.endsWith(RolesUrl)) return rolesAnswer();
 
-      // Області ролей і довідники — порожні: предмет тут лише перелік ролей.
+      // Role scopes and reference lists are empty: the subject here is only the roles list.
       return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
     }),
   );

@@ -1,11 +1,11 @@
 import type { TemplateImportReport } from '../templatePackageApi';
 
-/** Мінімальний пакет, який клієнт приймає за пакет шаблону (решту перевіряє сервер). */
+/** A minimal package that the client accepts as a template package (the server checks the rest). */
 export const PackageJson = JSON.stringify({ format: 'ecr-template-package', version: 1, template: { code: 'TPL' } });
 
 /**
- * Звіт плану для тестів: довідник, який шаблон потребує (створити), наявний довідник із потрібними й зайвими доповненнями,
- * тотожний довідник, довідник типу дозволу (під власником), тип дозволу.
+ * A plan report for tests: a registry the template needs (to create), an existing registry with needed and extra additions,
+ * an identical registry, a permit type registry (under an owner), a permit type.
  */
 export function planReport(overrides: Partial<TemplateImportReport> = {}): TemplateImportReport {
   return {
@@ -77,7 +77,7 @@ export function planReport(overrides: Partial<TemplateImportReport> = {}): Templ
   };
 }
 
-/** Звіт без блокерів — для вибору, коли всі потрібні залежності відмічені. */
+/** A report without blockers — for the choice when all needed dependencies are checked. */
 export function readyReport(overrides: Partial<TemplateImportReport> = {}): TemplateImportReport {
   return planReport({ blockers: [], ...overrides });
 }

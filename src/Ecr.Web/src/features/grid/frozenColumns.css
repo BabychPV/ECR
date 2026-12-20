@@ -1,11 +1,11 @@
 /*
- * Межа закріплених колонок (`frozenColumns.ts`): права кромка + м'яка тінь, щоб було видно, де
- * закінчується нерухома частина й починається прокручувана.
+ * Boundary of pinned columns (`frozenColumns.ts`): a right edge + a soft shadow so it is visible where
+ * the fixed part ends and the scrollable one begins.
  *
- * ⚠ Лише змінні теми (`--ecr-border-strong`), без літеральних кольорів: темна й світла тема
- * перемикають змінну, а не це правило. Кромка - псевдоелемент поверх в'юпорту, а не `border`/
- * inset-тінь: фон комірок закрив би їх, а `border` змістив би розкладку в'юпорту й розійшовся
- * із вимірами RevoGrid. Тінь іде ПРАВОРУЧ від кромки (на прокручувану частину).
+ * ⚠ Only theme variables (`--ecr-border-strong`), no literal colors: the dark and light themes
+ * switch the variable, not this rule. The edge is a pseudo-element over the viewport, not a `border`/
+ * inset shadow: the cell background would cover them, and a `border` would shift the viewport layout and diverge
+ * from RevoGrid measurements. The shadow goes to the RIGHT of the edge (onto the scrollable part).
  */
 :root revo-grid[theme] revogr-viewport-scroll.colPinStart {
   position: relative;
@@ -24,7 +24,7 @@
   box-shadow: 3px 0 6px -2px color-mix(in srgb, var(--ecr-border-strong) 70%, transparent);
 }
 
-/* AU-13 N2: рядки в'юпорта — зупинка Tab (`gridAria.ts`); RevoGrid гасить їм `outline`, тож кільце фокуса — тут. */
+/* AU-13 N2: viewport rows are a Tab stop (`gridAria.ts`); RevoGrid kills their `outline`, so the focus ring is here. */
 :root revo-grid[theme] revogr-viewport-scroll .vertical-inner:focus-visible {
   outline: 2px solid var(--mantine-primary-color-filled);
   outline-offset: -2px;

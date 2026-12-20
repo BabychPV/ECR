@@ -1,14 +1,14 @@
 import { emptyDraftColumn, type DraftColumn } from './ops';
 
 /*
- * Заголовок CSV-файлу для кроку «Columns» майстра «Add a table» (Permits, PM-08c).
+ * CSV file header for the "Columns" step of the "Add a table" wizard (Permits, PM-08c).
  *
- * ⛔ Лише CSV. У репозиторії немає залежності для читання `.xlsx` (`package.json`: ні `xlsx`,
- * ні `exceljs`, ні `papaparse`), а додавати її з цього завдання заборонено. Книга Excel зберігається
- * як CSV одним пунктом меню; майстер читає саме такий файл і каже про це в підписі.
+ * ⛔ CSV only. The repository has no dependency for reading `.xlsx` (`package.json`: no `xlsx`,
+ * no `exceljs`, no `papaparse`), and adding one from this task is forbidden. An Excel workbook is saved
+ * as CSV with one menu item; the wizard reads exactly such a file and says so in its caption.
  */
 
-/** Розібраний початок файлу: заголовок і кілька рядків для вгадування типів. */
+/** Parsed start of a file: the header and a few rows for guessing types. */
 export interface CsvPreview {
   readonly headers: readonly string[];
   readonly sample: readonly (readonly string[])[];
@@ -16,7 +16,7 @@ export interface CsvPreview {
 
 const Delimiters = [',', ';', '\t'] as const;
 
-/** Роздільник за першим рядком: найчастіший поза лапками (кома, крапка з комою, табуляція). */
+/** Delimiter by the first line: the most frequent outside quotes (comma, semicolon, tab). */
 function detectDelimiter(text: string): string {
   const firstLine = text.split(/\r?\n/, 1)[0] ?? '';
   const counts = new Map<string, number>(Delimiters.map((d) => [d, 0]));
@@ -39,7 +39,7 @@ function detectDelimiter(text: string): string {
   return best;
 }
 
-/** Рядки CSV за RFC 4180: лапки, подвоєні лапки, переноси всередині комірки. */
+/** CSV rows per RFC 4180: quotes, doubled quotes, line breaks inside a cell. */
 function parseRecords(text: string, delimiter: string, maxRecords: number): string[][] {
   const records: string[][] = [];
   let record: string[] = [];
@@ -85,11 +85,11 @@ function parseRecords(text: string, delimiter: string, maxRecords: number): stri
 }
 
 /**
- * Заголовок і до п'яти рядків даних.
+ * The header and up to five data rows.
  *
- * ⚠ Порожні комірки в кінці заголовка відкидаються (Excel зберігає зайві роздільники), порожні
- * посередині лишаються — майстер покаже їх як стовпці без назви, і крок не пройде, доки їх не
- * назвуть або не приберуть.
+ * ⚠ Empty cells at the end of the header are dropped (Excel saves extra delimiters), empty ones
+ * in the middle stay — the wizard shows them as columns without a name, and the step will not pass until they
+ * are named or removed.
  */
 export function parseCsvPreview(rawText: string): CsvPreview {
   const text = rawText.replace(/^﻿/, '');
@@ -110,10 +110,10 @@ const DatePattern = /^(\d{4}-\d{2}-\d{2}|\d{1,2}[./]\d{1,2}[./]\d{4})/;
 const BoolPattern = /^(true|false|yes|no)$/i;
 
 /**
- * Тип стовпця за кількома значеннями: усі числа — `Decimal`, усі дати — `Date`, усі так/ні — `Bool`.
+ * Column type by several values: all numbers — `Decimal`, all dates — `Date`, all yes/no — `Bool`.
  *
- * ⚠ Без значень або зі змішаними — `String`: хибно вгаданий вужчий тип гірший за текст, який
- * людина сама звузить на кроці (банер просить перевірити типи).
+ * ⚠ With no values or mixed ones — `String`: a wrongly guessed narrower type is worse than text, which
+ * the person narrows themselves at the step (the banner asks to check the types).
  */
 export function guessKind(values: readonly string[]): string {
   const filled = values.map((v) => v.trim().replace(/\s/g, '')).filter((v) => v.length > 0);
@@ -125,7 +125,7 @@ export function guessKind(values: readonly string[]): string {
   return 'String';
 }
 
-/** Стовпці з заголовка: перший — ключовий і обов'язковий (як у мокапі), типи вгадані. */
+/** Columns from the header: the first is the key and required (as in the mockup), types guessed. */
 export function draftColumnsFromCsv(preview: CsvPreview): DraftColumn[] {
   return preview.headers.map((header, index) =>
     emptyDraftColumn({

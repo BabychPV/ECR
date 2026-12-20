@@ -16,17 +16,17 @@ function ShownProbe(): null {
 const shownTableKey = (): string | null => shownKey;
 
 /**
- * Робоче місце аркуша (`UI-22`): дерево + одна таблиця, вибір в адресі.
+ * Sheet workspace (`UI-22`): tree + one table, selection in the address.
  *
- * ⛔ Приймання п.3 картки: перехід між таблицями НЕ губить незбережені правки й Undo. Вони
- * живуть у стані `DocumentGrid` (`SheetTables.tsx`), тож доказ — сітка, яку вже змонтовано,
- * не розмонтовується і зберігає свій стан, поки людина дивиться на іншу таблицю.
+ * ⛔ Acceptance of card item 3: switching between tables does NOT lose unsaved edits and Undo. They
+ * live in the `DocumentGrid` state (`SheetTables.tsx`), so the proof is that a grid that is already mounted
+ * is not unmounted and keeps its state while the person looks at another table.
  */
 const lifecycle = { mounts: new Map<number, number>(), unmounts: new Map<number, number>() };
 
 vi.mock('@/features/grid/DocumentGrid', () => ({
   DocumentGrid: ({ tableInstanceId }: { tableInstanceId: number }): JSX.Element => {
-    // Підміна «незбережених правок»: лічильник у стані компонента, як `pending` у сітці.
+    // A stand-in for "unsaved edits": a counter in component state, like `pending` in the grid.
     const [edits, setEdits] = useState(0);
 
     useEffect(() => {
@@ -71,7 +71,7 @@ function table(ordinal: number): DocumentTableDto {
   };
 }
 
-// ⚠ Стабільна ідентичність масиву — так само, як `useMemo` у `DocumentPage`.
+// ⚠ Stable array identity - the same as `useMemo` in `DocumentPage`.
 const Tables = [table(1), table(2), table(3)];
 
 let search = '';
@@ -83,7 +83,7 @@ function LocationProbe(): null {
 function renderWorkspace(entry = '/documents/1?periodKey=202401'): void {
   render(
     <MantineProvider>
-      {/* LIVE-REFRESH: «Refresh» і маркер змін аркуша працюють через кеш запитів. */}
+      {/* LIVE-REFRESH: "Refresh" and the sheet change marker work through the query cache. */}
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter initialEntries={[entry]}>
           <SheetWorkspace documentId={1} periodKey={202401} periodEnd={null} readOnly={false} tables={Tables} />
@@ -99,13 +99,13 @@ const slot = (id: number): HTMLElement | null => document.querySelector(`[data-t
 const treeItem = (ordinal: number): HTMLElement =>
   within(screen.getByRole('tree')).getAllByRole('treeitem')[ordinal - 1]!;
 
-// ⚠ Очищення ДО тесту: розмонтування попереднього тесту (`cleanup` бібліотеки) приходить
-// уже після наших `afterEach` і інакше потрапило б у лічильники наступного.
+// ⚠ Cleanup BEFORE the test: the unmounting of the previous test (the library's `cleanup`) arrives
+// after our `afterEach`s and would otherwise land in the next test's counters.
 beforeEach(() => {
   lifecycle.mounts.clear();
   lifecycle.unmounts.clear();
   vi.stubGlobal('IntersectionObserver', VisibleObserver);
-  // Проблеми розрахунку аркуша (useCalculationIssues): порожньо — вибір таблиці не чекає повторів запиту.
+  // Sheet calculation issues (useCalculationIssues): empty - table selection does not wait for request retries.
   vi.stubGlobal(
     'fetch',
     vi.fn(async () => new Response(JSON.stringify({ items: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })),
@@ -113,9 +113,9 @@ beforeEach(() => {
 });
 
 /**
- * Спостерігач «як у браузері» для режиму однієї таблиці: спостережуваний слот — єдиний видимий,
- * тож про нього повідомляється в наступному такті (у jsdom розкладки немає, а заглушка з
- * `src/test/setup.ts` інертна).
+ * An observer "as in a browser" for single-table mode: the observed slot is the only visible one,
+ * so it is reported on the next tick (jsdom has no layout, and the stub from
+ * `src/test/setup.ts` is inert).
  */
 class VisibleObserver {
   private readonly targets = new Set<Element>();
@@ -154,16 +154,16 @@ afterEach(() => {
 
 describe('SheetWorkspace', () => {
   /*
-   * ✎ integ-sheet-open-table AC-2: без ?table= — не «перша за порядком», а перша з проблемами (T2: 2 помилки перевірки);
-   * адреса не змінюється (посилання лишається таким, як відкрили), чат бачить показану таблицю (`shownTable`). Доти —
-   * завжди T1 (порожня в Dust).
+   * ✎ integ-sheet-open-table AC-2: without ?table= - not "the first in order" but the first with issues (T2: 2 validation errors);
+   * the address does not change (the link stays as it was opened), the chat sees the shown table (`shownTable`). Before -
+   * always T1 (empty in Dust).
    */
   it('без ?table= — перша таблиця з проблемами, на екрані лише вона; адреса не змінюється', async () => {
     renderWorkspace();
 
     expect(slot(102)?.getAttribute('data-table-selected')).toBe('true');
     expect(await screen.findByTestId('grid-102')).toBeTruthy();
-    // Інші таблиці слота не мають зовсім: жодного зайвого запиту зрізу.
+    // Other tables have no slot at all: not a single extra slice request.
     expect(slot(101)).toBeNull();
     expect(slot(103)).toBeNull();
     expect(treeItem(2).getAttribute('aria-selected')).toBe('true');
@@ -211,7 +211,7 @@ describe('SheetWorkspace', () => {
   it('перехід між таблицями не розмонтовує сітку і не губить її стан (правки, Undo)', async () => {
     renderWorkspace('/documents/1?periodKey=202401&table=T1');
 
-    // «Незбережена правка» в першій таблиці.
+    // "Unsaved edit" in the first table.
     fireEvent.click(await screen.findByTestId('grid-101'));
     expect(screen.getByTestId('grid-101').textContent).toBe('edits:1');
 
@@ -225,7 +225,7 @@ describe('SheetWorkspace', () => {
     expect(lifecycle.unmounts.get(101) ?? 0).toBe(0);
     expect(lifecycle.mounts.get(101)).toBe(1);
     expect(screen.getByTestId('grid-101').textContent).toBe('edits:1');
-    // Друга таблиця теж лишилася змонтованою, лише прихованою.
+    // The second table also stayed mounted, just hidden.
     expect(slot(102)?.style.display).toBe('none');
     expect(lifecycle.unmounts.get(102) ?? 0).toBe(0);
   });

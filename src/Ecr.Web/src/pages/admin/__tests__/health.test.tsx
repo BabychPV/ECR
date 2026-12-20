@@ -7,16 +7,16 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HealthPage, withDbDescription } from '@/pages/admin/HealthPage';
 
 /**
- * Дашборд здоров'я читає ту саму відповідь, яку віддає сервер.
+ * The health dashboard reads the same response the server returns.
  *
- * ⛔ Зразок — **спільний**: `tests/Ecr.TestKit/Fixtures/health-response.json`
- * читає і серверний тест `Форма_звіту_збігається_зі_спільним_зразком`, і цей.
- * Власний зразок на клієнті нічого не доводив би: саме розбіжність між тим,
- * що клієнт вважає відповіддю, і тим, що сервер надсилає, і є `A7-04`.
+ * ⛔ The sample is **shared**: `tests/Ecr.TestKit/Fixtures/health-response.json`
+ * is read both by the server test `Report_shape_matches_the_shared_sample` and by this one.
+ * A client-only sample would prove nothing: the very divergence between what
+ * the client considers the response and what the server sends is `A7-04`.
  *
- * Дефект: клієнт читав `entries` словником, сервер писав `checks` масивом.
- * `Object.entries(undefined ?? {})` не падає — дашборд відкривався порожнім і
- * виглядав рівно як здорова система без зареєстрованих перевірок.
+ * Defect: the client read `entries` as a dictionary, the server wrote `checks` as an array.
+ * `Object.entries(undefined ?? {})` does not fail — the dashboard opened empty and
+ * looked exactly like a healthy system with no registered checks.
  */
 const sample = JSON.parse(
   readFileSync(
@@ -97,7 +97,7 @@ describe('Дашборд здоров’я', () => {
 
     for (const check of sample.checks) {
       expect(await screen.findByText(check.name)).toBeDefined();
-      // ⚠ `findAll`: опис перевірки, що не `Healthy`, повторює ще й банер (UI-39).
+      // ⚠ `findAll`: the description of a non-`Healthy` check is also repeated by the banner (UI-39).
       expect(await screen.findAllByText(check.description)).not.toHaveLength(0);
     }
   });
@@ -106,14 +106,14 @@ describe('Дашборд здоров’я', () => {
     respond(sample);
     show();
 
-    // Саме те, заради чого `/health/db` існує (АРХ-7 п. 5).
+    // Exactly what `/health/db` exists for (ARCH-7 item 5).
     expect(await screen.findAllByText('Enterprise')).not.toHaveLength(0);
 
-    // ⛔ Аудит-пас 8, lane6, п.7: людський підпис через каталог, а не сире
-    // ім'я поля. Цей тест НЕ завантажує каталог (як і решта файлу — див.
-    // `⟦health.noChecks⟧` нижче), тому `t()` повертає позначений ключ, а не
-    // готовий переклад: саме ключ і є доказом, що рядок пройшов через `t()`,
-    // а не через голе `{key}`.
+    // ⛔ Audit pass 8, lane6, item 7: the human label via the catalog, not the raw
+    // field name. This test does NOT load the catalog (like the rest of the file — see
+    // `⟦health.noChecks⟧` below), so `t()` returns the marked key, not
+    // a ready translation: the key itself is the proof that the string went through `t()`,
+    // and not through a bare `{key}`.
     expect(await screen.findAllByText('⟦health.database.effectiveMode⟧')).not.toHaveLength(0);
   });
 
@@ -125,9 +125,9 @@ describe('Дашборд здоров’я', () => {
 
       await screen.findAllByText('⟦health.database.effectiveMode⟧');
 
-      // ⛔ Мутаційний доказ: повернення `{key}` замість `{fieldLabel(key)}` у
-      // `HealthPage.tsx` зробить цей тест червоним — `effectiveMode` знову
-      // з'явиться в DOM буквально, замість позначеного ключа каталогу.
+      // ⛔ Mutation proof: returning `{key}` instead of `{fieldLabel(key)}` in
+      // `HealthPage.tsx` turns this test red — `effectiveMode` would again
+      // appear in the DOM literally, instead of a marked catalog key.
       expect(screen.queryByText('effectiveMode')).toBeNull();
       expect(screen.queryByText('rcsi')).toBeNull();
       expect(screen.queryByText('archiveBatchSize')).toBeNull();
@@ -147,8 +147,8 @@ describe('Дашборд здоров’я', () => {
     );
     show();
 
-    // ⛔ Головне твердження. До виправлення тут була порожня сітка карток —
-    // тобто екран, який неможливо відрізнити від здорової системи.
+    // ⛔ Main assertion. Before the fix there was an empty grid of cards —
+    // i.e. a screen indistinguishable from a healthy system.
     const alerts = await screen.findAllByRole('alert');
     expect(alerts.length).toBeGreaterThan(0);
     expect(alerts.map((a) => a.textContent).join(' ')).toContain('ECR-SYS-0503');
@@ -163,14 +163,14 @@ describe('Дашборд здоров’я', () => {
   });
 
   /**
-   * Стан `partial` (директива B3, `PR nav-arch #6`) — сторінка з кількома
-   * НЕЗАЛЕЖНИМИ запитами показує ЧАСТИНУ даних, поки решта ще вантажиться чи
-   * відмовила, а не гасить усю сторінку через одну секцію.
+   * The `partial` state (directive B3, `PR nav-arch #6`) — a page with several
+   * INDEPENDENT requests shows a PART of the data while the rest is still loading or
+   * failed, instead of blanking the whole page because of one section.
    *
-   * ⛔ `HealthPage` монтує ДВІ окремі `<AsyncBoundary>` (`ready`/`db`) — саме
-   * ця композиція, а не нове поле однієї межі, і є реалізацією `partial`
-   * (див. коментар `AsyncBoundary.tsx`). Тест доводить це не оглядом коду, а
-   * РІЗНИМИ відповідями на ДВА різні шляхи одночасно.
+   * ⛔ `HealthPage` mounts TWO separate `<AsyncBoundary>`s (`ready`/`db`) — exactly
+   * this composition, not a new field of one boundary, is the implementation of `partial`
+   * (see the comment in `AsyncBoundary.tsx`). The test proves this not by reading the code but by
+   * DIFFERENT responses to TWO different paths at once.
    */
   it('ФВ-B3 partial: /health/ready відмовляє, /health/db тим часом показує дані — обидві секції видно НЕЗАЛЕЖНО', async () => {
     vi.stubGlobal(
@@ -203,10 +203,10 @@ describe('Дашборд здоров’я', () => {
 
     show();
 
-    // ⛔ Головне твердження: ОБИДВІ секції видно ОДНОЧАСНО, кожна у СВОЄМУ
-    // стані. Якби одна межа помилково гасила сусідню (спільний стан замість
-    // двох незалежних `<AsyncBoundary>`), «effectiveMode» нижче не
-    // з'явився б поруч із помилкою зверху.
+    // ⛔ Main assertion: BOTH sections are visible AT THE SAME TIME, each in ITS OWN
+    // state. If one boundary wrongly blanked its neighbor (a shared state instead of
+    // two independent `<AsyncBoundary>`s), "effectiveMode" below would not
+    // appear next to the error above.
     const alerts = await screen.findAllByRole('alert');
     expect(alerts.map((a) => a.textContent).join(' ')).toContain('ECR-SYS-0503');
 
@@ -216,9 +216,9 @@ describe('Дашборд здоров’я', () => {
 });
 
 /**
- * Аудит U2: `/health/ready` відповідає `503`, коли зведений стан `Unhealthy`,
- * і саме тоді тіло несе звіт — яка перевірка впала. Сторінка мусить показати
- * звіт із позначкою «не готова», а загальну помилку — лише коли звіту немає.
+ * Audit U2: `/health/ready` answers `503` when the aggregate state is `Unhealthy`,
+ * and exactly then the body carries the report — which check failed. The page must show
+ * the report with a "not ready" mark, and a generic error only when there is no report.
  */
 describe('Дашборд здоров’я: 503 від /health/ready (аудит U2)', () => {
   const unhealthy = {
@@ -231,9 +231,9 @@ describe('Дашборд здоров’я: 503 від /health/ready (аудит
   };
 
   /**
-   * `/health/ready` відповідає тим, що дає `ready`; решта шляхів — зразком.
-   * ⚠ Мережева відмова — справжній відхилений проміс із `fetch`, а не
-   * `mockRejectedValue`: доказ іде через увесь шлях `apiFetch` → запит.
+   * `/health/ready` answers with what `ready` gives; the remaining paths — with the sample.
+   * ⚠ The network failure is a real rejected promise from `fetch`, not
+   * `mockRejectedValue`: the proof goes through the whole `apiFetch` → request path.
    */
   function stubReady(ready: () => Promise<Response>): void {
     vi.stubGlobal(
@@ -269,7 +269,7 @@ describe('Дашборд здоров’я: 503 від /health/ready (аудит
     const alerts = await screen.findAllByRole('alert');
     const text = alerts.map((a) => a.textContent).join(' ');
     expect(text).toContain('⟦health.notReady⟧');
-    // ⛔ Загальна помилка транспорту — рівно те, що показувалось до фіксу.
+    // ⛔ A generic transport error — exactly what was shown before the fix.
     expect(text).not.toContain('HTTP-503');
   });
 

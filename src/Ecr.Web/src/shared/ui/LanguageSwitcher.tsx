@@ -11,32 +11,32 @@ import { closeNotificationButtonProps } from './a11yLabels';
 import { flushUnsaved, hasUnsavedChanges } from './unsavedSources';
 
 /**
- * Мови, у яких є хоч один власний переклад (`R-16`).
+ * Languages that have at least one own translation (`R-16`).
  *
- * ⛔ Реєстр пропонував `ru`/`kz`, а в каталозі для них — нуль рядків: сервер
- * підміняє відсутній переклад англійським (`UiStringResolver.Compose`), тож
- * людина обирала «Русский» і отримувала той самий англійський інтерфейс, лише
- * з іншою позначкою в перемикачі. Вибір, що нічого не змінює, — не вибір.
+ * ⛔ The registry offered `ru`/`kz`, but the catalog has zero strings for them: the server
+ * substitutes the missing translation with English (`UiStringResolver.Compose`), so
+ * a person chose «Russian» and got the same English interface, just
+ * with a different label in the switcher. A choice that changes nothing is not a choice.
  *
- * ⚠ Покриття — з КАТАЛОГУ, а не з `GET /ui-strings/coverage`: той вимагає
- * `System.ManageLocalization`, а перемикач бачить кожен. Мова вважається
- * перекладеною, якщо в її зрізі є хоч один рядок, що відрізняється від мови
- * за замовчуванням, — тобто рівно те, що людина побачить на екрані.
+ * ⚠ Coverage comes from the CATALOG, not from `GET /ui-strings/coverage`: that requires
+ * `System.ManageLocalization`, while the switcher is seen by everyone. A language is considered
+ * translated if its slice has at least one string that differs from the default
+ * language - i.e. exactly what the person will see on screen.
  *
- * ⚠ Деградація — у бік ПОКАЗУ: зріз не завантажився — мова лишається (як і
- * було до цієї правки), бо сховати мову через збій мережі гірше, ніж
- * запропонувати неперекладену. Поточна мова лишається завжди: інакше
- * перемикач показував би не те, що обрано.
+ * ⚠ Degradation is toward SHOWING: the slice failed to load - the language stays (as it
+ * was before this change), because hiding a language over a network failure is worse than
+ * offering an untranslated one. The current language always stays: otherwise
+ * the switcher would show something other than what is chosen.
  *
- * ⚠ Кешується надовго (як і сам реєстр): переклади з'являються раз на
- * тижні, а не між двома відкриттями меню.
+ * ⚠ Cached for long (like the registry itself): translations appear once in
+ * weeks, not between two openings of the menu.
  *
- * ✎ AN-40 / L9-13: для приватної області ознаку рахує сервер —
- * `hasTranslations` у `GET /api/v1/languages`. Коли вона є в КОЖНОЇ мови,
- * каталоги не тягнуться зовсім (раніше — повний приватний каталог кожної мови,
- * ~1 МБ на перше відкриття меню, і поки вони їхали, мови були сховані).
- * Публічна область (сторінка входу) рахує, як і раніше, за своїм малим зрізом:
- * анонімний `bootstrap` ознаки не віддає.
+ * ✎ AN-40 / L9-13: for the private area the flag is computed by the server -
+ * `hasTranslations` in `GET /api/v1/languages`. When it is present for EVERY language,
+ * the catalogs are not fetched at all (before - the full private catalog of every language,
+ * ~1 MB on the first menu open, and while they were loading, languages were hidden).
+ * The public area (login page) computes, as before, from its own small slice:
+ * the anonymous `bootstrap` does not return the flag.
  */
 export function useTranslatedLanguages(
   languages: readonly LanguageDto[] | undefined,
@@ -46,7 +46,7 @@ export function useTranslatedLanguages(
   const fallback = all.find((item) => item.isDefault);
   const flagged = scope === 'private' && all.length > 0 && all.every((item) => typeof item.hasTranslations === 'boolean');
 
-  // Зрізи за кодом мови: `undefined` — ще їде, `null` — відмова.
+  // Slices by language code: `undefined` - still loading, `null` - refusal.
   const [catalogs, setCatalogs] = useState<Record<string, Strings | null>>({});
 
   useEffect(() => {
@@ -78,10 +78,10 @@ export function useTranslatedLanguages(
 
     const own = catalogs[item.code];
 
-    // Відмова будь-якого з двох зрізів — не знаємо, і не ховаємо.
+    // A refusal of either of the two slices - we do not know, and we do not hide.
     if (own === null || reference === null) return true;
 
-    // Ще їде — поки не показуємо: інакше пункт з'явився б і за мить зник.
+    // Still loading - we do not show yet: otherwise the item would appear and vanish a moment later.
     if (own === undefined || reference === undefined) return false;
 
     return Object.entries(own).some(([key, value]) => reference[key] !== value);
@@ -91,11 +91,11 @@ export function useTranslatedLanguages(
 type Strings = UiStringCatalog['strings'];
 
 /**
- * Зріз каталогу мови — один запит на сеанс вкладки.
+ * The language catalog slice - one request per tab session.
  *
- * ⚠ Власна пам'ять, а не React Query: хук потрібен і сторінці входу, яка
- * рендериться поза `QueryClientProvider` (див. `usePublicBootstrap`).
- * Відмова не кешується — наступне відкриття меню спробує знову.
+ * ⚠ Own memory, not React Query: the hook is also needed by the login page, which
+ * renders outside `QueryClientProvider` (see `usePublicBootstrap`).
+ * A refusal is not cached - the next menu opening will try again.
  */
 const catalogCache = new Map<string, Promise<Strings | null>>();
 
@@ -120,58 +120,58 @@ function catalogOf(code: string, scope: Scope): Promise<Strings | null> {
   return made;
 }
 
-/** Скидає пам'ять зрізів — для тестів. */
+/** Resets the slice memory - for tests. */
 export function resetLanguageCoverage(): void {
   catalogCache.clear();
 }
 
 /**
- * Перемикач мови інтерфейсу (T9 директиви №11, `ФВ-14.9`).
+ * UI language switcher (T9 of directive №11, `FR-14.9`).
  *
- * ⛔ Перелік мов — із реєстру (`useLanguages`, `GET /api/v1/languages`), а не
- * константа `['en', 'ru', 'kz']` у бандлі: саме це і забороняє вимога
- * «додавання мови — запис у реєстр, не збірка клієнта» (`shared/i18n/index.ts`).
+ * ⛔ The language list comes from the registry (`useLanguages`, `GET /api/v1/languages`), not a
+ * constant `['en', 'ru', 'kz']` in the bundle: exactly this is forbidden by the requirement
+ * «adding a language is a registry entry, not a client build» (`shared/i18n/index.ts`).
  *
- * ✎ `R-16`: і лише ті з реєстру, для яких є переклад (`useTranslatedLanguages`
- * вище). Без жодної мови, крім однієї, перемикач ховається — вибір з одного
- * пункту не є вибором (той самий прийом, що й на сторінці входу).
+ * ✎ `R-16`: and only those from the registry that have a translation (`useTranslatedLanguages`
+ * above). With no language other than one, the switcher hides - a choice of one
+ * item is not a choice (the same approach as on the login page).
  */
 export function LanguageSwitcher(): JSX.Element | null {
-  // Перемальовує підпис обраної мови після `setLanguage`/`loadCatalog`
-  // (обидва зрештою кличуть `bumpCatalog`, `D-138`).
+  // Redraws the label of the chosen language after `setLanguage`/`loadCatalog`
+  // (both eventually call `bumpCatalog`, `D-138`).
   useCatalog();
 
   const languages = useLanguages();
   const queryClient = useQueryClient();
-  // ⚠ Область — `private`: перемикач живе в меню користувача, тобто після
-  // входу, і людина бачить переклад саме приватного зрізу.
+  // ⚠ The scope is `private`: the switcher lives in the user menu, i.e. after
+  // login, and the person sees the translation of the private slice.
   const offered = useTranslatedLanguages(languages.data, 'private');
   const data = offered.map((item) => ({
     value: item.code,
     label: item.nameNative,
   }));
 
-  // ⚠ Ховається, а не малює порожній список: реєстр мов недоступний — це
-  // рідкісний збій мережі, а не привід показувати перемикач без жодного
-  // пункту вибору. Один пункт — теж не вибір (`R-16`).
+  // ⚠ It hides rather than drawing an empty list: the language registry being unavailable is a
+  // rare network failure, not a reason to show a switcher without a single
+  // choice item. One item is not a choice either (`R-16`).
   if (data.length <= 1) return null;
 
   const change = (value: string): void => {
     if (value === language()) return;
 
-    // ⛔ T4-05: зі сторінкою з незбереженим вводом (відхилена сервером правка, «Retry
-    // save») перемикач показував нову мову, оболонка перекладалась, а сторінка лишалась
-    // старою мовою без жодного пояснення: remount у `AppLayout` (T3-02) свідомо чекає
-    // збереження, щоб не знищити ввід. Тепер спершу зберігаємо (як при виході зі
-    // сторінки); не вдалося - мову НЕ міняємо (перемикач лишається на поточній, тобто
-    // показує правду) і кажемо, що зробити. Чистий стан - як і раніше, одразу.
+    // ⛔ T4-05: with a page with unsaved input (a server-rejected edit, «Retry
+    // save») the switcher showed the new language, the shell was translated, and the page stayed in the
+    // old language without any explanation: the remount in `AppLayout` (T3-02) deliberately waits for
+    // saving so as not to destroy input. Now we save first (as on leaving the
+    // page); if that failed - we do NOT change the language (the switcher stays on the current one, i.e.
+    // shows the truth) and say what to do. A clean state - as before, immediately.
     if (!hasUnsavedChanges()) {
       applyLanguage(value, queryClient);
       return;
     }
 
-    // ⚠ Збій самого збереження (відхилений промис) - те саме, що «не збережено»: мову не
-    // міняємо й кажемо чому, а не лишаємо необроблену відмову без жодного сліду на екрані.
+    // ⚠ A failure of the saving itself (a rejected promise) - the same as «not saved»: we do not
+    // change the language and say why, rather than leave an unhandled refusal with no trace on screen.
     void flushUnsaved()
       .catch(() => false)
       .then((saved) => {
@@ -194,10 +194,10 @@ export function LanguageSwitcher(): JSX.Element | null {
         {t('profile.language')}
       </Text>
 
-      {/* ✎ C-13 (P-1206-FULL-UI-PASS): рідний `<select>` стояв єдиним у меню серед `SegmentedControl` теми, щільності
-          й розміру тексту — тепер той самий перемикач. ⚠ Не `Select` Mantine: меню користувача — у вхідному чанку, і
-          `Select` тягнув би ядро Combobox на кожен маршрут (+4.6 КБ gzip, `DocumentPage` за межею D-132). Мов у реєстрі
-          три; перемикач вміщає й більше — сегменти лише вужчають. */}
+      {/* ✎ C-13 (P-1206-FULL-UI-PASS): the native `<select>` was the only one in the menu among the theme, density
+          and text size `SegmentedControl`s - now the same switcher. ⚠ Not Mantine `Select`: the user menu is in the entry chunk, and
+          `Select` would pull the Combobox core onto every route (+4.6 KB gzip, `DocumentPage` beyond the D-132 limit). There are
+          three languages in the registry; the switcher fits more too - the segments just get narrower. */}
       <SegmentedControl
         fullWidth
         size="xs"
@@ -210,29 +210,29 @@ export function LanguageSwitcher(): JSX.Element | null {
   );
 }
 
-/** Префікси ключів запитів, відповіді яких містять локалізований серверний текст (CL-29). */
+/** Prefixes of query keys whose responses contain localized server text (CL-29). */
 const LOCALIZED_QUERY_KEYS: readonly (readonly string[])[] = [['health'], ['jobs'], ['jobs-summary'], ['job']];
 
-/** Застосовує обрану мову: запам'ятовує вибір і тягне каталог (`D-134`). */
+/** Applies the chosen language: remembers the choice and fetches the catalog (`D-134`). */
 function applyLanguage(value: string, queryClient: QueryClient): void {
   setLanguage(value);
 
-  // ✎ CL-29: ці серверні відповіді несуть ЛОКАЛІЗОВАНИЙ текст (Accept-Language), а ключі
-  // кешу мови не містять: без інвалідації після перемикання лишалися б відповіді старою
-  // мовою (staleTime 30 с, refetchInterval 60 с). Інвалідація, а не мова в ключі: ключі
-  // `['job', id]` спільні для ~15 споживачів (poll, followImportJob, useCellPatch), їх
-  // зміна зачепила б чужі екрани; інвалідація лише перезапитує активні й позначає
-  // неактивні застарілими - кеш решти екранів і незбережені дані не чіпаються.
+  // ✎ CL-29: these server responses carry LOCALIZED text (Accept-Language), while the
+  // cache keys do not contain the language: without invalidation after switching, responses in the old
+  // language would remain (staleTime 30 s, refetchInterval 60 s). Invalidation, not language in the key: the keys
+  // `['job', id]` are shared by ~15 consumers (poll, followImportJob, useCellPatch), changing
+  // them would affect other people's screens; invalidation only re-requests active ones and marks
+  // inactive ones stale - the cache of the other screens and unsaved data are not touched.
   for (const key of LOCALIZED_QUERY_KEYS) void queryClient.invalidateQueries({ queryKey: key });
 
-  // ⛔ Без цього виклику перемикач лише запам'ятовує вибір у
-  // `localStorage`: `t()` і далі читає каталог, завантажений під
-  // СТАРУ мову (`loaded` у `shared/i18n/index.ts` наповнюється лише
-  // тим, що явно запитали), і видимий текст не зміниться до
-  // наступного відкриття сторінки.
+  // ⛔ Without this call the switcher only remembers the choice in
+  // `localStorage`: `t()` still reads the catalog loaded for the
+  // OLD language (`loaded` in `shared/i18n/index.ts` is filled only with
+  // what was explicitly requested), and the visible text will not change until the
+  // next page open.
   //
-  // ⚠ Область — `private`: перемикач стоїть у `UserMenu`, а це
-  // частина застосунку, показана лише після входу; приватний зріз
-  // містить усе, включно зі спільними ключами (`common.*`, `app.*`).
+  // ⚠ The scope is `private`: the switcher sits in `UserMenu`, and that is
+  // a part of the app shown only after login; the private slice
+  // contains everything, including shared keys (`common.*`, `app.*`).
   void loadCatalog(value, 'private');
 }

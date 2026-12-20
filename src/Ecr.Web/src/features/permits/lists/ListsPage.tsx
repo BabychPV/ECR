@@ -17,14 +17,14 @@ import { useLists } from './useLists';
 import './lists.css';
 
 /**
- * Списки вибору пермітів (`/admin/permits/lists`, PM-08d; макет `screens-permits.js` екран «Lists»).
- * Будова — за KIT.md §3 «Шаблон сторінки-переліку»: шапка з одним реченням → смуга розділів → пошук і походження → таблиця;
- * клік по рядку відкриває шторку (`?panel=`). Лічильники видів стоять у варіантах фільтра «Kind», окремої смуги показників немає.
- * Пошук і вид живуть в адресі.
+ * Permit pick lists (`/admin/permits/lists`, PM-08d; mockup `screens-permits.js` screen «Lists»).
+ * Structure — per KIT.md §3 «List page template»: a header with one sentence → section strip → search and origin → table;
+ * a row click opens a drawer (`?panel=`). Kind counters sit in the «Kind» filter options, there is no separate indicator strip.
+ * Search and kind live in the address.
  *
- * Дані — один запит `GET /permit-lists` (PM-08e; раніше визначення кожного типу читалось окремо). Правити значення
- * можна у шторці, якщо сервер віддав `editable`; без права під шапкою стоїть `permits.lists.readOnly`.
- * Дерево НАЕ — не плоский список: рядок веде на вкладку «NAE structure», а не до шторки значень.
+ * Data — one request `GET /permit-lists` (PM-08e; earlier the definition of each type was read separately). Values can be edited
+ * in the drawer if the server returned `editable`; without the right `permits.lists.readOnly` stands under the header.
+ * The NAE tree is not a flat list: the row leads to the «NAE structure» tab, not to the values drawer.
  */
 export function ListsPage(): JSX.Element {
   const data = useLists();
@@ -41,13 +41,13 @@ export function ListsPage(): JSX.Element {
     [data.rows, query, kind],
   );
   const stats = useMemo(() => listsStats(all), [all]);
-  // ✎ no-hardcode-templates PR9b: дерево НАЕ — за роллю `nae.tree` (код дає сервер).
+  // ✎ no-hardcode-templates PR9b: the NAE tree — by the role `nae.tree` (the code is given by the server).
   const systemCodes = useSystemRegistryCodes();
   const naeRegistryCode = systemRegistryCode(systemCodes.data, SystemRegistryRole.NaeTree);
   const columns = useMemo(() => listColumns(naeRegistryCode), [naeRegistryCode]);
   const opened: ListRow | undefined = all.find((row) => row.id === panel);
   const hasLists = all.length > 0;
-  // Права решає сервер на кожен список; підказка «лише читання» правдива, тільки коли правити нічого.
+  // Rights are decided by the server for each list; the «read only» hint is true only when there is nothing to edit.
   const canEdit = all.some((row) => row.editable);
 
   return (
@@ -97,12 +97,12 @@ export function ListsPage(): JSX.Element {
           onClearFilters={() => setParams({ q: null, kind: null })}
           clearFiltersLabel={t('filters.clear')}
           onRowClick={(row) => {
-            // ✎ #1243 огляд: поки коди невідомі, спільний список ще може бути деревом НАЕ — нічого не відкриваємо.
+            // ✎ #1243 review: while the codes are unknown, the shared list may still be the NAE tree — we open nothing.
             if (systemCodes.isPending && row.kind === 'shared') return;
             if (naeRegistryCode !== null && row.registryCode === naeRegistryCode) void navigate(PermitsPaths.nae);
             else setParams({ panel: row.id });
           }}
-          // PUI-1: у клітинках немає посилання на шторку - рядок мусить відкриватися клавіатурою (Tab -> Enter/Space).
+          // PUI-1: the cells have no link to the drawer - the row must open from the keyboard (Tab -> Enter/Space).
           rowFocusable
           rowLabel={(row) => row.name}
         />

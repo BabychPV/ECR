@@ -3,8 +3,8 @@ import type { PatchCellsRequest, PatchCellsResponse, TableSliceDto } from '@/api
 import { applyPatchToSlice } from '../sliceApply';
 
 /**
- * AN-162: PATCH повертає `rowVersions` лише зачеплених рядків. Рядок, якого немає у відповіді, ЗБЕРІГАЄ свою версію
- * (мапа зливається, а не замінюється) - інакше наступна правка того рядка пішла б без `baseVersion`.
+ * AN-162: PATCH returns `rowVersions` only for the affected rows. A row absent from the response KEEPS its version
+ * (the map is merged, not replaced); otherwise the next edit of that row would go without `baseVersion`.
  */
 function row(rowKey: string, rowVersion: string): TableSliceDto['rows'][number] {
   return { rowKey, ordinal: 1, rowKind: 'Static', label: null, rowVersion, cells: { C1: 1 }, isOrphaned: false } as TableSliceDto['rows'][number];

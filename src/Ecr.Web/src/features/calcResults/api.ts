@@ -1,11 +1,11 @@
 import { apiEnqueue, apiFetch, EcrApiError, type AcceptedJob } from '@/api/client';
 import type { components } from '@/api/schema';
 
-/** Зведення «Calculation results» за рік (`GET /documents/{id}/calculation-results/year/summary`). */
+/** "Calculation results" summary for a year (`GET /documents/{id}/calculation-results/year/summary`). */
 export type CalculationYearSummary = components['schemas']['CalculationYearSummaryDto'];
 export type CalculationYearTable = components['schemas']['CalculationYearTableSummaryDto'];
 export type CalculationYearMonth = components['schemas']['CalculationYearMonthDto'];
-/** Сторінка виходів таблиці (`GET …/year/rows`): індекси рядків — у переліки ЦІЄЇ сторінки. */
+/** A page of table outputs (`GET …/year/rows`): row indexes — into the lists of THIS page. */
 export type CalculationYearRows = components['schemas']['CalculationYearRowsDto'];
 export type CalculationYearRow = components['schemas']['CalculationYearRowDto'];
 export type CalculationYearEquipment = components['schemas']['CalculationYearEquipmentDto'];
@@ -15,35 +15,35 @@ export type CalculationYearUnit = components['schemas']['CalculationYearUnitDto'
 export type CalculationYearColumn = components['schemas']['CalculationYearColumnDto'];
 export type CalculationYearExportRequest = components['schemas']['CalculationYearExportRequest'];
 
-/** Розкладка книги експорту. */
+/** Export workbook layout. */
 export type ExportLayout = 'pivot' | 'long';
 
-/** Розмір сторінки рядків таблиці. */
+/** Table row page size. */
 export const PageSize = 200;
 
-/** Фільтри екрана — ті самі, що й на сервері (`CalculationYearFilter`). */
+/** Screen filters — the same as on the server (`CalculationYearFilter`). */
 export interface ResultFilters {
   readonly query: string;
-  /** `sheetDefId` (рядком) або порожньо. */
+  /** `sheetDefId` (as a string) or empty. */
   readonly sheet: string;
-  /** Код методології; `formula` — формули шаблону; порожньо — усі. */
+  /** Methodology code; `formula` — template formulas; empty — all. */
   readonly methodology: string;
-  /** Код речовини або порожньо. */
+  /** Substance code or empty. */
   readonly substance: string;
   readonly problemsOnly: boolean;
 }
 
 export const NoFilters: ResultFilters = { query: '', sheet: '', methodology: '', substance: '', problemsOnly: false };
 
-/** Код «методології» для формул шаблону у фільтрі. */
+/** The "methodology" code for template formulas in the filter. */
 export const FormulaMethodology = 'formula';
 
-/** Чи фільтри щось відсікають. */
+/** Whether the filters cut anything off. */
 export function isFiltered(filters: ResultFilters): boolean {
   return filters.query.trim() !== '' || filters.sheet !== '' || filters.methodology !== '' || filters.substance !== '' || filters.problemsOnly;
 }
 
-/** Параметри запиту з фільтрів (порожні не передаються — той самий ключ кешу, та сама адреса). */
+/** Query parameters from the filters (empty ones are not passed — the same cache key, the same URL). */
 export function filterParams(filters: ResultFilters): URLSearchParams {
   const params = new URLSearchParams();
   if (filters.query.trim() !== '') params.set('q', filters.query.trim());
@@ -54,9 +54,9 @@ export function filterParams(filters: ResultFilters): URLSearchParams {
   return params;
 }
 
-// ⚠ Адреси — повними літералами (сторож EndpointCoverageTests шукає шлях від `/api/v1` до кінця рядка шаблону).
+// ⚠ URLs as full literals (the EndpointCoverageTests guard looks for the path from `/api/v1` to the end of the template string).
 
-/** Зведення: місяці, таблиці з лічильниками, варіанти фільтрів — без чисел (кілобайти навіть для Land). */
+/** Summary: months, tables with counters, filter options — without numbers (kilobytes even for Land). */
 export function fetchCalculationYearSummary(
   documentId: number,
   year: number,
@@ -70,9 +70,9 @@ export function fetchCalculationYearSummary(
 }
 
 /**
- * Сторінка виходів таблиці `table` (ключ зі зведення) після курсора `cursor` (`nextCursor` попередньої сторінки;
- * `null` — перша). ⚠ Курсор, виданий до перерахунку чи з іншими фільтрами, сервер відхиляє 422 — таблицю тоді читають
- * з першої сторінки (`isStaleCursor`).
+ * A page of outputs of table `table` (key from the summary) after cursor `cursor` (`nextCursor` of the previous page;
+ * `null` — the first). ⚠ A cursor issued before a recalculation or with different filters is rejected by the server with 422 — the table is then read
+ * from the first page (`isStaleCursor`).
  */
 export function fetchCalculationYearRows(
   documentId: number,
@@ -91,14 +91,14 @@ export function fetchCalculationYearRows(
   );
 }
 
-/** Чи відмова сторінки — курсор, виданий з іншого набору рядків (422 на запиті з курсором): читати таблицю з початку. */
+/** Whether a page refusal is a cursor issued from another row set (422 on a request with a cursor): read the table from the start. */
 export function isStaleCursor(error: unknown, cursor: string | null): boolean {
   return cursor !== null && error instanceof EcrApiError && error.problem.status === 422;
 }
 
 /**
- * Ставить книгу огляду в чергу; файл забирається тим самим `GET …/export/{exportId}`, що й книга документа.
- * «Як відфільтровано» — ті самі фільтри, що й на екрані (сервер застосовує їх до всього документа).
+ * Queues the overview workbook; the file is picked up by the same `GET …/export/{exportId}` as the document workbook.
+ * "As filtered" — the same filters as on screen (the server applies them to the whole document).
  */
 export function enqueueCalculationYearExport(
   documentId: number,
@@ -122,7 +122,7 @@ export function enqueueCalculationYearExport(
   return apiEnqueue(`/api/v1/documents/${String(documentId)}/calculation-results/year/export`, request);
 }
 
-/** Адреса готової книги (той самий маршрут, що й експорт документа). */
+/** URL of the finished workbook (the same route as the document export). */
 export function exportDownloadHref(documentId: number, exportId: string): string {
   return `/api/v1/documents/${String(documentId)}/export/${encodeURIComponent(exportId)}`;
 }

@@ -36,7 +36,7 @@ import './airCard.css';
 
 type View = 'sources' | 'totals';
 
-/** Колонки, додані до таблиць, і правка рядків (`null` — без права запису або картка без довідників). */
+/** Columns added to the tables and row edits (`null` — no write right or a card without registries). */
 interface CardContext {
   readonly sourceColumns: readonly AirAddedColumn[];
   readonly substanceColumns: readonly AirAddedColumn[];
@@ -89,7 +89,7 @@ function EditButton({ label, onClick }: { readonly label: string; readonly onCli
 
 function SubstancesTable({ source, id, context }: { readonly source: AirSource; readonly id: string; readonly context: CardContext }): JSX.Element {
   const { substanceColumns, lang, onEditSubstance } = context;
-  // Групування тисяч — одне на стовпець (картка number-format-consistent).
+  // Thousands grouping — one per column (card number-format-consistent).
   const rows = source.substances;
   const g = {
     gs: groupingOf(rows, (row) => row.gramsPerSecond),
@@ -148,9 +148,9 @@ function SubstancesTable({ source, id, context }: { readonly source: AirSource; 
 function SourcesTable({ sources, context }: { readonly sources: readonly AirSource[]; readonly context: CardContext }): JSX.Element {
   const { sourceColumns, lang, onEditSource, scopeNames } = context;
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  // Перший стовпчик (розкриття) лишається порожнім у рядку речовин; решта — під таблицю речовин.
+  // The first column (expand) stays empty in the substance row; the rest — under the substance table.
   const spanned = 13 + sourceColumns.length + (onEditSource === null ? 0 : 1);
-  // Групування тисяч — одне на стовпець (картка number-format-consistent).
+  // Thousands grouping — one per column (card number-format-consistent).
   const g = useMemo(
     () => ({
       quantity: groupingOf(sources, (row) => row.quantity),
@@ -439,14 +439,14 @@ function Card({ data, permitId, mayImport }: { readonly data: AirLimitsPermit; r
 export interface AirLimitsTabProps {
   readonly permitId: number;
   /**
-   * Право `Registry.EditData` і не симуляція: без нього кнопки імпорту й «Edit» рядків немає (екран лише читає).
+   * The `Registry.EditData` right and not simulation: without it there are no import buttons and row "Edit" (the screen only reads).
    */
   readonly mayImport: boolean;
 }
 
 /**
- * Вкладка «Air limits» картки дозволу (макет «Permit»): джерела (НАЕ) з розкривними речовинами, підсумки по речовинах,
- * пошук, «Import from Excel…».
+ * "Air limits" tab of the permit card (layout "Permit"): sources (NAE) with expandable substances, totals by substance,
+ * search, "Import from Excel…".
  */
 export function AirLimitsTab({ permitId, mayImport }: AirLimitsTabProps): JSX.Element {
   const query = useAirLimits(permitId);

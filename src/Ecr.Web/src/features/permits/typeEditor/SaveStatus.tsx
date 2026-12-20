@@ -3,25 +3,25 @@ import { Anchor, Text } from '@mantine/core';
 import { language, t } from '@/shared/i18n';
 import type { SaveState } from './editorContext';
 
-/** Час «ГГ:ХХ» мовою користувача. */
+/** Time "HH:MM" in the user's language. */
 export function clockTime(at: Date): string {
   return at.toLocaleTimeString(language(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 }
 
 export interface SaveStatusProps {
   readonly save: SaveState;
-  /** Остання зміна на сервері (для стану «спокій»). */
+  /** Last change on the server (for the "idle" state). */
   readonly updatedAt: string | null;
-  /** Скільки вад не дають зберегти (див. `validateDraft`). */
+  /** How many defects prevent saving (see `validateDraft`). */
   readonly problemCount: number;
   readonly onRetry: () => void;
   readonly onReload: () => void;
 }
 
 /**
- * Рядок стану збереження у шапці (мокап: «N unpublished changes» / «Saved HH:MM»): `role="status"`,
- * тож зміни озвучуються ввічливо. Стани — з `useTypeEditor`: правка чекає, іде запит, збережено,
- * не вдалось (з «Retry»), конфлікт (з «Reload»).
+ * Save status line in the header (mockup: "N unpublished changes" / "Saved HH:MM"): `role="status"`,
+ * so changes are announced politely. States — from `useTypeEditor`: an edit waits, a request is in flight, saved,
+ * failed (with "Retry"), conflict (with "Reload").
  */
 export function SaveStatus({ save, updatedAt, problemCount, onRetry, onReload }: SaveStatusProps): JSX.Element {
   let text: string;

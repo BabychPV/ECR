@@ -1,69 +1,69 @@
 import type { ColumnDto } from '@/api/types';
 import { formatDate, formatLocale, normalizeDecimal } from '@/shared/format';
-// ⚠ Глибокий імпорт рівно на одну функцію, і це названо, а не сховано:
-// `formatDecimal` з'явився в `shared/format/number.ts` цією ж роботою, а
-// дописати його в бар'єл (`shared/format/index.ts`) не можна — файл поза
-// переліком дозволених на запис, бо його того ж дня правила сусідня сесія.
-// Правило теки дотримано по суті: `Intl` лишився всередині `shared/format`,
-// сюди приходить готова функція. Рядок у бар'єл — перший пункт «далі».
+// ⚠ Deep import for exactly one function, and this is stated openly rather than hidden:
+// `formatDecimal` appeared in `shared/format/number.ts` in this same piece of work, and
+// it cannot be added to the barrel (`shared/format/index.ts`) because that file is outside
+// the list of files allowed for writing; a neighbouring session edited it the same day.
+// The folder rule is kept in substance: `Intl` stays inside `shared/format`,
+// and a ready-made function comes here. The barrel line is the first "next" item.
 import { displayPaddingOf, formatDecimal } from '@/shared/format/number';
 
 /**
- * Значення комірки, коли `decimal` приходить РЯДКОМ (коміт `e470777a`).
+ * Cell value when `decimal` arrives as a STRING (commit `e470777a`).
  *
- * ⛔ Що саме зламалося й чому компілятор мовчить. `RowDto.cells` типізовані як
- * `{ [key: string]: unknown }` — контракт навмисно не обіцяє типу, бо тип
- * комірки задає КОЛОНКА, а не схема. Тому перехід `decimal` з JSON-числа на
- * JSON-рядок не дає ЖОДНОЇ помилки `tsc`: усе, що раніше отримувало `5`, тепер
- * отримує `"5.0000000000"` і компілюється так само. Наслідки — рантаймні.
+ * ⛔ What exactly broke and why the compiler is silent. `RowDto.cells` is typed as
+ * `{ [key: string]: unknown }` - the contract deliberately promises no type, because the
+ * cell type is set by the COLUMN, not by the schema. So the switch of `decimal` from a JSON number to a
+ * JSON string produces NO `tsc` error: everything that used to receive `5` now
+ * receives `"5.0000000000"` and compiles the same way. The consequences are runtime ones.
  *
- * ⛔ Канон десяткового рядка сюди ІМПОРТУЄТЬСЯ (`shared/format/decimal.ts`,
- * `d9e75a82`), а не пишеться вдруге. Другий нормалізатор поруч із першим
- * розійшовся б із ним, і розходження двох копій одного правила — це рівно той
- * клас дефектів, який цей перехід і виправляє.
+ * ⛔ The decimal string canon is IMPORTED here (`shared/format/decimal.ts`,
+ * `d9e75a82`), not written a second time. A second normalizer next to the first one
+ * would drift from it, and divergence between two copies of one rule is exactly the
+ * class of defects this switch fixes.
  *
- * ⚠ Модуль ЧИСТИЙ: рівність значень і формат показу не залежать від сітки, а
- * сітка в jsdom важка. Перевіряються вони без жодного рендера.
+ * ⚠ The module is PURE: value equality and display format do not depend on the grid, and
+ * the grid is heavy in jsdom. They are verified without any render.
  */
 
 /**
- * Десятковий канон для значення комірки, яке типізоване як `unknown`.
+ * Decimal canon for a cell value typed as `unknown`.
  *
- * ⚠ `normalizeDecimal` приймає рядок — і правильно робить, бо описує ДРІТ. Але
- * в комірці законно лежить і число: `Int` та `Lookup` їдуть числами й після
- * переходу, а старіший сервер міг прислати число й для `decimal`. Зведення
- * `number` → рядок робиться тут, в одному місці, а не в кожному викликачі.
+ * ⚠ `normalizeDecimal` accepts a string - and rightly so, since it describes the WIRE. But
+ * a cell can legitimately hold a number too: `Int` and `Lookup` travel as numbers even after
+ * the switch, and an older server could send a number for `decimal` as well. The
+ * `number` -> string conversion is done here, in one place, not in every caller.
  */
 function decimalOf(value: unknown): string | null {
   if (typeof value === 'string') return normalizeDecimal(value);
 
-  // ⚠ `String(1e-7)` дає `'1e-7'`, і `normalizeDecimal` таке свідомо відхиляє
-  // (`decimal.ToString` інваріантною культурою експоненти не друкує). Отже
-  // відповідь буде `null` — «не десяткове», і викликач покаже значення як є.
-  // Це не втрата: до переходу сітка малювала рівно `String(value)`.
+  // ⚠ `String(1e-7)` gives `'1e-7'`, and `normalizeDecimal` deliberately rejects that
+  // (`decimal.ToString` with the invariant culture does not print exponents). So
+  // the answer is `null` - "not a decimal", and the caller shows the value as is.
+  // This is not a loss: before the switch the grid drew exactly `String(value)`.
   if (typeof value === 'number' && Number.isFinite(value)) return normalizeDecimal(String(value));
 
   return null;
 }
 
 /**
- * Чи два значення комірки — ОДНЕ І ТЕ САМЕ значення.
+ * Whether two cell values are the SAME value.
  *
- * ⛔ Порівняння ЗНАЧЕННЯ, не тексту й не посилання. `5`, `'5'` і
- * `'5.0000000000'` — одне число, записане трьома способами, і всі три
- * приходять у цю систему легально: перше — колонки `Int`/`Lookup` та старіший
- * сервер, друге — те, що клієнт щойно надіслав, третє — те, що сервер повернув
- * у масштабі колонки. Текстове порівняння відповіло б «різні» на всі три пари,
- * і тоді «змінилося / не змінилося» означало б «змінилося» ЗАВЖДИ: комірка
- * отримувала б позначку незбереженої правки на порожньому місці й не втрачала
- * б її ніколи.
+ * ⛔ A comparison of the VALUE, not of text or reference. `5`, `'5'` and
+ * `'5.0000000000'` are one number written three ways, and all three
+ * arrive in this system legitimately: the first from `Int`/`Lookup` columns and an older
+ * server, the second is what the client just sent, the third is what the server returned
+ * at the column scale. A text comparison would answer "different" for all three pairs,
+ * and then "changed / not changed" would mean "changed" ALWAYS: a cell
+ * would get an unsaved-edit mark on an empty spot and never lose
+ * it.
  *
- * ⚠ `null` і `undefined` зведені: «ключа немає» і «ключ зі значенням `null`»
- * різняться в контракті (`R-B4`), але не в питанні «чи змінилося значення» —
- * цю різницю несе окремий прапорець `isEmpty`, а не сама рівність.
+ * ⚠ `null` and `undefined` are merged: "no key" and "key with value `null`"
+ * differ in the contract (`R-B4`), but not for the question "has the value changed" -
+ * that difference is carried by a separate `isEmpty` flag, not by equality itself.
  *
- * ⚠ Нечислові значення порівнюються `Object.is`: рядок, булеве і дата — це
- * рівно те, чим вони приїхали, і жодної нормалізації вони не потребують.
+ * ⚠ Non-numeric values are compared with `Object.is`: a string, a boolean and a date are
+ * exactly what they arrived as, and need no normalization.
  */
 export function sameCellValue(left: unknown, right: unknown): boolean {
   const a = left ?? null;
@@ -74,33 +74,33 @@ export function sameCellValue(left: unknown, right: unknown): boolean {
   const decimalA = decimalOf(a);
   const decimalB = decimalOf(b);
 
-  // ⛔ «Одне число, друге ні» — це РІЗНІ значення, а не привід порівняти їх
-  // текстом: `'н/д'` і `0` не мають ставати однаковими через `String()`.
+  // ⛔ "One is a number, the other is not" means DIFFERENT values, not a reason to compare them
+  // as text: `'н/д'` and `0` must not become equal through `String()`.
   if (decimalA !== null || decimalB !== null) return decimalA === decimalB;
 
   return Object.is(a, b);
 }
 
 /**
- * Чи колонка ТЕКСТОВА (`CellDataType.String`): її значення — код, а не число.
+ * Whether the column is TEXT (`CellDataType.String`): its value is a code, not a number.
  */
 export function isTextColumnType(dataType: string | undefined): boolean {
   return dataType === 'String';
 }
 
 /**
- * Рівність значень комірки З УРАХУВАННЯМ типу колонки (`G1-06`).
+ * Cell value equality TAKING THE COLUMN TYPE INTO ACCOUNT (`G1-06`).
  *
- * ⛔ `sameCellValue` зводить до десяткового канону БУДЬ-ЯКИЙ рядок, що схожий
- * на число, — і для текстової колонки це неправда: КВЕД `01.10`, договір
- * `0012`, індекс `01001` — коди, а не числа. `0012`→`12`, `1.10`→`1.1`,
- * `5`→`5.0` ставали «без змін»: правка не потрапляла ні у сховище, ні в PATCH,
- * а сітка показувала нове значення, якого на сервері немає. Тут текстова
- * колонка порівнює рядки ДОСЛІВНО; числові, довідникові й логічні — як і
- * раніше, за значенням; дата — за календарною датою.
+ * ⛔ `sameCellValue` reduces ANY string that looks like a number to the decimal canon,
+ * and for a text column that is wrong: KVED `01.10`, contract
+ * `0012`, postal index `01001` are codes, not numbers. `0012`->`12`, `1.10`->`1.1`,
+ * `5`->`5.0` became "unchanged": the edit reached neither the store nor the PATCH,
+ * and the grid showed a new value that does not exist on the server. Here a text
+ * column compares strings VERBATIM; numeric, lookup and boolean columns work as
+ * before, by value; a date by calendar date.
  *
- * @param dataType `undefined` — тип невідомий (колонки немає в зрізі): тоді
- * правило попереднє, `sameCellValue`.
+ * @param dataType `undefined` - the type is unknown (the column is not in the slice): then
+ * the earlier rule applies, `sameCellValue`.
  */
 export function sameColumnValue(dataType: string | undefined, left: unknown, right: unknown): boolean {
   if (dataType === 'Date') return sameDateValue(left, right);
@@ -115,16 +115,16 @@ export function sameColumnValue(dataType: string | undefined, left: unknown, rig
 }
 
 /**
- * Значення комірки для МАШИНИ: буфер обміну, перелік у діалозі, журнал.
+ * Cell value for the MACHINE: clipboard, list in a dialog, log.
  *
- * ⛔ Не `formatDecimal`: тут не можна ні групувати розряди, ні міняти
- * десятковий роздільник. Ctrl+C віддає текст, який Excel має прочитати назад
- * як число, а `1 234,5` він в en-локалі прочитає як текст — тобто копія
- * перестала б бути копією.
+ * ⛔ Not `formatDecimal`: here digits must not be grouped and the
+ * decimal separator must not be changed. Ctrl+C hands over text that Excel must read back
+ * as a number, and Excel in the en locale would read `1 234,5` as text - so the copy
+ * would stop being a copy.
  *
- * ⚠ Але й не `String(value)`: після переходу на рядок це віддавало б у буфер
- * `5.0000000000` замість `5` — формально те саме число, фактично десять зайвих
- * нулів у кожній комірці аркуша замовника.
+ * ⚠ But not `String(value)` either: after the switch to strings that would put
+ * `5.0000000000` into the clipboard instead of `5` - formally the same number, in practice ten extra
+ * zeros in every cell of the customer's sheet.
  */
 export function cellText(value: unknown): string {
   if (value === null || value === undefined) return '';
@@ -133,35 +133,35 @@ export function cellText(value: unknown): string {
 }
 
 /**
- * Значення комірки, як його отримує РЕДАКТОР (`U-24`).
+ * Cell value as the EDITOR receives it (`U-24`).
  *
- * ⛔ Заміряно на живому стенді: на екрані `610.5291`, а подвійний клік
- * відкривав поле з `610.5291000000000000` (формат сховища `decimal(34,16)`), і
- * курсор у кінці — тож будь-яке дописування йшло ПІСЛЯ шістнадцяти нулів:
- * `123` дав `931.9250000000000000123`, яке сервер ще й «прийняв». Людина
- * бачила одне число, а редагувала інший запис.
+ * ⛔ Measured on a live stand: the screen showed `610.5291`, while a double click
+ * opened a field with `610.5291000000000000` (storage format `decimal(34,16)`), and
+ * the cursor was at the end - so anything typed went AFTER sixteen zeros:
+ * `123` gave `931.9250000000000000123`, which the server even "accepted". The person
+ * saw one number but edited a different record.
  *
- * ⛔ Канон `normalizeDecimal` — і НІЧОГО більше. Зрізаються лише хвостові
- * нулі та ведучі нулі цілої частини, тобто те саме число іншим записом.
- * Значущий знак понад `scale` (вихід `Formula`/`Calculated`, `U-05`)
- * лишається: тут немає ні округлення, ні `Number`.
+ * ⛔ The `normalizeDecimal` canon - and NOTHING more. Only trailing
+ * zeros and leading zeros of the integer part are trimmed, i.e. the same number written differently.
+ * A significant digit beyond `scale` (output of `Formula`/`Calculated`, `U-05`)
+ * stays: there is neither rounding nor `Number` here.
  *
- * ⚠ БЕЗ групування розрядів і без доповнення нулями до `scale`, хоч показ
- * (`cellDisplay`) має обидва: роздільник тисяч у полі вводу — символ, який
- * людина мусить обходити курсором і який `coerce` прочитав би як десяткову
- * кому (`1,234` → `1.234`); а нулі формату — рівно та сама вада, лише коротша.
+ * ⚠ WITHOUT digit grouping and without padding with zeros to `scale`, although the display
+ * (`cellDisplay`) has both: a thousands separator in an input field is a character that
+ * the person has to move the cursor around and that `coerce` would read as a decimal
+ * comma (`1,234` -> `1.234`); and the format zeros are exactly the same flaw, just shorter.
  *
- * ⚠ Число (`Int` їде JSON-числом) і недесятковий рядок (`'н/д'`, якого
- * сервер ще не відхилив) лишаються як є: оператор редагує те, що ввів.
- * Нечислові колонки не чіпаються взагалі.
+ * ⚠ A number (`Int` travels as a JSON number) and a non-decimal string (`'н/д'`, which the
+ * server has not rejected yet) stay as they are: the operator edits what they entered.
+ * Non-numeric columns are not touched at all.
  *
- * ⚠ Запису це не породжує: `captureEdit` звіряє введене з коміркою ЗРІЗУ
- * через `sameCellValue`, тож `610.5291` проти `610.5291000000000000` —
- * «не змінилося», і PATCH не йде.
+ * ⚠ This does not create a write: `captureEdit` compares the input with the cell from the SLICE
+ * via `sameCellValue`, so `610.5291` against `610.5291000000000000` is
+ * "unchanged", and no PATCH is sent.
  */
 export function editorValueOf(value: unknown, column: ColumnDto): unknown {
-  // ⚠ Дата — без години опівночі сховища: поле редактора з
-  // `2026-09-15T00:00:00` читається як дата-і-час, а колонка — лише дата.
+  // ⚠ A date - without the storage midnight time: an editor field with
+  // `2026-09-15T00:00:00` is read as a date-time, while the column is date-only.
   if (column.dataType === 'Date') return dateOnlyOf(value) ?? value;
 
   if (!isNumericColumn(column) || typeof value !== 'string') return value;
@@ -170,21 +170,21 @@ export function editorValueOf(value: unknown, column: ColumnDto): unknown {
 }
 
 /**
- * Типи колонок, чиє значення показується як ЧИСЛО.
+ * Column types whose value is shown as a NUMBER.
  *
- * ⚠ `Formula` і `Calculated` тут поруч із `Decimal` навмисно: їхній результат —
- * той самий `decimal`, що приїжджає тим самим рядком. Помилки вони не додають:
- * значення, яке не є десятковим, `cellDisplay` віддає текстом як є.
+ * ⚠ `Formula` and `Calculated` are deliberately next to `Decimal` here: their result is
+ * the same `decimal` that arrives as the same string. They add no errors:
+ * a value that is not decimal is returned by `cellDisplay` as text as is.
  *
- * ⛔ `Int` доданий (`U-05`), і це виправлення, а не розширення. Ціла колонка
- * малювалася тим, що робить із значення сама сітка, — тобто БЕЗ групування
- * розрядів, — а сусідня десяткова поруч у тому ж рядку групування мала. Дві
- * подачі числа в одній таблиці: `4242` і `4,242`. Оператор читає їх як різні
- * величини рівно тоді, коли колонки вузькі, а чисел багато.
+ * ⛔ `Int` was added (`U-05`), and this is a fix, not an extension. An integer column
+ * was drawn by whatever the grid itself does with a value - i.e. WITHOUT digit
+ * grouping - while the neighbouring decimal in the same row had grouping. Two
+ * presentations of a number in one table: `4242` and `4,242`. The operator reads them as different
+ * quantities exactly when the columns are narrow and there are many numbers.
  *
- * ⚠ `Lookup` сюди НЕ входить, хоч і несе число: у комірці лежить
- * `ValueRegistryEntryId` (`edits.coerce`), і згрупований `1,204` замість
- * назви запису читався б як вимірювання. Її шаблон — `lookupCellDisplay`.
+ * ⚠ `Lookup` is NOT included here, although it carries a number: the cell holds
+ * a `ValueRegistryEntryId` (`edits.coerce`), and a grouped `1,204` instead of the
+ * entry name would be read as a measurement. Its template is `lookupCellDisplay`.
  */
 const NumericColumnTypes: ReadonlySet<string> = new Set([
   'Decimal',
@@ -193,57 +193,57 @@ const NumericColumnTypes: ReadonlySet<string> = new Set([
   'Calculated',
 ]);
 
-/** Чи показувати значення цієї колонки як число (для `cellTemplate` сітки). */
+/** Whether to show this column's value as a number (for the grid's `cellTemplate`). */
 export function isNumericColumn(column: ColumnDto): boolean {
   return NumericColumnTypes.has(column.dataType);
 }
 
 /**
- * Що оператор бачить у комірці.
+ * What the operator sees in the cell.
  *
- * ⛔ Повертає `''` для порожньої комірки — не `'0'`. «Не заповнювали» і «нуль»
- * різняться у звіті регулятора, і показати друге замість першого дорожче за
- * будь-яку зручність.
+ * ⛔ Returns `''` for an empty cell - not `'0'`. "Not filled in" and "zero"
+ * differ in the regulator's report, and showing the second instead of the first costs more than
+ * any convenience.
  *
- * ⚠ Локаль — продукту (`shared/format`), і другого правила тут не заводиться:
+ * ⚠ The locale is the product's (`shared/format`), and no second rule is introduced here:
  * `en` → `1,234.5`, `ru`/`kk` → `1 234,5`.
  *
- * ⛔ ОДНЕ правило подачі числа на всю таблицю (`U-05`): групування розрядів
- * локаллю плюс НЕ МЕНШЕ `scale` знаків після коми. Воно однакове для значення
- * зі сховища, для щойно введеного (`pendingStore` кладе рядок у ту саму
- * модель) і для рядка підсумків (`gridTotals` кладе суму в ту саму модель, і
- * шаблон у колонки один). Доти в одній таблиці співіснували три подачі, і
- * причини були різні: ціла колонка не мала шаблону взагалі, а показ
- * десяткової ще й ОБРІЗАВ значення до `scale`.
+ * ⛔ ONE number presentation rule for the whole table (`U-05`): digit grouping by
+ * locale plus AT LEAST `scale` decimal places. It is the same for a value
+ * from the store, for a freshly entered one (`pendingStore` puts a string into the same
+ * model) and for the totals row (`gridTotals` puts the sum into the same model, and
+ * the column has one template). Until then three presentations coexisted in one table, and
+ * the causes were different: an integer column had no template at all, and the decimal
+ * display also TRUNCATED the value to `scale`.
  *
- * ⛔ Обрізання прибрано (`✎ 2026-09-23`, уточнення координатора), і це
- * скасовує рішення від 2026-09-22 «рівно N знаків — це й округлення показу».
- * Підстава — не смак, а перевірка сервера: масштаб звіряється в
- * `ColumnDef.Validate` п. 7 ПІД УМОВОЮ `DataType == CellDataType.Decimal`,
- * тобто значення десяткової колонки, довше за `scale`, сервер узагалі не
- * приймає (`ECR-CELL-0422`) — там округлення показу нічого не робило. А для
- * `Formula`/`Calculated` цієї перевірки немає: вихід рахується з масштабом
- * ПРИВ'ЯЗКИ методології (`NumericPolicy.RoundOutput`, `binding.OutputScales`),
- * який не зобов'язаний дорівнювати `Scale` колонки-приймача. Отже округлення
- * показу спрацьовувало РІВНО там, де знаки справжні, — і ховало їх. Для даних
- * про викиди втрата значущого знака гірша за негарний стовпець.
+ * ⛔ The truncation is removed (`✎ 2026-09-23`, coordinator's clarification), and this
+ * overrides the 2026-09-22 decision "exactly N digits - that is also the display rounding".
+ * The basis is not taste but a server check: the scale is verified in
+ * `ColumnDef.Validate` item 7 UNDER THE CONDITION `DataType == CellDataType.Decimal`,
+ * i.e. a value of a decimal column longer than `scale` is not accepted by the server at all
+ * (`ECR-CELL-0422`) - there display rounding did nothing. But for
+ * `Formula`/`Calculated` there is no such check: the output is computed with the scale of the methodology
+ * BINDING (`NumericPolicy.RoundOutput`, `binding.OutputScales`),
+ * which is not obliged to equal the `Scale` of the receiving column. So display rounding
+ * acted EXACTLY where the digits are real - and hid them. For emissions data
+ * the loss of a significant digit is worse than an ugly column.
  *
- * ⚠ Тому `scale` тут — НИЖНЯ межа подачі (доповнення нулями, як формат
- * комірки в Excel), а не верхня. Значення, довше за оголошений масштаб, — це
- * розбіжність даних і оголошення; воно лишається видимим повністю, і саме
- * тому його видно кому треба.
+ * ⚠ So `scale` here is the LOWER bound of the presentation (padding with zeros, like a cell
+ * format in Excel), not the upper one. A value longer than the declared scale is a
+ * mismatch between data and declaration; it stays fully visible, and that is
+ * why whoever needs to see it, sees it.
  *
- * ⚠ Нечислове значення в числовій колонці показується ТЕКСТОМ як є. Так у
- * сітку потрапляє те, що `coerce()` не розпізнало як число (`'н/д'`): сервер
- * відповість `ECR-CELL-0422`, і до того моменту оператор має бачити саме те,
- * що ввів, а не порожню комірку.
+ * ⚠ A non-numeric value in a numeric column is shown as TEXT as is. This is how what
+ * `coerce()` did not recognize as a number (`'н/д'`) gets into the grid: the server
+ * will answer `ECR-CELL-0422`, and until then the operator must see exactly what
+ * they entered, not an empty cell.
  */
 export function cellDisplay(value: unknown, column: ColumnDto): string {
   if (value === null || value === undefined) return '';
 
-  // ⛔ Дата після перезавантаження показувалась як `2026-09-15T00:00:00` —
-  // сирий запис сховища. Тепер — `formatDate` (`shared/format`), тим самим
-  // форматом, що й решта продукту. Нерозпізнаний текст — як є.
+  // ⛔ A date after reload was shown as `2026-09-15T00:00:00` -
+  // the raw storage record. Now - `formatDate` (`shared/format`), in the same
+  // format as the rest of the product. Unrecognized text - as is.
   if (column.dataType === 'Date') {
     const date = dateOnlyOf(value);
 
@@ -256,14 +256,14 @@ export function cellDisplay(value: unknown, column: ColumnDto): string {
 }
 
 /**
- * `cellDisplay` з пам'яттю на одну колонку (`P2`).
+ * `cellDisplay` with a one-column memo (`P2`).
  *
- * Один і той самий рядок форматується двічі на кожну намальовану комірку
- * (`cellTemplate` і підказка `title` в `cellProperties`) і знову на кожній
- * прокрутці, що повертає комірку у видиму зону. Ключ — сире значення; пам'ять
- * скидається зі зміною локалі (формат залежить від неї) і не росте безмежно.
+ * The same string is formatted twice for every drawn cell
+ * (`cellTemplate` and the `title` hint in `cellProperties`) and again on every
+ * scroll that brings the cell back into the visible area. The key is the raw value; the memo
+ * is reset when the locale changes (the format depends on it) and does not grow without bound.
  *
- * ⚠ Лише для рядків: значення іншого типу (число, дата-об'єкт) рахується напряму.
+ * ⚠ Strings only: values of another type (number, date object) are computed directly.
  */
 export function cellDisplayMemo(column: ColumnDto): (value: unknown) => string {
   let locale = formatLocale();
@@ -292,11 +292,11 @@ export function cellDisplayMemo(column: ColumnDto): (value: unknown) => string {
 const DisplayMemoLimit = 8192;
 
 /**
- * Календарна дата `yyyy-MM-dd` із запису комірки `Date`; `null` — не дата або
- * дата з НЕнульовим часом (її не спрощуємо: це вже інше значення).
+ * Calendar date `yyyy-MM-dd` from a `Date` cell record; `null` - not a date or
+ * a date with a NON-zero time (we do not simplify it: that is already a different value).
  *
- * ⚠ Сервер віддає `DateTime` опівночі (`2026-09-15T00:00:00`), клієнт шле
- * `2026-09-15`; обидва — та сама дата.
+ * ⚠ The server returns `DateTime` at midnight (`2026-09-15T00:00:00`), the client sends
+ * `2026-09-15`; both are the same date.
  */
 export function dateOnlyOf(value: unknown): string | null {
   if (typeof value !== 'string') return null;
@@ -309,11 +309,11 @@ export function dateOnlyOf(value: unknown): string | null {
 const DateOnlyPattern = /^(\d{4}-\d{2}-\d{2})(?:[T ]00:00(?::00(?:\.0+)?)?(?:Z|[+-]00:00)?)?$/;
 
 /**
- * Чи два значення комірки `Date` — та сама дата.
+ * Whether two `Date` cell values are the same date.
  *
- * ⛔ Без цього вихід із редактора без змін (`2026-09-15` проти
- * `2026-09-15T00:00:00` у зрізі) ставав би «правкою» і позначав комірку
- * незбереженою — той самий клас, що й `5` проти `5.0000000000`.
+ * ⛔ Without this, leaving the editor without changes (`2026-09-15` against
+ * `2026-09-15T00:00:00` in the slice) would become an "edit" and mark the cell
+ * as unsaved - the same class as `5` against `5.0000000000`.
  */
 export function sameDateValue(left: unknown, right: unknown): boolean {
   const a = dateOnlyOf(left);

@@ -2,13 +2,13 @@ import type { components } from '@/api/schema';
 import { t } from '@/shared/i18n';
 
 /**
- * ✎ DOCUX (доповнення координатора 26.11, схвалено людиною): «звідки число» в Info інспектора — для обчисленої комірки
- * «Calculated by: <методологія> · step <крок>», для вхідної — «Read by: <методології>» (з «required», коли методологія
- * вимагає значення).
+ * ✎ DOCUX (coordinator's addition 26.11, approved by the person): "where the number comes from" in the inspector Info — for a calculated cell
+ * "Calculated by: <methodology> · step <step>", for an input — "Read by: <methodologies>" (with "required" when the methodology
+ * requires the value).
  *
- * Джерело — зріз (контракт doc-ux-server, D-577): `ColumnDto.calculatedBy[]` / `ColumnDto.readBy[]`
- * `{methodologyCode, methodologyName, step, required}`. Сітка кладе їх у комірку інспектора (`GridFormulaBar`), окремого
- * запиту немає.
+ * Source — a slice (contract doc-ux-server, D-577): `ColumnDto.calculatedBy[]` / `ColumnDto.readBy[]`
+ * `{methodologyCode, methodologyName, step, required}`. The grid puts them into the inspector cell (`GridFormulaBar`), there is no separate
+ * request.
  */
 export type ColumnMethodology = components['schemas']['ColumnMethodologyDto'];
 
@@ -23,7 +23,7 @@ export type CellProvenance =
 
 const nameOf = (m: ColumnMethodology): string => (m.methodologyName.trim() !== '' ? m.methodologyName : m.methodologyCode);
 
-/** Колонка зрізу → модель; нічого сказати — `null` (рядків немає, а не «—»). */
+/** Slice column → model; nothing to say — `null` (no rows, rather than "—"). */
 export function provenanceFrom(source: ProvenanceSource | null | undefined): CellProvenance | null {
   if (source === null || source === undefined) return null;
   const calculated = source.calculatedBy ?? [];
@@ -38,7 +38,7 @@ export function provenanceFrom(source: ProvenanceSource | null | undefined): Cel
   return readBy.length === 0 ? null : { kind: 'input', readBy };
 }
 
-/** Рядки Info (підпис → значення) — ключі каталогу літералами. */
+/** Info rows (label → value) — catalog keys as literals. */
 export function provenanceLines(provenance: CellProvenance | null): { readonly label: string; readonly value: string }[] {
   if (provenance === null) return [];
   if (provenance.kind === 'calculated') {

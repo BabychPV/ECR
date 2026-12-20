@@ -3,18 +3,18 @@ import type { ColumnDto, RowDto, TableSliceDto } from '@/api/types';
 import { formulaBarModel } from '../formulaBar';
 
 /**
- * Рядок формули (`UI-08`): що саме показується для комірки під курсором.
+ * Formula bar (`UI-08`): what exactly is shown for the cell under the cursor.
  *
- * ⛔ Чому вираз ПЕРЕДАЄТЬСЯ ззовні, а не береться зі зрізу — у шапці
- * `formulaBar.ts`: `ColumnDto` поля виразу не має, а єдиний маршрут, що віддає
- * `FormulaDto.expression`, — це відповідь на `PUT` версії шаблону. Тому тут
- * перевіряються обидві гілки: вираз відомий і вираз невідомий.
+ * ⛔ Why the expression is PASSED IN from outside rather than taken from the slice — see the header of
+ * `formulaBar.ts`: `ColumnDto` has no expression field, and the only route that returns
+ * `FormulaDto.expression` is the response to `PUT` of a template version. So both
+ * branches are checked here: the expression is known and the expression is unknown.
  *
- * ⚠ Індекс колонки береться з масиву `columns`, який отримала сітка, — саме
- * ним RevoGrid і нумерує колонки. Колонка підпису рядків зсуває решту на
- * одиницю, і це перевірено окремим твердженням: без такої перевірки рядок
- * формули показував би сусідню колонку рівно на тих таблицях, де підписи є,
- * тобто на всіх формах із фіксованими рядками.
+ * ⚠ The column index is taken from the `columns` array that the grid received — it is what
+ * RevoGrid uses to number columns. The row-label column shifts the rest by
+ * one, and this is verified by a separate assertion: without such a check the formula bar
+ * would show the neighbouring column exactly on the tables that have labels,
+ * i.e. on all forms with fixed rows.
  */
 
 function column(overrides: Partial<ColumnDto> = {}): ColumnDto {
@@ -51,10 +51,10 @@ const Slice: TableSliceDto = {
   cellConfirmations: {},
 };
 
-/** Колонки, як їх бачить сітка: службова колонка підпису перша. */
+/** Columns as the grid sees them: the service label column is first. */
 const GridColumns = [{ prop: '__rowLabel' }, { prop: 'C1' }, { prop: 'F1' }];
 
-/** Модель рядка, як її будує `gridRows`. */
+/** Row model as `gridRows` builds it. */
 const GridRows = [{ __rowKey: 'r1', __rowLabel: 'Діоксид вуглецю', C1: '5.0000000000', F1: '12.5' }];
 
 function ask(
@@ -77,17 +77,17 @@ describe('formulaBarModel: комірка під курсором', () => {
   });
 
   it('колонка підпису рядків комірки не має — рядок формули мовчить', () => {
-    // ⚠ Службова колонка не входить у `slice.columns`, тож її `prop` не має
-    // коду; показувати для неї «значення» означало б назвати підпис даними.
+    // ⚠ The service column is not in `slice.columns`, so its `prop` has no
+    // code; showing a "value" for it would mean calling a label data.
     expect(ask({ rowIndex: 0, columnIndex: 0 })).toBeNull();
   });
 
   it('зсув колонки підпису враховано: індекс 1 — це ПЕРША колонка зрізу', () => {
     /*
-     * ⛔ Мутація, яку це ловить: `slice.columns[focus.columnIndex]` замість
-     * пошуку за `columns[i].prop`. Тоді індекс 1 дав би `F1` — сусідню
-     * колонку, — і рядок формули підписував би значення `C1` заголовком
-     * «Викиди, т» обчислюваної колонки.
+     * ⛔ The mutation this catches: `slice.columns[focus.columnIndex]` instead of
+     * lookup by `columns[i].prop`. Then index 1 would give `F1` — the neighbouring
+     * column — and the formula bar would label the `C1` value with the header
+     * "Emissions, t" of the computed column.
      */
     expect(ask({ rowIndex: 0, columnIndex: 1 })?.columnCode).toBe('C1');
     expect(ask({ rowIndex: 0, columnIndex: 2 })?.columnCode).toBe('F1');
@@ -106,16 +106,16 @@ describe('formulaBarModel: комірка під курсором', () => {
     expect(model?.isCalculated).toBe(false);
     expect(model?.expression).toBeNull();
 
-    // ⛔ `cellText`, а не `cellDisplay`: рядок формули показує ЗАПИС
-    // значення — без групування розрядів і без хвостових нулів масштабу.
+    // ⛔ `cellText`, not `cellDisplay`: the formula bar shows the RECORD of the
+    // value — without digit grouping and without the trailing zeros of the scale.
     expect(model?.value).toBe('5');
   });
 
   it('обчислювана комірка з ВІДОМИМ виразом показує сам вираз', () => {
     /*
-     * ⛔ Це і є мутаційний доказ вимоги «показати саму формулу»: прибери
-     * `expression` з відповіді (чи не передай мапу далі) — і твердження
-     * падає з `expected null to be 'SUM(C1:C10) * CST.GWP_CO2'`.
+     * ⛔ This is the mutation proof of the requirement "show the formula itself": remove
+     * `expression` from the response (or do not pass the map on) — and the assertion
+     * fails with `expected null to be 'SUM(C1:C10) * CST.GWP_CO2'`.
      */
     const model = ask(
       { rowIndex: 0, columnIndex: 2 },
@@ -133,8 +133,8 @@ describe('formulaBarModel: комірка під курсором', () => {
   });
 
   it('обчислювана комірка без виразу лишається обчислюваною — це різні факти', () => {
-    // ⚠ «Виразу не знаємо» не означає «комірка звичайна»: саме на цій
-    // різниці тримається напис `grid.formulaBarNoExpression`.
+    // ⚠ "We do not know the expression" does not mean "the cell is ordinary": the
+    // `grid.formulaBarNoExpression` label rests exactly on this difference.
     const model = ask({ rowIndex: 0, columnIndex: 2 });
 
     expect(model?.isCalculated).toBe(true);
@@ -143,7 +143,7 @@ describe('formulaBarModel: комірка під курсором', () => {
   });
 
   it('вираз із зрізу (`ColumnDto.expression`) показується без окремої мапи (HSE401, 05.11)', () => {
-    // Мутація: прибрати `column.expression` у formulaBarModel - червоний.
+    // Mutation: remove `column.expression` in formulaBarModel - red.
     const withExpression: TableSliceDto = {
       ...Slice,
       columns: [column({ code: 'C1', dataType: 'Formula', expression: "REGFIELD([H_POLL], 'COMPONENT')" })],
@@ -198,7 +198,7 @@ describe('formulaBarModel: комірка під курсором', () => {
   });
 
   it('p3-1110: динамічний рядок без підпису — «row N» (як j6), а не технічний ключ і не порожнеча', () => {
-    // ⛔ Мутація: повернути `String(model[labelProp] ?? row.rowKey)` — під «Freeze columns» знову hex GUID, червоне.
+    // ⛔ Mutation: return `String(model[labelProp] ?? row.rowKey)` — under "Freeze columns" the hex GUID is back, red.
     const key = 'cd2384a26a4b4f0e9c1d2b3a4f5e6d7c';
     const unlabelled: TableSliceDto = { ...Slice, rows: [row('r0', { C1: '2' }, 'Labelled'), row(key, { C1: '1' })] };
 

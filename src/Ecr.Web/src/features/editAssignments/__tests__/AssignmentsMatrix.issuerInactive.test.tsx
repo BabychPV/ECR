@@ -6,8 +6,8 @@ import { AssignmentsMatrix, type MatrixActions } from '../AssignmentsMatrix';
 import { assignment } from './fixture';
 
 /**
- * ✎ access-gaps AC-19: передача вимкненого видавця (R7 — не діє) не ховається: рядок каже це словом, а той, хто видає
- * передачі, бачить кнопку переприв'язки; лише перегляд — позначка без кнопки; активний видавець — нічого.
+ * ✎ access-gaps AC-19: the handover of a disabled issuer (R7 — does not apply) is not hidden: the row says so with a word, and the one who issues
+ * handovers sees the re-bind button; view only — a mark without a button; an active issuer — nothing.
  */
 afterEach(cleanup);
 

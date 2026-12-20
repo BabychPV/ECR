@@ -7,19 +7,19 @@ import { TemplateVersionPage } from '@/pages/admin/TemplateVersionPage';
 import { testTheme } from '@/test/render';
 
 /**
- * Четвертий раунд UX, лінія D — редактор структури версії:
+ * Fourth UX round, line D - the version structure editor:
  *
- * - X-02 (critical): правка колонки стартує з ПОВНОЇ відповіді
- *   `GET …/columns/{code}`, і збереження без правок везе назад одиницю,
- *   точність, значення за замовчуванням — а не `null`, як доти;
- * - R-06/X-01: видалення колонки й правила валідації — лише після
- *   підтвердження;
- * - X-15: правило валідації видаляється з ПЕРЕЛІКУ, а не введеним кодом;
- * - X-33: після публікації «Withdraw from use» з'являється без reload;
- * - R-21: у діалозі правил доступу немає двох сиблінгів з однаковим `key`.
+ * - X-02 (critical): column editing starts from the FULL response of
+ *   `GET …/columns/{code}`, and saving without edits sends back the unit,
+ *   precision, default value - not `null`, as before;
+ * - R-06/X-01: deleting a column and a validation rule - only after
+ *   confirmation;
+ * - X-15: a validation rule is deleted from the LIST, not by an entered code;
+ * - X-33: after publishing, "Withdraw from use" appears without reload;
+ * - R-21: in the access rules dialog there are no two siblings with the same `key`.
  *
- * ⚠ Каталог не вантажиться: `t()` дає `⟦ключ⟧`, і саме за ключами тест шукає
- * кнопки — так він не залежить від англійського тексту.
+ * ⚠ The catalog is not loaded: `t()` gives `⟦key⟧`, and the test looks for
+ * buttons exactly by keys - so it does not depend on the English text.
  */
 
 interface Call {
@@ -76,7 +76,7 @@ function structureDto(): unknown {
   };
 }
 
-/** Повний склад колонки з `GET …/columns/COL` — те, чого структура не несе. */
+/** Full composition of a column from `GET …/columns/COL` - what the structure does not carry. */
 const FullColumn = {
   id: 42,
   code: 'COL',
@@ -221,7 +221,7 @@ function renderPage(): ReturnType<typeof render> {
 }
 
 async function openSheet(): Promise<void> {
-  // UI-36: дерево конструктора відкриває першу таблицю першого аркуша одразу (макет `ctor-columns`).
+  // UI-36: the constructor tree opens the first table of the first sheet right away (mockup `ctor-columns`).
   await screen.findByTestId('ctor-table');
   await screen.findByText('Limit');
 }
@@ -239,12 +239,12 @@ describe('TemplateVersionPage — четвертий раунд UX (лінія D
     fireEvent.click(await screen.findByRole('button', { name: '⟦columns.edit⟧' }));
     const dialog = await screen.findByRole('dialog');
 
-    // Форма чекає `GET …/columns/COL`, а не будує чернетку з бідної структури.
+    // The form waits for `GET …/columns/COL`, and does not build a draft from the poor structure.
     await waitFor(() => expect(sent(calls, 'GET', '/tables/10/columns/COL')).toHaveLength(1));
     const code = await within(dialog).findByLabelText(/columns\.code⟧/);
     expect((code as HTMLInputElement).value).toBe('COL');
 
-    // ⛔ Попередження «Saving will clear them» зникло разом із причиною.
+    // ⛔ The warning "Saving will clear them" disappeared together with its cause.
     expect(within(dialog).queryByText(/columns\.partialDataWarning/)).toBeNull();
 
     const save = await within(dialog).findByRole('button', { name: '⟦columns.save⟧' });
@@ -282,13 +282,13 @@ describe('TemplateVersionPage — четвертий раунд UX (лінія D
     renderPage();
     await openSheet();
 
-    // UI-36: наявні правила — у вкладці «Validation rules» робочої області таблиці.
+    // UI-36: existing rules - in the "Validation rules" tab of the table workspace.
     fireEvent.click(await screen.findByRole('tab', { name: /ctor\.tab\.rules⟧/ }));
 
     const remove = await screen.findByRole('button', { name: /validationRules\.deleteNamed/ });
     expect(screen.getByText('POSITIVE')).toBeDefined();
 
-    // ⛔ Поле «ввести код для видалення» прибрано: поруч із переліком коду вводити ніде.
+    // ⛔ The field "enter the code to delete" is removed: next to the list there is nowhere to enter a code.
     expect(screen.queryAllByLabelText(/validationRules\.code⟧/)).toHaveLength(0);
 
     fireEvent.click(remove);
@@ -308,7 +308,7 @@ describe('TemplateVersionPage — четвертий раунд UX (лінія D
     fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Quarterly release' } });
     fireEvent.click(within(dialog).getByRole('button', { name: '⟦version.publish⟧' }));
 
-    // b4b: «Withdraw» — пункт меню «More» шапки (KIT §1.2).
+    // b4b: "Withdraw" - an item of the header "More" menu (KIT §1.2).
     fireEvent.click(await screen.findByTestId('version-more'));
     expect(await screen.findByRole('menuitem', { name: '⟦version.deprecate⟧' })).toBeDefined();
     await waitFor(() => expect(screen.queryByRole('button', { name: '⟦version.publish⟧' })).toBeNull());
@@ -321,9 +321,9 @@ describe('TemplateVersionPage — четвертий раунд UX (лінія D
 
     fireEvent.click(await screen.findByTestId('version-more'));
     fireEvent.click(await screen.findByRole('menuitem', { name: '⟦periodRules.title⟧' }));
-    // ✎ B145: очікування рендера діалогу правил (CPU, jsdom), не фіксована пауза. Окремо весь тест 0.67–0.71 с; у
-    // повному прогоні Windows під навантаженням кнопка не з'явилась за asyncUtilTimeout 5 с (18.11). Очікування 20 с,
-    // тест 60 с (загальна межа 15 с менша за очікування).
+    // ✎ B145: wait for the rules dialog render (CPU, jsdom), not a fixed pause. The whole test alone is 0.67-0.71 s; in
+    // a full Windows run under load the button did not appear within asyncUtilTimeout 5 s (18.11). Wait 20 s,
+    // test 60 s (the general limit of 15 s is less than the wait).
     await screen.findByRole('button', { name: '⟦periodRules.add⟧' }, { timeout: 20_000 });
 
     const duplicate = errors.mock.calls.some((args) =>

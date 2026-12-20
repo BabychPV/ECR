@@ -1,30 +1,30 @@
 import { Suspense, lazy, useCallback, useState, type ReactNode } from 'react';
 import type { BindingTarget } from './bindingModel';
 
-// ⚠ Окремий чанк: ні конструктор таблиці, ні (згодом) сітка документа не несуть діалогу, доки його не відкрили.
-// Бюджет: чанк сітки вже на стелі 185 КБ — тут лише `lazy`, без статичного імпорту діалогу.
+// ⚠ Separate chunk: neither the table builder nor (later) the document grid carries the dialog until it is opened.
+// Budget: the grid chunk is already at the 185 KB ceiling — only `lazy` here, no static import of the dialog.
 const BindingModal = lazy(async () => ({ default: (await import('./BindingModal')).BindingModal }));
 
 export interface BindingModalHandle {
-  /** Відкриває «Прив'язати до PI…» для рядка/комірки або правку наявної прив'язки. */
+  /** Opens «Bind to PI…» for a row/cell or edits an existing binding. */
   readonly open: (target: BindingTarget) => void;
-  /** Вузол діалогу — покласти будь-де в дереві того, хто відкриває. */
+  /** Dialog node — place it anywhere in the tree of whoever opens it. */
   readonly modal: ReactNode;
 }
 
 export interface BindingModalOptions {
-  /** Прив'язку створено, змінено чи знято (сітка документа перечитує зріз, щоб з'явилася позначка «PI»). */
+  /** A binding was created, changed or removed (the document grid rereads the slice so that the «PI» mark appears). */
   readonly onSaved?: () => void;
 }
 
 /**
- * ✎ D-603 крок 8: точка входу «Прив'язати до PI…» — конструктор таблиці і сітка документа (кнопка панелі сітки для
- * виділеної місячної комірки: `open({ tableDefId, rowKey, columnDefId, monthColumns })`).
+ * ✎ D-603 step 8: entry point of «Bind to PI…» — the table builder and the document grid (the grid panel button for
+ * a selected monthly cell: `open({ tableDefId, rowKey, columnDefId, monthColumns })`).
  */
 export function useBindingModal(options: BindingModalOptions = {}): BindingModalHandle {
   const { onSaved } = options;
   const [state, setState] = useState<{ readonly target: BindingTarget; readonly seq: number } | null>(null);
-  // Кожне відкриття — свіжий стан діалогу (інша комірка не успадковує форму попередньої).
+  // Each opening is a fresh dialog state (another cell does not inherit the previous form).
   const open = useCallback((target: BindingTarget) => setState((prev) => ({ target, seq: (prev?.seq ?? 0) + 1 })), []);
 
   const modal =

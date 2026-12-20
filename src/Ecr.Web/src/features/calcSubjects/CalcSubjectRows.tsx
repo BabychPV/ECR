@@ -8,7 +8,7 @@ import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
 import type { CalcSubjectResults } from './api';
 import { displayUnit, groupResultRows, type RowGroup } from './streamModel';
 
-/** Скільки згрупованих рядків малюється за раз (до 5 000 у періоді; решта — «Показати ще»). */
+/** How many grouped rows are rendered at a time (up to 5 000 in a period; the rest — «Show more»). */
 export const PageSize = 200;
 
 interface CalcSubjectRowsProps {
@@ -17,18 +17,18 @@ interface CalcSubjectRowsProps {
   readonly error: unknown;
   readonly onRetry: () => void;
   readonly caption: string;
-  /** Куди веде «Рядки у Звітних наборах»: вхід і дозвіл рядка показує вʼюха `rpt.cs_<Код>` звітного набору, не цей екран. */
+  /** Where «Rows in Report sets» leads: the row input and permit are shown by the report-set view `rpt.cs_<Code>`, not by this screen. */
   readonly reportDatasetsHref: string;
 }
 
 /**
- * Таблиця «ключ рядка | розраховане» (AC-5; вхід і дозвіл рядка — у Звітних наборах, див. посилання): результати прогону, зведені за ключем рядка джерела; фільтр за
- * ключем чи кодом виходу (з debounce — запиту немає, лише перелік у памʼяті), ліниве малювання DataTable, обрізання понад стелю.
+ * Table «row key | calculated» (AC-5; the row input and permit are in Report sets, see the link): run results grouped by the source row key; filter by
+ * key or output code (debounced — no request, just a list in memory), lazy DataTable rendering, truncation above the ceiling.
  */
 export function CalcSubjectRows({ results, isPending, error, onRetry, caption, reportDatasetsHref }: CalcSubjectRowsProps): JSX.Element {
   const [text, setText] = useState('');
   const [query] = useDebouncedValue(text.trim().toLowerCase(), 300);
-  // ⛔ Сортування ОДИН раз при отриманні результатів (а не в таблиці на кожен набраний символ); таблиця малює лише порцію.
+  // ⛔ Sort ONCE when results arrive (not in the table on every typed character); the table renders only a portion.
   const groups = useMemo(
     () =>
       results === undefined ? undefined : [...groupResultRows(results.items)].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)),

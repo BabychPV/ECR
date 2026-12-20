@@ -4,7 +4,7 @@ import { renderWithMantine } from '@/test/render';
 import { ScriptEditor } from '../ScriptEditor';
 
 /*
- * Підроблений Monaco: перевіряє життєвий цикл і синхронізацію значення, а не малювання.
+ * Fake Monaco: checks the lifecycle and value synchronization, not rendering.
  */
 
 interface FakeEditor {
@@ -85,7 +85,7 @@ describe('F13: ScriptEditor — синхронізація значення і �
     });
     const editor = editors()[0] as FakeEditor;
 
-    // два символи надруковано, поки батько ще рендерить перший
+    // two characters typed while the parent is still rendering the first
     act(() => {
       editor.fire('ab');
       editor.fire('abc');

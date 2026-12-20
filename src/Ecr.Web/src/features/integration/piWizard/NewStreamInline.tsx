@@ -14,17 +14,17 @@ import { createPiStream, fetchPiStreamFromRoles } from '../piWizardApi';
 import { InlineCreateFrame, refusalKey, refusedField, StopEsc } from './InlineCreateFrame';
 import { codeOf, newStreamBody, newStreamMissing, type NewStreamForm } from './inlineCreateModel';
 
-/** Сервер: код потоку зайнятий. */
+/** Server: the stream code is taken. */
 const CodeTakenKey = 'err.ECR-CALC-0409.calcSubjectCodeTaken';
 
 /**
- * «+ New stream» на кроці 3 (варіант A): назва, код і НАЯВНА методологія (людина 13.12: методологію не створюємо тут).
- * «Create» заводить сутність збору (та сама обіцянка, що в «Create» і «Read months» майстра — другої сутності не буде),
- * бере поля потоку з ролей кроку 2 (`GET /sources/{id}/stream-config`) і створює потік (`POST /calc-subjects/streams`).
- * Новий потік вибирається в полі «Stream», решта стану майстра — без змін.
+ * "+ New stream" in step 3 (variant A): name, code and an EXISTING methodology (human 13.12: we do not create a methodology here).
+ * "Create" creates a collection entity (the same promise as in the wizard's "Create" and "Read months" — there will be no second entity),
+ * takes the stream fields from the step 2 roles (`GET /sources/{id}/stream-config`) and creates the stream (`POST /calc-subjects/streams`).
+ * The new stream is selected in the "Stream" field, the rest of the wizard state is unchanged.
  *
- * Право — те саме, що в редакторі потоків: `Integration.Manage` і `Calculation.ManageSourceBinding` (без них варіант A
- * вимкнений ще на картці); відмову сервера видно тут же, у формі.
+ * The right is the same as in the stream editor: `Integration.Manage` and `Calculation.ManageSourceBinding` (without them variant A
+ * is disabled already on the card); a server refusal is visible right here, in the form.
  */
 export function NewStreamInline({
   suggestedCode,
@@ -35,7 +35,7 @@ export function NewStreamInline({
 }: {
   readonly suggestedCode: string;
   readonly suggestedName: string;
-  /** Заводить сутність збору з колонками кроку 2 (або повертає вже заведену). */
+  /** Creates a collection entity with the step 2 columns (or returns the one already created). */
   readonly ensureEntity: () => Promise<number>;
   readonly onCreated: (calcSubjectId: number) => void;
   readonly onCancel: () => void;
@@ -60,7 +60,7 @@ export function NewStreamInline({
       return createPiStream(newStreamBody(roles, form));
     },
     onSuccess: async (stream) => {
-      // Новий потік має з'явитися в переліку до вибору — інакше поле показало б голий Id.
+      // The new stream must appear in the list before selection — otherwise the field would show a bare Id.
       await queryClient.invalidateQueries({ queryKey: queryKeys.calcSubjects.all() });
       if (stream.id !== null) onCreated(stream.id);
     },

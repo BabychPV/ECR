@@ -7,20 +7,20 @@ import { theme } from '@/shared/theme/theme';
 import { showApiError, showDone } from '@/shared/ui/notify';
 
 /**
- * UI-прохід, F8: у хрестика на тості має бути доступне ім'я.
+ * UI pass, F8: the close cross on a toast must have an accessible name.
  *
- * ⛔ Чому цього не бачив набір `accessibility.*.a11y.test.tsx`: `Shell`
- * (`src/test/__tests__/a11yFixtures.tsx`) монтує `MantineProvider`,
- * `QueryClientProvider` і `MemoryRouter` — і жодного `<Notifications />`.
- * Тост у сканованому дереві не з'являється НІКОЛИ, тож axe його кнопки не
- * бачить узагалі. Це не послаблення правила `button-name`, а межа фікстури:
- * сканується те, що змонтовано.
+ * ⛔ Why the `accessibility.*.a11y.test.tsx` suite did not see this: `Shell`
+ * (`src/test/__tests__/a11yFixtures.tsx`) mounts `MantineProvider`,
+ * `QueryClientProvider` and `MemoryRouter` - and no `<Notifications />`.
+ * A toast NEVER appears in the scanned tree, so axe does not see its button at
+ * all. This is not a weakening of the `button-name` rule, but a limit of the fixture:
+ * what is mounted is what is scanned.
  *
- * ⚠ Другу половину F8 — стрілки лічильника `NumberInput` — цей файл не
- * перевіряє навмисно. Mantine 7.15.2 ставить на обидві стрілки
- * `aria-hidden="true"` і `tabIndex={-1}` (`NumberInput.mjs`), тобто з дерева
- * доступності вони вже прибрані: читалка їх не оголошує, і axe правильно їх
- * пропускає. Кнопка поза деревом доступності не потребує імені.
+ * ⚠ The second half of F8 - the `NumberInput` counter arrows - this file deliberately does not
+ * check. Mantine 7.15.2 puts on both arrows
+ * `aria-hidden="true"` and `tabIndex={-1}` (`NumberInput.mjs`), i.e. they are already removed
+ * from the accessibility tree: a reader does not announce them, and axe rightly
+ * skips them. A button outside the accessibility tree does not need a name.
  */
 function show(): void {
   render(
@@ -31,9 +31,9 @@ function show(): void {
 }
 
 /*
- * ⚠ Сховище сповіщень — на рівні МОДУЛЯ, а не компонента: без очистки тост
- * попереднього тесту лишається в ньому й наступний `getByRole` падає на
- * «знайдено два» — тобто тест падав би не на своїй причині.
+ * ⚠ The notification store is at MODULE level, not component level: without cleanup the toast
+ * of the previous test stays in it and the next `getByRole` fails with
+ * "found two" - i.e. the test would fail for the wrong reason.
  */
 beforeEach(() => {
   notifications.cleanQueue();
@@ -52,9 +52,9 @@ describe('Сповіщення: кнопка закриття має ім’я',
       showDone('Документ подано.');
     });
 
-    // ⛔ Головне твердження, і воно ж мутаційний доказ: приберіть
-    // `closeButtonProps` у `shared/ui/notify.ts` — кнопка лишиться на екрані,
-    // але `getByRole('button', { name })` її вже не знайде, бо імені немає.
+    // ⛔ The main assertion, and also the mutation proof: remove
+    // `closeButtonProps` in `shared/ui/notify.ts` - the button stays on screen,
+    // but `getByRole('button', { name })` will no longer find it, because there is no name.
     expect(screen.getByRole('button', { name: 'Close notification' })).toBeDefined();
   });
 
@@ -83,24 +83,24 @@ describe('Сповіщення: кнопка закриття має ім’я',
       showDone('Документ подано.');
     });
 
-    // ⚠ Сторож проти «полагодили ім'я, загубили зміст»: `closeButtonProps`
-    // додається ПОРУЧ із `message`, а не замість нього.
+    // ⚠ A guard against "fixed the name, lost the content": `closeButtonProps`
+    // is added ALONGSIDE `message`, not instead of it.
     expect(screen.getByText('Документ подано.')).toBeDefined();
   });
 
   /**
-   * ⛔ Найважливіше твердження файлу, і воно НЕ про `shared/ui/notify.ts`.
+   * ⛔ The most important assertion of the file, and it is NOT about `shared/ui/notify.ts`.
    *
-   * Одинадцять місць кличуть `notifications.show(...)` повз обгортку
+   * Eleven places call `notifications.show(...)` bypassing the wrapper
    * (`SheetActions.tsx`, `DocumentPage.tsx`, `ExportButton.tsx`,
    * `UserAccessEditor.tsx`, `CreateMappingModal.tsx`, `SourcesPage.tsx`,
-   * `PeriodsPage.tsx`, `SnapshotsPage.tsx`, `GrantsPanel.tsx`). Виправлення
-   * лише в обгортці закрило б два виклики з тринадцяти — і звіт «F8 закрито»
-   * був би неправдою для більшості тостів у застосунку.
+   * `PeriodsPage.tsx`, `SnapshotsPage.tsx`, `GrantsPanel.tsx`). A fix
+   * only in the wrapper would have closed two calls out of thirteen - and the report "F8 closed"
+   * would be untrue for most toasts in the application.
    *
-   * Тому тут `notifications.show` кличеться НАПРЯМУ, а провайдер бере
-   * СПРАВЖНЮ тему застосунку: доводиться, що ім'я приходить із `theme.ts`, а
-   * не з обгортки.
+   * So here `notifications.show` is called DIRECTLY, and the provider takes
+   * the REAL application theme: it proves that the name comes from `theme.ts`, and
+   * not from the wrapper.
    */
   it('F8: тост, показаний повз обгортку, теж має ім’я — воно з теми', async () => {
     render(
@@ -113,8 +113,8 @@ describe('Сповіщення: кнопка закриття має ім’я',
       notifications.show({ message: 'Розрахунок поставлено в чергу.' });
     });
 
-    // ⛔ Мутаційний доказ: приберіть `Notification` із `components` у
-    // `theme.ts` — цей тест падає, а два перші лишаються зеленими.
+    // ⛔ Mutation proof: remove `Notification` from `components` in
+    // `theme.ts` - this test fails, while the first two stay green.
     expect(screen.getByRole('button', { name: 'Close notification' })).toBeDefined();
   });
 });

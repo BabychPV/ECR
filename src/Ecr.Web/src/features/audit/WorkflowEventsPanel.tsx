@@ -22,15 +22,15 @@ import { formatPeriodKey } from '@/shared/format';
 import { humanizeIdentifier } from './auditLabels';
 import './auditTable.css';
 
-/** Дії журналу погодження — ті самі значення, що пише `wf.ApprovalEvent.Action`. */
+/** Approval journal actions — the same values that `wf.ApprovalEvent.Action` writes. */
 const WorkflowActions = ['Submit', 'Approve', 'ApproveStep', 'Reject', 'Reopen', 'Recall'] as const;
 
-/** Довжина коментаря в клітинці: решта — в `title` (повний текст) і в CSV. */
+/** Comment length in a cell: the rest is in `title` (full text) and in the CSV. */
 export const CommentCellMaxChars = 140;
 
-/** Дія словом мовою інтерфейсу; нова дія, якої ще немає в каталозі, — читабельна форма ідентифікатора. */
+/** The action in words in the interface language; a new action not yet in the catalog — a readable form of the identifier. */
 export function workflowActionLabel(action: string): string {
-  // Літерали, а не збирання ключа: сторож каталогу бачить кожен ключ (EndpointCoverageTests).
+  // Literals, not key assembly: the catalog guard sees every key (EndpointCoverageTests).
   switch (action) {
     case 'Submit':
       return t('audit.workflowAction.Submit');
@@ -49,17 +49,17 @@ export function workflowActionLabel(action: string): string {
   }
 }
 
-/** Коментар для клітинки: звичайний текст, обрізаний з «…»; повний — у `title`. */
+/** Comment for a cell: plain text truncated with «…»; the full one is in `title`. */
 export function clippedComment(comment: string): string {
   return comment.length > CommentCellMaxChars ? `${comment.slice(0, CommentCellMaxChars)}…` : comment;
 }
 
 /**
- * Журнал подій погодження аркушів (`wf.ApprovalEvent`) — четверта вкладка екрана аудиту: подання, затвердження,
- * відхилення, повернення, відкликання — з коментарем, автором, часом і аркушем/періодом.
+ * Sheet approval events journal (`wf.ApprovalEvent`) — the fourth tab of the audit screen: submission, approval,
+ * rejection, return, withdrawal — with comment, author, time and sheet/period.
  *
- * ⚠ Будова — як у `SecurityEventsPanel`: вікно приходить від сторінки, порядок — спільний `?sort=`, курсор скидається
- * разом із застосованим фільтром. Коментар — ЗВИЧАЙНИЙ ТЕКСТ (React екранує; жодного HTML), довгий — обрізається.
+ * ⚠ Structure — as in `SecurityEventsPanel`: the window comes from the page, the order is the shared `?sort=`, the cursor is reset
+ * together with the applied filter. The comment is PLAIN TEXT (React escapes; no HTML), a long one is truncated.
  */
 export function WorkflowEventsPanel({ from, to }: { from: string; to: string }): JSX.Element {
   const [action, setAction] = useUrlState('action');
@@ -69,7 +69,7 @@ export function WorkflowEventsPanel({ from, to }: { from: string; to: string }):
   const [sort, setSort] = useAuditSort();
 
   const applied = { from, to, action: appliedAction, changedByUserId: appliedChangedBy, sort, limit: 100 };
-  // ✎ W-3f: курсор — параметр сторінки `useInfiniteQuery`; ключ — застосований фільтр без курсора.
+  // ✎ W-3f: the cursor is a `useInfiniteQuery` page parameter; the key is the applied filter without the cursor.
   const listKey = workflowEventsQuery(applied);
   const events = useWorkflowEventPages(applied);
   const eventPage = useMemo(() => mergePages(events.data?.pages), [events.data]);
@@ -90,7 +90,7 @@ export function WorkflowEventsPanel({ from, to }: { from: string; to: string }):
           miw={200}
           clearable
           label={t('audit.action')}
-          // ✎ P-1124-4: було «Anyone» (ключ автора) над переліком дій.
+          // ✎ P-1124-4: it was «Anyone» (author key) above the actions list.
           placeholder={t('audit.actionAny')}
           data={WorkflowActions.map((value) => ({ value, label: workflowActionLabel(value) }))}
           value={action}
@@ -152,10 +152,10 @@ export function WorkflowEventsPanel({ from, to }: { from: string; to: string }):
                 {page.items.map((event, index) => (
                   <Table.Tr key={`${event.changedAt}:${event.documentId}:${event.sheetDefId}:${index}`}>
                     <Table.Td data-audit-time-cell="">
-                      {/* ✎ P-1124-4: місцевий час читача, 24 год, одним рядком. */}
+                      {/* ✎ P-1124-4: the reader's local time, 24 h, on one line. */}
                       <AuditChangedAt value={event.changedAt} />
                     </Table.Td>
-                    {/* Системний перехід (автора немає) — «Система»; видалений користувач — «користувач #id». */}
+                    {/* A system transition (no author) — «System»; a deleted user — «user #id». */}
                     <Table.Td
                       title={event.changedByUserId === null ? undefined : `#${String(event.changedByUserId)}`}
                       data-audit-author=""
@@ -199,7 +199,7 @@ export function WorkflowEventsPanel({ from, to }: { from: string; to: string }):
               </Table.Tbody>
             </Table>
 
-            {/* ✎ W-3f: сторінки ДОПИСУЮТЬСЯ прокруткою (`InfiniteListFooter`). */}
+            {/* ✎ W-3f: pages are APPENDED by scrolling (`InfiniteListFooter`). */}
             <InfiniteListFooter key={listKey} pager={events} shown={page.items.length} total={page.totalCount} />
           </>
         )}

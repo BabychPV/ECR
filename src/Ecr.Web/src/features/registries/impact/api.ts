@@ -1,41 +1,41 @@
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
-/** Документи відкритих періодів, зачеплені правкою довідника (`GET …/impact`, RT-25). */
+/** Documents of open periods affected by a registry edit (`GET …/impact`, RT-25). */
 export type RegistryImpactResponse = components['schemas']['RegistryImpactResponse'];
 
-/** Один зачеплений документ: період, його стан і методології, через які він залежить. */
+/** One affected document: the period, its state and the methodologies through which it depends. */
 export type RegistryImpactItem = components['schemas']['RegistryImpactItemDto'];
 
 /*
- * ⛔ Адреса записана повністю, а не збирається з помічника: сторож
- * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` шукає літерал `/api/v1/…`.
+ * ⛔ The address is written in full, not assembled from a helper: the guard
+ * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` looks for the literal `/api/v1/…`.
  */
 
 /**
- * Які документи ВІДКРИТИХ періодів залежать від довідника (`Open`/`Grace`).
+ * Which documents of OPEN periods depend on the registry (`Open`/`Grace`).
  *
- * ⛔ Закриті періоди сервер не повертає взагалі. Перерахунок цей виклик не ставить: це лише
- * читання, дію (`recalculate-impacted`) людина вмикає окремо.
+ * ⛔ The server does not return closed periods at all. This call does not queue a recalculation: it is only
+ * a read, the action (`recalculate-impacted`) is enabled by the person separately.
  *
- * ⚠ `total` — кількість зачеплених документів, `items` обрізаний сторінкою; `truncated` — вибірка
- * впертась у стелю сервера, тож справжня кількість більша за `total`.
+ * ⚠ `total` is the number of affected documents, `items` is cut by the page; `truncated` — the sample
+ * hit the server ceiling, so the real number is larger than `total`.
  */
 export function registryImpact(code: string): Promise<RegistryImpactResponse> {
   return apiFetch<RegistryImpactResponse>(`/api/v1/registries/${encodeURIComponent(code)}/impact`);
 }
 
-/** Запуск перерахунку зачеплених: документи з `impact` (`null` — усі доступні) і обов'язкова причина. */
+/** Start of the recalculation of affected: documents from `impact` (`null` — all available) and a mandatory reason. */
 export type RecalculateImpactedRequest = components['schemas']['RecalculateImpactedRequest'];
 
-/** `202`: один `jobId` на весь набір; стан — `GET /api/v1/jobs/{jobId}`. */
+/** `202`: one `jobId` for the whole set; the state — `GET /api/v1/jobs/{jobId}`. */
 export type RecalculateImpactedAccepted = components['schemas']['JobAcceptedResponse'];
 
 /**
- * Ставить перерахунок зачеплених документів у чергу (`POST …/recalculate-impacted`, RT-25).
+ * Queues the recalculation of affected documents (`POST …/recalculate-impacted`, RT-25).
  *
- * ⛔ Перерахунок ніколи не автоматичний (`R-14`): виклик — дія людини над переліком `registryImpact`.
- * Закриті періоди сервер відмовляє `422`; «готово» задачі означає «поставлено», не «перераховано».
+ * ⛔ The recalculation is never automatic (`R-14`): the call is a person's action over the `registryImpact` list.
+ * The server refuses closed periods with `422`; a job being "done" means "queued", not "recalculated".
  */
 export function recalculateImpacted(
   code: string,

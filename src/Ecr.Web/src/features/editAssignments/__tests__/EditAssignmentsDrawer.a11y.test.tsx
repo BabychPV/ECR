@@ -9,7 +9,7 @@ import { Themes } from '@/test/__tests__/a11yFixtures';
 import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { DocumentId, mockServer, type Sent } from './fixture';
 
-/** Доступність шторки «Доступ до редагування» (матриця, подання People, майстер) в обох темах (`ФВ-14.16`). */
+/** Accessibility of the «Edit access» drawer (matrix, People view, wizard) in both themes (`FR-14.16`). */
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -44,7 +44,7 @@ describe('EditAssignmentsDrawer — доступність', { timeout: 120_000 
       expect(wizard, describeViolations(wizard)).toHaveLength(0);
     });
 
-    // P2 10.11: «Додати учасника» — рівні доступу перелік радіо (група з назвою, підпис кожного рівня).
+    // P2 10.11: «Add participant» — access levels as a radio list (a named group, a label for each level).
     it(`${colorScheme}: діалог «Додати учасника» з рівнями доступу — без блокуючих порушень`, async () => {
       mockServer([] as Sent[]);
       render(

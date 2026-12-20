@@ -17,31 +17,31 @@ import { KeyValue } from '@/shared/ui/KeyValue';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
 
-/** Скільки останніх подій показує блок «Latest changes» (макет — три-чотири). */
+/** How many latest events the «Latest changes» block shows (mockup — three or four). */
 export const LatestChangesCount = 3;
 
 interface DocumentQuickLookProps {
-  /** Значення `?panel=` — ідентифікатор документа. */
+  /** Value of `?panel=` — the document identifier. */
   readonly panelId: string;
 
   /**
-   * ✎ 08.11 (огляд координатора, P2 D-466): ПОТОЧНИЙ період проєкту документа (`isCurrent` календаря, `D-77`) — за ним
-   * шторка показує аркуші зі станом і заповненістю, «Can approve now» і «Latest changes» (перелік — лише за рік).
-   * Функція від проєкту: документ поза сторінкою переліку стає відомим (і з ним проєкт) лише після дочитування.
-   * `null` — у проєкту немає поточного періоду (напр. чернетка); `undefined` — календар ще в дорозі.
+   * ✎ 08.11 (coordinator review, P2 D-466): the CURRENT period of the document's project (`isCurrent` of the calendar, `D-77`) — by it
+   * the drawer shows sheets with state and fill level, «Can approve now» and «Latest changes» (the list is only by year).
+   * A function of the project: a document outside the list page becomes known (and its project with it) only after a follow-up read.
+   * `null` — the project has no current period (e.g. a draft); `undefined` — the calendar is still in flight.
    */
   readonly currentPeriodOf: (projectId: number) => number | null | undefined;
 
-  /** Рік переліку — для пояснення «No open period in {year}». */
+  /** List year — for the explanation «No open period in {year}». */
   readonly year: number;
 
-  /** Рядок уже завантаженої сторінки переліку, якщо документ на ній є. */
+  /** Row of the already loaded list page, if the document is on it. */
   readonly document?: DocumentSummary | undefined;
 
   /**
-   * Чи сторінка переліку вже прочиталась. ⚠ Дочитувати документ окремо можна
-   * лише ПІСЛЯ неї: інакше за прямим посиланням `?panel=` кожне відкриття
-   * робило б зайвий запит ще до того, як перелік приїхав.
+   * Whether the list page has already been read. ⚠ The document can be read separately
+   * only AFTER it: otherwise on a direct `?panel=` link every open
+   * would make an extra request before the list arrived.
    */
   readonly listReady: boolean;
 
@@ -49,35 +49,35 @@ interface DocumentQuickLookProps {
 
   readonly documentHref: (documentId: number) => string;
 
-  /** Після закриття (Esc, хрестик, «Close») — щоб сторінка повернула фокус відкривачу. */
+  /** After closing (Esc, cross, «Close») — so the page returns focus to the opener. */
   readonly onClose?: (() => void) | undefined;
 
-  /** ✎ b14: розпочаті періоди проєкту — стан документа за рік (той самий, що на дошці й у лічильниках). */
+  /** ✎ b14: started periods of the project — the document state per year (the same as on the board and in counters). */
   readonly startedOf?: ((projectId: number) => ReadonlySet<number> | undefined) | undefined;
 }
 
 /**
- * Швидкий перегляд документа зі списку (`UI-29`, макет `screens-work.js` →
- * `ctx.panel('*')` на екрані «/», `13-docs-quicklook.png`): аркуші зі станом і
- * заповненістю, хто й коли змінював, три останні переходи; дії «Close» і
+ * Quick view of a document from the list (`UI-29`, mockup `screens-work.js` →
+ * `ctx.panel('*')` on the «/» screen, `13-docs-quicklook.png`): sheets with state and
+ * fill level, who changed it and when, three latest transitions; the actions «Close» and
  * «Open document».
  *
- * ⛔ Прихований аркуш (P1, безпека): усе — лише з відповідей сервера, які вже
- * відфільтровані за роллю (`sheets`/`sheetStates`, `tables/status`,
- * `workflow/history`). Шторка нічого не рахує «по всіх аркушах»: аркуш, якого
- * немає в `sheets`, не з'являється ні рядком, ні числом.
+ * ⛔ Hidden sheet (P1, security): everything — only from server responses that are already
+ * filtered by role (`sheets`/`sheetStates`, `tables/status`,
+ * `workflow/history`). The drawer counts nothing «across all sheets»: a sheet that is not
+ * in `sheets` appears neither as a row nor as a number.
  *
- * ~~⚠ «Owner» з макета тут немає: сервер не віддає автора документа, а
- * `modifiedByDisplayName` — це останній, хто змінював. Тому підпис чесний —
- * «Last changed by» (картка `UI-29`).~~
- * ✎ D-450: сервер віддає власника (`ownerDisplayName`) — рядок «Owner» стоїть ПЕРЕД «Last changed by», і це різні
- * люди: власник відповідає за документ, останній редактор — лише останній, хто правив.
+ * ~~⚠ «Owner» from the mockup is absent here: the server does not return the document author, and
+ * `modifiedByDisplayName` is the last one who changed it. So the label is honest —
+ * «Last changed by» (card `UI-29`).~~
+ * ✎ D-450: the server returns the owner (`ownerDisplayName`) — the «Owner» row stands BEFORE «Last changed by», and these are different
+ * people: the owner is responsible for the document, the last editor is only the last one who edited.
  *
- * ⚠ Запити — лише відкритої шторки (компонент монтується за `?panel=`), і
- * лише з періодом: без нього аркуші не мають станів, а таблиці — екземплярів.
+ * ⚠ Requests — only of an open drawer (the component mounts on `?panel=`), and
+ * only with a period: without it sheets have no states and tables have no instances.
  *
- * ✎ 08.11: перелік — за рік, тож рядок переліку станів аркушів не несе; блоки місяця беруться з картки документа за
- * поточний період (`GET /documents/{id}?periodKey=`), і над ними видимий підпис місяця («For October 2026»).
+ * ✎ 08.11: the list is by year, so a list row carries no sheet states; month blocks are taken from the document card for the
+ * current period (`GET /documents/{id}?periodKey=`), and above them there is a visible month label («For October 2026»).
  */
 export function DocumentQuickLook({
   panelId,
@@ -95,28 +95,28 @@ export function DocumentQuickLook({
   const [, setPanel] = useDetailPanel();
   const navigate = useNavigate();
 
-  // Посилання `?panel=` на документ поза завантаженою сторінкою — дочитати його.
+  // A `?panel=` link to a document outside the loaded page — read it additionally.
   const fetched = useQuery({
     queryKey: ['document', documentId, null, 'quick-look'],
     queryFn: () => apiFetch<DocumentSummary>(`/api/v1/documents/${String(documentId)}`),
     enabled: valid && listReady && fromList === undefined,
   });
 
-  // ⚠ `?? undefined`: порожня відповідь (`null`) — це «документа немає», а не документ.
+  // ⚠ `?? undefined`: an empty response (`null`) means «no document», not a document.
   const document = fromList ?? fetched.data ?? undefined;
 
-  // Поточний період проєкту документа (`D-77`): `undefined` — документ чи календар ще в дорозі.
+  // Current period of the document's project (`D-77`): `undefined` — the document or calendar is still in flight.
   const periodKey = document === undefined ? undefined : currentPeriodOf(document.projectId);
 
-  // D-466: `stepApproverNames` і стани аркушів за місяць віддає лише картка одного документа за ПЕРІОД, перелік року
-  // їх не несе - тож за поточного періоду картку дочитуємо завжди (і коли рядок уже є на сторінці).
+  // D-466: `stepApproverNames` and sheet states for the month are returned only by the single-document card by PERIOD, the year list
+  // does not carry them - so for the current period we always read the card additionally (even when the row is already on the page).
   const month = useQuery({
     queryKey: ['document', documentId, periodKey ?? null, 'quick-look'],
     queryFn: () => apiFetch<DocumentSummary>(`/api/v1/documents/${String(documentId)}?periodKey=${String(periodKey)}`),
     enabled: valid && typeof periodKey === 'number',
   });
 
-  // Блоки місяця - лише з картки за поточний період: рядок переліку року їх не має, і «не прочиталось» ≠ «нікого немає».
+  // Month blocks - only from the card for the current period: a year-list row does not have them, and «not read» ≠ «nobody there».
   const monthCard = typeof periodKey === 'number' ? (month.data ?? undefined) : undefined;
 
   if (!valid) return null;
@@ -186,7 +186,7 @@ function QuickLookBody({
   readonly document: DocumentSummary;
   readonly periodKey: number | null | undefined;
   readonly year: number;
-  /** Картка документа за поточний період (`GET /documents/{id}?periodKey=`) — стани аркушів і `stepApproverNames`. */
+  /** Document card for the current period (`GET /documents/{id}?periodKey=`) — sheet states and `stepApproverNames`. */
   readonly detail?: DocumentSummary | undefined;
   readonly detailError: Error | null;
   readonly onRetry: () => void;
@@ -238,9 +238,9 @@ function QuickLookBody({
 }
 
 /**
- * D-466 (AN-59, варіант C): хто МОЖЕ діяти на поточному кроці погодження поданих аркушів і копій.
- * `null` - нічого не подано / немає періоду / звужений читач: блоку немає зовсім (не порожній рядок).
- * `[]` - подано, але діяти не може ніхто: текстове застереження (не лише колір). Подавач може бути в списку (D-440).
+ * D-466 (AN-59, variant C): who CAN act at the current approval step of submitted sheets and copies.
+ * `null` - nothing submitted / no period / narrowed reader: no block at all (not an empty row).
+ * `[]` - submitted, but nobody can act: a text warning (not just colour). The submitter may be in the list (D-440).
  */
 function StepApprovers({
   names,
@@ -285,7 +285,7 @@ function Section({ title, hint, children }: { readonly title: string; readonly h
   );
 }
 
-/** Заповненість аркуша — з `TableStatusDto` лише ЙОГО таблиць (`R-13`: є що вводити). */
+/** Sheet fill level — from `TableStatusDto` of ITS tables only (`R-13`: there is something to enter). */
 export function sheetFill(tables: readonly TableStatus[], sheetCode: string): { filled: number; total: number } {
   const own = tables.filter((table) => table.sheetCode === sheetCode && table.inputCells > 0);
 
@@ -328,13 +328,13 @@ function SheetsSection({ document, periodKey }: { readonly document: DocumentSum
           );
         })}
       </Box>
-      {/* Заповненість не прочиталась — аркуші однаково видно, причина поруч. */}
+      {/* Fill level was not read — the sheets are still visible, the reason is next to them. */}
       {tables.error !== null && <ErrorAlert error={tables.error} onRetry={() => void tables.refetch()} />}
     </Section>
   );
 }
 
-/** Останні події, новіші першими. */
+/** Latest events, newest first. */
 export function latestEvents(events: readonly WorkflowEvent[], count = LatestChangesCount): WorkflowEvent[] {
   return [...events].sort((a, b) => b.at.localeCompare(a.at)).slice(0, count);
 }
@@ -352,13 +352,13 @@ function LatestChanges({
   const labelOf = new Map(sheets.map((sheet) => [sheet.code, sheet.label]));
 
   /*
-   * ⛔ Друга лінія захисту прихованого аркуша: подія аркуша, якого немає серед
-   * видимих (`sheets` з тієї самої відповіді сервера), не показується, навіть
-   * якщо журнал її віддав.
+   * ⛔ Second line of defence for a hidden sheet: an event of a sheet that is not among
+   * the visible ones (`sheets` from the same server response) is not shown, even
+   * if the log returned it.
    */
   const events = history.data?.filter((event) => labelOf.has(event.sheetCode));
 
-  // ⛔ `D15-06`: немає даних історії — блок не малюється (не «порожньо»).
+  // ⛔ `D15-06`: no history data — the block is not drawn (not «empty»).
   if (events !== undefined && events.length === 0) return null;
 
   return (
@@ -370,14 +370,14 @@ function LatestChanges({
       ) : (
         <Stack gap="xs" role="list" data-quick-look-changes="">
           {latestEvents(events).map((event, index) => (
-            // ⚠ Свого ідентифікатора подія не має; перелік лише читається.
+            // ⚠ The event has no identifier of its own; the list is only read.
             <Group key={index} role="listitem" justify="space-between" wrap="nowrap" gap="sm" data-quick-look-event="">
               <Group gap="xs" wrap="nowrap">
                 <Text size="sm" fw={500}>
                   {labelOf.get(event.sheetCode)}
                 </Text>
                 <StatusBadge kind="sheet" state={event.toState} quiet />
-                {/* D-440: самопогодження видно і тут, тим самим текстом, що в «More → History» (`WorkflowHistory`). */}
+                {/* D-440: self-approval is visible here too, with the same text as in «More → History» (`WorkflowHistory`). */}
                 {event.approvedBySubmitter && (
                   <Text size="xs" c="dimmed" data-quick-look-approved-by-submitter="">
                     {t('workflow.historyApprovedBySubmitter')}

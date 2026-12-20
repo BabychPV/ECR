@@ -7,27 +7,27 @@ import type { NotificationChannel, NotificationRuleMatrix } from '@/features/not
 import { testTheme } from '@/test/render';
 
 /**
- * Директива №15 §0, правило `L10`: **«немає прав» ≠ «порожньо» ≠ «нічого не
- * заведено»** — на матриці правил сповіщень (`BE-33b`).
+ * Directive №15 §0, rule `L10`: **"no rights" ≠ "empty" ≠ "nothing
+ * set up"** — on the notification rules matrix (`BE-33b`).
  *
- * ⛔ Чому саме тут ціна найвища. `PUT /notifications/rules` замінює матрицю
- * ЦІЛКОМ: клітинка, якої немає в тілі, зникає. Отже панель, яка домалювала б
- * таблицю з НЕВІДОМОГО стану (запит правил упав, каналів — ні, або навпаки),
- * дає користувачеві кнопку, що збереже порожню матрицю поверх наявних правил,
- * — тобто мовчки вимкне всі сповіщення системи. Наслідок побачать не одразу, а
- * тоді, коли впаде задача і про це ніхто не дізнається.
+ * ⛔ Why the cost is highest here. `PUT /notifications/rules` replaces the matrix
+ * WHOLESALE: a cell that is not in the body disappears. So a panel that drew the
+ * table from an UNKNOWN state (the rules request failed, the channels did not, or vice versa)
+ * would give the user a button that saves an empty matrix over the existing rules
+ * — i.e. silently turns off all system notifications. The consequence would be seen not at once, but
+ * when a task fails and nobody finds out about it.
  *
- * ⚠ П'ять випадків нижче — доказ у зборі, і три з них існують саме для того,
- * щоб «полагодити» це не можна було банером на все й завжди:
- *   А, Б — кожна з двох відмов окремо (у них РІЗНІ коди, і банер шукається
- *          саме за кодом, бо `role="alert"` у дереві може бути не один);
- *   В    — дзеркало: обидві відповіді на місці, матриця малюється, банера
- *          немає, кнопка доступна;
- *   Г    — каналів нуль УСПІШНОЮ відповіддю: це третій стан, не відмова;
- *   Д    — правка доїжджає в тіло `PUT` рівно тією, що на екрані.
+ * ⚠ The five cases below are proof at assembly, and three of them exist precisely so that
+ * this could not be "fixed" with a banner everywhere and always:
+ *   A, B — each of the two failures separately (they have DIFFERENT codes, and the banner is looked up
+ *          by code, because there may be more than one `role="alert"` in the tree);
+ *   C    — the mirror: both responses are in place, the matrix is drawn, there is no banner,
+ *          the button is available;
+ *   D    — zero channels with a SUCCESSFUL response: this is a third state, not a failure;
+ *   E    — the edit reaches the `PUT` body exactly as it is on screen.
  */
 
-/** Канали — вісь матриці. */
+/** Channels — the matrix axis. */
 const Channels: NotificationChannel[] = [
   {
     id: 7,
@@ -54,10 +54,10 @@ const Channels: NotificationChannel[] = [
 ];
 
 /**
- * Матриця сервера.
+ * Server matrix.
  *
- * ⚠ `eventKinds` — УСІ п'ять видів подій, а `rules` — одна заповнена клітинка.
- * Саме так описаний контракт: клітинка без правила порожня, а не відсутня.
+ * ⚠ `eventKinds` — ALL five event kinds, and `rules` — one filled cell.
+ * That is how the contract is described: a cell without a rule is empty, not absent.
  */
 const Matrix: NotificationRuleMatrix = {
   eventKinds: [
@@ -71,11 +71,11 @@ const Matrix: NotificationRuleMatrix = {
 };
 
 /**
- * Відмова читання правил.
+ * Rules read failure.
  *
- * ⚠ `messageKey` обов'язковий: без нього `ErrorAlert` подробиці НЕ показує
- * взагалі (`problemText.mayShowDetail` — сире серверне речення не позначене як
- * зібране з каталогу), і тест перевіряв би сам лише заголовок.
+ * ⚠ `messageKey` is mandatory: without it `ErrorAlert` does NOT show the detail
+ * at all (`problemText.mayShowDetail` — a raw server sentence is not marked as
+ * assembled from the catalog), and the test would check the title alone.
  */
 const RulesFailure = {
   title: 'Internal error',
@@ -86,7 +86,7 @@ const RulesFailure = {
   messageKey: 'err.ECR-SYS-0500.contactAdmin',
 };
 
-/** Відмова читання каналів — «немає прав», інший код і інша кореляція. */
+/** Channels read failure — "no rights", a different code and a different correlation. */
 const ChannelsFailure = {
   title: 'Access denied',
   status: 403,
@@ -96,7 +96,7 @@ const ChannelsFailure = {
   messageKey: 'err.ECR-ACCS-0403.permission',
 };
 
-/** Чим відповідають два запити панелі. */
+/** What answers the panel's two requests. */
 interface Plan {
   readonly rules: 'ok' | 'fail';
   readonly channels: 'ok' | 'fail' | 'empty';
@@ -109,19 +109,19 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-/** Тіло `PUT /notifications/rules`, як його склав клієнт. */
+/** Body of `PUT /notifications/rules` as the client composed it. */
 interface SavedBody {
   rules: NotificationRuleMatrix['rules'];
 }
 
 /**
- * Заглушка сервера.
+ * Server stub.
  *
- * ⚠ Підмінений саме `fetch`, а не модуль `api.ts`: доказ має пройти крізь
- * справжній `apiFetch` — інакше відмова не стала б `EcrApiError`, і код із
- * кореляцією на екрані з'явилися б із тесту, а не з продукту.
+ * ⚠ `fetch` itself is replaced, not the `api.ts` module: the proof must pass through the
+ * real `apiFetch` — otherwise the failure would not become an `EcrApiError`, and the code with
+ * correlation on screen would come from the test, not from the product.
  *
- * ⚠ Шлях звіряється БЕЗ рядка запиту і на повне співпадіння.
+ * ⚠ The path is compared WITHOUT the query string and for an exact match.
  */
 function mockServer(plan: Plan): SavedBody[] {
   const saved: SavedBody[] = [];
@@ -136,7 +136,7 @@ function mockServer(plan: Plan): SavedBody[] {
         const body = JSON.parse(String(init?.body)) as SavedBody;
         saved.push(body);
 
-        // ⚠ Сервер відповідає ВСІЄЮ матрицею — саме її панель і кладе в кеш.
+        // ⚠ The server answers with the WHOLE matrix — which is what the panel puts into the cache.
         return jsonResponse({ eventKinds: Matrix.eventKinds, rules: body.rules });
       }
 
@@ -157,7 +157,7 @@ function mockServer(plan: Plan): SavedBody[] {
   return saved;
 }
 
-/** Рендерить панель і віддає клієнт запитів — за ним видно, коли відповідь прийшла. */
+/** Renders the panel and returns the query client — it shows when a response has arrived. */
 function show(): QueryClient {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
@@ -173,16 +173,16 @@ function show(): QueryClient {
 }
 
 /**
- * Стеля очікувань.
+ * Wait ceiling.
  *
- * ⛔ Десять секунд, а не 400 000 мс «як у сусідів»: очікування на умову, яка НЕ
- * настане, — саме так виглядає RED цього тесту — висить рівно свій ліміт, а
- * повідомлення «Unable to find …» корисніше за «Test timed out».
+ * ⛔ Ten seconds, not 400,000 ms "like the neighbours": waiting for a condition that will NOT
+ * occur — which is exactly what RED of this test looks like — hangs for exactly its limit, and the
+ * message "Unable to find …" is more useful than "Test timed out".
  */
 const SettleTimeout = 10_000;
 const TestTimeout = 30_000;
 
-/** Чекає, поки ОБИДВА запити відповіли: доти дзеркальні твердження порожні. */
+/** Waits until BOTH requests have responded: until then the mirror assertions are empty. */
 async function awaitSettled(
   client: QueryClient,
   rules: 'error' | 'success',
@@ -198,10 +198,10 @@ async function awaitSettled(
 }
 
 /**
- * Банер відмови — шукається за КОДОМ, а не за роллю.
+ * Failure banner — looked up by CODE, not by role.
  *
- * ⛔ `role="alert"` у дереві може бути не один (`Alert` Mantine малює її й там,
- * де відмови немає), тож «є банер» перевіряється тим, що є лише в банері.
+ * ⛔ There may be more than one `role="alert"` in the tree (Mantine's `Alert` draws it even where
+ * there is no failure), so "there is a banner" is checked by what exists only in the banner.
  */
 async function alertWithCode(code: string): Promise<HTMLElement> {
   return waitFor(
@@ -218,7 +218,7 @@ async function alertWithCode(code: string): Promise<HTMLElement> {
   );
 }
 
-/** Прапорець клітинки «подія × канал». */
+/** Flag of the "event × channel" cell. */
 function cellBox(eventKind: string, channelName: string): HTMLElement {
   return screen.getByRole('checkbox', {
     name: `⟦notifications.event.${eventKind}⟧ · ${channelName}`,
@@ -226,9 +226,9 @@ function cellBox(eventKind: string, channelName: string): HTMLElement {
 }
 
 /**
- * Поле межі серйозності тієї самої клітинки.
+ * Severity threshold field of the same cell.
  *
- * ⚠ За ПІДПИСОМ, не за роллю: полів у матриці десять, і роль у них спільна.
+ * ⚠ By LABEL, not by role: there are ten fields in the matrix, and the role is shared by them.
  */
 function severityField(eventKind: string, channelName: string): HTMLElement {
   return screen.getByLabelText(
@@ -256,11 +256,11 @@ describe('RulesMatrixPanel: відмова ≠ порожня матриця (L1
       expect(alert.textContent ?? '').toContain(RulesFailure.detail);
       expect(alert.textContent ?? '').toContain('corr-rules-1');
 
-      // ⛔ Тупикових екранів не буває (`ФВ-14.24`).
+      // ⛔ There are no dead-end screens (`FR-14.24`).
       expect(within(alert).getByRole('button', { name: '⟦common.retry⟧' })).toBeTruthy();
 
-      // ⛔ Головне твердження: матриці НЕМАЄ, і кнопки, яка збереже порожню
-      // матрицю поверх наявних правил, — теж.
+      // ⛔ The main assertion: there is NO matrix, and no button that would save an empty
+      // matrix over the existing rules either.
       expect(screen.queryByRole('table')).toBeNull();
       expect(saveButton()).toBeNull();
     },
@@ -278,8 +278,8 @@ describe('RulesMatrixPanel: відмова ≠ порожня матриця (L1
       expect(alert.textContent ?? '').toContain(ChannelsFailure.detail);
       expect(alert.textContent ?? '').toContain('corr-channels-1');
 
-      // ⚠ Правила при цьому прочиталися успішно — і це НЕ привід малювати
-      // матрицю: без каналів у неї немає осі, тобто збереження стерло б усе.
+      // ⚠ The rules were read successfully in this case — and that is NOT a reason to draw
+      // the matrix: without channels it has no axis, i.e. saving would wipe everything.
       expect(screen.queryByRole('table')).toBeNull();
       expect(saveButton()).toBeNull();
     },
@@ -292,24 +292,24 @@ describe('RulesMatrixPanel: відмова ≠ порожня матриця (L1
       mockServer({ rules: 'ok', channels: 'ok' });
       const client = show();
 
-      // Спершу — що відповіді СПРАВДІ прийшли: інакше «банера немає» зелене
-      // просто тому, що малювати ще нічого.
+      // First — that the responses REALLY arrived: otherwise "no banner" is green
+      // simply because there is nothing to draw yet.
       await awaitSettled(client, 'success', 'success');
 
       expect(screen.getByRole('table')).toBeTruthy();
 
-      // ⛔ Рядок є на КОЖЕН вид події сервера, а не лише на ті, де правило вже
-      // заведене: інакше перше правило на подію завести нічим.
+      // ⛔ There is a row for EVERY server event kind, not only those where a rule is already
+      // set up: otherwise there is no way to create the first rule for an event.
       for (const eventKind of Matrix.eventKinds) {
         expect(cellBox(eventKind, 'Пошта чергового')).toBeTruthy();
         expect(cellBox(eventKind, 'Teams: черговий')).toBeTruthy();
       }
 
-      // Заповнена клітинка прийшла ввімкненою, порожня — ні.
+      // The filled cell arrived enabled, the empty one did not.
       expect((cellBox('JobFailed', 'Пошта чергового') as HTMLInputElement).checked).toBe(true);
       expect((cellBox('JobFailed', 'Teams: черговий') as HTMLInputElement).checked).toBe(false);
 
-      // ⚠ Кнопка є, але до першої правки вимкнена (U14a): зберігати нічого.
+      // ⚠ The button is there, but disabled until the first edit (U14a): there is nothing to save.
       expect(saveButton()).toBeTruthy();
       expect((saveButton() as HTMLButtonElement).disabled).toBe(true);
       expect(screen.queryByRole('button', { name: '⟦common.retry⟧' })).toBeNull();
@@ -326,13 +326,13 @@ describe('RulesMatrixPanel: відмова ≠ порожня матриця (L1
 
       await awaitSettled(client, 'success', 'success');
 
-      // ⚠ Власний ключ панелі — `notifications.rulesNoChannels`/`…Hint`, НЕ
-      // `notifications.noChannels`/`…Hint` із `ChannelsPanel`: див. коментар
-      // над цим блоком у `RulesMatrixPanel.tsx`.
+      // ⚠ The panel's own key — `notifications.rulesNoChannels`/`…Hint`, NOT
+      // `notifications.noChannels`/`…Hint` from `ChannelsPanel`: see the comment
+      // above this block in `RulesMatrixPanel.tsx`.
       expect(screen.getByText('⟦notifications.rulesNoChannels⟧')).toBeTruthy();
       expect(screen.getByText('⟦notifications.rulesNoChannelsHint⟧')).toBeTruthy();
 
-      // ⛔ Це НЕ відмова: жодного банера й жодної дії «повторити».
+      // ⛔ This is NOT a failure: no banner and no "retry" action.
       expect(screen.queryByRole('table')).toBeNull();
       expect(screen.queryByRole('button', { name: '⟦common.retry⟧' })).toBeNull();
     },
@@ -347,13 +347,13 @@ describe('RulesMatrixPanel: відмова ≠ порожня матриця (L1
 
       await awaitSettled(client, 'success', 'success');
 
-      // Знімаємо правило, яке прийшло з сервера…
+      // Remove the rule that came from the server…
       fireEvent.click(cellBox('JobFailed', 'Пошта чергового'));
 
-      // …і заводимо нове на іншому каналі.
+      // …and create a new one on another channel.
       fireEvent.click(cellBox('JobFailed', 'Teams: черговий'));
 
-      // Межа серйозності — з набору, підписами каталогу, а не кодами сервера.
+      // The severity threshold — from the set, by catalog labels, not by server codes.
       fireEvent.click(severityField('JobFailed', 'Teams: черговий'));
       fireEvent.click(await screen.findByRole('option', { name: '⟦status.severity.Error⟧' }));
 
@@ -362,11 +362,11 @@ describe('RulesMatrixPanel: відмова ≠ порожня матриця (L1
       await waitFor(() => expect(saved).toHaveLength(1), { timeout: SettleTimeout });
 
       /*
-       * ⛔ Перевіряється ТІЛО, а не факт виклику: «зберегли» й «зберегли те, що
-       * бачив користувач» — різні твердження, і друге тут єдине варте уваги.
+       * ⛔ The BODY is checked, not the fact of the call: "saved" and "saved what
+       * the user saw" are different assertions, and the second is the only one worth attention here.
        *
-       * ⚠ Знятої клітинки в тілі НЕМАЄ (а не `isEnabled: false`): сервер
-       * замінює матрицю цілком, тож відсутність — це і є «правило не діє».
+       * ⚠ A removed cell is ABSENT from the body (not `isEnabled: false`): the server
+       * replaces the matrix wholesale, so absence is precisely "the rule does not apply".
        */
       expect(saved[0]).toEqual({
         rules: [{ channelId: 9, eventKind: 'JobFailed', isEnabled: true, minSeverity: 'Error' }],

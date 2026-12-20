@@ -3,70 +3,70 @@ import { t } from '@/shared/i18n';
 import { announceExplicitCommit } from './editorTouched';
 
 /**
- * Редактор-список комірки сітки: пошук, стрілки, Enter — для `Lookup`, `Bool`
- * і `Unit` (`X-13`, `R-01`).
+ * Grid cell list editor: search, arrows, Enter — for `Lookup`, `Bool`
+ * and `Unit` (`X-13`, `R-01`).
  *
- * ⛔ Що ламалося. Три редактори були голим `<select>` зі збереженням на
- * `onChange` (`LookupCellEditor`, `BoolCellEditor`), і `autoFocus` у VNode
- * RevoGrid не спрацьовує — фокус лишався на сітці. Перша ж стрілка вниз, якою
- * людина хотіла ПОДИВИТИСЬ варіанти, міняла значення `<select>`, `onChange`
- * одразу зберігав його і закривав редактор: вибір робився випадково, а не
- * свідомо. Пошуку не було взагалі — довідник замовника це до 50 000 записів
- * (`RegistriesController`), і гортати їх стрілкою неможливо. Одиниця ж
- * (`Unit`) не мала редактора зовсім: текстове поле, у яке `kg` набрати можна,
- * а зберегти — ні («expects the identifier»).
+ * ⛔ What was broken. Three editors were a bare `<select>` saving on
+ * `onChange` (`LookupCellEditor`, `BoolCellEditor`), and `autoFocus` in a RevoGrid
+ * VNode does not work — focus stayed on the grid. The very first Down arrow, with which the
+ * person wanted to LOOK at the options, changed the `<select>` value, `onChange`
+ * saved it at once and closed the editor: the choice was made by accident, not
+ * deliberately. There was no search at all — the customer's reference holds up to 50,000 entries
+ * (`RegistriesController`), and scrolling through them with an arrow is impossible. The unit
+ * (`Unit`) had no editor at all: a text field where `kg` can be typed
+ * but not saved ("expects the identifier").
  *
- * ⚠ Тепер правило одне на всі три типи: стрілки лише ПЕРЕМІЩУЮТЬ виділення,
- * значення підтверджує Enter (або Tab, або клік), Escape — скасовує (його
- * обробляє сама сітка: `KeyboardService` у режимі редагування). Друк —
- * пошук за підписом і підказкою, без урахування регістру.
+ * ⚠ Now there is one rule for all three types: arrows only MOVE the selection,
+ * Enter (or Tab, or a click) confirms the value, Escape cancels (it is
+ * handled by the grid itself: `KeyboardService` in edit mode). Typing is
+ * a case-insensitive search by label and hint.
  *
- * ⛔ Чому DOM збирається вручну, а не VNode-ами в `render`. RevoGrid
- * перемальовує `revogr-edit` лише тоді, коли змінюються ЙОГО властивості; стан
- * редактора (рядок пошуку, виділений варіант) живе в замиканні, і змінити його
- * на кожне натискання через `render` нічим. Тому `render` дає лише порожній
- * вузол-носій, а список і поле монтуються в нього в `componentDidRender` —
- * чистою функцією `mountListEditor`, яку можна перевірити в jsdom без самої
- * сітки.
+ * ⛔ Why the DOM is built by hand rather than with VNodes in `render`. RevoGrid
+ * redraws `revogr-edit` only when ITS properties change; the editor
+ * state (search string, highlighted option) lives in a closure, and there is no way to change it
+ * on each keystroke through `render`. So `render` gives only an empty
+ * carrier node, and the list and field are mounted into it in `componentDidRender` —
+ * by the pure function `mountListEditor`, which can be tested in jsdom without the
+ * grid.
  */
 
-/** Варіант вибору. `value: null` — «очистити комірку». */
+/** Choice option. `value: null` — "clear the cell". */
 export interface ListOption {
   readonly value: string | null;
   readonly label: string;
-  /** Друга, бляклим, частина рядка (код запису, розмірність одиниці). */
+  /** Second, dimmed part of the row (record code, unit dimension). */
   readonly hint?: string | undefined;
 }
 
-/** Звідки редактор бере варіанти в мить відкриття. */
+/** Where the editor takes options from at the moment of opening. */
 interface ListSource {
-  /** Варіанти; `null` — ще завантажуються. */
+  /** Options; `null` — still loading. */
   readonly options: readonly ListOption[] | null;
 }
 
-/** Скільки варіантів показувати одночасно. */
+/** How many options to show at once. */
 export const MaxShownOptions = 50;
 
-/** Скільки місця під полем потрібно, щоб перелік розкрився вниз, а не вгору. */
+/** How much space under the field is needed for the list to open downward, not upward. */
 const ListMinSpacePx = 220;
 
-/** Що знає смонтований редактор. */
+/** What the mounted editor knows. */
 interface MountListEditorProps {
   readonly options: readonly ListOption[] | null;
-  /** Поточне значення комірки (рядком) — з нього починається виділення. */
+  /** Current cell value (as a string) — the selection starts from it. */
   readonly selected: string | null;
-  /** Перший символ, з якого людина почала редагування, — початок пошуку. */
+  /** The first character with which the person started editing — the start of the search. */
   readonly initialQuery: string;
-  /** Підпис поля пошуку для читалки. */
+  /** Search field label for the screen reader. */
   readonly ariaLabel: string;
-  /** Підтвердження вибору. `viaTab` — піти на наступну комірку, а не лишитися. */
+  /** Choice confirmation. `viaTab` — go to the next cell instead of staying. */
   readonly onCommit: (value: string | null, viaTab: boolean) => void;
 }
 
-/** Смонтований редактор: лише прибрати за собою. */
+/** Mounted editor: only clean up after itself. */
 interface MountedListEditor {
   readonly input: HTMLInputElement;
-  /** Перелік варіантів — у `document.body`, не всередині `host`. */
+  /** The option list — in `document.body`, not inside `host`. */
   readonly list: HTMLUListElement;
   destroy(): void;
 }
@@ -74,13 +74,13 @@ interface MountedListEditor {
 let listIds = 0;
 
 /**
- * Монтує поле пошуку й список варіантів у `host`.
+ * Mounts the search field and the option list into `host`.
  *
- * ⚠ Фокус переходить у поле ПІСЛЯ поточного кадру (`setTimeout(0)`) — той самий
- * прийом, що й у вбудованого `TextEditor` RevoGrid (`await timeout()`): у мить
- * `componentDidRender` вузол ще не приєднано до видимого дерева, і `focus()`
- * без відкладення тихо нічого не робить. Саме тому `autoFocus` у VNode і не
- * працював.
+ * ⚠ Focus moves to the field AFTER the current frame (`setTimeout(0)`) — the same
+ * technique as in RevoGrid's built-in `TextEditor` (`await timeout()`): at the moment of
+ * `componentDidRender` the node is not yet attached to the visible tree, and `focus()`
+ * without deferral silently does nothing. That is exactly why `autoFocus` in the VNode
+ * did not work.
  */
 export function mountListEditor(host: HTMLElement, props: MountListEditorProps): MountedListEditor {
   const listId = `ecr-list-editor-${String(++listIds)}`;
@@ -106,12 +106,12 @@ export function mountListEditor(host: HTMLElement, props: MountListEditorProps):
   host.replaceChildren(input);
 
   /*
-   * ⛔ Перелік — у `document.body`, а не під полем. Вузол редактора живе
-   * всередині вікна даних RevoGrid, яке обрізає все, що виходить за його межі
-   * (`overflow: hidden`), і зсувається `transform`-ом при прокрутці — тож і
-   * `position: fixed` там рахувався б від зсунутого предка. Живцем на стенді
-   * це давало два видимі варіанти з чотирьох у таблиці з трьома рядками.
-   * Тому перелік винесено на верхній рівень і прив'язано до поля координатами.
+   * ⛔ The list — in `document.body`, not under the field. The editor node lives
+   * inside the RevoGrid data window, which clips everything beyond its bounds
+   * (`overflow: hidden`) and is shifted by `transform` on scroll — so
+   * `position: fixed` there would be computed from the shifted ancestor. Live on the stand
+   * this gave two visible options out of four in a table with three rows.
+   * So the list is moved to the top level and bound to the field by coordinates.
    */
   doc.body.append(list);
 
@@ -124,8 +124,8 @@ export function mountListEditor(host: HTMLElement, props: MountListEditorProps):
     list.style.left = `${String(Math.round(box.left))}px`;
     list.style.minWidth = `${String(Math.round(box.width))}px`;
 
-    // ⚠ Унизу екрана перелік розкривається ВГОРУ: інакше варіанти опинилися б
-    // за краєм вікна, куди людина не дістане.
+    // ⚠ At the bottom of the screen the list opens UPWARD: otherwise the options would end up
+    // beyond the window edge, out of the person's reach.
     if (below < ListMinSpacePx && box.top > below) {
       list.style.top = '';
       list.style.bottom = `${String(Math.round(viewHeight - box.top))}px`;
@@ -137,8 +137,8 @@ export function mountListEditor(host: HTMLElement, props: MountListEditorProps):
 
   place();
 
-  // ⚠ Прокрутка будь-якого предка (сітка, сторінка) зсуває поле — перелік іде
-  // за ним. `capture`, бо подія прокрутки не спливає.
+  // ⚠ Scrolling of any ancestor (grid, page) shifts the field — the list follows
+  // it. `capture`, because the scroll event does not bubble.
   const view = doc.defaultView;
   view?.addEventListener('scroll', place, true);
   view?.addEventListener('resize', place);
@@ -146,7 +146,7 @@ export function mountListEditor(host: HTMLElement, props: MountListEditorProps):
   let shown: readonly ListOption[] = [];
   let active = -1;
 
-  /** Чи людина вже щось обрала — інакше Tab просто йде далі, нічого не змінюючи. */
+  /** Whether the person has already chosen something — otherwise Tab just moves on, changing nothing. */
   let touched = props.initialQuery.length > 0;
 
   const optionId = (index: number): string => `${listId}-${String(index)}`;
@@ -185,8 +185,8 @@ export function mountListEditor(host: HTMLElement, props: MountListEditorProps):
 
     list.removeAttribute('aria-busy');
 
-    // ⚠ «Очистити» (`value: null`) — лише над порожнім пошуком: людина, що
-    // набирає «газ», шукає газ, а не спосіб стерти комірку.
+    // ⚠ "Clear" (`value: null`) — only over an empty search: a person
+    // typing "gas" is looking for gas, not a way to erase the cell.
     const matched =
       input.value.trim().length === 0
         ? props.options
@@ -204,7 +204,7 @@ export function mountListEditor(host: HTMLElement, props: MountListEditorProps):
       label.className = 'ecr-list-editor-label';
       label.textContent = option.label;
       item.append(label);
-      // PA4-U-03: обрізана трикрапкою мітка лишається доступною повністю.
+      // PA4-U-03: a label truncated with an ellipsis stays fully accessible.
       item.title = option.hint !== undefined && option.hint.length > 0 ? `${option.label} (${option.hint})` : option.label;
 
       if (option.hint !== undefined && option.hint.length > 0) {
@@ -214,10 +214,10 @@ export function mountListEditor(host: HTMLElement, props: MountListEditorProps):
         item.append(hint);
       }
 
-      // ⚠ `mousedown` гаситься: інакше поле втратило б фокус раніше за `click`,
-      // і сітка закрила б редактор, так і не дізнавшись про вибір. `mouseup` —
-      // теж: перелік поза `revo-grid`, і сітка вважала б відпускання кнопки
-      // «кліком поза таблицею» й зняла фокус (`revo-grid.mouseupHandle`).
+      // ⚠ `mousedown` is suppressed: otherwise the field would lose focus before `click`,
+      // and the grid would close the editor without ever learning of the choice. `mouseup` —
+      // too: the list is outside `revo-grid`, and the grid would take the button release as
+      // a "click outside the table" and drop focus (`revo-grid.mouseupHandle`).
       item.addEventListener('mousedown', (event) => event.preventDefault());
       item.addEventListener('mouseup', (event) => event.preventDefault());
       item.addEventListener('click', () => props.onCommit(option.value, false));
@@ -228,8 +228,8 @@ export function mountListEditor(host: HTMLElement, props: MountListEditorProps):
     const extra: HTMLLIElement[] = [];
     if (matched.length === 0) extra.push(note(t('grid.listNothingFound')));
     if (matched.length > shown.length) {
-      // ⛔ Решта не зникає мовчки: людина, що бачить 50 із 50 000, має знати,
-      // що звужувати пошук — це шлях, а не «запису немає».
+      // ⛔ The rest does not vanish silently: a person seeing 50 out of 50,000 must know
+      // that narrowing the search is the way, not "no such record".
       extra.push(note(t('grid.listMore', { count: matched.length - shown.length })));
     }
 
@@ -272,8 +272,8 @@ export function mountListEditor(host: HTMLElement, props: MountListEditorProps):
         move(-10);
         return;
       case 'Enter': {
-        // ⚠ Enter без жодного варіанта (порожній пошук, нічого не знайдено) не
-        // зберігає нічого: інакше «не знайшов» мовчки стирало б комірку.
+        // ⚠ Enter with no option at all (empty search, nothing found) saves
+        // nothing: otherwise "not found" would silently erase the cell.
         event.preventDefault();
         event.stopPropagation();
         const option = shown[active];
@@ -281,9 +281,9 @@ export function mountListEditor(host: HTMLElement, props: MountListEditorProps):
         return;
       }
       case 'Tab': {
-        // ⚠ Tab підтверджує ЛИШЕ свідомий вибір (друк чи стрілки): пройти
-        // табом крізь комірку не означає її переписати. Саме переміщення на
-        // наступну комірку робить сітка (`KeyboardService`, режим редагування).
+        // ⚠ Tab confirms ONLY a deliberate choice (typing or arrows): tabbing
+        // through a cell does not mean overwriting it. The move to the
+        // next cell itself is done by the grid (`KeyboardService`, edit mode).
         const option = shown[active];
         if (touched && option !== undefined) props.onCommit(option.value, true);
         return;
@@ -319,14 +319,14 @@ export function mountListEditor(host: HTMLElement, props: MountListEditorProps):
 }
 
 /**
- * Варіанти, що містять КОЖНЕ слово запиту в підписі чи підказці.
+ * Options containing EVERY query word in the label or hint.
  *
- * ⚠ Без урахування регістру й порядку слів: «газ прир» знаходить «Природний
- * газ». Порожній запит — усі варіанти в їхньому порядку.
+ * ⚠ Case- and word-order-insensitive: "gas nat" finds "Natural
+ * gas". An empty query — all options in their order.
  *
- * ⚠ Нижній регістр рахується раз на масив варіантів (`WeakMap`), а не на
- * кожне натискання: 50 000 записів довідника — це 50 000 `toLowerCase()` на
- * символ, і саме це й відчувалося б як затримка друку.
+ * ⚠ Lower case is computed once per options array (`WeakMap`), not on
+ * each keystroke: 50,000 reference entries would be 50,000 `toLowerCase()` per
+ * character, and that is exactly what would be felt as typing lag.
  */
 export function filterOptions(options: readonly ListOption[], query: string): readonly ListOption[] {
   const words = query.trim().toLowerCase().split(/\s+/).filter((word) => word.length > 0);
@@ -346,11 +346,11 @@ const haystackCache = new WeakMap<readonly ListOption[], readonly string[]>();
 const withoutClearCache = new WeakMap<readonly ListOption[], readonly ListOption[]>();
 
 /**
- * Варіанти без «Очистити» (`value: null`) — той самий масив на ті самі
- * варіанти.
+ * Options without "Clear" (`value: null`) — the same array for the same
+ * options.
  *
- * ⚠ Перф: новий масив на кожне натискання робив `haystackCache` (ключ — масив)
- * марним — нижній регістр 50 000 записів рахувався наново на кожен символ.
+ * ⚠ Perf: a new array on each keystroke made `haystackCache` (keyed by array)
+ * useless — lower case of 50,000 entries was recomputed on every character.
  */
 function withoutClear(options: readonly ListOption[]): readonly ListOption[] {
   const known = withoutClearCache.get(options);
@@ -372,7 +372,7 @@ function haystacksOf(options: readonly ListOption[]): readonly string[] {
   return built;
 }
 
-/** Значення комірки рядком: `5`, `'5'` і `true` — те, з чим порівнюються варіанти. */
+/** Cell value as a string: `5`, `'5'` and `true` — what options are compared with. */
 function valueText(value: unknown): string | null {
   if (value === null || value === undefined) return null;
 
@@ -382,11 +382,11 @@ function valueText(value: unknown): string | null {
 }
 
 /**
- * Фабрика редактора RevoGrid для одного джерела варіантів.
+ * RevoGrid editor factory for one options source.
  *
- * @param source Варіанти в МИТЬ ВІДКРИТТЯ: довідник міг приїхати вже після
- * побудови колонок, і редактор має бачити свіжий перелік, а не той, що був.
- * @param toSelected Як значення моделі стає рядком варіанта (`true` → `'true'`).
+ * @param source Options AT THE MOMENT OF OPENING: the reference may have arrived after
+ * the columns were built, and the editor must see the fresh list, not the old one.
+ * @param toSelected How a model value becomes an option string (`true` → `'true'`).
  */
 export function createListCellEditor(
   source: () => ListSource,
@@ -409,8 +409,8 @@ export function createListCellEditor(
 
         const current = toSelected(column.value);
 
-        // ⚠ Редагування почалося з літери — `editCell.val` несе саме її, а не
-        // значення комірки. Так друк одразу стає пошуком, як у Excel.
+        // ⚠ Editing started with a letter — `editCell.val` carries exactly it, not
+        // the cell value. So typing immediately becomes a search, as in Excel.
         const started = editor.editCell?.val;
         const initialQuery =
           typeof started === 'string' && started !== String(column.value ?? '') ? started : '';
@@ -428,8 +428,8 @@ export function createListCellEditor(
         });
       },
 
-      // ⚠ Поле знімає фокус до закриття — той самий захист від «стрибка»
-      // прокрутки, що й у вбудованого `TextEditor.beforeDisconnect`.
+      // ⚠ The field drops focus before closing — the same protection against scroll
+      // "jumps" as in the built-in `TextEditor.beforeDisconnect`.
       beforeDisconnect(): void {
         mounted?.input.blur();
       },

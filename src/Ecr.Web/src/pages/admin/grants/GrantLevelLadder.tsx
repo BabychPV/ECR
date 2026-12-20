@@ -4,19 +4,19 @@ import { t } from '@/shared/i18n';
 import '@/features/security/securityRoles.css';
 
 /**
- * Шкала рівня гранта (UI-37, макет `screens-ops.js` `ladder()` / `.ops-ladder`):
- * N рисок, із них увімкнено стільки, який рівень, і слово рівня поруч.
+ * Grant level scale (UI-37, mockup `screens-ops.js` `ladder()` / `.ops-ladder`):
+ * N ticks, as many enabled as the level, and the level word next to it.
  *
- * ⚠ Рисок п'ять, а не чотири, як у макеті: у макеті рівні Read · Write ·
- * Approve · Manage, а сервер знає ще `Submit` між Write і Approve
- * (`GrantLevel` в `Enums.cs`). Шкала йде за даними, а не за малюнком.
+ * ⚠ There are five ticks, not four as in the mockup: in the mockup the levels are Read · Write ·
+ * Approve · Manage, while the server also knows `Submit` between Write and Approve
+ * (`GrantLevel` in `Enums.cs`). The scale follows the data, not the picture.
  *
- * ⚠ Заборона (`isDeny`) — та сама шкала червоним і словом «Deny» поруч:
- * заборона перекриває будь-який дозвіл (ФВ-6.6), і людина має бачити, що цей
- * рівень НЕ відкривається, а закривається.
+ * ⚠ A deny (`isDeny`) — the same scale in red and with the word «Deny» next to it:
+ * a deny overrides any permission (FR-6.6), and a person must see that this
+ * level is NOT opened but closed.
  *
- * ⛔ Риски — `aria-hidden`: читалка чує слово рівня, а не «п'ять порожніх
- * елементів». Пояснення рівня — у `title` (наведення).
+ * ⛔ The ticks are `aria-hidden`: a screen reader hears the level word, not «five empty
+ * elements». The level explanation — in `title` (hover).
  */
 export function GrantLevelLadder({
   level,
@@ -25,7 +25,7 @@ export function GrantLevelLadder({
 }: {
   readonly level: string;
   readonly deny?: boolean;
-  /** `false` — лише риски: слово рівня вже стоїть поруч у полі вибору. */
+  /** `false` — ticks only: the level word already stands next to it in the select field. */
   readonly withLabel?: boolean;
 }): JSX.Element {
   const index = GrantLevels.indexOf(level as (typeof GrantLevels)[number]);
@@ -44,7 +44,7 @@ export function GrantLevelLadder({
   );
 }
 
-/** Що дає рівень — одним реченням (макет `LEVEL_TEXT`). Невідомий рівень — без пояснення. */
+/** What the level grants — in one sentence (mockup `LEVEL_TEXT`). An unknown level — without explanation. */
 export function levelHint(level: string): string | undefined {
   switch (level) {
     case 'Read':

@@ -2,13 +2,13 @@ import type { components } from '@/api/schema';
 import { t } from '@/shared/i18n';
 
 /**
- * ✎ D-474, п. 5: «вибір місяця в документі показується лише там, де документ має кілька копій».
+ * ✎ D-474, item 5: «the month choice in a document is shown only where the document has several copies».
  *
- * Документ, чия типова версія проєкту має розкладку `YearWithMonthColumns`, — ОДНА копія на рік: місяці живуть
- * колонками, кожна комірка належить рівно одному періоду (місячна колонка m — періоду m, не-місячний ввід — якорю
- * року). Перемикач місяця в шапці такого документа лише міняв би адресу без нової копії, тож його немає.
+ * A document whose project's typical version has the `YearWithMonthColumns` layout is ONE copy per year: months live as
+ * columns, each cell belongs to exactly one period (month column m — period m, non-monthly input — the year
+ * anchor). The month switcher in the header of such a document would only change the address without a new copy, so there is none.
  *
- * ⚠ `null`/`PerMonthCopies` (і будь-яке невідоме значення) — поведінка як до D-474.
+ * ⚠ `null`/`PerMonthCopies` (and any unknown value) — behaviour as before D-474.
  */
 export function isYearLayout(templateLayout: string | null | undefined): boolean {
   return templateLayout === 'YearWithMonthColumns';
@@ -16,18 +16,18 @@ export function isYearLayout(templateLayout: string | null | undefined): boolean
 
 type PeriodState = components['schemas']['PeriodState'];
 
-/** Лише потрібне з рядка календаря проєкту (`PeriodCalendarDto.periods`). */
+/** Only what is needed from a project calendar row (`PeriodCalendarDto.periods`). */
 interface PeriodLike {
   periodKey: number;
   isCurrent?: boolean;
 }
 
 /**
- * Календар для вибору періоду за замовчуванням документа з розкладкою «рік»: позначка «поточний» переноситься на
- * ЯКІР року поточного періоду — найменший ключ календаря в тому ж році (`PeriodKey = рік·100 + номер`; той самий
- * якір, що в `IMonthColumnRouter` на сервері).
+ * Calendar for choosing the default period of a document with the «year» layout: the «current» mark is moved to the
+ * year ANCHOR of the current period — the smallest calendar key in the same year (`PeriodKey = year·100 + number`; the same
+ * anchor as in `IMonthColumnRouter` on the server).
  *
- * ⚠ Без позначки поточного — календар як є (хук нічого не вибирає, як і раніше).
+ * ⚠ Without a current mark — the calendar as is (the hook selects nothing, as before).
  */
 export function yearAnchorCalendar<T extends PeriodLike>(periods: readonly T[] | undefined): readonly PeriodLike[] | undefined {
   const current = periods?.find((period) => period.isCurrent === true);
@@ -42,10 +42,10 @@ export function yearAnchorCalendar<T extends PeriodLike>(periods: readonly T[] |
 }
 
 /**
- * ✎ LAND-YEAR L7a: якір року `periodKey` — найменший ключ календаря проєкту в тому ж році (той самий якір, що в
- * `IMonthColumnRouter` на сервері). Документ «рік» має одну копію на рік, тож будь-який `?periodKey` місяця (смуга
- * року в переліку, старе посилання) веде на якір. Місяців цього року в календарі немає або календар ще не прийшов —
- * `null` (невідоме нікуди не переводить).
+ * ✎ LAND-YEAR L7a: the year anchor of `periodKey` — the smallest project calendar key in the same year (the same anchor as in
+ * `IMonthColumnRouter` on the server). A «year» document has one copy per year, so any month `?periodKey` (the year
+ * strip in the list, an old link) leads to the anchor. No months of this year in the calendar or the calendar has not arrived yet —
+ * `null` (the unknown is not redirected anywhere).
  */
 export function yearAnchorOf(periods: readonly number[] | undefined, periodKey: number): number | null {
   const year = Math.floor(periodKey / 100);
@@ -55,14 +55,14 @@ export function yearAnchorOf(periods: readonly number[] | undefined, periodKey: 
 }
 
 /**
- * ✎ LAND-YEAR L7a: «Year YYYY» — назва періоду документа «рік» у банерах замка, інспекторі й журналах (замість назви
- * місяця-якоря «January 2026», що читалася як «відкрито січень»). Той самий ключ, що й чип шапки (`YearLayoutChips`).
+ * ✎ LAND-YEAR L7a: «Year YYYY» — the period name of a «year» document in lock banners, the inspector and logs (instead of the name
+ * of the anchor month «January 2026», which read as «January is open»). The same key as the header chip (`YearLayoutChips`).
  */
 export function yearLabel(periodKey: number): string {
   return t('calcResults.yearChip', { year: Math.floor(periodKey / 100) });
 }
 
-/** ✎ LAND-YEAR L7a: якорі всіх років календаря, за зростанням, — вибір періоду документа «рік» (без місяців). */
+/** ✎ LAND-YEAR L7a: anchors of all calendar years, ascending, — period choice for a «year» document (without months). */
 export function yearAnchors(periods: readonly number[] | undefined): number[] | undefined {
   if (periods === undefined) return undefined;
   const byYear = new Map<number, number>();
@@ -76,16 +76,16 @@ export function yearAnchors(periods: readonly number[] | undefined): number[] | 
 }
 
 /**
- * Стан періоду для замка ДОКУМЕНТА з розкладкою «рік» — агрегат за місяцями календаря року `periodKey` (дзеркало
- * `AnnualPeriodRule.AggregateState` на сервері): є `Open`/`Scheduled` → `Open`; інакше є `Grace` → `Grace`; усі `Closed`
+ * Period state for the lock of a DOCUMENT with the «year» layout — an aggregate over the months of the calendar year `periodKey` (mirror of
+ * `AnnualPeriodRule.AggregateState` on the server): any `Open`/`Scheduled` → `Open`; otherwise any `Grace` → `Grace`; all `Closed`
  * → `Closed`.
  *
- * ⛔ D-474: документ року відкривається на якорі (найменший місяць року), і замок рахувався за станом ЯКОРЯ: закритий
- * січень робив увесь річний аркуш лише для читання з банером «період закрито», хоча сервер приймає запис — місячна
- * колонка m підлягає стану місяця m, не-місячний ввід — річному агрегату. Колонки закритих місяців замикає сам сервер
- * (`cellPermissions` зрізу), тож документ замикається лише тоді, коли закрито весь рік.
+ * ⛔ D-474: a year document opens on the anchor (the smallest month of the year), and the lock was computed from the ANCHOR state: a closed
+ * January made the whole annual sheet read-only with the «period closed» banner, although the server accepts the write — month
+ * column m is subject to the state of month m, non-monthly input — to the annual aggregate. Closed month columns are locked by the server itself
+ * (`cellPermissions` of the snapshot), so the document is locked only when the whole year is closed.
  *
- * ⚠ Місяців року в календарі немає (або календар ще не прийшов) — `undefined`: невідоме не замикає (`documentLockOf`).
+ * ⚠ No months of the year in the calendar (or the calendar has not arrived yet) — `undefined`: the unknown does not lock (`documentLockOf`).
  */
 export function yearAggregatePeriodState(
   periods: readonly { periodKey: number; state?: PeriodState | null }[] | undefined,

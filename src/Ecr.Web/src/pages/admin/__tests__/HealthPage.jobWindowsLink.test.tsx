@@ -6,8 +6,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { HealthPage } from '@/pages/admin/HealthPage';
 
 /**
- * ✎ integ-job-windows-screen (AC-4): картка `calcpurge` посилається на вкладку розкладів екрана задач, а не відсилає до
- * ключа конфігурації; інші картки такого посилання не мають.
+ * ✎ integ-job-windows-screen (AC-4): the `calcpurge` card links to the schedules tab of the jobs screen, rather than referring to
+ * the configuration key; other cards have no such link.
  */
 const report = {
   status: 'Degraded',

@@ -5,18 +5,18 @@ import { useTemplateVersionImpact } from './api';
 import { diagnosticPlace, diagnosticText } from './diagnosticText';
 
 /**
- * Що публікація версії шаблону зробить зі звітними наборами (PLAN.md 6.2) — для діалогу публікації версії: набори,
- * яким нова версія не дісталась джерелом, нові чи зниклі колонки таблиць.
+ * What publishing a template version will do to report datasets (PLAN.md 6.2) — for the version publish dialog: datasets
+ * that the new version did not reach through a source, new or vanished table columns.
  *
- * ⚠ Лише показ. Публікації не блокує: набір наздоганяє шаблон окремою редакцією. Коли зауваг немає, нічого не
- * показує; коли перевірка не вдалась — один рядок, бо мовчання читалося б як «наслідків немає».
+ * ⚠ Display only. It does not block publishing: a dataset catches up with the template in a separate revision. When there are no remarks, it shows
+ * nothing; when the check failed — one line, because silence would read as «no consequences».
  */
 export function TemplateVersionImpactNote({
   templateVersionId,
   enabled,
 }: {
   readonly templateVersionId: number;
-  /** Питати лише при відкритому діалозі. */
+  /** Ask only while the dialog is open. */
   readonly enabled: boolean;
 }): JSX.Element | null {
   const impact = useTemplateVersionImpact(templateVersionId, enabled);

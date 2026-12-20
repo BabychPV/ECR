@@ -8,8 +8,8 @@ import { ConsistencyIssuesPage } from '@/pages/admin/ConsistencyIssuesPage';
 import { testTheme } from '@/test/render';
 
 /**
- * W-3c (рішення PO 11.11): журнал узгодженості дописує сторінку; дубль за `id` між сторінками — один рядок.
- * ⛔ Червоний без фіксу: `first` зникав після кліку; без `keyOf` у `mergePages` — два рядки `first`.
+ * W-3c (PO decision 11.11): the consistency log appends a page; a duplicate by `id` between pages is one row.
+ * ⛔ Red without the fix: `first` disappeared after a click; without `keyOf` in `mergePages` — two `first` rows.
  */
 const SlowEnvTimeout = 400_000;
 

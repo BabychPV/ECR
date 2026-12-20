@@ -6,21 +6,21 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CampaignOverviewPage } from '@/pages/admin/CampaignOverviewPage';
 
 /**
- * `CampaignOverviewPage`: голий `NumberInput` (підпис `documents.period`,
- * число `202609` без пояснення формату) замінено на `PeriodPicker` —
- * той самий антипатерн, що вже виправлено в `DocumentsPage`/`DocumentPage`
+ * `CampaignOverviewPage`: a bare `NumberInput` (label `documents.period`,
+ * number `202609` with no format explanation) replaced with `PeriodPicker` -
+ * the same anti-pattern that was already fixed in `DocumentsPage`/`DocumentPage`
  * (UI-06, `docs/build/DIRECTIVE-15-FRONTEND.md:129`).
  *
- * ⛔ Мутаційний доказ (R-A6, той самий, що вже доведений для `DocumentsPage`):
- * клік «вперед» на грудні мусить дати СІЧЕНЬ НАСТУПНОГО РОКУ, а не
- * `periodKey + 1` (невалідний `…13`). Якби сторінка копіювала `shiftPeriod`
- * замість того, щоб узяти перевірений `PeriodPicker`, саме цей рядок
- * почервонів би на найменшій розбіжності копії з оригіналом.
+ * ⛔ Mutation proof (R-A6, the same one already proven for `DocumentsPage`):
+ * a click «forward» on December must give JANUARY OF THE NEXT YEAR, not
+ * `periodKey + 1` (an invalid `…13`). If the page copied `shiftPeriod`
+ * instead of taking the verified `PeriodPicker`, exactly this line
+ * would go red on the smallest divergence of the copy from the original.
  *
- * ⚠ `null`-семантика тут — «очищення повертає ефективний період до
- * дефолту»: `setPeriodKey(null)` прибирає `periodKey` з адреси, і
- * `urlPeriod ?? currentPeriodKey()` у самому компоненті підставляє поточний
- * місяць — так само, як робив замінений `NumberInput`
+ * ⚠ The `null` semantics here are «clearing returns the effective period to
+ * the default»: `setPeriodKey(null)` removes `periodKey` from the URL, and
+ * `urlPeriod ?? currentPeriodKey()` in the component itself substitutes the current
+ * month - just like the replaced `NumberInput` did
  * (`typeof value === 'number' ? value : null`).
  */
 

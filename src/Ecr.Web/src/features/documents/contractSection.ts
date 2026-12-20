@@ -4,12 +4,12 @@ import { localized } from '@/shared/i18n/localized';
 type DocumentHeaderField = components['schemas']['DocumentHeaderFieldDto'];
 
 /**
- * Секція «Contract» шапки документа — порядок полів як в Excel-формі
- * (звіт розбіжностей Contract-вкладки, RC15-A).
+ * The "Contract" section of the document header — field order as in the Excel form
+ * (Contract-tab discrepancy report, RC15-A).
  *
- * ⛔ Визначення полів шапки заводить версія шаблону (серверна сторона), тож поле
- * впізнається за нормалізованим КОДОМ або англійським підписом (`Area`, `Filled in by`…):
- * нерозпізнані поля йдуть після секції звичайним переліком і нічого не губляться.
+ * ⛔ Header field definitions are introduced by the template version (server side), so a field
+ * is recognised by the normalized CODE or the English label (`Area`, `Filled in by`…):
+ * unrecognised fields go after the section as a plain list and nothing is lost.
  */
 export const ContractOrder = [
   { key: 'area', names: ['area'] },
@@ -22,22 +22,22 @@ export const ContractOrder = [
   { key: 'contractNumber', names: ['contractnumber', 'contractno'] },
   { key: 'activityType', names: ['typeofactivity', 'activitytype'] },
   { key: 'processedOn', names: ['processedon'] },
-  // File Number — це BusinessKey документа, а не поле шапки: показується read-only.
+  // File Number is the document's BusinessKey, not a header field: shown read-only.
   { key: 'fileNumber', names: ['filenumber', 'businesskey'] },
   { key: 'permitNumber', names: ['permitnumber', 'permit'] },
-  // ✎ B74 P4 (D-576): шаблон документа (код) — службовий рядок, як File Number і Version.
+  // ✎ B74 P4 (D-576): the document template (code) is a service row, like File Number and Version.
   { key: 'template', names: ['template', 'templatecode'] },
   { key: 'version', names: ['version'] },
 ] as const;
 
 export type ContractKey = (typeof ContractOrder)[number]['key'];
 
-/** Поля, які користувач не редагує: File Number (BusinessKey) і Version. */
+/** Fields the user does not edit: File Number (BusinessKey) and Version. */
 const ReadOnlyKeys: ReadonlySet<ContractKey> = new Set<ContractKey>(['fileNumber', 'template', 'version']);
 
 const normalize = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
-/** Ключ секції для поля шапки або `null` — поле не з «Contract». */
+/** Section key for a header field, or `null` — the field is not from "Contract". */
 export function contractKeyOf(field: DocumentHeaderField): ContractKey | null {
   const candidates = [normalize(field.code), normalize(field.label.values?.en ?? '')];
 
@@ -52,7 +52,7 @@ export function isContractReadOnly(key: ContractKey | null): boolean {
   return key !== null && ReadOnlyKeys.has(key);
 }
 
-/** Підпис «EN — RU»; якщо одної з мов немає чи вони збігаються — звичайний локалізований. */
+/** Label "EN — RU"; if one of the languages is missing or they coincide — the plain localized one. */
 export function bilingualLabel(field: DocumentHeaderField): string {
   const en = field.label.values?.en?.trim() ?? '';
   const ru = field.label.values?.ru?.trim() ?? '';
@@ -60,7 +60,7 @@ export function bilingualLabel(field: DocumentHeaderField): string {
   return en.length > 0 && ru.length > 0 && en !== ru ? `${en} — ${ru}` : localized(field.label);
 }
 
-/** Поля секції у порядку Excel та решта (у порядку відповіді). Дубль ключа — у «решті». */
+/** Section fields in Excel order and the rest (in response order). A duplicate key goes to the "rest". */
 export function splitContractFields(fields: readonly DocumentHeaderField[]): {
   readonly contract: readonly (readonly [ContractKey, DocumentHeaderField])[];
   readonly other: readonly DocumentHeaderField[];

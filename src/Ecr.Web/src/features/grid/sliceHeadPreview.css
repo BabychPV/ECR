@@ -1,5 +1,5 @@
-/* ✎ perf-doc93: перший екран великої таблиці займає ту саму висоту, що й сітка документа (`DocumentGrid`, 70vh),
-   щоб заміна на повну сітку не зсувала сторінку. */
+/* ✎ perf-doc93: the first screen of a large table takes the same height as the document grid (`DocumentGrid`, 70vh),
+   so that swapping to the full grid does not shift the page. */
 .ecr-slice-head-preview-grid {
   height: var(--ecr-grid-h, 70vh);
 }

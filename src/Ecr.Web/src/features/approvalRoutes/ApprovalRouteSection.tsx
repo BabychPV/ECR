@@ -4,8 +4,8 @@ import type { ApprovalRouteScope } from './approvalRoutesApi';
 import { ScopedApprovalRouteEditor } from './ScopedApprovalRouteEditor';
 
 /**
- * ✎ B155: розділ сторінки з маршрутом області — заголовок `h2`, пояснення під ним (`aria-describedby` розділу) і
- * редактор. Картка шаблону (`{kind:'template'}`) і сторінка безпеки (`{kind:'default'}`).
+ * ✎ B155: a page section with the scope's route — an `h2` heading, an explanation under it (the section's `aria-describedby`) and
+ * the editor. The template card (`{kind:'template'}`) and the security page (`{kind:'default'}`).
  */
 export function ApprovalRouteSection({
   id,

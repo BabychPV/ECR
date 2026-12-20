@@ -4,26 +4,26 @@ import type { LocalizedValue } from '@/shared/ui/LocalizedInput';
 /**
  * Чернетка аркуша в редакторі (`ФВ-2.1`).
  *
- * ⚠ Окремий тип від `SheetDto`. У DTO є `id` і `tables` — обидва рахує
- * сервер, і форма ними не керує: `tables` заводить наступний зріз
- * (`TableDef`), а `id` з'являється лише після збереження.
+ * ⚠ A type separate from `SheetDto`. The DTO has `id` and `tables` — both are counted by the
+ * server, and the form does not manage them: `tables` is created by the next slice
+ * (`TableDef`), and `id` appears only after saving.
  */
 export interface SheetDraft {
-  /** Код аркуша; після створення не змінюється — це його адреса в API. */
+  /** The sheet code; does not change after creation — it is its address in the API. */
   readonly code: string;
   readonly nameL10n: LocalizedValue;
   readonly ordinal: number | null;
   readonly sheetGroup: string;
   readonly isMandatory: boolean;
   readonly isVisible: boolean;
-  /** Чи можна копіювати аркуш у документі (`SheetDto.isCopyable`). */
+  /** Whether the sheet can be copied in a document (`SheetDto.isCopyable`). */
   readonly isCopyable: boolean;
 
-  /** Чи це нова чернетка: код нової ще можна набрати. */
+  /** Whether this is a new draft: the code of a new one can still be typed. */
   readonly isNew: boolean;
 }
 
-/** Порожня чернетка нового аркуша. */
+/** An empty draft of a new sheet. */
 export function emptyDraft(nextOrdinal: number): SheetDraft {
   return {
     code: '',
@@ -37,7 +37,7 @@ export function emptyDraft(nextOrdinal: number): SheetDraft {
   };
 }
 
-/** Чернетка з наявного аркуша — для правки. */
+/** A draft from an existing sheet — for editing. */
 export function draftOf(sheet: SheetDto): SheetDraft {
   return {
     code: sheet.code,
@@ -52,22 +52,22 @@ export function draftOf(sheet: SheetDto): SheetDraft {
 }
 
 /**
- * Що саме заважає зберегти чернетку.
+ * What exactly prevents saving the draft.
  *
- * ⛔ Q-336 (`table.ts`) розділила той самий блокувальник на `CodeEmpty` і
- * `CodeInvalid` — тут та сама причина: `'Code'` одним значенням покривало і
- * порожнє поле, і код із недопустимими символами, тож повідомлення «дай коду
- * код» не мінялося, коли причина насправді була в символах, а не в порожньому
- * полі.
+ * ⛔ Q-336 (`table.ts`) split the same blocker into `CodeEmpty` and
+ * `CodeInvalid` — here is the same reason: `'Code'` as one value covered both an
+ * empty field and a code with invalid characters, so the message "give the code
+ * a code" did not change when the cause was actually the characters, not an empty
+ * field.
  */
 export type SheetBlocker = 'CodeEmpty' | 'CodeInvalid' | 'Name';
 
 /**
- * Чому чернетку ще не можна зберегти; `null` — можна.
+ * Why the draft cannot be saved yet; `null` — it can.
  *
- * ⛔ Не копія серверних правил, а те саме питання, поставлене раніше: сервер
- * відхиляє недопустимий код `ECR-CFG-0422` і сам, форма лише не везе в
- * мережу те, що напевно повернеться відмовою.
+ * ⛔ Not a copy of the server rules, but the same question asked earlier: the server
+ * rejects an invalid code `ECR-CFG-0422` itself too, the form just does not send over the
+ * network what will surely come back as a refusal.
  */
 export function whyCannotSave(draft: SheetDraft): SheetBlocker | null {
   if (draft.code.trim().length === 0) return 'CodeEmpty';

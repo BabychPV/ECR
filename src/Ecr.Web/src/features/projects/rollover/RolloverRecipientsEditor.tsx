@@ -29,7 +29,7 @@ import {
   type ProjectRolloverRecipientsView,
 } from "./rolloverRecipientsApi";
 
-/** Рядок чернетки: користувач або роль, з каналами і з тим, що показуємо поруч. */
+/** A draft row: a user or a role, with channels and with what we show next to it. */
 interface DraftRow {
   readonly userId: number | null;
   readonly roleId: number | null;
@@ -37,7 +37,7 @@ interface DraftRow {
   readonly email: boolean;
   readonly myTasks: boolean;
   readonly isActive: boolean;
-  /** Лише для користувача: чи є адреса пошти; для ролі — `null`. */
+  /** Only for a user: whether an email address exists; for a role — `null`. */
   readonly hasEmail: boolean | null;
 }
 
@@ -71,28 +71,28 @@ function sourceText(
 }
 
 /**
- * ✎ project-window (етап 6, §9 п.1, п.7): хто отримує сповіщення переходу року — перелік проєкту (`projectId`) або
- * системні типові (без `projectId`). Рядок — користувач або роль, канали «Пошта» і «Мої завдання»; порожній перелік —
- * «як у системі» (для системних — власник проєкту). Під переліком — хто отримає зараз.
+ * ✎ project-window (stage 6, §9 items 1, 7): who receives year rollover notifications — the project list (`projectId`) or
+ * system defaults (without `projectId`). A row is a user or a role, channels "Email" and "My tasks"; an empty list means
+ * "as in the system" (for system ones — the project owner). Under the list — who will receive now.
  *
- * Вбудовано: розділ «Next-year project» налаштувань проєкту (`ProjectRolloverSection`, з `projectId`) і діалог системних
- * типових переходу року (`ProjectRolloverDefaultsDialog`, без `projectId`).
- * ⚠ Пошук користувачів — `Security.ManageUsers` або `Project.Manage` (✎ 15.12; без першого сервер не віддає адрес
- * пошти й не шукає за ними); без жодного можна обрати лише ролі (`/roles/approvers`). Уже додані користувачі лишаються.
+ * Embedded: the "Next-year project" section of project settings (`ProjectRolloverSection`, with `projectId`) and the system defaults
+ * dialog of the year rollover (`ProjectRolloverDefaultsDialog`, without `projectId`).
+ * ⚠ User search — `Security.ManageUsers` or `Project.Manage` (✎ 15.12; without the first the server does not return email
+ * addresses and does not search by them); with neither only roles can be chosen (`/roles/approvers`). Already added users stay.
  */
 export function RolloverRecipientsEditor({
   projectId,
   onDirtyChange,
 }: {
   readonly projectId?: number | undefined;
-  /** ✎ 15.12: чи є незбережена чернетка — для `dirty` діалогу, у який вбудовано редактор. */
+  /** ✎ 15.12: whether there is an unsaved draft — for the `dirty` of the dialog the editor is embedded in. */
   readonly onDirtyChange?: ((dirty: boolean) => void) | undefined;
 }): JSX.Element {
   const queryClient = useQueryClient();
   const session = useSession();
   const seesEmails = can(session.data, "Security.ManageUsers");
   const canSearchUsers = seesEmails || can(session.data, "Project.Manage");
-  // Два редактори можуть бути на сторінці одночасно (проєкт + діалог системних типових) — id заголовка унікальний.
+  // Two editors may be on the page at once (project + system defaults dialog) — the heading id is unique.
   const titleId = useId();
   const key = rolloverRecipientsKey(projectId);
   const view = useQuery({
@@ -181,7 +181,7 @@ export function RolloverRecipientsEditor({
         email: true,
         myTasks: true,
         isActive: user.isActive,
-        // Без `Security.ManageUsers` адреси сервер не віддає: чи є вона — невідомо до збереження (тоді скаже сервер).
+        // Without `Security.ManageUsers` the server does not return addresses: whether one exists is unknown until saving (then the server will say).
         hasEmail: seesEmails ? (user.email ?? "") !== "" : null,
       },
     ]);

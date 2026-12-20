@@ -15,7 +15,7 @@ import { localName, PermitLocationMax, PermitNumberMax } from './names';
 import { permitKeys } from './permitQueries';
 import './permit.css';
 
-/** Код відмови «токен застарів / дозвіл закінчився» (`PUT /permits/{id}`): екран перечитує дозвіл. */
+/** Rejection code "token stale / permit expired" (`PUT /permits/{id}`): the screen re-reads the permit. */
 export const PermitStateConflictCode = 'ECR-PRM-4096';
 
 interface HeaderDraft {
@@ -40,7 +40,7 @@ function draftOf(permit: Permit): HeaderDraft {
   };
 }
 
-/** Помилки шапки до відправки: дзеркало перевірок сервера (номер, півінтервал чинності). */
+/** Header errors before sending: a mirror of server checks (number, validity half-interval). */
 export function headerErrors(draft: HeaderDraft): { number?: string; validFrom?: string; validTo?: string } {
   const errors: { number?: string; validFrom?: string; validTo?: string } = {};
   if (draft.number.trim() === '') errors.number = t('permits.page.header.numberRequired');
@@ -81,13 +81,13 @@ function day(value: string | null): string {
   return value === null || value === '' ? '' : formatDate(value);
 }
 
-/** Шапка лише для читання (закінчений дозвіл або немає права): перелік пар, як у мокапі. */
+/** Read-only header (finished permit or no right): a list of pairs, as in the mockup. */
 function ReadOnlyHeader({ permit }: { readonly permit: Permit }): JSX.Element {
   return (
     <KeyValue
       items={[
         { label: t('permits.page.header.number'), value: permit.number, mono: true },
-        // U-4 (аудит 2026-11): назва типу мовою інтерфейсу, код — запасом (як підзаголовок сторінки).
+        // U-4 (audit 2026-11): the type name in the interface language, the code as a fallback (like the page subtitle).
         { label: t('permits.page.header.type'), value: localName(permit.typeNameL10n) || permit.typeCode },
         { label: t('permits.page.header.location'), value: permit.location ?? '' },
         { label: t('permits.page.header.issueDate'), value: day(permit.issueDate) },
@@ -115,7 +115,7 @@ function EditableHeader({ permit }: { readonly permit: Permit }): JSX.Element {
     },
     onError: (error) => {
       showApiError(error);
-      // Токен застарів: чужа правка або дозвіл закінчився. Екран бере свіжий дозвіл, форма перезбирається з нього.
+      // Token stale: someone else's edit or the permit expired. The screen takes the fresh permit, the form is rebuilt from it.
       if (error instanceof EcrApiError && error.problem.errorCode === PermitStateConflictCode) {
         void queryClient.invalidateQueries({ queryKey: permitKeys.item(permit.id) });
       }
@@ -128,7 +128,7 @@ function EditableHeader({ permit }: { readonly permit: Permit }): JSX.Element {
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
 
-  // U-1 (аудит 2026-11): незбережена шапка не губиться мовчки при виході зі сторінки чи закритті вкладки (UnsavedGuard).
+  // U-1 (audit 2026-11): an unsaved header is not lost silently when leaving the page or closing the tab (UnsavedGuard).
   useEffect(
     () => registerUnsavedSource(`permit-header-${String(permit.id)}`, { hasUnsaved: () => dirtyRef.current }),
     [permit.id],
@@ -251,8 +251,8 @@ function EditableHeader({ permit }: { readonly permit: Permit }): JSX.Element {
 }
 
 /**
- * Шапка дозволу: форма за групами (Identity · Validity · Reporting forms) для чернетки й чинного дозволу з правом
- * запису, інакше перелік пар. `key` на токені: збережений чи перечитаний дозвіл перезбирає форму зі свіжих значень.
+ * Permit header: a form by groups (Identity · Validity · Reporting forms) for a draft and a valid permit with write
+ * right, otherwise a list of pairs. `key` on the token: a saved or re-read permit rebuilds the form from fresh values.
  */
 export function HeaderForm({ permit, editable }: { readonly permit: Permit; readonly editable: boolean }): JSX.Element {
   return (

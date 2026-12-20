@@ -11,17 +11,17 @@ export type MatrixView = 'months' | 'people';
 export interface MatrixActions {
   readonly onValidate: (assignment: EditAssignment) => void;
   readonly onReturn: (assignment: EditAssignment) => void;
-  /** Видача передач (редагувати, повторити, зняти) — немає в того, хто лише погоджує (P-1129-ACCESS). */
+  /** Issuing handovers (edit, repeat, remove) — absent for someone who only approves (P-1129-ACCESS). */
   readonly onEdit?: (assignment: EditAssignment) => void;
   readonly onRepeat?: (assignment: EditAssignment) => void;
   readonly onRemove?: (assignment: EditAssignment) => void;
-  /** ✎ access-gaps AC-19: переприв'язати передачу вимкненого видавця (лише той, хто видає передачі). */
+  /** ✎ access-gaps AC-19: re-bind a disabled issuer's handover (only the one who issues handovers). */
   readonly onReassignIssuer?: (assignment: EditAssignment) => void;
 }
 
 const Months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 
-/** Матриця «місяць × виконавець × статус»: подання «Months» — рядок = передача. */
+/** Matrix «month × executor × status»: the «Months» view — row = handover. */
 function MonthsTable({
   assignments,
   actions,
@@ -66,7 +66,7 @@ function MonthsTable({
                           </Text>
                         )}
                         {r.visibility === 'NotVisible' ? (
-                          // RC20 D-2: виконавець не бачить документ чи аркуш - передача для нього без ефекту.
+                          // RC20 D-2: the executor does not see the document or sheet - the handover has no effect for them.
                           <Text size="xs" c="dimmed" data-testid="recipient-not-visible" title={t('editAssign.notVisibleHint')}>
                             {t('editAssign.notVisible')}
                             <VisuallyHidden>{t('editAssign.notVisibleHint')}</VisuallyHidden>
@@ -87,7 +87,7 @@ function MonthsTable({
               </Table.Td>
               <Table.Td>
                 <AssignmentBadge state={a.status} />
-                {/* D-443: рівень учасника — словом (не лише кольором); поза заголовком рядка, щоб ім'я рядка лишалось областю. */}
+                {/* D-443: participant level — as a word (not only a colour); outside the row header, so the row name stays the scope. */}
                 <Text size="xs" c="dimmed" mt="xs" data-testid="assignment-level" data-level={levelOf(a)}>
                   {t('editAssign.levelLabel', { level: levelLabel(levelOf(a)) })}
                 </Text>
@@ -103,8 +103,8 @@ function MonthsTable({
 }
 
 /**
- * ✎ access-gaps AC-19: видавець вимкнений — за R7 передача не діє (виконавець не бачить і не пише). Не ховаємо: позначка
- * словом і кнопка переприв'язки для того, хто видає передачі.
+ * ✎ access-gaps AC-19: the issuer is disabled — per R7 the handover does not apply (the executor neither sees nor writes). We do not hide it: a word
+ * mark and a re-bind button for the one who issues handovers.
  */
 function IssuerInactive({
   assignment,
@@ -138,10 +138,10 @@ function RowMenu({
   readonly me: number | null;
 }): JSX.Element | null {
   const label = sliceLabel(assignment.slice);
-  // ✎ P-1129-ACCESS: виконавець власну роботу не погоджує (сервер 403). У Legacy менеджер-виконавець міг: погоджувач, що
-  // ще й видає передачі (`onEdit`), лишається як був — відмову режиму власника дає сервер.
+  // ✎ P-1129-ACCESS: an executor does not approve their own work (server 403). In Legacy a manager-executor could: an approver who
+  // also issues handovers (`onEdit`) stays as it was — the refusal of the owner mode is given by the server.
   const ownWork = actions.onEdit === undefined && assignment.recipients.some((r) => r.userId === me);
-  // D-443: цикл «Заповнено → Валідовано/Повернуто», «наступний місяць» і майстер — лише для передачі місяця (Write).
+  // D-443: the cycle «Filled → Validated/Returned», «next month» and the wizard — only for a month handover (Write).
   const handoff = isHandoff(assignment);
   const canRepeat = handoff && nextMonthSlice(assignment.slice) !== null;
   const reviewable = handoff && !ownWork && (assignment.status === 'Filled' || assignment.status === 'Validated');
@@ -174,12 +174,12 @@ function RowMenu({
   );
 }
 
-/** Сервер віддає статус рядком; невідомий малюється нейтрально («передано»). */
+/** The server gives the status as a string; an unknown one is drawn neutrally («handed over»). */
 function recipientStatus(status: string): RecipientStatus {
   return status === 'Filled' || status === 'Returned' ? status : 'Assigned';
 }
 
-/** Коротка позначка статусу виконавця в клітинці «людина × місяць»; повне слово — для читалки. */
+/** Short status mark of the executor in the «person × month» cell; the full word is for the screen reader. */
 function CellMark({ status }: { readonly status: RecipientStatus }): JSX.Element {
   const glyph = status === 'Filled' ? '●' : status === 'Returned' ? '↩' : '◔';
   const word =
@@ -193,7 +193,7 @@ function CellMark({ status }: { readonly status: RecipientStatus }): JSX.Element
   );
 }
 
-/** Подання «People»: виконавець × місяці (січень…грудень), реальна таблиця із `scope`. */
+/** The «People» view: executor × months (January…December), a real table with `scope`. */
 function PeopleTable({ assignments }: { readonly assignments: readonly EditAssignment[] }): JSX.Element {
   const people = new Map<number, string>();
   for (const a of assignments) for (const r of a.recipients) people.set(r.userId, r.displayName);
@@ -246,9 +246,9 @@ export function AssignmentsMatrix({
 }: {
   readonly view: MatrixView;
   readonly assignments: readonly EditAssignment[];
-  /** `undefined` - лише перегляд (не керуючий, симуляція): стовпець дій порожній. */
+  /** `undefined` - view only (not a manager, simulation): the actions column is empty. */
   readonly actions: MatrixActions | undefined;
-  /** Поточний користувач: власну роботу не погоджують (P-1129-ACCESS). */
+  /** Current user: one does not approve one's own work (P-1129-ACCESS). */
   readonly me?: number | null;
 }): JSX.Element {
   return view === 'months' ? <MonthsTable assignments={assignments} actions={actions} me={me} /> : <PeopleTable assignments={assignments} />;

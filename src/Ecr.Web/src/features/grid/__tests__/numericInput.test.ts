@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { MaxSignificantDigits, numericInputProblem } from '../numericInput';
 
 /**
- * ✎ fx-doc-workflow-ux AC-2 (тестер A-07): нечислове введення в числовій комірці відхиляється ДО PATCH.
- * Мутація (локально): прибрати гілку digits / ange у 
-umericInputProblem — відповідні рядки червоні.
+ * ✎ fx-doc-workflow-ux AC-2 (tester A-07): non-numeric input in a numeric cell is rejected BEFORE the PATCH.
+ * Mutation (locally): remove the digits / range branch in
+numericInputProblem - the corresponding rows go red.
  */
 describe('numericInputProblem', () => {
   it.each(['abc', '1.2.3', '=1+1', '12abc', '--5', '1 2'])('«%s» — не число', (raw) => {

@@ -14,12 +14,12 @@ import type { ProjectSummary } from './projectYear';
 import { changeProjectWindow, previewProjectWindow, type ProjectWindowPreview } from './windowApi';
 import { dayText, ruleKindText, windowLastDay } from './windowModel';
 
-/** Найдовша причина, яку приймає сервер (`err.ECR-REQ-0422.windowReasonRequired`). */
+/** Longest reason the server accepts (`err.ECR-REQ-0422.windowReasonRequired`). */
 const ReasonMaxLength = 300;
 
 /**
- * Наслідки зміни вікна — рівно те, що порахував сервер (`POST …/window/preview`): новий кінець вікна, періоди, стан яких
- * зміниться одразу, шаблони, вікно яких зсунеться, і шаблони, що стали б ширшими за проєкт (тоді збереження відмовить).
+ * Consequences of a window change — exactly what the server computed (`POST …/window/preview`): the new window end, periods whose state
+ * changes at once, templates whose window will shift, and templates that would become wider than the project (then saving is refused).
  */
 function Preview({
   preview,
@@ -32,7 +32,7 @@ function Preview({
 }): JSX.Element {
   const before = preview.current.windowLastDay;
   const after = preview.proposed.windowLastDay;
-  // Кінець вікна шаблону сервер віддає виключною межею (UTC) — на екрані це останній день включно, датою майданчика.
+  // The server returns the template window end as an exclusive boundary (UTC) — on screen it is the last day inclusive, as a site date.
   const lastDay = (endsAtUtc: string): string => dayText(windowLastDay(endsAtUtc, timeZoneId) ?? endsAtUtc);
 
   return (
@@ -102,12 +102,12 @@ function Preview({
 }
 
 /**
- * ✎ project-window (етап 2, §5.3): діалог «Змінити вікно проєкту» — зміщення («як у системі» або власне число),
- * ОБОВ'ЯЗКОВА причина й перегляд наслідків живцем. Шаблон із вікном, ширшим за нове вікно проєкту, вимикає «Save» —
- * сервер однаково відмовив би `409 templateWindowWider`.
+ * ✎ project-window (stage 2, §5.3): the "Change project window" dialog — the offset ("as in the system" or an own number),
+ * a MANDATORY reason and a live consequence preview. A template with a window wider than the new project window disables "Save" —
+ * the server would refuse with `409 templateWindowWider` anyway.
  *
- * ⚠ Збереження робить рівно те, що показав перегляд (так обіцяє сервер); після нього перечитуються перелік проєктів,
- * календарі й шаблони проєкту (їхній кінець вікна).
+ * ⚠ Saving does exactly what the preview showed (the server promises this); afterwards the project list,
+ * calendars and project templates (their window end) are re-read.
  */
 export function ProjectWindowDialog({
   opened,
@@ -124,40 +124,40 @@ export function ProjectWindowDialog({
   const [days, setDays] = useState<number | null>(savedOwn ?? project.effectiveWindowOffsetDays ?? null);
   const [reason, setReason] = useState('');
 
-  // Поля — зі збереженого при КОЖНОМУ відкритті: причина попередньої зміни не має лишатися в полі.
+  // Fields come from the stored values on EVERY opening: the reason of the previous change must not stay in the field.
   useEffect(() => {
     if (!opened) return;
     setOwn(savedOwn !== null);
     setDays(savedOwn ?? project.effectiveWindowOffsetDays ?? null);
     setReason('');
-    // Лише відкриття скидає поля: фонове перечитування проєкту не має стирати набране.
+    // Only opening resets the fields: a background re-read of the project must not erase what was typed.
   }, [opened]);
 
   const daysValid = !own || (days !== null && Number.isInteger(days) && days >= 0);
   const requested: number | null = own ? days : null;
-  // Перегляд — після паузи в наборі, а не на кожну цифру.
+  // The preview — after a typing pause, not on every digit.
   const previewed = useDebouncedFilter(daysValid ? requested : null);
   const settled = previewed === requested;
 
   const preview = useQuery({
-    // ⚠ Ключ ПОЗА префіксом `['projects']`: збереження інвалідує той префікс, і перегляд рахувався б ще раз у діалозі,
-    // що закривається.
+    // ⚠ The key is OUTSIDE the `['projects']` prefix: saving invalidates that prefix, and the preview would be recomputed once more in the dialog
+    // that is closing.
     queryKey: ['project-window-preview', project.id, previewed],
     queryFn: () => previewProjectWindow(project.id, previewed),
     enabled: opened && daysValid,
-    // Перегляд — знімок на мить запиту: повторне відкриття діалогу рахує наново.
+    // The preview is a snapshot at the moment of the request: reopening the dialog recomputes.
     staleTime: 0,
     gcTime: 0,
   });
 
   const save = useMutation({
-    // Відмову показує банер діалогу — глобальний тост її не дублює.
+    // The refusal is shown by the dialog banner — the global toast does not duplicate it.
     meta: { handled: true },
     mutationFn: (target: { readonly offsetDays: number | null; readonly reason: string }) =>
       changeProjectWindow(project.id, target.offsetDays, target.reason),
     onSuccess: async () => {
       await Promise.all([
-        // Префікс `['projects']`: перелік проєктів і шаблони проєкту (кінець їхнього вікна).
+        // The `['projects']` prefix: the project list and project templates (the end of their window).
         queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey }),
         queryClient.invalidateQueries({ queryKey: ['periods'] }),
       ]);
@@ -177,7 +177,7 @@ export function ProjectWindowDialog({
   else if (blocked) disabledReason = t('projects.window.preview.blockedTitle');
   else if (!reasonGiven) disabledReason = t('projects.window.reasonNeeded');
 
-  // «Як у системі: N» — число системи відоме, коли проєкт уже успадковує або коли його назвав перегляд.
+  // "As in the system: N" — the system number is known when the project already inherits it or when the preview named it.
   const systemDays =
     project.windowOffsetSource === 'System'
       ? project.effectiveWindowOffsetDays
@@ -267,7 +267,7 @@ export function ProjectWindowDialog({
               loading={saving}
               data-dialog-primary
               onClick={() => {
-                // ⛔ B149 (KIT §6.9): кнопка закритого `Modal` (~200 мс у DOM) вікна не міняє; і один запит за раз.
+                // ⛔ B149 (KIT §6.9): the button of a closed `Modal` (~200 ms in the DOM) does not change the window; and one request at a time.
                 if (!opened || save.isPending || disabledReason !== null) return;
                 save.mutate({ offsetDays: requested, reason: reason.trim() });
               }}

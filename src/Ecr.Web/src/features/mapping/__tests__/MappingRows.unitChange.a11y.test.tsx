@@ -6,10 +6,10 @@ import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { Shell, Themes } from '@/test/__tests__/a11yFixtures';
 
 /**
- * Доступність банера «джерело змінило одиницю» (`ФВ-16.9`) в ОБОХ темах
- * (`ФВ-14.16`) — окремо від `MappingRows.paused.a11y.test.tsx`: там немає
- * жодного поля з `pendingSourceUnitChange`, тож axe там ніколи не бачив ні
- * банера, ні посилання на `/admin/units`.
+ * Accessibility of the "the source changed the unit" banner (`FR-16.9`) in BOTH themes
+ * (`FR-14.16`) — separately from `MappingRows.paused.a11y.test.tsx`: there is
+ * no field with `pendingSourceUnitChange` there, so axe never saw either the
+ * banner or the link to `/admin/units`.
  */
 const WithPendingUnitChange: MappingPreview = {
   sourceEntityId: 1,

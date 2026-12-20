@@ -6,68 +6,68 @@ import { DialogFooter, DisabledReason, FormModal } from '@/shared/ui/FormModal';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
 
 /**
- * Багатокроковий майстер (`KIT.md` §6 `Wizard`, директива №15 §2, шар 3).
+ * Multi-step wizard (`KIT.md` §6 `Wizard`, directive No. 15 §2, layer 3).
  *
- * `KIT.md:393` називає, коли він узагалі береться: «≥ 2 кроків або є що
- * перевірити перед застосуванням (створити документ, опублікувати версію,
- * імпорт)». Тобто це не «діалог із вкладками» — це дія, ціна якої така, що
- * перед застосуванням треба показати ПІДСУМОК.
+ * `KIT.md:393` states when it is used at all: ">= 2 steps or there is something to
+ * check before applying (create a document, publish a version,
+ * import)". That is, it is not a "dialog with tabs" - it is an action whose cost is such that
+ * a SUMMARY must be shown before applying.
  *
- * ⛔ Крок `Review` додається САМ і в `steps` не описується. Інакше його
- * забули б: підсумок перед застосуванням — єдине, заради чого майстер
- * відрізняється від форми, і він же — перше, що випадає, коли кроки пише
- * кожен екран самостійно. `KIT.md:375` формулює це дослівно: «крок Review
- * додається сам».
+ * ⛔ The `Review` step is added BY ITSELF and is not described in `steps`. Otherwise it
+ * would be forgotten: the summary before applying is the only thing for which the wizard
+ * differs from a form, and it is also the first thing to drop out when each screen
+ * writes the steps on its own. `KIT.md:375` states this verbatim: "the Review step
+ * is added by itself".
  *
- * ⛔ Стан кроків — ЛОКАЛЬНИЙ, не в адресі (директива №15 §2, рядок `Wizard`:
- * «стан кроків — локальний, НЕ в URL (крім `?dialog=`)»). Це свідомий виняток
- * із наскрізного правила `ФВ-14.29` («вибір користувача живе в адресі»), і
- * причина в тому, що адресу надсилають колезі. Посилання на «крок 3 з
- * половиною введених даних» відкриється в колеги порожнім кроком 3 — дані ж
- * лишилися в тій вкладці, — і це гірше, ніж відсутнє посилання: воно
- * виглядає робочим. Адресований лише сам ДІАЛОГ (`?dialog=`), і цим
- * опікується сторінка, а не майстер. Тому цей файл не імпортує ні
- * `useUrlState`, ні будь-що з `react-router`.
+ * ⛔ Step state is LOCAL, not in the address (directive No. 15 §2, `Wizard` row:
+ * "step state is local, NOT in URL (except `?dialog=`)"). This is a deliberate exception
+ * to the cross-cutting rule `FR-14.29` ("user choice lives in the address"), and
+ * the reason is that the address is sent to a colleague. A link to "step 3 with
+ * half the data entered" will open an empty step 3 for the colleague - the data
+ * stayed in that tab - and that is worse than no link: it
+ * looks working. Only the DIALOG itself is addressed (`?dialog=`), and this is
+ * handled by the page, not the wizard. Therefore this file imports neither
+ * `useUrlState`, nor anything from `react-router`.
  *
- * ⚠ Смуга кроків НЕ на Mantine `Stepper`, хоч директива й називає `Stepper`
- * серед «Mantine напряму» (§2, шар 2). Причина технічна й перевірена в
- * джерелі: `StepperStep` завжди рендерить `UnstyledButton`, тобто `<button>`,
- * навіть коли `onStepClick` не заданий. У майстрі переходи по кроках мають
- * іти лише через `validate` (інакше `Next` перевіряє, а клац по смузі —
- * ні), тож ці кнопки нікуди не ведуть — і при цьому забирають на себе `Tab`
- * перед полями кроку. Тут смуга — це підпис, а не орган керування; поточний
- * крок позначений `aria-current="step"`.
+ * ⚠ The step strip is NOT on Mantine `Stepper`, although the directive lists `Stepper`
+ * among "Mantine directly" (§2, layer 2). The reason is technical and verified in
+ * the source: `StepperStep` always renders `UnstyledButton`, i.e. a `<button>`,
+ * even when `onStepClick` is not set. In the wizard, moving between steps must
+ * go only through `validate` (otherwise `Next` validates, but a click on the strip
+ * does not), so these buttons lead nowhere - and at the same time take `Tab`
+ * before the step fields. Here the strip is a caption, not a control; the current
+ * step is marked `aria-current="step"`.
  */
 
-/** Помилка перевірки кроку: текст плюс те, куди ставити фокус (`L9`). */
+/** Step validation error: text plus where to put focus (`L9`). */
 export interface WizardStepError {
   readonly message: string;
 
   /**
-   * CSS-селектор ПЕРШОГО хибного поля — у межах тіла цього кроку.
+   * CSS selector of the FIRST invalid field - within the body of this step.
    *
-   * ⚠ Селектор, а не `ref`: крок малює довільний вузол, і вимагати від нього
-   * тримати посилання на кожне поле означало б, що `L9` («фокус на перше
-   * хибне поле») виконується лише там, де про це не забули. Пошук іде саме
-   * ВСЕРЕДИНІ тіла кроку, а не по всьому документу: `#name` на сторінці під
-   * діалогом — не те поле, і фокус, що поїхав туди, гірший за відсутній.
+   * ⚠ A selector, not a `ref`: a step draws an arbitrary node, and requiring it to
+   * hold a reference to each field would mean that `L9` ("focus on the first
+   * invalid field") is fulfilled only where it was not forgotten. The search goes INSIDE
+   * the step body, not across the whole document: `#name` on the page under
+   * the dialog is not the right field, and focus that went there is worse than none.
    */
   readonly focus?: string | undefined;
 }
 
 /**
- * Що повертає `validate`.
+ * What `validate` returns.
  *
- * ⚠ Рядок — скорочення для `{ message }` без фокуса: у кроці з одним полем
- * називати селектор нема сенсу, а змушувати писати об'єкт означало б, що
- * перевірку не додадуть зовсім.
+ * ⚠ A string is shorthand for `{ message }` without focus: in a one-field step
+ * naming a selector makes no sense, and forcing an object would mean that
+ * validation would not be added at all.
  */
 export type WizardStepValidation = string | WizardStepError | null | undefined;
 
 export interface WizardStepRenderArgs<TData> {
   readonly data: TData;
 
-  /** Часткове оновлення даних майстра; позначає їх як незбережені. */
+  /** Partial update of wizard data; marks them as unsaved. */
   readonly update: (patch: Partial<TData>) => void;
 }
 
@@ -78,43 +78,43 @@ export interface WizardStep<TData> {
   readonly render: (args: WizardStepRenderArgs<TData>) => ReactNode;
 
   /**
-   * Перевірка кроку при спробі піти ДАЛІ (`L9`: «помилки форми — при спробі
-   * зберегти»).
+   * Step validation on an attempt to go FORWARD (`L9`: "form errors - on an attempt
+   * to save").
    *
-   * ⛔ Текст звідси показується банером У ЦЬОМУ Ж КРОЦІ, а не тостом. Тост
-   * живе поза діалогом, зникає за кілька секунд і не має зв'язку з полем,
-   * яке треба виправити; до того ж читалка оголошує його в момент, коли
-   * фокус уже поїхав на поле. Банер лишається на екрані рівно там, де
-   * помилка, — доки крок не пройде перевірку.
+   * ⛔ The text from here is shown as a banner IN THIS SAME step, not as a toast. A toast
+   * lives outside the dialog, disappears in a few seconds and has no link to the field
+   * to be fixed; moreover the screen reader announces it at a moment when
+   * focus has already moved to the field. The banner stays on screen exactly where the
+   * error is - until the step passes validation.
    */
   readonly validate?: ((data: TData) => WizardStepValidation) | undefined;
 
   /**
-   * Чи дозволено переходити далі (кнопка `Next` вимкнена, доки ні).
+   * Whether moving forward is allowed (the `Next` button is disabled until it is).
    *
-   * ⚠ Не заміна `validate`, а доповнення: вимкнена кнопка не пояснює ПРИЧИНИ,
-   * тож нею позначається лише очевидно незавершене (нічого не обрано), а все,
-   * що потребує пояснення, лишається за `validate`.
+   * ⚠ Not a replacement for `validate`, but a complement: a disabled button does not explain the REASON,
+   * so it marks only the obviously unfinished (nothing chosen), and everything
+   * that needs an explanation stays with `validate`.
    */
   readonly canNext?: ((data: TData) => boolean) | undefined;
 
   /**
-   * ✎ A-18 (тестер 06.12): ЧОМУ `Next` вимкнений — підказка на вимкненій кнопці. Без неї — загальне «заповніть
-   * цей крок» (`wizard.nextBlocked`): вимкнена кнопка без пояснення гірша за будь-яке пояснення.
+   * ✎ A-18 (tester 06.12): WHY `Next` is disabled - a hint on the disabled button. Without it - the generic "fill in
+   * this step" (`wizard.nextBlocked`): a disabled button without explanation is worse than any explanation.
    */
   readonly nextBlockedReason?: ((data: TData) => string | null) | undefined;
 }
 
-/** Те, що майстер дає обробнику застосування (`KIT.md:376`). */
+/** What the wizard gives to the apply handler (`KIT.md:376`). */
 export interface WizardApi {
-  /** Закрити майстер (застосування вдалося). */
+  /** Close the wizard (apply succeeded). */
   readonly close: () => void;
 
-  /** Показати відмову банером на кроці `Review`, не закриваючи майстра. */
+  /** Show the failure as a banner on the `Review` step without closing the wizard. */
   readonly fail: (message: string) => void;
 }
 
-/** Стан майстра в момент спроби вийти з незбереженим. */
+/** Wizard state at the moment of trying to leave with unsaved changes. */
 export interface WizardExit<TData> {
   readonly stepId: string;
   readonly stepIndex: number;
@@ -122,58 +122,58 @@ export interface WizardExit<TData> {
 }
 
 /**
- * Підписи органів керування самого майстра.
+ * Labels of the wizard's own controls.
  *
- * ⛔ ПРОПАМИ, а не ключами каталогу. У каталозі (`09-seed.sql`) із потрібного
- * є лише `common.cancel`; `common.back`/`common.next`/`common.review` там
- * немає, а завести їх звідси не можна — сід спільний і в цій підзадачі
- * недоступний (CLAUDE.md §2: спільні ресурси в паралельній фазі read-only).
- * Вигадати ключ і викликати `t('common.next')` означало б показати
- * `⟦common.next⟧` на кожній кнопці кожного майстра — тобто зламати рівно те,
- * що ключ мав зробити правильним.
+ * ⛔ As PROPS, not catalog keys. In the catalog (`09-seed.sql`) the only one needed
+ * is `common.cancel`; `common.back`/`common.next`/`common.review` are
+ * not there, and they cannot be added from here - the seed is shared and in this subtask
+ * unavailable (CLAUDE.md §2: shared resources are read-only in the parallel phase).
+ * Inventing a key and calling `t('common.next')` would show
+ * `⟦common.next⟧` on every button of every wizard - i.e. break exactly what
+ * the key was meant to make right.
  *
- * ⚠ Коли ключі з'являться, зміна буде в одному місці: дефолти тут, а не
- * тридцять викликів `t()` по екранах.
+ * ⚠ When the keys appear, the change will be in one place: defaults here, not
+ * thirty `t()` calls across screens.
  */
 export interface WizardLabels {
   readonly back: string;
   readonly next: string;
 
-  /** Підпис кроку `Review` у смузі кроків і в заголовку кроку. */
+  /** Label of the `Review` step in the step strip and in the step heading. */
   readonly review: string;
 
-  /** ⚠ За замовчуванням — чинний ключ каталогу `common.cancel`. */
+  /** ⚠ Defaults to the existing catalog key `common.cancel`. */
   readonly cancel?: string | undefined;
 }
 
 export interface WizardProps<TData> {
   readonly opened: boolean;
 
-  /** ⚠ Із назвою об'єкта дії: «Publish version 3», не «Wizard». */
+  /** ⚠ With the name of the action's object: "Publish version 3", not "Wizard". */
   readonly title: string;
 
   readonly initialData: TData;
   readonly steps: readonly WizardStep<TData>[];
 
   /**
-   * Підсумок для кроку `Review` — те, що людина щойно ввела, зібране докупи.
+   * Summary for the `Review` step - what the person just entered, gathered together.
    *
-   * ⚠ `D15-06`: порожній підсумок НЕ малює порожньої рамки. Крок `Review`
-   * лишається (його сенс — пауза перед незворотним), але місце під підсумок
-   * не резервується.
+   * ⚠ `D15-06`: an empty summary does NOT draw an empty frame. The `Review` step
+   * stays (its meaning is a pause before the irreversible), but no space
+   * is reserved for the summary.
    */
   readonly summary: (data: TData) => ReactNode;
 
-  /** Речення над підсумком («Перевірте, перш ніж публікувати»). */
+  /** Sentence above the summary ("Check before publishing"). */
   readonly reviewText?: string | undefined;
 
-  /** ⚠ ДІЄСЛОВО на кнопці застосування: «Publish version», не «OK». */
+  /** ⚠ A VERB on the apply button: "Publish version", not "OK". */
   readonly applyLabel: string;
 
   readonly danger?: boolean | undefined;
   readonly labels: WizardLabels;
 
-  /** Ширший діалог для кроків із таблицею чи редактором. */
+  /** Wider dialog for steps with a table or editor. */
   readonly wide?: boolean | undefined;
 
   readonly isApplying?: boolean | undefined;
@@ -181,38 +181,38 @@ export interface WizardProps<TData> {
   readonly onClose: () => void;
 
   /**
-   * Вихід із НЕЗБЕРЕЖЕНИМ (`KIT.md:33`: «вихід із незбереженим —
+   * Exit with UNSAVED changes (`KIT.md:33`: "exit with unsaved -
    * `UnsavedGuard`»).
    *
-   * ⛔ Проп ОБОВ'ЯЗКОВИЙ, і це головне рішення цього інтерфейсу. Майстер
-   * існує для дій, які варто зібрати за кілька кроків; закрити його `Esc`
-   * після трьох заповнених кроків і мовчки втратити введене — рівно та
-   * поведінка, проти якої написаний `D14-12`. Зробити проп необов'язковим
-   * означало б, що більшість викликів його не передасть (нема чого
-   * заповнювати — нема про що думати), і мовчазна втрата лишилася б
-   * ТИПОВОЮ поведінкою.
+   * ⛔ The prop is REQUIRED, and this is the main decision of this interface. The wizard
+   * exists for actions worth gathering over several steps; closing it with `Esc`
+   * after three filled steps and silently losing the input is exactly the
+   * behavior `D14-12` was written against. Making the prop optional
+   * would mean most calls would not pass it (nothing to
+   * fill in - nothing to think about), and silent loss would remain the
+   * TYPICAL behavior.
    *
-   * ⚠ Викликається ЛИШЕ коли є що втрачати: доки жодного `update` не було,
-   * `Esc` закриває майстра одразу. Питання на порожньому майстрі — це та сама
-   * звичка відповідати «так» не читаючи, яку описує `UnsavedGuard.tsx`.
+   * ⚠ Called ONLY when there is something to lose: until no `update` has happened,
+   * `Esc` closes the wizard immediately. A question on an empty wizard is the same
+   * habit of answering "yes" without reading that `UnsavedGuard.tsx` describes.
    *
-   * Повертає `true` — закриваємо зараз; `false` — майстер лишається
-   * відкритим, а викликач показує власне підтвердження (і закриє майстра
-   * сам, знявши `opened`).
+   * Returns `true` - close now; `false` - the wizard stays
+   * open, and the caller shows its own confirmation (and closes the wizard
+   * itself by clearing `opened`).
    */
   readonly onExitUnsaved: (exit: WizardExit<TData>) => boolean;
 }
 
 /**
- * Ідентифікатор кроку підсумку.
+ * Identifier of the summary step.
  *
- * ⚠ Зарезервований: крок із таким `id` у `steps` — помилка розробника, і в
- * режимі розробки майстер на ній падає (нижче). Мовчазне перейменування дало
- * б два кроки з однаковим `id` у смузі й непередбачувані переходи.
+ * ⚠ Reserved: a step with such an `id` in `steps` is a developer error, and in
+ * development mode the wizard fails on it (below). Silent renaming would give
+ * two steps with the same `id` in the strip and unpredictable transitions.
  */
 export const WizardReviewStepId = 'review';
 
-/** Запит на постановку фокуса; новий об'єкт = новий запит (`L9`). */
+/** Focus placement request; new object = new request (`L9`). */
 interface FocusRequest {
   readonly selector: string;
 }
@@ -234,10 +234,10 @@ export function Wizard<TData>({
   onExitUnsaved,
 }: WizardProps<TData>): JSX.Element {
   /*
-   * ⛔ Те саме, що в `DataTable` на восьмій колонці (`L5`): у режимі розробки
-   * ВИНЯТОК, а не `console.error`. `src/test/setup.ts` консоль не стереже,
-   * тож попередження не побачив би ніхто — ні в тесті, ні в браузері, де воно
-   * загубилося б серед іншого.
+   * ⛔ The same as in `DataTable` on the eighth column (`L5`): in development mode
+   * an EXCEPTION, not `console.error`. `src/test/setup.ts` does not guard the console,
+   * so nobody would see the warning - neither in a test nor in the browser, where it
+   * would be lost among other output.
    */
   if (import.meta.env.DEV) {
     if (steps.length === 0) {
@@ -264,20 +264,20 @@ export function Wizard<TData>({
   const labelId = useId();
 
   /*
-   * ⚠ `initialData` живе у `ref`, а не в залежностях ефекту нижче. Викликачі
-   * передають літерал об'єкта, який перестворюється на КОЖНОМУ рендері
-   * сторінки, тож залежність скидала б уже введене — і саме на тих екранах,
-   * де сторінка перемальовується частіше (запит у польоті, тост, тікаючий
-   * таймер).
+   * ⚠ `initialData` lives in a `ref`, not in the dependencies of the effect below. Callers
+   * pass an object literal that is recreated on EVERY render of the
+   * page, so a dependency would reset what was already entered - and precisely on those screens
+   * where the page re-renders more often (request in flight, toast, ticking
+   * timer).
    */
   const initialRef = useRef(initialData);
   initialRef.current = initialData;
 
   /*
-   * ⚠ Скидання при КОЖНОМУ відкритті, а не при закритті — дослівно той самий
-   * аргумент, що в `ReasonModal`/`ConfirmModal`: дані попереднього майстра,
-   * що лишилися в полях, — найтихіший спосіб опублікувати версію з
-   * параметрами зовсім іншої.
+   * ⚠ Reset on EVERY open, not on close - literally the same
+   * argument as in `ReasonModal`/`ConfirmModal`: data of the previous wizard
+   * left in the fields is the quietest way to publish a version with
+   * entirely different parameters.
    */
   useEffect(() => {
     if (!opened) return;
@@ -290,16 +290,16 @@ export function Wizard<TData>({
   }, [opened]);
 
   /*
-   * ⛔ Фокус ставиться в ЕФЕКТІ, а не в обробнику натискання. На кроці, куди
-   * майстер щойно перейшов (перевірка при `Apply` знайшла хибний крок
-   * позаду), потрібного поля в DOM ще немає — `querySelector` у тому ж такті
-   * не знайшов би нічого, і `L9` виконувалося б лише для поточного кроку.
-   * Ефект виконується після коміту, тобто коли поля вже намальовані.
+   * ⛔ Focus is set in an EFFECT, not in the click handler. On a step the
+   * wizard has just moved to (the check on `Apply` found an invalid step
+   * behind), the needed field is not in the DOM yet - `querySelector` in the same tick
+   * would find nothing, and `L9` would work only for the current step.
+   * The effect runs after commit, i.e. when the fields are already drawn.
    */
   /*
-   * ✎ A-18: новий крок — фокус у його тіло (а звідти в перше поле, `focusFirstField`), якщо він не там: після
-   * `Next`/`Enter` поле попереднього кроку зникло б разом із фокусом. Оголошено ДО ефекту `focusRequest`: той (`L9`,
-   * перше хибне поле) виконується пізніше й перемагає.
+   * ✎ A-18: a new step - focus into its body (and from there to the first field, `focusFirstField`), if it is not there: after
+   * `Next`/`Enter` the previous step's field would vanish along with focus. Declared BEFORE the `focusRequest` effect: that one (`L9`,
+   * first invalid field) runs later and wins.
    */
   useEffect(() => {
     const body = bodyRef.current;
@@ -316,7 +316,7 @@ export function Wizard<TData>({
   const update = useCallback((patch: Partial<TData>) => {
     setData((current) => ({ ...current, ...patch }));
     setDirty(true);
-    // ✎ fx-admin-polish-2 AC-1 (B-10): правка поля знімає застарілий банер помилки кроку («Choose a published permit type»).
+    // ✎ fx-admin-polish-2 AC-1 (B-10): editing a field clears the stale step error banner ("Choose a published permit type").
     setFailure(null);
   }, []);
 
@@ -324,18 +324,18 @@ export function Wizard<TData>({
   const onReview = index >= reviewIndex;
   const step = steps[Math.min(index, Math.max(reviewIndex - 1, 0))];
 
-  /** Смуга кроків: описані кроки плюс доданий `Review`. */
+  /** Step strip: the described steps plus the added `Review`. */
   const stepLabels = useMemo(
     () => [...steps.map((entry) => entry.label), labels.review],
     [steps, labels.review],
   );
 
   /**
-   * Перевіряє крок; `null` — можна далі.
+   * Validates a step; `null` - can proceed.
    *
-   * ⚠ Нормалізує обидві форми відповіді (`'текст'` і `{ message, focus }`) в
-   * одному місці — інакше кожен виклик розбирав би тип сам, і рядкова форма
-   * рано чи пізно десь загубилася б.
+   * ⚠ Normalizes both response forms (`'text'` and `{ message, focus }`) in
+   * one place - otherwise each call would parse the type itself, and the string form
+   * would sooner or later get lost somewhere.
    */
   const checkStep = useCallback(
     (entry: WizardStep<TData>, value: TData): WizardStepError | null => {
@@ -349,13 +349,13 @@ export function Wizard<TData>({
     [],
   );
 
-  /** Показує відмову кроку й замовляє фокус на першому хибному полі. */
+  /** Shows the step failure and orders focus on the first invalid field. */
   const reject = useCallback((problem: WizardStepError): void => {
     setFailure(problem);
 
-    // ⚠ Новий ОБ'ЄКТ щоразу: та сама помилка на тому самому полі двічі
-    // поспіль мусить повернути туди фокус вдруге, а не мовчки нічого не
-    // зробити через рівність значень.
+    // ⚠ A new OBJECT every time: the same error on the same field twice
+    // in a row must return focus there a second time, not silently do
+    // nothing because of value equality.
     setFocusRequest(
       problem.focus === undefined || problem.focus.length === 0
         ? null
@@ -381,9 +381,9 @@ export function Wizard<TData>({
 
   const goBack = useCallback((): void => {
     /*
-     * ⛔ Дані НЕ скидаються: `data` живе в майстрі, а не в кроці, тож
-     * повернення показує рівно те, що було введено. Знімається лише банер —
-     * він стосувався кроку, з якого ми пішли.
+     * ⛔ Data is NOT reset: `data` lives in the wizard, not in the step, so
+     * going back shows exactly what was entered. Only the banner is cleared -
+     * it concerned the step we left.
      */
     setFailure(null);
     setFocusRequest(null);
@@ -402,19 +402,19 @@ export function Wizard<TData>({
 
   const apply = useCallback((): void => {
     /*
-     * ⛔ B145b: майстер, що закривається, не застосовує. `Modal` після `opened = false` ще ~200 мс у DOM
-     * (анімація закриття), і другий клік подвійного кліку по `Apply` викликав би `onApply` вдруге — для
-     * майстра «створити» це другий запит на створення (той самий клас, що B145 у `ConfirmModal`).
+     * ⛔ B145b: a closing wizard does not apply. `Modal` after `opened = false` stays in the DOM ~200 ms
+     * (closing animation), and the second click of a double-click on `Apply` would call `onApply` again - for
+     * a "create" wizard that is a second create request (the same class as B145 in `ConfirmModal`).
      */
     if (!opened) return;
 
     /*
-     * ⛔ Перед застосуванням перевіряються ВСІ кроки, а не лише останній
-     * пройдений. Дані можна змінити й після того, як крок було пройдено
-     * (повернувся назад, стер поле, пішов уперед по вже перевірених кроках),
-     * і майстер, що покладається на «колись проходило», застосував би саме
-     * те, від чого захищає `validate`. Перший, що не проходить, і стає
-     * поточним — разом із банером і фокусом (`L9`).
+     * ⛔ Before applying ALL steps are checked, not only the last
+     * passed one. Data can change even after a step was passed
+     * (went back, cleared a field, went forward through already checked steps),
+     * and a wizard relying on "it passed once" would apply exactly
+     * what `validate` protects against. The first one that fails becomes
+     * the current one - along with the banner and focus (`L9`).
      */
     for (let position = 0; position < steps.length; position += 1) {
       const entry = steps[position];
@@ -463,12 +463,12 @@ export function Wizard<TData>({
   const blockedReason = nextBlocked ? (step?.nextBlockedReason?.(data) ?? fallbackReason) : null;
 
   /*
-   * ✎ A-18 (тестер 06.12): «немає початкового фокуса». Пастка фокуса й далі ставить його на НАЗВАНЕ тіло кроку
-   * (`data-autofocus` нижче), а звідти він одразу переходить у перше доступне поле кроку — людина друкує без
-   * зайвого `Tab`, а читалка, входячи в групу, однаково оголошує підпис кроку. Лише коли фокус прийшов ззовні тіла
-   * (відкриття, перехід кроку): клік мишею в порожнє місце тіла фокус у поле не переносить.
-   * ⚠ Не за `relatedTarget`: пастка Mantine ставить початковий фокус ДВІЧІ (див. `ResizableModal.tsx`), і вдруге він
-   * приходить уже з поля всередині тіла.
+   * ✎ A-18 (tester 06.12): "no initial focus". The focus trap still puts it on the NAMED step body
+   * (`data-autofocus` below), and from there it immediately moves to the first available field of the step - the person types without
+   * an extra `Tab`, while the screen reader, entering the group, still announces the step label. Only when focus came from outside the body
+   * (opening, step change): a mouse click on an empty spot of the body does not move focus into the field.
+   * ⚠ Not by `relatedTarget`: the Mantine trap sets initial focus TWICE (see `ResizableModal.tsx`), and the second time it
+   * already comes from a field inside the body.
    */
   const clickedBody = useRef(false);
   const focusFirstField = (event: FocusEvent<HTMLDivElement>): void => {
@@ -482,20 +482,20 @@ export function Wizard<TData>({
     const first = event.currentTarget.querySelector<HTMLElement>(
       'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), select:not([disabled])',
     );
-    // ✎ fx-dialogs-lows (AC-3): фокус у пошуковий `Select` відкриває його випадайку — майстер у поле-список сам не
-    // фокусує (фокус лишається на тілі кроку, `Tab` веде в поле).
+    // ✎ fx-dialogs-lows (AC-3): focus in a search `Select` opens its dropdown - the wizard does not focus a list field
+    // itself (focus stays on the step body, `Tab` leads to the field).
     if (first === null || first.getAttribute('role') === 'combobox' || first.hasAttribute('aria-haspopup')) return;
     first.focus();
   };
 
   return (
-    // ✎ G1: оболонка `FormModal` — `Enter` у полі = `Next`/`Apply`, липкий футер, стала висота; питання про
-    // незбережене майстер ставить сам (`onExitUnsaved`), тож власне питання оболонки вимкнене.
+    // ✎ G1: the `FormModal` shell - `Enter` in a field = `Next`/`Apply`, sticky footer, fixed height; the question about
+    // unsaved changes is asked by the wizard itself (`onExitUnsaved`), so the shell's own question is disabled.
     <FormModal opened={opened} onClose={requestClose} title={title} size={wide === true ? 'xl' : 'lg'} guard={false} resetKey={index}>
       <Stack gap="md">
         {/*
-         * Смуга кроків. Не орган керування (див. шапку файлу) — підпис.
-         * `aria-current="step"` — єдине, що тут потрібне читалці.
+         * Step strip. Not a control (see the file header) - a caption.
+         * `aria-current="step"` is the only thing the screen reader needs here.
          */}
         <Group gap="xs" data-testid="wizard-steps">
           {stepLabels.map((entry, position) => (
@@ -513,13 +513,13 @@ export function Wizard<TData>({
         </Group>
 
         {/*
-         * ⚠ `data-autofocus` на ТІЛІ кроку, а не на кнопці. Пастка фокуса
-         * Mantine без цього атрибута бере перший фокусований вузол діалогу —
-         * хрестик у шапці, — і людина, яка відкрила майстер, щоб щось
-         * заповнити, починає з кнопки «закрити». Фокус на конкретному полі
-         * поставити звідси неможливо: поля малює крок. Тому фокус іде на
-         * НАЗВАНУ область кроку: читалка оголошує підпис кроку, а `Tab` веде
-         * у перше поле — рівно те, чого людина й чекає.
+         * ⚠ `data-autofocus` on the step BODY, not on a button. The Mantine focus
+         * trap without this attribute takes the first focusable node of the dialog -
+         * the close cross in the header - and a person who opened the wizard to
+         * fill something in starts at the "close" button. Focus on a specific
+         * field cannot be set from here: the step draws the fields. So focus goes to the
+         * NAMED step region: the screen reader announces the step label, and `Tab` leads
+         * to the first field - exactly what the person expects.
          */}
         <div
           ref={bodyRef}
@@ -539,7 +539,7 @@ export function Wizard<TData>({
               {onReview ? labels.review : (step?.label ?? '')}
             </Text>
 
-            {/* ⛔ `D15-06`: підказки немає — рядка немає. */}
+            {/* ⛔ `D15-06`: no hint - no row. */}
             {hasHint ? (
               <Text size="sm" c="dimmed">
                 {hint}
@@ -547,10 +547,10 @@ export function Wizard<TData>({
             ) : null}
 
             {/*
-             * ⛔ Банер, а не тост, і саме ТУТ — усередині кроку, над його
-             * полями. `Banner` із тоном `danger` несе `role="alert"`, тобто
-             * читалка оголошує текст негайно, а фокус уже стоїть на хибному
-             * полі.
+             * ⛔ A banner, not a toast, and right HERE - inside the step, above its
+             * fields. A `Banner` with `danger` tone carries `role="alert"`, so the
+             * screen reader announces the text immediately, while focus already stands on the invalid
+             * field.
              */}
             {failure !== null ? (
               <Banner tone="danger" text={failure.message} testId="wizard-step-error" />
@@ -560,7 +560,7 @@ export function Wizard<TData>({
               <>
                 {hasReviewText ? <Text size="sm">{reviewText}</Text> : null}
 
-                {/* ⛔ `D15-06`: порожній підсумок не малює порожньої рамки. */}
+                {/* ⛔ `D15-06`: an empty summary does not draw an empty frame. */}
                 {hasSummary ? <div data-testid="wizard-summary">{summaryNode}</div> : null}
               </>
             ) : (
@@ -571,9 +571,9 @@ export function Wizard<TData>({
 
         <DialogFooter>
           {/*
-           * ⛔ `D15-06`: на першому кроці кнопки «Назад» НЕМАЄ зовсім, а не
-           * вимкнена. Вимкнена кнопка займає місце й читається як «тут щось
-           * зламалося», хоча назад просто нікуди.
+           * ⛔ `D15-06`: on the first step there is NO "Back" button at all, not
+           * a disabled one. A disabled button takes space and reads as "something
+           * broke here", although there is simply nowhere to go back.
            */}
           {index > 0 ? (
             <Button variant="default" onClick={goBack} data-testid="wizard-back">
@@ -586,11 +586,11 @@ export function Wizard<TData>({
           </Button>
 
           {/*
-           * ⛔ `L1`: у діалозі рівно ОДНА `primary`-кнопка. `Next` і `Apply`
-           * ніколи не існують одночасно — це один орган керування, що міняє
-           * підпис на останньому кроці. `variant` заданий ЯВНО: без пропа
-           * Mantine не друкує `data-variant`, і правило стало б
-           * неперевірюваним (див. `PageHeaderActions.tsx`).
+           * ⛔ `L1`: the dialog has exactly ONE `primary` button. `Next` and `Apply`
+           * never exist at the same time - it is one control that changes
+           * its label on the last step. `variant` is set EXPLICITLY: without the prop
+           * Mantine does not print `data-variant`, and the rule would become
+           * unverifiable (see `PageHeaderActions.tsx`).
            */}
           {onReview ? (
             <Button

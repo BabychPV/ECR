@@ -6,10 +6,10 @@ import { contractColumnsText, contractSelectText, contractViewName } from './con
 import type { DatasetSpec } from './draftModel';
 
 /**
- * Контракт набору для автора звіту (PLAN.md 6.3): імʼя вʼюхи, колонки з типами й заготовка `SELECT` — усе з кнопками
- * копіювання.
+ * Dataset contract for the report author (PLAN.md 6.3): the view name, columns with types and a `SELECT` template — all with copy
+ * buttons.
  *
- * ⚠ Показує ДІЮЧУ редакцію, а не чернетку на екрані: звіт бачить лише опубліковане.
+ * ⚠ Shows the ACTIVE revision, not the draft on screen: a report sees only what is published.
  */
 export function DatasetContractDialog({
   opened,
@@ -19,17 +19,17 @@ export function DatasetContractDialog({
   onClose,
 }: {
   readonly opened: boolean;
-  /** Імʼя вʼюхи без схеми (`ds_<Code>`). */
+  /** View name without a schema (`ds_<Code>`). */
   readonly viewName: string;
   readonly revision: number;
-  /** Опис діючої редакції. */
+  /** Description of the active revision. */
   readonly spec: DatasetSpec;
   readonly onClose: () => void;
 }): JSX.Element {
   const view = contractViewName(viewName);
   const select = contractSelectText(viewName, spec);
 
-  // ⛔ `try`/`catch` — як у `ForbiddenPage`: на `http://` поза localhost буфера обміну немає.
+  // ⛔ `try`/`catch` — as in `ForbiddenPage`: on `http://` outside localhost there is no clipboard.
   const copy = async (text: string): Promise<void> => {
     try {
       await navigator.clipboard.writeText(text);

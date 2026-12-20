@@ -7,10 +7,10 @@ import { withTestDefaults } from '@/test/render';
 import { Wizard } from '@/shared/ui/Wizard';
 
 /**
- * ✎ fx-dialogs-lows (AC-3, AC-4): перший крок майстра з пошуковим `Select` — фокус на тіло кроку НЕ відкриває його
- * випадайку; `Radio.Group` — опис над варіантами (виняток із `dialogDefaults`: опис поля — під полем).
- * ⛔ Мутація: прибрати перевірку `combobox` у `focusFirstField` — перший тест червоний; прибрати `RadioGroup` із
- * `dialogComponents` — другий червоний.
+ * ✎ fx-dialogs-lows (AC-3, AC-4): first wizard step with a searchable `Select` - focus on the step body does NOT open its
+ * dropdown; `Radio.Group` - the description above the options (an exception to `dialogDefaults`: a field description goes under the field).
+ * ⛔ Mutation: remove the `combobox` check in `focusFirstField` - the first test is red; remove `RadioGroup` from
+ * `dialogComponents` - the second is red.
  */
 afterEach(() => {
   cleanup();
@@ -59,7 +59,7 @@ describe('Wizard — перший фокус кроку', () => {
     await waitFor(() => expect(screen.getByTestId('wizard-step-body')).toBeTruthy());
     await new Promise((resolve) => setTimeout(resolve, 150));
 
-    // Фокус у пошуковий Select відкриває його випадайку — тому майстер у нього фокус сам не переносить.
+    // Focus in a searchable Select opens its dropdown - so the wizard does not move focus into it itself.
     expect(document.activeElement).not.toBe(kind);
     expect(kind.getAttribute('aria-expanded')).not.toBe('true');
     expect(screen.queryByRole('option', { name: 'Alpha' })).toBeNull();

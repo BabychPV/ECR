@@ -1,22 +1,22 @@
 import type { CellConflictDto } from '@/api/types';
 
-// ✎ b51: модель конфлікту окремо від панелі — сама панель вантажиться ліниво (бюджет динамічного чанка RowLockDialog).
-/** Конфлікт версії, який людина ще не розв'язала (`B-09`). */
+// ✎ b51: the conflict model separate from the panel; the panel itself loads lazily (budget of the RowLockDialog dynamic chunk).
+/** A version conflict the person has not resolved yet (`B-09`). */
 export interface OpenConflict {
-  /** Розбіжні комірки, як їх назвав сервер (`ECR-CELL-0409`). */
+  /** Diverging cells as named by the server (`ECR-CELL-0409`). */
   readonly conflicts: readonly CellConflictDto[];
 
-  /** Скільки розбіжностей сервер не вмістив у перелік (стеля — 100). */
+  /** How many divergences the server did not fit in the list (ceiling is 100). */
   readonly more: number;
 }
 
 /**
- * Чи назвав сервер чинну версію рядка — тобто чи є куди писати «Keep mine».
+ * Whether the server named the current row version, i.e. whether there is somewhere to write "Keep mine".
  *
- * ⚠ Перевірка захищена, хоч у типі поле обов'язкове: конфлікт приходить у
- * розширенні `problem+json`, яке компілятор не бачить (`EcrApiError.conflicts`
- * — `unknown[]`), і старіший сервер чи обрізана відповідь без нього мали б
- * вимкнути кнопку, а не знести сітку.
+ * ⚠ The check is defensive even though the field is required in the type: the conflict arrives in
+ * a `problem+json` extension the compiler does not see (`EcrApiError.conflicts`
+ * is `unknown[]`), and an older server or a truncated response without it should
+ * disable the button, not bring down the grid.
  */
 export function hasCurrentVersion(conflict: CellConflictDto): boolean {
   return typeof conflict.currentVersion === 'string' && conflict.currentVersion.length > 0;

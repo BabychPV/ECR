@@ -7,12 +7,12 @@ import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { Shell, Themes } from '@/test/__tests__/a11yFixtures';
 
 /**
- * Доступність перегляду мапінгу з призупиненим мапінгом (`BE-27`) в ОБОХ
- * темах (`ФВ-14.16`).
+ * Accessibility of the mapping view with a paused mapping (`BE-27`) in BOTH
+ * themes (`FR-14.16`).
  *
- * ⛔ Окремо від `accessibility.part3`: там сторінка сканується без `?entity=`,
- * тож перегляд не запитується взагалі, і позначку паузи axe там не побачив би
- * за жодної фікстури. Тут — самі компоненти з діючим і призупиненим поруч.
+ * ⛔ Separate from `accessibility.part3`: there the page is scanned without `?entity=`,
+ * so the view is not requested at all, and axe would not see the pause marker there
+ * with any fixture. Here — the components themselves with an active and a paused one side by side.
  */
 const WithPaused: MappingPreview = {
   sourceEntityId: 1,
@@ -72,7 +72,7 @@ describe('Перегляд мапінгу з паузою — axe без бло�
       </Shell>,
     );
 
-    // Позначка справді на екрані — інакше зелений axe нічого б не доводив.
+    // The marker is really on screen — otherwise a green axe would prove nothing.
     expect(container.querySelector('[data-mapping-paused="true"]')).not.toBeNull();
 
     const violations = await findViolations(container);

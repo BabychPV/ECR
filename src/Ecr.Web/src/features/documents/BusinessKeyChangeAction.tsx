@@ -8,47 +8,47 @@ import { t } from '@/shared/i18n';
 import { ChangeDocumentKeyPermission } from './api';
 
 /**
- * Мутація, поля форми й діалог — окремим чанком (`D-132`, `BusinessKeyChangeHost`); вантажиться з першим відкриттям,
- * на наведенні на пункт — заздалегідь. Стиль — `loadX`/`lazy(async () => ...)`, як у `DocumentPage.tsx`.
+ * Mutation, form fields and dialog — a separate chunk (`D-132`, `BusinessKeyChangeHost`); loaded on first open,
+ * on hover over the item — in advance. Style — `loadX`/`lazy(async () => ...)`, as in `DocumentPage.tsx`.
  */
 const loadBusinessKeyChangeHost = () => import('./BusinessKeyChangeHost');
 const BusinessKeyChangeHost = lazy(loadBusinessKeyChangeHost);
 
 /**
- * Чи має користувач ефективний грант **Write** (чи вищий) на проєкт.
+ * Whether the user has an effective **Write** grant (or higher) on the project.
  *
- * ⛔ Дзеркало серверного `GetCurrentUserHandler.LevelForProject` /
- * `AccessProfile.LevelFor(ResourceKind.Project, …)` — рівно того самого
- * рішення, яким `ChangeDocumentKeyHandler` перевіряє грант перед записом
+ * ⛔ Mirror of the server `GetCurrentUserHandler.LevelForProject` /
+ * `AccessProfile.LevelFor(ResourceKind.Project, …)` — exactly the same
+ * decision by which `ChangeDocumentKeyHandler` checks the grant before writing
  * (`profile.LevelFor(ResourceKind.Project, document.ProjectId) < GrantLevel.Write`).
- * Не сходи `SheetActions.effectiveGrant`: та функція будує ланцюг
- * `Project → Sheet → Table:0 → Column:0`, потрібний ЛИШЕ трьом рішенням
- * робочого процесу, що йдуть через `AccessDecisionService` з `columnDefId: 0`
- * (сам файл це пояснює). Зміна ключа документа таким ланцюгом не йде: сервер
- * дивиться РІВНО на `Project:{id}`, без запасних рівнів, — і клієнтська
- * перевірка звужена так само навмисно, а не для економії коду.
+ * Do not derive from `SheetActions.effectiveGrant`: that function builds the chain
+ * `Project → Sheet → Table:0 → Column:0`, needed ONLY by the three workflow
+ * decisions that go through `AccessDecisionService` with `columnDefId: 0`
+ * (the file itself explains this). A document key change does not go through such a chain:
+ * the server looks EXACTLY at `Project:{id}`, with no fallback levels, — and the client
+ * check is narrowed just as deliberately, not to save code.
  *
- * ⚠ Заборона виграє на будь-якому рівні (ФВ-6.6), як і скрізь: `denies`
- * перевіряється ПЕРШИМ.
+ * ⚠ A deny wins at any level (FR-6.6), as everywhere: `denies`
+ * is checked FIRST.
  */
 export function hasProjectWriteGrant(me: MeDto | undefined, projectId: number): boolean {
   return hasProjectGrant(me, projectId, 'Write');
 }
 
-// `hasProjectGrant` — у `projectGrant.ts` (без рядка дій аркуша; бюджет маршрутів, D-132); реекспорт для наявних імпортів.
+// `hasProjectGrant` — in `projectGrant.ts` (without the sheet actions row; route budget, D-132); re-export for existing imports.
 export { hasProjectGrant } from './projectGrant';
 
 /**
- * Чи документ, НАСКІЛЬКИ ЙОГО ЗНАЄ КЛІЄНТ, має поданий або погоджений аркуш.
+ * Whether the document, AS FAR AS THE CLIENT KNOWS, has a submitted or approved sheet.
  *
- * ⛔ Дзеркало `DocumentKeyChange.EnsureChangeable`: локер лише подання й
- * погодження (`Submitted`/`Approved`) — відхилений аркуш і чернетка й далі в
- * роботі, зміна ключа їх не чіпає.
+ * ⛔ Mirror of `DocumentKeyChange.EnsureChangeable`: the locker is only submission and
+ * approval (`Submitted`/`Approved`) — a rejected sheet and a draft are still
+ * in work, the key change does not touch them.
  *
- * ⚠ `sheetStates` завжди приходить разом із `DocumentSummary` (як і в
- * `isKnownDraft`, `DeleteDocumentAction.tsx`), тож «стан невідомий» тут не
- * трапляється, доки сам документ не завантажився: аркуш без запису стану —
- * `Draft`, тобто не заблокований.
+ * ⚠ `sheetStates` always arrives together with `DocumentSummary` (as in
+ * `isKnownDraft`, `DeleteDocumentAction.tsx`), so «state unknown» does not occur here
+ * until the document itself has loaded: a sheet without a state record is
+ * `Draft`, i.e. not locked.
  */
 export function hasLockedSheet(sheetStates: Readonly<Record<string, string>>): boolean {
   return Object.values(sheetStates).some((state) => state === 'Submitted' || state === 'Approved');
@@ -57,52 +57,52 @@ export function hasLockedSheet(sheetStates: Readonly<Record<string, string>>): b
 interface BusinessKeyChangeActionArgs {
   readonly documentId: number;
 
-  /** `undefined` — документ ще не приїхав: кнопки немає, немає й чинного ключа. */
+  /** `undefined` — the document has not arrived yet: no button, and no current key either. */
   readonly document: DocumentSummary | undefined;
 
-  /** Період — частина ключа кешу документа (R-A6), потрібен для інвалідизації. */
+  /** Period — part of the document cache key (R-A6), needed for invalidation. */
   readonly periodKey: number;
 }
 
 interface BusinessKeyChangeAction {
   /**
-   * Пункт меню «More» сторінки документа; `null`, якщо права немає.
+   * «More» menu item of the document page; `null` if there is no right.
    *
-   * ⛔ Не кнопка в рядку дій: зміна ключа — рідкісна дія з аудитом, і серед
-   * щоденних вона лише переповнювала рядок (знімок людини, 1290 px).
+   * ⛔ Not a button in the actions row: key change is a rare action with an audit, and among
+   * the daily ones it only overflowed the row (human's screenshot, 1290 px).
    */
   readonly menuItem: JSX.Element | null;
 
-  /** Діалог — ОКРЕМО від пункту: меню розмонтовує вміст, щойно закривається. */
+  /** The dialog — SEPARATE from the item: the menu unmounts its content as soon as it closes. */
   readonly dialog: JSX.Element | null;
 
   /**
-   * Банер відмови `rekeyStale` — під шапкою, ПІСЛЯ закриття діалогу.
+   * `rekeyStale` failure banner — under the header, AFTER the dialog closes.
    *
-   * ⚠ Решта відмов (409 duplicate/locked, 422 reason/key) лишаються
-   * УСЕРЕДИНІ діалогу — форму, яку можна виправити й надіслати знову,
-   * закривати немає сенсу (той самий вибір, що в `security/UserAdminActions.tsx`
-   * для скидання пароля: невдалий пароль лишає діалог відкритим). `rekeyStale`
-   * інша: значення, з яким пішов запит, застаріле, а не невалідне, — форму
-   * повторно надсилати нема чим, доки не прочитано новий ключ.
+   * ⚠ The other failures (409 duplicate/locked, 422 reason/key) stay
+   * INSIDE the dialog — a form that can be fixed and sent again
+   * should not be closed (the same choice as in `security/UserAdminActions.tsx`
+   * for password reset: a failed password leaves the dialog open). `rekeyStale`
+   * is different: the value the request went with is stale, not invalid, —
+   * there is nothing to resend the form with until the new key is read.
    */
   readonly refusal: JSX.Element | null;
 }
 
 /**
- * Дія «Змінити номер справи» (бізнес-ключ документа, ФВ-3.9) на сторінці
- * документа.
+ * The «Change case number» action (document business key, FR-3.9) on the document
+ * page.
  *
- * ⛔ Право `Document.ChangeKey` — небезпечне: шаблонні роздачі сіду його не
- * дають, поіменно його має лише `SystemAdministrator` (секція сіду
- * `FP:sysadmin-rights`, рішення людини 12.10) і ролі, створені адміністратором:
- * кнопка з'являється лише тоді, коли право видали, і разом із ним — грант Write на проєкт
- * (`hasProjectWriteGrant`), як того вимагає сервер.
+ * ⛔ The `Document.ChangeKey` right is dangerous: the seed's template grants do not
+ * give it, by name only `SystemAdministrator` has it (seed section
+ * `FP:sysadmin-rights`, human's decision of 12.10) and roles created by an administrator:
+ * the button appears only when the right was granted, and together with it — a Write grant on the project
+ * (`hasProjectWriteGrant`), as the server requires.
  *
- * ⚠ Аркуші поданий/погоджений — кнопка вимкнена ЗАЗДАЛЕГІДЬ, з видимою
- * причиною поруч (той самий прийом, що `DataSourceDrawer.tsx` для
- * `sourceEntities > 0 || collectionSchedules > 0`): лічильники клієнта могли
- * застаріти, серверна відмова `409 rekeyLocked` лишається остаточною.
+ * ⚠ Sheets submitted/approved — the button is disabled IN ADVANCE, with a visible
+ * reason next to it (the same approach as `DataSourceDrawer.tsx` for
+ * `sourceEntities > 0 || collectionSchedules > 0`): client counters could
+ * be stale, the server refusal `409 rekeyLocked` remains final.
  */
 export function useBusinessKeyChangeAction({
   documentId,
@@ -113,11 +113,11 @@ export function useBusinessKeyChangeAction({
   const me = session.data;
 
   const [opened, setOpened] = useState(false);
-  // ⚠ Чанк діалогу — лише після першого відкриття; потім діалог лишається змонтованим, щоб закриття
-  // йшло тим самим переходом `Modal`, що й доти.
+  // ⚠ The dialog chunk — only after the first open; afterwards the dialog stays mounted so that closing
+  // goes through the same `Modal` transition as before.
   const [everOpened, setEverOpened] = useState(false);
   if (opened && !everOpened) setEverOpened(true);
-  // `rekeyStale` від хоста: банер рисуємо тут, поза діалогом.
+  // `rekeyStale` from the host: we draw the banner here, outside the dialog.
   const [staleError, setStaleError] = useState<unknown>(null);
 
   const lockedReasonId = useId();
@@ -125,31 +125,31 @@ export function useBusinessKeyChangeAction({
   const allowed =
     can(me, ChangeDocumentKeyPermission)
     && document !== undefined
-    // P-1129-ACCESS: у режимі власника роль діє лише у власному документі чи з ViewAll (рішення сервера на картці).
+    // P-1129-ACCESS: in owner mode the role acts only in the user's own document or with ViewAll (server decision on the card).
     && roleGrantsApply(document)
     && hasProjectWriteGrant(me, document.projectId);
 
   const locked = document !== undefined && hasLockedSheet(document.sheetStates);
 
   /*
-   * ⚠ Заблокований пункт лишається ВИДИМИМ і пояснює причину під підписом —
-   * той самий прийом, що й кнопка до переїзду в меню: сховане без пояснення
-   * читалося б як «права немає», а причина тут — стан аркушів.
+   * ⚠ A blocked item stays VISIBLE and explains the reason under the label —
+   * the same approach as the button before it moved into the menu: hidden without explanation
+   * would read as «no right», while the reason here is the state of the sheets.
    */
   const menuItem = allowed ? (
     <Menu.Item
       disabled={locked}
-      // ⚠ Ім'я пункту — лише підпис дії: причина блокування стоїть усередині
-      // того самого `<button>` і без явного імені склеїлася б із ним. Причину
-      // читач чує через `aria-describedby`.
+      // ⚠ The item name is only the action label: the blocking reason sits inside
+      // the same `<button>` and without an explicit name would merge with it. The reader
+      // hears the reason via `aria-describedby`.
       aria-label={t('documents.changeKey')}
       aria-describedby={locked ? lockedReasonId : undefined}
       onClick={() => setOpened(true)}
       onPointerEnter={() => void loadBusinessKeyChangeHost()}
       data-change-business-key=""
     >
-      {/* ⚠ Лише `span`-и: пункт меню — це `<button>`, і блоковий `div`/`p`
-          усередині нього — невалідна вкладеність. */}
+      {/* ⚠ Only `span`s: a menu item is a `<button>`, and a block `div`/`p`
+              inside it is invalid nesting. */}
       <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         <span>{t('documents.changeKey')}</span>
         {locked && (

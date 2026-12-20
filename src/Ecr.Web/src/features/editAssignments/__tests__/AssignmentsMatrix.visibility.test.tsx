@@ -7,8 +7,8 @@ import type { AssignmentRecipient } from '../types';
 import { assignment } from './fixture';
 
 /**
- * RC20 D-2: матриця називає виконавця, який не бачить документ/аркуш (`visibility: NotVisible`), - інакше власник
- * вважав би, що передача діє. `Visible` і `Unknown` (групи AD невідомі) не позначаються.
+ * RC20 D-2: the matrix names an executor who does not see the document/sheet (`visibility: NotVisible`), - otherwise the owner
+ * would think the handover works. `Visible` and `Unknown` (AD groups unknown) are not marked.
  */
 function recipient(userId: number, displayName: string, visibility: NonNullable<AssignmentRecipient['visibility']>): AssignmentRecipient {
   return {
@@ -47,9 +47,9 @@ describe('AssignmentsMatrix — видимість виконавця', () => {
     const marks = screen.getAllByTestId('recipient-not-visible');
     expect(marks).toHaveLength(1);
     expect(marks[0]?.textContent).toContain('⟦editAssign.notVisible⟧');
-    // Підказка доступна не лише через title: читалка бачить її текстом.
+    // The hint is available not only via title: the screen reader sees it as text.
     expect(within(marks[0] as HTMLElement).getByText('⟦editAssign.notVisibleHint⟧')).toBeDefined();
-    // Позначка стоїть біля Hidden Hanna, а не біля інших.
+    // The mark stands next to Hidden Hanna, not next to the others.
     expect(marks[0]?.closest('div')?.textContent).toContain('Hidden Hanna');
   });
 });

@@ -3,47 +3,47 @@ import { registerCellNavigator } from './cellNavigationPort';
 import { viewportOfColumn } from './selection';
 
 /**
- * Перехід від зауваження перевірки до комірки сітки (`ФВ-5.6`).
+ * Navigation from a validation finding to a grid cell (`FR-5.6`).
  *
- * ⛔ Панель зауважень (`ValidationPanel`) живе в чанку СТОРІНКИ, а сітки — у
- * лінивому чанку `SheetTables` (`D-132`: `RevoGrid` — 79 % ваги маршруту,
- * бюджет 250 КБ gzip). Прямого зв'язку між ними немає й бути не може: сітки
- * цільової таблиці в момент кліку може ще не існувати — вона монтується за
- * прокруткою (`SheetTables.tsx`) або лежить на іншому аркуші. Тому запит
- * переходу — у модульному сховищі, а не в пропі: сторінка кладе його сюди
- * (через `import()`, щоб цей модуль не потрапив у її чанк), `SheetTables`
- * монтує й прокручує слот таблиці, а сама сітка, дочекавшись зрізу, ставить
- * фокус на комірку й підсвічує її.
+ * ⛔ The findings panel (`ValidationPanel`) lives in the PAGE chunk, while the grids live in
+ * the lazy `SheetTables` chunk (`D-132`: `RevoGrid` is 79 % of the route weight,
+ * budget 250 KB gzip). There is no direct link between them and there cannot be: the grid
+ * of the target table may not exist yet at click time — it is mounted on
+ * scroll (`SheetTables.tsx`) or lies on another sheet. So the navigation
+ * request lives in a module store, not in a prop: the page puts it here
+ * (via `import()`, so this module does not land in its chunk), `SheetTables`
+ * mounts and scrolls the table slot, and the grid itself, after waiting for the slice, puts
+ * focus on the cell and highlights it.
  *
- * ⚠ Запит ОДИН — останній. Новий клік замінює попередній, навіть якщо той ще
- * не доїхав: людина хоче туди, куди клацнула щойно, а не в чергу.
+ * ⚠ There is ONE request — the last. A new click replaces the previous one, even if it
+ * has not completed yet: the person wants to go where they just clicked, not into a queue.
  */
 
-/** Куди перейти: адреса зауваження як її віддає сервер (`ValidationFindingDto`). */
+/** Where to go: the finding address as the server returns it (`ValidationFindingDto`). */
 export interface CellNavigationTarget {
   readonly tableDefId: number;
   /**
-   * Точний екземпляр таблиці, якщо відомий (утримана правка сітки, AN-28 P2-1);
-   * без нього - перший екземпляр з `tableDefId` на аркуші.
+   * The exact table instance, if known (a held grid edit, AN-28 P2-1);
+   * without it - the first instance with `tableDefId` on the sheet.
    */
   readonly tableInstanceId?: number;
-  /** `null` — зауваження до таблиці: перехід лише до неї самої. */
+  /** `null` — a finding on the table: navigate to the table itself only. */
   readonly rowKey: string | null;
-  /** `null` — зауваження до рядка: фокус на першу колонку даних. */
+  /** `null` — a finding on a row: focus the first data column. */
   readonly columnCode: string | null;
   /**
-   * ✎ fx-live-b70-meds AC-2: `true` — сторінка лишається на місці, прокручується лише сітка до комірки («Go to» з Issues:
-   * `keepInUpperThird` зсував усю сторінку на 251 px, шапка документа йшла за екран). Без прапора — як доти (банер рядків).
+   * ✎ fx-live-b70-meds AC-2: `true` — the page stays in place, only the grid scrolls to the cell ("Go to" from Issues:
+   * `keepInUpperThird` shifted the whole page by 251 px, the document header went off screen). Without the flag — as before (rows banner).
    */
   readonly keepPage?: boolean;
 }
 
 /**
- * Запит переходу з порядковим номером.
+ * Navigation request with a sequence number.
  *
- * ⚠ Номер — щоб повторний клік по ТОМУ САМОМУ зауваженню теж спрацював:
- * людина прокрутила геть і хоче назад. Порівняння за адресою сказало б
- * «це вже зроблено» і нічого не зробило б.
+ * ⚠ The number is there so that a repeated click on the SAME finding also works:
+ * the person scrolled away and wants to go back. Comparing by address would say
+ * "already done" and do nothing.
  */
 export interface CellNavigationRequest extends CellNavigationTarget {
   readonly seq: number;
@@ -57,7 +57,7 @@ function notify(): void {
   for (const listener of listeners) listener();
 }
 
-/** Ставить запит переходу; попередній, недовиконаний, відкидається. */
+/** Sets a navigation request; the previous, unfinished one is discarded. */
 export function requestCellNavigation(target: CellNavigationTarget): void {
   sequence += 1;
   current = {
@@ -71,16 +71,16 @@ export function requestCellNavigation(target: CellNavigationTarget): void {
   notify();
 }
 
-/** Поточний запит; `null` — переходити нікуди. */
+/** Current request; `null` — nowhere to navigate. */
 export function currentCellNavigation(): CellNavigationRequest | null {
   return current;
 }
 
 /**
- * Позначає запит виконаним.
+ * Marks the request as done.
  *
- * ⚠ Лише якщо це ВСЕ ЩЕ той самий запит: сітка, що завершила старий перехід
- * після нового кліку, не має права стерти новий.
+ * ⚠ Only if it is STILL the same request: a grid that finished an old navigation
+ * after a new click must not erase the new one.
  */
 export function completeCellNavigation(seq: number): void {
   if (current === null || current.seq !== seq) return;
@@ -89,7 +89,7 @@ export function completeCellNavigation(seq: number): void {
   notify();
 }
 
-/** Скидає невиконаний запит: сторінка пішла, і пізніший монтаж не має «стрибати». */
+/** Resets an unfinished request: the page has gone, and a later mount must not "jump". */
 export function clearCellNavigation(): void {
   if (current === null) return;
 
@@ -105,34 +105,34 @@ export function subscribeCellNavigation(listener: () => void): () => void {
   };
 }
 
-/** Поточний запит переходу як стан React. */
+/** Current navigation request as React state. */
 export function useCellNavigation(): CellNavigationRequest | null {
   return useSyncExternalStore(subscribeCellNavigation, currentCellNavigation, currentCellNavigation);
 }
 
 /**
- * ✎ Огляд M4 (4): «перший рядок зрізу» — перехід до КОЛОНКИ без конкретного рядка (посилання на місяць річного
- * документа: колонка місяця). Ключ рядка з сервера такого вигляду мати не може (керівний символ).
+ * ✎ Review M4 (4): "first slice row" — navigation to a COLUMN without a specific row (a link to a month of the yearly
+ * document: the month column). A server row key cannot look like this (control character).
  */
 export const FirstRowKey = '\u0000first-row';
 
-/** Координати комірки в ВІДРЕНДЕРЕНИХ колонках сітки (`x`) і рядках (`y`). */
+/** Cell coordinates in the RENDERED grid columns (`x`) and rows (`y`). */
 export interface GridCellCoordinate {
   readonly x: number;
   readonly y: number;
 }
 
 /**
- * Координати адреси в сітці; `null` — рядка в зрізі немає.
+ * Grid coordinates of an address; `null` — there is no such row in the slice.
  *
- * ⛔ `x` — індекс ВІДРЕНДЕРЕНОЇ колонки, а не `slice.columns`: коли є підписи
- * рядків, сітка вставляє колонку підпису ПЕРШОЮ (`DocumentGrid.gridColumns`),
- * і без зсуву фокус став би на колонку лівіше за адресу зауваження — той самий
- * клас дефекту, що аудит §10.1 закривав для вставки (`dataColumnIndexOf`).
+ * ⛔ `x` is the index of the RENDERED column, not `slice.columns`: when there are row
+ * labels, the grid inserts the label column FIRST (`DocumentGrid.gridColumns`),
+ * and without the shift focus would land on a column left of the finding address — the same
+ * defect class that audit §10.1 closed for paste (`dataColumnIndexOf`).
  *
- * ⚠ Невідома колонка (перейменована у новій версії шаблону, прихована) — не
- * відмова, а перехід до рядка: рядок відомий, і показати його чесніше, ніж
- * нічого.
+ * ⚠ An unknown column (renamed in a new template version, hidden) is not a
+ * failure but a navigation to the row: the row is known, and showing it is more honest than
+ * nothing.
  */
 export function cellCoordinateOf(
   slice: {
@@ -152,37 +152,37 @@ export function cellCoordinateOf(
   return { x: Math.max(0, column) + shift, y };
 }
 
-/** Те з API елемента `revo-grid`, чим користується перехід. */
+/** The part of the `revo-grid` element API that navigation uses. */
 interface RevoGridNavigable {
   componentOnReady?: () => Promise<unknown>;
   scrollToCoordinate?: (cell: { x?: number; y?: number }) => Promise<void>;
-  /** Прокрутка до колонки за ІНДЕКСОМ в'юпорту `rgCol` (`scrollToCoordinate` — у пікселях). */
+  /** Scroll to a column by the `rgCol` viewport INDEX (`scrollToCoordinate` works in pixels). */
   scrollToColumnIndex?: (coordinate?: number) => Promise<void>;
-  /** Прокрутка до рядка за ІНДЕКСОМ в'юпорту `rgRow`. */
+  /** Scroll to a row by the `rgRow` viewport INDEX. */
   scrollToRow?: (coordinate?: number) => Promise<void>;
   setCellsFocus?: (start?: GridCellCoordinate, end?: GridCellCoordinate, colType?: string) => Promise<void>;
 }
 
 /**
- * Прокручує сітку до комірки й ставить на неї фокус RevoGrid.
+ * Scrolls the grid to the cell and puts RevoGrid focus on it.
  *
- * ⚠ Через публічні методи веб-компонента, а не через DOM комірки: RevoGrid
- * віртуалізує рядки, і комірки за межами видимого вікна в DOM просто немає.
+ * ⚠ Via the public methods of the web component, not via the cell DOM: RevoGrid
+ * virtualizes rows, and cells outside the visible window are simply not in the DOM.
  *
- * ⛔ `coordinate.x` - ГЛОБАЛЬНИЙ індекс колонки сітки; `pinnedStart` - скільки колонок закріплено зліва
- * (`frozenColumns.ts`). RevoGrid ставить фокус у координатах СВОГО в'юпорту: для закріпленої колонки
- * це `colPinStart` із `x` без змін, для решти - `rgCol` із `x - pinnedStart`; прокручується лише
- * `rgCol` (закріплені колонки не прокручуються, тож для них - тільки рядок).
+ * ⛔ `coordinate.x` is the GLOBAL grid column index; `pinnedStart` is how many columns are pinned on the left
+ * (`frozenColumns.ts`). RevoGrid sets focus in the coordinates of ITS viewport: for a pinned column
+ * this is `colPinStart` with `x` unchanged, for the rest `rgCol` with `x - pinnedStart`; only
+ * `rgCol` scrolls (pinned columns do not scroll, so for them only the row).
  *
- * @returns `false`, якщо елемента сітки в контейнері немає.
+ * @returns `false` if there is no grid element in the container.
  */
 export async function revealGridCell(
   container: ParentNode,
   coordinate: GridCellCoordinate,
   pinnedStart = 0,
-  /** ✎ integ-fx-grid-freshness AC-4: клавіша сітки (Home/End/PageDown) лишає сторінку на місці — без «верхньої третини». */
+  /** ✎ integ-fx-grid-freshness AC-4: a grid key (Home/End/PageDown) leaves the page in place — no "upper third". */
   upperThird = true,
-  /** ✎ fx-live-b70-meds AC-2: «Go to» з Issues — сторінка не рухається, навіть якщо RevoGrid сам прокрутив її до рамки фокуса. */
+  /** ✎ fx-live-b70-meds AC-2: "Go to" from Issues — the page does not move, even if RevoGrid itself scrolled it to the focus frame. */
   holdPage = false,
 ): Promise<boolean> {
   const grid = container.querySelector('revo-grid') as (Element & RevoGridNavigable) | null;
@@ -192,17 +192,17 @@ export async function revealGridCell(
   const target = viewportOfColumn(coordinate.x, pinnedStart);
   const local: GridCellCoordinate = { x: target.x, y: coordinate.y };
 
-  // ✎ Огляд b11 (F, c): новий стрибок скасовує фонового сторожа попереднього (D-461 крок за кроком).
+  // ✎ Review b11 (F, c): a new jump cancels the previous one's background watcher (D-461 step by step).
   revealSeq += 1;
   const seq = revealSeq;
 
   await grid.componentOnReady?.();
-  // ✎ Огляд M4 (4) / b11 (F): `scrollToCoordinate` RevoGrid приймає ПІКСЕЛІ (`viewport.scrollToCell` → `proxyScroll`), не
-  // індекси: колонка за межами вікна (M10 із 12) не прокручувалась (e2e-stand 45310768143), а `{ y: rowIndex }` крутив
-  // на rowIndex пікселів. За індексом прокручують `scrollToColumnIndex`/`scrollToRow` — і лише коли цілі у вікні немає
-  // (a: видиму не смикаємо до краю). Сітка без цих методів (старі макети тестів) — як доти.
+  // ✎ Review M4 (4) / b11 (F): RevoGrid `scrollToCoordinate` takes PIXELS (`viewport.scrollToCell` → `proxyScroll`), not
+  // indexes: a column outside the window (M10 of 12) did not scroll (e2e-stand 45310768143), and `{ y: rowIndex }` scrolled
+  // by rowIndex pixels. `scrollToColumnIndex`/`scrollToRow` scroll by index — and only when the target is not in the window
+  // (a: a visible one is not yanked to the edge). A grid without these methods (old test mocks) — as before.
   const byIndex = grid.scrollToColumnIndex !== undefined || grid.scrollToRow !== undefined;
-  // ⚠ Лише рядки ДАНИХ (`type="rgRow"`): рядок підсумків (`rowPinEnd`) має ті самі індекси з 0.
+  // ⚠ DATA rows only (`type="rgRow"`): the totals row (`rowPinEnd`) has the same indexes from 0.
   const rowHidden = !cellVisible(grid, `revogr-data[type="rgRow"] [data-rgrow="${String(coordinate.y)}"]`, 'y');
   if (target.colType === 'colPinStart') {
     if (!byIndex) await grid.scrollToCoordinate?.({ y: coordinate.y });
@@ -216,27 +216,27 @@ export async function revealGridCell(
     const columnHidden = local.x > 0 && !cellVisible(grid, `[data-rgcol="${String(local.x)}"]`, 'x');
     if (columnHidden) await grid.scrollToColumnIndex?.(local.x);
     await grid.setCellsFocus?.(local, local);
-    // (b) сторож — у фоні: фокус, вертикаль і завершення переходу не чекають на нього.
+    // (b) the watcher runs in the background: focus, vertical scroll and navigation completion do not wait for it.
     if (columnHidden && grid.scrollToColumnIndex !== undefined) void keepColumnScrolled(grid, local.x, seq);
   }
 
-  // ✎ fg6 F13: рядок, до якого перейшли, — у верхній третині вікна, а не на нижньому краї (людина: банер і сітка
-  // «не мають займати все вікно»). Рамка фокуса RevoGrid (`revogr-focus`) з'являється після кадру.
-  // ⚠ Не сам `revogr-focus`: його хост має нульовий прямокутник (top 0 — «уже вгорі»), і прокрутки не було
-  // (доказ F13: y≈650 без змін). Ціль — підсвічена комірка переходу або видима рамка фокуса, інакше вся сітка.
+  // ✎ fg6 F13: the row navigated to sits in the upper third of the window, not at the bottom edge (person: banner and grid
+  // "must not take the whole window"). The RevoGrid focus frame (`revogr-focus`) appears after a frame.
+  // ⚠ Not `revogr-focus` itself: its host has a zero rectangle (top 0 — "already at the top"), and there was no scroll
+  // (F13 proof: y≈650 unchanged). The target is the highlighted navigation cell or the visible focus frame, otherwise the whole grid.
   if (upperThird) keepInUpperThird(() => visibleTargetOf(grid));
 
   return true;
 }
 
-/** Скільки після переходу сторінка утримується на місці. */
+/** How long the page is held in place after navigation. */
 const HoldPageMs = 1500;
 
 /**
- * ✎ fx-live-b70-meds AC-2: `RevogrFocus.componentDidRender` викликає `scrollIntoView({ block: 'nearest' })` рамки фокуса —
- * нативно зсуває СТОРІНКУ (live: +251 px, шапка документа йшла за екран). Сітка прокручується власним в'юпортом, тож
- * сторінку на час переходу вертаємо на збережену позицію. Людина, що прокрутила сама (колесо, дотик, клавіша, клік), —
- * важливіша: утримання знімається. Повертає функцію зняття.
+ * ✎ fx-live-b70-meds AC-2: `RevogrFocus.componentDidRender` calls `scrollIntoView({ block: 'nearest' })` on the focus frame —
+ * natively shifting the PAGE (live: +251 px, the document header went off screen). The grid scrolls with its own viewport, so
+ * for the duration of navigation we restore the page to the saved position. A person who scrolled themselves (wheel, touch, key, click) is
+ * more important: the hold is released. Returns a release function.
  */
 export function holdPageScroll(
   win: Pick<Window, 'scrollX' | 'scrollY' | 'scrollTo' | 'addEventListener' | 'removeEventListener'>,
@@ -264,18 +264,18 @@ export function holdPageScroll(
 const ColumnScrollChecks = 8;
 const ColumnScrollCheckMs = 120;
 
-/** Номер останнього стрибка — сторож старішого виходить (огляд b11, F c). */
+/** Number of the last jump — the watcher of an older one exits (review b11, F c). */
 let revealSeq = 0;
 
-/** Рядок за індексом (`scrollToRow`); без методу — пікселі, як доти. */
+/** Row by index (`scrollToRow`); without the method — pixels, as before. */
 async function scrollRow(grid: Element & RevoGridNavigable, row: number): Promise<void> {
   if (grid.scrollToRow !== undefined) await grid.scrollToRow(row);
   else await grid.scrollToCoordinate?.({ y: row });
 }
 
 /**
- * Чи відрендерена комірка/заголовок з цим індексом ЦІЛКОМ у видимому в'юпорті `rgCol` по осі (RevoGrid віртуалізує:
- * поза вікном її в DOM немає або вона в буфері за краєм). Невідомо (немає в'юпорту чи елемента) — «не видно».
+ * Whether the rendered cell/header with this index is FULLY inside the visible `rgCol` viewport along the axis (RevoGrid virtualizes:
+ * outside the window it is not in the DOM or is in the buffer past the edge). Unknown (no viewport or element) — "not visible".
  */
 function cellVisible(grid: Element, selector: string, axis: 'x' | 'y'): boolean {
   const viewport = grid.querySelector('revogr-viewport-scroll.rgCol');
@@ -291,9 +291,9 @@ function cellVisible(grid: Element, selector: string, axis: 'x' | 'y'): boolean 
 }
 
 /**
- * ✎ Огляд M4 (4): RevoGrid скидає горизонтальну прокрутку в'юпорту `rgCol` на 0, коли сітка одразу після переходу
- * перемальовує колонки (підсвітка цілі — `cellProperties` колонок; e2e-stand: `scrollLeft` 0 через 300 мс після
- * переходу, хоча ручний `scrollToColumnIndex(9)` прокручує). Кілька коротких перевірок: скинуто — прокрутити знову.
+ * ✎ Review M4 (4): RevoGrid resets the horizontal scroll of the `rgCol` viewport to 0 when the grid right after navigation
+ * repaints columns (target highlight — column `cellProperties`; e2e-stand: `scrollLeft` 0 300 ms after
+ * navigation, although a manual `scrollToColumnIndex(9)` scrolls). Several short checks: if reset — scroll again.
  */
 async function keepColumnScrolled(grid: Element & RevoGridNavigable, column: number, seq: number): Promise<void> {
   for (let attempt = 0; attempt < ColumnScrollChecks; attempt += 1) {
@@ -305,7 +305,7 @@ async function keepColumnScrolled(grid: Element & RevoGridNavigable, column: num
   }
 }
 
-/** Перший видимий (з ненульовим прямокутником) кандидат на «рядок переходу»; інакше — сама сітка. */
+/** First visible (non-zero rectangle) candidate for the "navigation row"; otherwise the grid itself. */
 function visibleTargetOf(grid: Element): Element {
   for (const selector of ['.ecr-cell-nav-target', 'revogr-focus .focused-cell', 'revogr-focus > *']) {
     const candidate = grid.querySelector(selector);
@@ -319,12 +319,12 @@ function visibleTargetOf(grid: Element): Element {
 
 
 /**
- * Ставить елемент у верхню третину вікна в НАСТУПНОМУ кадрі (рамка фокуса RevoGrid з'являється після кадру).
+ * Puts the element into the upper third of the window in the NEXT frame (the RevoGrid focus frame appears after a frame).
  *
- * ✎ debt-1109 x7: раніше — повтор 40 кадрів поспіль: вибір таблиці (`navigate(?table=, replace)`) давав нову
- * `location.key`, і `<ScrollRestoration/>` робив `scrollTo(0, 0)` уже ПІСЛЯ фокуса. Тепер ключ відновлення — шлях
- * (`scrollRestorationKey`), зміна лише запиту прокрутку не скидає, і утримання не потрібне. Людина, що встигла
- * прокрутити сама (колесо, дотик, клавіша, клік), — важливіша: кадр скасовується.
+ * ✎ debt-1109 x7: previously — a repeat of 40 frames in a row: table selection (`navigate(?table=, replace)`) produced a new
+ * `location.key`, and `<ScrollRestoration/>` did `scrollTo(0, 0)` AFTER focus. Now the restoration key is the path
+ * (`scrollRestorationKey`), a change of only the query does not reset scroll, and the hold is not needed. A person who managed to
+ * scroll themselves (wheel, touch, key, click) is more important: the frame is cancelled.
  */
 export function keepInUpperThird(target: () => Element): void {
   let frame = 0;
@@ -341,8 +341,8 @@ export function keepInUpperThird(target: () => Element): void {
 }
 
 /**
- * Прокручує СТОРІНКУ так, щоб верх елемента став на третину висоти вікна, — якщо він зараз не у верхніх 40 %
- * (або вище за край). Уже видимий угорі елемент не смикається.
+ * Scrolls the PAGE so the top of the element sits at a third of the window height — if it is currently not in the top 40 %
+ * (or is above the edge). An element already visible at the top is not yanked.
  */
 export function scrollIntoUpperThird(element: Element, win: Window = window): void {
   const height = win.innerHeight;
@@ -354,8 +354,8 @@ export function scrollIntoUpperThird(element: Element, win: Window = window): vo
   win.scrollBy({ top: top - height / 3 });
 }
 
-/** Скільки тримається підсвітка цільової комірки. */
+/** How long the target cell highlight lasts. */
 export const NavigationHighlightMs = 4000;
 
-// ✎ b18 D-132: needsInputStore переходить сюди через порт без статичного імпорту цього модуля.
+// ✎ b18 D-132: needsInputStore comes here through a port without a static import of this module.
 registerCellNavigator(requestCellNavigation);

@@ -2,37 +2,37 @@ import { apiFetch, EcrApiError } from '@/api/client';
 import type { components } from '@/api/schema';
 import type { CreateUnitRequest, UnitRef } from '@/api/types';
 
-/** «Де використовується» — єдина форма `GET /…/{id}/usage` (директива №15, BE-15). */
+/** "Where used" — the single shape of `GET /…/{id}/usage` (directive no. 15, BE-15). */
 export type UsageResponse = components['schemas']['UsageResponse'];
 type UsageItem = components['schemas']['UsageItemDto'];
 
-/** Код відмови «на одиницю посилаються». */
+/** Refusal code "the unit is referenced". */
 const UNIT_IN_USE = 'ECR-UOM-0409';
 
 /*
- * ⛔ Адреса записана повністю, а не збирається з помічника — той самий
- * прийом, що й `features/registries/api.ts`: сторож
- * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` шукає в коді клієнта
- * літерал `/api/v1/…` разом із методом поруч.
+ * ⛔ The URL is written out in full, not assembled from a helper — the same
+ * technique as `features/registries/api.ts`: the guard
+ * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` looks in the client code
+ * for the literal `/api/v1/…` together with the method next to it.
  */
 
-/** Де використовується одиниця: перші 20 посилань і загальна кількість. */
+/** Where a unit is used: the first 20 references and the total count. */
 export function unitUsage(unitId: number): Promise<UsageResponse> {
   return apiFetch<UsageResponse>(`/api/v1/units/${unitId}/usage`);
 }
 
 /**
- * Видаляє одиницю. Одиниця з посиланнями дає `409 ECR-UOM-0409` — це не
- * аварія, а відповідь по суті, і показує її діалог (див. `unitReferences`).
+ * Deletes a unit. A unit with references gives `409 ECR-UOM-0409` — this is not
+ * an accident but an answer on the merits, and the dialog shows it (see `unitReferences`).
  */
 export function deleteUnit(unitId: number): Promise<void> {
   return apiFetch<void>(`/api/v1/units/${unitId}`, { method: 'DELETE' });
 }
 
 /**
- * Залежні з відмови `ECR-UOM-0409`; `null` — відмова інша.
+ * Dependents from the `ECR-UOM-0409` refusal; `null` — a different refusal.
  *
- * ⛔ `null`, а не порожній перелік: «ніхто не посилається» сервер не казав.
+ * ⛔ `null`, not an empty list: the server did not say "nobody references it".
  */
 export function unitReferences(error: unknown): UsageResponse | null {
   if (!(error instanceof EcrApiError) || error.problem.errorCode !== UNIT_IN_USE) {
@@ -44,7 +44,7 @@ export function unitReferences(error: unknown): UsageResponse | null {
     return null;
   }
 
-  // `total` їде рядком (параметр каталогу повідомлень); перелік — перші 20.
+  // `total` comes as a string (a message catalog parameter); the list — the first 20.
   const total = Number(error.problem.extensions2?.['total']);
 
   return {
@@ -53,21 +53,21 @@ export function unitReferences(error: unknown): UsageResponse | null {
   };
 }
 
-/** Одиниця для правки: зі словниками мов і версією вмісту (BE-15). */
+/** A unit for editing: with language dictionaries and the content version (BE-15). */
 export type UnitDetail = components['schemas']['UnitDetail'];
 type UpdateUnitBody = components['schemas']['UpdateUnitRequest'];
 
-/** Одиниця для форми правки; право `Uom.EditCatalog`. */
+/** A unit for the edit form; right `Uom.EditCatalog`. */
 export function getUnit(unitId: number): Promise<UnitDetail> {
   return apiFetch<UnitDetail>(`/api/v1/units/${unitId}`);
 }
 
 /**
- * Змінює позначення, назву і — поки на одиницю ніщо не посилається — множник
- * і зсув.
+ * Changes the symbol, name and — while nothing references the unit — the multiplier
+ * and offset.
  *
- * ⛔ `If-Match` несе `rowVersion` тієї версії, яку ПОКАЗАЛИ людині (той самий
- * контракт, що `updateDataSource`). Чужа версія — `409 unitChanged`.
+ * ⛔ `If-Match` carries the `rowVersion` of the version that was SHOWN to the person (the same
+ * contract as `updateDataSource`). Someone else's version — `409 unitChanged`.
  */
 export function updateUnit(unitId: number, body: UpdateUnitBody, rowVersion: string): Promise<UnitDetail> {
   return apiFetch<UnitDetail>(`/api/v1/units/${unitId}`, {
@@ -78,11 +78,11 @@ export function updateUnit(unitId: number, body: UpdateUnitBody, rowVersion: str
 }
 
 /**
- * Заводить нову похідну одиницю (UI-аудит, lane 4).
+ * Creates a new derived unit (UI audit, lane 4).
  *
- * ⛔ Доти жоден обліковий запис, включно з повноправним адміністратором, не
- * мав шляху додати одиницю виміру — той самий клас дефекту, що вже
- * виправлений для довідників (`Q-200`).
+ * ⛔ Until then no account, including a fully privileged administrator, had
+ * a way to add a unit of measure — the same class of defect that was already
+ * fixed for lookups (`Q-200`).
  */
 export function createUnit(body: CreateUnitRequest): Promise<UnitRef> {
   return apiFetch<UnitRef>('/api/v1/units', {

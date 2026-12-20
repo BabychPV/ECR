@@ -16,8 +16,8 @@ describe('Фільтр живе в адресі сторінки (ФВ-14.29)', 
       wrapper: wrapper('/admin/registries?code=EQUIP'),
     });
 
-    // ⛔ Саме це й означає «екран можна надіслати колезі»: посилання
-    // відкривається в тому самому вигляді, а не з проханням обрати щось наново.
+    // ⛔ This is exactly what "the screen can be sent to a colleague" means: the link
+    // opens in the same view, rather than asking to choose something anew.
     expect(result.current[0]).toBe('EQUIP');
   });
 
@@ -44,8 +44,8 @@ describe('Фільтр живе в адресі сторінки (ФВ-14.29)', 
       result.current.state[1](null);
     });
 
-    // ⚠ Адреса з порожніми хвостами накопичує їх і стає нечитабельною за три
-    // зміни фільтра — а її ж і надсилають колезі.
+    // ⚠ A URL with empty tails accumulates them and becomes unreadable after three
+    // filter changes - and it is exactly what gets sent to a colleague.
     expect(result.current.location.search).toBe('');
   });
 
@@ -76,8 +76,8 @@ describe('Фільтр живе в адресі сторінки (ФВ-14.29)', 
       wrapper: wrapper('/?periodKey=abc'),
     });
 
-    // ⛔ Адресу правлять руками, і `?periodKey=abc` не має ламати екран:
-    // `NaN` у ключі запиту дав би запит `periodKey=NaN` і 400 від сервера.
+    // ⛔ The URL is edited by hand, and `?periodKey=abc` must not break the screen:
+    // `NaN` in the query key would produce the request `periodKey=NaN` and a 400 from the server.
     expect(result.current[0]).toBeNull();
   });
 
@@ -86,12 +86,12 @@ describe('Фільтр живе в адресі сторінки (ФВ-14.29)', 
       wrapper: wrapper('/?periodKey='),
     });
 
-    // ⛔ Мутаційний доказ: `Number('')` — це `0`, і він СКІНЧЕННИЙ, тож
-    // `Number.isFinite` пропускав його як справжній період. Екран мовчки йшов
-    // по періоду 0 замість того, щоб узяти свій дефолт
-    // (`DocumentPage.tsx`: `urlPeriod ?? currentPeriodKey()`), — і сервер
-    // відповідав «помилок немає» на періоді, якого не існує (той самий
-    // `A7-28`, лише з іншого боку).
+    // ⛔ Mutation proof: `Number('')` is `0`, and it is FINITE, so
+    // `Number.isFinite` let it through as a real period. The screen silently went
+    // for period 0 instead of taking its default
+    // (`DocumentPage.tsx`: `urlPeriod ?? currentPeriodKey()`), - and the server
+    // answered "no errors" for a period that does not exist (the same
+    // `A7-28`, just from another side).
     expect(result.current[0]).toBeNull();
   });
 
@@ -106,10 +106,10 @@ describe('Фільтр живе в адресі сторінки (ФВ-14.29)', 
 
 describe('UI-аудит, lane 3: useUrlParamsSetter — кілька параметрів одним переходом', () => {
   it('дві окремі useUrlState-сеттери в одному обробнику компонуються (обидві зміни живі)', () => {
-    // ⛔ Мутаційний доказ КОРЕНЯ дефекту (`DocumentsPage.tsx`, поле «Period»):
-    // другий сеттер у тому самому обробнику будував запит зі знімка `searchParams`
-    // ДО першого й відкочував `periodKey` — адреса лишалась порожньою. Тепер
-    // сеттери будують від живої адреси (див. `pending` у `useUrlState.ts`).
+    // ⛔ Mutation proof of the ROOT of the defect (`DocumentsPage.tsx`, the "Period" field):
+    // the second setter in the same handler built the query from a snapshot of `searchParams`
+    // from BEFORE the first one and rolled `periodKey` back - the URL stayed empty. Now
+    // the setters build from the live URL (see `pending` in `useUrlState.ts`).
     const { result } = renderHook(
       () => ({
         period: useUrlNumber('periodKey'),
@@ -157,11 +157,11 @@ describe('UI-аудит, lane 3: useUrlParamsSetter — кілька парам�
 });
 
 describe('Сеттери будують адресу від ЖИВОЇ локації, а не від знімка останнього рендеру', () => {
-  // ⛔ Корінь: `setSearchParams((current) => …)` у react-router 7 віддає в `current` знімок
-  // `searchParams` з ОСТАННЬОГО РЕНДЕРУ хука (`useMemo` над `location.search`), а не поточну
-  // адресу. Сеттер, викликаний із застарілого замикання (слухач, зареєстрований один раз;
-  // дерево, яке ще не перерендерилось після зміни іншого параметра), перебудовував запит зі
-  // старого знімка й МОВЧКИ відкочував щойно змінений параметр.
+  // ⛔ Root: `setSearchParams((current) => …)` in react-router 7 hands `current` a snapshot of
+  // `searchParams` from the hook's LAST RENDER (`useMemo` over `location.search`), not the current
+  // URL. A setter called from a stale closure (a listener registered once;
+  // a tree that has not re-rendered after another parameter changed) rebuilt the query from
+  // the old snapshot and SILENTLY rolled back the just-changed parameter.
 
   it('сеттер із застарілого замикання не відкочує параметр, змінений після його рендеру', () => {
     const { result } = renderHook(
@@ -169,7 +169,7 @@ describe('Сеттери будують адресу від ЖИВОЇ лока�
       { wrapper: wrapper('/x?keep=1') },
     );
 
-    // Замикання «до зміни» — як у слухача клавіш, зареєстрованого один раз.
+    // A "before the change" closure - like a key listener registered once.
     const staleSetB = result.current.b[1];
 
     act(() => {

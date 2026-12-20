@@ -22,33 +22,33 @@ import {
 } from '@/pages/admin/grants/grantLabels';
 
 /**
- * Ресурсні гранти ролі: до ЧОГО саме вона відкриває доступ.
+ * Resource grants of a role: exactly WHAT it opens access to.
  *
- * ⛔ Панель з'явилася після `A7-22`. Права відповідають на питання «що людина
- * вміє», гранти — «до чого»; без другої відповіді перша не відкриває нічого.
- * Доти гранти не міг створити ніхто: таблиця `sec.ResourceGrant` існувала від
- * Етапу 3, правило «IsDeny виграє завжди» було реалізоване в читанні, а
- * записати грант не було чим. Користувач із усіма 38 правами бачив ПОРОЖНІЙ
- * перелік проєктів.
+ * ⛔ The panel appeared after `A7-22`. Rights answer the question «what a person
+ * can do», grants — «on what»; without the second answer the first opens nothing.
+ * Until then nobody could create grants: the `sec.ResourceGrant` table existed since
+ * Stage 3, the rule «IsDeny always wins» was implemented in reading, and
+ * there was nothing to write a grant with. A user with all 38 rights saw an EMPTY
+ * project list.
  *
- * ⚠ Набір зберігається ЦІЛКОМ, а не по одному запису. Гранти — це відповідь на
- * питання «що покриває ця роль», і вона має бути видима одним поглядом;
- * часткові правки лишають стан, у якому джерело доступу не відновлюється
- * (ФВ-6.6).
+ * ⚠ The set is saved AS A WHOLE, not record by record. Grants are the answer to the
+ * question «what does this role cover», and it must be visible at a glance;
+ * partial edits leave a state in which the source of access cannot be restored
+ * (FR-6.6).
  *
- * ⛔ Аудит U6: чернетка раніше перезаписувалась КОЖНОЮ відповіддю сервера
- * (зміна ролі, фоновий перезапит) — незбережені гранти зникали мовчки. Тепер
- * чернетка має ознаку «змінено», зареєстрована в `UnsavedGuard`, перемикання
- * ролі з незбереженим питає підтвердження, а перезапит не чіпає змінену
- * чернетку.
+ * ⛔ Audit U6: the draft used to be overwritten by EVERY server response
+ * (role change, background refetch) — unsaved grants disappeared silently. Now the
+ * draft has a «changed» flag registered in `UnsavedGuard`, switching the
+ * role with unsaved changes asks for confirmation, and a refetch does not touch the changed
+ * draft.
  *
- * ⛔ Версія набору: `GET` віддає її в `ETag`, `PUT` несе її в `If-Match`.
- * Застаріла — `409 ECR-SEC-0409`: набір перечитується, чернетка лишається, а
- * над таблицею — пояснення й «Скинути» (див. `seed.etag`).
+ * ⛔ Set version: `GET` returns it in `ETag`, `PUT` carries it in `If-Match`.
+ * A stale one — `409 ECR-SEC-0409`: the set is re-read, the draft stays, and
+ * above the table — an explanation and «Reset» (see `seed.etag`).
  */
 
 interface DraftRow {
-  /** Стабільний ключ рядка для React: індекс зсувається при видаленні. */
+  /** Stable row key for React: the index shifts on deletion. */
   readonly key: number;
   readonly grant: ResourceGrantDto;
   readonly path: PickPath;
@@ -58,18 +58,18 @@ interface Seed {
   readonly roleId: number;
   readonly grants: readonly ResourceGrantDto[];
   /**
-   * Версія набору, з якої почалася чернетка (`ETag` відповіді `GET`/`PUT`), —
-   * саме її несе `If-Match`. ⛔ Не версія ОСТАННЬОЇ відповіді сервера: фоновий
-   * перезапит змінену чернетку не чіпає, і якби `If-Match` брав свіжу версію,
-   * збереження мовчки затерло б чужу правку, якої людина не бачила.
+   * The set version the draft started from (`ETag` of the `GET`/`PUT` response) —
+   * exactly that is carried by `If-Match`. ⛔ Not the version of the LAST server response: a background
+   * refetch does not touch a changed draft, and if `If-Match` took the fresh version,
+   * saving would silently overwrite someone else's edit that the person did not see.
    */
   readonly etag: string | null;
 }
 
 /**
- * Гранти ролі разом із версією набору з заголовка `ETag`. ⚠ Не форма тіла
- * сервера (та — `ResourceGrantDto[]` із `schema.d.ts`), а клієнтська пара
- * «тіло + заголовок».
+ * Role grants together with the set version from the `ETag` header. ⚠ Not the shape of the server
+ * body (that is `ResourceGrantDto[]` from `schema.d.ts`), but a client pair
+ * «body + header».
  */
 interface LoadedGrants {
   readonly grants: ResourceGrantDto[];
@@ -83,9 +83,9 @@ async function fetchGrants(roleId: number): Promise<LoadedGrants> {
 }
 
 /**
- * Чи це відмова через застарілу версію набору (`ECR-SEC-0409` з актуальною
- * версією в `details.version`), а не інший конфлікт безпеки того самого коду
- * (дублікат ресурсу в наборі).
+ * Whether this is a refusal because of a stale set version (`ECR-SEC-0409` with the current
+ * version in `details.version`), and not another security conflict of the same code
+ * (duplicate resource in the set).
  */
 function isStaleGrants(error: unknown): boolean {
   return (
@@ -97,7 +97,7 @@ function isStaleGrants(error: unknown): boolean {
 }
 
 
-/** Канонічний вигляд набору: порядок і `resourceName` не є зміною. */
+/** Canonical form of the set: order and `resourceName` are not a change. */
 function canonical(grants: readonly ResourceGrantDto[]): string {
   return grants
     .map((g) => `${g.resourceKind}:${String(g.resourceId)}:${g.level}:${String(g.isDeny)}`)
@@ -110,11 +110,11 @@ function sameGrants(a: readonly ResourceGrantDto[], b: readonly ResourceGrantDto
 }
 
 /**
- * Показники смуги над грантами ролі (UI-37, макет `secGrants` `stats`).
+ * Strip indicators above the role grants (UI-37, mockup `secGrants` `stats`).
  *
- * ⚠ Не «direct / to AD groups / inherited», як у макеті: суб'єкт гранта —
- * роль, набір замінюється цілком (`D15-15`), а успадкованих грантів і грантів
- * на групи AD у відповіді немає. Узято те, що є в `ResourceGrantDto`.
+ * ⚠ Not «direct / to AD groups / inherited», as in the mockup: the grant subject is
+ * a role, the set is replaced as a whole (`D15-15`), and there are no inherited grants or grants
+ * to AD groups in the response. We took what is in `ResourceGrantDto`.
  */
 type GrantStat = 'deny' | 'manage' | 'unresolved';
 
@@ -131,7 +131,7 @@ function matchesStat(grant: ResourceGrantDto, stat: string | null): boolean {
   }
 }
 
-/** Пошук по рядку гранта: назва ресурсу, вид, рівень (код і підпис), id. */
+/** Search by grant row: resource name, kind, level (code and label), id. */
 function matchesSearch(grant: ResourceGrantDto, query: string): boolean {
   const needle = query.trim().toLocaleLowerCase();
   if (needle === '') return true;
@@ -150,21 +150,21 @@ export function GrantsPanel({ roles }: { roles: RoleView[] }): JSX.Element {
   const [roleId, setRoleId] = useState<number | null>(null);
   const [rows, setRows] = useState<DraftRow[]>([]);
   const [seed, setSeed] = useState<Seed | null>(null);
-  // `undefined` — питання немає; `null` — людина хоче зняти вибір ролі.
+  // `undefined` — no question; `null` — the person wants to clear the role selection.
   const [pendingRole, setPendingRole] = useState<number | null | undefined>(undefined);
-  // ⛔ Збереження відмовлене `409`: набір змінив хтось інший. Чернетка лишається,
-  // точка відліку — вже свіжий набір сервера; людина вирішує сама.
+  // ⛔ Save refused with `409`: someone else changed the set. The draft stays,
+  // the baseline is already the fresh server set; the person decides.
   const [conflict, setConflict] = useState(false);
   const nextKey = useRef(0);
-  // ⚠ Фільтр смуги й пошук лише ХОВАЮТЬ рядки: чернетка й збереження
-  // працюють з усіма. Стан панелі, а не адреса: панель — редактор чернетки,
-  // яка сама не живе в адресі, і фільтр без неї нічого не відновлює.
+  // ⚠ The strip filter and search only HIDE rows: the draft and saving
+  // work with all of them. Panel state, not the address: the panel is an editor of a draft
+  // that does not itself live in the address, and a filter restores nothing without it.
   const [stat, setStat] = useState<string | null>(null);
   const [search, setSearch] = useState<string | null>(null);
   const queryClient = useQueryClient();
   /*
-   * ⛔ L9-18: під симуляцією сервер відхиляє будь-який `PUT` (`ECR-SIM-0403`) — гранти лише
-   * для перегляду: без «Додати»/«Зберегти»/«Прибрати», поля незмінні. Роль обирати можна.
+   * ⛔ L9-18: under simulation the server rejects any `PUT` (`ECR-SIM-0403`) — grants are view-only:
+   * no «Add»/«Save»/«Remove», fields are immutable. The role can be selected.
    */
   const readOnly = useSession().data?.isSimulation === true;
 
@@ -179,8 +179,8 @@ export function GrantsPanel({ roles }: { roles: RoleView[] }): JSX.Element {
   const dirty = seeded && !sameGrants(draft, seed.grants);
   const incomplete = rows.some((row) => row.grant.resourceId <= 0);
 
-  // ⚠ Знімок для ефекту й для `UnsavedGuard`: обидва читають поточний стан у
-  // момент виклику, а не той, що був при оголошенні.
+  // ⚠ Snapshot for the effect and for `UnsavedGuard`: both read the current state at
+  // the moment of the call, not the one that was at declaration.
   const latest = useRef({ draft, dirty, seed });
   useEffect(() => {
     latest.current = { draft, dirty, seed };
@@ -195,10 +195,10 @@ export function GrantsPanel({ roles }: { roles: RoleView[] }): JSX.Element {
   );
 
   /*
-   * ⛔ Відповідь сервера наповнює чернетку лише тоді, коли в ній нема чого
-   * втрачати: інша роль, ще не наповнена, не змінена — або вже дорівнює
-   * відповіді. Змінену чернетку фоновий перезапит (фокус вікна, інвалідація)
-   * НЕ перезаписує: доти це була мовчазна втрата незбережених грантів (U6).
+   * ⛔ The server response fills the draft only when there is nothing in it
+   * to lose: another role, not yet filled, not changed — or already equal to
+   * the response. A changed draft is NOT overwritten by a background refetch (window focus, invalidation):
+   * that used to be a silent loss of unsaved grants (U6).
    */
   useEffect(() => {
     if (roleId === null || grants.data === undefined) return;
@@ -214,9 +214,9 @@ export function GrantsPanel({ roles }: { roles: RoleView[] }): JSX.Element {
 
   const save = useMutation({
     /*
-     * ⛔ `If-Match` — версія, з якої почалася ЦЯ чернетка (`seed.etag`).
-     * Без неї два адміністратори однієї ролі затирали набори один одного
-     * мовчки: заміна цілком не лишає від чужої правки нічого.
+     * ⛔ `If-Match` is the version THIS draft started from (`seed.etag`).
+     * Without it two administrators of the same role silently overwrote each other's sets:
+     * a full replacement leaves nothing of someone else's edit.
      */
     mutationFn: async (next: { roleId: number; grants: ResourceGrantDto[]; etag: string | null }) => {
       const response = await apiFetchResponse(`/api/v1/roles/${next.roleId}/grants`, {
@@ -228,8 +228,8 @@ export function GrantsPanel({ roles }: { roles: RoleView[] }): JSX.Element {
       return response.headers.get('ETag');
     },
     onSuccess: async (etag, next) => {
-      // ⚠ Збережене стає новою точкою відліку ДО перечитання: інакше відповідь,
-      // що відрізняється лише порядком чи назвою, лишила б чернетку «зміненою».
+      // ⚠ The saved one becomes the new baseline BEFORE the re-read: otherwise a response
+      // that differs only in order or name would leave the draft «changed».
       setSeed((prev) =>
         prev?.roleId === next.roleId ? { roleId: next.roleId, grants: next.grants, etag } : prev,
       );
@@ -238,15 +238,15 @@ export function GrantsPanel({ roles }: { roles: RoleView[] }): JSX.Element {
       showDone(t('grants.saved'));
     },
     onError: async (error, next) => {
-      // ⛔ `X-08`: тут стояв `error.message` — сирий `detail` сервера
-      // (українською без `messageKey`). Той самий розбір, що й скрізь.
+      // ⛔ `X-08`: `error.message` stood here — the raw server `detail`
+      // (in Ukrainian without `messageKey`). The same parsing as everywhere.
       showApiError(error);
       if (!isStaleGrants(error)) return;
 
-      // ⚠ Перечитати набір, але НЕ чіпати чернетку: вона — робота людини.
-      // Свіжий набір стає точкою відліку (і його версія — наступним
-      // `If-Match`), тож наступне «Зберегти» — усвідомлена заміна чужої
-      // правки, а «Скинути» показує, що там тепер.
+      // ⚠ Re-read the set but do NOT touch the draft: it is the person's work.
+      // The fresh set becomes the baseline (and its version — the next
+      // `If-Match`), so the next «Save» is a conscious replacement of someone else's
+      // edit, and «Reset» shows what is there now.
       const fresh = await queryClient.fetchQuery({
         queryKey: ['grants', next.roleId],
         queryFn: () => fetchGrants(next.roleId),
@@ -283,9 +283,9 @@ export function GrantsPanel({ roles }: { roles: RoleView[] }): JSX.Element {
   }
 
   /*
-   * ⛔ Рядок без обраного ресурсу (`resourceId` 0, щойно доданий) видно
-   * ЗАВЖДИ: інакше «Add grant» під активним пошуком додавав би рядок, якого
-   * людина не бачить, а «Save» лишався б вимкненим без видимої причини.
+   * ⛔ A row without a selected resource (`resourceId` 0, just added) is visible
+   * ALWAYS: otherwise «Add grant» under an active search would add a row the
+   * person does not see, and «Save» would stay disabled with no visible reason.
    */
   const visible = (row: DraftRow): boolean =>
     row.grant.resourceId <= 0 || (matchesStat(row.grant, stat) && matchesSearch(row.grant, search ?? ''));
@@ -324,10 +324,10 @@ export function GrantsPanel({ roles }: { roles: RoleView[] }): JSX.Element {
               {t('grants.add')}
             </Button>
 
-            {/* ⛔ Заблоковано, поки чернетка не наповнена ВІДПОВІДДЮ САМЕ на
-                цю роль (інакше збереження замінило б справжні гранти чужими
-                чи пусткою), поки в ній нема змін і поки хоч один рядок без
-                обраного ресурсу (`resourceId` 0 — грант «ні на що»). */}
+            {/* ⛔ Blocked until the draft is filled with the response FOR THIS
+                role (otherwise saving would replace the real grants with someone else's
+                or with nothing), while it has no changes, and while at least one row has no
+                selected resource (`resourceId` 0 — a grant «on nothing»). */}
             <Button
               loading={save.isPending}
               disabled={grants.isPending || Boolean(grants.error) || !seeded || !dirty || incomplete}
@@ -358,17 +358,17 @@ export function GrantsPanel({ roles }: { roles: RoleView[] }): JSX.Element {
         </Group>
       )}
 
-      {/* ⚠ D-207 п.2: вибір проєкту показує ВСІ проєкти (код і назву), а не
-          лише доступні — колишня підказка `grants.projectsScopeHint` про
-          «лише доступні» стала неправдою. */}
+      {/* ⚠ D-207 item 2: the project picker shows ALL projects (code and name), not
+          only the available ones — the former hint `grants.projectsScopeHint` about
+          «only available» became untrue. */}
       {roleId !== null && (
         <Text size="xs" c="dimmed" mb="xs">
           {t('grants.projectsCatalogHint')}
         </Text>
       )}
 
-      {/* ✎ UI-37: смуга показників і пошук над грантами (макет `secGrants`:
-          `stats` + `search`). Лише коли є що фільтрувати. */}
+      {/* ✎ UI-37: indicator strip and search above grants (mockup `secGrants`:
+          `stats` + `search`). Only when there is something to filter. */}
       {roleId !== null && rows.length > 0 && (
         <div data-testid="grants-filters">
           <StatStrip
@@ -404,12 +404,12 @@ export function GrantsPanel({ roles }: { roles: RoleView[] }): JSX.Element {
       )}
 
       {/*
-       * ⚠ Перелік редагується як ЧЕРНЕТКА (`rows`), а завантажене значення
-       * лише наповнює її. Тому обгортка дивиться на запит, а таблиця малює
-       * чернетку: інакше щойно доданий рядок зникав би, доки не збережено.
+       * ⚠ The list is edited as a DRAFT (`rows`), and the loaded value
+       * only fills it. So the wrapper looks at the query, and the table draws
+       * the draft: otherwise a just-added row would vanish until saved.
        *
-       * ⛔ Порожній стан НЕ ховає кнопку «додати»: роль без грантів — це
-       * звичайний початок роботи, а не збій (`A7-22`).
+       * ⛔ The empty state does NOT hide the «add» button: a role without grants is
+       * an ordinary start of work, not a failure (`A7-22`).
        */}
       <AsyncBoundary<ResourceGrantDto[]>
         isPending={roleId !== null && grants.isPending}
@@ -436,8 +436,8 @@ export function GrantsPanel({ roles }: { roles: RoleView[] }): JSX.Element {
           </Table.Thead>
           <Table.Tbody>
             {rows.map((row, index) => {
-              // ⚠ Індекс — з УСІЄЇ чернетки, не з відфільтрованої: це номер у
-              // `aria-label` поля («Project 1»), і він не має стрибати від пошуку.
+              // ⚠ The index is from the WHOLE draft, not the filtered one: it is the number in the
+              // field's `aria-label` («Project 1»), and it must not jump because of search.
               if (!visible(row)) return null;
               const { grant } = row;
 
@@ -445,9 +445,9 @@ export function GrantsPanel({ roles }: { roles: RoleView[] }): JSX.Element {
               <Table.Tr key={row.key}>
                 <Table.Td>
                   {/*
-                   * ⚠ Тут `aria-label`, а не `label`: підпис уже стоїть у
-                   * заголовку колонки, але читалка НЕ пов'язує `<th>` з полем
-                   * усередині `<td>`.
+                   * ⚠ Here `aria-label`, not `label`: the label already stands in the
+                   * column header, but the screen reader does NOT associate `<th>` with a field
+                   * inside `<td>`.
                    */}
                   <Select
                     size="xs"
@@ -483,10 +483,10 @@ export function GrantsPanel({ roles }: { roles: RoleView[] }): JSX.Element {
                 </Table.Td>
                 <Table.Td>
                   {/*
-                   * ⚠ Назва — від сервера (Q-299) або від щойно обраного в
-                   * пікері ресурсу. `undefined` — ресурс ще не обрано (не
-                   * помилка); `null` — сервер шукав і не знайшов (ресурс
-                   * видалено чи id хибний), і це показується явно.
+                   * ⚠ The name is from the server (Q-299) or from the resource just selected in
+                   * the picker. `undefined` — resource not yet selected (not an
+                   * error); `null` — the server looked and did not find (the resource
+                   * was deleted or the id is wrong), and this is shown explicitly.
                    */}
                   {grant.resourceName === null ? (
                     <Text size="xs" c="statusError" fs="italic">
@@ -514,14 +514,14 @@ export function GrantsPanel({ roles }: { roles: RoleView[] }): JSX.Element {
                       replace(row.key, (r) => ({ ...r, grant: { ...r.grant, level: value as never } }))
                     }
                   />
-                  {/* ✎ UI-37: шкала рівня (макет `ladder()`); слово вже в полі. */}
+                  {/* ✎ UI-37: level scale (mockup `ladder()`); the word is already in the field. */}
                   <GrantLevelLadder level={grant.level} deny={grant.isDeny} withLabel={false} />
                   </Group>
                 </Table.Td>
                 <Table.Td>
-                  {/* ⚠ Заборона перекриває будь-який дозвіл будь-якого рівня
-                      (ФВ-6.6) — тому вона окремим перемикачем, а не «рівнем
-                      None»: рівень і заборона — різні речі. */}
+                  {/* ⚠ A deny overrides any allow of any level
+                      (FV-6.6) — so it is a separate toggle, not a «level
+                      None»: level and deny are different things. */}
                   <Switch
                     size="xs"
                     aria-label={`${t('grants.deny')} ${index + 1}`}
@@ -575,12 +575,12 @@ export function GrantsPanel({ roles }: { roles: RoleView[] }): JSX.Element {
 }
 
 /**
- * Прибирає `resourceName` з гранта перед правкою kind/id чернетки.
+ * Removes `resourceName` from the grant before editing the draft's kind/id.
  *
- * ⚠ Не `{ ...grant, resourceName: undefined }`: поле в типі — `string | null`
- * (не `| undefined`), і `exactOptionalPropertyTypes` відмовляє таке
- * присвоєння на рівні типів. Це не косметика — стара розв'язана назва не
- * має лишатись видимою під ЗМІНЕНИМ kind/id: вона більше не описує цей рядок.
+ * ⚠ Not `{ ...grant, resourceName: undefined }`: the field in the type is `string | null`
+ * (not `| undefined`), and `exactOptionalPropertyTypes` rejects such an
+ * assignment at the type level. This is not cosmetic — the old resolved name must not
+ * stay visible under a CHANGED kind/id: it no longer describes this row.
  */
 function withoutResourceName(grant: ResourceGrantDto): Omit<ResourceGrantDto, 'resourceName'> {
   const { resourceName: _ignored, ...rest } = grant;

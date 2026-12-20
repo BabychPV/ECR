@@ -3,33 +3,33 @@ import { currentScriptVersion, scriptVersions, todayIso } from '@/features/metho
 import { t } from '@/shared/i18n';
 import type { MethodologyImportItem, MethodologyImportRequest, MethodologyPackageIssue } from './methodologyPackageApi';
 
-/** Пакет в тілі запиту імпорту. */
+/** The package in the import request body. */
 export type MethodologyPackage = NonNullable<MethodologyImportRequest['package']>;
 
-/** Межа розміру файлу на клієнті — та сама, що стеля тіла на сервері. */
+/** The file size limit on the client - the same as the body ceiling on the server. */
 export const MaxPackageBytes = 32 * 1024 * 1024;
 
-/** Назва формату пакета (поле `format`). */
+/** The package format name (the `format` field). */
 export const PackageFormat = 'ecr-methodology-package';
 
-/** Версія формату, яку приймає імпорт. */
+/** The format version accepted by the import. */
 export const PackageVersion = 2;
 
-/** Найбільше методологій в одному пакеті (та сама межа на сервері). */
+/** The maximum number of methodologies in one package (the same limit on the server). */
 export const MaxMethodologies = 200;
 
-/** Причина, з якої файл не годиться ще до запиту на сервер. */
+/** The reason why a file is unsuitable even before the request to the server. */
 export type PackageRefusal = 'tooLarge' | 'notJson' | 'notPackage' | 'legacy' | 'newer' | 'empty';
 
-/** Результат розбору файлу. */
+/** The file parse result. */
 export type ParsedPackage =
   | { readonly ok: true; readonly package: MethodologyPackage }
   | { readonly ok: false; readonly reason: PackageRefusal };
 
 /**
- * Розбір файлу пакета на клієнті: розмір, JSON, формат і версія. Вміст нікуди не надсилається, крім запиту імпорту.
+ * Parsing a package file on the client: size, JSON, format and version. The content is sent nowhere except the import request.
  *
- * ⚠ Тут лише «схоже на пакет»: справжню перевірку вмісту робить сервер, і її результат — звіт плану.
+ * ⚠ This is only "looks like a package": the real content check is done by the server, and its result is the plan report.
  */
 export function parsePackageText(text: string, sizeBytes: number): ParsedPackage {
   if (sizeBytes > MaxPackageBytes) return { ok: false, reason: 'tooLarge' };
@@ -55,7 +55,7 @@ export function parsePackageText(text: string, sizeBytes: number): ParsedPackage
   return { ok: true, package: value as MethodologyPackage };
 }
 
-/** Текст відмови файлу. */
+/** The file failure text. */
 export function refusalText(reason: PackageRefusal): string {
   switch (reason) {
     case 'tooLarge':
@@ -75,22 +75,22 @@ export function refusalText(reason: PackageRefusal): string {
 
 type ListedVersion = MethodologyDto['versions'][number];
 
-/** Версії методології, які можна вивантажити з переліку: скриптові (перелік містить лише опубліковані), новіші першими. */
+/** Methodology versions that can be exported from the list: script ones (the list contains only published ones), newest first. */
 export function exportableVersions(methodology: MethodologyDto): ListedVersion[] {
   return [...scriptVersions(methodology.versions)].sort((a, b) => b.id - a.id);
 }
 
-/** Версія, яку експорт пропонує сам: чинна сьогодні, інакше найновіша. */
+/** The version the export suggests itself: the one in force today, otherwise the newest. */
 export function defaultExportVersion(methodology: MethodologyDto, today: string = todayIso()): ListedVersion | undefined {
   return currentScriptVersion(methodology.versions, today) ?? exportableVersions(methodology)[0];
 }
 
-/** Чи можна позначити методологію звіту до імпорту. */
+/** Whether a report methodology can be marked before the import. */
 export function isImportable(item: MethodologyImportItem): boolean {
   return item.action === 'createMethodology' || item.action === 'addVersion';
 }
 
-/** Запасне ім'я файлу, коли сервер його не назвав. */
+/** A fallback file name when the server did not name it. */
 export function fallbackExportName(now: Date = new Date()): string {
   const pad = (value: number): string => String(value).padStart(2, '0');
 
@@ -98,9 +98,9 @@ export function fallbackExportName(now: Date = new Date()): string {
 }
 
 /**
- * Текст рядка звіту. Код — стабільний ключ сервера; невідомий код (новіший сервер) показує запасний текст сервера.
+ * The report row text. The code is a stable server key; an unknown code (a newer server) shows the server fallback text.
  *
- * ⚠ Ключі названо ЛІТЕРАЛАМИ, а не складено з коду: так сторож каталогу бачить кожен із них.
+ * ⚠ The keys are written as LITERALS, not composed from the code: this way the catalog guard sees each of them.
  */
 export function issueText(issue: MethodologyPackageIssue): string {
   const p = issue.params;
@@ -164,7 +164,7 @@ export function issueText(issue: MethodologyPackageIssue): string {
   }
 }
 
-/** Напис дії плану. */
+/** The plan action label. */
 export function actionText(action: string): string {
   switch (action) {
     case 'createMethodology':
@@ -178,7 +178,7 @@ export function actionText(action: string): string {
   }
 }
 
-/** Зведення вивантаженого файлу: число методологій і зауваги експорту (напр. бібліотека, якої пакет не несе). */
+/** A summary of the exported file: the number of methodologies and export remarks (e.g. a library the package does not carry). */
 export async function summarizeExport(
   blob: Blob,
 ): Promise<{ readonly count: number; readonly warnings: readonly MethodologyPackageIssue[] }> {
@@ -190,6 +190,6 @@ export async function summarizeExport(
       warnings: Array.isArray(value.warnings) ? (value.warnings as MethodologyPackageIssue[]) : [],
     };
   } catch {
-    return { count: 0, warnings: [] }; // ⚠ Файл уже збережено; зведення — зручність.
+    return { count: 0, warnings: [] }; // ⚠ The file is already saved; the summary is a convenience.
   }
 }

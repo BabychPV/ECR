@@ -1,9 +1,9 @@
 /*
- * Дерево таблиць документа (`UI-22`).
+ * Document table tree (`UI-22`).
  *
- * ⚠ Вигляд — з макета `docs/design/hybrid`: `screen-document.js` (`.doc-nav …`) і
- * `index.html` (`.split>.side`, `.dot.*`, `.count`, `.icon-btn`, `.mini-empty`). Кольори —
- * лише токени теми (`--ecr-*` з `cssVariables.ts`), тож світла й темна теми однакові за побудовою.
+ * ⚠ Look — from the mockup `docs/design/hybrid`: `screen-document.js` (`.doc-nav …`) and
+ * `index.html` (`.split>.side`, `.dot.*`, `.count`, `.icon-btn`, `.mini-empty`). Colours —
+ * theme tokens only (`--ecr-*` from `cssVariables.ts`), so the light and dark themes are identical by construction.
  */
 
 .ecr-doc-split {
@@ -25,10 +25,10 @@
   width: 280px;
   display: flex;
   flex-direction: column;
-  /* Макет: `.side` має власну прокрутку; на сторінці зі стосом блоків — липка колонка. */
+  /* Mockup: `.side` has its own scroll; on a page with a stack of blocks — a sticky column. */
   position: sticky;
   top: 0;
-  /* ✎ fx-b82-ui-meds: висота — з тієї ж змінної, що й сітка, інакше дерево вище за слот і тягне сторінку (+~45 px на 1366×768). */
+  /* ✎ fx-b82-ui-meds: height — from the same variable as the grid, otherwise the tree is taller than the slot and drags the page (+~45 px on 1366×768). */
   max-height: calc(var(--ecr-grid-h, 70vh) + 96px);
   min-height: 0;
   background: var(--ecr-surface);
@@ -56,7 +56,7 @@
   min-width: 0;
   font-size: calc(12px * var(--ecr-fs, 1));
   color: var(--ecr-muted);
-  /* ✎ fx-sheet-header-ui: рядок переноситься всередині панелі (раніше nowrap — вилазив на тулбар сітки; «Issues: 1» не було видно). */
+  /* ✎ fx-sheet-header-ui: the row wraps inside the panel (previously nowrap — it overflowed onto the grid toolbar; "Issues: 1" was not visible). */
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -212,7 +212,7 @@
   color: var(--ecr-danger);
 }
 
-/* AN-69: рядки без правила методології - тон `warning` макета; текст кольору теми, щоб тримати контраст. */
+/* AN-69: rows without a methodology rule - the mockup's `warning` tone; theme colour text, to keep contrast. */
 .ecr-tnav-norule {
   display: inline-grid;
   place-items: center;
@@ -226,7 +226,7 @@
   color: var(--ecr-text);
 }
 
-/* Крапки стану — `index.html` макета (`.dot.*`). */
+/* State dots — the mockup's `index.html` (`.dot.*`). */
 .ecr-dot {
   flex: none;
   display: inline-block;
@@ -287,7 +287,7 @@
   cursor: pointer;
 }
 
-/* Макет: на ≤ 900px `.side` — шар поверх робочої області. */
+/* Mockup: at ≤ 900px `.side` is a layer over the work area. */
 @media (max-width: 900px) {
   .ecr-tnav {
     position: absolute;
@@ -304,10 +304,10 @@
 }
 
 /*
- * ✎ RC9 (приймальна №6, P3): при відкритому інспекторі (320 px) на ~1280 px
- * сітці лишалося ~600 px, і заголовок таблиці різався до «Tab…», а перша колонка
- * — до обрізаних чисел. Дерево стискається до 224 px, довга підказка клавіш
- * переходить в окремий рядок (✎ doc-header-1366), а назва таблиці тримає мінімум.
+ * ✎ RC9 (acceptance no. 6, P3): with the inspector open (320 px), on a ~1280 px
+ * screen the grid had ~600 px left, and the table header was cut to "Tab…", and the first column
+ * — to truncated numbers. The tree shrinks to 224 px, the long key hint
+ * moves to a separate row (✎ doc-header-1366), and the table name keeps a minimum.
  */
 @media (min-width: 1181px) {
   body:is([data-inspector-open], [data-discussion-open]) .ecr-tnav {
@@ -315,9 +315,9 @@
   }
 
   /*
-   * ✎ doc-header-1366-2 (A-10): підказка клавіш лишається в ОДНОМУ рядку з назвою таблиці й «Refresh» (раніше вона
-   * переходила окремим рядком, і відкриття інспектора зсувало верх сітки на +22 px); їй тісно - текст підказки обрізається
-   * трикрапкою (`.ecr-keyhint-text`, повний текст - у `title`), кнопка довідки лишається.
+   * ✎ doc-header-1366-2 (A-10): the key hint stays in ONE row with the table name and "Refresh" (previously it
+   * moved to a separate row, and opening the inspector shifted the grid top by +22 px); it is cramped - the hint text is truncated
+   * with an ellipsis (`.ecr-keyhint-text`, full text — in `title`), the help button stays.
    */
   body:is([data-inspector-open], [data-discussion-open]) .ecr-doc-work div:has(> .ecr-keyhint) {
     flex-wrap: nowrap;
@@ -329,7 +329,7 @@
   min-width: 12ch;
 }
 
-/* ✎ ui-sheet-focus (A): шапка панелі з «‹ Сховати» і вузька смужка зі згорнутою панеллю (патерн rail-toggle макета). */
+/* ✎ ui-sheet-focus (A): panel header with "‹ Hide" and a narrow strip with a collapsed panel (the mockup's rail-toggle pattern). */
 .ecr-tnav {
   height: fit-content;
 }
@@ -415,7 +415,7 @@
   }
 }
 
-/* ✎ ui-sheet-focus (B): таблиця «на весь екран» — in-app, не Fullscreen API. */
+/* ✎ ui-sheet-focus (B): the table "at full screen" — in-app, not the Fullscreen API. */
 .ecr-doc-work--full {
   scroll-padding-bottom: 48px;
   position: fixed;
@@ -423,17 +423,17 @@
   z-index: 150;
   padding: 8px 12px;
   background: var(--ecr-ground);
-  /* ✎ fx-sheetbottom-regress: на весь екран змінна підгонки сторінки (`--ecr-grid-h`) не діє: сітка тут calc(100dvh - 150px). Без цього
-     гонка перемикання режиму лишала б сітці/переглядові висоту, виміряну для звичайного виду. */
+  /* ✎ fx-sheetbottom-regress: at full screen the page-fit variable (`--ecr-grid-h`) does not apply: the grid here is calc(100dvh - 150px). Without this
+     the mode-switch race would leave the grid/viewer a height measured for the regular view. */
   --ecr-grid-h: calc(100dvh - 150px);
   overflow: auto;
 }
 
 /*
- * ⚠ Єдиний `!important` тут — свідомо: висоту сітки задає ІНЛАЙНОВИЙ `style={{ height: '70vh' }}` у
- * `DocumentGrid`, і його буква закріплена сторожем `virtualization.guard.test.ts` (висота слота — умова
- * лінивого монтування). Перекрити інлайн без правки сторожа можна лише так. Мінімальну висоту слота
- * (`TableSlotMinHeight`) знімає проп `fullScreen` у `SheetTables`, без CSS.
+ * ⚠ The only `!important` here is deliberate: the grid height is set by the INLINE `style={{ height: '70vh' }}` in
+ * `DocumentGrid`, and its letter is pinned by the guard `virtualization.guard.test.ts` (the slot height is a condition of
+ * lazy mounting). An inline value can be overridden without editing the guard only this way. The slot's minimum height
+ * (`TableSlotMinHeight`) is removed by the `fullScreen` prop in `SheetTables`, without CSS.
  */
 .ecr-doc-work--full revo-grid {
   height: calc(100dvh - 150px) !important;

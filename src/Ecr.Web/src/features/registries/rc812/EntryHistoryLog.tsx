@@ -8,7 +8,7 @@ import { Timestamp } from '@/shared/ui/Timestamp';
 import { entryHistoryKey, historyChangeLabel, historyValueText } from './entryHistory';
 import type { RegistryField } from './rowModel';
 
-/** Розмір сторінки журналу. */
+/** The log page size. */
 export const EntryHistoryPageSize = 50;
 
 export interface EntryHistoryLogProps {
@@ -18,14 +18,14 @@ export interface EntryHistoryLogProps {
 }
 
 /**
- * Журнал змін запису довідника (RT-15, FEATURE-REGISTRY-TABLES §8.5): хто, коли й що змінив, «було» →
- * «стало», від найновішого, сторінками за курсором.
+ * The registry entry change log (RT-15, FEATURE-REGISTRY-TABLES §8.5): who, when and what changed, "was" →
+ * "became", newest first, by pages with a cursor.
  *
- * ⚠ `export default` — вимога `React.lazy()`: журнал вантажиться окремим чанком лише тоді, коли
- * вкладку «Історія» відкрили.
+ * ⚠ `export default` is a `React.lazy()` requirement: the log loads as a separate chunk only when
+ * the "History" tab is opened.
  *
- * ⚠ Джерело — системні версії запису на сервері, тож тут видно будь-який шлях запису: форма, пакет,
- * CSV, синк. Автор `null` — фонова задача без автора.
+ * ⚠ The source is the entry's system versions on the server, so any write path is visible here: form, batch,
+ * CSV, sync. Author `null` — a background job without an author.
  */
 export default function EntryHistoryLog({ registryCode, entryId, fields }: EntryHistoryLogProps): JSX.Element {
   const history = useInfiniteQuery({
@@ -73,7 +73,7 @@ export default function EntryHistoryLog({ registryCode, entryId, fields }: Entry
         </Table.Thead>
         <Table.Tbody>
           {items.map((item, index) => (
-            // Ключ — позиція: дві зміни одного поля в один момент сервер віддає окремими рядками.
+            // The key is the position: two changes of one field at one moment the server returns as separate rows.
             <Table.Tr key={`${item.at}|${item.kind}|${item.field ?? ''}|${String(index)}`}>
               <Table.Td>
                 <Timestamp value={item.at} precise />

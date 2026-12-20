@@ -4,8 +4,8 @@ import { queryKeys } from '@/api/queryKeys';
 import type { RegistryDefDto, UnitRef } from '@/api/types';
 
 /*
- * Довідні дані інспектора (Permits, PM-08b): одиниці виміру й спільні довідники. Ті самі запити й
- * ключі, що в сітці та шапці документа, тож кеш спільний.
+ * Inspector reference data (Permits, PM-08b): units of measure and shared registries. The same queries and
+ * keys as in the grid and the document header, so the cache is shared.
  */
 
 const HourMs = 60 * 60 * 1000;
@@ -13,7 +13,7 @@ const HourMs = 60 * 60 * 1000;
 export interface Units {
   readonly query: UseQueryResult<UnitRef[]>;
   readonly list: readonly UnitRef[];
-  /** Код одиниці за ідентифікатором; невідома — порожньо: голе число поруч зі значенням читається як одиниця. */
+  /** Unit code by identifier; unknown — empty: a bare number next to a value reads as a unit. */
   readonly codeOf: (unitId: number) => string;
 }
 
@@ -27,7 +27,7 @@ export function useUnits(): Units {
   return { query, list, codeOf: (unitId) => list.find((unit) => unit.id === unitId)?.code ?? '' };
 }
 
-/** Спільні довідники для списку «A shared registry». Приховані реєстри типів сервер не віддає. */
+/** Shared registries for the "A shared registry" list. The server does not return hidden type registries. */
 export function useSharedRegistries(enabled: boolean): UseQueryResult<RegistryDefDto[]> {
   return useQuery({
     queryKey: queryKeys.registries.list(),

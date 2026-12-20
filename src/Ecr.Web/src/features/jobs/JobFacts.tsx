@@ -6,22 +6,22 @@ import { localized, type LocalizedText } from '@/shared/i18n/localized';
 import { useRestartJob } from './api';
 
 /*
- * Поля фонової задачі, що прийшли з `BE-08`: спроба, причина провалу,
- * кореляція, документ, автор. Один модуль на картку задачі й перелік — дві
- * копії правила «коли показувати спробу» розійшлися б при першій правці.
+ * Background-job fields that came with `BE-08`: attempt, failure reason,
+ * correlation, document, author. One module for the job card and the list — two
+ * copies of the "when to show the attempt" rule would drift apart at the first edit.
  */
 
-// ⚠ Лінивий імпорт — з тієї ж причини, що й в `AsyncBoundary`: `CopyButton`
-// потрібен лише провалам, і статичний імпорт додав би його кожному рендеру.
+// ⚠ Lazy import — for the same reason as in `AsyncBoundary`: `CopyButton`
+// is needed only by failures, and a static import would add it to every render.
 const CorrelationCopy = lazy(() => import('@/shared/ui/CorrelationCopy'));
 
 /**
- * Підпис спроби, або `null`, коли показувати нічого.
+ * Attempt label, or `null` when there is nothing to show.
  *
- * ⛔ Перша спроба (і `null` — задача ще не стартувала) — це норма, не подія:
- * «спроба 1 з 4» на кожному рядку перетворила б сигнал про ретрай на шум.
- * `maxAttempts` = `null` (стан не з журналу, а в переліку поля немає зовсім) —
- * «спроба N» без «з M»: вигадана межа гірша за відсутню.
+ * ⛔ The first attempt (and `null` — the job has not started yet) is the norm, not an event:
+ * "attempt 1 of 4" on every row would turn a retry signal into noise.
+ * `maxAttempts` = `null` (the state is not from the journal, and the list has no such field at all) —
+ * "attempt N" without "of M": an invented limit is worse than a missing one.
  */
 export function attemptText(
   attempt: number | null | undefined,
@@ -52,17 +52,17 @@ export function JobAttempt({
   );
 }
 
-/** Ключ каталогу для коду помилки — той самий вигляд, що в `problemText`. */
+/** Catalog key for an error code — the same form as in `problemText`. */
 function errorKey(code: string): string {
   return `err.${code}`;
 }
 
 /**
- * Причина провалу: код через каталог і кореляція з кнопкою копіювання.
+ * Failure reason: the code via the catalog and the correlation with a copy button.
  *
- * ⚠ `errorCode` = `null` у провалі — не «помилки немає», а «прибирання на
- * старті позначило задачу Failed, причину не записано». Порожнеча тут
- * читалася б як збій екрана.
+ * ⚠ `errorCode` = `null` in a failure does not mean "no error" but "cleanup at
+ * startup marked the job Failed, the reason was not recorded". Emptiness here
+ * would read as a screen malfunction.
  */
 export function JobFailure({
   state,
@@ -74,8 +74,8 @@ export function JobFailure({
   readonly errorCode?: string | null | undefined;
   readonly correlationId?: string | null | undefined;
   /**
-   * ✎ C-02b: текст `itg.JobProgress.Error` (прибирання на старті пише причину БЕЗ коду). «Причину не записано» —
-   * лише коли порожні і код, і текст. Поле є лише в `JobStatus`; перелік (`JobSummary`) його не несе.
+   * ✎ C-02b: the text of `itg.JobProgress.Error` (cleanup at startup writes a reason WITHOUT a code). "Reason not recorded" is shown
+   * only when both the code and the text are empty. The field exists only in `JobStatus`; the list (`JobSummary`) does not carry it.
    */
   readonly error?: string | null | undefined;
 }): JSX.Element | null {
@@ -106,7 +106,7 @@ export function JobFailure({
   );
 }
 
-/** Поля задачі, з яких складається ім'я її документа (`JobSummary`; `JobStatus` назви не несе). */
+/** Job fields from which its document name is composed (`JobSummary`; `JobStatus` does not carry the name). */
 export interface JobDocumentFields {
   readonly documentId?: number | null | undefined;
   readonly documentKey?: string | null | undefined;
@@ -114,9 +114,9 @@ export interface JobDocumentFields {
 }
 
 /**
- * ✎ AC-7: ім'я документа задачі — так само, як у переліку документів: людська назва, інакше бізнес-ключ.
- * «Document 96» (`jobs.openDocument`) лишається лише запасним варіантом: старий сервер або видалений документ.
- * `null` — задача не документна.
+ * ✎ AC-7: the job's document name — same as in the document list: the human name, otherwise the business key.
+ * "Document 96" (`jobs.openDocument`) stays only as a fallback: an old server or a deleted document.
+ * `null` — the job is not a document job.
  */
 export function jobDocumentName(job: JobDocumentFields): string | null {
   if (job.documentId === null || job.documentId === undefined) return null;
@@ -126,18 +126,18 @@ export function jobDocumentName(job: JobDocumentFields): string | null {
 
   const key = job.documentKey ?? '';
 
-  // ✎ fx-admin-polish-2 AC-5: без назви й ключа документ видалений - той самий підпис, що в Audit («Document #N (deleted)»).
+  // ✎ fx-admin-polish-2 AC-5: with no name and no key the document is deleted - the same label as in Audit («Document #N (deleted)»).
   return key.length > 0 ? key : t('audit.documentGone', { id: job.documentId });
 }
 
 /**
- * Посилання на документ задачі.
+ * Link to the job's document.
  *
- * ⛔ Адресу будує викликач (шар `pages`): `features` не імпортують `app`, тож
- * реєстр маршрутів сюди не доходить — лише функція id → адреса.
+ * ⛔ The address is built by the caller (the `pages` layer): `features` do not import `app`, so
+ * the route registry does not reach here — only an id → address function.
  *
- * ✎ AC-7: підпис — ім'я документа (`jobDocumentName`), перед ним код проєкту, коли він відомий
- * («LAND-TEST · P1-V9-0001»), а не «Document 96».
+ * ✎ AC-7: the label is the document name (`jobDocumentName`), preceded by the project code when it is known
+ * («LAND-TEST · P1-V9-0001»), not «Document 96».
  */
 export function JobDocumentLink({
   job,
@@ -148,7 +148,7 @@ export function JobDocumentLink({
   readonly job: JobDocumentFields;
   readonly projectCode?: string | null | undefined;
   readonly documentHrefOf: (id: number) => string;
-  /** Перехід на документ (шухляда «My tasks» закривається). */
+  /** Navigation to the document (the "My tasks" drawer closes). */
   readonly onNavigate?: (() => void) | undefined;
 }): JSX.Element | null {
   const name = jobDocumentName(job);
@@ -163,20 +163,20 @@ export function JobDocumentLink({
   );
 }
 
-/** Хто поставив задачу; `null` — системна (розклад, прибирання). */
+/** Who queued the job; `null` — a system one (schedule, cleanup). */
 export function jobAuthor(name: string | null | undefined): string {
   return name === null || name === undefined || name === '' ? t('jobs.system') : name;
 }
 
 /**
- * Право скасувати чи повторити ЧУЖУ або системну задачу (S-2 аудиту 2026-11, `D-496`) — те саме, що
- * `CancelJobHandler.ForeignJobPermission` на сервері. `System.ViewHealth` дає лише перегляд.
+ * The right to cancel or retry SOMEONE ELSE'S or a system job (S-2 of the 2026-11 audit, `D-496`) — the same as
+ * `CancelJobHandler.ForeignJobPermission` on the server. `System.ViewHealth` gives view-only access.
  */
 export const ForeignJobPermission = 'System.RunJob';
 
 /**
- * Чи задача — власна для цього користувача. Системна (`createdByUserId` — `null`) не є власною нікому;
- * невідомий користувач (профіль ще летить) — теж: кнопка з'явиться, коли профіль прийде.
+ * Whether the job is this user's own. A system one (`createdByUserId` — `null`) is nobody's own;
+ * an unknown user (the profile is still in flight) — likewise: the button will appear when the profile arrives.
  */
 export function isOwnJobOf(
   createdByUserId: number | null | undefined,
@@ -186,12 +186,12 @@ export function isOwnJobOf(
 }
 
 /**
- * Чи показувати «Повторити» (UX-09, директива №11, T10 #40): лише `Failed`,
- * і лише власнику ВЛАСНОЇ задачі АБО праву `System.RunJob` (S-2, `D-496`).
+ * Whether to show "Retry" (UX-09, directive No. 11, T10 #40): only `Failed`,
+ * and only to the owner of their OWN job OR to a holder of the `System.RunJob` right (S-2, `D-496`).
  *
- * ⛔ Чиста функція, окремо від компонента, саме заради мутаційного доказу:
- * «чужа задача без RunJob» і «не-Failed стан» перевіряються без монтування
- * дерева й без заглушки мережі під `/restart`.
+ * ⛔ A pure function, separate from the component, precisely for the mutation proof:
+ * "someone else's job without RunJob" and "a non-Failed state" are checked without mounting
+ * the tree and without a network stub under `/restart`.
  */
 export function canRestartJob(
   state: string,
@@ -202,26 +202,26 @@ export function canRestartJob(
 }
 
 /**
- * Кнопка «Повторити» для проваленої задачі (UX-09, директива №11, T10 #40).
+ * "Retry" button for a failed job (UX-09, directive No. 11, T10 #40).
  *
- * ⛔ Показ не порівнює `createdByUserId` із сеансом — але вже НЕ тому, що
- * поля немає: комітом `a08ac58b` (22.09.2026) `createdByUserId` додано і до
- * `JobStatus`, і до `JobSummary` (сервер прямо в контракті: «видимість та
- * сама, що й `createdByDisplayName` — клієнт вирішує показ „Повторити“»).
- * Порівняння лишили ВИКЛИКАЧУ свідомо, а не через технічну неможливість:
- * обидва наявні місця виклику вже знають власність із власного контексту
- * без порівняння id — у шухляді «My tasks» перелік звужено сервером до
- * `mine=true` (`Q-156`, `MyTasksDrawer.tsx` передає `isOwnJob` буквально
- * `true`), а `/admin/jobs` показує й чужі задачі, тож порівнює сам
- * (`isOwnJobOf` із сеансом) і передає `hasRunJob` з профілю: після S-2
- * (`D-496`) `System.ViewHealth` цього екрана дає лише перегляд. Сервер
- * (`RestartJobHandler`) усе одно перевіряє власника заново під час запиту —
- * `403` (`err.ECR-AUTH-0403.jobNotYours`), якщо виклик (чи майбутній третій
- * викликач, який передасть прапорець неправильно) помилиться.
+ * ⛔ The display does not compare `createdByUserId` with the session — but no longer because
+ * the field is missing: in commit `a08ac58b` (22.09.2026) `createdByUserId` was added to both
+ * `JobStatus` and `JobSummary` (the server says so in the contract: "visibility is the
+ * same as `createdByDisplayName` — the client decides the display of „Retry“").
+ * The comparison was left to the CALLER deliberately, not because of a technical impossibility:
+ * both existing call sites already know ownership from their own context
+ * without comparing ids — in the "My tasks" drawer the list is narrowed by the server to
+ * `mine=true` (`Q-156`, `MyTasksDrawer.tsx` passes `isOwnJob` literally
+ * `true`), while `/admin/jobs` shows other people's jobs too, so it compares by itself
+ * (`isOwnJobOf` with the session) and passes `hasRunJob` from the profile: after S-2
+ * (`D-496`) `System.ViewHealth` on this screen gives view-only access. The server
+ * (`RestartJobHandler`) re-checks the owner anyway during the request —
+ * `403` (`err.ECR-AUTH-0403.jobNotYours`) if a call (or a future third
+ * caller that passes the flag incorrectly) gets it wrong.
  *
- * ⚠ Підтвердження не питається: сервер сам відхилить непровалену задачу
- * `409`-ю (порядок 404 → 403 → 409), і друге запитання «справді повторити?»
- * після кнопки, яка вже каже «повторити», було б зайвим кроком.
+ * ⚠ No confirmation is asked: the server itself rejects a non-failed job
+ * with `409` (order 404 → 403 → 409), and a second question "really retry?"
+ * after a button that already says "retry" would be a needless step.
  */
 export function JobRetry({
   jobId,
@@ -233,7 +233,7 @@ export function JobRetry({
   readonly jobId: string;
   readonly state: string;
   readonly isOwnJob: boolean;
-  /** Чи має користувач `System.RunJob` — право на чужу чи системну задачу (S-2). */
+  /** Whether the user has `System.RunJob` — the right to someone else's or a system job (S-2). */
   readonly hasRunJob: boolean;
   readonly onRestarted?: () => void;
 }): JSX.Element | null {
@@ -254,24 +254,24 @@ export function JobRetry({
 }
 
 /**
- * Посилання на файл результату задачі (UX-09).
+ * Link to the job's result file (UX-09).
  *
- * ⛔ `resultUrl` — уже ГОТОВИЙ відносний шлях API
- * (`GET /api/v1/documents/{id}/export/{exportId}`), а НЕ значення, з якого
- * тут щось збирається з `message` чи інших полів: сервер заповнює його лише
- * для завершеного експорту документа читачеві з `Document.Export`
- * (`JobStatus.ResultUrl`/`JobSummary.ResultUrl`), інакше — `null`. Складати
- * адресу самостійно означало б повторити цю перевірку на клієнті й розійтися
- * з нею при першій же зміні формату відповіді.
+ * ⛔ `resultUrl` is already a READY relative API path
+ * (`GET /api/v1/documents/{id}/export/{exportId}`), NOT a value from which
+ * anything is assembled here out of `message` or other fields: the server fills it only
+ * for a completed document export for a reader with `Document.Export`
+ * (`JobStatus.ResultUrl`/`JobSummary.ResultUrl`), otherwise — `null`. Building
+ * the address ourselves would mean repeating this check on the client and diverging
+ * from it at the first change of the response format.
  *
- * ⚠ Звичайний `<a href>` (через `Anchor`), а не `Link` react-router і не
- * `fetch`+`blob`: та сама причина, що в `ExportButton` — автентифікація на
- * cookie, і навігація тим самим походженням несе її сама.
+ * ⚠ A plain `<a href>` (via `Anchor`), not react-router's `Link` and not
+ * `fetch`+`blob`: the same reason as in `ExportButton` — authentication is by
+ * cookie, and same-origin navigation carries it by itself.
  *
- * ✎ `V-10`: текст — `jobs.resultDownload` («Download the file»), а не
- * `document.exportReady` («Download the workbook»). Результатом експорту
- * буває й ZIP-архів CSV, і JSON, а формату тут не видно (є лише готова
- * адреса), тож підпис не має обіцяти книгу Excel.
+ * ✎ `V-10`: the text is `jobs.resultDownload` («Download the file»), not
+ * `document.exportReady` («Download the workbook»). An export result
+ * may also be a ZIP archive of CSV, or JSON, and the format is not visible here (only the ready
+ * address is), so the label must not promise an Excel workbook.
  */
 export function JobResultLink({
   resultUrl,

@@ -9,7 +9,7 @@ import { useEditAssignmentsAction } from '@/features/editAssignments/EditAssignm
 import { testTheme } from '@/test/render';
 import { DocumentId, mockServer, type Sent } from './fixture';
 
-/** Пункт «More → Edit access»: за грантом Write на проєкт; клік відкриває шторку через `?panel=`. */
+/** The «More → Edit access» item: by a Write grant on the project; a click opens the drawer via `?panel=`. */
 
 const Document: DocumentSummary = {
   businessKey: 'DOC-0042',

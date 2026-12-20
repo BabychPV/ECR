@@ -90,7 +90,7 @@ function Section({
   );
 }
 
-/** Назва поля, на яке показує помилка сервера (`field` у розширенні проблеми), нижче регістру. */
+/** Name of the field the server error points to (`field` in the problem extension), lowercased. */
 function fieldOf(error: unknown): string | null {
   if (!(error instanceof EcrApiError)) return null;
   const field = error.problem.extensions2?.['field'];
@@ -101,13 +101,13 @@ interface StreamFormProps {
   readonly initial: CalcSubjectStream;
   readonly onSaved: (stream: CalcSubjectStream) => void;
   readonly onCancel?: (() => void) | undefined;
-  /** Незбережений чернетка з попереднього відкриття (вкладка чи шторка закривались); без неї — `initial`. */
+  /** Unsaved draft from a previous open (tab or drawer was closed); without it — `initial`. */
   readonly draft?: CalcSubjectStream | undefined;
-  /** Повідомляє про зміну чернетки: `null` — незбереженого немає. Користувач — сторінка (запит «Відкинути зміни?»). */
+  /** Reports a draft change: `null` — nothing unsaved. The user is the page (the «Discard changes?» prompt). */
   readonly onDraftChange?: ((draft: CalcSubjectStream | null) => void) | undefined;
-  /** ✎ SRC-4: збереження — `Integration.Manage` і `Calculation.ManageSourceBinding`; без них кнопка вимкнена з причиною. */
+  /** ✎ SRC-4: saving needs `Integration.Manage` and `Calculation.ManageSourceBinding`; without them the button is disabled with a reason. */
   readonly canSave?: boolean | undefined;
-  /** Блок після розділу проєктів, що зберігається сам (записи «рік → проєкт-джерело»); новий потік його не має. */
+  /** Block after the projects section that saves itself (entries «year → source project»); a new stream does not have it. */
   readonly afterProjects?: ReactNode | undefined;
 }
 
@@ -173,7 +173,7 @@ function StreamForm({ initial, draft: restored, onDraftChange, onSaved, onCancel
     },
   });
 
-  /** Помилка валідації біля поля: сервер називає поле, а текст — з каталогу мовою користувача. */
+  /** Validation error next to a field: the server names the field, and the text comes from the catalog in the user's language. */
   const errorOf = (...names: string[]): string | undefined => {
     const field = fieldOf(saveError);
     if (field === null || !names.some((n) => field === n.toLowerCase() || field.startsWith(`${n.toLowerCase()}.`))) return undefined;
@@ -184,7 +184,7 @@ function StreamForm({ initial, draft: restored, onDraftChange, onSaved, onCancel
   const saveLoading = usePendingLoading(save.isPending);
   const cron = describeCron(draft.scheduleCron);
   const valid = draft.code.trim() !== '' && draft.name.trim() !== '' && draft.dataSourceId > 0 && draft.sourceEntityId > 0;
-  // ✎ calc-pi-2b: методологія потоку необов'язкова (довідковий потік або методологія лише з правил рядка) — решту перевіряє сервер.
+  // ✎ calc-pi-2b: the stream methodology is optional (a reference stream, or a methodology only from row rules) — the server checks the rest.
   const reason = !canSave
     ? t('extcalc.noStreamWriteRight')
     : !valid
@@ -568,7 +568,7 @@ function StreamForm({ initial, draft: restored, onDraftChange, onSaved, onCancel
   );
 }
 
-/** Редактор потоку: `streamId === null` — новий (порожня конфігурація), інакше конфігурація читається із сервера. */
+/** Stream editor: `streamId === null` — new (empty configuration), otherwise the configuration is read from the server. */
 export function StreamEditor({
   streamId,
   onSaved,
@@ -584,7 +584,7 @@ export function StreamEditor({
   readonly draft?: CalcSubjectStream | undefined;
   readonly onDraftChange?: ((draft: CalcSubjectStream | null) => void) | undefined;
   readonly canSave?: boolean | undefined;
-  /** Назва розрахунку для діалогів блоку «рік → проєкт-джерело»; без неї — назва з конфігурації потоку. */
+  /** Calculation name for the dialogs of the «year → source project» block; without it — the name from the stream configuration. */
   readonly subjectName?: string | undefined;
 }): JSX.Element {
   const chain = useQuery({
@@ -595,9 +595,9 @@ export function StreamEditor({
   const stream = useQuery({
     queryKey: streamKeys.stream(streamId ?? 0),
     queryFn: () => getCalcSubjectStream(streamId ?? 0),
-    // ✎ fx-live-b64-meds AC-2: не-потік (порожній ланцюг) не питає /stream — 404 у консолі; ланцюг спільний із вкладкою «Ланцюг» (кеш).
+    // ✎ fx-live-b64-meds AC-2: a non-stream (empty chain) does not query /stream — 404 in the console; the chain is shared with the «Chain» tab (cache).
     enabled: streamId !== null && (chain.isSuccess ? !isEmptyChain(chain.data) : chain.isError),
-    // ⚠ Фонове перечитування посеред редагування не має підміняти введене: форма береться з сервера один раз і після збереження.
+    // ⚠ A background refetch in the middle of editing must not replace the input: the form is taken from the server once and after saving.
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
@@ -618,7 +618,7 @@ export function StreamEditor({
         canSave={canSave}
       />
     );
-  // ✎ project-window: розрахунок без потоку теж бере документи з проєкту року — блок років показується і йому.
+  // ✎ project-window: a calculation without a stream also takes documents from the year's project — the years block is shown for it too.
   const notStream = (
     <Stack gap="md">
       <Alert color="gray" title={t('extcalc.notStream.title')} data-testid="extcalc-not-stream">

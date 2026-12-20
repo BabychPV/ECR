@@ -1,24 +1,24 @@
 import type { JSX } from 'react';
 
 /**
- * Фірмовий знак — монограма `E` з трьох смуг, тобто рядків звіту.
- * Рішення людини від 2026-09-17 (варіант «Б»).
+ * Brand mark - an `E` monogram of three bars, i.e. report rows.
+ * Human decision of 2026-09-17 (option «B»).
  *
- * ⛔ Пропорції підібрані під НАЙМЕНШИЙ розмір, а не під найбільший. У
- * першому начерку три смуги на 16 px зливалися в три однакові риски й
- * знак переставав читатися як `E`. Виправлено трьома важелями разом:
- * середня смуга помітно коротша (55% проти 100%), проміжок між смугами
- * дорівнює їхній товщині (а не половині), і середня смуга має власний
- * відтінок. Кожен важіль окремо недостатній — при 16 px працює лише
- * сукупність.
+ * ⛔ Proportions are chosen for the SMALLEST size, not the largest. In
+ * the first sketch three bars at 16 px merged into three identical dashes and
+ * the mark stopped reading as `E`. Fixed with three levers together:
+ * the middle bar is noticeably shorter (55% vs 100%), the gap between bars
+ * equals their thickness (not half), and the middle bar has its own
+ * shade. Each lever alone is insufficient - at 16 px only
+ * the combination works.
  *
- * ⚠ Кольори НЕ літерали: `currentColor` для крайніх смуг і
- * `--mantine-color-brand-4` для середньої. Тому знак сам стає світлим у
- * темній темі й темним у світлій, і заміна палітри його не зачепить —
- * та сама вимога єдиного джерела, що й для решти теми (`ФВ-14.11`).
+ * ⚠ Colors are NOT literals: `currentColor` for the outer bars and
+ * `--mantine-color-brand-4` for the middle one. So the mark itself becomes light in the
+ * dark theme and dark in the light one, and a palette replacement will not affect it -
+ * the same single-source requirement as for the rest of the theme (`FR-14.11`).
  *
- * ⚠ `aria-hidden`: поруч у шапці стоїть текстове «ECR Web», тож для
- * зчитувача екрана знак — оздоба. Дубльована назва читалася б двічі.
+ * ⚠ `aria-hidden`: next to it in the header is the text «ECR Web», so for
+ * a screen reader the mark is decoration. A duplicated name would be read twice.
  */
 export function BrandMark({ size = 22 }: { size?: number }): JSX.Element {
   return (

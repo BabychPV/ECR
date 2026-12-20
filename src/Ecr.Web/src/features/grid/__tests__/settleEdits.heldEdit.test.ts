@@ -6,11 +6,11 @@ import { registerHeldEditRevealer, whenEditsSaved } from '../settleEdits';
 import type { PendingEdit } from '../useCellPatch';
 
 /**
- * AN-28 P2-1: одна утримана (відхилена сервером) комірка блокувала Submit/Approve/Apply
- * і - даремно - Validate/Export, а відмова приходила загальним тостом лише через 3 с
- * (таймаут очікування «порожнього сховища», якого з утриманою правкою не буває).
- * Тепер: відмова одразу, з причиною сервера, і комірка показується; дії на читання
- * йдуть по збереженому з попередженням.
+ * AN-28 P2-1: one held (server-rejected) cell blocked Submit/Approve/Apply
+ * and - needlessly - Validate/Export, and the refusal came as a generic toast only after 3 s
+ * (the timeout waiting for an "empty store", which never happens with a held edit).
+ * Now: the refusal is immediate, with the server's reason, and the cell is shown; read actions
+ * go on the saved state with a warning.
  */
 
 vi.mock('@mantine/notifications', () => ({ notifications: { show: vi.fn() } }));

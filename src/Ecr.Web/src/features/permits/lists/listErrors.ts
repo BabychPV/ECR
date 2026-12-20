@@ -2,13 +2,13 @@ import { EcrApiError } from '@/api/client';
 import { t } from '@/shared/i18n';
 import { showApiError, showErrorText } from '@/shared/ui/notify';
 
-/** Відмова `PUT /permit-lists/{key}/items` «таке значення в списку вже є» (`ChangePermitListItemsHandler.RequireUnique*`). */
+/** Refusal of `PUT /permit-lists/{key}/items` "such a value already exists in the list" (`ChangePermitListItemsHandler.RequireUnique*`). */
 const DuplicateValueKey = 'err.ECR-PRM-0422.choicesInvalid';
 
 /**
- * AU-13 N3: повтор значення списку — людський текст із назвою списку і повтореним значенням, а не
- * «The values of column "shared:LAND_REGION"…» (сервер у `columnCode` віддає внутрішній ключ списку).
- * Решта відмов — як завжди, `showApiError`. Тост один: сама зміна позначена `meta.handled` (`useChangeListItems`).
+ * AU-13 N3: a repeated list value — human text with the list name and the repeated value, not
+ * "The values of column "shared:LAND_REGION"…" (the server returns the internal list key in `columnCode`).
+ * Other refusals — as always, `showApiError`. One toast: the change itself is marked `meta.handled` (`useChangeListItems`).
  */
 export function showListChangeError(error: unknown, list: string, value: string): void {
   if (

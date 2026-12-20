@@ -3,10 +3,10 @@ import { t } from '@/shared/i18n';
 import type { AirAddedColumn, AirLimitsPermit, AirScopeFields, AirSource, AirSubstance } from './airTypes';
 
 /*
- * Модель картки «Air limits» (NAE-план N3): підпис типу джерела, прочерк для порожнього, пошук. Чиста, без React.
+ * Model of the «Air limits» card (NAE plan N3): source type label, dash for empty, search. Pure, no React.
  */
 
-/** Прочерк для порожнього значення (десяткові приходять рядками й показуються як є — без округлення, `t/year` повний). */
+/** Dash for an empty value (decimals arrive as strings and are shown as is — no rounding, `t/year` in full). */
 export const Dash = '—';
 
 export function cell(value: string | null | undefined): string {
@@ -14,31 +14,31 @@ export function cell(value: string | null | undefined): string {
 }
 
 /**
- * Десяткове число з сервера для показу — спільним читабельним поданням (`formatDecimalReadable`, людина 25.11: «числа в
- * пермітах не вистачає місця»): без хвостових нулів шкали (`0.5000000000000000` → `0.5`), ≤ 7 значущих, мовою інтерфейсу,
- * без експоненти (`0.0000000000035`). Групування тисяч — одне на стовпець (`grouping`, з `columnGrouping` значень
- * стовпця; картка number-format-consistent). Точне значення — `numTitle` (підказка комірки). Не десятковий текст
- * показується як є.
+ * A decimal number from the server for display — the shared readable representation (`formatDecimalReadable`, human 25.11: «numbers in
+ * permits do not have enough room»): without trailing scale zeros (`0.5000000000000000` → `0.5`), ≤ 7 significant digits, in the interface language,
+ * without exponent (`0.0000000000035`). Thousands grouping is one per column (`grouping`, from `columnGrouping` of the column
+ * values; card number-format-consistent). The exact value is `numTitle` (cell tooltip). Non-decimal text
+ * is shown as is.
  */
 export function num(value: string | null | undefined, grouping: DecimalGrouping = 'min2'): string {
   const text = cell(value);
   return formatDecimalReadable(text, undefined, undefined, grouping)?.text ?? text;
 }
 
-/** Точне значення для підказки комірки, коли `num` його скоротив; інакше `undefined`. */
+/** Exact value for the cell tooltip when `num` shortened it; otherwise `undefined`. */
 export function numTitle(value: string | null | undefined, grouping: DecimalGrouping = 'min2'): string | undefined {
   const readable = formatDecimalReadable(value, undefined, undefined, grouping);
   return readable?.rounded === true ? readable.exact : undefined;
 }
 
-/** Групування тисяч стовпця таблиці: значення стовпця з усіх рядків (`columnGrouping`). */
+/** Thousands grouping of a table column: the column values from all rows (`columnGrouping`). */
 export function groupingOf<T>(rows: readonly T[], pick: (row: T) => unknown): DecimalGrouping {
   return columnGrouping(rows.map(pick));
 }
 
 /**
- * Підпис типу джерела. Сервер віддає канонічні латинські `T` (точкове) і `P1` (площинне); кириличні `Т`/`П1` з
- * книги нормалізовані на сервері. Невідомий код показується як є — не вгадується.
+ * Source type label. The server returns canonical Latin `T` (point) and `P1` (area); Cyrillic `Т`/`П1` from the
+ * workbook are normalized on the server. An unknown code is shown as is — not guessed.
  */
 export function sourceTypeLabel(type: string | null): string {
   switch (type) {
@@ -54,7 +54,7 @@ export function sourceTypeLabel(type: string | null): string {
   }
 }
 
-/** Скорочений код типу для вузької колонки (`Т` / `П1` кирилицею, як у книзі). */
+/** Short type code for a narrow column (`Т` / `П1` in Cyrillic, as in the workbook). */
 export function sourceTypeShort(type: string | null): string {
   switch (type) {
     case 'T':
@@ -74,7 +74,7 @@ function substanceMatches(substance: AirSubstance, needle: string): boolean {
   return folded(substance.substanceCode).includes(needle) || folded(substance.substanceName).includes(needle);
 }
 
-/** Чи відповідає джерело рядку пошуку: код НАЕ, назва, точка викиду, майданчик чи код/назва речовини. */
+/** Whether the source matches the search string: NAE code, name, emission point, site or substance code/name. */
 export function sourceMatches(source: AirSource, query: string): boolean {
   const needle = folded(query.trim());
   if (needle === '') return true;
@@ -92,7 +92,7 @@ export function filterSources(sources: readonly AirSource[], query: string): rea
   return query.trim() === '' ? sources : sources.filter((source) => sourceMatches(source, query));
 }
 
-/** Ключ рядка джерела: id рядка таблиці (унікальний), а не код НАЕ — один код повторюється під різними вузлами. */
+/** Source row key: the table row id (unique), not the NAE code — one code repeats under different nodes. */
 export function sourceKey(source: AirSource): string {
   return String(source.id);
 }
@@ -122,9 +122,9 @@ function named(code: string, name: string | undefined): string {
 }
 
 /**
- * AIR-ON-AIR: область рядка — запис Region (Area) з імпорту: назва з довідника й код в дужках, `names` — з
- * `scope-fields` (поки їх немає чи запису в них нема — лише код `regionEntryCode`/`areaEntryCode`, інакше текст
- * REGION/AREA); ділянка `-` (без ділянки) не показується. Порожньо — прочерк.
+ * AIR-ON-AIR: row area — a Region (Area) record from the import: name from the reference and code in parentheses, `names` — from
+ * `scope-fields` (while they are absent or the record is not in them — only the code `regionEntryCode`/`areaEntryCode`, otherwise the
+ * REGION/AREA text); the `-` section (no section) is not shown. Empty — a dash.
  */
 export function scopeLabel(source: AirSource, names: ScopeNames = NoScopeNames): string {
   const regionCode = source.regionEntryCode ?? source.region;
@@ -139,18 +139,18 @@ export function scopeLabel(source: AirSource, names: ScopeNames = NoScopeNames):
 }
 
 /*
- * P1 07.11 («користувач має БАЧИТИ ВСІ імпортовані дані»): колонки, додані до таблиць дозволу, і редагування рядка.
+ * P1 07.11 («the user must SEE ALL imported data»): columns added to the permit tables, and row editing.
  */
 
-/** Таблиця, до якої додано колонку: `sources` (AIR_SOURCES) чи `substances` (AIR_SOURCE_SUBSTANCES). */
+/** Table the column was added to: `sources` (AIR_SOURCES) or `substances` (AIR_SOURCE_SUBSTANCES). */
 export type AirTableKind = 'sources' | 'substances';
 
-/** Додані колонки однієї таблиці в порядку таблиці. */
+/** Added columns of one table in table order. */
 export function addedColumnsOf(data: AirLimitsPermit, table: AirTableKind): readonly AirAddedColumn[] {
   return (data.addedColumns ?? []).filter((column) => column.table === table);
 }
 
-/** Заголовок доданої колонки: назва мовою інтерфейсу, інакше англійська, інакше код. */
+/** Added column header: name in the interface language, otherwise English, otherwise the code. */
 export function columnTitle(column: AirAddedColumn, lang: string): string {
   const names: Readonly<Record<string, string | undefined>> = column.nameL10n;
   const named = names[lang] ?? names['en'];
@@ -158,14 +158,14 @@ export function columnTitle(column: AirAddedColumn, lang: string): string {
   return named === undefined || named.trim() === '' ? column.code : named;
 }
 
-/** Числова колонка (вирівнювання праворуч, `NumberInput`). */
+/** Numeric column (right-aligned, `NumberInput`). */
 export function isNumericColumn(column: AirAddedColumn): boolean {
   return column.dataType === 'Int' || column.dataType === 'Decimal';
 }
 
 type AddedValues = Readonly<Record<string, unknown>> | null | undefined;
 
-/** Значення доданої колонки текстом форми: число й текст рядком, дата ISO, порожнє — `''`. */
+/** Added column value as form text: number and text as a string, date ISO, empty — `''`. */
 export function addedRaw(values: AddedValues, code: string): string {
   const value = values?.[code];
   if (value === null || value === undefined) return '';
@@ -175,30 +175,30 @@ export function addedRaw(values: AddedValues, code: string): string {
   return JSON.stringify(value);
 }
 
-/** Значення доданої колонки для таблиці: число без хвостових нулів, порожнє — прочерк. */
+/** Added column value for the table: number without trailing zeros, empty — a dash. */
 export function addedText(values: AddedValues, column: AirAddedColumn, grouping: DecimalGrouping = 'min2'): string {
   const raw = addedRaw(values, column.code);
 
   return isNumericColumn(column) ? num(raw, grouping) : cell(raw);
 }
 
-/** Вид поля форми редагування. */
+/** Edit form field kind. */
 export type EditKind = 'text' | 'number' | 'date';
 
-/** Поле форми редагування рядка: код поля довідника (те, що бере пакетний запис), підпис, вид. */
+/** Row edit form field: reference field code (what the batch write takes), label, kind. */
 export interface EditField {
   readonly code: string;
   readonly label: string;
   readonly kind: EditKind;
-  /** Поле додане («Add as new column»): значення в `added`, а не у вбудованій властивості рядка. */
+  /** The field is added («Add as new column»): the value is in `added`, not in the row's built-in property. */
   readonly added: boolean;
 }
 
 type BuiltIn<T> = readonly [code: string, prop: keyof T, kind: EditKind, label: () => string];
 
 /*
- * Вбудовані поля, які правляться на картці. ⛔ НАЕ, речовина, PERMIT, REGION і AREA тут не правляться: вони — ключ рядка й
- * область імпорту (зміна — повторний імпорт або сітка таблиці дозволу).
+ * Built-in fields edited on the card. ⛔ NAE, substance, PERMIT, REGION and AREA are not edited here: they are the row key and
+ * the import area (change — re-import or the permit table grid).
  */
 const SourceBuiltIns: readonly BuiltIn<AirSource>[] = [
   ['SITE_LABEL', 'siteLabel', 'text', () => t('permits.air.edit.site')],
@@ -235,7 +235,7 @@ function editKind(column: AirAddedColumn): EditKind | null {
     case 'Date':
       return 'date';
     default:
-      // Bool / Lookup доданою колонкою картка лише показує: для них потрібен окремий вибір значення.
+      // For an added Bool / Lookup column the card only displays it: they need a separate value picker.
       return null;
   }
 }
@@ -251,12 +251,12 @@ function fieldsOf<T>(builtIns: readonly BuiltIn<T>[], added: readonly AirAddedCo
   return [...own, ...extra];
 }
 
-/** Поля форми редагування джерела: вбудовані, далі додані колонки AIR_SOURCES. */
+/** Source edit form fields: built-in, then added AIR_SOURCES columns. */
 export function sourceEditFields(data: AirLimitsPermit, lang: string): readonly EditField[] {
   return fieldsOf(SourceBuiltIns, addedColumnsOf(data, 'sources'), lang);
 }
 
-/** Поля форми редагування речовини: g/s, mg/nm3, t/year, далі додані колонки AIR_SOURCE_SUBSTANCES. */
+/** Substance edit form fields: g/s, mg/nm3, t/year, then added AIR_SOURCE_SUBSTANCES columns. */
 export function substanceEditFields(data: AirLimitsPermit, lang: string): readonly EditField[] {
   return fieldsOf(SubstanceBuiltIns, addedColumnsOf(data, 'substances'), lang);
 }
@@ -269,9 +269,9 @@ function builtInRaw<T>(builtIns: readonly BuiltIn<T>[], row: T, code: string): s
 }
 
 /**
- * Початкові значення форми (текстом): десяткові — точним рядком без хвостових нулів і без експоненти
- * (`0.5000000000000000` → `0.5`, `8.7e-7` → `0.00000087`). ✎ 25.11 (картка number-format-consistent): НЕ читабельне
- * подання — воно округлювало й групувало (`75,435.96`), і на фокусі поле показувало не збережене значення.
+ * Initial form values (as text): decimals — an exact string without trailing zeros and without exponent
+ * (`0.5000000000000000` → `0.5`, `8.7e-7` → `0.00000087`). ✎ 25.11 (card number-format-consistent): NOT the readable
+ * representation — it rounded and grouped (`75,435.96`), and on focus the field showed a value that was not the stored one.
  */
 export function initialValues(
   fields: readonly EditField[],
@@ -292,8 +292,8 @@ export function initialValues(
 }
 
 /**
- * Значення для пакетного запису — лише ЗМІНЕНІ поля (незмінене не пересилається: повна точність збереженого десяткового
- * лишається). Порожнє — `null` (очистити); число — JSON-числом (сервер читає текст за мовою користувача, а число — як є).
+ * Values for the batch write — only CHANGED fields (an unchanged one is not resent: the full precision of the stored decimal
+ * is preserved). Empty — `null` (clear); a number — as a JSON number (the server reads text by the user's language, a number — as is).
  */
 export function changedValues(
   fields: readonly EditField[],

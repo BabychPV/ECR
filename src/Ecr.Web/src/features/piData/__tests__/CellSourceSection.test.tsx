@@ -9,9 +9,9 @@ import type { CellBindingView, CellSourceView } from '../api';
 import { piDataHref, rangeOfDates, rangeOfUrl, windowText } from '../cellSourceRange';
 
 /**
- * D-463 «Звідки це значення»: секція комірки в інспекторі. Комірка без мапінгу — секції немає (порожній перелік
- * сервера); з мапінгом — тег, згортка, вікно періоду, подія покриття і кнопка сирих точок із кількістю. Відмова
- * доступу (404) — секції теж немає: клієнт нічого не вирішує сам і не показує «помилку» там, де людині нема що бачити.
+ * D-463 «Where this value comes from»: the cell section in the inspector. A cell without a mapping — no section (empty server
+ * list); with a mapping — tag, aggregation, period window, a coverage event and the raw points button with a count. An access
+ * refusal (404) — no section either: the client decides nothing itself and does not show an «error» where the person has nothing to see.
  */
 const Cell = { documentId: 7, tableInstanceId: 70, rowKey: 'R1', columnDefId: 5 };
 
@@ -57,10 +57,10 @@ const Fed: CellSourceView = {
 
 const requested: string[] = [];
 
-/** Права `/me`: без права інтеграції — ні вибору діапазону, ні посилання на «Дані з PI». */
+/** `/me` rights: without the integration right — neither range choice nor a link to «PI data». */
 let permissions: string[] = [];
 
-/** D-603: прив'язка M1 «з 26-го попереднього місяця по 25-те» з ручним значенням замість PI. */
+/** D-603: binding of M1 «from the 26th of the previous month to the 25th» with a manual value instead of PI. */
 const Binding: CellBindingView = {
   bindingId: 31,
   aggregation: 'Sum',
@@ -138,7 +138,7 @@ describe('CellSourceSection', () => {
     expect(screen.getByText('old free text')).toBeTruthy();
     expect(screen.getByRole('button', { name: /cellSource\.showPoints/ })).toBeTruthy();
 
-    // D-462: колонка місяця — вікно названо місяцем; значення за правилом і в комірці з ознакою розбіжності.
+    // D-462: a month column — the window is named by month; the by-rule value and the in-cell value with a mismatch flag.
     expect(document.querySelector('[data-cell-source-window="3"]')).not.toBeNull();
     expect(screen.getByText(/cellSource\.windowMonth/)).toBeTruthy();
     expect(screen.getByText('2294 t')).toBeTruthy();
@@ -209,7 +209,7 @@ describe('CellSourceSection', () => {
     expect(screen.getByText('42')).toBeTruthy();
     expect(document.querySelector('[data-pi-event-comparison="ManualEdit"]')).not.toBeNull();
     expect(screen.getByText('⟦piEvents.reasonKeptManual⟧')).toBeTruthy();
-    // Секції мапінгу збору немає: кнопки сирих точок теж.
+    // No collection mapping section: no raw points buttons either.
     expect(screen.queryByRole('button', { name: /cellSource\.showPoints/ })).toBeNull();
   });
 
@@ -247,7 +247,7 @@ describe('CellSourceSection', () => {
 
     expect(await screen.findByText('⟦cellSource.binding⟧')).toBeTruthy();
     expect(document.querySelector('[data-cell-binding="31"]')).not.toBeNull();
-    // Кінець вікна виключний: 26.01 00:00 → останній день 25.01.
+    // The window end is exclusive: 26.01 00:00 → last day 25.01.
     expect(document.querySelector('[data-cell-binding-window]')?.textContent).toBe(
       '⟦cellSource.bindingWindow (from=26.12.2026, to=25.01.2027)⟧',
     );
@@ -286,12 +286,12 @@ describe('CellSourceSection', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /cellSource\.showPoints/ }));
     const link = await screen.findByText('⟦cellSource.openInPiData⟧');
-    // Хвіст B: показаний проміжок — вікно комірки (дати UTC, кінець виключний → останній день включно).
+    // Tail B: the shown span is the cell window (UTC dates, end exclusive → last day inclusive).
     expect(link.closest('a')?.getAttribute('href')).toBe(
       `/admin/pi-data?entity=3&tag=${encodeURIComponent('\\\\AF\\Plant\\Stack01|CO').replace(/%20/g, '+')}&from=2026-02-28&to=2026-03-31`,
     );
 
-    // Поля дат заповнено вікном комірки (кінець виключний → останній день 31.03 включно → межа 01.04 00:00Z).
+    // The date fields are filled with the cell window (end exclusive → last day 31.03 inclusive → bound 01.04 00:00Z).
     expect(await screen.findByText('⟦cellSource.rangeFrom⟧')).toBeTruthy();
     expect(requested.some((url) => url.includes('from='))).toBe(false);
     fireEvent.click(await screen.findByRole('button', { name: '⟦cellSource.rangeApply⟧' }));
@@ -311,7 +311,7 @@ describe('CellSourceSection', () => {
         requested.some((url) => url.startsWith('/api/v1/documents/7/tables/70/cell-source/points?') && url.includes('from=')),
       ).toBe(true),
     );
-    // Застосований діапазон — він і в посиланні.
+    // The applied range is also in the link.
     expect(screen.getByText('⟦cellSource.openInPiData⟧').closest('a')?.getAttribute('href')).toContain('&from=2026-02-28&to=2026-03-31');
   });
 });

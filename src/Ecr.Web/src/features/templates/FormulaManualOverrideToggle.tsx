@@ -13,7 +13,7 @@ type Result = components['schemas']['FormulaManualOverrideResult'];
 /**
  * ✎ D-461: `PUT /template-versions/{id}/formulas/{formulaId}/manual-override` `{allow, dryRun}`.
  *
- * ⚠ Працює й на ОПУБЛІКОВАНІЙ версії (нова версія не створюється) — право `Template.Edit`.
+ * ⚠ Works on a PUBLISHED version too (a new version is not created) — the `Template.Edit` right.
  */
 export function setFormulaManualOverride(
   templateVersionId: number,
@@ -32,14 +32,14 @@ export function setFormulaManualOverride(
 }
 
 /**
- * Перемикач «Дозволити ручне значення» формули колонки чи комірки (D-461).
+ * The "Allow manual value" switch of a column or cell formula (D-461).
  *
- * ⚠ Вимкнення: спершу сухий прогін (`dryRun`) — якщо в документах версії вже є ручні значення замість цієї
- * формули, людина бачить, скільки їх, і підтверджує: наявні лишаються (видно як ручні, можна повернути формулу),
- * нові — заборонено. Без ручних значень — вимикається одразу.
+ * ⚠ Turning off: a dry run (`dryRun`) first — if the version's documents already have manual values instead of this
+ * formula, the person sees how many there are and confirms: existing ones stay (visible as manual, the formula can be restored),
+ * new ones are forbidden. Without manual values — it turns off at once.
  *
- * ⚠ Після зміни перечитуються структура версії (стан прапорця) і всі зрізи документів (`table-slice`): у них
- * `formulaOverride.overridableColumns/Cells` — що зараз можна замінити.
+ * ⚠ After the change the version structure (the flag state) and all document slices (`table-slice`) are re-read: in them
+ * `formulaOverride.overridableColumns/Cells` — what can be replaced now.
  */
 export function FormulaManualOverrideToggle({
   templateVersionId,

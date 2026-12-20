@@ -1,20 +1,20 @@
 import { jobKindLabel } from '@/features/workflow/jobLabel';
 
 /**
- * ✎ debt-1109 x10: «Details» журналу безпеки показував сирий JSON (`{"roleId":7,"added":["Doc.Read"]}`). Загальний
- * читабельний показ без знання кожної події: пари «ключ: значення» через « · », вкладене — через крапку в ключі,
- * масиви — через кому. Не JSON-об'єкт (рядок, число, зіпсований текст) — як є: сире чесніше за вгаданий переклад.
- * Точне значення лишається в `title` комірки.
+ * ✎ debt-1109 x10: the security journal «Details» showed raw JSON (`{"roleId":7,"added":["Doc.Read"]}`). A general
+ * readable display without knowing each event: «key: value» pairs joined by « · », nested — via a dot in the key,
+ * arrays — via a comma. Not a JSON object (string, number, corrupted text) — as is: raw is more honest than a guessed translation.
+ * The exact value stays in the cell `title`.
  */
 export function auditDetailsText(raw: string | null | undefined): string {
   return auditDetails(raw).text;
 }
 
-/** Подробиці події: читабельний текст і технічні ідентифікатори, винесені з нього (`auditDetails`). */
+/** Event details: readable text and the technical identifiers moved out of it (`auditDetails`). */
 export interface AuditDetailsView {
   readonly text: string;
   readonly technical: readonly string[];
-  /** ✎ AC-3 (C-10): те саме списком «назва — значення» (порожньо, якщо подробиці — не JSON-об'єкт: тоді лише 	ext). */
+  /** ✎ AC-3 (C-10): the same as a «name — value» list (empty if the details are not a JSON object: then only 	ext). */
   readonly pairs: readonly AuditDetailPair[];
 }
 
@@ -23,7 +23,7 @@ export interface AuditDetailPair {
   readonly value: string;
 }
 
-/** userName → User name, changes.newValue → Changes · new value: назва поля словами, без camelCase. */
+/** userName → User name, changes.newValue → Changes · new value: the field name in words, without camelCase. */
 export function humanizeDetailKey(key: string): string {
   const words = key
     .split('.')
@@ -33,19 +33,19 @@ export function humanizeDetailKey(key: string): string {
   return words.length === 0 ? key : words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** `jobId` задачі: `Тип-GUID32` або `Тип~ціль~GUID32` (`QuartzJobScheduler`). */
+/** The task `jobId`: `Type-GUID32` or `Type~target~GUID32` (`QuartzJobScheduler`). */
 const JobIdPattern = /^([A-Za-z]\w*)(?:-[0-9a-fA-F]{32}|~[^~]*~[0-9a-fA-F]{32})$/;
 
-/** Непрозорий ідентифікатор: GUID (з дефісами чи без). */
+/** An opaque identifier: GUID (with or without dashes). */
 const OpaqueIdPattern = /^(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/;
 
 /**
- * ✎ P-1124-4: «Details» без сирих ідентифікаторів у головному тексті. Живий екран показував
- * «jobId: IConsistencyCheckJob-9e3d… · reason: oji» — людина читає назву задачі, а не ім'я класу з GUID.
+ * ✎ P-1124-4: «Details» without raw identifiers in the main text. The live screen showed
+ * «jobId: IConsistencyCheckJob-9e3d… · reason: oji» — a person reads the task name, not a class name with a GUID.
  *
- * ⚠ Верхній рівень: `jobId` задачі → «job: <вид задачі мовою інтерфейсу>» (`jobKindLabel`); значення-GUID (`…Id`,
- * `correlationId`) прибираються з тексту. Обидва ідентифікатори не губляться — вони в `technical` (другий,
- * приглушений рядок комірки) і в `title` (повний JSON). Решта — як `auditDetailsText` раніше.
+ * ⚠ Top level: the task `jobId` → «job: <task kind in the interface language>» (`jobKindLabel`); GUID values (`…Id`,
+ * `correlationId`) are removed from the text. Both identifiers are not lost — they are in `technical` (the second,
+ * muted line of the cell) and in `title` (the full JSON). The rest — as `auditDetailsText` before.
  */
 export function auditDetails(raw: string | null | undefined): AuditDetailsView {
   if (raw === null || raw === undefined || raw.trim() === '') return { text: '—', technical: [], pairs: [] };
@@ -101,9 +101,9 @@ function flatten(value: Record<string, unknown>, prefix: string, parts: AuditDet
 }
 
 /**
- * ✎ debt-1110: масив ОБ'ЄКТІВ (подія `RegistryValueChanged`: `changes: [{field, oldValue, newValue}, …]`) давав сирий
- * JSON кожного елемента. Тепер будь-яка глибина — тим самим читабельним видом: об'єкт у масиві — `(ключ: значення, …)`,
- * такі елементи — через «; », прості значення — як і раніше через кому.
+ * ✎ debt-1110: an array of OBJECTS (the `RegistryValueChanged` event: `changes: [{field, oldValue, newValue}, …]`) gave raw
+ * JSON for each element. Now any depth gets the same readable form: an object in an array — `(key: value, …)`,
+ * such elements are joined by «; », simple values — as before by a comma.
  */
 function scalar(item: unknown): string {
   if (item === null || item === undefined) return '—';

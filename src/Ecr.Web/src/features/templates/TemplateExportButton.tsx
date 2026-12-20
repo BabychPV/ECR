@@ -8,13 +8,13 @@ import { fallbackExportName } from './templateImportModel';
 import { fetchTemplatePackage } from './templatePackageApi';
 
 /**
- * «Експорт» версії шаблону: файл `<код>-<версія>.ecr-template.json` (пакет `ecr-template-package`).
+ * "Export" of a template version: the file `<code>-<version>.ecr-template.json` (the `ecr-template-package` package).
  *
- * ⛔ Кнопки немає без `Template.View` (сервер відповів би `403`). Відмову сервера (зокрема `403`
- * `templateExportRegistries` — шаблон посилається на довідники, яких не можна читати) показує тост із локалізованим
- * текстом сервера: часткового файлу ніколи не віддається.
+ * ⛔ There is no button without `Template.View` (the server would answer `403`). A server refusal (in particular `403`
+ * `templateExportRegistries` — the template references registries that cannot be read) is shown by a toast with the localized
+ * server text: a partial file is never returned.
  *
- * ⚠ Ім'я файлу називає сервер (`Content-Disposition`); запасне — з коду шаблону й версії.
+ * ⚠ The file name is given by the server (`Content-Disposition`); the fallback — from the template code and version.
  */
 export function TemplateExportButton({
   templateVersionId,

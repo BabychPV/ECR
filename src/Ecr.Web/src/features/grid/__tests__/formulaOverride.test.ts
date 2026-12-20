@@ -13,9 +13,9 @@ import { markOverrideReason, resetOverrideReasons } from '@/features/grid/overri
 import { applyPatchToSlice } from '@/features/grid/sliceApply';
 
 /**
- * ✎ D-461: ручне значення замість формули на сітці — правила клієнта над фактами зрізу (`formulaOverride`).
- * Сценарій людини: колонка вводу A, дві колонки формул F1 (дозволяє ручне) і F2 (не дозволяє), п'ять рядків;
- * r4 — ручне значення в F1, r5 — ручне в F2 (прапорець F2 вимкнули ПІСЛЯ того, як значення поставили).
+ * ✎ D-461: a manual value instead of a formula on the grid - client rules over the slice facts (`formulaOverride`).
+ * Human scenario: input column A, two formula columns F1 (allows manual) and F2 (does not), five rows;
+ * r4 - a manual value in F1, r5 - a manual one in F2 (the F2 flag was turned off AFTER the value was set).
  */
 function column(code: string, dataType: string): ColumnDto {
   return { code, dataType, header: code, isReadOnly: false } as unknown as ColumnDto;

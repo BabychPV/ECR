@@ -10,38 +10,38 @@ import type { components } from '@/api/schema';
 import type { StatusTone } from '@/shared/ui/StatusBadge';
 
 /**
- * Подання кампанії по документах на екрані (макет ★).
+ * Presentation of the by-document campaign on screen (mockup ★).
  *
- * ⛔ Тут НЕМАЄ жодного правила «хто затримує», «скільки чого» чи порядку: клас (`attention`), строки, підсумки й
- * порядок «спершу найгірші» рахує СЕРВЕР (`GetCampaignDocumentsHandler`). Клієнтська копія правила вже була
- * (`isLagging`, `campaignTotals`) і двічі розійшлася з серверною. Тут — лише розкладка вже впорядкованих рядків по
- * секціях і тони.
+ * ⛔ There is NO rule here for "who delays", "how many of what" or order: the class (`attention`), deadlines, totals and the
+ * "worst first" order are computed by the SERVER (`GetCampaignDocumentsHandler`). A client copy of the rule already existed
+ * (`isLagging`, `campaignTotals`) and diverged from the server twice. Here — only the layout of already ordered rows into
+ * sections and tones.
  */
 
 /**
- * ✎ F-6: документів у періоді ВЗАГАЛІ — сума по проєктах (сервер віддає перелік повним), а не `totals.documents`: ті
- * описують обсяг (проєкт ∩ пошук), і пошук без збігів інакше видавався б за «у періоді немає документів».
+ * ✎ F-6: documents in the period IN GENERAL — the sum over projects (the server returns the list in full), not `totals.documents`: those
+ * describe the scope (project ∩ search), and a search with no matches would otherwise pass itself off as "no documents in the period".
  */
 export function periodDocuments(page: Pick<CampaignDocuments, 'projects'>): number {
   return page.projects.reduce((sum, project) => sum + project.documents, 0);
 }
 
-/** Як групувати рядки. «Site» макета в ECR немає (сутності майданчика немає) — замість нього тип звіту (шаблон). */
+/** How to group rows. The mockup's "Site" does not exist in ECR (there is no site entity) — the report type (template) is used instead. */
 export type CampaignGrouping = 'project' | 'template' | 'actor';
 
-/** Етап смуги потоку — стан аркуша. */
+/** A flow band stage — the sheet state. */
 export type SheetStage = 'Rejected' | 'Draft' | 'Submitted' | 'Approved';
 
 type LocalizedText = components['schemas']['LocalizedText'];
 
-/** Секція переліку. */
+/** A list section. */
 export interface CampaignGroup {
   readonly key: string;
   readonly kind: CampaignGrouping;
   readonly project: CampaignProjectRow | null;
   readonly templateName: LocalizedText | null;
   readonly actor: CampaignActor | null;
-  /** Імена тих, хто має діяти, по всіх рядках секції (B2), без повторів. */
+  /** Names of those who must act, over all rows of the section (B2), without repeats. */
   readonly names: readonly string[];
   readonly rows: readonly CampaignDocumentRow[];
   readonly overdue: number;
@@ -49,8 +49,8 @@ export interface CampaignGroup {
 }
 
 /**
- * Тон класу уваги: прострочений і «відхилено/повернуто» — `danger`, під ризиком — `warning`, решта — нейтральні
- * (`L3`: колір лише у проблеми).
+ * Tone of the attention class: overdue and "rejected/returned" — `danger`, at risk — `warning`, the rest are neutral
+ * (`L3`: color only for a problem).
  */
 export function attentionTone(attention: CampaignAttention): StatusTone {
   switch (attention) {
@@ -65,7 +65,7 @@ export function attentionTone(attention: CampaignAttention): StatusTone {
   }
 }
 
-/** Серверний фільтр етапу смуги; `null` — етап не фільтрує (затверджені — це чип «Approved»). */
+/** Server filter of a flow band stage; `null` — the stage does not filter (approved is the "Approved" chip). */
 export function stageFilter(stage: SheetStage): CampaignDocumentFilter | null {
   switch (stage) {
     case 'Rejected':
@@ -79,7 +79,7 @@ export function stageFilter(stage: SheetStage): CampaignDocumentFilter | null {
   }
 }
 
-/** Ключ секції рядка. */
+/** Row section key. */
 function keyOf(row: CampaignDocumentRow, grouping: CampaignGrouping): string {
   switch (grouping) {
     case 'project':
@@ -87,16 +87,16 @@ function keyOf(row: CampaignDocumentRow, grouping: CampaignGrouping): string {
     case 'template':
       return `t:${row.templateId === null ? '-' : String(row.templateId)}`;
     case 'actor':
-      // Роль і ті самі люди — одна секція: «кого підганяти» (B2).
+      // Role and the same people — one section: "whom to nudge" (B2).
       return `a:${row.nextStep?.actor ?? '-'}|${(row.nextStep?.names ?? []).join(', ')}`;
   }
 }
 
 /**
- * Рядки сторінки → секції.
+ * Page rows → sections.
  *
- * ⚠ Порядок секцій — за першою появою в серверному порядку (найгірший документ першої секції — найгірший на
- * сторінці); порядок рядків усередині — серверний, без пересортування.
+ * ⚠ Section order — by first appearance in the server order (the worst document of the first section is the worst on the
+ * page); the row order within is the server's, without re-sorting.
  */
 export function groupRows(page: CampaignDocuments, grouping: CampaignGrouping): CampaignGroup[] {
   const projects = new Map(page.projects.map((project) => [project.projectId, project]));

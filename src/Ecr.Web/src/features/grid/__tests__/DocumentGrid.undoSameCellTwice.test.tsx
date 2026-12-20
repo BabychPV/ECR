@@ -10,12 +10,12 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * `X2-01`: дві правки однієї комірки до збереження (або повернення до
- * збереженого за `V-01`). «Було» кроку бралось із КЕШУ, а не з показаного:
- * «10 → 20 → 25» давало крок `{10→25}` — Undo писав 10, якого на екрані не було,
- * а наступний Undo хибно казав «змінено після кроку» (`grid.undoChangedSince`).
+ * `X2-01`: two edits of one cell before saving (or return to
+ * the saved value per `V-01`). The step's "was" was taken from the CACHE, not from what is shown:
+ * "10 -> 20 -> 25" gave step `{10->25}`: Undo wrote 10, which was not on screen,
+ * and the next Undo falsely said "changed after the step" (`grid.undoChangedSince`).
  *
- * ⚠ Автозбереження приглушене: порядок запитів задає тест (Ctrl+S, Ctrl+Z).
+ * ⚠ Autosave is muted: the order of requests is set by the test (Ctrl+S, Ctrl+Z).
  */
 vi.mock('@/features/grid/autosave', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/grid/autosave')>();
@@ -144,7 +144,7 @@ async function type(value: string): Promise<void> {
   });
 }
 
-/** Чекає, доки запит піде з дороги й відповідь ляже в кеш. */
+/** Waits until the request leaves the road and the response lands in the cache. */
 async function settled(count: number): Promise<void> {
   await waitFor(() => expect(patches).toHaveLength(count));
   await waitFor(() => expect(inFlightRowKeys(1, 202609).size).toBe(0));
@@ -175,7 +175,7 @@ describe('DocumentGrid: Undo двох правок однієї комірки (
 
     await press('z', 'KeyZ');
     await settled(2);
-    // ⛔ Мутація: прибрати `asShownStep` в `applyEditedValue` — тут піде 10.
+    // ⛔ Mutation: remove `asShownStep` in `applyEditedValue` and 10 goes out here.
     expect(sent(1)).toBe(20);
 
     await press('z', 'KeyZ');
@@ -194,8 +194,8 @@ describe('DocumentGrid: Undo двох правок однієї комірки (
 
     await press('z', 'KeyZ');
 
-    // ⛔ Мутація: прибрати крок у гілці `V-01` — Undo кроку `{10→20}` бачить 10
-    // замість 20 і показує `grid.undoChangedSince`, нічого не надіславши.
+    // ⛔ Mutation: remove the step in the `V-01` branch: Undo of step `{10->20}` sees 10
+    // instead of 20 and shows `grid.undoChangedSince`, having sent nothing.
     await settled(1);
     expect(sent(0)).toBe(20);
     expect(vi.mocked(showWarning)).not.toHaveBeenCalled();
@@ -215,8 +215,8 @@ describe('DocumentGrid: Undo двох правок однієї комірки (
     await settled(2);
     expect(sent(1)).toBe(10);
 
-    // ⛔ Без відсіювання в історії лишився б ще крок `{10→20}`: другий Ctrl+Z
-    // побачив би 10 замість 20 і хибно сказав «змінено після кроку».
+    // ⛔ Without filtering, the history would keep one more step `{10->20}`: the second Ctrl+Z
+    // would see 10 instead of 20 and falsely say "changed after the step".
     await press('z', 'KeyZ');
     await act(async () => {
       await Promise.resolve();

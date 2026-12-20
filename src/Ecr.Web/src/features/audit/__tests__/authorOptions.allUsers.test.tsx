@@ -5,10 +5,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useAuthorOptions } from '../authorOptions';
 
 /**
- * PSS-19c: фільтр автора журналу брав `GET /users?limit=200` — 201-й користувач не мав імені й не обирався.
- * Тепер — усі сторінки (`allUsersQuery` → `fetchAllPages`).
+ * PSS-19c: the journal author filter took `GET /users?limit=200` — the 201st user had no name and could not be selected.
+ * Now — all pages (`allUsersQuery` → `fetchAllPages`).
  *
- * Мутаційний доказ (не в коміті): `allUsersQuery.queryFn` читає лише першу сторінку → червоний (немає «User 201»).
+ * Mutation proof (not in the commit): `allUsersQuery.queryFn` reads only the first page → red (no «User 201»).
  */
 
 vi.mock('@/shared/session/useSession', () => ({

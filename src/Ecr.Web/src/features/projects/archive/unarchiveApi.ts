@@ -6,33 +6,33 @@ import { windowLastDay } from '../windowModel';
 type Schemas = components['schemas'];
 
 /**
- * ✎ project-window (етап 7, порція 2, P8b, §10.5): «Повернути з архіву» — `POST /api/v1/projects/{id}/unarchive`
- * (`Project.Unarchive` + `Project.Manage` із грантом Manage) і стан поставленого нічного повернення (`GET` того ж шляху).
+ * ✎ project-window (stage 7, portion 2, P8b, §10.5): "Restore from archive" — `POST /api/v1/projects/{id}/unarchive`
+ * (`Project.Unarchive` + `Project.Manage` with the Manage grant) and the state of the queued nightly restore (`GET` of the same path).
  *
- * ⚠ Типи — прямо зі схеми. Нове вікно сервер приймає ЗМІЩЕННЯМ від кінця року (`windowOffsetDays`); людина обирає
- * ДАТУ — останній день вікна, і зміщення рахується тут тією самою арифметикою, що `YearGraceWindow.For`
- * (останній день = кінець року + зміщення).
+ * ⚠ Types come straight from the schema. The server accepts the new window as an OFFSET from the year end (`windowOffsetDays`); the person chooses
+ * a DATE — the last day of the window, and the offset is computed here with the same arithmetic as `YearGraceWindow.For`
+ * (last day = year end + offset).
  */
 export type UnarchiveStateView = Schemas['UnarchiveStateView'];
 export type UnarchiveProjectRequest = Schemas['UnarchiveProjectRequest'];
 export type UnarchiveProjectResult = Schemas['UnarchiveProjectResult'];
 
-/** Найменше продовження вікна від сьогодні (рішення власника П9) — та сама межа, що в сервера. */
+/** Smallest window extension from today (owner decision П9) — the same limit as on the server. */
 export const MinDaysAhead = 7;
 
-/** Запропонована дата в діалозі (П9: «у діалозі пропонувати +30»). */
+/** Suggested date in the dialog (П9: "suggest +30 in the dialog"). */
 export const SuggestedDaysAhead = 30;
 
-/** Найбільше зміщення вікна (`ProjectWindowSettings.MaxOffsetDays`). */
+/** Largest window offset (`ProjectWindowSettings.MaxOffsetDays`). */
 export const MaxOffsetDays = 3660;
 
 /**
- * ✎ restore-retry: скільки нічних спроб повернення робить сервер, перш ніж здатися (`ArchiveRestoreRetry.MaxAttempts`) —
- * для позначки «повторна спроба N з 3».
+ * ✎ restore-retry: how many nightly restore attempts the server makes before giving up (`ArchiveRestoreRetry.MaxAttempts`) —
+ * for the "retry N of 3" label.
  */
 export const MaxRestoreAttempts = 3;
 
-/** Ключ стану — під префіксом проєкту: перечитування переліку проєктів (`['projects']`) перечитує й його. */
+/** State key — under the project prefix: re-reading the project list (`['projects']`) re-reads it too. */
 export function unarchiveStateKey(projectId: number): readonly unknown[] {
   return ['projects', projectId, 'unarchive'];
 }
@@ -51,21 +51,21 @@ export function unarchiveProject(projectId: number, request: UnarchiveProjectReq
 }
 
 /**
- * ✎ archive-tails: `DELETE /api/v1/projects/{id}/unarchive` — скасувати поставлене нічне повернення (204; права — як у
+ * ✎ archive-tails: `DELETE /api/v1/projects/{id}/unarchive` — cancel the queued nightly restore (204; rights — as in
  * `POST`; 409 `unarchiveNotPending` / `unarchiveCancelTooLate`).
  */
 export function cancelUnarchive(projectId: number): Promise<void> {
   return apiFetch<void>(`/api/v1/projects/${String(projectId)}/unarchive`, { method: 'DELETE' });
 }
 
-/** Сьогодні датою майданчика (`yyyy-MM-dd`). */
+/** Today as a site date (`yyyy-MM-dd`). */
 export function siteToday(timeZoneId: string, now: Date = new Date()): string | null {
   return siteDateOf(now.toISOString(), timeZoneId);
 }
 
 /**
- * Останній день року проєкту (`yyyy-MM-dd`) з чинного вікна сервера: останній день вікна мінус чинне зміщення.
- * `null` — старіший сервер без полів вікна.
+ * Last day of the project year (`yyyy-MM-dd`) from the server's effective window: the last day of the window minus the effective offset.
+ * `null` — an older server without window fields.
  */
 export function projectYearLastDay(project: {
   readonly windowEndsAtUtc?: string | undefined;
@@ -79,7 +79,7 @@ export function projectYearLastDay(project: {
   return addDays(last, -offset);
 }
 
-/** Днів від `from` до `to` (обидві `yyyy-MM-dd`); `null` — не дата. */
+/** Days from `from` to `to` (both `yyyy-MM-dd`); `null` — not a date. */
 export function daysBetween(from: string, to: string): number | null {
   const a = utcMidnight(from);
   const b = utcMidnight(to);
@@ -89,8 +89,8 @@ export function daysBetween(from: string, to: string): number | null {
 }
 
 /**
- * Найраніший дозволений останній день вікна: сьогодні + 7 (П9), але не раніше кінця року (від'ємного зміщення немає).
- * `null` — дат не знаємо.
+ * Earliest allowed last day of the window: today + 7 (П9), but not before the year end (there is no negative offset).
+ * `null` — dates unknown.
  */
 export function minWindowLastDay(today: string | null, yearLastDay: string | null): string | null {
   if (today === null || yearLastDay === null) return null;
@@ -99,10 +99,10 @@ export function minWindowLastDay(today: string | null, yearLastDay: string | nul
   return min < yearLastDay ? yearLastDay : min;
 }
 
-/** Що не так з обраним останнім днем вікна — або `null`. */
+/** What is wrong with the chosen last day — or `null`. */
 export type WindowEndProblem = 'unknown' | 'missing' | 'tooEarly' | 'tooLate';
 
-/** Перевірка обраного дня (ті самі межі перевіряє сервер): ≥ сьогодні + 7 і зміщення від 0 до межі. */
+/** Check of the chosen day (the server checks the same limits): ≥ today + 7 and an offset from 0 to the limit. */
 export function windowEndProblem(lastDay: string, today: string | null, yearLastDay: string | null): WindowEndProblem | null {
   const min = minWindowLastDay(today, yearLastDay);
   if (min === null || yearLastDay === null) return 'unknown';

@@ -10,11 +10,11 @@ import { pendingCount, resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * F6-04: Undo/Redo не пишуть у аркуш, який став лише для читання (подано,
- * закритий період, вузький екран). Сітка лишається змонтованою, стек історії
- * живе далі — тож доти Ctrl+Z і кнопка слали PATCH у поданий аркуш.
+ * F6-04: Undo/Redo do not write to a sheet that became read-only (submitted,
+ * closed period, narrow screen). The grid stays mounted, the history stack
+ * lives on - so until now Ctrl+Z and the button sent a PATCH to a submitted sheet.
  *
- * ⚠ Автозбереження приглушене: порядок запитів задає тест (Ctrl+S, Ctrl+Z).
+ * ⚠ Autosave is muted: the order of requests is set by the test (Ctrl+S, Ctrl+Z).
  */
 vi.mock('@/features/grid/autosave', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/grid/autosave')>();
@@ -150,7 +150,7 @@ describe('DocumentGrid: Undo/Redo у режимі лише для читання
     await waitFor(() => expect(patches).toHaveLength(1));
     await waitFor(() => expect(inFlightRowKeys(1, 202609).size).toBe(0));
 
-    // Подано: сітка та сама, `readOnly` став true.
+    // Submitted: the same grid, `readOnly` became true.
     setReadOnly(true);
     await press('z', 'KeyZ');
     await press('y', 'KeyY');
@@ -158,13 +158,13 @@ describe('DocumentGrid: Undo/Redo у режимі лише для читання
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
 
-    // ⛔ Мутація: прибрати перевірку `readOnly` в `applyHistory`/`onKeyDown` — тут другий PATCH.
+    // ⛔ Mutation: remove the `readOnly` check in `applyHistory`/`onKeyDown` - a second PATCH appears here.
     expect(patches).toHaveLength(1);
     expect(pendingCount()).toBe(0);
     expect((screen.getByRole('button', { name: '⟦grid.undo⟧' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: '⟦grid.redo⟧' }) as HTMLButtonElement).disabled).toBe(true);
 
-    // Знову редагований — крок на місці (Ctrl+Z у readOnly його не з'їв).
+    // Editable again - the step is in place (Ctrl+Z in readOnly did not eat it).
     setReadOnly(false);
     await press('z', 'KeyZ');
     await waitFor(() => expect(patches).toHaveLength(2));

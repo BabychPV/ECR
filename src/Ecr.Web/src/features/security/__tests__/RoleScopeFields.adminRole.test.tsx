@@ -7,8 +7,8 @@ import { isAdministratorRole } from '@/features/security/roleScope';
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ ux-tester-b48-meds AC-6: у формі доступу роль адміністратора всього (`Document.AdministerAll`) не має поля області -
- * лише підказка; інші ролі лишаються з полем.
+ * ✎ ux-tester-b48-meds AC-6: in the access form the all-administrator role (`Document.AdministerAll`) has no scope field -
+ * only a hint; other roles keep the field.
  */
 describe('RoleScopeFields: administrator role', () => {
   it('isAdministratorRole звіряє право Document.AdministerAll', () => {

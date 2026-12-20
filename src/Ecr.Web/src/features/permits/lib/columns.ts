@@ -1,10 +1,10 @@
 /**
- * Спільні типи таблиць перміта (PM-06). Мокап: `docs/design/permits/screens-permits.js`
- * (`col()`, `TYPES_LIST`). Чисті типи без залежностей: їх читають і допоміжні функції в `lib/`,
- * і компоненти в `table/`, і (далі) форми й майстри.
+ * Shared permit table types (PM-06). Mockup: `docs/design/permits/screens-permits.js`
+ * (`col()`, `TYPES_LIST`). Pure types without dependencies: they are read by helper functions in `lib/`,
+ * and components in `table/`, and (later) forms and wizards.
  */
 
-/** Тип стовпця таблиці перміта — рівно вісім типів конструктора з мокапу. */
+/** Permit table column type — exactly the eight constructor types from the mockup. */
 export type PermitColumnType =
   | 'text'
   | 'localizedText'
@@ -15,36 +15,36 @@ export type PermitColumnType =
   | 'choice'
   | 'link';
 
-/** Опис одного стовпця. `ref` — довідник/таблиця, з якої бере значення `link`. */
+/** Description of one column. `ref` — the reference list/table from which `link` takes its value. */
 export interface PermitColumn {
   readonly code: string;
   readonly label: string;
   readonly type: PermitColumnType;
-  /** Одиниця виміру (для `number`, інколи для тексту: «km»). */
+  /** Unit of measure (for `number`, sometimes for text: "km"). */
   readonly unit?: string | undefined;
   readonly required?: boolean | undefined;
-  /** Стовпець входить у складений ключ рядка (унікальність у межах перміта). */
+  /** The column is part of the row's composite key (uniqueness within the permit). */
   readonly key?: boolean | undefined;
-  /** Значення читається зі звʼязаного запису (`Substance.Code`) і не вводиться. */
+  /** The value is read from the linked record (`Substance.Code`) and is not entered. */
   readonly derived?: boolean | undefined;
-  /** Назва групи стовпців (згортання широкої таблиці). */
+  /** Name of the column group (collapsing a wide table). */
   readonly group?: string | undefined;
-  /** Для `link`: `Substances` (спільний реєстр) або `StoragePlaces (this permit)` (таблиця перміта). */
+  /** For `link`: `Substances` (shared registry) or `StoragePlaces (this permit)` (permit table). */
   readonly ref?: string | undefined;
-  /** Для `choice`: значення списку, що належить лише цьому типу перміта. */
+  /** For `choice`: list values that belong only to this permit type. */
   readonly choices?: readonly string[] | undefined;
 }
 
-/** Значення комірки: число, рядок, так/ні, дата-рядок ISO або порожньо. */
+/** Cell value: number, string, yes/no, ISO date string or empty. */
 export type PermitCellValue = string | number | boolean | null | undefined;
 
-/** Рядок таблиці перміта: `id` + значення за кодами стовпців. */
+/** Permit table row: `id` + values by column codes. */
 export interface PermitRow {
   readonly id: string;
   readonly [code: string]: PermitCellValue;
 }
 
-/** Порожнє значення комірки: `null`, `undefined` або рядок із самих пробілів. */
+/** Empty cell value: `null`, `undefined` or a string of only spaces. */
 export function isEmptyCell(value: PermitCellValue): boolean {
   return value === null || value === undefined || (typeof value === 'string' && value.trim() === '');
 }

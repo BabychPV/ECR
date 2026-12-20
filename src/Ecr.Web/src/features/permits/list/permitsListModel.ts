@@ -5,16 +5,16 @@ import type { PermitListItem } from '../api/types';
 import { PermitsPaths } from '../shell/permitPaths';
 
 /**
- * Чиста модель переліку дозволів (PM-07, екран «Permits» макета `screens-permits.js` §1): назва типу,
- * показники смуги, фільтрація, доступні дії рядка. Нічого з React і мережі: усе перевіряється без рендера.
+ * Pure model of the permits list (PM-07, the "Permits" screen of mockup `screens-permits.js` §1): type name,
+ * strip indicators, filtering, available row actions. Nothing from React or the network: everything is verified without a render.
  *
- * ⛔ Стан дозволу (`Draft/Active/Expired`) і `endsInDays` рахує сервер на дату `asOf`; клієнт їх лише читає.
+ * ⛔ The permit state (`Draft/Active/Expired`) and `endsInDays` are computed by the server for the `asOf` date; the client only reads them.
  */
 
-/** Показник «закінчуються протягом 120 днів» макета (`expiring`). */
+/** The mockup's "expiring within 120 days" indicator (`expiring`). */
 export const EndingSoonDays = 120;
 
-/** Показники смуги, які фільтрують перелік (`?stat=`). */
+/** Strip indicators that filter the list (`?stat=`). */
 export const PermitStats = ['active', 'ending', 'free'] as const;
 export type PermitStat = (typeof PermitStats)[number];
 
@@ -22,29 +22,29 @@ export function asPermitStat(value: string | null | undefined): PermitStat | nul
   return (PermitStats as readonly (string | null | undefined)[]).includes(value) ? (value as PermitStat) : null;
 }
 
-/** Стани для фільтра (порядок макета: Active, Draft, Expired). */
+/** States for the filter (mockup order: Active, Draft, Expired). */
 export const FilterStates = ['Active', 'Draft', 'Expired'] as const;
 
 export interface PermitsStats {
   readonly all: number;
   readonly active: number;
-  /** Чинні, що закінчуються протягом {@link EndingSoonDays} днів. */
+  /** Active ones expiring within {@link EndingSoonDays} days. */
   readonly ending: number;
-  /** Не закінчені й не прочитані жодним аркушем. */
+  /** Not expired and not read by any sheet. */
   readonly free: number;
 }
 
 export interface PermitsFilter {
-  /** Пошуковий рядок: номер, розташування, назва типу. */
+  /** Search string: number, location, type name. */
   readonly needle: string;
-  /** Код типу або порожньо. */
+  /** Type code or empty. */
   readonly type: string;
-  /** `Draft`/`Active`/`Expired` або порожньо. */
+  /** `Draft`/`Active`/`Expired` or empty. */
   readonly state: string;
   readonly stat: PermitStat | null;
 }
 
-/** Назва типу мовою користувача; порожню замінює код. */
+/** Type name in the user's language; an empty one is replaced by the code. */
 export function permitTypeName(item: PermitListItem, lang?: string): string {
   const name = localized({ values: item.typeNameL10n }, lang);
 
@@ -81,7 +81,7 @@ function matchesStat(item: PermitListItem, stat: PermitStat | null): boolean {
   }
 }
 
-/** Пошук за номером, розташуванням і назвою типу будь-якою мовою (макет: номер, розташування, тип). */
+/** Search by number, location and type name in any language (mockup: number, location, type). */
 export function matchesNeedle(item: PermitListItem, needle: string): boolean {
   const query = needle.trim().toLocaleLowerCase();
   if (query.length === 0) return true;
@@ -103,7 +103,7 @@ export function filterPermits(items: readonly PermitListItem[], filter: PermitsF
   );
 }
 
-/** Типи, що є в переліку (а не весь довідник типів): фільтр не пропонує порожніх варіантів. */
+/** Types present in the list (not the whole type directory): the filter offers no empty options. */
 export function typeOptions(items: readonly PermitListItem[], lang?: string): { value: string; label: string }[] {
   const seen = new Map<string, string>();
   for (const item of items) {
@@ -115,13 +115,13 @@ export function typeOptions(items: readonly PermitListItem[], lang?: string): { 
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
-/** Дія рядка за станом. */
+/** Row action by state. */
 export type PermitAction = 'activate' | 'delete' | 'renew' | 'end';
 
 /**
- * Дії, які сервер допускає зі станом: чернетку активують чи видаляють; чинний поновлюють чи завершують
- * достроково; закінчений лише поновлюють (`ECR-PRM-4096` `notActive`/`notDraft`/`notRenewable`). Невідомий
- * стан не пропонує нічого: дія, яка гарантовано дасть відмову, не показується.
+ * Actions the server allows for a state: a draft is activated or deleted; an active one is renewed or terminated
+ * early; an expired one is only renewed (`ECR-PRM-4096` `notActive`/`notDraft`/`notRenewable`). An unknown
+ * state offers nothing: an action that is guaranteed to be refused is not shown.
  */
 export function actionsFor(status: string): readonly PermitAction[] {
   switch (status) {
@@ -136,7 +136,7 @@ export function actionsFor(status: string): readonly PermitAction[] {
   }
 }
 
-/** Підпис дії. ⚠ Ключі — літерали: сторож каталогу читає їх як текст. */
+/** Action label. ⚠ Keys are literals: the catalog guard reads them as text. */
 export function actionLabel(action: PermitAction): string {
   switch (action) {
     case 'activate':
@@ -150,14 +150,14 @@ export function actionLabel(action: PermitAction): string {
   }
 }
 
-/** Скільки живих рядків і таблиць: «43 in 2 tables». */
+/** How many live rows and tables: "43 in 2 tables". */
 export function rowsText(item: PermitListItem): string {
   return item.tableCount === 1
     ? t('permits.list.rowsOne', { rows: item.rowCount })
     : t('permits.list.rowsMany', { rows: item.rowCount, tables: item.tableCount });
 }
 
-/** «3 sheet tables»; без читачів — `null` (D15-06: порожнє не малюється). */
+/** "3 sheet tables"; without readers — `null` (D15-06: empty is not drawn). */
 export function readByText(item: PermitListItem): string | null {
   if (item.boundSheetCount === 0) return null;
 
@@ -166,12 +166,12 @@ export function readByText(item: PermitListItem): string | null {
     : t('permits.list.readByMany', { count: item.boundSheetCount });
 }
 
-/** У скількох документах дозвіл обрано значенням: число; ніде — `null` (D15-06: порожнє не малюється). */
+/** In how many documents the permit is chosen as a value: a number; nowhere — `null` (D15-06: empty is not drawn). */
 export function usedInText(item: PermitListItem): string | null {
   return item.usedInDocumentCount > 0 ? formatNumber(item.usedInDocumentCount) : null;
 }
 
-/** Адреса сторінки дозволу (`/admin/permits/:id`). */
+/** Permit page address (`/admin/permits/:id`). */
 export function permitHref(id: number): string {
   return `${PermitsPaths.permits}/${String(id)}`;
 }

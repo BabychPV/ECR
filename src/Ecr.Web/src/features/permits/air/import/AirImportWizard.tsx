@@ -59,13 +59,13 @@ import '../air.css';
 
 export interface AirImportWizardProps {
   readonly permitId: number;
-  /** Номер дозволу: крок «Регіон і ділянка» показує його, як діалог «Import Parameters» в Excel. */
+  /** Permit number: the "Region and site" step shows it, like the "Import Parameters" dialog in Excel. */
   readonly permitNumber: string;
-  /** Право `Registry.EditData` і не симуляція; без нього кроки лише читаються, а «Next»/«Apply» вимкнено. */
+  /** Right `Registry.EditData` and not a simulation; without it the steps are read-only, and "Next"/"Apply" are disabled. */
   readonly mayImport: boolean;
-  /** Право `Registry.EditDefinition`: збереження профілю імпорту. */
+  /** Right `Registry.EditDefinition`: saving the import profile. */
   readonly mayEditProfile: boolean;
-  /** Права `Permit.EditType` + `Permit.PublishType`: «Add as new column» (нова колонка таблиці дозволу). */
+  /** Rights `Permit.EditType` + `Permit.PublishType`: "Add as new column" (a new column of the permit table). */
   readonly mayAddColumn?: boolean;
 }
 
@@ -101,16 +101,16 @@ function stepHint(step: ImportStep, profileSaved: boolean): string {
 }
 
 /**
- * Майстер «Import parameters…» (NAE-план N5 + AIR-ON-AIR; макет «Wizard»): 1 Регіон і ділянка → 2 Файл →
- * 3 Відповідність → 4 Перегляд (+ «Apply») → 5 Результат. Все, що змінюється на сервері, — лише кроком 4; кроки 1-3
- * нічого не пишуть.
+ * Wizard "Import parameters…" (NAE plan N5 + AIR-ON-AIR; mockup "Wizard"): 1 Region and site → 2 File →
+ * 3 Matching → 4 Preview (+ "Apply") → 5 Result. Everything that changes on the server — only step 4; steps 1-3
+ * write nothing.
  */
 export function AirImportWizard({ permitId, permitNumber, mayImport, mayEditProfile, mayAddColumn = false }: AirImportWizardProps): JSX.Element {
   const [step, setStep] = useState<ImportStep>('scope');
   const [scopeIssue, setScopeIssue] = useState<'region' | 'area' | null>(null);
   const [draft, setDraft] = useState<ImportDraft>(EmptyDraft);
   const [analysis, setAnalysis] = useState<AirAnalysis | null>(null);
-  // Специфікація, з якою файл розкладено востаннє: перегляд дозволено лише для неї (інакше бачили б чужу розкладку).
+  // The specification with which the file was last laid out: preview is allowed only for it (otherwise someone else's layout would be seen).
   const [analysedSpec, setAnalysedSpec] = useState<AnalysedSpec>(null);
   // «Edit profile» on the File step: the mapping step opens with the rules editor shown.
   const [editorOpen, setEditorOpen] = useState(false);
@@ -173,7 +173,7 @@ export function AirImportWizard({ permitId, permitNumber, mayImport, mayEditProf
 
   const patchDraft = useCallback((patch: Partial<ImportDraft>) => setDraft((current) => ({ ...current, ...patch })), []);
 
-  // Фокус на заголовок кроку при зміні кроку (не на першому показі: там фокус бере шапка сторінки).
+  // Focus on the step heading when the step changes (not on first show: there the page header takes focus).
   useEffect(() => {
     if (arrived.current) heading.current?.focus({ preventScroll: false });
     arrived.current = true;
@@ -282,7 +282,7 @@ export function AirImportWizard({ permitId, permitNumber, mayImport, mayEditProf
           goTo('apply');
         },
         onError: (error) => {
-          // Сервер відхилив план (`regPlanChanged`/`regReplaceNotConfirmed`): перегляд більше не діє, потрібен новий.
+          // The server rejected the plan (`regPlanChanged`/`regReplaceNotConfirmed`): the preview no longer applies, a new one is needed.
           // A retry after an apply that got no answer starts from a new preview (the old one is stale now).
           fail(error, file, { call: 'preview' });
           setForceStale(true);

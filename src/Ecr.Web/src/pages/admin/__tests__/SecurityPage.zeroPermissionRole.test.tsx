@@ -9,15 +9,15 @@ import { SecurityPage } from '@/pages/admin/SecurityPage';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * UI-аудит, lane 1: `lane1-zero-permission-role-no-warning.md` — роль без
- * жодного права (ні звичайного, ні небезпечного) у таблиці ролей виглядала
- * так само, як роль, звужена свідомо: рядок порожній, і нічого не пояснює
- * різницю між «так і задумано» і «нічого не робить».
+ * UI audit, lane 1: `lane1-zero-permission-role-no-warning.md` — a role with
+ * no permission at all (neither ordinary nor dangerous) in the roles table looked
+ * the same as a role narrowed deliberately: the row is empty, and nothing explains
+ * the difference between «as designed» and «does nothing».
  *
- * Тест доводить бейдж «no permissions» РІВНО там, де `permissions` і
- * `dangerousPermissions` обидва порожні, і РІВНО НЕ там, де хоча б одне з
- * двох непорожнє — інакше «завжди показувати» чи «завжди ховати» пройшли б
- * так само, як і правильний фікс.
+ * The test proves the «no permissions» badge EXACTLY where `permissions` and
+ * `dangerousPermissions` are both empty, and EXACTLY NOT where at least one of
+ * the two is non-empty — otherwise «always show» or «always hide» would pass
+ * just like the correct fix.
  */
 
 const SeededStrings: Record<string, string> = {
@@ -131,9 +131,9 @@ function renderRoles() {
 
 
 /**
- * Рядок ролі в списку зліва (UI-37: вкладка — список ролей і права обраної, а
- * не таблиця). ⚠ Назва обраної ролі стоїть ще й у заголовку праворуч, тому
- * пошук за текстом неоднозначний — рядок береться за `data-role-item`.
+ * The role row in the list on the left (UI-37: the tab is a list of roles plus the permissions of the selected one, not
+ * a table). ⚠ The name of the selected role also stands in the header on the right, so
+ * a search by text is ambiguous — the row is taken by `data-role-item`.
  */
 async function roleRow(code: string): Promise<HTMLElement> {
   return waitFor(() => {
@@ -157,15 +157,15 @@ describe('SecurityPage: попередження про роль без жодн
     expect(grantingCell).not.toBeNull();
     expect(dangerousCell).not.toBeNull();
 
-    // ⛔ Мутаційний доказ: бейдж стоїть РІВНО в клітинці ролі без жодного
-    // права.
+    // ⛔ Mutation proof: the badge stands EXACTLY in the cell of the role with no
+    // permission.
     expect(within(emptyCell as HTMLElement).getByText('no permissions')).not.toBeNull();
 
-    // ⛔ І РІВНО НЕ стоїть там, де є звичайне право...
+    // ⛔ And EXACTLY does NOT stand where there is an ordinary permission...
     expect(within(grantingCell as HTMLElement).queryByText('no permissions')).toBeNull();
 
-    // ...чи лише небезпечне — воно теж рахується як «щось дає» для мети
-    // цього попередження (адмін бачив хоча б один ефект призначення ролі).
+    // ...or only a dangerous one — it also counts as «gives something» for the purpose of
+    // this warning (the admin saw at least one effect of assigning the role).
     expect(within(dangerousCell as HTMLElement).queryByText('no permissions')).toBeNull();
   });
 });

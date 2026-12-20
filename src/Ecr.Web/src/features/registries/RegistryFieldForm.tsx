@@ -10,7 +10,7 @@ import {
 } from './definition';
 import { CompositionFieldOptions } from './rc816/CompositionFieldOptions';
 
-/** Що означає тип значення — літералами, щоб сторож каталогу бачив кожен ключ. */
+/** What the value type means — as literals, so the catalog guard sees every key. */
 function typeHint(dataType: FieldDataType): string {
   switch (dataType) {
     case 'String':
@@ -31,16 +31,16 @@ function typeHint(dataType: FieldDataType): string {
 }
 
 /**
- * Форма НОВОГО поля довідника (`ФВ-8.3`, `ФВ-8.12`): кожна властивість — окремий підписаний
- * контрол із підказкою «що це», а не клітинка таблиці.
+ * The form of a NEW registry field (`FR-8.3`, `FR-8.12`): each property is a separate labelled
+ * control with a "what is this" hint, not a table cell.
  *
- * ⚠ Лише те, що є в `RegistryFieldSaveDto`: код, назва, тип, обов'язковість, ключ, ціль
- * посилання, одиниця, композиція. Розміру рядка, точності й значення за замовчуванням у моделі
- * немає — їх тут немає й у формі.
+ * ⚠ Only what is in `RegistryFieldSaveDto`: code, name, type, required, key, link
+ * target, unit, composition. Row size, precision and default value are not in the model —
+ * so they are not in the form either.
  *
- * ⚠ «Обов'язкове» активне лише коли в довіднику немає живих записів (`mayBeRequired`): інакше
- * сервер відхилить збереження (`newFieldsMayBeRequired`), а форма пояснює це до натискання.
- * Стан з чернетки (`isRequired` уже стоїть) лишається вимкнуваним, щоб його можна було зняти.
+ * ⚠ "Required" is active only when the registry has no live entries (`mayBeRequired`): otherwise
+ * the server will reject the save (`newFieldsMayBeRequired`), and the form explains this before the press.
+ * A state from a draft (`isRequired` already set) stays switchable off, so that it can be cleared.
  */
 export function RegistryFieldForm({
   definition,
@@ -63,7 +63,7 @@ export function RegistryFieldForm({
   readonly mayBeRequired: boolean;
   readonly registryOptions: readonly { value: string; label: string }[];
   readonly unitOptions: readonly { value: string; label: string }[];
-  /** Рівні ієрархічного довідника; порожньо - довідник плаский, вибору рівня немає. */
+  /** Levels of a hierarchical registry; empty - the registry is flat, there is no level choice. */
   readonly levelOptions?: readonly { value: string; label: string }[];
   readonly onChange: (field: FieldDraft) => void;
   readonly onRemove: () => void;
@@ -84,7 +84,7 @@ export function RegistryFieldForm({
             variant="subtle"
             color="statusError"
             disabled={!canEdit}
-            // ⚠ Кнопки «Прибрати» однакові в кожній формі — ім'я несе код поля.
+            // ⚠ The "Remove" buttons are identical in every form — the name carries the field code.
             aria-label={`${t('registries.removeField')}: ${draft.code || String(index + 1)}`}
             onClick={onRemove}
           >
@@ -199,7 +199,7 @@ export function RegistryFieldForm({
               : t('registries.fieldForm.requiredHint')
           }
           error={requiredLocked && draft.isRequired ? t('registries.fieldForm.requiredLocked') : undefined}
-          // ⚠ Не вимикаємо вже відмічений прапорець: стан із чернетки треба вміти зняти.
+          // ⚠ We do not disable an already checked flag: a state from a draft must be clearable.
           disabled={!canEdit || (requiredLocked && !draft.isRequired)}
           checked={draft.isRequired}
           onChange={(event) => onChange({ ...draft, isRequired: event.currentTarget.checked })}

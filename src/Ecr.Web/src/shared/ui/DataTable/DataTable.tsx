@@ -18,166 +18,166 @@ import {
 } from './types';
 
 /**
- * Таблиця переліку набору (`KIT.md` §6.5, директива №15 §2, Шар 3, крок
+ * List table of a set (`KIT.md` §6.5, directive No. 15 §2, Layer 3, step
  * `UI-06`).
  *
- * ⛔ **Не RevoGrid.** Сітка документа — редактор тисяч комірок із власним
- * вирівнюванням, станом і буфером обміну; перелік із двадцяти рядків, який
- * треба відсортувати й клацнути, нічого з того не потребує. Той самий
- * компонент на обидві задачі означав би, що кожен екран-перелік тягне
- * `@revolist/react-datagrid` у свій чанк (`D-132`: бюджет маршруту 250 КБ,
- * найтісніший уже за 245.6).
+ * ⛔ **Not RevoGrid.** The document grid is an editor of thousands of cells with its own
+ * alignment, state, and clipboard; a list of twenty rows that
+ * needs to be sorted and clicked needs none of that. The same
+ * component for both tasks would mean every list screen pulls
+ * `@revolist/react-datagrid` into its chunk (`D-132`: route budget 250 KB,
+ * the tightest is already at 245.6).
  *
- * ⛔ **Стани — через `AsyncBoundary`, а не власний перемикач.** Це головна
- * причина, чому таблиця взагалі компонент, а не сніпет: п'ятнадцять областей
- * уже один раз розійшлися на тому, як виглядає невдалий запит
- * (`DocumentsPage`: «зверху червона смуга, під нею таблиця з заголовками й
- * жодним рядком»). Другий перемикач станів поруч із наявним — це та сама
- * розбіжність, просто заведена наново.
+ * ⛔ **States — through `AsyncBoundary`, not a custom switch.** This is the main
+ * reason the table is a component at all rather than a snippet: fifteen areas
+ * have already once diverged on how a failed query looks
+ * (`DocumentsPage`: "a red strip on top, below it a table with headers and
+ * no rows"). A second state switch next to the existing one is the same
+ * divergence, just introduced anew.
  */
 
-/** Стан таблиці, коли рядків немає (`L10`). */
+/** Table state when there are no rows (`L10`). */
 type EmptyKind = 'empty' | 'filtered';
 
 export interface DataTableProps<Row> {
-  /** Колонки. ⛔ Не більше `MaxColumns` (`L5`). */
+  /** Columns. ⛔ No more than `MaxColumns` (`L5`). */
   readonly columns: readonly DataTableColumn<Row>[];
 
-  /** Рядки поточної сторінки; `undefined` — запиту ще не робили. */
+  /** Rows of the current page; `undefined` — the query has not been made yet. */
   readonly rows: readonly Row[] | undefined;
 
-  /** Ключ рядка: він же ключ React і значення `selectedKey`. */
+  /** Row key: it is also the React key and the `selectedKey` value. */
   readonly rowKey: (row: Row) => string;
 
-  /** Чи триває запит. */
+  /** Whether a query is in progress. */
   readonly isPending?: boolean | undefined;
 
-  /** Помилка запиту. */
+  /** Query error. */
   readonly error?: unknown;
 
-  /** Повторити запит — кнопка стану помилки (`ErrorAlert`). */
+  /** Retry the query — the error state button (`ErrorAlert`). */
   readonly onRetry?: (() => void) | undefined;
 
   /**
-   * Чи звужений перелік фільтром.
+   * Whether the list is narrowed by a filter.
    *
-   * ⛔ `L10`: «фільтр нічого не знайшов» — ОКРЕМИЙ стан, не «порожньо».
-   * Відрізнити їх може лише викликач: сама таблиця бачить порожній масив і в
-   * тому, і в тому випадку.
+   * ⛔ `L10`: "the filter found nothing" is a SEPARATE state, not "empty".
+   * Only the caller can tell them apart: the table itself sees an empty array in
+   * both cases.
    */
   readonly filtered?: boolean | undefined;
 
-  /** Заголовок порожнього стану: ЩО саме порожнє. */
+  /** Empty state heading: WHAT exactly is empty. */
   readonly emptyTitle?: string | undefined;
 
-  /** Пояснення порожнього стану: ЧОМУ порожньо і що робити. */
+  /** Empty state explanation: WHY it is empty and what to do. */
   readonly emptyHint?: string | undefined;
 
-  /** Рівень заголовка порожнього стану й стану «нічого не знайдено» (типово 4); 2 - коли над таблицею лише `h1`. */
+  /** Heading level of the empty state and the "nothing found" state (default 4); 2 - when only an `h1` is above the table. */
   readonly emptyHeadingOrder?: EmptyHeadingOrder | undefined;
 
-  /** Дія порожнього стану; ховає її викликач, коли права немає. */
+  /** Empty state action; the caller hides it when there is no permission. */
   readonly emptyAction?: ReactNode;
 
-  /** Заголовок стану «фільтр нічого не знайшов». */
+  /** Heading of the "filter found nothing" state. */
   readonly noMatchTitle?: string | undefined;
 
-  /** Пояснення стану «фільтр нічого не знайшов». */
+  /** Explanation of the "filter found nothing" state. */
   readonly noMatchHint?: string | undefined;
 
-  /** Скинути фільтри зі стану «фільтр нічого не знайшов». */
+  /** Reset filters from the "filter found nothing" state. */
   readonly onClearFilters?: (() => void) | undefined;
 
-  /** Підпис кнопки скидання фільтрів; див. `ClearGlyph`. */
+  /** Label of the reset filters button; see `ClearGlyph`. */
   readonly clearFiltersLabel?: string | undefined;
 
   /**
-   * Скільки рядків є на сервері ВСЬОГО.
+   * How many rows exist on the server IN TOTAL.
    *
-   * ⚠ Без цього числа підсумок «N / M» не малюється зовсім (`D15-06`):
-   * «25 / 25» на першій сторінці курсорної пагінації було б неправдою.
+   * ⚠ Without this number the "N / M" summary is not drawn at all (`D15-06`):
+   * "25 / 25" on the first page of cursor pagination would be untrue.
    */
   readonly total?: number | undefined;
 
-  /** Довантажити наступну сторінку (курсорна пагінація сервера). */
+  /** Load the next page (server cursor pagination). */
   readonly onShowMore?: (() => void) | undefined;
 
-  /** Підпис кнопки «показати ще»; див. `MoreGlyph`. */
+  /** Label of the "show more" button; see `MoreGlyph`. */
   readonly showMoreLabel?: string | undefined;
 
-  /** Чи вантажиться наступна сторінка просто зараз. */
+  /** Whether the next page is loading right now. */
   readonly isFetchingMore?: boolean | undefined;
 
-  /** Клац по рядку — зазвичай відкриття шухляди подробиць. */
+  /** Row click — usually opens the details drawer. */
   readonly onRowClick?: ((row: Row) => void) | undefined;
 
   /**
-   * Рядок із `onRowClick` досяжний з клавіатури: `tabindex=0`, Enter/Space = клік (PUI-1). Типово вимкнено: екрани, де в
-   * клітинці вже є посилання на ту саму дію, не мають отримувати другу зупинку Tab на рядок.
+   * A row with `onRowClick` is keyboard-reachable: `tabindex=0`, Enter/Space = click (PUI-1). Off by default: screens where
+   * a cell already has a link to the same action must not get a second Tab stop on the row.
    */
   readonly rowFocusable?: boolean | undefined;
 
   /**
-   * `aria-label` рядка: чим цей рядок є для того, хто не бачить екрана.
+   * The row's `aria-label`: what this row is for someone who cannot see the screen.
    *
-   * ⛔ Повертає `null` для рядка, якому власне ім'я НЕ потрібне — і це не
-   * зручність, а вимога. `aria-label` на `<tr>` ЗАМІНЮЄ собою читання
-   * клітинок, тож підпис виду «назва джерела» на кожному рядку відібрав би в
-   * читалки решту колонок і лишив саму назву. Ім'я ставлять там, де рядок
-   * несе щось понад свої клітинки (позначка «вимкнене», яку видно лише
-   * кольором чи прозорістю).
+   * ⛔ Returns `null` for a row that does NOT need its own name — and this is not
+   * a convenience but a requirement. `aria-label` on a `<tr>` REPLACES the reading of
+   * the cells, so a label like "source name" on every row would take from
+   * the screen reader the remaining columns and leave only the name. The name is set where the row
+   * carries something beyond its cells (a "disabled" mark that is visible only
+   * by color or transparency).
    *
-   * ⚠ Тип розширено `null` після ПЕРШОГО справжнього споживача
-   * (`SourcesPage`): із сигнатурою `=> string` єдиним способом «не ставити
-   * підпис» був порожній рядок, а `aria-label=""` — це теж атрибут, і
-   * поводиться він саме так, як описано вище.
+   * ⚠ The type was widened with `null` after the FIRST real consumer
+   * (`SourcesPage`): with the signature `=> string` the only way to "not set
+   * a label" was an empty string, and `aria-label=""` is also an attribute, and
+   * it behaves exactly as described above.
    */
   readonly rowLabel?: ((row: Row) => string | null) | undefined;
 
-  /** Ключ виділеного рядка. */
+  /** Key of the selected row. */
   readonly selectedKey?: string | undefined;
 
-  /** Підпис таблиці (`<caption>`). */
+  /** Table caption (`<caption>`). */
   readonly caption?: string | undefined;
 
   /**
-   * ✎ DOCUX (огляд UI 27.11): підпис лише для читалки — коли назву таблиці вже показує заголовок сторінки (Projects:
-   * «Projects» під таблицею читався як забутий рядок).
+   * ✎ DOCUX (UI review 27.11): a screen-reader-only caption — when the table name is already shown by the page heading (Projects:
+   * "Projects" under the table read like a forgotten line).
    */
   readonly captionHidden?: boolean | undefined;
 
-  /** Висота області прокручування; без неї — висота за вмістом (`auto`). */
+  /** Height of the scroll area; without it — height by content (`auto`). */
   readonly height?: number | string | undefined;
 
   /**
-   * Сортування, з яким таблиця ВІДКРИВАЄТЬСЯ; без нього — порядок сервера.
+   * Sorting the table OPENS with; without it — server order.
    *
-   * ⛔ Це стан шапки, а не пресортований масив: `aria-sort` і стрілка на старті
-   * кажуть правду про порядок рядків, а клацання продовжує цикл від нього
-   * (зростання → спадання → порядок сервера). Пресортування в екрані давало
-   * порядок, про який шапка мовчала (`aria-sort="none"` на впорядкованій
-   * колонці).
+   * ⛔ This is header state, not a presorted array: `aria-sort` and the arrow at start
+   * tell the truth about the row order, and a click continues the cycle from it
+   * (ascending → descending → server order). Presorting in the screen produced
+   * an order the header was silent about (`aria-sort="none"` on an ordered
+   * column).
    *
-   * ⚠ Читається ОДИН раз, при монтуванні — як початкове значення стану. Зміна
-   * пропу пізніше не скидає вибір людини.
+   * ⚠ Read ONCE, on mount — as the initial state value. A later change
+   * of the prop does not reset the user's choice.
    */
   readonly defaultSort?: SortState | undefined;
 
   /**
-   * `ФВ-14.4`: ім'я параметра адреси, у якому живе сортування (`?sort=code:desc`).
+   * `FR-14.4`: the name of the address parameter that holds the sorting (`?sort=code:desc`).
    *
-   * ⚠ Opt-in: без пропу сортування — локальний стан, як і раніше (і таблиці не
-   * потрібен роутер). З пропом вибір людини переживає перезавантаження, «Назад» і
-   * надіслане посилання (`useUrlState`, `ФВ-14.29`).
+   * ⚠ Opt-in: without the prop sorting is local state, as before (and the table
+   * needs no router). With the prop the user's choice survives reload, "Back", and
+   * a sent link (`useUrlState`, `FR-14.29`).
    *
-   * ⚠ Збіг із `defaultSort` прибирає параметр (чиста адреса), «порядок сервера»
-   * при наявному `defaultSort` пишеться як `none`. Невідома колонка, несортована
-   * колонка чи сміття в адресі — мовчки `defaultSort`, без помилки.
+   * ⚠ A match with `defaultSort` removes the parameter (clean address), "server order"
+   * when `defaultSort` is present is written as `none`. An unknown column, a non-sortable
+   * column, or garbage in the address — silently `defaultSort`, no error.
    */
   readonly urlSortParam?: string | undefined;
 }
 
-/** Значення параметра адреси «порядок сервера», коли `defaultSort` задано. */
+/** Address parameter value for "server order" when `defaultSort` is set. */
 const UrlSortNone = 'none';
 
 function sameSort(a: SortState | null, b: SortState | null): boolean {
@@ -186,7 +186,7 @@ function sameSort(a: SortState | null, b: SortState | null): boolean {
   return a.key === b.key && a.direction === b.direction;
 }
 
-/** Розбір `?sort=<key>:<asc|desc>`; усе невідоме — `fallback`. */
+/** Parse `?sort=<key>:<asc|desc>`; anything unknown — `fallback`. */
 function parseSortParam<Row>(
   raw: string | null,
   columns: readonly DataTableColumn<Row>[],
@@ -208,7 +208,7 @@ function parseSortParam<Row>(
   return { key, direction };
 }
 
-/** Зворотне до `parseSortParam`; `null` — прибрати параметр з адреси. */
+/** Inverse of `parseSortParam`; `null` — remove the parameter from the address. */
 function formatSortParam(sort: SortState | null, fallback: SortState | null): string | null {
   if (sameSort(sort, fallback)) return null;
   if (sort === null) return UrlSortNone;
@@ -217,33 +217,33 @@ function formatSortParam(sort: SortState | null, fallback: SortState | null): st
 }
 
 /**
- * Підпис кнопки «показати ще» за замовчуванням.
+ * Default label of the "show more" button.
  *
- * ⛔ Це СИМВОЛ, а не англійський літерал, і причина процедурна: рядки
- * інтерфейсу живуть у каталозі на сервері (`09-seed.sql`), ключа під «Show
- * more» там немає, а завести його цим PR не можна — сід є спільним ресурсом
- * паралельної фази (правило 2 «Правил розробки»). Лишалося три виходи:
- * `t('list.showMore')` на неіснуючий ключ (читалка почула б `⟦list.showMore⟧`
- * — `D-138`), англійське слово, зашите в код усіх трьох мов продукту, або
- * гліф, однаковий у кожній із них. Обрано третє.
+ * ⛔ This is a SYMBOL, not an English literal, and the reason is procedural: the UI
+ * strings live in a catalog on the server (`09-seed.sql`), there is no key for "Show
+ * more" there, and this PR cannot add one — the seed is a shared resource
+ * of the parallel phase (rule 2 of the "Development Rules"). Three ways out remained:
+ * `t('list.showMore')` on a nonexistent key (a screen reader would hear `⟦list.showMore⟧`
+ * — `D-138`), an English word hardcoded into all three languages of the product, or
+ * a glyph identical in each of them. The third was chosen.
  *
- * ⚠ Це названа прогалина, а не рішення назавжди: щойно ключ з'явиться,
- * викликач передає `showMoreLabel={t('…')}` — і жоден рядок цього файлу не
- * змінюється.
+ * ⚠ This is a named gap, not a permanent decision: as soon as the key appears,
+ * the caller passes `showMoreLabel={t('…')}` — and not one line of this file
+ * changes.
  */
 const MoreGlyph = '⌄';
 
-/** Підпис кнопки скидання фільтрів за замовчуванням; причина — у `MoreGlyph`. */
+/** Default label of the reset filters button; the reason is in `MoreGlyph`. */
 const ClearGlyph = '×';
 
-/** Значення поля `key` у рядку, коли колонка не задала власного `render`. */
+/** Value of the row's `key` field when the column did not set its own `render`. */
 function fieldOf<Row>(row: Row, key: string): unknown {
   if (row === null || typeof row !== 'object') return undefined;
 
   return (row as Record<string, unknown>)[key];
 }
 
-/** Значення, за яким колонка порівнюється. */
+/** The value by which the column is compared. */
 function sortKeyOf<Row>(column: DataTableColumn<Row>, row: Row): SortKey {
   if (column.sortValue !== undefined) return column.sortValue(row);
 
@@ -252,43 +252,43 @@ function sortKeyOf<Row>(column: DataTableColumn<Row>, row: Row): SortKey {
   if (raw === null || raw === undefined) return raw;
   if (typeof raw === 'number' || typeof raw === 'string' || typeof raw === 'boolean') return raw;
 
-  // Об'єкт, масив, функція — скалярного порядку не мають; сортувати нема за що.
+  // An object, array, or function has no scalar order; there is nothing to sort by.
   return undefined;
 }
 
-/** Чи вважається значення відсутнім для сортування. */
+/** Whether a value is considered absent for sorting. */
 function isMissing(value: SortScalar): boolean {
   return value === null || value === undefined || value === '';
 }
 
 /**
- * Чи є ключ сортування кортежем.
+ * Whether the sort key is a tuple.
  *
- * ⚠ Власний предикат, а не голий `Array.isArray`: на `readonly`-масиві той не
- * звужує гілку «не масив», і компілятор лишив би в ній кортеж.
+ * ⚠ A custom predicate, not a bare `Array.isArray`: on a `readonly` array it does not
+ * narrow the "not an array" branch, and the compiler would leave the tuple in it.
  */
 function isTuple(value: SortKey): value is readonly SortScalar[] {
   return Array.isArray(value);
 }
 
 /**
- * Десяткове з API приїжджає РЯДКОМ (`e470777a`), і для числової колонки це
- * означає дві різні поломки одразу.
+ * A decimal from the API arrives as a STRING (`e470777a`), and for a numeric column this
+ * means two different breakages at once.
  *
- * ⛔ Сортування: `'10' < '9'` за будь-яким колатором — тобто десяткова колонка
- * впорядковується як текст, і «найбільше значення» вгорі ним не є. Числову
- * гілку `compareKeys` рятує `typeof a === 'number'`, а рядок до неї не доходить.
+ * ⛔ Sorting: `'10' < '9'` with any collator — i.e. a decimal column
+ * is ordered as text, and the "largest value" at the top is not it. The numeric
+ * branch of `compareKeys` is rescued by `typeof a === 'number'`, but a string never reaches it.
  *
- * ⛔ Показ: `typeof raw === 'number'` так само не спрацьовує, і замість
- * `1,234.5` у клітинці лишається сире `1234.5000000000` — без роздільників
- * розрядів і з хвостом нулів масштабу колонки.
+ * ⛔ Display: `typeof raw === 'number'` likewise does not fire, and instead of
+ * `1,234.5` the cell keeps the raw `1234.5000000000` — without thousands
+ * separators and with a tail of zeros of the column's scale.
  *
- * ⚠ Обидві гілки вмикає `column.num`, а не «рядок схожий на число»: код виду
- * `'007'` теж нормалізується в число, і автоматичне розпізнавання перетворило б
- * його на `7` та переставило б колонку кодів у числовому порядку.
+ * ⚠ Both branches are enabled by `column.num`, not by "the string looks like a number": a code like
+ * `'007'` also normalizes to a number, and automatic detection would turn
+ * it into `7` and reorder the code column into numeric order.
  */
 
-/** Скільки знаків у дробовій частині канонічного рядка. */
+/** How many digits are in the fractional part of the canonical string. */
 function scaleOf(canonical: string): number {
   const dot = canonical.indexOf('.');
 
@@ -296,10 +296,10 @@ function scaleOf(canonical: string): number {
 }
 
 /**
- * Канонічний десятковий рядок як ціле число заданого масштабу.
+ * A canonical decimal string as an integer of the given scale.
  *
- * ⚠ `bigint`, а не `number`: рівно щоб не втратити те, заради чого сервер і
- * перевів `decimal` у рядок. `decimal(28,16)` не вміщається в IEEE-754.
+ * ⚠ `bigint`, not `number`: precisely so as not to lose what the server
+ * turned `decimal` into a string for. `decimal(28,16)` does not fit in IEEE-754.
  */
 function scaled(canonical: string, scale: number): bigint {
   const dot = canonical.indexOf('.');
@@ -309,12 +309,12 @@ function scaled(canonical: string, scale: number): bigint {
 }
 
 /**
- * Порядок двох десяткових рядків; `null` — принаймні один із них не десятковий.
+ * Order of two decimal strings; `null` — at least one of them is not decimal.
  *
- * ⛔ Розбір — лише `normalizeDecimal`, рівність — лише `decimalEquals`
- * (`shared/format/decimal.ts`): та сама одиниця приходить як `'1'`, `'1.0'` або
- * `'1.0000000000'` залежно від масштабу колонки, і другий нормалізатор,
- * написаний тут, розійшовся б із першим мовчки.
+ * ⛔ Parsing — only `normalizeDecimal`, equality — only `decimalEquals`
+ * (`shared/format/decimal.ts`): the same unit arrives as `'1'`, `'1.0'`, or
+ * `'1.0000000000'` depending on the column scale, and a second normalizer
+ * written here would silently diverge from the first.
  */
 function compareDecimals(left: string, right: string): number | null {
   const a = normalizeDecimal(left);
@@ -329,44 +329,44 @@ function compareDecimals(left: string, right: string): number | null {
 }
 
 /**
- * Скільки знаків дробової частини показує числова клітинка переліку.
+ * How many fractional digits a numeric cell of the list shows.
  *
- * ⛔ Три — це ДЕФОЛТ `Intl.NumberFormat`, а не нове рішення: доти тут стояв
- * `new Intl.NumberFormat(locale)` без опцій, і значення з чотирма знаками вже
- * тоді їхало на екран округленим (`1234.1235` → `1,234.124`). Число названо
- * явно рівно тому, що мовчазний дефолт цього не казав.
+ * ⛔ Three is the `Intl.NumberFormat` DEFAULT, not a new decision: until then here stood
+ * `new Intl.NumberFormat(locale)` with no options, and a value with four digits already
+ * went to the screen rounded (`1234.1235` → `1,234.124`). The number is named
+ * explicitly precisely because the silent default did not say so.
  *
- * ⛔ Політика саме така, бо числова клітинка поруч малюється `formatNumber(raw)`
- * так само без опцій: друга політика дробової частини дала б в одній колонці
- * два різні формати того самого поняття.
+ * ⛔ The policy is exactly this because the neighboring numeric cell is drawn with `formatNumber(raw)`
+ * also with no options: a second fractional-part policy would give one column
+ * two different formats of the same concept.
  *
- * ⚠ Це НЕ та сама стеля, що в зрізі звітності (`SnapshotRowsModal`, `D15-09`,
- * десять знаків). Різниця існувала й до зведення копій в одне місце; тепер вона
- * хоч і лишається, але видима — окремим аргументом, а не окремою функцією.
+ * ⚠ This is NOT the same ceiling as in the reporting snapshot (`SnapshotRowsModal`, `D15-09`,
+ * ten digits). The difference existed even before the copies were merged into one place; now it
+ * remains, but is visible — as a separate argument, not a separate function.
  *
- * ⛔ Дефолт свідомо НЕ змінено разом із появою `exact`: скільки знаків показує
- * перелік — відкрите рішення людини. Колонка, якій округлення шкодить,
- * відмовляється від нього поіменно (`DataTableColumn.exact`).
+ * ⛔ The default was deliberately NOT changed along with the introduction of `exact`: how many digits the
+ * list shows is an open human decision. A column that rounding harms
+ * opts out of it by name (`DataTableColumn.exact`).
  */
 const CellFractionCeiling = 3;
 
 /**
- * Порівняння двох значень колонки з урахуванням напрямку.
+ * Comparison of two column values taking direction into account.
  *
- * ⛔ Напрямок застосовується ВСЕРЕДИНІ, а не множенням результату ззовні, і
- * саме через пропуски: порожні значення мусять лишатися В КІНЦІ і при
- * зростанні, і при спаданні. Зовнішнє `* -1` підняло б їх нагору — тобто
- * перше ж сортування за колонкою з пропусками ховало б усі заповнені рядки
- * під купою порожніх, роблячи рівно протилежне тому, навіщо на неї клацнули.
+ * ⛔ Direction is applied INSIDE, not by multiplying the result from outside, and
+ * precisely because of blanks: empty values must stay AT THE END in both
+ * ascending and descending order. An outer `* -1` would lift them to the top — i.e.
+ * the very first sort on a column with gaps would hide all filled rows
+ * under a pile of empty ones, doing exactly the opposite of why it was clicked.
  *
- * ⚠ Рядки порівнює `Intl.Collator` локаллю ПРОДУКТУ, а не оператор `<`: у
- * казахській і російській порядок літер не збігається з кодами UTF-16, і
- * `'Ә' < 'Б'` дало б порядок, якого не існує в жодній абетці.
+ * ⚠ Strings are compared by `Intl.Collator` with the PRODUCT locale, not by the `<` operator: in
+ * Kazakh and Russian the letter order does not match UTF-16 codes, and
+ * `'Ae' < 'B'` would give an order that exists in no alphabet.
  *
- * ⚠ `numeric` (`column.num`) вмикає ЧИСЛОВЕ порівняння десяткових рядків, і
- * лише воно: у текстовій колонці той самий перемикач переставив би коди.
- * Нерозпізнане значення числової колонки спадає на колатор — інакше рядок, що
- * числом не є, зник би з порядку зовсім.
+ * ⚠ `numeric` (`column.num`) enables NUMERIC comparison of decimal strings, and
+ * only that: in a text column the same switch would reorder codes.
+ * An unrecognized value in a numeric column falls back to the collator, otherwise a row that
+ * is not a number would vanish from the order entirely.
  */
 function compareKeys(
   a: SortKey,
@@ -375,8 +375,8 @@ function compareKeys(
   collator: Intl.Collator,
   numeric: boolean,
 ): number {
-  // Кортеж — поелементно; кожен елемент за тими ж правилами, включно з
-  // пропусками в кінці. Скаляр проти кортежу — як кортеж з одного елемента.
+  // A tuple is compared element by element; each element follows the same rules, including
+  // gaps at the end. A scalar against a tuple is treated as a one-element tuple.
   if (isTuple(a) || isTuple(b)) {
     const left: readonly SortScalar[] = isTuple(a) ? a : [a];
     const right: readonly SortScalar[] = isTuple(b) ? b : [b];
@@ -412,12 +412,12 @@ function compareKeys(
 }
 
 /**
- * Наступний стан сортування за клацанням: зростання → спадання → порядок
- * сервера.
+ * Next sort state on click: ascending → descending → server
+ * order.
  *
- * ⚠ Третій клац веде до `null`, а не назад до `defaultSort`: інакше колонку
- * початкового порядку неможливо було б «відпустити» — вона ходила б по колу
- * зростання ↔ спадання, і порядок сервера став би недосяжним.
+ * ⚠ The third click leads to `null`, not back to `defaultSort`: otherwise a column of the
+ * initial order could never be "released" — it would cycle
+ * ascending ↔ descending, and the server order would become unreachable.
  */
 function nextSort(current: SortState | null, key: string): SortState | null {
   if (current === null || current.key !== key) return { key, direction: 'asc' };
@@ -426,28 +426,28 @@ function nextSort(current: SortState | null, key: string): SortState | null {
   return null;
 }
 
-/** Значення `aria-sort` для шапки колонки. */
+/** Value of `aria-sort` for the column header. */
 function ariaSort(current: SortState | null, key: string): 'ascending' | 'descending' | 'none' {
   if (current === null || current.key !== key) return 'none';
 
   return current.direction === 'asc' ? 'ascending' : 'descending';
 }
 
-/** Чи можна сортувати за цією колонкою. */
+/** Whether this column can be sorted by. */
 function isSortable<Row>(column: DataTableColumn<Row>): boolean {
   return column.sortable !== false;
 }
 
-/** Стан сортування, яким тримач (локальний стан чи адреса) годує таблицю. */
+/** Sort state that the holder (local state or the address) feeds to the table. */
 interface SortBinding {
   readonly sort: SortState | null;
   readonly onSortChange: (next: SortState | null) => void;
 }
 
 /**
- * ⚠ Два тримачі — два КОМПОНЕНТИ, а не умовний хук: `useUrlState` вимагає
- * роутера, а локальна таблиця (усі наявні викликачі, тести без роутера) його не
- * має. Умовний виклик хука в одному тілі порушив би правила хуків.
+ * ⚠ Two holders are two COMPONENTS, not a conditional hook: `useUrlState` requires
+ * a router, while the local table (all existing callers, tests without a router) does not
+ * have one. A conditional hook call in one body would violate the rules of hooks.
  */
 export function DataTable<Row>(props: DataTableProps<Row>): JSX.Element {
   return props.urlSortParam === undefined ? (
@@ -510,19 +510,19 @@ function DataTableView<Row>({
   onSortChange,
 }: DataTableProps<Row> & SortBinding): JSX.Element {
   /*
-   * ⛔ `L5` кидає ВИНЯТОК у режимі розробки, а не пише в консоль (`KIT.md`
-   * §6.5 каже «попередження в консолі» — директива №15 §0 це свідомо
-   * посилила). Причина названа в самій директиві: `src/test/setup.ts` консоль
-   * НЕ стереже, тож попередження не побачив би ніхто — ні в наборі, ні в
-   * жодному з семи гейтів. Правило, яке не вміє почервоніти, — не правило.
+   * ⛔ `L5` throws an EXCEPTION in development mode instead of writing to the console (`KIT.md`
+   * §6.5 says "a console warning" — directive No. 15 §0 deliberately
+   * tightened this). The reason is named in the directive itself: `src/test/setup.ts` does
+   * NOT guard the console, so no one would see a warning — neither in the suite nor in
+   * any of the seven gates. A rule that cannot go red is not a rule.
    *
-   * ⛔ У зібраному застосунку — НЕ кидати. Восьма колонка не робить сторінку
-   * непрацездатною: вона робить її незручною. Білий екран замість переліку
-   * документів через те, що хтось додав колонку, коштував би користувачеві
-   * дорожче за саму ваду, яку правило ловить.
+   * ⛔ In the built app — do NOT throw. An eighth column does not make the page
+   * unusable: it makes it inconvenient. A white screen instead of the list of
+   * documents because someone added a column would cost the user
+   * more than the defect the rule catches.
    *
-   * ⚠ Перевірка в тілі рендера, а не в модулі: колонки приходять пропом і
-   * можуть змінитися (перемикач «показати технічні поля»).
+   * ⚠ The check is in the render body, not in the module: columns arrive as a prop and
+   * can change (the "show technical fields" toggle).
    */
   if (import.meta.env.DEV && columns.length > MaxColumns) {
     throw new Error(
@@ -542,9 +542,9 @@ function DataTableView<Row>({
     const sign = sort.direction === 'asc' ? 1 : -1;
 
     /*
-     * ⛔ Копія, а не `rows.sort()`: масив належить кешу TanStack Query, і
-     * сортування на місці мовчки перемішало б дані, які інші споживачі того
-     * самого ключа вважають незмінними.
+     * ⛔ A copy, not `rows.sort()`: the array belongs to the TanStack Query cache, and
+     * in-place sorting would silently shuffle data that other consumers of the same
+     * key consider immutable.
      */
     return [...rows].sort((left, right) =>
       compareKeys(
@@ -560,11 +560,11 @@ function DataTableView<Row>({
   const kind: EmptyKind = filtered ? 'filtered' : 'empty';
 
   /*
-   * ⛔ `L10`: «порожньо» і «фільтр нічого не знайшов» — РІЗНІ екрани. Різниця
-   * не косметична: у першому випадку працювати ще нема з чим і доречна дія
-   * «створити», у другому дані є, і єдина корисна дія — скинути фільтр.
-   * Однаковий екран на обидва випадки веде користувача створювати те, що в
-   * нього вже є.
+   * ⛔ `L10`: "empty" and "the filter found nothing" are DIFFERENT screens. The difference
+   * is not cosmetic: in the first case there is nothing to work with yet and the right action is
+   * "create"; in the second the data exists and the only useful action is to reset the filter.
+   * An identical screen for both cases leads the user to create something they
+   * already have.
    */
   const clearButton =
     onClearFilters === undefined ? undefined : (
@@ -580,9 +580,9 @@ function DataTableView<Row>({
   const shown = sorted?.length ?? 0;
 
   /*
-   * ⚠ Кнопка «показати ще» зникає, щойно показано все: кнопка, яка нічого не
-   * додає, — це той самий тупиковий екран, що й «повторити» на відмові в
-   * праві (`AsyncBoundary`).
+   * ⚠ The "show more" button disappears as soon as everything is shown: a button that adds
+   * nothing is the same dead-end screen as "retry" on a permission
+   * denial (`AsyncBoundary`).
    */
   const hasMore = onShowMore !== undefined && total !== undefined && shown < total;
 
@@ -603,21 +603,21 @@ function DataTableView<Row>({
         {(page) => (
           <>
             {/*
-             * ⚠ `ScrollArea` навколо таблиці (`KIT.md` §6.5: «таблиця живе у
-             * власному overflow»), а не прокрутка сторінки: інакше закріплена
-             * шапка закріплювалася б відносно вікна, і при горизонтальній
-             * прокрутці вузького екрана шапка їхала б окремо від даних.
+             * ⚠ `ScrollArea` around the table (`KIT.md` §6.5: "the table lives in
+             * its own overflow"), not page scrolling: otherwise the sticky
+             * header would stick relative to the window, and on horizontal
+             * scrolling of a narrow screen the header would move separately from the data.
              */}
             <ScrollArea type="auto" {...(height === undefined ? {} : { h: height })}>
               {/*
-               * ⚠ Закріплення шапки — КЛАСОМ `ecr-sticky-head`
-               * (`shared/theme/motion.css`), а не власним стилем: цей клас уже
-               * стоїть на двадцяти таблицях застосунку, і друге закріплення,
-               * написане тут, розійшлося б із ним на першій же зміні токена
-               * тла.
+               * ⚠ The header is pinned by the CLASS `ecr-sticky-head`
+               * (`shared/theme/motion.css`), not by its own style: this class is already
+               * used on twenty tables of the app, and a second pinning
+               * written here would diverge from it on the very first change of the
+               * background token.
                */}
-              {/* ⚠ Підсвітка рядка — токен `--ecr-hover`, а не сірий Mantine (`dark-5` = #3b3b3b): на ньому
-                  приглушений другий рядок мав 4.34:1 (живий прогін batch-2-a, дефект 5). */}
+              {/* ⚠ Row highlight is the `--ecr-hover` token, not Mantine gray (`dark-5` = #3b3b3b): on it
+                  the muted second line had 4.34:1 (live run batch-2-a, defect 5). */}
               <Table striped highlightOnHover highlightOnHoverColor="var(--ecr-hover)" className="ecr-sticky-head">
                 {caption !== undefined && (
                   <Table.Caption {...(captionHidden === true ? { className: 'mantine-visually-hidden' } : {})}>{caption}</Table.Caption>
@@ -647,15 +647,15 @@ function DataTableView<Row>({
                         key={key}
                         data-row-key={key}
                         data-selected={selectedKey === key ? 'true' : undefined}
-                        // ⚠ `?? undefined`, а не `?? ''`: порожній рядок теж
-                        // ставить атрибут, а `aria-label=""` на `<tr>` лишає
-                        // рядок без доступного імені замість того, щоб дати
-                        // читалці прочитати клітинки.
+                        // ⚠ `?? undefined`, not `?? ''`: an empty string also
+                        // sets the attribute, and `aria-label=""` on `<tr>` leaves the
+                        // row without an accessible name instead of letting the
+                        // screen reader read the cells.
                         aria-label={(rowLabel === undefined ? null : rowLabel(row)) ?? undefined}
                         style={{ cursor: onRowClick === undefined ? 'default' : 'pointer' }}
-                        // PUI-1: рядок, який відкривають лише кліком, недосяжний з клавіатури. `rowFocusable` (опція екрана, у
-                        // клітинках якого НЕМАЄ посилання на ту саму дію) дає рядку tabindex=0 і Enter/Space = клік. Подія зі
-                        // вкладеного елемента (меню, чекбокс, посилання) рядок не відкриває: `target === currentTarget`.
+                        // PUI-1: a row that is opened only by click is unreachable from the keyboard. `rowFocusable` (a screen option, in whose
+                        // cells there is NO link to the same action) gives the row tabindex=0 and Enter/Space = click. An event from a
+                        // nested element (menu, checkbox, link) does not open the row: `target === currentTarget`.
                         tabIndex={rowFocusable === true && onRowClick !== undefined ? 0 : undefined}
                         onKeyDown={
                           rowFocusable === true && onRowClick !== undefined
@@ -694,13 +694,13 @@ function DataTableView<Row>({
             </ScrollArea>
 
             {/*
-             * «Showing N of M · Show more» (`KIT.md` §6.5) поверх КУРСОРНОЇ
-             * пагінації сервера: сторінка не має номера, тому й переліку
-             * сторінок тут немає — лише «скільки вже видно» і «дати ще».
+             * "Showing N of M · Show more" (`KIT.md` §6.5) on top of the server's CURSOR
+             * pagination: a page has no number, so there is no list of
+             * pages here — only "how many are already visible" and "give more".
              *
-             * ⛔ `D15-06`: без `total` не малюється нічого. Підсумок «25 / 25»
-             * на першій сторінці курсорної вибірки був би неправдою, а не
-             * заглушкою.
+             * ⛔ `D15-06`: without `total` nothing is drawn. A total "25 / 25"
+             * on the first page of a cursor query would be a falsehood, not
+             * a placeholder.
              */}
             {total !== undefined && (
               <Group justify="center" gap="xs" mt="sm">
@@ -728,12 +728,12 @@ function DataTableView<Row>({
 }
 
 /**
- * Шапка однієї колонки.
+ * Header of one column.
  *
- * ⚠ Стан сортування несе `aria-sort` — атрибут стандарту, який читалка
- * оголошує сама. Стрілка поруч — `aria-hidden`: інакше ім'я кнопки мінялося б
- * із «Код» на «Код ▲», і читалка щоразу перечитувала б колонку заново, хоча
- * змінився лише напрямок.
+ * ⚠ The sort state is carried by `aria-sort` — a standard attribute that the screen reader
+ * announces itself. The arrow next to it is `aria-hidden`: otherwise the button name would change
+ * from "Code" to "Code ▲", and the screen reader would re-read the column every time, although
+ * only the direction changed.
  */
 function HeaderCell<Row>({
   column,
@@ -772,14 +772,14 @@ function HeaderCell<Row>({
 }
 
 /**
- * Вміст клітинки.
+ * Cell content.
  *
- * ⛔ `D15-06`: елемента без даних НЕ МАЛЮЄМО — ні прочерку, ні заглушки.
- * `KIT.md` §6.5 приписує колонці малювати «—» на `null`; директива №15 це
- * знімає, і різниця змістовна: прочерк — це твердження «тут порожньо», яке в
- * половині випадків неправда (значення не завантажилося, поле не входить у
- * проєкцію переліку). Там, де відсутність справді треба показати, її показує
- * сама колонка своїм `render` — як це вже робить `Timestamp` зі своїм
+ * ⛔ `D15-06`: an item without data is NOT DRAWN — no dash, no placeholder.
+ * `KIT.md` §6.5 prescribes that a column draws "—" on `null`; directive No. 15 lifts this,
+ * and the difference is substantive: a dash is a statement "it is empty here", which in
+ * half the cases is untrue (the value did not load, the field is not in the
+ * list projection). Where absence really needs to be shown, the column
+ * itself shows it with its `render` — as `Timestamp` already does with its
  * `fallback`.
  */
 function Cell<Row>({
@@ -798,25 +798,25 @@ function Cell<Row>({
   const magnitude = column.num === true;
 
   /*
-   * ⛔ `exact` — перед будь-яким форматуванням: значення їде на екран дослівно.
-   * Рядок — як прийшов (включно з масштабом колонки), `number` — `String`, без
-   * `Intl`. Лише так множник `0.4535923700` не стає `0.454`.
+   * ⛔ `exact` — before any formatting: the value goes to the screen verbatim.
+   * A string — as it came (including the column scale), `number` — `String`, without
+   * `Intl`. Only this way the multiplier `0.4535923700` does not become `0.454`.
    */
   if (magnitude && column.exact === true) {
     if (typeof raw === 'string' || typeof raw === 'number') return <>{String(raw)}</>;
   }
 
   /*
-   * ⛔ `formatNumber` — лише для ВЕЛИЧИНИ (`num`). Доти тут стояло безумовне
-   * `formatNumber(raw)`, і ідентифікатор `1234` у колонці без `num` їхав на
-   * екран як `1,234` — числом, якого в базі немає. Екрани обходили це власним
-   * `render: String(…)`; тепер колонка, що не сказала `num`, показує число як є.
+   * ⛔ `formatNumber` — only for a MAGNITUDE (`num`). Until now there was an unconditional
+   * `formatNumber(raw)` here, and the identifier `1234` in a column without `num` went to the
+   * screen as `1,234` — a number that does not exist in the database. Screens worked around this with their own
+   * `render: String(…)`; now a column that did not say `num` shows the number as is.
    */
   if (typeof raw === 'number') return <>{magnitude ? formatNumber(raw) : String(raw)}</>;
 
   if (typeof raw === 'string') {
-    // ⛔ Лише числова колонка: `'007'` у колонці кодів теж нормалізується — і
-    // поїхав би на екран сімкою.
+    // ⛔ Numeric column only: `'007'` in a code column would also be normalized — and
+    // would end up on screen as a seven.
     if (magnitude) {
       const shown = formatDecimal(raw, undefined, CellFractionCeiling);
 
@@ -826,6 +826,6 @@ function Cell<Row>({
     return <>{raw}</>;
   }
 
-  // Булеве, об'єкт, масив: скалярного показу не мають — малює `render`.
+  // Boolean, object, array: have no scalar display — `render` draws them.
   return null;
 }

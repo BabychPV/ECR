@@ -7,97 +7,97 @@ import { useUrlParamsSetter, useUrlState } from '../useUrlState';
 import { FilterInline, FilterRow } from './FilterRow';
 
 /**
- * Рядок фільтрів набору (`KIT.md` §6.3, директива №15 §2, Шар 3).
+ * Filter row of the kit (`KIT.md` §6.3, directive No. 15 §2, Layer 3).
  *
- * ⛔ **Значення живуть в АДРЕСІ, не в `useState`** (`ФВ-14.29`). Це не
- * вподобання: відфільтрований перелік — саме те, що людина надсилає колезі
- * («подивись ось це») і до чого повертається завтра. У локальному стані
- * посилання відкривається порожнім екраном із проханням обрати все наново.
- * Механізм уже є — `useUrlState`; другий поруч із ним розійшовся б із першим
- * на `replace: true` (зміна фільтра НЕ додає запису в історію) і повернув би
- * «Назад», що десять разів відкочує фільтр замість того, щоб піти зі
- * сторінки.
+ * ⛔ **Values live in the ADDRESS, not in `useState`** (`FR-14.29`). This is not
+ * a preference: a filtered list is exactly what a person sends to a colleague
+ * ("look at this") and returns to tomorrow. With local state
+ * the link opens as an empty screen asking to choose everything anew.
+ * The mechanism already exists — `useUrlState`; a second one next to it would diverge from the first
+ * on `replace: true` (a filter change does NOT add a history entry) and would bring back
+ * a "Back" that rolls the filter back ten times instead of leaving the
+ * page.
  *
- * ⛔ **Кожне поле кличе `useUrlState` САМЕ, окремим компонентом.** Хуки не
- * викликають у циклі за пропом: перелік фільтрів у `ListPage` залежить від
- * прав і від вкладки, тобто його довжина змінюється між рендерами — і порядок
- * хуків поїхав би.
+ * ⛔ **Each field calls `useUrlState` ITSELF, as a separate component.** Hooks are not
+ * called in a loop over a prop: the list of filters in `ListPage` depends on
+ * permissions and on the tab, so its length changes between renders — and the order of
+ * hooks would shift.
  */
 
-/** Варіант значення фільтра. */
+/** A filter value option. */
 export interface FilterOption {
-  /** Значення, яке потрапляє в адресу. */
+  /** The value that goes into the address. */
   readonly value: string;
 
-  /** Підпис варіанта — готовий рядок інтерфейсу, не ключ каталогу. */
+  /** Option label — a ready UI string, not a catalog key. */
   readonly label: string;
 }
 
-/** Один фільтр-перелік. */
+/** One list filter. */
 export interface FilterSpec {
-  /** Ідентифікатор — він же ІМ'Я ПАРАМЕТРА адреси. */
+  /** Identifier — also the NAME OF THE ADDRESS PARAMETER. */
   readonly id: string;
 
   /**
-   * Підпис поля.
+   * Field label.
    *
-   * ⚠ Саме підпис, а не `placeholder` (`ФВ-14.20`): placeholder зникає при
-   * виборі, і людина, яка відвернулася на секунду, більше не знає, що саме
-   * звужує. Лінтер вимагає його окремим правилом.
+   * ⚠ Specifically a label, not a `placeholder` (`FR-14.20`): a placeholder disappears on
+   * selection, and a person who looked away for a second no longer knows what exactly
+   * is being narrowed. The linter requires it as a separate rule.
    */
   readonly label: string;
 
-  /** Підказка в порожньому полі («All kinds») — ДОДАТОК до підпису: без вибору поле не виглядає недозаповненим. */
+  /** Hint in an empty field ("All kinds") — an ADDITION to the label: without a selection the field does not look unfilled. */
   readonly placeholder?: string | undefined;
 
-  /** Варіанти. */
+  /** Options. */
   readonly options: readonly FilterOption[];
 }
 
-/** Поле вільного пошуку. */
+/** Free-text search field. */
 interface FilterBarSearch {
-  /** Підпис поля. */
+  /** Field label. */
   readonly label: string;
 
-  /** Ім'я параметра адреси; дефолт — `q`. */
+  /** Address parameter name; default — `q`. */
   readonly param?: string | undefined;
 
-  /** Підказка всередині поля — ДОДАТОК до підпису, не заміна. */
+  /** Hint inside the field — an ADDITION to the label, not a replacement. */
   readonly placeholder?: string | undefined;
 }
 
 interface FilterBarProps {
-  /** Поле вільного пошуку; без нього поля немає зовсім (`D15-06`). */
+  /** Free-text search field; without it there is no field at all (`D15-06`). */
   readonly search?: FilterBarSearch | undefined;
 
-  /** Фільтри-переліки. */
+  /** List filters. */
   readonly filters?: readonly FilterSpec[] | undefined;
 
-  /** Що поставити праворуч (перемикач подання, експорт). */
+  /** What to put on the right (view switch, export). */
   readonly right?: ReactNode;
 
-  /** Підпис кнопки скидання; див. `ClearGlyph`. */
+  /** Reset button label; see `ClearGlyph`. */
   readonly clearLabel?: string | undefined;
 
-  /** Значення змінилися. Викликається і на читанні з адреси при відкритті. */
+  /** The values changed. Called also on reading from the address at open. */
   readonly onChange?: ((values: Readonly<Record<string, string>>) => void) | undefined;
 }
 
-/** Ім'я параметра пошуку за замовчуванням. */
+/** Default search parameter name. */
 const DefaultSearchParam = 'q';
 
 /**
- * Підпис кнопки скидання за замовчуванням.
+ * Default reset button label.
  *
- * ⛔ Символ, а не англійське слово: ключа під «Clear filters» у каталозі
- * (`09-seed.sql`) немає, а завести його цим PR не можна — сід є спільним
- * ресурсом паралельної фази. `t()` на неіснуючий ключ показав би читалці
- * `⟦filters.clear⟧` (`D-138`), а зашитий англійський літерал лишився б
- * англійським і в казахському інтерфейсі. Гліф однаковий у всіх трьох мовах
- * продукту.
+ * ⛔ A symbol, not an English word: there is no key for "Clear filters" in the catalog
+ * (`09-seed.sql`), and this PR cannot add one — the seed is a shared
+ * resource of the parallel phase. `t()` on a nonexistent key would show the screen reader
+ * `⟦filters.clear⟧` (`D-138`), and a hardcoded English literal would stay
+ * English in the Kazakh interface too. The glyph is the same in all three languages
+ * of the product.
  *
- * ⚠ Названа прогалина, не рішення назавжди: викликач передає `clearLabel`,
- * щойно ключ з'явиться, і жоден рядок цього файлу не змінюється.
+ * ⚠ A named gap, not a permanent decision: the caller passes `clearLabel` as
+ * soon as the key appears, and not a single line of this file changes.
  */
 const ClearGlyph = '×';
 
@@ -114,10 +114,10 @@ export function FilterBar({
   const searchParam = search?.param ?? DefaultSearchParam;
 
   /*
-   * ⚠ Перелік ІМЕН, якими володіє цей рядок фільтрів. Скидання чистить саме
-   * їх, а не всю адресу: `?panel=`, `?tab=` і `?periodKey=` належать екрану, і
-   * «Clear filters», що змітає відкриту шухляду разом із фільтром, — це не те,
-   * про що просив користувач.
+   * ⚠ The list of NAMES owned by this filter row. Reset clears exactly
+   * those, not the whole address: `?panel=`, `?tab=` and `?periodKey=` belong to the screen, and
+   * a "Clear filters" that sweeps away the open drawer along with the filter is not what
+   * the user asked for.
    */
   const names = useMemo(() => {
     const list = filters === undefined ? [] : filters.map((filter) => filter.id);
@@ -137,19 +137,19 @@ export function FilterBar({
   }, [names, params]);
 
   /*
-   * ⛔ Кнопка з'являється САМА — і саме тому вона прив'язана до вмісту адреси,
-   * а не до прапорця з екрана. Прапорець довелося б не забути перемкнути в
-   * кожному з чотирьох місць, де значення змінюється (поле, перелік, адреса
-   * ззовні, «Назад»), і перше ж забуте місце лишало б кнопку, яка нічого не
-   * чистить, або ховало б потрібну.
+   * ⛔ The button appears BY ITSELF — and that is why it is bound to the address contents,
+   * not to a flag from the screen. One would have to remember to flip the flag in
+   * each of the four places where a value changes (field, list, address
+   * from outside, "Back"), and the first forgotten place would leave a button that clears
+   * nothing, or hide a needed one.
    */
   const hasValues = Object.keys(values).length > 0;
 
   /*
-   * ⚠ `onChange` кличеться з ЕФЕКТУ, а не з обробника поля: значення може
-   * змінитися й повз рядок фільтрів — кнопкою `StatStrip`, посиланням із
-   * сусіднього екрана, «Назад». Обробник поля про ці шляхи не знає, і
-   * сторінка отримувала б повідомлення лише про половину змін.
+   * ⚠ `onChange` is called from an EFFECT, not from the field handler: the value can
+   * change bypassing the filter row too — by a `StatStrip` button, a link from
+   * a neighboring screen, "Back". The field handler does not know about these paths, and
+   * the page would get a notification for only half of the changes.
    */
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -157,22 +157,22 @@ export function FilterBar({
   const valuesRef = useRef(values);
   valuesRef.current = values;
 
-  // ⚠ Залежність — РЯДОК, а не об'єкт: `values` збирається наново на кожному
-  // рендері, і порівняння за посиланням кликало б обробник нескінченно.
+  // ⚠ The dependency is a STRING, not an object: `values` is rebuilt on each
+  // render, and comparing by reference would call the handler endlessly.
   const signature = JSON.stringify(values);
 
   useEffect(() => {
     onChangeRef.current?.(valuesRef.current);
   }, [signature]);
 
-  // `D15-06`: порожній рядок фільтрів не малюється — він з'їдав би відступ.
+  // `D15-06`: an empty filter row is not drawn — it would eat up spacing.
   if (search === undefined && (filters === undefined || filters.length === 0) && right == null) {
     return null;
   }
 
   return (
-    // ⚠ Поля тут без `size` — тобто `sm`; ряд мусить знати це, щоб кнопка
-    // скидання стояла по центру поля, а не на його нижній межі (`FilterRow`).
+    // ⚠ Fields here have no `size` — that is, `sm`; the row must know this so that the reset
+    // button sits at the center of the field, not on its lower edge (`FilterRow`).
     <FilterRow size="sm" gap="sm" mb="md" data-filter-bar="true">
       {search !== undefined && (
         <SearchField param={searchParam} label={search.label} placeholder={search.placeholder} />
@@ -189,11 +189,11 @@ export function FilterBar({
             data-filter-clear="true"
             onClick={() => {
               /*
-               * ⛔ ОДИН перехід на всі параметри (`useUrlParamsSetter`), а не
-               * сеттер на кожен: два виклики `setSearchParams` синхронно в
-               * одному обробнику губили ОБИДВІ зміни, не лише другу
-               * (`useUrlState.ts`, UI-аудит lane 3). Скидання трьох фільтрів
-               * трьома викликами не скинуло б жодного.
+               * ⛔ ONE transition for all parameters (`useUrlParamsSetter`), not
+               * a setter for each: two `setSearchParams` calls synchronously in
+               * one handler lost BOTH changes, not just the second
+               * (`useUrlState.ts`, UI audit lane 3). Resetting three filters
+               * with three calls would reset none.
                */
               setParams(Object.fromEntries(names.map((name) => [name, null])));
             }}
@@ -208,7 +208,7 @@ export function FilterBar({
   );
 }
 
-/** Поле вільного пошуку: значення — в адресі. */
+/** Free-text search field: the value is in the address. */
 function SearchField({
   param,
   label,
@@ -219,10 +219,10 @@ function SearchField({
   readonly placeholder?: string | undefined;
 }): JSX.Element {
   const [value, setValue] = useUrlState(param);
-  // ⛔ Поле показує ВЛАСНЕ значення, а не адресу (`useFieldDraft`): кероване
-  // адресою, воно губило символи при повільному рендері — адреса оновлюється
-  // переходом і запізнюється (живий стенд, «Row key»/«Rule», 2026-09-24).
-  // «Clear filters» і навігація приймаються, коли поле не у фокусі.
+  // ⛔ The field shows its OWN value, not the address (`useFieldDraft`): controlled
+  // by the address, it lost characters on slow render — the address is updated by a
+  // transition and lags (live stand, "Row key"/"Rule", 2026-09-24).
+  // "Clear filters" and navigation are accepted when the field is not focused.
   const field = useFieldDraft(value ?? '');
 
   return (
@@ -240,7 +240,7 @@ function SearchField({
   );
 }
 
-/** Фільтр-перелік: значення — в адресі. */
+/** List filter: the value is in the address. */
 function SelectField({
   spec,
   clearLabel,
@@ -253,8 +253,8 @@ function SelectField({
   return (
     <Select
       label={spec.label}
-      // ✎ DOCUX (огляд UI 27.11): порожнє поле фільтра виглядало незаповненим — «All …» сторінки, інакше загальне «All»
-      // (як «All projects / All states» у Documents).
+      // ✎ DOCUX (UI review 27.11): an empty filter field looked unfilled — the page’s "All …", otherwise the generic "All"
+      // (like "All projects / All states" in Documents).
       placeholder={spec.placeholder ?? t('filters.all')}
       data={[...spec.options]}
       value={value}
@@ -262,10 +262,10 @@ function SelectField({
         setValue(next);
       }}
       /*
-       * ⚠ `clearable` замість окремого варіанта «Усі»: варіант потребував би
-       * власного рядка інтерфейсу, якого в каталозі немає, а хрестик Mantine
-       * отримує ім'я з того самого `clearLabel`, що вже є в цього рядка
-       * фільтрів. Кнопка без імені завалила б `button-name` у гейті `a11y`.
+       * ⚠ `clearable` instead of a separate "All" option: an option would need
+       * its own UI string, which is not in the catalog, while the Mantine cross
+       * gets its name from the same `clearLabel` this filter
+       * row already has. A button without a name would fail `button-name` in the `a11y` gate.
        */
       clearable
       clearButtonProps={{ 'aria-label': clearLabel }}

@@ -6,10 +6,10 @@ import { ChannelsPanel } from '@/features/notifications/ChannelsPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * Ролі-адресати поштового каналу (`D-263`).
+ * Recipient roles of the mail channel (`D-263`).
  *
- * ⛔ PUT каналу замінює ролі ЦІЛКОМ: форма, що їх не повертає, стирала б адресатів при кожній правці
- * назви. Тому навіть БЕЗ права на перелік ролей (вибору немає) збереження шле вже задані ролі.
+ * ⛔ The channel PUT replaces roles ENTIRELY: a form that does not return them would erase the recipients on every edit of
+ * the name. So even WITHOUT the right to list roles (there is no choice) saving sends the roles already set.
  */
 
 const channel = {

@@ -9,10 +9,10 @@ import type { GasStreamDetail, GasVersion } from '../api';
 import StreamDetailBody from '../StreamDetailBody';
 
 /**
- * Шторка потоку (D-NEW): шкала версій «з місяця — по місяць», видалення версії з підтвердженням (діалог каже, що попередня
- * версія продовжиться), замкнена версія — лише перегляд.
+ * Stream drawer (D-NEW): version scale "from month — to month", version deletion with confirmation (the dialog says the previous
+ * version will be extended), a closed version — view only.
  *
- * ⛔ Доказ: прибрати ``setDeleting`` у кнопці «Delete» рядка — «видалення версії…» червоний (діалогу немає).
+ * ⛔ Proof: remove ``setDeleting`` from the row's "Delete" button — "version deletion…" is red (no dialog).
  */
 configure({ asyncUtilTimeout: 10_000 });
 

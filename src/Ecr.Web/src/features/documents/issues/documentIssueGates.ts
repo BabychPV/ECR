@@ -1,21 +1,21 @@
 import type { ValidationFindingDto } from '@/api/types';
 
 /**
- * ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-0): ВИД знахідки рівня документа (ворота подання, `tableDefId = 0`) — за
- * `messageKey` відповіді сервера, а не за адресою («tableDefId = 0 → шапка») і не за текстом.
+ * ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-0): the KIND of a document-level finding (submission gate, `tableDefId = 0`) — by
+ * the `messageKey` of the server response, not by the address («tableDefId = 0 → header») and not by the text.
  *
- * - `sourceMonth` / `sourceProject` — місяць джерела (HSE400) не затверджено / у проєкті немає документа-джерела;
- * - `recalcPending` — іде перерахунок документа чи каскад від джерела (минає сам);
- * - `orphans` — рядки з утраченим посиланням на довідник;
- * - `hidden` — знеособлене «є зауваження поза вашою видимістю» (S6): місця немає за задумом;
- * - `other` — невідомий (новий) ключ воріт: показується з текстом сервера, без здогадів про причину.
+ * - `sourceMonth` / `sourceProject` — the source month (HSE400) is not approved / the project has no source document;
+ * - `recalcPending` — a document recalculation or a cascade from the source is running (passes by itself);
+ * - `orphans` — rows with a lost reference to a registry;
+ * - `hidden` — the depersonalized «there are remarks outside your visibility» (S6): no place by design;
+ * - `other` — an unknown (new) gate key: shown with the server text, without guesses about the reason.
  */
 export type GateKind = 'sourceMonth' | 'sourceProject' | 'recalcPending' | 'orphans' | 'hidden' | 'other';
 
-/** Підсумкова відмова подання (`ErrorCodes.SubmitBlocked`) — код усіх воріт і відмови «результати застаріли». */
+/** The final submission refusal (`ErrorCodes.SubmitBlocked`) — the code of all gates and of the «results are out of date» refusal. */
 export const SubmitBlockedRule = 'ECR-SUB-4221';
 
-/** Ключі каталогу воріт — ті самі, що в сервері (`SourceMonthApprovalCheck`, `SourceCascadePendingCheck`, `SubmitBlockChecks`). */
+/** Gate catalog keys — the same as on the server (`SourceMonthApprovalCheck`, `SourceCascadePendingCheck`, `SubmitBlockChecks`). */
 export const GateKeys = {
   sourceMonth: 'err.ECR-SUB-4221.sourceMonthNotApproved',
   sourceProject: 'err.ECR-SUB-4221.sourceProjectMissing',
@@ -26,7 +26,7 @@ export const GateKeys = {
   staleResults: 'err.ECR-SUB-4221.staleMethodologyResults',
 } as const;
 
-/** Вид воріт документа; `null` — це не ворота (знахідка таблиці, шапка). Відповідь без ключа — старе «приховане». */
+/** Document gate kind; `null` — it is not a gate (a table finding, the header). A response without a key — the old «hidden». */
 export function gateOf(finding: ValidationFindingDto): GateKind | null {
   if (finding.tableDefId !== 0 || finding.ruleCode !== SubmitBlockedRule) return null;
   switch (finding.messageKey ?? null) {
@@ -48,8 +48,8 @@ export function gateOf(finding: ValidationFindingDto): GateKind | null {
 }
 
 /**
- * Відмова «результати методологій застаріли» (рівня аркуша: `tableDefId ≠ 0`, ні рядка, ні колонки): за ключем; відповідь
- * без ключа (збережений до фіксу результат) — за формою відмови, як було.
+ * The refusal «methodology results are out of date» (sheet level: `tableDefId ≠ 0`, no row, no column): by the key; a response
+ * without a key (a result saved before the fix) — by the refusal's shape, as before.
  */
 export function isStaleResults(finding: ValidationFindingDto): boolean {
   if (finding.tableDefId === 0 || finding.ruleCode !== SubmitBlockedRule) return false;

@@ -15,20 +15,20 @@ import { chainIsEmpty, readPipeline, readStream, readSyncState, streamReadKeys }
 import { LazyPiSourceWizard, supportsPiWizard } from './LazyPiSourceWizard';
 
 /**
- * «Inputs» потоку зовнішнього розрахунку (макет 11.12, екран 7): звідки потік бере дані PI і «+ Add input from PI» —
- * той самий майстер, крок 3 заздалегідь на цьому потоці. Зв'язок двосторонній: з джерела — колонка «Writes to».
+ * "Inputs" of an external calculation stream (layout 11.12, screen 7): where the stream gets PI data and "+ Add input from PI" —
+ * the same wizard, step 3 preset on this stream. The link is two-way: from the source — the "Writes to" column.
  */
 export function StreamInputs({ subject }: { readonly subject: CalcSubject }): JSX.Element | null {
   const session = useSession();
-  // Вхід потоку — запис потоку: те саме право, що й редагування й синк потоку (SRC-4: Integration.Manage і
-  // Calculation.ManageSourceBinding); у режимі «від імені» — лише перегляд.
+  // A stream input is a stream write: the same right as editing and syncing the stream (SRC-4: Integration.Manage and
+  // Calculation.ManageSourceBinding); in the "on behalf of" mode — view only.
   const canManage =
     can(session.data, 'Integration.Manage') &&
     can(session.data, 'Calculation.ManageSourceBinding') &&
     session.data?.isSimulation !== true;
   const [adding, setAdding] = useState(false);
 
-  // ⛔ `/stream` — лише для справжнього потоку (непорожній ланцюг): інакше 404 у консолі (кеш ланцюга — той самий, що в шторці).
+  // ⛔ `/stream` — only for a real stream (a non-empty chain): otherwise a 404 in the console (the chain cache is the same as in the drawer).
   const chain = useQuery({
     queryKey: streamReadKeys.pipeline(subject.id),
     queryFn: () => readPipeline(subject.id),
@@ -40,8 +40,8 @@ export function StreamInputs({ subject }: { readonly subject: CalcSubject }): JS
     retry: false,
     enabled: chain.data !== undefined && !chainIsEmpty(chain.data),
   });
-  // ✎ fx-live-b72-meds (AC-3): «останнє читання» потоку — і час синку потоку, а не лише збору сутності (lastRun порожній, коли
-  // рядки прийшли синком потоку). Ті самі ключ і адреса, що в шторці потоку (`streamReads.test.ts` звіряє ключі).
+  // ✎ fx-live-b72-meds (AC-3): the stream's "last read" — also the stream sync time, not only the entity's collection (lastRun is empty when
+  // rows arrived by stream sync). The same key and address as in the stream drawer (`streamReads.test.ts` checks the keys).
   const syncState = useQuery({
     queryKey: streamReadKeys.syncState(subject.id),
     queryFn: () => readSyncState(subject.id),

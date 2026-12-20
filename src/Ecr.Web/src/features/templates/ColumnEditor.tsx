@@ -22,29 +22,29 @@ import { dataTypeLabel } from './enumLabels';
 import { emptyStyleDraft, styleDraftOf, type StyleDefDto } from './style';
 
 /**
- * ⛔ Директива registry-lookup / cell-style, PR B1 — гейт бюджету `D-132`
- * (`TemplateVersionPage` — 252.3 КБ gzip проти межі 250, знайдено `client`
- * гейтом CI): статичний імпорт `StyleEditor.tsx` (кольори, рамка,
- * вирівнювання — кілька компонентів `@mantine/core`, які більше НІХТО в
- * застосунку не використовував) вкидав свою вагу в бібліотеку колонки
- * КОЖНОГО, хто відкриває конструктор шаблону, а не лише того, хто
- * увімкнув «Custom style». Той самий прийом, що вже рятує `DocumentGrid`
- * (`DocumentPage.tsx`, RevoGrid 79% ваги маршруту) і Monaco
- * (`ExpressionEditor.tsx`, 818 КБ): `lazy()` виносить чанк ЗА межі
- * статичного графа `check-bundle-budget.mjs` — браузер вантажить його лише
- * тоді, коли перемикач справді відкриває панель.
+ * ⛔ The registry-lookup / cell-style directive, PR B1 — the `D-132` budget gate
+ * (`TemplateVersionPage` — 252.3 KB gzip against the 250 limit, found by the `client`
+ * CI gate): a static import of `StyleEditor.tsx` (colours, border,
+ * alignment — several `@mantine/core` components that nobody else in the
+ * application used) threw its weight into the column library of
+ * EVERYONE who opens the template constructor, not only of whoever
+ * turned on "Custom style". The same technique that already saves `DocumentGrid`
+ * (`DocumentPage.tsx`, RevoGrid 79% of the route weight) and Monaco
+ * (`ExpressionEditor.tsx`, 818 KB): `lazy()` moves the chunk OUT of
+ * the static graph of `check-bundle-budget.mjs` — the browser loads it only
+ * when the switch actually opens the panel.
  */
 const StyleEditor = lazy(async () => ({
   default: (await import('./StyleEditor')).StyleEditor,
 }));
 
 /**
- * Форма колонки — другий вертикальний зріз авторства структури шаблону
- * (`W5.2`), за зразком `SheetEditor.tsx` (`ФВ-2.1`, `W5.0`).
+ * The column form — the second vertical slice of template structure authoring
+ * (`W5.2`), modelled on `SheetEditor.tsx` (`FR-2.1`, `W5.0`).
  *
- * ⚠ Форма нічого не вирішує про стан версії — так само, як `SheetEditor`:
- * `disabled` лише заважає заповнювати те, що однаково не збережеться
- * (`isEditable` рахує сервер, відхиляє домен, `ECR-TMPL-0409`).
+ * ⚠ The form decides nothing about the version state — just like `SheetEditor`:
+ * `disabled` only prevents filling in what will not be saved anyway
+ * (`isEditable` is computed by the server, rejected by the domain, `ECR-TMPL-0409`).
  */
 export function ColumnEditor({
   draft,
@@ -60,9 +60,9 @@ export function ColumnEditor({
   saving: boolean;
 
   /**
-   * Версія-чернетка (директива registry-lookup / cell-style, PR B1) —
-   * потрібна лише для `GET …/styles` (перелік наявних стилів для
-   * повторного використання); саму колонку зберігає викликач.
+   * The draft version (the registry-lookup / cell-style directive, PR B1) —
+   * needed only for `GET …/styles` (the list of existing styles for
+   * reuse); the column itself is saved by the caller.
    */
   templateVersionId: number;
   onChange: (next: ColumnDraft) => void;
@@ -74,9 +74,9 @@ export function ColumnEditor({
   const isLookup = draft.dataType === 'Lookup';
   const takesUnit = columnTakesUnit(draft.dataType);
 
-  // ⛔ R-07: одиницю колонки не було де задати — форма її не показувала, а
-  // `unitId` лише носився від сервера назад. Той самий ключ і строк
-  // свіжості, що в `CalculationResultsPanel`: каталог одиниць міняється рідко.
+  // ⛔ R-07: there was nowhere to set the column unit — the form did not show it, and
+  // `unitId` was only carried back from the server. The same key and freshness
+  // window as in `CalculationResultsPanel`: the unit catalog rarely changes.
   const units = useQuery({
     queryKey: queryKeys.units.all(),
     queryFn: () => apiFetch<UnitRef[]>('/api/v1/units'),
@@ -93,26 +93,26 @@ export function ColumnEditor({
     [units.data],
   );
 
-  // ⛔ Директива registry-lookup, PR A3: колонку `Lookup` конфігурували
-  // сирим числовим `RegistryDefId` — автор шаблону мав знати ідентифікатор
-  // напам'ять, узятий десь поза цим екраном. Запит лінивий (лише коли
-  // форма відкрита на колонці Lookup), бо саме тоді список і потрібен.
-  // ✎ Permits: ціль Lookup може бути й шапкою типу дозволу (`PRM_<TYPE>`) — звичайний перелік їх ховає.
+  // ⛔ The registry-lookup directive, PR A3: a `Lookup` column was configured with
+  // a raw numeric `RegistryDefId` — the template author had to know the identifier
+  // by heart, taken from somewhere outside this screen. The request is lazy (only when
+  // the form is open on a Lookup column), because that is when the list is needed.
+  // ✎ Permits: a Lookup target may also be a permit type header (`PRM_<TYPE>`) — the ordinary list hides them.
   const registries = useQuery({ ...lookupTargetsQuery(), enabled: isLookup });
 
-  // ⚠ Мемоізовано: `[]`-літерал у пропі `data` перебудовувався б щорендеру,
-  // поки запит іще `pending`, — новий референс масиву на кожен рендер.
-  // Поточна ціль поза переліком: назва/опис/неактивність - з GET /registries/by-id/{id} (відмова - підпис з id).
+  // ⚠ Memoized: a `[]` literal in the `data` prop would be rebuilt on every render
+  // while the request is still `pending` — a new array reference on every render.
+  // The current target outside the list: name/description/inactivity - from GET /registries/by-id/{id} (a refusal - the label with the id).
   const unlistedTarget = useUnlistedTarget(draft.lookupRegistryDefId, registries.data);
   const registryOptions = useMemo(
     () => lookupTargetSelectData(registries.data ?? [], draft.lookupRegistryDefId, unlistedTarget),
     [registries.data, draft.lookupRegistryDefId, unlistedTarget],
   );
 
-  // ⛔ Директива registry-lookup / cell-style, PR B1: перелік стилів версії —
-  // щоб увімкнення «власного стилю» на колонці, яка вже МАЄ `styleId`
-  // (збережений раніше), відкривало форму з наявними значеннями, а не
-  // порожньою чернеткою, яка мовчки перезаписала б стиль при збереженні.
+  // ⛔ The registry-lookup / cell-style directive, PR B1: the version's style list —
+  // so that turning on "own style" on a column that ALREADY HAS a `styleId`
+  // (saved earlier) opens the form with the existing values, not an
+  // empty draft that would silently overwrite the style on save.
   const styles = useQuery({
     queryKey: queryKeys.templates.stylesOf(templateVersionId),
     queryFn: () =>
@@ -123,39 +123,39 @@ export function ColumnEditor({
   const existingStyle = styles.data?.find((s) => s.id === draft.styleId) ?? null;
 
   /**
-   * ⛔ Директива D15 §0, правило L10: «стан стилю невідомий» — це НЕ «стилю
-   * немає». Колонка вже має `styleId`, а перелік стилів або відмовлено, або
-   * ще в дорозі: `existingStyle` тоді `null` — рівно те саме значення, що й у
-   * колонки БЕЗ стилю. Увімкнення перемикача в цьому стані відкривало порожню
-   * чернетку з кодом `${code}Style` — тобто саме той стиль, який форма й
-   * створила колись, — і `saveColumn` (`columnApi.ts`) записував його першим
-   * `PUT …/styles/{code}`, мовчки затираючи збережені значення дефолтами.
-   * Той самий запобіжник, що в `PeriodsPage` (#452): доки не знаємо — не
-   * пускаємо, і кажемо чому.
+   * ⛔ The D15 §0 directive, rule L10: "style state unknown" is NOT "there is
+   * no style". The column already has a `styleId`, while the style list is either refused or
+   * still in flight: `existingStyle` is then `null` — exactly the same value as for
+   * a column WITHOUT a style. Turning the switch on in this state opened an empty
+   * draft with the code `${code}Style` — i.e. exactly the style the form once
+   * created — and `saveColumn` (`columnApi.ts`) wrote it with the first
+   * `PUT …/styles/{code}`, silently overwriting the saved values with defaults.
+   * The same safeguard as in `PeriodsPage` (#452): while we do not know — we do not
+   * allow it, and say why.
    *
-   * ⚠ Збереження колонки при цьому НЕ блокується: `columnBody` везе
-   * `styleId: draft.styleId`, тобто вже персистентний ідентифікатор, і поки
-   * чернетки стилю немає (`draft.style === null`), `saveColumn` до
-   * `…/styles/{code}` взагалі не звертається. Заблокувати ще й «Зберегти»
-   * означало б відняти правку решти полів, не відвернувши жодного затирання.
+   * ⚠ Saving the column is NOT blocked by this: `columnBody` carries
+   * `styleId: draft.styleId`, i.e. the already persistent identifier, and while
+   * there is no style draft (`draft.style === null`), `saveColumn` does not call
+   * `…/styles/{code}` at all. Blocking "Save" as well
+   * would take away edits of the other fields without preventing any overwrite.
    */
   const styleStateUnknown =
     draft.styleId !== null && (styles.error !== null || styles.data === undefined);
 
-  // ⛔ Живий перегляд (не тест) знайшов реальну шорсткість: без цього ефекту
-  // перемикач «власний стиль» показував ВИМКНЕНО для колонки, яка НАСПРАВДІ
-  // вже має стиль (`draft.styleId !== null`, просто ще не завантажений у
-  // форму, `draft.style === null`) — той самий стан, що й «стилю немає
-  // взагалі», хоча дані різні. Автозаповнення панелі, щойно перелік стилів
-  // версії довантажиться, прибирає цю двозначність: перемикач ЗАВЖДИ
-  // відповідає факту «колонка має стиль», а не «форму щойно відкрили».
+  // ⛔ A live view (not a test) found a real roughness: without this effect
+  // the "own style" switch showed OFF for a column that ACTUALLY
+  // already has a style (`draft.styleId !== null`, just not yet loaded into
+  // the form, `draft.style === null`) — the same state as "no style
+  // at all", although the data differ. Auto-filling the panel as soon as the version's
+  // style list loads removes this ambiguity: the switch ALWAYS
+  // corresponds to the fact "the column has a style", not "the form was just opened".
   useEffect(() => {
     if (draft.style === null && existingStyle !== null) {
       onChange({ ...draft, style: styleDraftOf(existingStyle) });
     }
-    // ⚠ Лише `existingStyle`: `draft`/`onChange` у залежностях викликали б
-    // цей ефект на КОЖНУ зміну поля форми (включно з тими, що заповнює сам
-    // перегляд стилю), а не лише на довантаження списку стилів.
+    // ⚠ Only `existingStyle`: `draft`/`onChange` in the dependencies would trigger
+    // this effect on EVERY form field change (including those filled by the style
+    // preview itself), not only on the style list load.
   }, [existingStyle]);
 
   return (
@@ -178,7 +178,7 @@ export function ColumnEditor({
       <Select
         label={t('columns.dataType')}
         description={t('columns.dataTypeHint')}
-        // ⛔ X-16: у переліку стояли сирі значення переліку (`Decimal`, `Lookup`).
+        // ⛔ X-16: the list had raw list values (`Decimal`, `Lookup`).
         data={EditableColumnDataTypes.map((type) => ({ value: type, label: dataTypeLabel(type) }))}
         value={draft.dataType}
         disabled={disabled || !draft.isNew}
@@ -294,10 +294,10 @@ export function ColumnEditor({
           description={t('columns.unitHint')}
           disabled={disabled}
           searchable
-          // ⚠ Прибрати одиницю можна лише в НОВОЇ колонки: сервер читає
-          // `unitId: null` як «не змінювати» (`SaveColumnDefHandler.ApplyOptionalFields`),
-          // тож «очищене» поле наявної колонки після збереження мовчки
-          // повернулося б — обіцянка, якої форма не виконає.
+          // ⚠ A unit can be removed only for a NEW column: the server reads
+          // `unitId: null` as "do not change" (`SaveColumnDefHandler.ApplyOptionalFields`),
+          // so a "cleared" field of an existing column would silently come back
+          // after saving — a promise the form will not keep.
           clearable={draft.isNew}
           allowDeselect={draft.isNew}
           nothingFoundMessage={t('columns.unitEmpty')}
@@ -308,22 +308,22 @@ export function ColumnEditor({
       )}
 
       {/*
-        ⛔ Директива D15 §0, правило L10: відмова `GET /api/v1/registries`
-        давала порожній `Select` із підписом «довідників не знайдено» — автор
-        шаблону читав це як «довідників не завели» і йшов заводити ще один.
-        Порядок той самий, що в `AsyncBoundary` і в `LocalizedInput` (#444):
-        `error` → `isPending` → дані. Елемент, для якого даних немає, не
-        малюється зовсім (`D15-06`).
+        ⛔ The D15 §0 directive, rule L10: a refusal of `GET /api/v1/registries`
+        gave an empty `Select` with the label "no registries found" — the template
+        author read this as "no registries were created" and went to create another.
+        The order is the same as in `AsyncBoundary` and in `LocalizedInput` (#444):
+        `error` → `isPending` → data. An element with no data is not
+        drawn at all (`D15-06`).
       */}
       {isLookup && registries.error !== null && (
         <ErrorAlert error={registries.error} onRetry={() => void registries.refetch()} />
       )}
 
       {/*
-        ⚠ «Ще вантажиться» теж не «порожньо»: до цієї правки перелік у дорозі
-        показував той самий `nothingFoundMessage`, що й насправді порожній
-        довідник, — і встигав спокусити відкрити випадний список раніше, ніж
-        приїдуть опції.
+        ⚠ "Still loading" is not "empty" either: before this fix a list in flight
+        showed the same `nothingFoundMessage` as an actually empty
+        registry — and could tempt one to open the dropdown before
+        the options arrived.
       */}
       {isLookup && registries.error === null && registries.isPending && (
         <Skeleton height={60} radius="sm" data-registry-select="pending" />
@@ -336,15 +336,15 @@ export function ColumnEditor({
           disabled={disabled}
           nothingFoundMessage={t('columns.lookupRegistryDefIdEmpty')}
           data={registryOptions}
-          // ⚠ Наявні колонки з уже заданим (сирим) ідентифікатором і далі показують вибрану ціль; якщо її немає серед
-          // завантажених цілей (група деактивована, права немає) - окрема опція «unlisted» (`lookupTargetSelectData`).
+          // ⚠ Existing columns with an already set (raw) identifier still show the chosen target; if it is not among
+          // the loaded targets (the group is deactivated, no right) - a separate "unlisted" option (`lookupTargetSelectData`).
           value={draft.lookupRegistryDefId}
           onChange={(value) => onChange({ ...draft, lookupRegistryDefId: value })}
         />
       )}
 
-      {/* ⛔ Причина, з якої перемикач нижче недоступний, має бути видимою —
-          інакше «не натискається» читається як поломка форми. */}
+      {/* ⛔ The reason the switch below is unavailable must be visible —
+          otherwise "does not press" reads as a form breakage. */}
       {styleStateUnknown && styles.error !== null && (
         <ErrorAlert error={styles.error} onRetry={() => void styles.refetch()} />
       )}
@@ -356,17 +356,17 @@ export function ColumnEditor({
         checked={draft.style !== null}
         onChange={(event) => {
           if (event.currentTarget.checked) {
-            // ⚠ Стиль, що вже прив'язаний до колонки, відкривається З ЙОГО
-            // значеннями (`existingStyle`), а не порожньою чернеткою: інакше
-            // збереження мовчки перезаписало б наявний стиль дефолтами.
+            // ⚠ A style already bound to the column opens WITH ITS
+            // values (`existingStyle`), not an empty draft: otherwise
+            // saving would silently overwrite the existing style with defaults.
             onChange({
               ...draft,
               style: existingStyle === null ? emptyStyleDraft(`${draft.code}Style`) : styleDraftOf(existingStyle),
             });
           } else {
-            // ⛔ Вимкнути перемикач — це ВІДЧЕПИТИ стиль від колонки, а не
-            // лише згорнути форму: `styleId: null` тут і в `columnBody`
-            // (`column.ts`) — те саме поле, яке піде в PUT колонки.
+            // ⛔ Turning the switch off means DETACHING the style from the column, not
+            // just collapsing the form: `styleId: null` here and in `columnBody`
+            // (`column.ts`) is the same field that goes into the column PUT.
             onChange({ ...draft, style: null, styleId: null });
           }
         }}
@@ -396,10 +396,10 @@ export function ColumnEditor({
   );
 }
 
-/** Місяці для списку «Місяць колонки» (PS-P1C). */
+/** Months for the "Column month" list (PS-P1C). */
 const MONTHS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
-/** Підпис причини, з якої зберегти ще не можна. */
+/** The label of the reason why saving is not possible yet. */
 function blockerLabel(blocker: ColumnBlocker): string {
   switch (blocker) {
     case 'CodeEmpty':
@@ -416,13 +416,13 @@ function blockerLabel(blocker: ColumnBlocker): string {
       return t('columns.errMonth');
 
     /*
-     * ⛔ Обидві причини стилю доти падали в `default` і показувалися ГОЛИМ
-     * кодом (`StyleCode`, `StyleFontSize`): людина бачила слово з переліку
-     * розробника замість речення про те, що саме виправити.
+     * ⛔ Both style reasons used to fall into `default` and were shown as a BARE
+     * code (`StyleCode`, `StyleFontSize`): a person saw a word from the developer's list
+     * instead of a sentence about what exactly to fix.
      *
-     * ⚠ `default` лишається — але тепер він означає рівно «причина, якої
-     * клієнт ще не знає», і код у ньому виглядає як пропуск, а не як
-     * нормальний підпис.
+     * ⚠ `default` stays — but now it means exactly "a reason the
+     * client does not know yet", and a code in it looks like a gap, not like
+     * a normal label.
      */
     case 'StyleCode':
       return t('columns.errStyleCode');

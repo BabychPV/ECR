@@ -37,27 +37,27 @@ import { useUrlNumber, useUrlParamsSetter, useUrlState } from '@/shared/ui/useUr
 import { t } from '@/shared/i18n';
 
 /**
- * Графік — окремий лінивий чанк (`D-132`): таблиця й покриття малюються одразу, SVG-графік доїжджає слідом.
+ * The chart is a separate lazy chunk (`D-132`): the table and coverage render immediately, the SVG chart follows.
  */
 const SeriesChart = lazy(async () => ({ default: (await import('@/features/piData/SeriesChart')).SeriesChart }));
 
-/** D-465: події PI (Event Frames) — свій лінивий чанк: сторінка часових рядів його не вантажить. */
+/** D-465: PI events (Event Frames) - their own lazy chunk: the time-series page does not load it. */
 const PiEventsPanel = lazy(() => import('@/features/piData/PiEventsPanel'));
 
-/** Що показує сторінка: часові ряди (`ext.RawDataPoint`) чи події PI (`ext.SourceEventLink`). */
+/** What the page shows: time series (`ext.RawDataPoint`) or PI events (`ext.SourceEventLink`). */
 type PiDataView = 'series' | 'events';
 
-/** Значення селектора діапазону, коли вікно задано `from`/`to` адреси, а не пресетом. */
+/** Range selector value when the window is set by the URL `from`/`to`, not by a preset. */
 const CustomRange = 'custom';
 
 /**
- * «Дані з PI» (`D-463`): що саме збір приніс із PI для сутності й тега — графік за вікно (до року), сирі точки
- * сторінками, покриття вікна збором і події «чому не лягло в документи», CSV.
+ * "Data from PI" (`D-463`): what exactly collection brought from PI for an entity and tag - a chart for the window (up to a year), raw points
+ * in pages, window coverage by collection and the events "why it did not land in documents", CSV.
  *
- * ⚠ Лише вже зібране (`ext.RawDataPoint`): у PI наживо екран не ходить, тож недоступне джерело не ламає перегляд.
- * ⚠ Сутність, тег і вікно живуть в адресі (`ФВ-14.29`): посиланням можна поділитися з тим, хто розбирає дані.
- * ✎ D-603 (хвіст B): `from`/`to` (дати `yyyy-MM-dd`, `to` включно) — довільний діапазон, з яким сторінку відкриває
- * «Звідки це значення»; він переважає пресет, доки людина не обере пресет (тоді `from`/`to` прибрано).
+ * ⚠ Only what is already collected (`ext.RawDataPoint`): the screen does not go to PI live, so an unavailable source does not break the view.
+ * ⚠ Entity, tag and window live in the URL (`FR-14.29`): the link can be shared with whoever is analysing the data.
+ * ✎ D-603 (tail B): `from`/`to` (dates `yyyy-MM-dd`, `to` inclusive) - an arbitrary range with which the page is opened from
+ * "Where does this value come from"; it overrides the preset until the person picks a preset (then `from`/`to` are removed).
  */
 export function PiDataPage(): JSX.Element {
   const [entityId, setEntityId] = useUrlNumber('entity');
@@ -70,7 +70,7 @@ export function PiDataPage(): JSX.Element {
   const preset: RangePreset = isRangePreset(rangeParam) ? rangeParam : DefaultPreset;
   const custom = useMemo(() => rangeOfUrl(fromParam, toParam), [fromParam, toParam]);
 
-  // ⚠ Вікно рахується раз на зміну пресета (чи діапазону адреси), а не на кожен рендер: інакше ключ запиту зсувався б щомиті.
+  // ⚠ The window is computed once per preset (or URL range) change, not on every render: otherwise the query key would shift constantly.
   const window = useMemo(() => custom ?? presetWindow(preset, new Date()), [custom, preset]);
 
   const sources = useQuery({
@@ -84,13 +84,13 @@ export function PiDataPage(): JSX.Element {
     enabled: entityId !== null,
   });
 
-  // Тег з адреси, якщо він є серед тегів сутності; інакше — перший.
+  // The tag from the URL if it is among the entity's tags; otherwise the first one.
   const tag =
     tags.data?.tags.find((item) => item.sourcePath === tagParam)?.sourcePath ?? tags.data?.tags[0]?.sourcePath ?? null;
   const unit = tags.data?.tags.find((item) => item.sourcePath === tag)?.sourceUnitCode ?? null;
   const ref: RawSeriesRef | null = entityId === null || tag === null ? null : { entityId, path: tag, ...window };
 
-  // D-465: сутність-шаблон подій (є мапінги подій) відкривається на «Подіях»; перемикач — в адресі.
+  // D-465: an event-template entity (has event mappings) opens on "Events"; the switch is in the URL.
   const hasEvents = (tags.data?.eventMapCount ?? 0) > 0;
   const view: PiDataView = !hasEvents || viewParam === 'series' ? 'series' : 'events';
 
@@ -98,7 +98,7 @@ export function PiDataPage(): JSX.Element {
     <>
       <PageHeader
         title={t('piData.title')}
-        // ✎ DOCUX (огляд UI 27.11): джерел немає — ні вибору сутності, ні тегу, ні діапазону (порожній стан веде до Sources).
+        // ✎ DOCUX (UI review 27.11): no sources - no entity, tag or range selection (the empty state leads to Sources).
         actions={
           noSourcesYet(sources.data) ? undefined : (
           <FilterRow>
@@ -318,7 +318,7 @@ function Section({
   );
 }
 
-/** «Експорт CSV» тега за вікно: серверний потік зі стелею й подією безпеки; відмова — текстом сервера. */
+/** Tag "CSV export" for the window: a server stream with a ceiling and a security event; a refusal - as server text. */
 function ExportButton({ series }: { readonly series: RawSeriesRef }): JSX.Element {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -348,7 +348,7 @@ function ExportButton({ series }: { readonly series: RawSeriesRef }): JSX.Elemen
 }
 
 /**
- * Підпис пресета — літеральні `t(...)`: ключ зі змінної вимагав би запису в `EndpointCoverageTests.DynamicKeySites`.
+ * The preset label uses literal `t(...)`: a key from a variable would require an entry in `EndpointCoverageTests.DynamicKeySites`.
  */
 function presetLabel(preset: RangePreset): string {
   switch (preset) {

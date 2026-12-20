@@ -4,8 +4,8 @@ import { renderWithMantine } from '@/test/render';
 import { DataTable } from '@/shared/ui/DataTable/DataTable';
 
 /**
- * ✎ DOCUX (огляд UI 27.11): на Projects під таблицею стояв видимий підпис «Projects» — та сама назва, що в заголовку
- * сторінки, читався як забутий рядок. `captionHidden` лишає `<caption>` читалці (назва таблиці), але ховає з екрана.
+ * ✎ DOCUX (UI review 27.11): on Projects a visible caption «Projects» stood under the table — the same name as in the page
+ * heading, it read like a forgotten row. `captionHidden` keeps `<caption>` for the screen reader (table name) but hides it from the screen.
  */
 afterEach(() => cleanup());
 

@@ -4,14 +4,14 @@ import { gridColumns } from '../DocumentGrid';
 import { NoLocalFlags } from '../cellState';
 
 /**
- * Finding 2 (High, Stage 1): маркер на самій комірці для відмови збереження —
- * той самий взірець, що й `.ecr-cell-required-input-blocked` (Q-306), але
- * тепер для будь-якої відмови, названої сервером у цьому патчі, а не лише
- * для обов'язкових вхідних колонок методології.
+ * Finding 2 (High, Stage 1): a marker on the cell itself for a save refusal:
+ * the same pattern as `.ecr-cell-required-input-blocked` (Q-306), but
+ * now for any refusal named by the server in this patch, not only
+ * for the required input columns of a methodology.
  *
- * ⚠ RevoGrid тут НЕ монтується: `gridColumns` — чиста функція, що будує опис
- * колонок для бібліотеки, і саме тому доступна для одиничного тесту без
- * реального веб-компонента (той самий підхід, що й `cellState.test.ts`).
+ * ⚠ RevoGrid is NOT mounted here: `gridColumns` is a pure function that builds the column
+ * description for the library, and that is why it is available for a unit test without
+ * a real web component (the same approach as `cellState.test.ts`).
  */
 
 function column(overrides: Partial<ColumnDto> = {}): ColumnDto {

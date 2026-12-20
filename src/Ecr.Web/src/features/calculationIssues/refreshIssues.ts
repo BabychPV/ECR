@@ -5,17 +5,17 @@ import type { TableStatus } from '@/features/documents/api';
 import type { CalculationIssues } from './api';
 
 /**
- * ✎ fx-cell-commit-3-requests: що сервер уже прочитав ПІСЛЯ кінця задачі правки (`settle`) — ці ключі стають у кеш з відповіді,
- * а не перезапитуються.
+ * ✎ fx-cell-commit-3-requests: what the server has already read AFTER the end of the edit job (`settle`) — these keys are put into the cache from the response,
+ * not refetched.
  */
 export interface FreshAfterSettle {
-  /** Перелік проблем розрахунку і ключ, під яким його тримає сторінка. */
+  /** The list of calculation issues and the key under which the page holds it. */
   readonly issues?: { readonly key: QueryKey; readonly data: CalculationIssues } | null;
-  /** Стан таблиць документа за період. */
+  /** State of the document's tables for a period. */
   readonly tableStatus?: { readonly periodKey: number; readonly data: TableStatus[] } | null;
 }
 
-/** Кладе свіже в кеш, якщо цей ключ саме не читається (старіше читання доїхало б пізніше); повертає, чи покладено. */
+/** Puts the fresh data into the cache unless this key is being read right now (an older read would arrive later); returns whether it was put. */
 function putFresh(queryClient: QueryClient, key: QueryKey, data: unknown): boolean {
   const query = queryClient.getQueryCache().find({ queryKey: key, exact: true });
   if (query?.state.fetchStatus === 'fetching') return false;
@@ -29,10 +29,10 @@ function sameKey(left: QueryKey, right: QueryKey): boolean {
 }
 
 /**
- * ✎ DOCUX L1 (BUG-6): смуга «Calculation: rows not included…» не оновлювалась після виправлення комірки — запит
- * `calculation-issues` після збереження ніхто не інвалідував (лише картку й результати), і він чекав фокусу вікна.
+ * ✎ DOCUX L1 (BUG-6): the "Calculation: rows not included…" band did not refresh after a cell fix — nobody invalidated the
+ * `calculation-issues` query after saving (only the card and results), and it waited for window focus.
  *
- * Ключі проблем — `['document', id, період, 'calculation-issues' | 'calculation-issues-year', копія]` (`api.ts`).
+ * Issue keys — `['document', id, period, 'calculation-issues' | 'calculation-issues-year', copy]` (`api.ts`).
  */
 function isCalcIssuesKey(key: QueryKey, documentId: number): boolean {
   return (
@@ -43,8 +43,8 @@ function isCalcIssuesKey(key: QueryKey, documentId: number): boolean {
 }
 
 /**
- * Після збереження рядків: перечитати ті переліки проблем документа, де є хоч один збережений рядок. Інші збереження
- * (рядки, яких у переліку немає) запиту не дають — автозбереження не платить зайвим `GET` за кожну правку.
+ * After saving rows: refetch those document issue lists that contain at least one saved row. Other saves
+ * (rows that are not in the list) cause no request — autosave does not pay an extra `GET` for every edit.
  */
 export function refreshCalcIssuesAfterSave(queryClient: QueryClient, documentId: number, rowKeys: readonly string[]): void {
   if (rowKeys.length === 0) return;
@@ -60,7 +60,7 @@ export function refreshCalcIssuesAfterSave(queryClient: QueryClient, documentId:
   }
 }
 
-/** ✎ ux-b48-commit-requests: пауза в правках, після якої перечитуються переліки, яких `settle` не віддав (як зведення переліку документів). */
+/** ✎ ux-b48-commit-requests: a pause in edits after which the lists that `settle` did not return are refetched (like the document list summary). */
 export const SecondaryIssuesRefetchDelayMs = 15_000;
 const secondaryTimers = new WeakMap<QueryClient, Map<number, ReturnType<typeof setTimeout>>>();
 
@@ -83,8 +83,8 @@ function scheduleSecondaryIssuesRefetch(
 }
 
 /**
- * Після перерахунку формул документа (сітка, кінець задачі в `calc-status`): усі переліки проблем документа застаріли — і
- * заповненість/помилки таблиць (✎ integ-issues-freshness (в): дерево таблиць оновлюється разом з Issues).
+ * After a recalculation of the document's formulas (grid, end of the job in `calc-status`): all of the document's issue lists are stale — and
+ * table completeness/errors (✎ integ-issues-freshness (c): the table tree refreshes together with Issues).
  */
 export function refreshCalcIssues(queryClient: QueryClient, documentId: number, fresh: FreshAfterSettle = {}): void {
   const issues = fresh.issues != null && putFresh(queryClient, fresh.issues.key, fresh.issues.data) ? fresh.issues.key : null;
@@ -92,10 +92,10 @@ export function refreshCalcIssues(queryClient: QueryClient, documentId: number, 
   if (issues === null) {
     void queryClient.invalidateQueries({ predicate: others });
   } else {
-    // ✎ ux-b48-commit-requests: `settle` віддає ОДИН перелік. Документ «рік» тримає поруч річний ключ (Issues) і місячний ключ ТОГО Ж
-    // періоду й копії (дерево таблиць): місячний = річний, відфільтрований за місяцем якоря, — його кладемо в кеш з тієї ж відповіді
-    // (жодного старого числа й жодного запиту). Решта активних переліків (інша копія тощо) стає застарілою й перечитується раз після
-    // паузи в правках.
+    // ✎ ux-b48-commit-requests: `settle` returns ONE list. The "year" document keeps a year key (Issues) next to the monthly key of the SAME
+    // period and copy (table tree): monthly = year filtered by the anchor's month — we put it into the cache from the same response
+    // (no stale number and no request). The remaining active lists (another copy etc.) become stale and are refetched once after
+    // a pause in edits.
     const fromYear = issues[3] === 'calculation-issues-year' ? issues : null;
     const derived = (key: QueryKey): boolean => fromYear !== null && key[3] === 'calculation-issues' && key[2] === fromYear[2] && key[4] === fromYear[4];
     if (fromYear !== null) {
@@ -118,7 +118,7 @@ export function refreshCalcIssues(queryClient: QueryClient, documentId: number, 
     refreshTableStatus(queryClient, documentId);
     return;
   }
-  // ✎ fx-cell-commit-3-requests: період екрана — з відповіді `settle`; інші періоди документа застарілі без запиту.
+  // ✎ fx-cell-commit-3-requests: the screen's period — from the `settle` response; other periods of the document become stale without a request.
   void queryClient.invalidateQueries({
     predicate: (query) => query.queryKey[0] === 'document-tables-status' && query.queryKey[1] === documentId && !sameKey(query.queryKey, status),
     refetchType: 'none',
@@ -126,9 +126,9 @@ export function refreshCalcIssues(queryClient: QueryClient, documentId: number, 
 }
 
 /**
- * ✎ integ-issues-stale-header AC-2 (тестер b48: «Validate не допомагає 35+ с»): ручна «Validate» перечитує й ті джерела Issues,
- * яких сама перевірка не дає, — проблеми розрахунку (шапка «Calculated with issues», «Fill in …») і стан розрахунку
- * (`calc-status`: чип знову опитує, якщо задача правки ще в черзі). Без цього «Validate» оновлювала лише свої знахідки.
+ * ✎ integ-issues-stale-header AC-2 (tester b48: "Validate does not help for 35+ s"): a manual "Validate" also refetches those Issues sources
+ * that the check itself does not provide — calculation issues (the "Calculated with issues" header, "Fill in …") and the calculation state
+ * (`calc-status`: the chip polls again if the edit job is still queued). Without this "Validate" refreshed only its own findings.
  */
 export function refreshAfterValidation(queryClient: QueryClient, documentId: number, periodKey: number): void {
   refreshCalcIssues(queryClient, documentId);

@@ -21,7 +21,7 @@ const Facts = {
   logDirectory: null,
 };
 
-/** `/health/*` — порожній звіт; факти й скрипт — те, що задав тест. */
+/** `/health/*` — an empty report; the facts and the script — whatever the test set. */
 function serve(facts: unknown, script: Response = new Response(Script, { status: 200 })): void {
   vi.stubGlobal(
     'fetch',
@@ -70,8 +70,8 @@ describe('Дашборд здоров’я — факти про процес і
     expect(await screen.findByText('1.4.2')).toBeDefined();
     expect(screen.getByText('Production')).toBeDefined();
 
-    // ⛔ Не порожній рядок і не «Smtp»: черга без транспорту накопичує
-    // сповіщення, і саме це адміністратор має прочитати.
+    // ⛔ Not an empty string and not "Smtp": a queue without a transport accumulates
+    // notifications, and exactly this is what the administrator must read.
     expect(screen.getByText('⟦health.facts.transportNotConfigured⟧')).toBeDefined();
   });
 

@@ -21,12 +21,12 @@ import {
   type DatasetListState,
 } from '@/features/reportDatasets/listModel';
 
-// Діалог створення відкривається рідко, а тягне форму, вибір таблиці й LocalizedInput - не в чанк маршруту (бюджет D-132).
+// The create dialog opens rarely, yet pulls in a form, table picker and LocalizedInput - not into the route chunk (budget D-132).
 const CreateDatasetModal = lazy(async () => ({
   default: (await import('@/features/reportDatasets/CreateDatasetModal')).CreateDatasetModal,
 }));
 
-/** Колір стану; `null` — нейтральний бейдж (сірий `light` Mantine не проходить контраст AA). */
+/** State color; `null` — neutral badge (Mantine's gray `light` does not pass AA contrast). */
 const StateColor: Record<DatasetListState, string | null> = {
   published: 'statusSuccess',
   publishedWithDraft: 'statusWarning',
@@ -34,7 +34,7 @@ const StateColor: Record<DatasetListState, string | null> = {
   inactive: null,
 };
 
-/** Підпис стану. ⛔ Ключі — літералами: сторож каталогу рядків бачить лише літерали. */
+/** State label. ⛔ Keys as literals: the string-catalog guard sees only literals. */
 function stateLabel(state: DatasetListState): string {
   switch (state) {
     case 'published':
@@ -130,17 +130,17 @@ function columns(
 }
 
 /**
- * Звітні набори (`/admin/report-datasets`, RDS, PLAN.md 7.1): перелік наборів — стабільних вʼюх `rpt.ds_<Код>` для
- * зовнішніх звітів. Рядок називає вʼюху, шаблони джерел, споживача, діючу редакцію і стан (чи є неопублікована правка).
+ * Report datasets (`/admin/report-datasets`, RDS, PLAN.md 7.1): list of datasets — stable views `rpt.ds_<Code>` for
+ * external reports. A row names the view, the source templates, the consumer, the current revision and the state (whether there is an unpublished edit).
  *
- * Назва рядка веде в редактор (`/admin/report-datasets/:id`); «Створити» (право `ReportDataset.Edit`) — діалог із
- * трьома входами: з таблиці шаблону, порожній, файл опису. Пошук — `?q=`.
+ * The row name leads to the editor (`/admin/report-datasets/:id`); "Create" (right `ReportDataset.Edit`) — a dialog with
+ * three entry points: from a template table, empty, description file. Search — `?q=`.
  */
 export function ReportDatasetsPage(): JSX.Element {
   const datasets = useReportDatasets();
   const setParams = useUrlParamsSetter();
   const [query] = useUrlState('q');
-  // ⛔ `undefined` лишається `undefined`: «ще не приїхало» ≠ «наборів немає».
+  // ⛔ `undefined` stays `undefined`: "not arrived yet" ≠ "no datasets".
   const [archived, setArchived] = useUrlState('archived');
   const showArchived = archived === '1';
   const rows = useMemo(
@@ -152,7 +152,7 @@ export function ReportDatasetsPage(): JSX.Element {
   const [acting, setActing] = useState<{ item: ReportDatasetListItem; mode: 'delete' | 'archive' } | null>(null);
   const tableColumns = useMemo(() => columns(mayEdit ? (item, mode) => setActing({ item, mode }) : null), [mayEdit]);
   const hasAny = (datasets.data?.length ?? 0) > 0;
-  // ✎ integ-calc-pi-4: `?calcSubject=<код>` відкриває «Створити» з потоком розрахунку як джерелом (лише з правом на редагування).
+  // ✎ integ-calc-pi-4: `?calcSubject=<code>` opens "Create" with the calculation stream as the source (only with the edit right).
   const [calcSubject] = useUrlState('calcSubject');
   const [creating, setCreating] = useState(false);
   useEffect(() => {
@@ -178,7 +178,7 @@ export function ReportDatasetsPage(): JSX.Element {
               if (calcSubject !== null) setParams({ calcSubject: null });
             }}
             onCreated={(id) => {
-              // Параметр знімається (replace) ДО переходу: «Назад» з редактора не відкриває діалог знову.
+              // The parameter is removed (replace) BEFORE navigating: "Back" from the editor does not open the dialog again.
               if (calcSubject !== null) setParams({ calcSubject: null });
               void navigate(datasetEditorPath(id));
             }}

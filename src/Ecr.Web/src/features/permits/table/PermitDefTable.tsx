@@ -1,4 +1,4 @@
-// Споживач: PM-07 (сторінки пермітів: рядок-форма, вставка з Excel, широка таблиця).
+// Consumer: PM-07 (permit pages: row form, paste from Excel, wide table).
 import { useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { SegmentedControl, VisuallyHidden } from '@mantine/core';
 import { formatDate } from '@/shared/format/datetime';
@@ -20,30 +20,30 @@ import {
 import './permitDefTable.css';
 
 export interface PermitTotals {
-  /** Підпис у першому стовпці рядка підсумків: «Σ all 43 rows». */
+  /** Label in the first column of the totals row: "Σ all 43 rows". */
   readonly label: string;
-  /** Підсумки за кодом числового стовпця; стовпець без запису лишається порожнім. */
+  /** Totals by numeric column code; a column without an entry stays empty. */
   readonly sums: Readonly<Record<string, number>>;
 }
 
 export interface PermitDefTableProps {
   readonly columns: readonly PermitColumn[];
   readonly rows: readonly PermitRow[];
-  /** Назва таблиці: `<caption>` для читалки й імʼя прокручуваної області. */
+  /** Table name: `<caption>` for the reader and the name of the scrollable area. */
   readonly caption: string;
   readonly totals?: PermitTotals | undefined;
-  /** Клік по рядку (або Enter/Пробіл на ньому) — відкрити шторку рядка. */
+  /** Click on a row (or Enter/Space on it) — open the row drawer. */
   readonly onRowClick?: ((row: PermitRow) => void) | undefined;
-  /** Попередження для комірки: текст повідомлення або `null`. */
+  /** Warning for a cell: message text or `null`. */
   readonly warnCell?: ((row: PermitRow, column: PermitColumn) => string | null) | undefined;
-  /** З якого режиму починати. За замовчуванням: широка таблиця — `grouped`, вузька — `all`. */
+  /** Which mode to start from. Default: wide table — `grouped`, narrow — `all`. */
   readonly initialMode?: ColumnMode | undefined;
 }
 
 /**
- * Число в комірці — спільним читабельним поданням (людина 25.11: «числа в пермітах не вистачає місця»): ≤ 7 значущих,
- * без хвостових нулів, без експоненти, групування — одне на стовпець (`useColumnGrouping`); точне значення — у
- * підказці комірки (`exactOf`). Раніше дріб різався до 3/5 знаків, і `0.0000025` г/с показувався як `0`.
+ * A number in a cell — in a shared readable form (person 25.11: "there is not enough room for numbers in permits"): ≤ 7 significant digits,
+ * without trailing zeros, without exponent, grouping — one per column (`useColumnGrouping`); the exact value is in the
+ * cell tooltip (`exactOf`). Previously a fraction was cut to 3/5 digits, and `0.0000025` g/s was shown as `0`.
  */
 function exactOf(column: PermitColumn, value: PermitCellValue, grouping: DecimalGrouping): string | undefined {
   if (column.type !== 'number' || isEmptyCell(value)) return undefined;
@@ -51,7 +51,7 @@ function exactOf(column: PermitColumn, value: PermitCellValue, grouping: Decimal
   return readable?.rounded === true ? readable.exact : undefined;
 }
 
-/** Повний текст для підказки текстової комірки: на екрані вона обмежена двома рядками (permitDefTable.css). */
+/** Full text for the tooltip of a text cell: on screen it is limited to two lines (permitDefTable.css). */
 function fullTextOf(column: PermitColumn, value: PermitCellValue): string | undefined {
   if (column.type === 'number' || column.type === 'bool' || column.type === 'date' || isEmptyCell(value)) return undefined;
   return String(value);
@@ -62,9 +62,9 @@ function readableSum(sum: number, grouping: DecimalGrouping): string {
 }
 
 /**
- * Групування тисяч на СТОВПЕЦЬ (картка number-format-consistent, 25.11: «75,435.96» поруч із «9363.267»): якщо хоч одне
- * значення стовпця або його підсумок має цілу частину ≥ 10 000 — розділювач у всіх значеннях від 1 000, інакше ніде.
- * Ключ — код стовпця або `s-<група>` для згорнутої групи.
+ * Thousands grouping PER COLUMN (card number-format-consistent, 25.11: "75,435.96" next to "9363.267"): if at least one
+ * column value or its total has an integer part ≥ 10 000 — the separator in all values from 1 000, otherwise nowhere.
+ * The key — column code or `s-<group>` for a collapsed group.
  */
 function useColumnGrouping(
   items: readonly VisibleItem[],
@@ -93,8 +93,8 @@ function formatCell(column: PermitColumn, value: PermitCellValue, grouping: Deci
       if (typeof value !== 'number') return String(value);
       return formatDecimalReadable(value, undefined, undefined, grouping)?.text ?? formatNumber(value);
     case 'date': {
-      // ⚠ `formatDate` сам читає `РРРР-ММ-ДД` як місцеву північ (календарна дата без години),
-      // тому день не зсувається; зону тут задавати не можна — вона якраз зсунула б.
+      // ⚠ `formatDate` itself reads `YYYY-MM-DD` as local midnight (a calendar date without time),
+      // so the day does not shift; a zone must not be set here — it would shift it.
       const text = formatDate(String(value));
       return text === '' ? String(value) : text;
     }
@@ -114,9 +114,9 @@ function Chevron(): JSX.Element {
 }
 
 /**
- * Ширина липкого першого стовпця → `--pm-first-w` на таблиці. Підписи решти стовпців (`.pm-stick`) липнуть до
- * ЦІЄЇ межі, а не до краю області: інакше при горизонтальній прокрутці стовпець, що наполовину заїхав під перший,
- * показує в тілі хвіст тексту, а в шапці — порожнє місце (підпис сховано під першим стовпцем). Дефект 02.11.
+ * Width of the sticky first column → `--pm-first-w` on the table. The labels of the other columns (`.pm-stick`) stick to
+ * THIS boundary, not to the edge of the area: otherwise on horizontal scroll a column that half slid under the first one
+ * shows the tail of the text in the body and an empty space in the header (the label is hidden under the first column). Defect 02.11.
  */
 function useFirstColumnWidth(layout: unknown): RefObject<HTMLTableElement | null> {
   const ref = useRef<HTMLTableElement | null>(null);
@@ -124,7 +124,7 @@ function useFirstColumnWidth(layout: unknown): RefObject<HTMLTableElement | null
     const table = ref.current;
     const first = table?.querySelector<HTMLElement>('thead tr.pm-cols > .pm-first');
     if (table === null || first === null || first === undefined) return undefined;
-    // Рядок груп може бути вищим за 30 px (кнопка групи): тоді липкий рядок стовпців заїжджав би під нього.
+    // The group row may be taller than 30 px (group button): then the sticky column row would slide under it.
     const groups = table.querySelector<HTMLElement>('thead tr.pm-grp');
     const apply = (): void => {
       table.style.setProperty('--pm-first-w', `${String(first.getBoundingClientRect().width)}px`);
@@ -140,14 +140,14 @@ function useFirstColumnWidth(layout: unknown): RefObject<HTMLTableElement | null
   return ref;
 }
 
-/** Чи елемент — число (стовпець `number` або підсумок суто числової групи). */
+/** Whether the item is numeric (a `number` column or a total of a purely numeric group). */
 function isNumericItem(item: VisibleItem): boolean {
   return item.kind === 'summary' ? item.columns.every((column) => column.type === 'number') : item.column.type === 'number';
 }
 
 /**
- * Звідки починається ХВІСТ числових стовпців (людина 25.11: «числа в пермітах не вистачає місця»): їх закріплено справа,
- * тож при довгому тексті прокручується лише текстова частина, а числа видно завжди. `items.length` — хвоста немає.
+ * Where the TAIL of numeric columns starts (person 25.11: "there is not enough room for numbers in permits"): they are pinned on the right,
+ * so with long text only the text part scrolls and the numbers are always visible. `items.length` — there is no tail.
  */
 function trailingNumericStart(items: readonly VisibleItem[]): number {
   let start = items.length;
@@ -155,13 +155,13 @@ function trailingNumericStart(items: readonly VisibleItem[]): number {
   return start;
 }
 
-/** Частка ширини області, яку можуть зайняти закріплені числа; більше — не закріплювати (вузький екран, 375 px). */
+/** Share of the area width that pinned numbers may take; more — do not pin (narrow screen, 375 px). */
 const MaxPinnedShare = 0.5;
 
 /**
- * Закріплює хвіст числових стовпців справа: для кожної комірки з `data-pin` (0 — крайній правий) рахує відступ `right` як
- * суму ширин закріплених стовпців правіше. Якщо разом вони ширші за `MaxPinnedShare` області — не закріплює (на 375 px
- * закріплені числа закрили б увесь текст; там таблиця просто прокручується).
+ * Pins the tail of numeric columns on the right: for each cell with `data-pin` (0 — rightmost) computes the `right` offset as
+ * the sum of widths of pinned columns further right. If together they are wider than `MaxPinnedShare` of the area — does not pin (at 375 px
+ * pinned numbers would cover all the text; there the table just scrolls).
  */
 function usePinnedNumbers(
   tableRef: RefObject<HTMLTableElement | null>,
@@ -205,14 +205,14 @@ function summaryHeader(item: Extract<VisibleItem, { kind: 'summary' }>): string 
 }
 
 /**
- * Широка таблиця перміта за ОПИСОМ стовпців (макет `DefTable`): довільна кількість стовпців,
- * групи згортаються до одного підсумкового стовпця. Дві липкі смуги шапки (рядок груп + рядок
- * стовпців), липкий перший стовпець (заголовок рядка), підсумки внизу, обовʼязкові порожні комірки
- * позначені словом «Required», попередження — тлом і текстом для читалки.
+ * Wide permit table by COLUMN DESCRIPTION (mockup `DefTable`): any number of columns,
+ * groups collapse into one total column. Two sticky header bands (group row + column
+ * row), a sticky first column (row header), totals at the bottom, required empty cells
+ * marked with the word "Required", warnings — with background and text for the reader.
  *
- * Клавіатура: кнопки груп — `aria-expanded`; прокручувана область і (за `onRowClick`) кожен рядок
- * фокусуються Tab-ом, Enter/Пробіл на рядку відкриває його. Перемикач «Grouped / All columns»
- * зʼявляється лише в широкій таблиці (> 12 стовпців).
+ * Keyboard: group buttons — `aria-expanded`; the scrollable area and (with `onRowClick`) each row
+ * are focusable by Tab, Enter/Space on a row opens it. The "Grouped / All columns" toggle
+ * appears only in a wide table (> 12 columns).
  */
 export function PermitDefTable({
   columns,
@@ -239,9 +239,9 @@ export function PermitDefTable({
   const groupingOf = useColumnGrouping(items, rows, totals);
   const grouping = (key: string): DecimalGrouping => groupingOf.get(key) ?? 'never';
   const pinStart = trailingNumericStart(items);
-  /** `data-pin` комірки стовпця `index` (0 — крайній правий закріплений) або `undefined`. */
+  /** `data-pin` of the cell of column `index` (0 — rightmost pinned) or `undefined`. */
   const pinOf = (index: number): number | undefined => (index >= pinStart ? items.length - 1 - index : undefined);
-  /** Лівий край закріпленої смуги — з рискою. */
+  /** Left edge of the pinned band — with a line. */
   const edgeOf = (index: number): '' | undefined => (index === pinStart && pinStart < items.length ? '' : undefined);
 
   function onKeyDown(event: KeyboardEvent<HTMLTableRowElement>, row: PermitRow): void {
@@ -387,7 +387,7 @@ export function PermitDefTable({
                     shown
                   );
 
-                  // Перша комірка рядка — його заголовок (`th scope="row"`), решта — дані.
+                  // The first cell of the row is its header (`th scope="row"`), the rest are data.
                   const Cell = index === 0 ? 'th' : 'td';
                   return (
                     <Cell

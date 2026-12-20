@@ -3,18 +3,18 @@ import { t } from '@/shared/i18n';
 import type { ProjectSummary } from './projectYear';
 import { SettingRow } from './SettingRow';
 
-/* Діалог — за `import()` (бюджет маршруту `D-132`): потрібен лише після кліку. */
+/* The dialog is behind `import()` (route budget `D-132`): needed only after a click. */
 const StreamEnforcementDialog = lazy(async () => ({
   default: (await import('./StreamEnforcementDialog')).StreamEnforcementDialog,
 }));
 
 /**
- * ✎ project-window (етап 4, рішення людини 13.12): розділ «PI stream rules» вкладки General — чи ввімкнені на проєкті
- * суворі правила потоків («один потік — один об'єкт») і дія перемикання. Увімкнення спершу показує порушення (сервер
- * відмовить, поки вони є); вимкнення — лише причина.
+ * ✎ project-window (stage 4, human decision 13.12): the "PI stream rules" section of the General tab — whether strict stream rules
+ * ("one stream — one object") are enabled on the project, and the switch action. Enabling first shows the violations (the server
+ * refuses while they exist); disabling — only a reason.
  *
- * ⚠ Стан — із сервера (`streamEnforcement` переліку проєктів); старіший сервер без поля — розділ нічого не малює.
- * ⛔ Архівний проєкт — лише читання з поясненням. Дію бачить лише `Project.Manage` з грантом Manage (`F-19`).
+ * ⚠ The state comes from the server (`streamEnforcement` of the project list); an older server without the field — the section draws nothing.
+ * ⛔ An archived project is read-only with an explanation. The action is seen only by `Project.Manage` with the Manage grant (`F-19`).
  */
 export function StreamEnforcementSection({
   project,
@@ -23,7 +23,7 @@ export function StreamEnforcementSection({
   readonly project: ProjectSummary;
   readonly canManage: boolean;
 }): JSX.Element | null {
-  // Діалог монтується з першим відкриттям і лишається (повторне відкриття — без миготіння чанка).
+  // The dialog is mounted on first opening and stays (reopening — without the chunk flicker).
   const [asked, setAsked] = useState(false);
   const [opened, setOpened] = useState(false);
 
