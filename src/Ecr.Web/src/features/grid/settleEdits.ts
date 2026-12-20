@@ -5,22 +5,22 @@ import { flushUnsaved, hasUnsavedChanges } from '@/shared/ui/unsavedSources';
 import type { HeldEdit } from './pendingStore';
 
 /**
- * AN-28 / L8-01: дії над документом (Submit, Approve/Reject, Validate, Export,
- * Import Apply, Recalculate, міграція версії) спершу зберігають те, що оператор
- * щойно набрав у сітці.
+ * AN-28 / L8-01: actions on a document (Submit, Approve/Reject, Validate, Export,
+ * Import Apply, Recalculate, version migration) first save what the operator
+ * just typed in the grid.
  *
- * Дефект: ці кнопки НЕ викликали `flushUnsaved`. Набрав значення -> одразу
- * Submit: POST /submit ішов раніше за PATCH (дебаунс 500 мс + закриття
- * редактора на наступному кадрі), сервер подавав без значення, а пізніший
- * PATCH отримував 403 `DocumentSubmitted` - значення втрачалося мовчки.
+ * Defect: these buttons did NOT call `flushUnsaved`. Typed a value -> immediately
+ * Submit: POST /submit went before the PATCH (500 ms debounce + closing the
+ * editor on the next frame), the server submitted without the value, and the later
+ * PATCH got 403 `DocumentSubmitted` - the value was lost silently.
  */
 
 /**
- * Чекає, доки RevoGrid зафіксує відкритий редактор (кадр + тік), і зберігає
- * все. `false` - частину зберегти не вдалося (відмова сервера, конфлікт, тайм-аут).
+ * Waits until RevoGrid commits the open editor (frame + tick), and saves
+ * everything. `false` - part could not be saved (server refusal, conflict, timeout).
  *
- * ⚠ Запасний тайм-аут, бо `requestAnimationFrame` не спрацьовує у фоновій
- * вкладці: без нього дія зависала б до повернення на вкладку.
+ * ⚠ A fallback timeout, because `requestAnimationFrame` does not fire in a background
+ * tab: without it the action would hang until returning to the tab.
  */
 export async function settleAndFlushEdits(): Promise<boolean> {
   await new Promise<void>((resolve) => {
@@ -35,20 +35,20 @@ export async function settleAndFlushEdits(): Promise<boolean> {
 }
 
 /**
- * Хто вміє показати утриману комірку: перемкнути аркуш, прокрутити, підсвітити.
+ * Who can show a held cell: switch the sheet, scroll, highlight.
  *
- * ⚠ Реєструє сторінка документа - лише вона знає аркуші й таблиці; кнопки дій
- * (`SheetActions`, `ExportButton`, `ImportPanel`, ...) про них не знають.
+ * ⚠ Registered by the document page - only it knows the sheets and tables; the action buttons
+ * (`SheetActions`, `ExportButton`, `ImportPanel`, ...) do not know about them.
  */
 type HeldEditRevealer = (held: HeldEdit) => void;
 
 let revealer: HeldEditRevealer | null = null;
 
 /**
- * Звідки взяти утриману правку. Ставить `autosave.ts` (власник сховища).
+ * Where to get the held edit from. Set by `autosave.ts` (the store owner).
  *
- * ⛔ Не статичний імпорт `pendingStore`: цей модуль тягнуть `SheetActions`/`ExportButton`,
- * а їх - `PeriodsPage`; сховище з `cellValue`/`decimal` додавало маршрутові ~2.7 КБ (D-132).
+ * ⛔ Not a static import of `pendingStore`: this module is pulled in by `SheetActions`/`ExportButton`,
+ * and those by `PeriodsPage`; a store with `cellValue`/`decimal` added ~2.7 KB to the route (D-132).
  */
 let heldEditLookup: (() => HeldEdit | null) | null = null;
 
@@ -56,7 +56,7 @@ export function registerHeldEditLookup(lookup: () => HeldEdit | null): void {
   heldEditLookup = lookup;
 }
 
-/** Ставить показ утриманої комірки; повертає зняття (лише свого). */
+/** Sets the held-cell display; returns the unset (only its own). */
 export function registerHeldEditRevealer(reveal: HeldEditRevealer): () => void {
   revealer = reveal;
 
@@ -67,20 +67,20 @@ export function registerHeldEditRevealer(reveal: HeldEditRevealer): () => void {
 
 export interface WhenEditsSavedOptions {
   /**
-   * Дія лише ЧИТАЄ збережене (Validate, Export): незбережене її не блокує -
-   * вона йде по збереженому, а оператор бачить попередження (AN-28 P2-1).
-   * Блокуються лише дії, що змінюють стан чи дані: там утрачене значення
-   * подалося б без нього.
+   * The action only READS what is saved (Validate, Export): unsaved data does not block it -
+   * it works on the saved data, and the operator sees a warning (AN-28 P2-1).
+   * Only actions that change state or data are blocked: there a lost value
+   * would be submitted without it.
    */
   readonly readOnly?: boolean;
 }
 
 /**
- * Пояснює, чому незбережене не збереглося.
+ * Explains why the unsaved data was not saved.
  *
- * ⛔ AN-28 P2-1: раніше - один загальний тост через 3 с тиші. Тепер утримана
- * (відхилена сервером) правка називається одразу, з причиною сервера, а сама
- * комірка показується (`revealer`): інакше оператор шукав би її по 91 таблиці.
+ * ⛔ AN-28 P2-1: before - one general toast after 3 s of silence. Now a held
+ * (rejected by the server) edit is named immediately, with the server's reason, and the
+ * cell itself is shown (`revealer`): otherwise the operator would search for it across 91 tables.
  */
 function explainUnsaved(options: WhenEditsSavedOptions): void {
   const held = heldEditLookup?.() ?? null;
@@ -101,11 +101,11 @@ function explainUnsaved(options: WhenEditsSavedOptions): void {
 }
 
 /**
- * Виконує `action` ЛИШЕ після успішного збереження незбереженого. Якщо
- * зберегти не вдалося - дія не виконується (крім `readOnly`), оператор бачить
- * причину, а утримана комірка - підсвічена.
+ * Runs `action` ONLY after the unsaved data is successfully saved. If
+ * saving failed - the action is not run (except `readOnly`), the operator sees
+ * the reason, and the held cell is highlighted.
  *
- * @returns Чи виконано `action`.
+ * @returns Whether `action` was run.
  */
 export async function whenEditsSaved(
   action: () => void,
@@ -124,33 +124,33 @@ export async function whenEditsSaved(
   return false;
 }
 
-/** Дія кнопки: синхронна або проміс (`mutateAsync`) - тоді кнопка зайнята до його кінця. */
+/** Button action: synchronous or a promise (`mutateAsync`) - then the button is busy until it ends. */
 type SettledAction = () => void | Promise<unknown>;
 
 /**
- * Кнопка дії над документом: зайнятість і single-flight на ВЕСЬ шлях
- * «зберегти набране -> дія» (AN-28 P2-2).
+ * Document action button: busy state and single-flight for the WHOLE path
+ * "save what was typed -> action" (AN-28 P2-2).
  *
- * ⛔ Що ламалося. `whenEditsSaved` триває кадр + оберт PATCH (до 3 с), а
- * `loading={mutation.isPending}` у цей час - false: мутація ще не почалась.
- * Кнопка лишалась активною без жодної ознаки роботи, і другий клік ставив у
- * чергу другий Submit/Approve/Apply/експорт (журнал зонда: flush, flush,
+ * ⛔ What was broken. `whenEditsSaved` lasts a frame + a PATCH round trip (up to 3 s), and
+ * `loading={mutation.isPending}` during that time is false: the mutation has not started yet.
+ * The button stayed active with no sign of work, and a second click queued a
+ * second Submit/Approve/Apply/export (probe log: flush, flush,
  * POST submit, POST submit).
  *
- * ⚠ Захист СИНХРОННИЙ (`useRef`), не через стан React: `disabled` настає лише
- * на наступному рендері, а подвійний клік встигає раніше (той самий урок, що
- * `recalculateInFlight` у `SheetActions`). `settling` - для показу (`loading`).
+ * ⚠ The guard is SYNCHRONOUS (`useRef`), not via React state: `disabled` takes effect only
+ * on the next render, and a double click gets in earlier (the same lesson as
+ * `recalculateInFlight` in `SheetActions`). `settling` is for display (`loading`).
  *
- * ⚠ Якщо дія повертає проміс (`mutateAsync`), зайнятість тримається до його
- * кінця: між «збережено» і `isPending` мутації інакше лишалась би щілина.
- * Відмову промісу показує сама мутація (`onError`); тут вона лише гаситься.
+ * ⚠ If the action returns a promise (`mutateAsync`), the busy state is held until it
+ * ends: otherwise there would be a gap between "saved" and the mutation's `isPending`.
+ * The promise's failure is shown by the mutation itself (`onError`); here it is only swallowed.
  *
- * @param busy Зовнішня зайнятість (мутація вже летить) - клік ігнорується.
+ * @param busy External busy state (the mutation is already in flight) - the click is ignored.
  */
 export function useSettledAction(busy = false): {
-  /** Іде збереження набраного або сама дія. */
+  /** Saving of what was typed or the action itself is in progress. */
   readonly settling: boolean;
-  /** Запускає `action` після збереження; повторний виклик, доки триває попередній, - нічого. */
+  /** Runs `action` after saving; a repeated call while the previous one is in progress does nothing. */
   readonly run: (action: SettledAction, options?: WhenEditsSavedOptions) => void;
 } {
   const [settling, setSettling] = useState(false);
@@ -182,11 +182,11 @@ export function useSettledAction(busy = false): {
 }
 
 /**
- * ✎ UI-14: показує першу утриману (відхилену сервером) правку — посилання
- * «Show» у стані збереження над сітками. Повтор збереження лишається кнопкою
- * сітки «Retry save» (`DocumentGrid.tsx`), тут лише перехід до неї.
+ * ✎ UI-14: shows the first held (rejected by the server) edit - the link
+ * "Show" in the saving state above the grids. Retrying the save stays the grid's
+ * "Retry save" button (`DocumentGrid.tsx`), here only the jump to it.
  *
- * @returns Чи було що показати.
+ * @returns Whether there was anything to show.
  */
 export function revealFirstHeldEdit(): boolean {
   const held = heldEditLookup?.() ?? null;

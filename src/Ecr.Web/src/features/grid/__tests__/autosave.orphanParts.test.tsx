@@ -9,11 +9,11 @@ import { PatchCellsMaxCells } from '../patchParts';
 import { pendingSlice, putPendingEdits, resetPending } from '../pendingStore';
 
 /**
- * PSS-17 / рецензія L10, L1: зріз, чия сітка вже розмонтована (аркуш перемкнули посеред великої вставки), зберігає
- * документ (`saveOrphanSlice`) — і понад стелю сервера теж частинами, а не одним `PATCH`, який сервер відхилив би.
+ * PSS-17 / review L10, L1: a slice whose grid is already unmounted (the sheet was switched in the middle of a large paste) saves
+ * the document (`saveOrphanSlice`) - and above the server ceiling it also does so in parts, not as a single `PATCH` that the server would reject.
  *
- * Мутаційний доказ (не в коміті): у `saveOrphanSlice` замість `saveInParts(versioned, savePart, …)` —
- * `savePart(versioned)` → червоний (один PATCH на 51 000, `422`).
+ * Mutation proof (not in the commit): in `saveOrphanSlice` instead of `saveInParts(versioned, savePart, …)` -
+ * `savePart(versioned)` → red (one PATCH of 51 000, `422`).
  */
 
 vi.mock('@mantine/notifications', async (importOriginal) => {
@@ -83,7 +83,7 @@ describe('PSS-17: безхазяйний зріз понад стелю — ча
   }, 30_000);
 
   it('L2: вихід зі сторінки, доки йде пакет частинами, ЧЕКАЄ на нього довше за звичні 3 с — і йде мовчки, коли все збережено', async () => {
-    // Кожна частина «летить» довше за таймаут виходу (тут 40 мс замість 3 с).
+    // Each part "flies" longer than the exit timeout (here 40 ms instead of 3 s).
     vi.stubGlobal(
       'fetch',
       vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -107,7 +107,7 @@ describe('PSS-17: безхазяйний зріз понад стелю — ча
     }
     putPendingEdits(Table, Period, edits);
 
-    // Те, що кличе `UnsavedGuard` при спробі піти зі сторінки.
+    // What `UnsavedGuard` calls when trying to leave the page.
     const saved = await flushUnsaved(40);
 
     expect(saved).toBe(true);

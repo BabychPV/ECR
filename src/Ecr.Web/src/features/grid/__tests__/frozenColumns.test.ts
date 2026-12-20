@@ -22,7 +22,7 @@ import {
 const text = (width = 140, groupId: number | null = null): FrozenColumnProbe => ({ numeric: false, width, groupId });
 const num = (width = 140, groupId: number | null = null): FrozenColumnProbe => ({ numeric: true, width, groupId });
 
-/** Доповнює ведучі колонки до порога «широка таблиця» (інакше типове закріплення вимкнене). */
+/** Pads the leading columns up to the "wide table" threshold (otherwise the default freeze is off). */
 const wide = (lead: FrozenColumnProbe[], filler: () => FrozenColumnProbe = num): FrozenColumnProbe[] => {
   const probes = [...lead];
   while (probes.length < MinDataColumnsForDefaultFreeze) probes.push(filler());
@@ -35,14 +35,14 @@ describe('defaultFrozenCount: типове закріплення', () => {
     const lead = [text(), text()];
 
     expect(MinDataColumnsForDefaultFreeze).toBe(12);
-    expect(defaultFrozenCount(true, [...lead, ...Array.from({ length: 9 }, () => num())], 260)).toBe(0); // 11 колонок
-    expect(defaultFrozenCount(true, [...lead, ...Array.from({ length: 10 }, () => num())], 260)).toBe(3); // 12 колонок
+    expect(defaultFrozenCount(true, [...lead, ...Array.from({ length: 9 }, () => num())], 260)).toBe(0); // 11 columns
+    expect(defaultFrozenCount(true, [...lead, ...Array.from({ length: 10 }, () => num())], 260)).toBe(3); // 12 columns
     expect(defaultFrozenCount(false, [...lead, ...Array.from({ length: 10 }, () => num())])).toBe(2);
   });
 
   it('колонка підпису + ведучі нечислові колонки до першої числової', () => {
     expect(defaultFrozenCount(true, wide([text(), text(), num(), text()]), 260)).toBe(3);
-    // Без колонки підпису - лише ведучі колонки даних.
+    // Without a label column - only the leading data columns.
     expect(defaultFrozenCount(false, wide([text(), num(), num()]))).toBe(1);
   });
 
@@ -65,20 +65,20 @@ describe('defaultFrozenCount: типове закріплення', () => {
   });
 
   it('закріплена частина не ширша за стелю: надто широкі колонки не закріплюються', () => {
-    // 260 (підпис) + 300 = 560 <= 600, ще 300 вже 860 > 600
+    // 260 (label) + 300 = 560 <= 600, another 300 is already 860 > 600
     expect(defaultFrozenCount(true, wide([text(300), text(300), num()]), 260)).toBe(2);
-    // Одна надширока колонка не вміщується зовсім.
+    // One extra-wide column does not fit at all.
     expect(defaultFrozenCount(true, wide([text(500), num()]), 260)).toBe(1);
   });
 
   it('межа не розрізає групу шапки: відступає до початку групи', () => {
     const probes = wide([text(100, 7), text(100, 7), text(100, 8), text(100, 8), num(100, 9)]);
 
-    expect(defaultFrozenCount(false, probes)).toBe(4); // група 8 ціла (2,3), межа між групами 8 і 9
+    expect(defaultFrozenCount(false, probes)).toBe(4); // group 8 intact (2,3), boundary between groups 8 and 9
     const cut = wide([text(100, 7), text(100, 7), text(100, 8), text(100, 8), text(100, 8), num(100, 9)]);
-    // 4 колонки даних перерізали б групу 8 (2,3 | 4) -> відступ до початку групи 8
+    // 4 data columns would cut group 8 (2,3 | 4) -> retreat to the start of group 8
     expect(defaultFrozenCount(false, cut)).toBe(2);
-    // Група, що охоплює весь пробіг, відступає до нуля колонок даних (лишається лише підпис).
+    // A group covering the whole run retreats to zero data columns (only the label remains).
     expect(defaultFrozenCount(true, wide([text(100, 5), text(100, 5), text(100, 5), text(100, 5), text(100, 5), num()]), 260)).toBe(1);
   });
 
@@ -121,9 +121,9 @@ describe('applyFrozenColumns: pin на перші N колонок', () => {
 
     expect(result.map((c) => c.prop)).toEqual(['a', 'b', 'c', 'd']);
     expect(result.map((c) => c.pin)).toEqual(['colPinStart', 'colPinStart', undefined, undefined]);
-    // Вхідні об'єкти не мутуються.
+    // Input objects are not mutated.
     expect(columns.every((c) => c.pin === undefined)).toBe(true);
-    // Непіднятих колонок не копіюємо.
+    // Columns that were not pinned are not copied.
     expect(result[2]).toBe(columns[2]);
   });
 

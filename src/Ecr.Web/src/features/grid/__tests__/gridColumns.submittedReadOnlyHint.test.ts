@@ -4,11 +4,11 @@ import { gridColumns } from '../DocumentGrid';
 import { NoLocalFlags } from '../cellState';
 
 /**
- * Аудит Етапу 3, лана "Documents core"
- * (`lane3-readonly-cell-after-submit-not-communicated.md`): після Submit
- * комірка без власної серверної причини заборони (`decision.hint`
- * порожній) тепер несе ТЕКСТ, а не лише клас/курсор — читалка екрана й
- * наведення миші мають чути, чому клік нічого не робить.
+ * Stage 3 audit, lane "Documents core"
+ * (`lane3-readonly-cell-after-submit-not-communicated.md`): after Submit
+ * a cell without its own server denial reason (`decision.hint`
+ * empty) now carries TEXT, not just a class/cursor - a screen reader and
+ * mouse hover must say why a click does nothing.
  */
 
 function column(overrides: Partial<ColumnDto> = {}): ColumnDto {
@@ -68,9 +68,9 @@ describe('gridColumns — підказка на комірці, замкнені
   });
 
   it('колонку забороняє ВЛАСНЕ правило (IsReadOnly) — той самий фолбек НЕ додається поверх серверної причини', () => {
-    // ⚠ `readOnly` (грід) тут false: заборона суто структурна
-    // (`ColumnDto.isReadOnly`), сервер уже пояснює причину через
-    // `decision.hint` — додавати ще й "sheet submitted" було б брехнею.
+    // ⚠ `readOnly` (grid) here is false: the denial is purely structural
+    // (`ColumnDto.isReadOnly`), the server already explains the reason via
+    // `decision.hint` - adding "sheet submitted" as well would be a lie.
     const withReadOnlyColumn = slice({ columns: [column({ isReadOnly: true })] });
     const columns = gridColumns(withReadOnlyColumn, false, NoLocalFlags, {}, noRequiredInput);
 

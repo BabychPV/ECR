@@ -9,19 +9,19 @@ import { DocumentGrid } from '../DocumentGrid';
 import { renderKeepMounted } from '@/test/closedDialogProbe';
 
 /**
- * B149, група «null-захист в обробнику»: підтвердження правки поза вікном доступу (`ФВ-2.16`) — одиничне
- * («confirm edit») і пакетне («batch confirm») — після закриття (діалог ще в DOM) не застосовує правку вдруге.
+ * B149, group "null guard in the handler": confirming an edit outside the access window (`ФВ-2.16`) — single
+ * ("confirm edit") and batch ("batch confirm") — after closing (the dialog is still in the DOM) does not apply the edit a second time.
  *
- * Кнопка діалогу запиту сама не шле: вона позначає комірки «підтверджено» (`markConfirmed`) і застосовує
- * правку, а `PATCH` будує автозбереження. Тому зонд рахує ОБИДВА наслідки: виклики `markConfirmed` (скільки
- * разів обробник справді спрацював) і `PATCH` на сервер.
+ * The request dialog button does not send by itself: it marks the cells "confirmed" (`markConfirmed`) and applies
+ * the edit, while `PATCH` is built by autosave. So the probe counts BOTH consequences: `markConfirmed` calls (how many
+ * times the handler really fired) and `PATCH` to the server.
  *
- * Зонд (справжня сітка із заглушкою RevoGrid, `keepMountedModalsTheme`): «Proceed» → діалог закрито → клік по
- * «Proceed» закритого діалогу. ЗАКРИТО: `onConfirmEdit` — `if (confirmRequest === null) return`;
- * `onConfirmBatch` — `request?.apply()` на `null`. Один `markConfirmed`, один `PATCH`.
+ * Probe (a real grid with a RevoGrid stub, `keepMountedModalsTheme`): "Proceed" → dialog closed → click on
+ * "Proceed" of the closed dialog. CLOSED: `onConfirmEdit` — `if (confirmRequest === null) return`;
+ * `onConfirmBatch` — `request?.apply()` on `null`. One `markConfirmed`, one `PATCH`.
  *
- * ⚠ Очікування — справжній час (дебаунс автозбереження 500 мс), як у `DocumentGrid.batchConfirm.test.tsx`:
- * результат від таймінгу не залежить, лише чекає, доки автозбереження відпрацює.
+ * ⚠ Waiting is real time (autosave debounce 500 ms), as in `DocumentGrid.batchConfirm.test.tsx`:
+ * the result does not depend on timing, it only waits until autosave has run.
  */
 
 vi.mock('@/features/grid/confirmedEdits', async (importOriginal) => {
@@ -159,7 +159,7 @@ async function proceedTwice(trigger: string): Promise<void> {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  // Клік по «Proceed» діалогу, що закрився: вузол на місці.
+  // Click on "Proceed" of a dialog that closed: the node is in place.
   expect(proceed.isConnected).toBe(true);
   fireEvent.click(proceed);
   await wait(900);

@@ -6,11 +6,11 @@ import { buildRequest, useCellPatch } from '../useCellPatch';
 import type { PatchCellsResponse } from '@/api/types';
 
 /**
- * Видимий стан збереження (`B-35`, `#38`).
+ * Visible save state (`B-35`, `#38`).
  *
- * ⛔ D-134: мовчазне автозбереження — небезпека, а не зручність. Ці тести
- * доводять, що `status` справді проходить `saving → saved`/`error`, а не
- * лише що `patch()` не падає.
+ * ⛔ D-134: silent autosave is a danger, not a convenience. These tests
+ * prove that `status` really goes through `saving → saved`/`error`, and not
+ * merely that `patch()` does not throw.
  */
 
 function respond(body: unknown, status = 200): void {
@@ -50,8 +50,8 @@ describe('useCellPatch — видимий індикатор', () => {
       pending = result.current.patch(buildRequest(700, 202609, []));
     });
 
-    // ⚠ Синхронно після виклику: оператор має бачити «зберігається», а не
-    // дізнатися про це вже по факту завершення запиту.
+    // ⚠ Synchronously after the call: the operator must see "saving", not
+    // learn about it only after the request has finished.
     expect(result.current.status).toBe('saving');
 
     await act(async () => {

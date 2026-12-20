@@ -8,12 +8,12 @@ import { pendingSlice, resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * `X2-03`: правки зі вставки й Undo/Redo не несли позначки `text` (`G1-06`), яку ставить
- * лише `captureEdit`. Для текстової колонки (`0012` — код, а не число 12) підтвердження
- * «це надіслано» (`wasSent`) тоді зводило `0012` і `12` до одного числа: нове введення
- * `0012` поверх надісланого `12` вважалося вже збереженим і мовчки зникало.
+ * `X2-03`: edits from paste and Undo/Redo did not carry the `text` mark (`G1-06`), which is set
+ * only by `captureEdit`. For a text column (`0012` is a code, not the number 12) the confirmation
+ * "this was sent" (`wasSent`) then reduced `0012` and `12` to one number: a new input
+ * `0012` over a sent `12` was considered already saved and silently disappeared.
  *
- * ⚠ PATCH не відповідає ніколи — правка лишається в сховищі, предмет перевірки саме вона.
+ * ⚠ PATCH never responds — the edit stays in the store, and that is the subject of the check.
  */
 vi.mock('@/features/grid/autosave', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/grid/autosave')>();
@@ -122,7 +122,7 @@ describe('DocumentGrid: позначка text на правках вставки
       fireEvent.paste(screen.getByTestId('revogrid-stub'), { clipboardData: { getData: () => '0012' } });
     });
 
-    // ⛔ Мутація: прибрати `text` у вставці — тут буде `undefined`.
+    // ⛔ Mutation: remove `text` in paste — here it will be `undefined`.
     expect(pendingSlice(1, 202609).get('r1:C1')?.text).toBe(true);
   });
 
@@ -144,7 +144,7 @@ describe('DocumentGrid: позначка text на правках вставки
 
     const undone = pendingSlice(1, 202609).get('r1:C1');
     expect(undone?.value).toBe('A-1');
-    // ⛔ Мутація: прибрати `text` в `applyHistory` — тут буде `undefined`.
+    // ⛔ Mutation: remove `text` in `applyHistory` — here it will be `undefined`.
     expect(undone?.text).toBe(true);
   });
 });

@@ -7,12 +7,12 @@ import { denyText } from './permissions';
 import { followRecalculation } from './useCellPatch';
 
 /**
- * Текст відмови додавання рядка за правом (`403 ECR-ACCS-0403.addRowDenied`) — причина мовою
- * інтерфейсу, а не сирим кодом («InsufficientGrantLevel», D9 приймальної Land 12.10).
+ * The text of an add-row denial by permission (`403 ECR-ACCS-0403.addRowDenied`) - the reason in the
+ * interface language, not a raw code ("InsufficientGrantLevel", D9 of the Land acceptance 12.10).
  *
- * ⚠ Сервер кладе в `reason` лише назву причини (`EditDenyReason`); текст бере каталог за тим самим
- * `deny.<Причина>`, що й підказка сірої комірки (`denyText`). Невідома причина чи немає ключа — `null`,
- * і відмову показує звичайний `showApiError`.
+ * ⚠ The server puts only the reason name (`EditDenyReason`) into `reason`; the text is taken by the catalog by the same
+ * `deny.<Reason>` as the grey-cell hint (`denyText`). Unknown reason or no key - `null`,
+ * and the denial is shown by the ordinary `showApiError`.
  */
 export function addRowDenialText(error: unknown): string | null {
   if (!(error instanceof EcrApiError) || error.problem.errorCode !== 'ECR-ACCS-0403') return null;
@@ -38,25 +38,25 @@ function showAddRowError(error: unknown): void {
   showErrorText(text);
 }
 
-/** Скільки разів додавання рядка повторюється саме після минущої зайнятості (Y7-03). */
+/** How many times adding a row is retried precisely after a transient busy state (Y7-03). */
 export const AddRowBusyRetries = 2;
 
 /**
- * Чи повторювати додавання рядка (Y7-03, клієнтська частина).
+ * Whether to retry adding a row (Y7-03, client part).
  *
- * ⛔ Додавання рядка бере спільне блокування аркуша, як і збереження комірок: поки аркуш подається,
- * сервер відповідає `409 ECR-DOC-4091 sheetBeingSubmitted` і НІЧОГО не записує. Для комірок такий збій
- * повторює автозбереження (`scheduleBusyRetry`), а кнопка «Додати рядок» лишалась без повтору: людина бачила
- * червоний тост на відмову, яка минає сама за секунди.
+ * ⛔ Adding a row takes the shared sheet lock, like saving cells: while the sheet is being submitted,
+ * the server answers `409 ECR-DOC-4091 sheetBeingSubmitted` and writes NOTHING. For cells such a failure
+ * is retried by autosave (`scheduleBusyRetry`), while the "Add row" button stayed without a retry: the person saw
+ * a red toast for a denial that passes by itself in seconds.
  *
- * ⚠ Лише `isTransientBusy` (нічого не записано, повтор безпечний): `ECR-ROW-0409` (стеля рядків, дублікат
- * ключа) і решта 4xx повторенням не вилікуються й не повторюються.
+ * ⚠ Only `isTransientBusy` (nothing was written, retry is safe): `ECR-ROW-0409` (row ceiling, duplicate
+ * key) and the other 4xx are not cured by repetition and are not retried.
  */
 export function shouldRetryAddRow(failureCount: number, error: unknown): boolean {
   return error instanceof EcrApiError && error.isTransientBusy && failureCount < AddRowBusyRetries;
 }
 
-/** Відступ перед повтором: не менший за `Retry-After` сервера, інакше 1 с, 2 с. */
+/** Delay before a retry: not less than the server's `Retry-After`, otherwise 1 s, 2 s. */
 export function addRowRetryDelayMs(failureCount: number, error: unknown): number {
   const advised = error instanceof EcrApiError ? (error.problem.retryAfterSeconds ?? 0) * 1000 : 0;
 
@@ -64,15 +64,15 @@ export function addRowRetryDelayMs(failureCount: number, error: unknown): number
 }
 
 /**
- * Додавання рядка динамічної таблиці (`ФВ-3.2`).
+ * Adding a row to a dynamic table (`ФВ-3.2`).
  *
- * ⛔ До аудиту цієї дії в інтерфейсі не було зовсім: ендпоінт існував і
- * працював, а динамічна таблиця лишалася порожньою назавжди — рядок у неї
- * не міг додати ніхто (`A7-39`).
+ * ⛔ Before the audit of this action there was no UI for it at all: the endpoint existed and
+ * worked, but a dynamic table stayed empty forever - nobody
+ * could add a row to it (`A7-39`).
  *
- * ⚠ Ключ не задається: сервер видає GUID у форматі `N`. Просити ключ у
- * користувача означало б віддати йому ідентичність рядка, на яку
- * посилаються формули й аудит.
+ * ⚠ The key is not set: the server issues a GUID in `N` format. Asking the
+ * user for a key would mean handing over the row identity that
+ * formulas and audit refer to.
  */
 export function useAddRow(
   documentId: number,
@@ -88,8 +88,8 @@ export function useAddRow(
         method: 'POST',
         body: JSON.stringify({ tableInstanceId, rowKey: null } satisfies CreateRowRequest),
       }),
-    // ✎ SHEETNAME (борг 09.11): новий рядок з колонкою SHEETNAME() отримує задачу формул — сітка стежить за нею
-    // тим самим шляхом, що й після PATCH/видалення (`followRecalculation`), і оновлює зріз, коли назва порахована.
+    // ✎ SHEETNAME (debt 09.11): a new row with a SHEETNAME() column gets a formula task - the grid follows it
+    // by the same path as after PATCH/delete (`followRecalculation`), and updates the slice when the name is computed.
     onSuccess: (response) => {
       const jobId = response.recalculationJobId;
       if (periodKey !== undefined && typeof jobId === 'string' && jobId.length > 0) {
@@ -100,9 +100,9 @@ export function useAddRow(
     retry: shouldRetryAddRow,
     retryDelay: addRowRetryDelayMs,
 
-    // ⚠ Стеля рядків і дублікат ключа приходять як `ECR-ROW-0409` з числом у
-    // тексті: «досягнуто межу динамічних рядків таблиці: 200». Це те, що
-    // людина може зрозуміти й погодити, а «не вдалося» — ні.
+    // ⚠ The row ceiling and a duplicate key arrive as `ECR-ROW-0409` with a number in
+    // the text: "the limit of dynamic table rows has been reached: 200". This is something the
+    // person can understand and agree with, unlike "failed".
     onError: showAddRowError,
   });
 }

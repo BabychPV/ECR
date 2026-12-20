@@ -11,12 +11,12 @@ import {
 import { SheetTables } from '../SheetTables';
 
 /**
- * `ФВ-5.6`: клік по зауваженню веде до таблиці, навіть якщо її сітка ще не
- * змонтована (за 90 таблицями нижче — `SheetTables.tsx`).
+ * `ФВ-5.6`: a click on a finding leads to the table even if its grid is not yet
+ * mounted (behind the 90 tables below — `SheetTables.tsx`).
  *
- * ⚠ `DocumentGrid` підмінений: тут перевіряється рішення аркуша — яку сітку
- * змонтувати, до якого слота прокрутити і КОМУ передати запит комірки.
- * Сам фокус комірки — `DocumentGrid.cellNavigation.test.tsx`.
+ * ⚠ `DocumentGrid` is replaced: this checks the sheet's decision — which grid to
+ * mount, which slot to scroll to and WHO to pass the cell request to.
+ * The cell focus itself is in `DocumentGrid.cellNavigation.test.tsx`.
  */
 const gridProps = new Map<number, CellNavigationRequest | null | undefined>();
 
@@ -48,7 +48,7 @@ function tableFixture(index: number, tableDefId = index): DocumentTableDto {
 
 const tables = Array.from({ length: 91 }, (_, index) => tableFixture(index));
 
-/** Спостерігач, що не повідомляє нічого: «прокрутки не було». */
+/** An observer that reports nothing: "there was no scroll". */
 class SilentObserver {
   observe(): void {}
   unobserve(): void {}
@@ -65,8 +65,8 @@ beforeEach(() => {
   scrolled = [];
   vi.stubGlobal('IntersectionObserver', SilentObserver);
 
-  // jsdom не має `scrollIntoView` (заглушка — `src/test/setup.ts`): шпигун
-  // пише, КУДИ прокрутили.
+  // jsdom has no `scrollIntoView` (stub — `src/test/setup.ts`): the spy
+  // records WHERE it scrolled.
   vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function scrollIntoView(
     this: HTMLElement,
   ) {
@@ -96,7 +96,7 @@ describe('перехід від зауваження до таблиці арк�
 
     act(() => requestCellNavigation({ tableDefId: 80, rowKey: 'r2', columnCode: 'C1' }));
 
-    // ⛔ Саме ця сітка — і лише вона: решта 90 лишаються заглушками.
+    // ⛔ Exactly this grid — and only it: the other 90 stay stubs.
     expect(screen.getByTestId('grid-1080')).toBeDefined();
     expect(document.querySelectorAll('[data-testid^="grid-"]')).toHaveLength(1);
 
@@ -105,7 +105,7 @@ describe('перехід від зауваження до таблиці арк�
 
     expect(gridProps.get(1080)).toMatchObject({ tableDefId: 80, rowKey: 'r2', columnCode: 'C1' });
 
-    // Запит ще живий: його завершить сітка, коли поставить фокус.
+    // The request is still alive: the grid will complete it when it sets focus.
     expect(currentCellNavigation()).not.toBeNull();
   });
 
@@ -135,7 +135,7 @@ describe('перехід від зауваження до таблиці арк�
     expect(scrolled).toHaveLength(0);
     expect(currentCellNavigation()).not.toBeNull();
 
-    // Сторінка перемкнула аркуш — прийшли його таблиці.
+    // The page switched the sheet — its tables arrived.
     view.rerender(
       <MantineProvider>
         <SheetTables

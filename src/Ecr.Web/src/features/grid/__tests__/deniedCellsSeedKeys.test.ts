@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { readSeedSql } from '@/test/seedSql';
 
-/** Живий прохід 10.11: новий ключ банера заборонених комірок — у коді літералом і в сіді трьома мовами. */
+/** Live pass 10.11: the new key of the denied-cells banner - a literal in code and in the seed in three languages. */
 
 const seed = readSeedSql();
 const key = 'grid.deniedCellsSummary';

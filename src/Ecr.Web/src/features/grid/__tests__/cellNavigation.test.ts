@@ -82,8 +82,8 @@ describe('scrollIntoUpperThird (fg6 F13: рядок — у верхній тре
 });
 
 /**
- * Перехід від зауваження перевірки до комірки (`ФВ-5.6`): сховище запиту,
- * координати в сітці, виклик API `revo-grid`.
+ * Navigation from a validation remark to a cell (`ФВ-5.6`): the request store,
+ * grid coordinates, the `revo-grid` API call.
  */
 afterEach(() => {
   const pending = currentCellNavigation();
@@ -109,8 +109,8 @@ describe('сховище запиту переходу', () => {
     expect(second?.tableDefId).toBe(8);
     expect(listener).toHaveBeenCalledTimes(2);
 
-    // ⛔ Сітка першої таблиці доїхала пізніше за другий клік — вона не має
-    // права скасувати перехід, якого людина хоче зараз.
+    // ⛔ The first table's grid arrived later than the second click - it has no
+    // right to cancel the navigation that the person wants now.
     completeCellNavigation(first?.seq ?? -1);
     expect(currentCellNavigation()).toBe(second);
 
@@ -157,7 +157,7 @@ describe('координати адреси в сітці', () => {
   });
 
   it('колонка підпису рядків зсуває x на одиницю праворуч', () => {
-    // ⛔ Без зсуву фокус став би на колонку лівіше за адресу зауваження.
+    // ⛔ Without the shift the focus would land on a column to the left of the remark's address.
     expect(cellCoordinateOf(slice, true, 'r2', 'C3')).toEqual({ x: 3, y: 1 });
   });
 
@@ -208,19 +208,19 @@ describe('прокрутка й фокус через API revo-grid', () => {
     });
     container.append(grid);
 
-    // Глобальна колонка 5 при 3 закріплених - це 3-тя колонка прокручуваного в'юпорту.
+    // Global column 5 with 3 pinned columns is the 3rd column of the scrollable viewport.
     await revealGridCell(container, { x: 5, y: 2 }, 3);
     expect(grid.scrollToCoordinate).toHaveBeenLastCalledWith({ x: 2, y: 2 });
     expect(grid.setCellsFocus).toHaveBeenLastCalledWith({ x: 2, y: 2 }, { x: 2, y: 2 });
 
-    // Глобальна колонка 1 - у закріпленому в'юпорті; по x прокручувати нічого.
+    // Global column 1 is in the pinned viewport; nothing to scroll on x.
     await revealGridCell(container, { x: 1, y: 2 }, 3);
     expect(grid.scrollToCoordinate).toHaveBeenLastCalledWith({ y: 2 });
     expect(grid.setCellsFocus).toHaveBeenLastCalledWith({ x: 1, y: 2 }, { x: 1, y: 2 }, 'colPinStart');
   });
 
-  // ✎ Огляд M4 (4): `scrollToCoordinate` RevoGrid — у ПІКСЕЛЯХ; колонку за межами вікна (M10 з 12) прокручує лише
-  // `scrollToColumnIndex` за індексом в'юпорту rgCol (e2e-stand 45310768143: фокус на M10, а видно M01–M08).
+  // ✎ Review M4 (4): RevoGrid's `scrollToCoordinate` is in PIXELS; a column outside the window (M10 of 12) is scrolled only by
+  // `scrollToColumnIndex` using the rgCol viewport index (e2e-stand 45310768143: focus on M10, but M01-M08 visible).
   it('прокручувана колонка: scrollToColumnIndex з індексом в`юпорту; закріплена — без прокрутки колонки', async () => {
     const container = document.createElement('div');
     const grid = Object.assign(document.createElement('revo-grid'), {
@@ -247,7 +247,7 @@ describe('прокрутка й фокус через API revo-grid', () => {
     const grid = Object.assign(document.createElement('revo-grid'), {
       componentOnReady: vi.fn(() => Promise.resolve()),
       scrollToCoordinate: vi.fn(() => Promise.resolve()),
-      // Перший виклик «скинуто» (scrollLeft лишається 0), другий — прокрутка тримається.
+      // First call "reset" (scrollLeft stays 0), second - the scroll holds.
       scrollToColumnIndex: vi.fn(() => {
         calls += 1;
         if (calls >= 2) viewport.scrollLeft = 300;
@@ -263,8 +263,8 @@ describe('прокрутка й фокус через API revo-grid', () => {
     expect(viewport.scrollLeft).toBe(300);
   });
 
-  // ✎ Огляд b11 (F): перехід торкається КОЖНОГО стрибка (Issues, чат, D-461) — не смикати видиме, не затримувати фокус,
-  // не повертати до старої колонки.
+  // ✎ Review b11 (F): navigation touches EVERY jump (Issues, chat, D-461) - do not jerk the visible area, do not delay focus,
+  // do not return to the old column.
   function revoWithViewport(options: { columnVisible?: boolean; rowVisible?: boolean } = {}) {
     const container = document.createElement('div');
     const viewport = document.createElement('revogr-viewport-scroll');
@@ -303,7 +303,7 @@ describe('прокрутка й фокус через API revo-grid', () => {
     const hidden = revoWithViewport();
     await revealGridCell(hidden.container, { x: 10, y: 30 }, 1);
     expect(hidden.grid.scrollToColumnIndex).toHaveBeenCalledWith(9);
-    // Вертикаль: `scrollToCoordinate({ y })` — теж ПІКСЕЛІ; рядок за індексом — `scrollToRow`.
+    // Vertical: `scrollToCoordinate({ y })` is also PIXELS; a row by index - `scrollToRow`.
     expect(hidden.grid.scrollToRow).toHaveBeenCalledWith(30);
     expect(hidden.grid.scrollToCoordinate).not.toHaveBeenCalled();
   });
@@ -314,7 +314,7 @@ describe('прокрутка й фокус через API revo-grid', () => {
     await revealGridCell(container, { x: 10, y: 0 }, 1);
     expect(Date.now() - started).toBeLessThan(100);
     expect(grid.setCellsFocus).toHaveBeenCalled();
-    // Сторож працює далі у фоні: прокрутку скинуто (scrollLeft 0) — повтор.
+    // The guard keeps working in the background: the scroll was reset (scrollLeft 0) - retry.
     await vi.waitFor(() => expect(grid.scrollToColumnIndex.mock.calls.length).toBeGreaterThanOrEqual(2), { timeout: 2000 });
   });
 

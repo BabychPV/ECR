@@ -1,35 +1,35 @@
 import { useEffect, type RefObject } from 'react';
 
 /**
- * ✎ doc-head-a2 (координатор, full e2e 49869269413: issuesGoToNoPageScroll + sourceChangedAfterApproval): «Go to» / «Show rows»
- * НІКОЛИ не прокручує сторінку, а комірка-ціль мусить бути видна. Сітка `70vh` під високою шапкою A″ виходила за низ вікна, і
- * останні рядки (R40) після прокрутки ВЛАСНОГО в'юпорту сітки лишались під краєм вікна. Тому висота сітки — з доступного місця:
- * весь слот першої таблиці (заголовок, панель, сітка, рядок стану — `SlotChrome`) уміщується у вікно під шапкою, але не вище 70vh
- * і не нижче `GridMinHeight`. Значення — CSS-змінна `--ecr-grid-h` на батьку слотів: її читають сітка (`DocumentGrid`), перший
- * екран великої таблиці (`sliceHeadPreview.css`) і зарезервована висота слота (`TableSlotMinHeight`) — усі три лишаються рівні.
+ * ✎ doc-head-a2 (coordinator, full e2e 49869269413: issuesGoToNoPageScroll + sourceChangedAfterApproval): "Go to" / "Show rows"
+ * NEVER scroll the page, and the target cell must be visible. A `70vh` grid under the tall A" header went past the bottom of the window, and
+ * the last rows (R40) after scrolling the grid's OWN viewport stayed below the window edge. So the grid height comes from the available space:
+ * the whole slot of the first table (header, panel, grid, status bar - `SlotChrome`) fits into the window under the header, but not above 70vh
+ * and not below `GridMinHeight`. The value is the CSS variable `--ecr-grid-h` on the slots' parent: it is read by the grid (`DocumentGrid`), the first
+ * screen of a large table (`sliceHeadPreview.css`) and the reserved slot height (`TableSlotMinHeight`) - all three stay equal.
  */
 export const GridHeightVar = '--ecr-grid-h';
 
-/** Висота сітки: змінна з доступного місця; без неї (стенд, тести) — 70vh, як доти. */
+/** Grid height: a variable from the available space; without it (stand, tests) - 70vh, as before. */
 export const GridHeight = `var(${GridHeightVar}, 70vh)`;
 
-/** Що слот має понад саму сітку (заголовок, панель, рядок стану, проміжки) — те саме, що `+ 160px` у `TableSlotMinHeight`. */
+/** What a slot has beyond the grid itself (header, panel, status bar, gaps) - the same as `+ 160px` in `TableSlotMinHeight`. */
 const SlotChrome = 160;
-/** Запас під слотом до низу вікна. */
+/** Reserve under the slot down to the bottom of the window. */
 const BottomGap = 8;
-/** Найменша висота сітки — щоб на низькому вікні сітка не зникала. */
+/** The smallest grid height - so that the grid does not vanish in a low window. */
 const GridMinHeight = '12rem';
 
-/** Найбільша поправка на обвʼязку, якої не знає `SlotChrome` (поля сторінки, рамка панелі, нижній рядок вкладок). */
+/** The largest correction for the wrapper that `SlotChrome` does not know about (page margins, panel frame, bottom tab row). */
 const MaxExtra = 240;
-/** Найбільше, на скільки сітку можна збільшити проти `SlotChrome` (коли обвʼязка слота менша за припущену). */
+/** The most the grid can be enlarged relative to `SlotChrome` (when the slot wrapper is smaller than assumed). */
 const MaxGrow = 80;
-/** Порожнє місце під вмістом, що лишається, коли сторінка вже не прокручується. */
+/** Empty space under the content that remains when the page no longer scrolls. */
 const TargetSlack = 12;
 
 /**
- * Значення змінної для слота, що починається на `slotTop` px від верху сторінки. `extra` — виміряна поправка: на скільки
- * сторінка вийшла за вікно при `extra = 0` (✎ fx-b82-ui-meds: на 1366×768 обвʼязка слота була на ~45 px більша за `SlotChrome`).
+ * The variable value for a slot starting `slotTop` px from the top of the page. `extra` is the measured correction: by how much the
+ * page overflowed the window at `extra = 0` (✎ fx-b82-ui-meds: at 1366x768 the slot wrapper was ~45 px bigger than `SlotChrome`).
  */
 export function gridHeightFor(slotTop: number, extra = 0): string {
   const top = Math.max(0, Math.round(slotTop));
@@ -39,21 +39,21 @@ export function gridHeightFor(slotTop: number, extra = 0): string {
 }
 
 /**
- * Ставить `--ecr-grid-h` на батька слотів за верхом ПЕРШОГО слота в координатах сторінки (не вікна: прокрутка значення не
- * змінює). Перемір — при зміні розмірів сторінки (шапка виросла/зменшилась) і вікна; змінна пишеться лише коли змінилась.
+ * Sets `--ecr-grid-h` on the slots' parent by the top of the FIRST slot in page coordinates (not window: scrolling does not
+ * change the value). Re-measured on page resize (header grew/shrank) and window resize; the variable is written only when it changed.
  */
 export function useGridFitHeight(firstSlot: () => HTMLElement | null, enabled: boolean, host?: RefObject<HTMLElement | null>): void {
   useEffect(() => {
     if (!enabled) return undefined;
     let frame = 0;
     let applied: { parent: HTMLElement; value: string } | null = null;
-    // Поправка на обвʼязку, яку фіксована `SlotChrome` не покриває: знаходиться вимірюванням реальної прокрутки сторінки.
+    // A correction for the wrapper that the fixed `SlotChrome` does not cover: found by measuring the real page scroll.
     let extra = 0;
     const apply = (): void => {
       const slot = firstSlot();
       const parent = host?.current ?? slot?.parentElement ?? null;
       if (slot === null || parent === null) return;
-      // Режим «на весь екран» (`body[data-sheet-full]`) сам задає висоту сітки: змінна для звичайного виду йому не потрібна.
+      // The "full screen" mode (`body[data-sheet-full]`) sets the grid height itself: the variable for the normal view is not needed there.
       if (document.body.hasAttribute('data-sheet-full')) return;
       const value = gridHeightFor(slot.getBoundingClientRect().top + window.scrollY, extra);
       if (applied !== null && applied.parent === parent && applied.value === value) return;
@@ -61,14 +61,14 @@ export function useGridFitHeight(firstSlot: () => HTMLElement | null, enabled: b
       parent.style.setProperty(GridHeightVar, value);
       applied = { parent, value };
     };
-    // Сторінка все ще вища за вікно, а сітка вища за `GridMinHeight` (тоді прокрутка неминуча) — доважуємо на надлишок. Висота
-    // слота й дерева лінійна від змінної, тож зазвичай одного кроку досить; кроків не більше трьох за вимір.
+    // The page is still taller than the window, and the grid is taller than `GridMinHeight` (so scrolling is unavoidable) - we trim the excess. The slot
+    // and tree height is linear in the variable, so one step is usually enough; no more than three steps per measurement.
     const correct = (): void => {
-      // Лише для сторінки з однією видимою таблицею (передано `host`): стос із багатьох слотів прокручується за задумом.
+      // Only for a page with one visible table (`host` passed): a stack of many slots scrolls by design.
       if (host === undefined) return;
       const root = document.documentElement;
-      // ⚠ Не залежить від того, чи змонтована сітка: слот-заглушка й змонтований слот резервують ту саму висоту (`TableSlotMinHeight`),
-      // тож поправка знаходиться ДО появи сітки і висота слота на монтуванні не міняється (`lazyTables.spec.ts`).
+      // ⚠ Does not depend on whether the grid is mounted: a placeholder slot and a mounted slot reserve the same height (`TableSlotMinHeight`),
+      // so the correction is found BEFORE the grid appears and the slot height does not change on mount (`lazyTables.spec.ts`).
       const floor = parseFloat(getComputedStyle(root).fontSize) * 12 + SlotChrome;
       for (let step = 0; step < 3; step += 1) {
         const overflow = root.scrollHeight - root.clientHeight;
@@ -80,8 +80,8 @@ export function useGridFitHeight(firstSlot: () => HTMLElement | null, enabled: b
           apply();
           continue;
         }
-        // Сторінка не прокручується, але під вмістом лишилось більше порожнього місця, ніж `TargetSlack` (✎ fx-grid-fill-bottom: сітка
-        // мусить доходити до низу вікна) — повертаємо надлишок сітці. Вміст — до низу останнього блоку сторінки.
+        // The page does not scroll, but more empty space remains under the content than `TargetSlack` (✎ fx-grid-fill-bottom: the grid
+        // must reach the bottom of the window) - we return the excess to the grid. Content - down to the bottom of the page's last block.
         const content = document.getElementById('main-content')?.lastElementChild;
         if (content === null || content === undefined) return;
         const slack = root.clientHeight - content.getBoundingClientRect().bottom - TargetSlack;
@@ -101,12 +101,12 @@ export function useGridFitHeight(firstSlot: () => HTMLElement | null, enabled: b
     measure();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedule);
     observer?.observe(document.body);
-    // Висота сторінки може зрости без зміни body (оболонка тримає висоту вікна): стежимо ще й за вмістом і першим слотом.
+    // The page height can grow without a change to body (the shell keeps the window height): we also watch the content and the first slot.
     const main = document.getElementById('main-content');
     if (main !== null) observer?.observe(main);
     const first = firstSlot();
     if (first !== null) observer?.observe(first);
-    // Шапка, сітка й дерево доходять із запізненням — повторні виміри після монтування.
+    // The header, grid and tree arrive late - repeated measurements after mount.
     const late = [600, 1800, 4000].map((delay) => window.setTimeout(schedule, delay));
     window.addEventListener('resize', schedule);
 
