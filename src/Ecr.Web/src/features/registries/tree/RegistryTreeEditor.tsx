@@ -7,29 +7,29 @@ import { useRegistryTree } from './useRegistryTree';
 
 export interface RegistryTreeEditorProps {
   readonly registryCode: string;
-  /** Підпис дерева (aria-label і назва секції) - зазвичай назва довідника. */
+  /** The tree label (aria-label and section name) - usually the registry name. */
   readonly label: string;
-  /** Є право `Registry.EditData` (або грант `Write`) на цей довідник. */
+  /** The `Registry.EditData` right (or a `Write` grant) on this registry is present. */
   readonly canEdit: boolean;
-  /** Форму нового вузла показує сторінка (атрибути довідника - її справа); без неї «Додати» не малюється. */
+  /** The new node form is shown by the page (registry attributes are its business); without it "Add" is not drawn. */
   readonly onAddChild?: ((parent: TreeNode | null, level: TreeLevel) => void) | undefined;
-  /** Кнопку додавання кореня дерева не малювати (її дає сторінка). */
+  /** Do not draw the add-tree-root button (the page provides it). */
   readonly hideAddRoot?: boolean | undefined;
-  /** Додаткові блоки під відомостями вузла (атрибути, «де використано»). */
+  /** Extra blocks under the node details (attributes, "where used"). */
   readonly renderPanelExtra?: ((node: TreeNode) => ReactNode) | undefined;
-  /** Код запису технічний (довідник із `CodeMode = Auto`): у рядках і панелі його не показують. */
+  /** The entry code is technical (a registry with `CodeMode = Auto`): it is not shown in rows and the panel. */
   readonly hideEntryCode?: boolean | undefined;
   readonly selectedId?: TreeNodeId | null | undefined;
   readonly onSelect?: ((id: TreeNodeId | null) => void) | undefined;
-  /** Показується над деревом, коли воно порожнє (без пошукового запиту): способи наповнення. */
+  /** Shown above the tree when it is empty (without a search query): ways to fill it. */
   readonly emptyState?: ReactNode;
 }
 
 /**
- * Редактор дерева довідника, під'єднаний до контракту N1 (`GET hierarchy/tree`, `POST move/retire`).
- * Тонкий шар: дані й дії - `useRegistryTree`, вигляд і клавіатура - `shared/ui/TreeEditor`.
+ * The registry tree editor, connected to the N1 contract (`GET hierarchy/tree`, `POST move/retire`).
+ * A thin layer: data and actions - `useRegistryTree`, look and keyboard - `shared/ui/TreeEditor`.
  *
- * ⚠ Вибір вузла - або керований ззовні (`selectedId`/`onSelect`, напр. з адреси), або внутрішній.
+ * ⚠ Node selection - either controlled from outside (`selectedId`/`onSelect`, e.g. from the address), or internal.
  */
 export function RegistryTreeEditor({
   registryCode,
@@ -53,7 +53,7 @@ export function RegistryTreeEditor({
   const slow = usePendingLoading(tree.isFetching && !tree.isPending);
   const loadingLate = usePendingLoading(tree.isPending);
 
-  // Миттєвий спінер заборонений храповиком ФВ-14.26: перші ~200 мс - порожнє місце, далі - текст «завантаження».
+  // An instant spinner is forbidden by the ratchet ФВ-14.26: the first ~200 ms - an empty place, then - the "loading" text.
   if (tree.isPending && !loadingLate && (tree.error === null || tree.error === undefined)) {
     return <div aria-busy="true" data-testid="tree-pending" />;
   }

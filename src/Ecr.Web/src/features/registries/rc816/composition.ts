@@ -3,38 +3,38 @@ import type { RegistryDefinitionDto, RegistryFieldSaveDto } from '@/api/types';
 import { normalizeUserDecimal } from '@/shared/format/userDecimal';
 
 /**
- * Композиція довідників (`ФВ-8.16`, `D-155`, FEATURE-REGISTRY-TABLES §4.8): поле `Lookup`
- * дочірнього довідника оголошує його рядок ЧАСТИНОЮ батька.
+ * Registry composition (`ФВ-8.16`, `D-155`, FEATURE-REGISTRY-TABLES §4.8): a `Lookup` field
+ * of the child registry declares its row a PART of the parent.
  *
- * ⛔ Усе тут — лише читання опису, який віддає сервер. Правила композиції (одне поле, інший
- * довідник, без кіл, обов'язковість, нетемпоральна дитина) перевіряє
- * `RegistryCompositionRules.Validate`; клієнт попереджає заздалегідь, а не вирішує замість нього.
+ * ⛔ Everything here only reads the description the server returns. The composition rules (one field, another
+ * registry, no cycles, required, non-temporal child) are checked by
+ * `RegistryCompositionRules.Validate`; the client warns in advance, and does not decide in its place.
  */
 
-/** Що робити з частинами, коли видаляють батька. */
+/** What to do with the parts when the parent is deleted. */
 export type ParentDeletePolicy = NonNullable<components['schemas']['ParentDeletePolicy']>;
 
-/** Політики видалення батька в порядку показу; перша — типова на сервері. */
+/** Parent-deletion policies in display order; the first is the server default. */
 export const ParentDeletePolicies: readonly ParentDeletePolicy[] = ['Restrict', 'Cascade'];
 
-/** Зв'язок «дитина → батько» композиції, як його описує `relations[]` дитини. */
+/** The "child → parent" composition link, as the child's `relations[]` describes it. */
 export interface CompositionLink {
-  /** Поле композиції дитини. */
+  /** The child's composition field. */
   readonly fieldCode: string;
-  /** Довідник-батько. */
+  /** The parent registry. */
   readonly parentRegistryDefId: number;
-  /** Код довідника-батька; `null` — сервер не знайшов назви. */
+  /** Parent registry code; `null` — the server did not find a name. */
   readonly parentRegistryCode: string | null;
-  /** Політика видалення батька. */
+  /** Parent-deletion policy. */
   readonly onParentDelete: ParentDeletePolicy;
 }
 
 /**
- * Поле композиції довідника — зв'язок до його батька; `null` — довідник нічия не частина.
+ * The registry's composition field — the link to its parent; `null` — the registry is nobody's part.
  *
- * ⚠ Береться з `relations[]`, а не з `fields[]`: `RegistryFieldDto` ознаки композиції не несе
- * (серверу бракує `fields[].relationKind` — названо у звіті лінії), а зв'язок виду `Composition`
- * сервер будує саме з поля (`RegistryDefinitionHandlers.Relations`).
+ * ⚠ Taken from `relations[]`, not from `fields[]`: `RegistryFieldDto` does not carry the composition flag
+ * (the server lacks `fields[].relationKind` — named in the line's report), and a link of kind `Composition`
+ * is built by the server exactly from the field (`RegistryDefinitionHandlers.Relations`).
  */
 export function compositionOf(definition: Pick<RegistryDefinitionDto, 'relations'>): CompositionLink | null {
   const relation = definition.relations.find(
@@ -50,25 +50,25 @@ export function compositionOf(definition: Pick<RegistryDefinitionDto, 'relations
   };
 }
 
-/** Ознаки композиції нового поля в чернетці конструктора. */
+/** Composition flags of a new field in the constructor draft. */
 export interface CompositionDraft {
-  /** `Composition` — поле робить запис частиною батька; інакше звичайне посилання. */
+  /** `Composition` — the field makes the entry a part of the parent; otherwise an ordinary reference. */
   readonly relationKind?: 'Composition' | null;
-  /** Політика видалення батька; лише для композиції. */
+  /** Parent-deletion policy; only for composition. */
   readonly onParentDelete?: ParentDeletePolicy | null;
 }
 
-/** Чи поле чернетки — композиція. */
+/** Whether the draft field is a composition. */
 export function isComposition(draft: CompositionDraft & { readonly dataType: string }): boolean {
   return draft.dataType === 'Lookup' && draft.relationKind === 'Composition';
 }
 
 /**
- * Частина тіла збереження нового поля, що стосується композиції.
+ * The part of the new-field save body that concerns composition.
  *
- * ⛔ `isRequired: true` для композиції — не вибір форми, а умова сервера
- * (`err.ECR-REG-0422.compositionNotRequired`): частина без батька не видна ніколи. Для решти полів
- * повертаються явні `null` — «звичайне посилання», і наявне значення `isRequired` не чіпається.
+ * ⛔ `isRequired: true` for composition is not a form choice but a server condition
+ * (`err.ECR-REG-0422.compositionNotRequired`): a part without a parent is never visible. For other fields
+ * explicit `null`s are returned — "ordinary reference", and the existing `isRequired` value is not touched.
  */
 export function compositionSave(
   draft: CompositionDraft & { readonly dataType: string },
@@ -82,14 +82,14 @@ export function compositionSave(
   };
 }
 
-/** Ознаки композиції нового поля, прочитані з чернетки сервера. */
+/** Composition flags of a new field, read from the server draft. */
 export function compositionFromSave(field: Pick<RegistryFieldSaveDto, 'relationKind' | 'onParentDelete'>): CompositionDraft {
   return field.relationKind === 'Composition'
     ? { relationKind: 'Composition', onParentDelete: field.onParentDelete ?? 'Restrict' }
     : {};
 }
 
-/** Причина, з якої сервер відмовить у композиції, — ключ тексту. */
+/** The reason the server will refuse the composition — a text key. */
 export type CompositionIssue =
   | 'registries.rc816.issueMoreThanOne'
   | 'registries.rc816.issueTargetSelf'
@@ -97,11 +97,11 @@ export type CompositionIssue =
   | 'registries.rc816.issueNoTarget';
 
 /**
- * Що не так із композицією нового поля — до збереження, словами, а не відмовою `422`.
+ * What is wrong with the new field's composition — before saving, in words, not by a `422` refusal.
  *
- * @param definition Опис довідника, куди додається поле.
- * @param draft Нове поле.
- * @param otherNew Решта нових полів цього сеансу (друге поле композиції серед них — теж порушення).
+ * @param definition The description of the registry the field is added to.
+ * @param draft The new field.
+ * @param otherNew The other new fields of this session (a second composition field among them is a violation too).
  */
 export function compositionIssues(
   definition: Pick<RegistryDefinitionDto, 'id' | 'isTemporal' | 'relations'>,
@@ -121,19 +121,19 @@ export function compositionIssues(
   return issues;
 }
 
-/** Шаблон правила «Сума дочірніх» (`childSum`, FEATURE-REGISTRY-TABLES §6). */
+/** Template of the "Sum of children" rule (`childSum`, FEATURE-REGISTRY-TABLES §6). */
 export interface ChildSumRule {
-  /** Код правила. */
+  /** Rule code. */
   readonly code: string;
-  /** Дочірній довідник. */
+  /** Child registry. */
   readonly child: string;
-  /** Поле дитини, яке сумується. */
+  /** The child field that is summed. */
   readonly field: string;
-  /** Ціль суми — рядком, без втрати знаків. */
+  /** Sum target — as a string, without losing digits. */
   readonly target: string;
-  /** Допуск — рядком. */
+  /** Tolerance — as a string. */
   readonly tolerance: string;
-  /** Рівень порушення. */
+  /** Violation level. */
   readonly severity: string;
 }
 
@@ -144,11 +144,11 @@ function numberParameter(value: unknown): string | null {
 }
 
 /**
- * Активні правила «Сума дочірніх» батька — параметри живого індикатора Σ.
+ * Active "Sum of children" rules of the parent — parameters of the live Σ indicator.
  *
- * ⛔ Вираз правила НЕ розбирається (§6: «вираз правила не розбирається на клієнті»): індикатор
- * читає рівно ті параметри, з яких сервер вираз згенерував (`RegistryRuleTemplates`). Правило з
- * неповними параметрами пропускається — вигадана ціль показала б «✓» там, де сервер скаже інше.
+ * ⛔ The rule expression is NOT parsed (§6: "the rule expression is not parsed on the client"): the indicator
+ * reads exactly the parameters from which the server generated the expression (`RegistryRuleTemplates`). A rule with
+ * incomplete parameters is skipped — an invented target would show "✓" where the server will say otherwise.
  */
 export function childSumRules(definition: Pick<RegistryDefinitionDto, 'rules'>): ChildSumRule[] {
   const rules: ChildSumRule[] = [];
@@ -190,24 +190,24 @@ export function childSumRules(definition: Pick<RegistryDefinitionDto, 'rules'>):
   return rules;
 }
 
-/** Десяткове число без втрати знаків: `units × 10^-scale`. */
+/** A decimal number without losing digits: `units × 10^-scale`. */
 export interface Decimal {
   readonly units: bigint;
   readonly scale: number;
 }
 
-/** Найбільша експонента, яку ще має сенс читати: масштаб `decimal` .NET — 28. */
+/** The largest exponent still worth reading: the scale of .NET `decimal` is 28. */
 const MaxDecimalExponent = 28;
 
 const DecimalPattern =/^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/;
 
 /**
- * Читає число: інваріантний запис сервера (`12.5`, `1E-05`) або введене людиною за правилами
- * сервера (`normalizeUserDecimal`: `12,5`, `1 234,5`). `null` — не число або неоднозначне
- * (`1,234`): Σ не вгадує те, що сервер однаково відхилить.
+ * Reads a number: the server's invariant notation (`12.5`, `1E-05`) or one entered by a person under the
+ * server's rules (`normalizeUserDecimal`: `12,5`, `1 234,5`). `null` — not a number or ambiguous
+ * (`1,234`): Σ does not guess what the server would reject anyway.
  *
- * ⚠ `BigInt`, а не `Number`: склад газу — це десятки значень із шістьма знаками, і Σ у подвійній
- * точності давала б `99.99999999999999` там, де сервер (decimal) рахує рівно `100`.
+ * ⚠ `BigInt`, not `Number`: a gas composition is dozens of values with six digits, and Σ in double
+ * precision would give `99.99999999999999` where the server (decimal) computes exactly `100`.
  */
 export function parseDecimal(raw: string): Decimal | null {
   const read = normalizeUserDecimal(raw);
@@ -218,9 +218,9 @@ export function parseDecimal(raw: string): Decimal | null {
 
   const [, sign = '', whole = '', fraction = '', exponent = '0'] = match;
   if (whole.length === 0 && fraction.length === 0) return null;
-  // ⛔ Експонента лише в межах `decimal` .NET (28 знаків): `1e-100000000` інакше змушувало б на
-  // КОЖЕН рендер Σ рахувати `10n ** 100000000n` (вкладка висне), а ще цифра — `RangeError` у рендері
-  // і межа маршруту розмонтовує редактор з усіма незбереженими правками. Сервер такого не прийме.
+  // ⛔ The exponent only within .NET `decimal` (28 digits): otherwise `1e-100000000` would force
+  // computing `10n ** 100000000n` on EVERY Σ render (the tab hangs), and one more digit is a `RangeError` in render
+  // and the route boundary unmounts the editor with all unsaved edits. The server will not accept such a value.
   if (Math.abs(Number(exponent)) > MaxDecimalExponent) return null;
 
   let units = BigInt(`${whole}${fraction}` || '0');
@@ -238,7 +238,7 @@ function aligned(a: Decimal, b: Decimal): [bigint, bigint, number] {
   return [a.units * 10n ** BigInt(scale - a.scale), b.units * 10n ** BigInt(scale - b.scale), scale];
 }
 
-/** Сума чисел; нечислові й порожні значення не додаються, а рахуються окремо. */
+/** Sum of numbers; non-numeric and empty values are not added but counted separately. */
 export function sumDecimals(values: readonly (string | null | undefined)[]): { sum: Decimal; skipped: number } {
   let sum: Decimal = { units: 0n, scale: 0 };
   let skipped = 0;
@@ -257,7 +257,7 @@ export function sumDecimals(values: readonly (string | null | undefined)[]): { s
   return { sum, skipped };
 }
 
-/** Інваріантний запис числа без зайвих нулів дробу (`100.0002`, `-0.5`, `0`). */
+/** Invariant number notation without extra trailing fraction zeros (`100.0002`, `-0.5`, `0`). */
 export function formatDecimal(value: Decimal): string {
   const negative = value.units < 0n;
   const digits = (negative ? -value.units : value.units).toString().padStart(value.scale + 1, '0');
@@ -267,7 +267,7 @@ export function formatDecimal(value: Decimal): string {
   return negative && text !== '0' ? `-${text}` : text;
 }
 
-/** Чи `|sum − target| ≤ tolerance` — та сама межа, що в згенерованому виразі (`<=`). */
+/** Whether `|sum − target| ≤ tolerance` — the same bound as in the generated expression (`<=`). */
 export function withinTolerance(sum: Decimal, target: string, tolerance: string): boolean | null {
   const goal = parseDecimal(target);
   const slack = parseDecimal(tolerance);

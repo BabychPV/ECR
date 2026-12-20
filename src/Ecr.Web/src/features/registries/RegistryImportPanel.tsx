@@ -8,42 +8,42 @@ import { showApiError, showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 
-/** Куди імпортувати. */
+/** Where to import. */
 export interface RegistryImportPanelProps {
-  /** Код довідника, у записи якого імпортують. */
+  /** Code of the registry whose entries are imported into. */
   registryCode: string;
 
-  /** D-211: довідник External — записи лише синком з AF, імпорт недоступний. */
+  /** D-211: External registry — entries only by sync from AF, import unavailable. */
   disabled?: boolean;
 
   /**
-   * Керований режим: власної кнопки немає, вибір файлу відкриває `handleRef.current.pick()` — для
-   * пункту в шапці сторінки (REG-UI 3/3). Звіт перегляду й «Застосувати» лишаються тут.
+   * Managed mode: no own button, file choice opens `handleRef.current.pick()` — for
+   * an item in the page header (REG-UI 3/3). The preview report and "Apply" stay here.
    */
   hideButton?: boolean;
   handleRef?: Ref<RegistryImportHandle>;
 }
 
-/** Що панель віддає назовні в керованому режимі. */
+/** What the panel exposes outward in managed mode. */
 export interface RegistryImportHandle {
-  /** Відкриває діалог вибору файлу (нічого не робить, якщо імпорт вимкнено). */
+  /** Opens the file-choice dialog (does nothing if import is disabled). */
   pick: () => void;
 }
 
 /**
- * Імпорт записів довідника з CSV (`BE-24`).
+ * Registry entry import from CSV (`BE-24`).
  *
- * ⚠ Патерн той самий, що в `features/import/ImportPanel.tsx` (вибір файлу →
- * обов'язковий перегляд → застосування), АЛЕ це НЕ preview/apply-токен.
- * Контракт — ОДИН ендпоінт із булевим `dryRun`: перший виклик (`dryRun=true`)
- * нічого не записує й повертає звіт для перегляду, другий (`dryRun=false`)
- * повторно надсилає ТОЙ САМИЙ файл — саме тому вибраний `File` лишається в
- * стані компонента між двома викликами, а не токен першої відповіді.
+ * ⚠ The pattern is the same as in `features/import/ImportPanel.tsx` (file choice →
+ * mandatory preview → apply), BUT this is NOT a preview/apply token.
+ * The contract is ONE endpoint with a boolean `dryRun`: the first call (`dryRun=true`)
+ * writes nothing and returns a report for review, the second (`dryRun=false`)
+ * re-sends THE SAME file — which is why the chosen `File` stays in the
+ * component state between the two calls, not the token of the first response.
  *
- * ⛔ Усе-або-нічого: хоч одна помилка рядка — і сервер не записав нічого,
- * навіть якщо `dryRun=false`. Кнопка «Застосувати» недоступна, доки в звіті
- * перегляду є хоч одна помилка (`blocked` нижче) — так само, як `ImportPanel`
- * блокує застосування при конфліктах чи відхиленнях.
+ * ⛔ All or nothing: if even one row has an error, the server writes nothing,
+ * even with `dryRun=false`. The "Apply" button is unavailable while the preview
+ * report has even one error (`blocked` below) — just as `ImportPanel`
+ * blocks applying on conflicts or rejections.
  */
 export function RegistryImportPanel({
   registryCode,
@@ -66,10 +66,10 @@ export function RegistryImportPanel({
   const [file, setFile] = useState<File | null>(null);
   const [report, setReport] = useState<RegistryEntryImportReport | null>(null);
 
-  // ⛔ L9-44: довідник, ДО якого перевірено файл. Панель живе далі, коли на
-  // сторінці обирають інший довідник (`registryCode` міняється без перемонтування),
-  // і без цієї прив'язки «Застосувати» слало файл, перевірений проти одного
-  // довідника, у записи іншого. Звіт чужого довідника не показується.
+  // ⛔ L9-44: the registry the file was checked AGAINST. The panel lives on when
+  // another registry is chosen on the page (`registryCode` changes without remounting),
+  // and without this binding "Apply" sent a file checked against one
+  // registry into the entries of another. A report of a foreign registry is not shown.
   const [target, setTarget] = useState<string | null>(null);
   const reviewed = report !== null && target === registryCode ? report : null;
 
@@ -77,8 +77,8 @@ export function RegistryImportPanel({
     mutationFn: ({ code, selected }: { code: string; selected: File }) =>
       importRegistryEntries(code, selected, true),
     onSuccess: (result, { code, selected }) => {
-      // ⚠ Файл запам'ятовується РАЗОМ зі звітом і довідником: «Застосувати»
-      // надішле саме його і туди ж, а не попросить обрати ще раз.
+      // ⚠ The file is remembered TOGETHER with the report and the registry: "Apply"
+      // will send exactly it and to the same place, and not ask to choose again.
       setTarget(code);
       setFile(selected);
       setReport(result);
@@ -86,29 +86,29 @@ export function RegistryImportPanel({
     onError: showApiError,
   });
 
-  // ⚠ `ФВ-14.26`: спінер на кнопці — лише після 100 мс дії, не з першого кадру.
+  // ⚠ `ФВ-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const previewLoading = usePendingLoading(preview.isPending);
 
   const apply = useMutation({
     mutationFn: () => {
       if (file === null || target !== registryCode) {
-        // Недосяжно з інтерфейсу: кнопка нижче лише в діалозі перевіреного файлу.
+        // Unreachable from the UI: the button below is only in the dialog of a checked file.
         return Promise.reject(new Error('registry import: apply without a file'));
       }
 
-      // ⛔ ТОЙ САМИЙ файл, вдруге: контракт не несе токена першого виклику —
-      // намір підтверджує повторне читання файлу з `dryRun=false`, а не
-      // пред'явлення довіреності.
+      // ⛔ THE SAME file, a second time: the contract does not carry a first-call token —
+      // the intent is confirmed by re-reading the file with `dryRun=false`, not by
+      // presenting a power of attorney.
       return importRegistryEntries(target, file, false);
     },
     onSuccess: async (result) => {
       setReport(result);
       const code = target ?? registryCode;
 
-      // ⚠ `applied` — не те саме, що «запит пройшов»: гонка між переглядом і
-      // застосуванням (хтось інший додав запис із тим самим кодом) лишає
-      // `applied: false` навіть у відповіді `200` на другий виклик. Перелік
-      // перечитується й діалог закривається лише коли справді щось записано.
+      // ⚠ `applied` is not the same as "the request went through": a race between preview and
+      // apply (someone else added an entry with the same code) leaves
+      // `applied: false` even in a `200` response to the second call. The list
+      // is re-read and the dialog closes only when something was really written.
       if (result.applied) {
         await queryClient.invalidateQueries({ queryKey: queryKeys.registries.entries(code) });
         setFile(null);
@@ -127,12 +127,12 @@ export function RegistryImportPanel({
 
   const applyLoading = usePendingLoading(apply.isPending);
 
-  // ⛔ Головна умова блокування: хоч одна помилка рядка в перегляді — сервер
-  // не запише нічого, навіть якщо натиснути «Застосувати». Кнопка нижче має
-  // залишатися недоступною РІВНО за цієї умови.
+  // ⛔ The main blocking condition: even one row error in the preview — the server
+  // will write nothing even if "Apply" is pressed. The button below must
+  // stay unavailable EXACTLY under this condition.
   const blocked = (reviewed?.errors.length ?? 0) > 0;
 
-  // ⚠ Звіт сервера до Y5-07 поля не мав — тоді змін просто не показуємо.
+  // ⚠ The server report had no such field before Y5-07 — then we simply do not show the changes.
   const changes = reviewed?.changes ?? [];
 
   function close(): void {
@@ -142,9 +142,9 @@ export function RegistryImportPanel({
 
   return (
     <>
-      {/* Прихований `input[type=file]` за кнопкою — той самий прийом, що в
-          `ImportPanel.tsx`: рідний елемент дає діалог вибору файлу і працює
-          з клавіатури, кнопка лише натискає його. */}
+      {/* The hidden `input[type=file]` behind the button — the same technique as in
+          `ImportPanel.tsx`: the native element gives the file-choice dialog and works
+          from the keyboard, the button only clicks it. */}
       <input
         ref={picker}
         type="file"
@@ -156,8 +156,8 @@ export function RegistryImportPanel({
           const selected = event.currentTarget.files?.[0];
           if (selected !== undefined) preview.mutate({ code: registryCode, selected });
 
-          // Дозволяє обрати той самий файл удруге: без скидання повторний
-          // вибір не викликає `change`.
+          // Allows choosing the same file a second time: without a reset a repeated
+          // choice does not fire `change`.
           event.currentTarget.value = '';
         }}
       />
@@ -190,10 +190,10 @@ export function RegistryImportPanel({
             </Group>
 
             {blocked && (
-              // ⛔ Застосування заблоковане ЦІЛКОМ, а не «застосуємо решту»:
-              // сервер відповідає тим самим «усе-або-нічого», і імітувати тут
-              // часткове застосування означало б показати успіх там, де
-              // сервер відмовить.
+              // ⛔ Applying is blocked ENTIRELY, not "apply the rest":
+              // the server answers with the same "all or nothing", and imitating
+              // partial apply here would show success where
+              // the server will refuse.
               <Alert color="statusWarning" title={t('registry.import.blockedTitle')}>
                 {t('registry.import.blockedHint')}
               </Alert>
@@ -218,10 +218,10 @@ export function RegistryImportPanel({
                       <Table.Td>{error.key}</Table.Td>
                       <Table.Td>{error.field ?? '—'}</Table.Td>
 
-                      {/* ⛔ `messageKey` — ключ КАТАЛОГУ клієнта, не готовий
-                          текст (аналогічно серверним кодам помилок): рендерити
-                          лише через `t()`. Сирий ключ на екрані виглядав би як
-                          `err.registryImport.duplicateCode` замість речення. */}
+                      {/* ⛔ `messageKey` is a client CATALOG key, not ready
+                          text (like server error codes): render
+                          only via `t()`. A raw key on screen would look like
+                          `err.registryImport.duplicateCode` instead of a sentence. */}
                       <Table.Td>{t(error.messageKey, { ...error.params })}</Table.Td>
                     </Table.Tr>
                   ))}
@@ -229,9 +229,9 @@ export function RegistryImportPanel({
               </Table>
             )}
 
-            {/* ⛔ Y5-07: що саме зміниться в НАЯВНИХ записах — старе й нове значення поля.
-                Excel при збереженні CSV змінює значення сам (провідні нулі, експонента, дати
-                регіональним форматом), і лічильник «оновлено: N» цього не показував. */}
+            {/* ⛔ Y5-07: what exactly will change in EXISTING entries — the old and new field value.
+                Excel changes values itself when saving a CSV (leading zeros, exponent, dates
+                in a regional format), and the "updated: N" counter did not show this. */}
             {changes.length > 0 && (
               <>
                 <Text fw={600} size="sm">

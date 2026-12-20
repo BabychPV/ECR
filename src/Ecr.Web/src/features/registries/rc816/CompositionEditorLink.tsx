@@ -4,11 +4,11 @@ import { Link } from 'react-router-dom';
 import { t } from '@/shared/i18n';
 
 /**
- * Посилання з конструктора довідника на його редактор master-detail (`ФВ-8.16`).
+ * A link from the registry constructor to its master-detail editor (`ФВ-8.16`).
  *
- * ⚠ Показується завжди, а не лише довіднику з частинами: вхідних зв'язків опис не несе, і
- * дізнатися, чи є в довідника частини, можна лише прочитавши сусідів — це робить сама сторінка
- * редактора й чесно каже «частин немає».
+ * ⚠ Always shown, not only for a registry with parts: the description carries no incoming relations, and
+ * to learn whether a registry has parts one can only read its neighbours — the editor page itself does this
+ * and honestly says "no parts".
  */
 export function CompositionEditorLink({ code }: { readonly code: string }): JSX.Element {
   return (

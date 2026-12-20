@@ -1,27 +1,27 @@
 /**
- * Канонічний рядок складеного ключа довідника — клієнтський двійник
+ * The canonical string of a composite registry key — the client twin
  * `src/Ecr.Domain/Services/RegistryKeyNormalizer.cs` (FEATURE-REGISTRY-TABLES
  * §4.2, `D-152`).
  *
- * ⛔ Обидві реалізації проганяються на ОДНІЙ фікстурі
- * `tests/Ecr.TestKit/Fixtures/registry-key-normalization.json`. Розбіжність
- * означала б, що сітка підсвічує дубль, якого сервер не бачить, або мовчить
- * там, де сервер відповість 409.
+ * ⛔ Both implementations are run against ONE fixture
+ * `tests/Ecr.TestKit/Fixtures/registry-key-normalization.json`. A divergence
+ * would mean the grid highlights a duplicate the server does not see, or stays silent
+ * where the server will answer 409.
  *
- * ⚠ Хеш на клієнті навмисно НЕ рахується. Для пошуку дублів у сітці досить
- * порівняти канонічні рядки, а `crypto.subtle.digest` асинхронний і зробив би
- * асинхронною кожну перевірку рядка. Хеш — деталь сховища (`KeyHash
- * binary(32)`); що канонічний рядок клієнта хешується в той самий хеш,
- * перевіряє тест на фікстурі.
+ * ⚠ The hash is deliberately NOT computed on the client. For finding duplicates in the grid it is enough to
+ * compare the canonical strings, while `crypto.subtle.digest` is asynchronous and would make
+ * every row check asynchronous. The hash is a storage detail (`KeyHash
+ * binary(32)`); that the client canonical string hashes to the same hash
+ * is checked by the fixture test.
  */
 
-/** Тип частини — ім'я члена `CellDataType` на сервері. */
+/** Part type — the name of the `CellDataType` member on the server. */
 export type KeyPartType = 'String' | 'Int' | 'Decimal' | 'Bool' | 'Date' | 'Lookup' | 'Unit';
 
 /**
- * Значення частини. Числа — рядком або `bigint`: `decimal(34,16)` і `long`
- * не вміщаються в `number` без втрати знаків. Дата — `yyyy-MM-dd[T…]`.
- * `Lookup`/`Unit` — id цілі. `null`/`undefined` — значення немає.
+ * Part value. Numbers — as a string or `bigint`: `decimal(34,16)` and `long`
+ * do not fit into `number` without losing digits. Date — `yyyy-MM-dd[T…]`.
+ * `Lookup`/`Unit` — the target id. `null`/`undefined` — no value.
  */
 export type KeyPartValue = string | number | bigint | boolean | null | undefined;
 
@@ -30,23 +30,23 @@ export interface KeyPart {
   readonly value: KeyPartValue;
 }
 
-/** Роздільник частин — U+001F (unit separator), як на сервері. */
+/** Part separator — U+001F (unit separator), as on the server. */
 export const KEY_SEPARATOR = String.fromCharCode(0x1f);
 
 /*
- * ⚠ «Пробільний» — за категоріями Unicode (Cc, Zs, Zl, Zp), а не `\s` чи
- * `trim()`: ті вважають пробільним U+FEFF і не вважають U+0085, тобто
- * розходяться з .NET. Роздільник U+001F — теж Cc, тож у значенні він стає
- * пробілом і не склеює дві частини в одну.
+ * ⚠ "Whitespace" is by Unicode categories (Cc, Zs, Zl, Zp), not `\s` or
+ * `trim()`: those consider U+FEFF whitespace and do not consider U+0085, i.e.
+ * they diverge from .NET. The separator U+001F is Cc too, so in a value it becomes
+ * a space and does not glue two parts into one.
  */
 const SPACE_RUN = /[\p{Cc}\p{Zs}\p{Zl}\p{Zp}]+/gu;
 const EDGE_SPACES = /^[\p{Cc}\p{Zs}\p{Zl}\p{Zp}]+|[\p{Cc}\p{Zs}\p{Zl}\p{Zp}]+$/gu;
 
 /*
- * `toUpperCase()` у JavaScript — ПОВНЕ відображення регістру (`ß` → `SS`,
- * `ﬁ` → `FI`), а `ToUpperInvariant` у .NET — просте, символ у символ. Тому
- * результат довший за один символ відкидається. `ı` → `ı`: .NET навмисно не
- * переводить безкрапкове i в `I` в інваріантній культурі.
+ * `toUpperCase()` in JavaScript is a FULL case mapping (`ß` → `SS`,
+ * `ﬁ` → `FI`), while `ToUpperInvariant` in .NET is simple, char to char. So
+ * a result longer than one char is discarded. `ı` → `ı`: .NET deliberately does not
+ * turn a dotless i into `I` in the invariant culture.
  */
 const DOTLESS_I = String.fromCharCode(0x131);
 const INVARIANT_UPPER_EXCEPTIONS: ReadonlyMap<string, string> = new Map([[DOTLESS_I, DOTLESS_I]]);
@@ -57,9 +57,9 @@ const INTEGER = /^-?\d+$/;
 const MAX_EXPONENT = 1000;
 
 /**
- * Канонічний рядок ключа: частини в порядку полів, з'єднані `KEY_SEPARATOR`.
- * `null`, якщо хоч одна частина порожня: такий рядок у перевірку ключа не
- * входить (`D-153`).
+ * The canonical key string: parts in field order, joined by `KEY_SEPARATOR`.
+ * `null` if at least one part is empty: such a row does not
+ * take part in the key check (`D-153`).
  */
 export function canonicalKey(parts: readonly KeyPart[], ignoreCase = true): string | null {
   if (parts.length === 0) throw new RangeError('A key has at least one part.');
@@ -73,7 +73,7 @@ export function canonicalKey(parts: readonly KeyPart[], ignoreCase = true): stri
   return canonical.join(KEY_SEPARATOR);
 }
 
-/** Канонічна форма однієї частини: `тег:значення`; `null` — значення немає. */
+/** The canonical form of one part: `tag:value`; `null` — no value. */
 export function normalizeKeyPart(
   type: KeyPartType,
   value: KeyPartValue,
@@ -104,7 +104,7 @@ export function normalizeKeyPart(
 function text(value: KeyPartValue, ignoreCase: boolean): string | null {
   if (typeof value !== 'string') throw mismatch('String', value);
 
-  // Порядок §4.2: NFC → обрізка → згортання → регістр.
+  // Order per §4.2: NFC → trim → collapse → case.
   let result = value.normalize('NFC').replace(EDGE_SPACES, '');
   result = result.replace(SPACE_RUN, ' ');
 
@@ -121,7 +121,7 @@ function upperInvariant(value: string): string {
   return result;
 }
 
-/** Інваріантний десятковий без хвостових нулів і без експоненти; `-0` → `0`. */
+/** An invariant decimal without trailing zeros and without an exponent; `-0` → `0`. */
 function number(value: KeyPartValue): string {
   let literal: string;
   if (typeof value === 'string') literal = value;
@@ -137,8 +137,8 @@ function number(value: KeyPartValue): string {
   const exponent = Number(match[4] ?? '0');
   if (Math.abs(exponent) > MAX_EXPONENT) throw mismatch('Decimal', value);
 
-  // Цифри без крапки і позиція крапки в них: рядкова арифметика, бо `number`
-  // втратив би знаки `decimal(34,16)`.
+  // Digits without the point and the point position in them: string arithmetic, because `number`
+  // would lose the digits of `decimal(34,16)`.
   let digits = whole + fraction;
   let point = whole.length + exponent;
   const leading = digits.length - digits.replace(/^0+/, '').length;

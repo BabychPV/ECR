@@ -5,31 +5,31 @@ import type { components } from '@/api/schema';
 import type { CreateRegistryDto, RegistryDefDto, RegistryEntryImportReport } from '@/api/types';
 
 /**
- * Скільки записи Lookup-довідника на екрані документа вважаються свіжими: повернення у вкладку раніше не
- * перекачує довідник (до 50 тис. записів), пізніше — один рефетч на фокус.
+ * How long the Lookup registry entries on the document screen count as fresh: returning to the tab earlier does not
+ * re-download the registry (up to 50k entries), later — one refetch on focus.
  *
- * ⛔ AN-108 / P2-04: одна стала для ВСІХ спостерігачів ключа `queryKeys.registries.entries(code)` на сторінці
- * документа (сітка, шапка). TanStack Query рахує свіжість для кожного спостерігача окремо, і фокус-рефетч
- * спрацьовує, якщо застарів хоч один: шапка з дефолтом 30 с зводила 5 хв сітки нанівець.
+ * ⛔ AN-108 / P2-04: one constant for ALL observers of the key `queryKeys.registries.entries(code)` on the document
+ * page (grid, header). TanStack Query computes freshness per observer, and a focus refetch
+ * fires if even one is stale: a header with the 30 s default reduced the grid's 5 min to nothing.
  */
 export const LookupEntriesStaleTimeMs = 5 * 60_000;
 
-/** «Де використовується» — єдина форма `GET /…/usage` (директива №15). */
+/** "Where used" — the single shape of `GET /…/usage` (directive №15). */
 export type UsageResponse = components['schemas']['UsageResponse'];
 
 /*
- * ⛔ Адреса в КОЖНІЙ функції записана повністю, а не збирається з помічника.
- * Сторож `Кожна_дія_сервера_має_споживача_в_інтерфейсі` шукає в коді клієнта
- * саме літерали `/api/v1/…` разом із методом поруч; винесений у помічник
- * префікс зробив би дію «недосяжною з інтерфейсу» для сторожа.
+ * ⛔ The address in EACH function is written in full, not assembled from a helper.
+ * The guard `Кожна_дія_сервера_має_споживача_в_інтерфейсі` looks in the client code for
+ * exactly the literals `/api/v1/…` with the method next to them; a prefix extracted
+ * into a helper would make the action "unreachable from the UI" for the guard.
  */
 
 /**
- * Заводить довідник-контейнер — **без жодного поля** (директива №11, T4).
+ * Creates a registry container — **without a single field** (directive №11, T4).
  *
- * ⛔ Поля заводяться окремою дією, тим самим конструктором, що вже редагує
- * наявний довідник (`ФВ-8.12`): перше поле майже завжди ключове, і це рішення
- * тут ще ніхто не ухвалив.
+ * ⛔ Fields are created by a separate action, by the same constructor that already edits
+ * an existing registry (`ФВ-8.12`): the first field is almost always key, and this decision
+ * nobody has decided yet.
  */
 export function createRegistry(body: CreateRegistryDto): Promise<RegistryDefDto> {
   return apiFetch<RegistryDefDto>('/api/v1/registries', {
@@ -40,36 +40,36 @@ export function createRegistry(body: CreateRegistryDto): Promise<RegistryDefDto>
 }
 
 /**
- * Де використано ВИЗНАЧЕННЯ довідника (`BE-24`): колонки шаблонів, поля
- * сусідніх довідників, речовини методологій, сутності джерел.
+ * Where a registry DEFINITION is used (`BE-24`): template columns, fields
+ * of neighbouring registries, methodology substances, source entities.
  *
- * ⛔ Це інше питання, ніж `entryReferences` нижче: той каже, чому не вдалося
- * прибрати ОДИН запис, а це — що зламається, якщо чіпати довідник цілком.
+ * ⛔ This is a different question from `entryReferences` below: that one says why ONE entry
+ * could not be removed, and this one — what will break if the registry is touched as a whole.
  *
- * ⚠ `total` і довжина `items` — різні числа: перелік обрізаний двадцятьма
- * першими, лічильник чесний.
+ * ⚠ `total` and the length of `items` are different numbers: the list is cut to the twenty
+ * first, the counter is honest.
  */
 export function registryUsage(code: string): Promise<UsageResponse> {
   return apiFetch<UsageResponse>(`/api/v1/registries/${encodeURIComponent(code)}/usage`);
 }
 
 /**
- * Документи, у комірках чи шапці яких стоїть ОДИН запис довідника (ФВ-8.14), — лише видимі читачеві
- * (`Document.View` у проєкті). Вид кожного рядка — `document`; `total` — усі такі документи.
+ * Documents in whose cells or header ONE registry entry stands (ФВ-8.14), — only those visible to the reader
+ * (`Document.View` in the project). The kind of each row is `document`; `total` — all such documents.
  */
 export function registryEntryUsage(code: string, entryId: number): Promise<UsageResponse> {
   return apiFetch<UsageResponse>(`/api/v1/registries/${encodeURIComponent(code)}/entries/${entryId}/usage`);
 }
 
-/** Код відмови «на запис посилаються дані» (`ФВ-8.6`, `ФВ-8.7`). */
+/** Refusal code "data references the entry" (`ФВ-8.6`, `ФВ-8.7`). */
 const ENTRY_IN_USE = 'ECR-REG-0409';
 
 /**
- * Скільки комірок посилається на запис, який відмовилися видаляти.
+ * How many cells reference an entry that was refused deletion.
  *
- * ⛔ Повертає `null`, а не `0`, коли відмова інша або лічильника в ній немає.
- * Нуль тут був би брехнею того самого роду, що «0 зауважень» у документа, який
- * ніколи не перевіряли: він стверджує факт, якого сервер не казав.
+ * ⛔ Returns `null`, not `0`, when the refusal is different or there is no counter in it.
+ * Zero here would be a lie of the same kind as "0 remarks" for a document that was
+ * never checked: it asserts a fact the server did not state.
  */
 export function entryReferences(error: unknown): number | null {
   if (!(error instanceof EcrApiError) || error.problem.errorCode !== ENTRY_IN_USE) {
@@ -81,19 +81,19 @@ export function entryReferences(error: unknown): number | null {
   return typeof references === 'number' ? references : null;
 }
 
-/** Вид посилання на запис і скільки таких посилань (`V-08`). */
+/** The kind of reference to an entry and how many such references there are (`V-08`). */
 interface EntryReferenceKind {
   readonly kind: string;
   readonly count: number;
 }
 
 /**
- * Хто саме посилається на запис, який відмовилися видаляти: комірки, інші
- * записи довідників, константи методологій… (`referenceKinds` у відмові).
+ * Who exactly references an entry whose deletion was refused: cells, other
+ * registry entries, methodology constants… (`referenceKinds` in the refusal).
  *
- * ⛔ V-08: саме число («3 посилання») не каже, куди йти виправляти. Порожній
- * перелік — відмова без розкладу (старий сервер), і тоді екран лишається з
- * самим числом, а не вигадує вид.
+ * ⛔ V-08: the bare number ("3 references") does not say where to go to fix it. An empty
+ * list is a refusal without a breakdown (old server), and then the screen stays with
+ * the number alone and does not invent a kind.
  */
 export function entryReferenceKinds(error: unknown): readonly EntryReferenceKind[] {
   if (!(error instanceof EcrApiError) || error.problem.errorCode !== ENTRY_IN_USE) {
@@ -109,18 +109,18 @@ export function entryReferenceKinds(error: unknown): readonly EntryReferenceKind
 }
 
 /**
- * Імпортує записи довідника з CSV (`BE-24`, крок 3).
+ * Imports registry entries from CSV (`BE-24`, step 3).
  *
- * ⚠ Один ендпоінт на обидва виклики перегляду і застосування: контракт НЕ
- * несе токена прев'ю, як `ImportPanel.tsx` (той документний імпорт), а
- * розрізняє намір самим булевим `dryRun`. Другий виклик підтверджує намір
- * повторним читанням ТОГО САМОГО файлу — токена, який можна пред'явити
- * замість файлу, тут немає взагалі.
+ * ⚠ One endpoint for both the preview and the apply call: the contract does NOT
+ * carry a preview token, unlike `ImportPanel.tsx` (that document import), and
+ * distinguishes the intent by the boolean `dryRun` itself. The second call confirms the intent
+ * by re-reading THE SAME file — there is no token here at all that could be presented
+ * instead of the file.
  *
- * ⛔ Відповідь ЗАВЖДИ `200`: помилки рядків (`RegistryEntryImportReport.errors`)
- * — дані для того, хто імпортує, не HTTP-відмова. `EcrApiError` тут виникає
- * лише на `403`/`404`/`422` (право, довідник, колонки файлу) — до того, як
- * сервер устигає прочитати бодай один рядок даних.
+ * ⛔ The response is ALWAYS `200`: row errors (`RegistryEntryImportReport.errors`)
+ * are data for whoever imports, not an HTTP refusal. `EcrApiError` arises here
+ * only on `403`/`404`/`422` (right, registry, file columns) — before the
+ * server manages to read even one data row.
  */
 export function importRegistryEntries(
   code: string,
@@ -129,8 +129,8 @@ export function importRegistryEntries(
 ): Promise<RegistryEntryImportReport> {
   const form = new FormData();
 
-  // ⚠ Ім'я поля — `file`, як і в `ImportPanel.tsx`: контролер приймає
-  // `IFormFile file`, і будь-яке інше ім'я дає 400 з порожнім тілом.
+  // ⚠ The field name is `file`, as in `ImportPanel.tsx`: the controller accepts
+  // `IFormFile file`, and any other name gives 400 with an empty body.
   form.append('file', file);
 
   return apiFetch<RegistryEntryImportReport>(
@@ -140,30 +140,30 @@ export function importRegistryEntries(
 }
 
 /**
- * Видаляє запис довідника (`ФВ-8.6`, директива №15 `BE-01`).
+ * Deletes a registry entry (`ФВ-8.6`, directive №15 `BE-01`).
  *
- * ⛔ Обробник на сервері існував і не мав в інтерфейсі жодного споживача:
- * видалити запис можна було лише руками в базі.
+ * ⛔ The handler existed on the server and had no consumer in the UI:
+ * an entry could be deleted only by hand in the database.
  *
- * ⚠ `onError` тут НЕМАЄ навмисно. Відмова `ECR-REG-0409` — не аварія, а
- * відповідь по суті: на запис посилаються дані, і правильна наступна дія —
- * закрити його датою (`POST …/validity`), а не повторити той самий запит.
- * Показати це має діалог, який знає про обидві дії; плашка «щось пішло не так»
- * із кнопкою «повторити» підказала б рівно те, що не спрацює.
+ * ⚠ There is deliberately NO `onError` here. The refusal `ECR-REG-0409` is not a failure but
+ * an answer on the merits: data references the entry, and the right next action is to
+ * close it with a date (`POST …/validity`), not to repeat the same request.
+ * This must be shown by a dialog that knows about both actions; a "something went wrong" banner
+ * with a "retry" button would suggest exactly what will not work.
  *
- * ⚠ `code` у шляху не декоративний: сервер звіряє належність запису довіднику
- * і на чужий відповідає `404`.
+ * ⚠ `code` in the path is not decorative: the server checks that the entry belongs to the registry
+ * and answers `404` for a foreign one.
  */
 export function useDeleteRegistryEntry(code: string): UseMutationResult<void, Error, number> {
   const queryClient = useQueryClient();
 
   return useMutation<void, Error, number>({
     /*
-     * ⚠ `handled` — оголошення для страхувальної сітки в `app/queryClient.ts`:
-     * відмову показує діалог, читаючи `remove.error` у рендері
-     * (`RegistriesPage.tsx:98`, `:387`), а не колбек `onError`. Без цього
-     * рядка сітка бачила б зміну без обробника й додала б другий тост поверх
-     * пояснення — рівно те подвоєння, від якого вона й мала стерегти.
+     * ⚠ `handled` is a declaration for the safety net in `app/queryClient.ts`:
+     * the refusal is shown by the dialog, reading `remove.error` in render
+     * (`RegistriesPage.tsx:98`, `:387`), not the `onError` callback. Without this
+     * line the net would see a mutation without a handler and add a second toast on top of
+     * the explanation — exactly the duplication it was meant to guard against.
      */
     meta: { handled: true },
     mutationFn: (entryId: number) =>

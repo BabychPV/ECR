@@ -1,14 +1,14 @@
 import type { RegistryEntryDto } from '@/api/types';
 
 /**
- * Підписи записів Lookup-переліку для піклера (комірка сітки, поле шапки).
+ * Labels of Lookup list entries for the picker (a grid cell, a header field).
  *
- * Звичайний довідник - `entry.display`. Піклер ГРУПИ типів дозволів (`PRMG_*`) віддає записи з `typeCode`/`typeName`:
- * номер дозволу унікальний лише в межах типу, тож у переліку з кількох типів підпис - «номер — тип». Якщо й так
- * збігаються (той самий номер і тип, різний початок чинності - перевидані дозволи), до підпису додається
- * «(початок чинності)», щоб людина відрізнила їх.
+ * An ordinary registry - `entry.display`. The permit TYPE GROUP picker (`PRMG_*`) returns entries with `typeCode`/`typeName`:
+ * a permit number is unique only within a type, so in a list of several types the label is "number — type". If even so
+ * they coincide (the same number and type, a different validity start - reissued permits), the label gets
+ * "(validity start)" appended, so that a person tells them apart.
  *
- * ⚠ Запис без `typeName`/`typeCode` лишається `display` як є: поведінка звичайних довідників і шапок не змінюється.
+ * ⚠ An entry without `typeName`/`typeCode` stays `display` as is: the behaviour of ordinary registries and headers does not change.
  */
 function typeOf(entry: RegistryEntryDto): string {
   const name = entry.typeName?.trim() ?? '';
@@ -18,7 +18,7 @@ function typeOf(entry: RegistryEntryDto): string {
 }
 
 function build(entries: readonly RegistryEntryDto[]): ReadonlyMap<number, string> {
-  // ОДИН прохід по записах (довідник - до 50 тис.; `rowIndex.test` лічить звернення): далі працюємо зі знімком.
+  // ONE pass over the entries (a registry - up to 50k; `rowIndex.test` counts accesses): then we work with a snapshot.
   const items: { id: number; label: string; typed: boolean; validFrom: string | null }[] = [];
   const seen = new Map<string, number>();
   const result = new Map<number, string>();
@@ -31,7 +31,7 @@ function build(entries: readonly RegistryEntryDto[]): ReadonlyMap<number, string
   }
 
   for (const item of items) {
-    // Перший запис з тим самим id виграє - як у `find()`.
+    // The first entry with the same id wins - as in `find()`.
     if (result.has(item.id)) continue;
     const ambiguous = item.typed && (seen.get(item.label) ?? 0) > 1 && item.validFrom !== null;
     result.set(item.id, ambiguous ? `${item.label} (${item.validFrom ?? ''})` : item.label);
@@ -42,7 +42,7 @@ function build(entries: readonly RegistryEntryDto[]): ReadonlyMap<number, string
 
 const cache = new WeakMap<readonly RegistryEntryDto[], ReadonlyMap<number, string>>();
 
-/** Підписи записів за id (id записів унікальні). Мемоїзовано за масивом: довідник на тисячі записів не перебудовується. */
+/** Entry labels by id (entry ids are unique). Memoized by the array: a registry of thousands of entries is not rebuilt. */
 export function entryLabelsOf(entries: readonly RegistryEntryDto[]): ReadonlyMap<number, string> {
   const known = cache.get(entries);
   if (known !== undefined) return known;

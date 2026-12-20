@@ -16,17 +16,17 @@ import type { RegistryField } from './rowModel';
 
 const DateInput = lazy(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }));
 
-/** Журнал змін запису (RT-15) — окремим чанком, лише коли відкрили вкладку «Історія». */
+/** The entry change log (RT-15) — a separate chunk, only when the "History" tab is opened. */
 const EntryHistoryLog = lazy(() => import('./EntryHistoryLog'));
 
-// ✎ D-132: `entryPanelId` — у `./entryPanel`: сторінка даних читає `?panel=` без цього модуля (шторка лінива).
+// ✎ D-132: `entryPanelId` is in `./entryPanel`: the data page reads `?panel=` without this module (the drawer is lazy).
 export { entryPanelId };
 
 /**
- * Кінець обраного дня за місцевим часом як момент UTC — `asOfUtc` для «значень станом на».
+ * The end of the chosen day in local time as a UTC moment — `asOfUtc` for "values as of".
  *
- * ⚠ Кінець дня, а не північ: «станом на 27 вересня» читається як «якими вони були того дня»,
- * тобто з усіма правками, зробленими 27-го.
+ * ⚠ The end of the day, not midnight: "as of 27 September" reads as "what they were on that day",
+ * i.e. with all edits made on the 27th.
  */
 export function endOfLocalDayUtc(day: Date): string {
   return new Date(day.getFullYear(), day.getMonth(), day.getDate(), 23, 59, 59, 999).toISOString();
@@ -41,24 +41,24 @@ export interface EntryDrawerProps {
 }
 
 /**
- * Шторка запису (§8.5): подробиці, журнал змін і значення «станом на» момент системного часу.
+ * The entry drawer (§8.5): details, change log and values "as of" a system time moment.
  *
- * Вкладка «Історія» — журнал змін (хто, коли, що, «було» → «стало»; `GET …/entries/{id}/history`,
- * RT-15), а під ним — значення запису станом на обраний день (`GET …/rows?asOfUtc=`) поруч із
- * поточними.
+ * The "History" tab is the change log (who, when, what, "was" → "became"; `GET …/entries/{id}/history`,
+ * RT-15), and below it — the entry values as of the chosen day (`GET …/rows?asOfUtc=`) next to
+ * the current ones.
  */
 export function EntryDrawer({ registry, row, fields, asOf, readOnly }: EntryDrawerProps): JSX.Element {
   const queryClient = useQueryClient();
-  // D-212: нетемпоральний довідник не має календарної чинності — полів дат і дії «Чинність» немає.
+  // D-212: a non-temporal registry has no calendar validity — no date fields and no "Validity" action.
   const temporal = registry.isTemporal || asOf !== null;
   const [day, setDay] = useState<Date | null>(null);
   const [editing, setEditing] = useState<'name' | 'validity' | null>(null);
   const [tab, setTab] = useState<string | null>('details');
   const asOfUtc = day === null ? null : endOfLocalDayUtc(day);
 
-  // ⛔ Точний фільтр `id`, а не `q: row.code`: `q` — підрядок коду, назви й текстових полів із
-  // лімітом, і короткий код (`N2`, `C1`) губився за 50 чужими рядками з меншим Id — шторка
-  // казала «запису ще не було», що неправда (L9-08).
+  // ⛔ An exact `id` filter, not `q: row.code`: `q` is a substring of the code, name and text fields with
+  // a limit, and a short code (`N2`, `C1`) got lost behind 50 foreign rows with a smaller Id — the drawer
+  // said "the entry did not exist yet", which is untrue (L9-08).
   const past = useQuery({
     queryKey: rowsKey(registry.code, asOf, `#${String(row.id)}`, asOfUtc),
     queryFn: () =>
@@ -122,8 +122,8 @@ export function EntryDrawer({ registry, row, fields, asOf, readOnly }: EntryDraw
         <Tabs.Panel value="history" pt="md">
           <Stack gap="sm">
             <Text size="sm" fw={600}>{t('registries.entryHistory.title')}</Text>
-            {/* ⚠ Лише на відкритій вкладці: `Tabs` тримає панелі змонтованими, і без умови чанк і запит
-                журналу йшли б на кожне відкриття шторки. */}
+            {/* ⚠ Only on the open tab: `Tabs` keeps panels mounted, and without the condition the chunk and the log request
+                would go on every drawer opening. */}
             {tab === 'history' && (
               <Suspense fallback={<Text size="sm" c="dimmed">{t('common.loading')}</Text>}>
                 <EntryHistoryLog registryCode={registry.code} entryId={row.id} fields={fields} />

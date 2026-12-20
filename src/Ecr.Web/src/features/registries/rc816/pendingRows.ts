@@ -2,33 +2,33 @@ import { normalizeUserDecimal } from '@/shared/format/userDecimal';
 import type { RegistryBatchItem, RegistryBatchResult, RegistryRow } from '../rows/api';
 
 /**
- * Незбережені зміни однієї панелі master-detail (`ФВ-8.16`): рядки з сервера плюс правки,
- * нові й позначені до видалення рядки. Зберігаються ОДНИМ пакетом (`POST …/entries/batch`) —
- * так агрегатне правило «Σ складу = 100» перевіряє стан після всього пакета, а не після кожного
- * рядка (FEATURE-REGISTRY-TABLES §6, «агрегатні правила й поштучний ввід»).
+ * Unsaved changes of one master-detail panel (`ФВ-8.16`): server rows plus edits,
+ * new and marked-for-deletion rows. They are saved as ONE batch (`POST …/entries/batch`) —
+ * so the aggregate rule "composition Σ = 100" checks the state after the whole batch, not after each
+ * row (FEATURE-REGISTRY-TABLES §6, "aggregate rules and row-by-row entry").
  */
 export interface PendingRow {
-  /** Стабільний ключ рядка: `e<id>` для наявного, `clientRowId` для нового. */
+  /** Stable row key: `e<id>` for an existing one, `clientRowId` for a new one. */
   readonly key: string;
-  /** Запис; `null` — новий. */
+  /** The entry; `null` — a new one. */
   readonly id: number | null;
-  /** Код запису; для нового — введений людиною (порожньо — `CodeMode = Auto`). */
+  /** Entry code; for a new one — entered by the person (empty — `CodeMode = Auto`). */
   readonly code: string;
-  /** Назва з сервера. */
+  /** Name from the server. */
   readonly display: string;
-  /** Жетон конкуренції з `GET …/rows`; повертається як `baseVersion`. */
+  /** Concurrency token from `GET …/rows`; returned as `baseVersion`. */
   readonly version: string | null;
-  /** Поточні значення за кодами полів (рядком, як їх віддає сервер). */
+  /** Current values by field codes (as strings, as the server returns them). */
   readonly values: Readonly<Record<string, string>>;
-  /** Значення з сервера — з ними порівнюється правка. */
+  /** Values from the server — the edit is compared with them. */
   readonly original: Readonly<Record<string, string>>;
-  /** Підписи значень з сервера (`Lookup` — назва цілі). */
+  /** Value labels from the server (`Lookup` — the target name). */
   readonly displays: Readonly<Record<string, string>>;
-  /** Позначений до видалення (наявний рядок; новий просто прибирається). */
+  /** Marked for deletion (an existing row; a new one is simply removed). */
   readonly deleted: boolean;
 }
 
-/** Рядок з сервера → рядок панелі без змін. */
+/** A server row → a panel row without changes. */
 export function fromServer(row: RegistryRow): PendingRow {
   const values: Record<string, string> = {};
   const displays: Record<string, string> = {};
@@ -52,13 +52,13 @@ export function fromServer(row: RegistryRow): PendingRow {
 }
 
 /**
- * Новий рядок-частина.
+ * A new part row.
  *
- * ⛔ Поле композиції заповнюється САМЕ — батьком, обраним у панелі вище. Саме цього вимагає
- * `ФВ-8.16`: «редагуються як одна таблиця master-detail без введення ідентифікаторів руками».
+ * ⛔ The composition field is filled in EXACTLY by the parent chosen in the panel above. This is what
+ * `ФВ-8.16`: "edited as one master-detail table without entering identifiers by hand".
  *
- * @param key Ключ рядка на клієнті (`clientRowId` пакета).
- * @param composition Поле композиції і батько; `null` — рядок верхньої панелі.
+ * @param key The client-side row key (the batch `clientRowId`).
+ * @param composition The composition field and the parent; `null` — a row of the top panel.
  */
 export function newRow(key: string, composition: { field: string; parentId: number } | null): PendingRow {
   const values = composition === null ? {} : { [composition.field]: String(composition.parentId) };
@@ -76,40 +76,40 @@ export function newRow(key: string, composition: { field: string; parentId: numb
   };
 }
 
-/** Змінює значення поля рядка. */
+/** Changes a row field value. */
 export function setValue(rows: readonly PendingRow[], key: string, field: string, value: string): PendingRow[] {
   return rows.map((row) => (row.key === key ? { ...row, values: { ...row.values, [field]: value } } : row));
 }
 
-/** Змінює код нового рядка (у наявного код не змінюється). */
+/** Changes the code of a new row (an existing row's code does not change). */
 export function setCode(rows: readonly PendingRow[], key: string, code: string): PendingRow[] {
   return rows.map((row) => (row.key === key && row.id === null ? { ...row, code } : row));
 }
 
-/** Позначає рядок до видалення або знімає позначку; новий рядок прибирається зовсім. */
+/** Marks a row for deletion or removes the mark; a new row is removed entirely. */
 export function toggleDelete(rows: readonly PendingRow[], key: string): PendingRow[] {
   return rows
     .filter((row) => !(row.key === key && row.id === null))
     .map((row) => (row.key === key ? { ...row, deleted: !row.deleted } : row));
 }
 
-/** Поля, значення яких змінено відносно сервера. */
+/** Fields whose values changed relative to the server. */
 export function changedFields(row: PendingRow): string[] {
   const fields = new Set([...Object.keys(row.values), ...Object.keys(row.original)]);
   return [...fields].filter((field) => (row.values[field] ?? '') !== (row.original[field] ?? ''));
 }
 
-/** Чи має рядок незбережену зміну. */
+/** Whether the row has an unsaved change. */
 export function isDirty(row: PendingRow): boolean {
   return row.id === null || row.deleted || changedFields(row).length > 0;
 }
 
-/** Скільки рядків панелі змінено. */
+/** How many panel rows changed. */
 export function dirtyCount(rows: readonly PendingRow[]): number {
   return rows.filter(isDirty).length;
 }
 
-/** Значення числового поля → інваріантний запис (`12,5` → `12.5`); неоднозначне й не число — як є. */
+/** A numeric field value → invariant notation (`12,5` → `12.5`); ambiguous and non-numeric — as is. */
 function sent(field: string, value: string, numeric: ReadonlySet<string>): string {
   if (!numeric.has(field)) return value;
   const read = normalizeUserDecimal(value);
@@ -117,16 +117,16 @@ function sent(field: string, value: string, numeric: ReadonlySet<string>): strin
 }
 
 /**
- * Пакет змін панелі.
+ * The panel change batch.
  *
- * ⚠ Наявний рядок надсилає лише змінені поля («поле, якого немає, не змінюється»), а очищене поле —
- * як `null`: порожній рядок сервер прочитав би як значення. Новий рядок порожніх полів не надсилає.
- * `baseVersion` іде з кожною правкою й видаленням: чужу зміну після відкриття сервер назве
- * `entryChanged`, а не перезапише мовчки.
+ * ⚠ An existing row sends only changed fields ("a field that is absent does not change"), and a cleared field
+ * as `null`: the server would read an empty string as a value. A new row does not send empty fields.
+ * `baseVersion` goes with every edit and deletion: someone else's change after opening is named by the server
+ * `entryChanged`, not silently overwritten.
  *
- * ⚠ Числа (`numeric` — коди полів `Int`/`Decimal`) ідуть інваріантним записом за правилами
- * сервера (`normalizeUserDecimal`): ті самі, що в сітці даних довідника (rc812) і в Σ.
- * Неоднозначне `1,234` іде як є — сервер назве його `valueAmbiguousSeparator` у рядку.
+ * ⚠ Numbers (`numeric` — codes of `Int`/`Decimal` fields) go in invariant notation by the server's
+ * rules (`normalizeUserDecimal`): the same as in the registry data grid (rc812) and in Σ.
+ * The ambiguous `1,234` goes as is — the server will name it `valueAmbiguousSeparator` in the row.
  */
 export function batchItems(rows: readonly PendingRow[], numeric: ReadonlySet<string> = new Set()): RegistryBatchItem[] {
   const items: RegistryBatchItem[] = [];
@@ -167,15 +167,15 @@ export function batchItems(rows: readonly PendingRow[], numeric: ReadonlySet<str
   return items;
 }
 
-/** Помилка рядка пакета, готова до показу. */
+/** A batch row error, ready to show. */
 export interface RowProblem {
-  /** Поле; `null` — рядок цілком. */
+  /** The field; `null` — the whole row. */
   readonly field: string | null;
   readonly messageKey: string;
   readonly params: Readonly<Record<string, string>>;
 }
 
-/** Помилки звіту пакета за ключем рядка. */
+/** Batch report errors by row key. */
 export function problemsByRow(result: RegistryBatchResult | null): Map<string, RowProblem[]> {
   const map = new Map<string, RowProblem[]>();
   for (const row of result?.rows ?? []) {

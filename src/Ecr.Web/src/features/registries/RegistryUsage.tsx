@@ -8,28 +8,28 @@ import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 
 /**
- * Ключ кешу «де використано» довідника.
+ * The "where used" cache key of a registry.
  *
- * ⚠ Тут, а не в `api/queryKeys.ts`: той файл спільний (foundation), а ця
- * вкладка — єдиний споживач. Форма та сама, що в фабриці (`['registries', …]`),
- * тож `queryKeys.registries.all()` інвалідовує й цей запис.
+ * ⚠ Here, not in `api/queryKeys.ts`: that file is shared (foundation), and this
+ * tab is the only consumer. The shape is the same as in the factory (`['registries', …]`),
+ * so `queryKeys.registries.all()` invalidates this entry too.
  */
 function registryUsageKey(code: string): readonly ['registries', 'usage', string] {
   return ['registries', 'usage', code] as const;
 }
 
 /**
- * Вкладка «Де використано» конструктора довідника (`BE-24`, директива №15).
+ * The "Where used" tab of the registry constructor (`BE-24`, directive №15).
  *
- * ⛔ Порядок гілок той самий, що в `AsyncBoundary`: `error` → `isPending` →
- * дані. Відмова НЕ є «ніде не використано» (`L10`): на цьому твердженні людина
- * вирішує, що опис можна міняти вільно, і сказати його на відмові запиту —
- * найдорожча з можливих помилок.
+ * ⛔ The branch order is the same as in `AsyncBoundary`: `error` → `isPending` →
+ * data. A refusal is NOT "used nowhere" (`L10`): on that statement the person
+ * decides the description can be changed freely, and saying it on a request refusal is
+ * the most expensive of possible errors.
  *
- * ⚠ `AsyncBoundary` не береться: вона малює власний `<Title order={4}>`, а
- * вкладка стоїть під заголовком сторінки — порядок заголовків
- * (`heading-order`, гейти `a11y`) розірвався б. Той самий вибір, що у вкладці
- * історії.
+ * ⚠ `AsyncBoundary` is not used: it draws its own `<Title order={4}>`, and
+ * the tab stands under the page heading — the heading order
+ * (`heading-order`, the `a11y` gates) would break. The same choice as in the
+ * history tab.
  */
 export function RegistryUsagePanel({ code }: { code: string }): JSX.Element {
   const usage = useQuery({
@@ -49,21 +49,21 @@ export function RegistryUsagePanel({ code }: { code: string }): JSX.Element {
 }
 
 /**
- * Перелік залежних із чесною кількістю.
+ * The list of dependants with an honest count.
  *
- * ⚠ `items` — не більше двадцяти перших, `total` — усі (`UsageResponse.PageSize`
- * на сервері). «Показано N із M» малюється лише коли `total > items.length`, і
- * лише з цими двома числами (`D15-06`): інакше перелік читався б як «оце й усе».
+ * ⚠ `items` — at most the first twenty, `total` — all (`UsageResponse.PageSize`
+ * on the server). "Showing N of M" is drawn only when `total > items.length`, and
+ * only with these two numbers (`D15-06`): otherwise the list would read as "that's all".
  *
- * ⚠ `route === null` — окремого екрана в об'єкта немає, і адреса не
- * вигадується: елемент лишається текстом.
+ * ⚠ `route === null` — the object has no screen of its own, and the address is not
+ * invented: the item stays text.
  */
 export function RegistryUsageList({
   usage,
   dataText,
 }: {
   usage: UsageResponse;
-  /** Речення для виду `data`; без нього — про довідник (ФВ-8.14: колонка передає своє). */
+  /** The sentence for the `data` kind; without it — about the registry (ФВ-8.14: the column passes its own). */
   dataText?: string;
 }): JSX.Element {
   if (usage.total === 0 && usage.items.length === 0) {
@@ -94,11 +94,11 @@ export function RegistryUsageList({
                 <UsageKindLabel kind={item.kind} />
               </Badge>
 
-              {/* ⛔ X-11: вид «дані» — не об'єкт з іменем і ідентифікатором, а факт
-                  «значення цього довідника вже лежать у документах». Сервер
-                  віддавав тут ім'я таблиці сховища (`doc.CellValue`) і як
-                  підпис, і як ідентифікатор — людина читала «STORED DATA ·
-                  doc.CellValue». Тепер — речення, без технічного id. */}
+              {/* ⛔ X-11: the "data" kind is not an object with a name and an identifier, but the fact
+                  "the values of this registry already lie in documents". The server
+                  returned the storage table name (`doc.CellValue`) here both as the
+                  label and as the identifier — a person read "STORED DATA ·
+                  doc.CellValue". Now — a sentence, without a technical id. */}
               {item.kind === 'data' ? (
                 <Text size="sm" data-registry-usage="data">
                   {dataText ?? t('registries.usageDataInDocuments')}
@@ -111,15 +111,15 @@ export function RegistryUsageList({
                 </Anchor>
               )}
 
-              {/* ФВ-8.14: назва — основний підпис, код — другорядний, щоб об'єкт
-                  лишався впізнаваним за кодом (його називають у формулах і мапінгу). */}
+              {/* ФВ-8.14: the name is the main label, the code is secondary, so that the object
+                  stays recognisable by its code (it is what formulas and mapping refer to). */}
               {item.kind !== 'data' && item.name != null && item.name !== item.label && (
                 <Text size="xs" c="dimmed" data-registry-usage="code">
                   {item.label}
                 </Text>
               )}
 
-              {/* ⚠ Ідентифікатор — рядок сервера як є: без роздільників розрядів. */}
+              {/* ⚠ The identifier is the server string as is: without digit group separators. */}
               {item.kind !== 'data' && (
                 <Text size="xs" c="dimmed">
                   {item.id}

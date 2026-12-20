@@ -5,36 +5,36 @@ import { normalizeUserDecimal } from '@/shared/format/userDecimal';
 import { canonicalKey, type KeyPart, type KeyPartType } from '@/features/registries/keys/normalizeKey';
 
 /**
- * Модель табличного редактора даних довідника (`ФВ-8.12`, FEATURE-REGISTRY-TABLES §8.4).
+ * The registry data table editor model (`ФВ-8.12`, FEATURE-REGISTRY-TABLES §8.4).
  *
- * ⚠ Лише чиста логіка: що змінено, що з цього піде в пакет (`POST …/entries/batch`), де дубль
- * ключа і до якої комірки належить помилка звіту. Компоненти цього не рахують самі — так кожне
- * правило має тест без рендера.
+ * ⚠ Pure logic only: what changed, what of it goes into the batch (`POST …/entries/batch`), where the key duplicate
+ * is and which cell a report error belongs to. Components do not compute this themselves — so every
+ * rule has a test without rendering.
  */
 
 export type RegistryField = components['schemas']['RegistryFieldDto'];
 export type RegistryKey = components['schemas']['RegistryKeyDto'];
 
-/** Незбережений стан рядка. Ключ рядка — `e:<id>` для наявного, `n:<seq>` для нового. */
+/** Unsaved row state. The row key is `e:<id>` for an existing one, `n:<seq>` for a new one. */
 export interface RowDraft {
   readonly rowKey: string;
-  /** Наявний запис; `null` — новий рядок. */
+  /** Existing entry; `null` — a new row. */
   readonly id: number | null;
-  /** `version` рядка з `GET …/rows` — `baseVersion` пакета (`D-166`). */
+  /** The row `version` from `GET …/rows` — the batch `baseVersion` (`D-166`). */
   readonly baseVersion: string | null;
-  /** Код нового запису для довідника з ручним кодом. */
+  /** Code of a new entry for a registry with a manual code. */
   readonly code: string | null;
-  /** Змінені значення: код поля → рядок у поданні `value`; `null` — очистити. */
+  /** Changed values: field code → string in the `value` representation; `null` — clear. */
   readonly values: Readonly<Record<string, string | null>>;
-  /** Підписи вибраних цілей `Lookup`/`Unit` — щоб комірка показувала назву, а не id. */
+  /** Labels of the chosen `Lookup`/`Unit` targets — so the cell shows a name, not an id. */
   readonly displays: Readonly<Record<string, string>>;
-  /** Позначено до видалення (оборотно до збереження). */
+  /** Marked for deletion (reversible until saved). */
   readonly deleted: boolean;
 }
 
 export const existingRowKey = (id: number): string => `e:${String(id)}`;
 
-/** Порожній стан наявного рядка — з нього починається перша правка. */
+/** Empty state of an existing row — the first edit starts from it. */
 export function draftOf(row: RegistryRow): RowDraft {
   return {
     rowKey: existingRowKey(row.id),
@@ -47,12 +47,12 @@ export function draftOf(row: RegistryRow): RowDraft {
   };
 }
 
-/** Новий рядок. */
+/** New row. */
 export function newDraft(seq: number): RowDraft {
   return { rowKey: `n:${String(seq)}`, id: null, baseVersion: null, code: '', values: {}, displays: {}, deleted: false };
 }
 
-/** Правка комірки. Значення, що повернулося до збереженого, знімається з чернетки. */
+/** Cell edit. A value that returned to the saved one is removed from the draft. */
 export function setCell(
   draft: RowDraft,
   row: RegistryRow | undefined,
@@ -78,11 +78,11 @@ export function setCell(
 }
 
 /**
- * Введене людиною число → інваріантний запис (`12,5` → `12.5`, `1 000` → `1000`) для полів
- * `Int`/`Decimal`; решта типів і неоднозначне (`1,234`) — як є, їх назве `validateCell`.
+ * A number entered by a person → invariant notation (`12,5` → `12.5`, `1 000` → `1000`) for
+ * `Int`/`Decimal` fields; other types and the ambiguous (`1,234`) — as is, `validateCell` will name them.
  *
- * ⚠ Саме інваріантний рядок іде в пакет: сервер читає його однаково в будь-якій мові, і та сама
- * вставка з ru/kz Excel не стає червоною лише через кому.
+ * ⚠ It is the invariant string that goes into the batch: the server reads it the same in any language, and the same
+ * paste from ru/kz Excel does not turn red just because of a comma.
  */
 export function normalizeCellInput(field: Pick<RegistryField, 'dataType'>, value: string | null): string | null {
   if (value === null || (field.dataType !== 'Int' && field.dataType !== 'Decimal')) return value;
@@ -90,13 +90,13 @@ export function normalizeCellInput(field: Pick<RegistryField, 'dataType'>, value
   return read.kind === 'number' ? read.text : value;
 }
 
-/** Чинне значення комірки: правка, інакше збережене. */
+/** Effective cell value: the edit, otherwise the saved one. */
 export function cellValue(row: RegistryRow | undefined, draft: RowDraft | undefined, field: string): string | null {
   if (draft !== undefined && field in draft.values) return draft.values[field] ?? null;
   return row?.values[field]?.value ?? null;
 }
 
-/** Що показати в комірці: для `Lookup`/`Unit` — назва цілі, а не id (`ФВ-8.8`). */
+/** What to show in a cell: for `Lookup`/`Unit` — the target name, not the id (`ФВ-8.8`). */
 export function cellDisplay(row: RegistryRow | undefined, draft: RowDraft | undefined, field: string): string {
   if (draft !== undefined && field in draft.values) {
     return draft.displays[field] ?? draft.values[field] ?? '';
@@ -105,18 +105,18 @@ export function cellDisplay(row: RegistryRow | undefined, draft: RowDraft | unde
   return stored?.display ?? stored?.value ?? '';
 }
 
-/** Чи є в чернетці що зберігати. */
+/** Whether the draft has anything to save. */
 export function isDirty(draft: RowDraft): boolean {
   if (draft.id === null) return !draft.deleted;
   return draft.deleted || Object.keys(draft.values).length > 0;
 }
 
 /**
- * Перевірка значення до сервера. Повертає вид відмови або `null` (текст — `checkText`).
+ * Value check before the server. Returns the refusal kind or `null` (the text is `checkText`).
  *
- * ⚠ Число читається за правилами сервера (`CultureNumberReader`, `normalizeUserDecimal`):
- * `12,5` — 12.5 у будь-якій мові, і відмовою тут не є. Неоднозначне лише `1,234` (кома й рівно
- * три цифри — розряди чи дріб?) — `ambiguous`, і людина дізнається про це до збереження.
+ * ⚠ The number is read by the server's rules (`CultureNumberReader`, `normalizeUserDecimal`):
+ * `12,5` is 12.5 in any language and is not a refusal here. Only `1,234` is ambiguous (comma and exactly
+ * three digits — thousands or fraction?) — `ambiguous`, and the person learns of it before saving.
  */
 export type CellCheck = 'required' | 'notInteger' | 'ambiguous' | 'notNumber' | 'notDate' | 'notBool';
 
@@ -141,7 +141,7 @@ export function validateCell(field: RegistryField, value: string | null): CellCh
   }
 }
 
-/** Текст відмови перевірки комірки — літералами, щоб сторож каталогу бачив кожен ключ. */
+/** Cell check refusal text — as literals, so the catalog guard sees every key. */
 export function checkText(check: CellCheck): string {
   switch (check) {
     case 'required':
@@ -168,8 +168,8 @@ function isIsoDate(value: string): boolean {
 }
 
 /**
- * Пакет із чернеток. Наявний рядок несе лише змінені поля і свій `baseVersion`; новий — усі
- * заповнені. Новий рядок, позначений до видалення, до сервера не йде зовсім.
+ * Batch from drafts. An existing row carries only the changed fields and its `baseVersion`; a new one — all
+ * filled in. A new row marked for deletion does not go to the server at all.
  */
 export function toBatch(drafts: Iterable<RowDraft>): RegistryBatchItem[] {
   const items: RegistryBatchItem[] = [];
@@ -201,24 +201,24 @@ export function toBatch(drafts: Iterable<RowDraft>): RegistryBatchItem[] {
   return items;
 }
 
-/** Рядок сітки для пошуку дублів: ключ рядка й чинні значення. */
+/** Grid row for duplicate search: the row key and the effective values. */
 export interface KeyedRow {
   readonly rowKey: string;
   readonly values: Readonly<Record<string, string | null>>;
 }
 
-/** Дубль ключа серед рядків сітки: який ключ і з яким рядком (номер з 1). */
+/** Key duplicate among grid rows: which key and with which row (number from 1). */
 export interface DuplicateMark {
   readonly keyCode: string;
   readonly otherRow: number;
 }
 
 /**
- * Дублі активних ключів серед рядків сітки — видно миттєво, до `dryRun` (§8.4 «Живі перевірки»).
+ * Duplicates of active keys among grid rows — visible instantly, before `dryRun` (§8.4 "Live checks").
  *
- * ⚠ Той самий канонічний рядок, що й на сервері (`normalizeKey.ts`, спільна фікстура): інакше
- * сітка підсвічувала б дубль, якого сервер не бачить. Рядок із порожньою частиною ключа не
- * рахується (`D-153`).
+ * ⚠ The same canonical string as on the server (`normalizeKey.ts`, shared fixture): otherwise the
+ * grid would highlight a duplicate the server does not see. A row with an empty key part is not
+ * counted (`D-153`).
  */
 export function duplicateKeys(
   rows: readonly KeyedRow[],
@@ -244,7 +244,7 @@ export function duplicateKeys(
       try {
         canonical = canonicalKey(parts, key.ignoreCase);
       } catch {
-        // Значення ще не того типу — його покаже перевірка комірки, а не ключ.
+        // The value is not of the right type yet — the cell check will show it, not the key.
         return;
       }
       if (canonical === null) return;
@@ -268,14 +268,14 @@ function keyPart(type: KeyPartType, value: string | null): KeyPart {
   return { type, value };
 }
 
-/** Помилка звіту, прив'язана до рядка й поля (`null` — рядок цілком). */
+/** A report error bound to a row and field (`null` — the whole row). */
 export interface CellProblem {
   readonly field: string | null;
   readonly messageKey: string;
   readonly params: Readonly<Record<string, string>>;
 }
 
-/** Помилки звіту пакета за ключем рядка. */
+/** Batch report errors by row key. */
 export function problemsByRow(result: RegistryBatchResult): Map<string, CellProblem[]> {
   const map = new Map<string, CellProblem[]>();
   for (const row of result.rows) {
@@ -289,12 +289,12 @@ export function problemsByRow(result: RegistryBatchResult): Map<string, CellProb
 }
 
 /**
- * Буфер обміну Excel → матриця: табуляція між стовпцями, перенос між рядками, хвостовий порожній
- * рядок (Excel завершує буфер переносом) відкидається.
+ * Excel clipboard → matrix: tab between columns, line break between rows, a trailing empty
+ * row (Excel ends the buffer with a line break) is dropped.
  *
- * ⚠ Та сама поведінка, що `features/grid/clipboard.ts` `parseClipboard`, але НЕ імпорт звідти:
- * спільний модуль із сіткою документа Rollup виносить в окремий чанк, і маршрут `DocumentPage`
- * важчав на 0.5 КБ gzip при запасі 1 КБ (бюджет `D-132`).
+ * ⚠ The same behaviour as `features/grid/clipboard.ts` `parseClipboard`, but NOT an import from there:
+ * Rollup puts the shared module with the document grid into a separate chunk, and the `DocumentPage` route
+ * got 0.5 KB gzip heavier with a 1 KB margin (budget `D-132`).
  */
 export function parseBlock(text: string): string[][] {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
@@ -302,7 +302,7 @@ export function parseBlock(text: string): string[][] {
   return lines.map((line) => line.split('\t'));
 }
 
-/** Правки однієї вставки: рядок сітки (індекс, може бути за межею — тоді новий рядок) і поле. */
+/** Edits of one paste: a grid row (index, may be beyond the boundary — then a new row) and a field. */
 export interface PastedCell {
   readonly rowIndex: number;
   readonly field: string;
@@ -310,8 +310,8 @@ export interface PastedCell {
 }
 
 /**
- * Вставка блоку з Excel (`Ctrl+V`, §8.4): прямокутник значень від активної комірки праворуч і
- * вниз. Стовпці за останнім полем відкидаються, рядки за останнім — стають новими рядками.
+ * Pasting a block from Excel (`Ctrl+V`, §8.4): a rectangle of values from the active cell to the right and
+ * down. Columns past the last field are dropped, rows past the last one become new rows.
  */
 export function planBlockPaste(
   matrix: readonly (readonly string[])[],
@@ -330,7 +330,7 @@ export function planBlockPaste(
   return cells;
 }
 
-/** Текст вставки для `Bool`: так/ні в кількох звичних формах. */
+/** Paste text for `Bool`: yes/no in several common forms. */
 export function pastedBool(text: string): string | null {
   const value = text.trim().toLowerCase();
   if (['true', '1', 'yes', 'y', 'да', 'так', 'иә'].includes(value)) return 'true';

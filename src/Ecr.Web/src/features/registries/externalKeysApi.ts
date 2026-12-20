@@ -1,20 +1,20 @@
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
-/** Зв'язок запису довідника з елементом зовнішнього джерела (`ФВ-8.10`). */
+/** A link of a registry entry to an element of an external source (`ФВ-8.10`). */
 export type RegistryExternalKey = components['schemas']['RegistryExternalKeyView'];
 type RegistryExternalKeyPage = components['schemas']['PagedResultOfRegistryExternalKeyView'];
 type BindRegistryExternalKeyBody = components['schemas']['BindRegistryExternalKeyCommand'];
 
 /*
- * ⛔ Адреси записані повністю, а не збираються з помічника — той самий прийом,
- * що й у `api.ts` довідників: сторож `Кожна_дія_сервера_має_споживача_в_інтерфейсі`
- * шукає літерал `/api/v1/…` разом із методом поруч.
+ * ⛔ The addresses are written in full, not assembled from a helper — the same technique
+ * as in the registries `api.ts`: the guard `Кожна_дія_сервера_має_споживача_в_інтерфейсі`
+ * looks for the literal `/api/v1/…` together with the method next to it.
  */
 
 /**
- * Ключ кешу зв'язків запису — під префіксом `entries(code)` довідника, як і
- * `registryEntryKey`: зміна записів довідника інвалідує й ці зв'язки.
+ * The cache key of entry links — under the registry `entries(code)` prefix, like
+ * `registryEntryKey`: a change of registry entries invalidates these links too.
  */
 export function externalKeysKey(
   code: string,
@@ -24,8 +24,8 @@ export function externalKeysKey(
 }
 
 /**
- * Зв'язки ОДНОГО запису. ⚠ Сторінка одна (200): зв'язків у запису — одиниці
- * (по одному на джерело); гортання з'явиться разом із панеллю подій (S10).
+ * Links of ONE entry. ⚠ One page (200): an entry has a few links
+ * (one per source); scrolling will come with the events panel (S10).
  */
 export function listExternalKeys(code: string, entryId: number): Promise<RegistryExternalKeyPage> {
   return apiFetch<RegistryExternalKeyPage>(
@@ -34,10 +34,10 @@ export function listExternalKeys(code: string, entryId: number): Promise<Registr
 }
 
 /**
- * Прив'язує запис до елемента джерела.
+ * Binds an entry to a source element.
  *
- * ⚠ Пара «джерело + ідентифікатор» уже прив'язана — `409 ECR-REG-0409`
- * (`externalKeyTaken`, називає запис, що її тримає).
+ * ⚠ The pair "source + identifier" is already bound — `409 ECR-REG-0409`
+ * (`externalKeyTaken`, names the entry that holds it).
  */
 export function bindExternalKey(code: string, body: BindRegistryExternalKeyBody): Promise<RegistryExternalKey> {
   return apiFetch<RegistryExternalKey>(`/api/v1/registries/${encodeURIComponent(code)}/external-keys`, {
@@ -47,7 +47,7 @@ export function bindExternalKey(code: string, body: BindRegistryExternalKeyBody)
   });
 }
 
-/** Відв'язує. Зв'язок запису іншого довідника — `404`. */
+/** Unbinds. A link of an entry of another registry — `404`. */
 export function unbindExternalKey(code: string, id: number): Promise<void> {
   return apiFetch<void>(`/api/v1/registries/${encodeURIComponent(code)}/external-keys/${String(id)}`, {
     method: 'DELETE',

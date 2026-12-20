@@ -19,7 +19,7 @@ import { CompositionPanel, compositionKeys } from './CompositionPanel';
 import { buildCompositionTree, type CompositionNode } from './compositionTree';
 import { DateOnlyInput } from './DateOnlyInput';
 
-/** Адреса редактора master-detail довідника. */
+/** The address of the registry master-detail editor. */
 export function compositionEditorPath(code: string): string {
   return `/admin/registries/${encodeURIComponent(code)}/composition`;
 }
@@ -28,15 +28,15 @@ function loadDefinition(code: string): Promise<RegistryDefinitionDto> {
   return apiFetch<RegistryDefinitionDto>(`/api/v1/registries/${encodeURIComponent(code)}/definition`);
 }
 
-/** Обраний рядок панелі. */
+/** The chosen panel row. */
 interface Selection {
   readonly id: number;
   readonly label: string;
 }
 
 /**
- * Ланцюжок панелей нижче обраного рядка: на кожному рівні — одна з частин (перша, якщо їх
- * кілька, або обрана перемикачем), і так до листка чи до рядка без вибору.
+ * The chain of panels below the chosen row: at each level — one of the parts (the first, if there are
+ * several, or the one chosen by the switch), and so on to a leaf or to a row without a choice.
  */
 function DetailChain({
   node,
@@ -96,8 +96,8 @@ function DetailChain({
 
       {selected !== null && (
         <DetailChain
-          // ⛔ Ключ — обраний рядок ЦЬОГО рівня: інакше вибір нижчого рівня пережив би зміну батька
-          // (назви кейсів повторюються між потоками), і нижня панель правила б склад чужого батька.
+          // ⛔ The key is the chosen row of THIS level: otherwise the choice of the lower level would survive a parent change
+          // (case names repeat between streams), and the lower panel would edit the composition of someone else's parent.
           key={`${child.definition.code}:${selected.id}`}
           node={child}
           parent={selected}
@@ -114,16 +114,16 @@ function DetailChain({
 }
 
 /**
- * Редактор master-detail довідника (`ФВ-8.16`, `D-155`, `D-157`; FEATURE-REGISTRY-TABLES §8.4,
- * крок RT-32): довідник і ланцюжок його частин (`STREAM → STREAM_CASE → GAS_COMPOSITION`)
- * редагуються як одна таблиця — обрав рядок угорі, правиш його склад праворуч; поле композиції
- * заповнюється батьком саме.
+ * The registry master-detail editor (`ФВ-8.16`, `D-155`, `D-157`; FEATURE-REGISTRY-TABLES §8.4,
+ * step RT-32): a registry and the chain of its parts (`STREAM → STREAM_CASE → GAS_COMPOSITION`)
+ * are edited as one table — choose a row at the top, edit its composition on the right; the composition field
+ * is filled in by the parent itself.
  *
- * ⛔ Окрема сторінка й лінивий чанк: редактор не потрапляє ні в бандл переліку довідників, ні в
- * бюджет `DocumentPage`.
+ * ⛔ A separate page and a lazy chunk: the editor gets into neither the registry list bundle nor the
+ * `DocumentPage` budget.
  *
- * ⚠ Незбережені зміни частин блокують вибір іншого батька: інакше перемикання мовчки викинуло б
- * склад, який людина ще не зберегла. Вийти зі сторінки не дає `UnsavedGuard` через реєстр джерел.
+ * ⚠ Unsaved part changes block choosing another parent: otherwise switching would silently throw away
+ * the composition the person has not saved yet. Leaving the page is prevented by `UnsavedGuard` via the source registry.
  */
 export function CompositionEditorPage(): JSX.Element {
   const { code = '' } = useParams();
@@ -168,7 +168,7 @@ export function CompositionEditorPage(): JSX.Element {
     [],
   );
 
-  /** Рівні, глибші за `depth`, мають незбережені зміни — вибір на рівні `depth − 1` заблоковано. */
+  /** Levels deeper than `depth` have unsaved changes — the choice at level `depth − 1` is blocked. */
   const levelsDirty = useMemo(() => {
     const depthOf = new Map<string, number>();
     function visit(node: CompositionNode, depth: number): void {
@@ -180,12 +180,12 @@ export function CompositionEditorPage(): JSX.Element {
       Object.entries(dirtyByCode).some(([panel, count]) => count > 0 && (depthOf.get(panel) ?? 0) >= depth);
   }, [tree.data, dirtyByCode]);
 
-  // ⛔ Симуляція «очима користувача» — лише читання: сервер відхиляє кожен не-GET (`ECR-SIM-0403`),
-  // хоч `can()` і бачить права цілі (L9-18).
+  // ⛔ A "through the user's eyes" simulation is read-only: the server rejects every non-GET (`ECR-SIM-0403`),
+  // although `can()` sees the target's rights (L9-18).
   const simulation = session.data?.isSimulation === true;
   const mayEdit = !simulation && can(session.data, 'Registry.EditData');
 
-  /** `F6` — до наступної панелі, `Shift+F6` — до попередньої (§8.8, як у сітці документа). */
+  /** `F6` — to the next panel, `Shift+F6` — to the previous one (§8.8, as in the document grid). */
   function cyclePanels(event: KeyboardEvent<HTMLDivElement>): void {
     if (event.key !== 'F6' || rootRef.current === null) return;
     const panels = [...rootRef.current.querySelectorAll<HTMLElement>('[data-rc816-panel]')];
@@ -291,8 +291,8 @@ export function CompositionEditorPage(): JSX.Element {
                         </Text>
                       ) : (
                         <DetailChain
-                          // ⚠ Зміна батька перемонтовує ланцюжок і скидає вибір нижчих рівнів; безпечно,
-                          // бо батька дозволено змінити лише коли нижчі рівні чисті (`levelsDirty`).
+                          // ⚠ Changing the parent remounts the chain and resets the choice of the lower levels; this is safe
+                          // because the parent may be changed only when the lower levels are clean (`levelsDirty`).
                           key={`${asOf}:${selected.id}`}
                           node={tree.data}
                           parent={selected}

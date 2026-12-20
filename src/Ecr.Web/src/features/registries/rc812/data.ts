@@ -5,22 +5,22 @@ import type { RegistryDefDto, RegistryDefinitionDto, UnitRef } from '@/api/types
 import { getRegistryRows, type RegistryRow } from '@/features/registries/rows/api';
 
 /**
- * Читання для редактора даних довідника (`ФВ-8.12`).
+ * Reads for the registry data editor (`ФВ-8.12`).
  *
- * ⚠ Ключі кешу починаються з `'registries'`: збереження пакета скидає весь домен одним
- * `invalidateQueries({ queryKey: queryKeys.registries.all() })`, і перелік записів на сторінці
- * довідників (`RegistriesPage`) не лишається старим.
+ * ⚠ Cache keys start with `'registries'`: saving a batch resets the whole domain with one
+ * `invalidateQueries({ queryKey: queryKeys.registries.all() })`, and the entry list on the registries
+ * page (`RegistriesPage`) does not stay stale.
  */
 
-/** Ключ сторінок рядків довідника. */
+/** Key of the registry row pages. */
 export const rowsKey = (code: string, asOf: string | null, q: string, asOfUtc: string | null = null) =>
   ['registries', 'rows', code, asOf ?? '', q, asOfUtc ?? ''] as const;
 
 /**
- * Опис довідника — той самий ключ і запит, що в конструкторі: кеш спільний.
+ * The registry description — the same key and request as in the constructor: the cache is shared.
  *
- * `enabled = false` — не питати сервер про довідник, якого напевно немає (дзеркало FLERT до першого синку, P3 F13
- * #841): інакше кожне відкриття сторінки лишало `404` у консолі браузера.
+ * `enabled = false` — do not ask the server about a registry that surely does not exist (the FLERT mirror before the first sync, P3 F13
+ * #841): otherwise every page opening left a `404` in the browser console.
  */
 export function useRegistryDefinition(code: string, enabled = true) {
   return useQuery({
@@ -31,7 +31,7 @@ export function useRegistryDefinition(code: string, enabled = true) {
   });
 }
 
-/** Перелік довідників: із нього — код цілі `Lookup` за `lookupRegistryDefId`. */
+/** The registry list: from it — the `Lookup` target code by `lookupRegistryDefId`. */
 export function useRegistryList() {
   return useQuery({
     queryKey: queryKeys.registries.list(),
@@ -39,7 +39,7 @@ export function useRegistryList() {
   });
 }
 
-/** Одиниці для полів типу `Unit`; ключ той самий, що в панелях методологій. */
+/** Units for `Unit` fields; the key is the same as in the methodology panels. */
 export function useUnits(enabled: boolean) {
   return useQuery({
     queryKey: queryKeys.units.all(),
@@ -49,11 +49,11 @@ export function useUnits(enabled: boolean) {
 }
 
 /**
- * Рядки довідника сторінками за курсором.
+ * Registry rows by pages by cursor.
  *
- * ⛔ Фонового перечитування немає: сітка тримає незбережені правки поверх цих рядків, і
- * перечитування при поверненні фокуса підміняло б `version`, до якого прив'язана правка —
- * конфлікт `entryChanged` зник би непоміченим.
+ * ⛔ There is no background re-read: the grid keeps unsaved edits over these rows, and
+ * a re-read on focus return would replace the `version` the edit is bound to —
+ * the `entryChanged` conflict would vanish unnoticed.
  */
 export function useRegistryRows(code: string, asOf: string | null, q: string, enabled: boolean) {
   return useInfiniteQuery({
@@ -67,7 +67,7 @@ export function useRegistryRows(code: string, asOf: string | null, q: string, en
   });
 }
 
-/** Варіанти пікера `Lookup`: до 50 записів цілі за підрядком (§8.4). */
+/** `Lookup` picker options: up to 50 target entries by substring (§8.4). */
 export function useLookupOptions(targetCode: string | null, search: string, asOf: string | null) {
   return useQuery({
     queryKey: ['registries', 'rows', targetCode ?? '', asOf ?? '', search, 'pick'],
@@ -78,18 +78,18 @@ export function useLookupOptions(targetCode: string | null, search: string, asOf
   });
 }
 
-/** Назва цілі `Lookup` для пікера й підпису комірки. */
+/** The `Lookup` target name for the picker and the cell label. */
 export function lookupLabel(row: Pick<RegistryRow, 'code' | 'display'>): string {
   return row.display === row.code ? row.code : `${row.display} (${row.code})`;
 }
 
-/** Скільки сторінок по 500 переглядає зіставлення `Lookup`, перш ніж здатися. */
+/** How many pages of 500 the `Lookup` matching scans before giving up. */
 const LookupResolvePages = 10;
 
 /**
- * Зіставлення вставленого тексту з записом цілі `Lookup` — за кодом або назвою, без урахування
- * регістру (§8.4 «Вставка з Excel»). Кілька збігів або жодного — `null`: вгадувати ціль не можна,
- * бо в комірці зберігається id, і вгадане читалося б як введене людиною.
+ * Matching pasted text to a `Lookup` target entry — by code or name, case-
+ * insensitive (§8.4 "Paste from Excel"). Several matches or none — `null`: the target must not be guessed,
+ * because the cell stores an id, and a guessed one would read as entered by the person.
  */
 export async function resolveLookup(
   targetCode: string,
@@ -99,9 +99,9 @@ export async function resolveLookup(
   const wanted = text.trim().toLocaleLowerCase();
   if (wanted === '') return null;
 
-  // ⚠ `q` — ПІДРЯДОК коду, назви й текстових полів, сервер сортує за Id: точний збіг короткого коду
-  // (`N2`) міг не потрапити в першу двадцятку, і комірка лишалася «не зіставленою» (L9-08). Тому —
-  // найбільша сторінка і прохід курсором (точного фільтра коду API не має).
+  // ⚠ `q` is a SUBSTRING of the code, name and text fields, the server sorts by Id: an exact match of a short code
+  // (`N2`) might not land in the first twenty, and the cell stayed "unmatched" (L9-08). So —
+  // the largest page and a cursor walk (the API has no exact code filter).
   const items: RegistryRow[] = [];
   let cursor: string | null = null;
   for (let pages = 0; pages < LookupResolvePages; pages += 1) {
@@ -117,17 +117,17 @@ export async function resolveLookup(
   return only === undefined ? null : { id: String(only.id), display: lookupLabel(only) };
 }
 
-/** Скільки запитів зіставлення `Lookup` вставки йде одночасно. */
+/** How many `Lookup` matching requests of a paste run at once. */
 export const LookupPasteConcurrency = 4;
 
 /**
- * Зіставлення всіх `Lookup` однієї вставки (§8.4): однакові пари «ціль + текст» резолвляться ОДИН
- * раз (без урахування регістру), до `LookupPasteConcurrency` запитів одночасно.
+ * Matching all `Lookup`s of one paste (§8.4): identical "target + text" pairs are resolved ONCE
+ * (case-insensitive), up to `LookupPasteConcurrency` requests at once.
  *
- * ⚠ Відмова запиту (403 на ціль, мережа) — `null`, як і «не знайдено»: вставка не обривається на
- * півдорозі мовчки, а людина бачить лічильник незіставлених комірок.
+ * ⚠ A request refusal (403 on the target, network) — `null`, like "not found": the paste does not break off
+ * halfway silently, and the person sees the counter of unmatched cells.
  *
- * @returns Функція «ціль, текст → запис або `null`» над уже резолвленими парами.
+ * @returns A function "target, text → entry or `null`" over the already resolved pairs.
  */
 export async function resolveLookups(
   requests: readonly { readonly target: string; readonly text: string }[],

@@ -1,29 +1,29 @@
 import { apiFetch, EcrApiError } from '@/api/client';
 import type { components } from '@/api/schema';
 
-/** Запит живої перевірки дублікатів ключа (`POST …/keys/check`, RT-11). */
+/** Request of the live key duplicate check (`POST …/keys/check`, RT-11). */
 export type RegistryKeyCheckRequest = components['schemas']['RegistryKeyCheckRequest'];
 
-/** Результат перевірки: скільки записів перевірено, скільки груп дублікатів, приклади. */
+/** Check result: how many entries were checked, how many duplicate groups, examples. */
 export type RegistryKeyCheckResponse = components['schemas']['RegistryKeyCheckResponse'];
 
-/** Одне значення ключа, яке вже мають кілька записів. */
+/** One key value that several entries already have. */
 export type RegistryKeyDuplicate = components['schemas']['RegistryKeyDuplicateDto'];
 
 /*
- * ⛔ Адреса записана повністю, а не збирається з помічника: сторож
- * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` шукає літерал `/api/v1/…`
- * разом із методом поруч (див. `features/registries/api.ts`).
+ * ⛔ The address is written in full, not assembled from a helper: the guard
+ * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` looks for the literal `/api/v1/…`
+ * together with the method next to it (see `features/registries/api.ts`).
  */
 
 /**
- * Жива перевірка дублікатів майбутнього ключа на наявних записах — ДО
- * збереження опису (FEATURE-REGISTRY-TABLES §4.5, `AC-4`).
+ * A live check of duplicates of the future key on existing entries — BEFORE
+ * saving the description (FEATURE-REGISTRY-TABLES §4.5, `AC-4`).
  *
- * ⛔ Сервер перевіряє тим самим алгоритмом, що й публікація ключа: «груп 0» тут
- * означає, що публікація не відмовить `409 existingDuplicates` на тих самих
- * даних. Показувати ж приклади треба саме звідси, а не чекати відмови: людина
- * має побачити, ЯКІ записи заважають, до того, як натисне «Опублікувати».
+ * ⛔ The server checks with the same algorithm as the key publication: "groups 0" here
+ * means that publication will not refuse with `409 existingDuplicates` on the same
+ * data. The examples should be shown exactly from here, not awaiting a refusal: the person
+ * must see WHICH entries interfere before pressing "Publish".
  */
 export function checkRegistryKey(
   code: string,
@@ -39,19 +39,19 @@ export function checkRegistryKey(
   );
 }
 
-/** Код відмови «конфлікт складеного ключа» (`ECR-REG-4092`). */
+/** Refusal code "composite key conflict" (`ECR-REG-4092`). */
 const KEY_CONFLICT = 'ECR-REG-4092';
 
-/** Випадок відмови: ключ публікується на даних, де вже є дублікати. */
+/** Refusal case: the key is published on data that already has duplicates. */
 const EXISTING_DUPLICATES = 'err.ECR-REG-4092.existingDuplicates';
 
 /**
- * Приклади дублікатів із відмови публікації опису (`409 existingDuplicates`).
+ * Duplicate examples from a description publication refusal (`409 existingDuplicates`).
  *
- * ⛔ `null`, а не порожній перелік, коли відмова інша: «прикладів немає» —
- * твердження про дані, якого сервер у ТІЙ відмові не робив. Той самий код
- * `ECR-REG-4092` несе й `keyTaken` (запис запису), і там прикладів немає за
- * змістом.
+ * ⛔ `null`, not an empty list, when the refusal is different: "no examples" is
+ * a statement about data that the server did not make in THAT refusal. The same code
+ * `ECR-REG-4092` is carried by `keyTaken` too (an entry write), and there there are no examples by
+ * meaning.
  */
 export function existingDuplicates(error: unknown): readonly RegistryKeyDuplicate[] | null {
   if (!(error instanceof EcrApiError) || error.problem.errorCode !== KEY_CONFLICT) {

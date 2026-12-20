@@ -11,16 +11,16 @@ import {
   type RegistryDeletionAction,
 } from './registryDeletion';
 
-/** Найдовша причина — та сама межа, що на сервері (`RegistryDeletionHandler.MaxReasonLength`). */
+/** The longest reason — the same limit as on the server (`RegistryDeletionHandler.MaxReasonLength`). */
 const MaxReasonLength = 500;
 
-/** Ключ відмови «спершу архівуйте» (`RegistryDeletionHandler.NotArchivedKey`). */
+/** The refusal key "archive first" (`RegistryDeletionHandler.NotArchivedKey`). */
 const NotArchivedKey = 'err.ECR-REG-0409.registryNotArchived';
 
-/** Місце коду в перекладі підпису: переклад може ставити `{code}` будь-де в реченні. */
+/** The code position in the label translation: a translation may put `{code}` anywhere in the sentence. */
 const CodeMarker = '⁣';
 
-/** Назви видів блокерів — літеральні ключі (каталог рядків бачить кожен). */
+/** Names of blocker kinds — literal keys (the string catalog sees every one). */
 const KindLabels: Readonly<Record<string, () => string>> = {
   templateColumn: () => t('registries.deletion.kind.templateColumn'),
   headerField: () => t('registries.deletion.kind.headerField'),
@@ -42,7 +42,7 @@ function kindLabel(kind: string): string {
   return KindLabels[kind]?.() ?? kind;
 }
 
-/** Підпис звичайним текстом, у якому моноширинний лише сам код довідника. */
+/** A label as plain text in which only the registry code itself is monospaced. */
 function CodeLabel({ text, code }: { readonly text: string; readonly code: string }): JSX.Element {
   const [before, ...rest] = text.split(CodeMarker);
   if (rest.length === 0) return <>{text}</>;
@@ -69,11 +69,11 @@ const ConfirmLabels: Readonly<Record<RegistryDeletionAction, () => string>> = {
 };
 
 /**
- * ✎ 29.11 (P-1129-REGDEL): діалог кроку «Архівувати» / «Повернути» / «Видалити остаточно» (право `Registry.Delete`).
+ * ✎ 29.11 (P-1129-REGDEL): the dialog of the "Archive" / "Restore" / "Delete permanently" step (the `Registry.Delete` right).
  *
- * ⛔ Перед дією — свіжий перегляд: власні рядки (що зникне), посилання, що заважають (вид і місце), і ключ причини для
- * САМЕ цього кроку. Є причина — вона видима, кнопка недоступна (сервер однаково відмовить 409). Остаточне видалення —
- * лише архівованого довідника, з ТОЧНО набраним кодом і причиною; архів і повернення — з причиною.
+ * ⛔ Before the action — a fresh preview: own rows (what will disappear), interfering references (kind and place), and the reason key for
+ * EXACTLY this step. If there is a reason — it is visible, the button is unavailable (the server would refuse 409 anyway). Final deletion —
+ * only of an archived registry, with the EXACTLY typed code and a reason; archive and restore — with a reason.
  */
 export function RegistryDeletionModal({
   code,
