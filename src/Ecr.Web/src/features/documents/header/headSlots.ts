@@ -1,12 +1,12 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * ✎ doc-header-redesign (макет v5, рядок 3): місця в шапці документа для елементів, що живуть в інших чанках —
- * кнопки інспектора («Issues · Discussion · History», `DocumentInspector`) і згорнута «Document header»
- * (`DocumentHeaderPanel`). Шапка реєструє елемент-місце ref-ом, власники малюють у нього порталом; поки місця немає
- * (чанк шапки ще вантажиться, окремий рендер у тестах), власник малює на своєму місці, як раніше.
+ * ✎ doc-header-redesign (layout v5, row 3): places in the document header for elements that live in other chunks —
+ * the inspector buttons ("Issues · Discussion · History", `DocumentInspector`) and the collapsed "Document header"
+ * (`DocumentHeaderPanel`). The header registers a place element by ref, the owners draw into it with a portal; while there is no place
+ * (the header chunk is still loading, a separate render in tests), the owner draws in its own place, as before.
  */
-/** ✎ doc-head-a2: `strip` — місце смуги місяців у рядку назви документа (`PageHeader` сторінки). */
+/** ✎ doc-head-a2: `strip` — the place of the month strip in the document title row (`PageHeader` of the page). */
 export type HeadSlotName = 'header' | 'inspector' | 'inspectorBelow' | 'strip';
 
 const slots: Record<HeadSlotName, HTMLElement | null> = { header: null, inspector: null, inspectorBelow: null, strip: null };
@@ -18,11 +18,11 @@ function setSlot(name: HeadSlotName, element: HTMLElement | null): void {
   for (const listener of listeners) listener();
 }
 
-/** Ref-колбеки місць (стабільні: однакова функція між рендерами). */
+/** Ref callbacks of the places (stable: the same function between renders). */
 export const headSlotRef = {
   header: (element: HTMLElement | null): void => setSlot('header', element),
   inspector: (element: HTMLElement | null): void => setSlot('inspector', element),
-  /** ✎ fx-sheet-header-ui: «Discussion · History» — рядком ПІД кнопками дій, праворуч. */
+  /** ✎ fx-sheet-header-ui: "Discussion · History" — a row UNDER the action buttons, on the right. */
   inspectorBelow: (element: HTMLElement | null): void => setSlot('inspectorBelow', element),
   strip: (element: HTMLElement | null): void => setSlot('strip', element),
 } as const;
@@ -34,7 +34,7 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-/** Елемент-місце в шапці або `null` (шапки немає — малювати на своєму місці). */
+/** Place element in the header or `null` (no header — draw in its own place). */
 export function useHeadSlot(name: HeadSlotName): HTMLElement | null {
   return useSyncExternalStore(
     subscribe,

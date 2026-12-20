@@ -65,8 +65,8 @@ const CellSplitDialogHost = lazy(async () => ({
 }));
 
 /**
- * D-463 «Звідки це значення» — лінивий чанк (`D-132`): секцію бачать лише у вкладці Info і лише для комірки,
- * яку живить мапінг PI; решта комірок не платить ні байтом бандла.
+ * D-463 "Where this value comes from" — lazy chunk (`D-132`): the section is seen only in the Info tab and only for a cell
+ * fed by a PI mapping; other cells do not pay a single byte of the bundle.
  */
 const CellSourceSection = lazy(async () => ({
   default: (await import('@/features/piData/CellSourceSection')).CellSourceSection,
@@ -78,32 +78,32 @@ const RowCalculationSection = lazy(async () => ({
 }));
 
 /**
- * Інспектор документа справа: вкладки Issues / History / Info / Messages (`UI-25`).
+ * Document inspector on the right: Issues / History / Info / Messages tabs (`UI-25`).
  *
- * Макет: `docs/design/hybrid/screen-document.js` (`#doc-insp`, `renderInspector`,
- * `openInspector`/`closeInspector`), KIT.md §4 (`.aside` 320px, ЗАКРИТИЙ за
- * замовчуванням). Поведінка — `DIRECTIVE-15-FRONTEND.md`, `D15-16`.
+ * Layout: `docs/design/hybrid/screen-document.js` (`#doc-insp`, `renderInspector`,
+ * `openInspector`/`closeInspector`), KIT.md §4 (`.aside` 320px, CLOSED by
+ * default). Behaviour — `DIRECTIVE-15-FRONTEND.md`, `D15-16`.
  *
- * ⛔ Не `DetailDrawer`: Mantine `Drawer` зашиває `role="dialog"`/`aria-modal`,
- * а інспектор — немодальна колонка поруч із сіткою (правило `L2`:
- * закритий — `queryByRole('complementary') === null`, відкритий — `<aside>`).
- * Стан — у `?panel=issues|history|info|status`, тож відкритий інспектор
- * переживає перезавантаження й надсилається посиланням.
+ * ⛔ Not `DetailDrawer`: Mantine `Drawer` hard-wires `role="dialog"`/`aria-modal`,
+ * while the inspector is a non-modal column next to the grid (rule `L2`:
+ * closed — `queryByRole('complementary') === null`, open — `<aside>`).
+ * State lives in `?panel=issues|history|info|status`, so an open inspector
+ * survives a reload and can be shared as a link.
  *
- * ⛔ Фокус: відкриття ставить його на активну вкладку, закриття (`Esc` або
- * хрестик) повертає тому, хто відкривав (кнопка «K issues», «History»,
- * «Validate»); якщо того вже немає в DOM — на кнопку зауважень.
+ * ⛔ Focus: opening puts it on the active tab, closing (`Esc` or the
+ * cross) returns it to whoever opened it (the "K issues", "History",
+ * "Validate" button); if that is no longer in the DOM — to the issues button.
  *
- * ✎ D-584 (людина 28.11): Issues — ОДНА модель проблем документа (`useDocumentIssues`): перевірка, порожні обов'язкові
- * комірки, проблеми розрахунку, рядки з утраченим посиланням. Кнопка над сіткою, бейдж вкладки й перелік рахують те
- * саме. Вкладка `status` — лише службові повідомлення («Messages»); її немає, поки їх немає.
+ * ✎ D-584 (human 28.11): Issues — ONE document problem model (`useDocumentIssues`): validation, empty required
+ * cells, calculation problems, rows with a lost reference. The button above the grid, the tab badge and the list count the
+ * same thing. The `status` tab holds only service messages ("Messages"); it is absent while there are none.
  */
-// ✎ DOCUX L7: `status` — службові повідомлення екрана документа (рядок над сіткою показує лише найважливіше).
+// ✎ DOCUX L7: `status` — service messages of the document screen (the row above the grid shows only the most important).
 export type InspectorTab = 'issues' | 'history' | 'info' | 'status';
 
 const Tabs3: readonly InspectorTab[] = ['issues', 'history', 'info', 'status'];
 
-/** Макет: на ≤ 1180px інспектор — шар поверх сітки й закривається після переходу. */
+/** Layout: at ≤ 1180px the inspector is a layer over the grid and closes after navigation. */
 const NarrowQuery = '(max-width: 1180px)';
 
 const PanelParam = 'panel';
@@ -116,20 +116,20 @@ export interface DocumentInspectorProps {
   readonly documentId: number;
   readonly periodKey: number;
   /**
-   * ✎ LAND-YEAR L7b: документ «рік» (`YearWithMonthColumns`): шапка й Issues називають рік, кожне зауваження — свій
-   * місяць (`periodKey` прогону з `GET validation?year=true`), журнал аркуша — усі місяці з позначкою, Info — місяць-власник
-   * комірки і зауваження таблиці за рік. Не задано — копія на місяць, усе як раніше.
+   * ✎ LAND-YEAR L7b: a "year" document (`YearWithMonthColumns`): the header and Issues name the year, each issue — its own
+   * month (`periodKey` of the run from `GET validation?year=true`), the sheet log — all months with a mark, Info — the owner month
+   * of the cell and the table issues for the year. Not set — a per-month copy, everything as before.
    */
   readonly yearLayout?: boolean;
-  /** Структура документа з `GET …/tables` — ЛИШЕ видимі людині таблиці. */
+  /** Document structure from `GET …/tables` — ONLY tables visible to the person. */
   readonly tables: readonly DocumentTableDto[];
-  /** Зауваження останньої перевірки; `null` — не перевіряли. */
+  /** Issues of the last validation; `null` — not validated. */
   readonly messages: readonly ValidationFindingDto[] | null;
-  /** Перехід до адреси зауваження (`ФВ-5.6`) — та сама дія, що й у сторінки. */
+  /** Navigate to the issue address (`ФВ-5.6`) — the same action as on the page. */
   readonly onSelectFinding: (finding: ValidationFindingDto) => void;
   /**
-   * Лічильник свіжих перевірок: щойно він зростає і зауваження є, Issues
-   * відкривається сам (макет: `runValidate` → `openInspector('issues')`).
+   * Counter of fresh validations: as soon as it grows and there are issues, Issues
+   * opens itself (layout: `runValidate` → `openInspector('issues')`).
    */
   readonly validatedSeq?: number | undefined;
   /**
@@ -137,37 +137,37 @@ export interface DocumentInspectorProps {
    * mockup order Issues · Discussion · History). The inspector does not know what they are.
    */
   readonly extraTriggers?: ReactNode;
-  /** Активний аркуш сторінки: його журнал показує History без вибраної комірки; `null` - аркуша немає. */
+  /** Active sheet of the page: its log is shown by History without a selected cell; `null` - no sheet. */
   readonly sheet?: InspectorSheet | null | undefined;
-  /** ✎ D-584: ключ вкладки активного аркуша (`?sheet=`) і його копія — «This sheet» в Issues. */
+  /** ✎ D-584: key of the active sheet tab (`?sheet=`) and its copy — "This sheet" in Issues. */
   readonly activeSheetKey?: string | null | undefined;
   readonly activeCopyId?: number | null | undefined;
-  /** Перехід у комірку з рядка журналу аркуша (той самий шлях, що й для зауважень). */
+  /** Navigate to a cell from a sheet log row (same path as for issues). */
   readonly onOpenCell?: ((target: SheetLogTarget) => void) | undefined;
   /**
-   * ✎ UAT 08.11: коли пройшла показана перевірка — відомо лише для прогону в цій вкладці (сервер час
-   * збереженого результату не віддає); `null` — невідомо.
+   * ✎ UAT 08.11: when the shown validation ran — known only for a run in this tab (the server does not return the time
+   * of the saved result); `null` — unknown.
    */
   readonly checkedAt?: Date | null | undefined;
   /**
-   * ✎ D-584: проблеми розрахунку (місяці; оригінали й відкрита копія) — пункти Issues. Не задано — немає.
+   * ✎ D-584: calculation problems (months; originals and the open copy) — Issues items. Not set — none.
    */
   readonly calcIssues?: readonly MonthUnmatchedRows[] | undefined;
-  /** ✎ D-584: перехід у рядок/комірку таблиці (причини розрахунку, обов'язкові комірки). */
+  /** ✎ D-584: navigate to a table row/cell (calculation reasons, required cells). */
   readonly onRevealCell?: ((tableInstanceId: number, rowKey: string, columnCode: string | null) => void) | undefined;
   /**
-   * «Open HSE400» місяця — документ шаблону-джерела (`templateCode` з сервера; `null` — будь-яке джерело документа);
-   * `false` — документа не знайдено.
+   * "Open HSE400" of the month — the source template document (`templateCode` from the server; `null` — any document source);
+   * `false` — document not found.
    */
   readonly onOpenSourceDocument?: ((periodKey: number, templateCode: string | null) => Promise<boolean>) | undefined;
-  /** Відкрити документ-джерело (причини джерела HSE400). */
+  /** Open the source document (HSE400 source reasons). */
   readonly onOpenSource?: ((documentId: number, periodKey: number) => void) | undefined;
-  /** «Check document» у Issues (та сама дія, що «Validate»). */
+  /** "Check document" in Issues (the same action as "Validate"). */
   readonly onValidate?: (() => void) | undefined;
-  /** ✎ D-584: тиха перевірка після збереження (без тосту); не задано — вимкнено. */
+  /** ✎ D-584: silent validation after saving (no toast); not set — disabled. */
   readonly onRevalidate?: ((cells: readonly SavedCell[]) => Promise<void>) | undefined;
 
-  /** Технічні деталі розрахунку (право `Calculation.View`). */
+  /** Technical calculation details (`Calculation.View` right). */
   readonly canViewCalculation?: boolean;
   readonly userId?: number | undefined;
 }
@@ -199,7 +199,7 @@ export function DocumentInspector({
 }: DocumentInspectorProps): JSX.Element {
   const [panel, setPanel] = useUrlState(PanelParam);
   const [, setSheetParam] = useUrlState('sheet');
-  // ✎ issue-recalc-action: дія перерахунку рядка дій сторінки (знімок стабільний — IssuesPanel у memo).
+  // ✎ issue-recalc-action: the recalculation action of the page action row (snapshot is stable — IssuesPanel is in memo).
   const recalcAction = useIssueRecalcAction();
   const noticeCount = useNoticeCount();
   const [historyMode, setHistoryMode] = useState<HistoryMode>('sheet');
@@ -211,8 +211,8 @@ export function DocumentInspector({
   const aside = useRef<HTMLElement>(null);
   const focusTabOnOpen = useRef(false);
 
-  // ✎ D-584: ОДНА модель — кнопка, бейдж вкладки й перелік.
-  // ✎ integ-issues-stale-header AC-0: кінець перерахунку, якого чекала показана перевірка, — тиха перевірка ще раз.
+  // ✎ D-584: ONE model — the button, the tab badge and the list.
+  // ✎ integ-issues-stale-header AC-0: the end of a recalculation awaited by the shown validation — silent validation once more.
   const revalidateAfterRecalc = useMemo(
     () => (onRevalidate === undefined ? null : () => void onRevalidate([]).catch(() => undefined)),
     [onRevalidate],
@@ -228,26 +228,26 @@ export function DocumentInspector({
     revalidate: revalidateAfterRecalc,
   });
   const totals = useMemo(() => issueTotals(issues, activeSheetKey), [issues, activeSheetKey]);
-  // ✎ fx-issues-counters-1215: ОДИН підсумок з явною областю для кнопки, вкладок, тосту «Validate» і «!» шапки.
+  // ✎ fx-issues-counters-1215: ONE summary with an explicit scope for the button, tabs, the "Validate" toast and the "!" of the header.
   const summary = useMemo(() => issueSummary(issues, activeSheetKey), [issues, activeSheetKey]);
   useSilentRevalidation(documentId, onRevalidate ?? null);
-  // ✎ integ-fx-grid-freshness AC-2: «!» шапки — з цієї ж моделі (`issueErrorsKey`), а не з сирого `errorCount` таблиць.
-  // Перевірки ще немає (`messages` — `null`) — модель про помилки перевірки не знає: `null`, шапка лишається на сирому числі.
+  // ✎ integ-fx-grid-freshness AC-2: the header "!" — from this same model (`issueErrorsKey`), not from the raw `errorCount` of tables.
+  // No validation yet (`messages` — `null`) — the model knows nothing about validation errors: `null`, the header stays on the raw number.
   const queryClient = useQueryClient();
   const published = messages == null ? null : summary;
   useEffect(() => {
     queryClient.setQueryData(issueErrorsKey(documentId, periodKey), published);
   }, [queryClient, documentId, periodKey, published]);
 
-  // Закриті місяці ЦЬОГО періоду (публікують сітки) — довідка під переліком, не проблема.
+  // Closed months of THIS period (they publish grids) — a note under the list, not a problem.
   const allAttention = useTableAttention();
   const locked = useMemo(
     () => attentionForPeriod(allAttention, periodKey).filter((table) => (table.lockedRows?.length ?? 0) > 0 || table.lockedMonths !== null),
     [allAttention, periodKey],
   );
 
-  // ⛔ N3-09: `takeFocus` - лише для відкриття ЛЮДИНОЮ (кнопка). Автовідкриття після перевірки приходить
-  // асинхронно (збереження набраного до 3 с + запит) і не має красти фокус із редактора комірки.
+  // ⛔ N3-09: `takeFocus` - only for opening by a PERSON (button). Auto-opening after validation arrives
+  // asynchronously (saving what was typed up to 3 s + a request) and must not steal focus from the cell editor.
   const open = (next: InspectorTab, takeFocus = true): void => {
     const active = document.activeElement;
     if (active instanceof HTMLElement && aside.current?.contains(active) !== true) opener.current = active;
@@ -255,7 +255,7 @@ export function DocumentInspector({
     setPanel(next);
   };
 
-  // ✎ DOCUX L7: «Details / Review» повідомлення відкриває Messages; ✎ D-584: «Show issues» — Issues.
+  // ✎ DOCUX L7: "Details / Review" of a message opens Messages; ✎ D-584: "Show issues" — Issues.
   const openRequestedRef = useRef((next: InspectorRequest) => open(next));
   openRequestedRef.current = (next: InspectorRequest) => open(next);
   useStatusRequests(useCallback((next: InspectorRequest) => openRequestedRef.current(next), []));
@@ -265,7 +265,7 @@ export function DocumentInspector({
     if (!refocus) return;
 
     const target = opener.current?.isConnected === true ? opener.current : issuesButton.current;
-    // ⚠ Після розмонтування `<aside>`: інакше фокус лишився б на зниклому вузлі.
+    // ⚠ After the `<aside>` unmounts: otherwise focus would stay on the vanished node.
     window.setTimeout(() => target?.focus(), 0);
   };
 
@@ -274,15 +274,15 @@ export function DocumentInspector({
     else open(next);
   };
 
-  // Фокус на активну вкладку щойно інспектор відкрився з кнопки (не з адреси при
-  // завантаженні: тоді фокус лишається там, куди його поставила навігація).
+  // Focus on the active tab just after the inspector was opened from the button (not from the address on
+  // load: then focus stays where navigation put it).
   useEffect(() => {
     if (!opened || !focusTabOnOpen.current) return;
     focusTabOnOpen.current = false;
     aside.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
   }, [opened, tab]);
 
-  // Макет: робоча область стискається на широкому екрані (див. `inspector.css`).
+  // Layout: the work area shrinks on a wide screen (see `inspector.css`).
   useEffect(() => {
     if (!opened) return undefined;
     document.body.setAttribute('data-inspector-open', '');
@@ -292,9 +292,9 @@ export function DocumentInspector({
     };
   }, [opened]);
 
-  // Свіжа перевірка (ручна «Validate») з проблемами відкриває Issues (макет `runValidate`); тиха — ні.
-  // ✎ fx-issues-counters-1215: тост «Validate» — тут, з тієї самої моделі вже з результатом цієї перевірки (сторінка збільшує
-  // `validatedSeq` після того, як результат ліг у `messages`), а не зі знімка до неї. Лінивий чанк (бюджет маршруту D-132).
+  // A fresh validation (manual "Validate") with problems opens Issues (layout `runValidate`); a silent one does not.
+  // ✎ fx-issues-counters-1215: the "Validate" toast — here, from the same model already with the result of this validation (the page increases
+  // `validatedSeq` after the result lands in `messages`), not from a snapshot before it. Lazy chunk (route budget D-132).
   const lastSeq = useRef(validatedSeq);
   const sheetName = sheet?.name ?? '';
   useEffect(() => {
@@ -304,7 +304,7 @@ export function DocumentInspector({
     void import('../showValidationToast').then((module) => module.showValidationToast(summary, sheetName));
   }, [validatedSeq, totals.document]);
 
-  // ✎ UAT 08.11: «!» біля підпису рядка відкриває Issues і ставить фокус на пункт цього рядка.
+  // ✎ UAT 08.11: the "!" next to a row label opens Issues and puts focus on the item of this row.
   const attentionFocus = useAttentionFocus();
   const pendingFocus = useRef<string | null>(null);
   const lastFocusSeq = useRef(attentionFocus?.seq ?? 0);
@@ -318,7 +318,7 @@ export function DocumentInspector({
     const key = pendingFocus.current;
     if (key === null || tab !== 'issues') return;
     // By dataset, not a selector: the key is free text (row codes), and no escaping is needed.
-    // ✎ D-584: пункт тримає ключі всіх своїх рядків (`data-issue-keys`), рядок закритого місяця — свій.
+    // ✎ D-584: an item holds the keys of all its rows (`data-issue-keys`), a closed-month row — its own.
     const item = Array.from(
       aside.current?.querySelectorAll<HTMLElement>('[data-issue-keys], [data-inspector-attention]') ?? [],
     ).find(
@@ -338,8 +338,8 @@ export function DocumentInspector({
     }
   };
 
-  // ⛔ N3-02: комірка під курсором належить ДОКУМЕНТУ. Зміна документа (і закриття
-  // сторінки) скидає її — інакше вкладки History/Info показували б комірку попереднього.
+  // ⛔ N3-02: the cell under the cursor belongs to the DOCUMENT. A document change (and closing
+  // the page) resets it — otherwise the History/Info tabs would show the previous document's cell.
   useEffect(
     () => () => {
       clearInspectedCell();
@@ -370,9 +370,9 @@ export function DocumentInspector({
     [documentId, periodKey],
   );
 
-  // ⛔ C1-02: корінь інспектора підписаний на комірку під курсором (`useInspectedCell` нижче), тож
-  // рендериться на КОЖЕН рух курсора в сітці. Перелік (`IssuesPanel`, `memo`) від цього не має
-  // перемальовуватися: колбек стабільний, а свіжі дії сторінки — через ref.
+  // ⛔ C1-02: the inspector root is subscribed to the cell under the cursor (`useInspectedCell` below), so it
+  // renders on EVERY cursor move in the grid. The list (`IssuesPanel`, `memo`) must not
+  // repaint because of this: the callback is stable, and fresh page actions go through a ref.
   const goLatest = useRef<(target: IssueTarget) => void>(() => undefined);
   goLatest.current = (target) => {
     switch (target.type) {
@@ -397,7 +397,7 @@ export function DocumentInspector({
     if (window.matchMedia?.(NarrowQuery).matches === true) close(false);
   };
   const onGo = useCallback((target: IssueTarget) => goLatest.current(target), []);
-  // ✎ P-1204-ISSUES-FINAL (issues-year-actions AC-2): «Go to sheet» — пункт іншого аркуша без власної дії (перелік документа).
+  // ✎ P-1204-ISSUES-FINAL (issues-year-actions AC-2): "Go to sheet" — an item of another sheet without its own action (document list).
   const goSheetLatest = useRef<(key: string) => void>(() => undefined);
   goSheetLatest.current = (key) => {
     setSheetParam(key);
@@ -421,7 +421,7 @@ export function DocumentInspector({
     [canViewCalculation, documentId, userId, tables, onTechnicalCell, onOpenSourceDocument, onOpenSource],
   );
 
-  // ✎ LAND-YEAR L7b: документ «рік» — «Year 2026» замість місяця-якоря («January 2026» читалося як «показано січень»).
+  // ✎ LAND-YEAR L7b: a "year" document — "Year 2026" instead of the anchor month ("January 2026" read as "January is shown").
   const periodLabel = yearLayout ? yearLabel(periodKey) : formatPeriodKey(periodKey) || String(periodKey);
   const single = issues.items.every((item) => issueOnSheet(item, activeSheetKey));
 
@@ -430,9 +430,9 @@ export function DocumentInspector({
     cell === null || cell.periodKey !== periodKey
       ? undefined
       : tables.find((table) => table.tableInstanceId === cell.tableInstanceId);
-  // ⛔ Комірка іншого документа, періоду чи таблиці, якої тут немає, — не ця комірка.
+  // ⛔ A cell of another document, period or a table that is not here is not this cell.
   const shownCell = cellTable === undefined ? null : cell;
-  // ✎ UAT 08.11 (d5) / DOCUX 27.11: «<рядок, як у рядку формули> · Column: <назва>».
+  // ✎ UAT 08.11 (d5) / DOCUX 27.11: "<row, as in the formula bar> · Column: <name>".
   const shownAddress =
     shownCell === null
       ? ''
@@ -442,20 +442,20 @@ export function DocumentInspector({
           shownCell.rowLabel,
         );
 
-  // Комірки немає - режим «This cell» неможливий: перемикач повертається на журнал аркуша і лишається узгодженим,
-  // а наступний вибір комірки його сам НЕ вмикає (вміст не підміняється без дії людини).
+  // No cell - the "This cell" mode is impossible: the switch returns to the sheet log and stays consistent,
+  // and the next cell selection does NOT turn it on by itself (content is not swapped without a human action).
   useEffect(() => {
     if (shownCell === null && historyMode === 'cell') setHistoryMode('sheet');
   }, [shownCell, historyMode]);
 
-  // ✎ D-584: вкладки повідомлень немає, поки повідомлень немає (порожньої вкладки людина не бачить).
+  // ✎ D-584: no messages tab while there are no messages (a person does not see an empty tab).
   const showMessages = noticeCount > 0 || tab === 'status';
 
   return (
     <>
       <InspectorTriggers
         totals={totals}
-        // ✎ submitted-months AC-4: таблиць документа ще немає — «0 on this sheet · 33 in document» було б неправдою.
+        // ✎ submitted-months AC-4: the document tables are not there yet — "0 on this sheet · 33 in document" would be untrue.
         loading={tables.length === 0}
         checked={issues.checked}
         single={single}
@@ -474,24 +474,24 @@ export function DocumentInspector({
 
       {opened && (
         <aside ref={aside} className="ecr-insp" aria-label={t('inspector.title')} onKeyDown={onKeyDown} data-inspector={tab}>
-          {/* ✎ AC-0: ширину інспектора тягнуть за лівий край (і стрілками); запам'ятовується. */}
+          {/* ✎ AC-0: the inspector width is dragged by the left edge (and with arrows); it is remembered. */}
           <InspectorResizeHandle />
           <div className="ecr-insp-head">
             <h2>
               {t('inspector.title')}
-              {/* ✎ UAT 08.11 (d5): шапка називає період, ЗА ЯКИЙ показано все нижче, — той самий `periodKey`, що й
-                  сітка й перевірка; комірка іншого періоду тут не показується (`shownCell`). */}
+              {/* ✎ UAT 08.11 (d5): the header names the period FOR WHICH everything below is shown — the same `periodKey` as the
+                  grid and validation; a cell of another period is not shown here (`shownCell`). */}
               <span className="ecr-insp-chip" data-inspector-period={periodKey}>
                 {periodLabel}
               </span>
               {shownCell !== null && (
-                // ✎ UAT 08.11 (d5): чип показував «rowKey · columnCode», а в місячних таблицях код колонки — назва
-                // місяця («August»), і чип поруч із заголовком читався як період. Тепер — «Column: <назва>».
+                // ✎ UAT 08.11 (d5): the chip showed "rowKey · columnCode", while in monthly tables the column code is the
+                // month name ("August"), and the chip next to the title read as a period. Now — "Column: <name>".
                 <span
                   className="ecr-insp-chip"
                   data-inspector-address=""
                   data-inspector-column={shownCell.columnCode}
-                  // ✎ DOCUX: підказка — та сама людська адреса (чип обрізається «…»); технічна — в Info.
+                  // ✎ DOCUX: the hint — the same human address (the chip is cut with "…"); the technical one — in Info.
                   title={shownAddress}
                 >
                   {shownAddress}
@@ -591,7 +591,7 @@ export function DocumentInspector({
   );
 }
 
-/** Кнопки над сітками: «3 on this sheet · 12 in document» і «History» (макет: `#doc-issues-btn`, `#doc-history-btn`). */
+/** Buttons above the grids: "3 on this sheet · 12 in document" and "History" (layout: `#doc-issues-btn`, `#doc-history-btn`). */
 function InspectorTriggers({
   loading,
   totals: allTotals,
@@ -613,15 +613,15 @@ function InspectorTriggers({
   onHistory: () => void;
   extra?: ReactNode;
 }): JSX.Element {
-  // ✎ D-584: «0» поруч із проблемою деінде в документі не буває — кнопка рахує ВСІ проблеми документа.
-  // ✎ submitted-months AC-4: документ ще вантажиться — нейтральне «Issues» без чисел і без «No issues».
+  // ✎ D-584: "0" next to a problem elsewhere in the document never happens — the button counts ALL document problems.
+  // ✎ submitted-months AC-4: the document is still loading — neutral "Issues" without numbers and without "No issues".
   const totals: IssueTotals = loading ? { sheet: 0, document: 0, sheetErrors: 0, documentErrors: 0 } : allTotals;
   const checked = loading ? false : allChecked;
   const tone = totals.document === 0 ? 'gray' : totals.documentErrors > 0 ? 'statusError' : 'statusWarning';
   const label = triggerLabel(totals, checked, single);
-  // ✎ doc-header-redesign: кнопки — у ряду «Next step» шапки (місце сталої ширини), без окремого рядка над сіткою.
+  // ✎ doc-header-redesign: the buttons — in the "Next step" row of the header (a fixed-width place), without a separate row above the grid.
   const slot = useHeadSlot('inspector');
-  // ✎ fx-sheet-header-ui: «Discussion · History» — у своєму місці ПІД кнопками дій (праворуч); Issues лишається в ряду з діями.
+  // ✎ fx-sheet-header-ui: "Discussion · History" — in its own place UNDER the action buttons (on the right); Issues stays in the row with the actions.
   const belowSlot = useHeadSlot('inspectorBelow');
   const split = slot !== null && belowSlot !== null;
 
@@ -631,7 +631,7 @@ function InspectorTriggers({
       size="xs"
       variant={tab === 'issues' ? 'light' : 'subtle'}
       color={tone}
-      // CL-15 (B-1): нейтральний стан — токен теми `dimmed` (контраст ≥ 4,5:1 в обох темах), не `gray.6`.
+      // CL-15 (B-1): neutral state — the `dimmed` theme token (contrast ≥ 4.5:1 in both themes), not `gray.6`.
       {...(tone === 'gray' ? { c: 'dimmed' } : {})}
       aria-pressed={tab === 'issues'}
       title={
@@ -674,7 +674,7 @@ function InspectorTriggers({
   );
 
   if (!split) {
-    // Місць шапки немає (окремий рендер, чанк шапки ще вантажиться) — усе разом, як було.
+    // No header slots (separate render, the header chunk is still loading) — everything together, as it was.
     const group = (
       <Group gap="xs" justify="flex-end" wrap="nowrap" data-inspector-triggers="">
         {issuesButtonElement}
@@ -704,8 +704,8 @@ function InspectorTriggers({
 }
 
 /**
- * ✎ 12.11 (людина): закриті місяці — по рядку, назвою рядка й місяців; клік веде в рядок; «Reopen …» — лише з правом.
- * ✎ D-584: це не проблема, яку можна виправити в комірці, — довідка ПІД переліком, у лічильник не йде.
+ * ✎ 12.11 (human): closed months — one per row, by row name and months; a click leads to the row; "Reopen …" — only with the right.
+ * ✎ D-584: this is not a problem that can be fixed in a cell, — a note UNDER the list, not counted.
  */
 function LockedSection({
   locked,
@@ -752,9 +752,9 @@ function LockedSection({
 }
 
 /**
- * Вікно історії однієї комірки: останні 12 місяців. ⚠ Сервер дозволяє для
- * адреси однієї комірки до 396 діб (`GetCellChangesHandler.MaxCellWindow`);
- * 365 + день «до» включно — з запасом.
+ * History window of one cell: the last 12 months. ⚠ For the address of one cell the server allows
+ * up to 396 days (`GetCellChangesHandler.MaxCellWindow`);
+ * 365 + the "before" day inclusive — with a margin.
  */
 function historyWindow(): { from: string; to: string } {
   const today = new Date();
@@ -766,11 +766,11 @@ function historyWindow(): { from: string; to: string } {
 export type HistoryMode = 'sheet' | 'cell';
 
 /**
- * Вкладка History: ДВА явні режими - журнал аркуша («Sheet log») і історія вибраної комірки («This cell»).
+ * History tab: TWO explicit modes - the sheet log ("Sheet log") and the history of the selected cell ("This cell").
  *
- * ⛔ Вибір комірки НЕ підміняє вміст мовчки: режим змінює лише людина перемикачем. «This cell» вимкнений, поки комірки
- * немає; зняття вибору в режимі комірки повертає на журнал аркуша (стан перемикача лишається узгодженим).
- * Заголовок щоразу називає, ЧИЮ історію видно (аркуш і період або комірка і колонка).
+ * ⛔ Selecting a cell does NOT silently swap the content: the mode is changed only by a person with the switch. "This cell" is disabled while there is
+ * no cell; clearing the selection in cell mode returns to the sheet log (the switch state stays consistent).
+ * The title always names WHOSE history is shown (sheet and period, or cell and column).
  */
 function HistoryTab({
   documentId,
@@ -852,8 +852,8 @@ function CellHistory({
       documentId,
       rowKey: cell?.rowKey ?? null,
       columnDefId: cell?.columnDefId ?? null,
-      // AN-98: період іде в запит — сервер віддає 50 НАЙНОВІШИХ змін саме цього періоду, а не 50 найстаріших
-      // за рік по всіх періодах, з яких клієнт лишав кілька.
+      // AN-98: the period goes into the request — the server returns the 50 NEWEST changes of exactly this period, not the 50 oldest
+      // for the year across all periods, of which the client kept a few.
       periodKey,
       limit: 50,
     },
@@ -888,9 +888,9 @@ function CellHistory({
 
   return (
     <>
-      {/* Q-17: зміни прийшли з періоду-власника — назвати його, щоб «змінено в січні» не читалося як чужий місяць.
-          ✎ B178: лише для НЕмісячного значення (якір року, L7c). Місячна колонка (`ownerPeriodKey` задано) належить
-          своєму місяцю — історія з її періоду не «спільна для всіх місяців року»; список той самий, примітки немає. */}
+      {/* Q-17: changes came from the owner period — name it, so that "changed in January" does not read as a foreign month.
+          ✎ B178: only for a NON-monthly value (year anchor, L7c). A monthly column (`ownerPeriodKey` set) belongs to
+          its own month — history from its period is not "common to all months of the year"; the list is the same, no note. */}
       {ownerPeriod !== null && (cell.ownerPeriodKey ?? null) === null && (
         <Text size="xs" c="dimmed" px="sm" pt="xs" data-inspector-owner-period={ownerPeriod}>
           {t('inspector.history.ownerPeriodNote', { period: formatPeriodKey(ownerPeriod) || String(ownerPeriod) })}
@@ -900,8 +900,8 @@ function CellHistory({
         {items.map((change) => (
           <div key={`${change.changedAt}:${String(change.changedByUserId)}:${change.newValue ?? ''}`} role="listitem" className="ecr-insp-hist">
             <Group justify="space-between" gap="xs" wrap="nowrap">
-              {/* AN-115: правка й імпорт — ім'я людини; перерахунок/інтеграція/міграція — «Система». */}
-              {/* ✎ D-461: та сама підказка, що й у журналі: для системної зміни — хто її запустив. */}
+              {/* AN-115: an edit and an import — the person's name; recalculation/integration/migration — "System". */}
+              {/* ✎ D-461: the same hint as in the log: for a system change — who started it. */}
               <Text size="sm" fw={500} data-inspector-author="" title={cellAuthorHint(change)}>
                 {cellAuthorName({
                   ...change,
@@ -915,8 +915,8 @@ function CellHistory({
             </Group>
             <div className="ecr-insp-diff">
               <span className="ecr-insp-diff-label">{t('inspector.diffWas')}</span>
-              {/* ✎ integ-issues-source-this-sheet AC-4: довідникова колонка — назва запису (як у комірці й журналі аркуша), сирий
-                  id — лише в підказці (технічні деталі). */}
+              {/* ✎ integ-issues-source-this-sheet AC-4: a reference column — the record name (as in the cell and the sheet log), the raw
+                  id — only in the hint (technical details). */}
               {change.oldValue === null ? (
                 <Text span c="dimmed">—</Text>
               ) : (
@@ -940,7 +940,7 @@ function CellHistory({
                 </Badge>
               )}
             </Group>
-            {/* ✎ D-461: причина ручного значення замість формули — словами під походженням. */}
+            {/* ✎ D-461: the reason for a manual value instead of a formula — in words under the origin. */}
             <HistoryReason reason={change.reason} />
           </div>
         ))}
@@ -950,12 +950,12 @@ function CellHistory({
 }
 
 /**
- * Зміни комірки, які показує History, і період-власник, якщо вони прийшли НЕ з періоду перегляду.
+ * Cell changes shown by History, and the owner period if they came NOT from the viewed period.
  *
- * ⚠ Журнал адресує комірку ДОКУМЕНТА; звітний період — окрема вісь (`R-A6`). Сервер фільтрує за `periodKey`, а для
- * таблиці «місяці в колонках» (Q-17) читає період-ВЛАСНИК колонки (не-місячна — якір року): саме туди PATCH пише
- * правку. Тоді вся сторінка — з одного чужого періоду, і її показано з приміткою. Змішана сторінка (сервер без
- * маршрутизації) — страхувальний другий рубіж, як і раніше: лише період перегляду.
+ * ⚠ The log addresses a DOCUMENT cell; the reporting period is a separate axis (`R-A6`). The server filters by `periodKey`, and for
+ * a "months in columns" table (Q-17) reads the column's OWNER period (a non-monthly one — the year anchor): that is where PATCH writes
+ * the edit. Then the whole page is from one foreign period, and it is shown with a note. A mixed page (server without
+ * routing) — a safety second line, as before: only the viewed period.
  */
 function cellHistoryItems<T extends { readonly periodKey: number }>(
   all: readonly T[],
@@ -969,7 +969,7 @@ function cellHistoryItems<T extends { readonly periodKey: number }>(
   return { items: all.filter((change) => change.periodKey === shown), ownerPeriod };
 }
 
-/** ✎ D-461: «Причина: …» рядка історії комірки; без причини — нічого (`cellChangeReasonText`). */
+/** ✎ D-461: "Reason: …" of a cell history row; without a reason — nothing (`cellChangeReasonText`). */
 function HistoryReason({ reason }: { readonly reason: string | null | undefined }): JSX.Element | null {
   const text = cellChangeReasonText(reason);
   if (text === null) return null;
@@ -993,26 +993,26 @@ function InfoTab({
   cell: InspectedCell | null;
   table: DocumentTableDto | undefined;
   /**
-   * ✎ LAND-YEAR L7a (п. 7 плану): документ «рік» — `messages` річного результату перевірки (`null` — не перевіряли).
-   * Не задано — копія на місяць: стан таблиці за період перегляду, як і раніше.
+   * ✎ LAND-YEAR L7a (plan item 7): a "year" document — `messages` of the yearly validation result (`null` — not validated).
+   * Not set — a per-month copy: the table state for the viewed period, as before.
    */
   year?: { readonly messages: readonly ValidationFindingDto[] | null };
 }): JSX.Element {
-  // ⚠ Той самий ключ запиту, що в `SheetFillSummary`: зайвого запиту немає.
+  // ⚠ The same query key as in `SheetFillSummary`: no extra request.
   const status = useTableStatus(documentId, periodKey);
-  // ✎ DOCUX: «Calculated by» / «Read by» — походження колонки зі зрізу (контракт doc-ux-server, D-577).
+  // ✎ DOCUX: "Calculated by" / "Read by" — column origin from the slice (contract doc-ux-server, D-577).
   const provenance = provenanceFrom(cell?.provenance);
 
   if (cell === null || table === undefined) {
     return <Empty title={t('inspector.noCellTitle')} hint={t('inspector.noCellHint')} />;
   }
 
-  // ✎ LAND-YEAR L7a: рік — зауваження таблиці за ВСІ місяці (агрегат річного результату, той самий, що в Issues), а не
-  // лише прогону якоря з `tables/status`; `null` — не перевіряли (`—`).
+  // ✎ LAND-YEAR L7a: year — table issues for ALL months (the yearly result aggregate, the same as in Issues), not
+  // only of the anchor run from `tables/status`; `null` — not validated (`—`).
   const tableStatus = year === undefined ? status.data?.find((row) => row.tableDefId === table.tableDefId) : yearTableIssues(year.messages, table.tableDefId);
 
-  // ✎ DOCUX (живий прохід 27.11): рядок — тим самим підписом, що в рядку формули й чипі адреси («Row 18»); технічний ключ
-  // («p1-T3_00-0018 · Land_TypeFuel») — лише останнім рядком «Technical address», моноширинним, для підтримки.
+  // ✎ DOCUX (live pass 27.11): the row — with the same label as in the formula bar and the address chip ("Row 18"); the technical key
+  // ("p1-T3_00-0018 · Land_TypeFuel") — only as the last line "Technical address", monospaced, for support.
   const items: KeyValueItem[] = [
     { label: t('inspector.info.row'), value: atLineStart(cell.rowLabel) },
     {
@@ -1033,11 +1033,11 @@ function InfoTab({
           : t('inspector.info.inputManual'),
     },
     ...provenanceLines(provenance).map((line) => ({ label: line.label, value: line.value })),
-    // ✎ DOCUX: довідникова комірка — назва запису, як у самій комірці; id запису — поруч, для підтримки («Diesel (id 37)»).
+    // ✎ DOCUX: a reference cell — the record name, as in the cell itself; the record id — next to it, for support ("Diesel (id 37)").
     cell.valueLabel == null
       ? { label: t('inspector.info.value'), value: cell.value.length === 0 ? null : cell.value, mono: true }
       : { label: t('inspector.info.value'), value: t('inspector.info.valueWithId', { label: cell.valueLabel, id: cell.value }) },
-    // ✎ LAND-YEAR L7a: рік — ЧИЯ комірка: місячна колонка належить своєму місяцю, решта — році (якорю, річний агрегат).
+    // ✎ LAND-YEAR L7a: year — WHOSE cell: a monthly column belongs to its own month, the rest — to the year (anchor, yearly aggregate).
     ...(year === undefined
       ? []
       : [
@@ -1049,7 +1049,7 @@ function InfoTab({
     { label: t('inspector.info.table'), value: tableTitleOf(table) },
     {
       label: t('inspector.info.tableIssues'),
-      // ⛔ `null` — «не перевіряли»/«приховано», і це «—», а не 0.
+      // ⛔ `null` — "not validated"/"hidden", and it is "—", not 0.
       value: t('inspector.info.tableIssuesValue', {
         errors: countOrDash(tableStatus?.errorCount),
         warnings: countOrDash(tableStatus?.warningCount),
@@ -1089,7 +1089,7 @@ function InfoTab({
   );
 }
 
-/** ✎ LAND-YEAR L7a: помилки й попередження таблиці в річному результаті перевірки; `null` — не перевіряли. */
+/** ✎ LAND-YEAR L7a: table errors and warnings in the yearly validation result; `null` — not validated. */
 function yearTableIssues(
   messages: readonly ValidationFindingDto[] | null,
   tableDefId: number,
@@ -1112,7 +1112,7 @@ function Empty({ title, hint }: { title: string; hint: string }): JSX.Element {
   );
 }
 
-/** Лінійна піктограма макета (`kit.js` `E.icon`); декоративна — підпис дає кнопка. */
+/** Linear icon of the layout (`kit.js` `E.icon`); decorative — the label is given by the button. */
 function Glyph({ d, size = 16 }: { d: string; size?: number }): JSX.Element {
   return (
     <svg

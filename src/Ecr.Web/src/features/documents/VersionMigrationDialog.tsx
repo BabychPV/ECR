@@ -20,12 +20,12 @@ import {
   type VersionMigrationReport,
 } from './versionMigrationApi';
 
-/** Скільки відмінностей показувати в діалозі; решта — лічильником. */
+/** How many differences to show in the dialog; the rest — as a counter. */
 const ShownItems = 50;
 
 /**
- * Підпис причини відмови. Ключі — ЛІТЕРАЛАМИ, а не складанням рядка: сторож
- * каталогу шукає в клієнті саме літерали, і складений ключ пройшов би повз.
+ * Label of the refusal reason. Keys are LITERALS, not string assembly: the catalog
+ * guard looks for literals in the client, and an assembled key would slip past.
  */
 export function refusalText(reason: string): string {
   switch (reason) {
@@ -37,7 +37,7 @@ export function refusalText(reason: string): string {
       return t('documents.migrateRefusalGuarded');
     case 'sheetsLocked':
       return t('documents.migrateRefusalSheetsLocked');
-    // ✎ V-7: ручні значення (D-461) на поданих/затверджених аркушах, яких ціль не дозволяє.
+    // ✎ V-7: manual values (D-461) on submitted/approved sheets that the target does not allow.
     case 'lockedOverridesLost':
       return t('documents.migrateRefusalLockedOverrides');
     case 'projectArchived':
@@ -54,7 +54,7 @@ export function refusalText(reason: string): string {
       return t('documents.migrateRefusalSheetCopiesNotMapped');
     case 'assignmentsConflict':
       return t('documents.migrateRefusalAssignmentsConflict');
-    // ✎ LAND-YEAR L3 (B-static): якір року порожній, місяці року не згодні в немісячній комірці.
+    // ✎ LAND-YEAR L3 (B-static): the year anchor is empty, the year months disagree in a non-monthly cell.
     case 'nonMonthConflict':
       return t('documents.migrateRefusalNonMonthConflict');
     default:
@@ -62,7 +62,7 @@ export function refusalText(reason: string): string {
   }
 }
 
-/** Підпис виду відмінності; ключі — літералами (див. {@link refusalText}). */
+/** Label of the kind of difference; keys are literals (see {@link refusalText}). */
 export function itemKindText(kind: string): string {
   switch (kind) {
     case 'Added':
@@ -75,7 +75,7 @@ export function itemKindText(kind: string): string {
       return t('documents.migrateKindModified');
     case 'Presentation':
       return t('documents.migrateKindPresentation');
-    // ✎ D-461: ручне значення замість формули не переїде ручним — комірку знову рахує формула цільової версії.
+    // ✎ D-461: a manual value instead of a formula will not move over as manual — the cell is again calculated by the formula of the target version.
     case 'OverrideLost':
       return t('documents.migrateKindOverrideLost');
     default:
@@ -86,31 +86,31 @@ export function itemKindText(kind: string): string {
 export interface VersionMigrationDialogProps {
   readonly documentId: number;
 
-  /** Закрити діалог (скасування або успішний перенос). */
+  /** Close the dialog (cancellation or a successful move). */
   readonly onClose: () => void;
 
-  /** Фонова задача переносу, яку тримає сторінка; `null` - переносу немає. */
+  /** Background move task held by the page; `null` - no move. */
   readonly jobId: string | null;
 
-  /** Сторінка запам'ятовує (або забуває, `null`) задачу переносу. */
+  /** The page remembers (or forgets, `null`) the move task. */
   readonly onJobChange: (jobId: string | null) => void;
 }
 
 /**
- * «Перенести на нову версію шаблону» (ФВ-7.5): явна операція з попереднім
- * переглядом наслідків.
+ * "Move to the new template version" (ФВ-7.5): an explicit operation with a preliminary
+ * preview of the consequences.
  *
- * ⛔ Кнопка переносу доступна ЛИШЕ після сухого прогону для ТІЄЇ САМОЇ пари
- * «версія × режим», і лише якщо звіт каже «можна». Будь-яка зміна вибору
- * скидає звіт: підтверджувати людина мусить те, що бачила, а не попередній
- * вибір. Сервер однаково перераховує план під блоком проєкту — клієнтська
- * умова лише не дає натиснути навмання.
+ * ⛔ The move button is available ONLY after a dry run for the SAME pair
+ * "version × mode", and only if the report says "can". Any change of the selection
+ * resets the report: the person must confirm what they saw, not the previous
+ * selection. The server recalculates the plan anyway under the project lock — the client
+ * condition only prevents pressing at random.
  *
- * ⚠ Версія шаблону живе на проєкті, тож переносяться всі документи проєкту —
- * звіт каже скільки, і діалог показує це першим рядком.
+ * ⚠ The template version lives on the project, so all project documents are moved —
+ * the report says how many, and the dialog shows it in the first line.
  *
- * ⚠ Діалог монтується заново на кожне відкриття (див. `VersionMigrationAction.tsx`),
- * тож вибір і звіт щоразу починаються з нуля без окремого скидання.
+ * ⚠ The dialog is mounted anew on every opening (see `VersionMigrationAction.tsx`),
+ * so the selection and the report start from zero each time without a separate reset.
  */
 export function VersionMigrationDialog({
   documentId,
@@ -122,30 +122,30 @@ export function VersionMigrationDialog({
 
   const [targetId, setTargetId] = useState<string | null>(null);
   const [mode, setMode] = useState<VersionMigrationMode>('Safe');
-  // AN-39/L8-09: звіт несе ключ вибору, для якого його отримано; показується лише за збігу.
+  // AN-39/L8-09: the report carries the selection key for which it was received; shown only on a match.
   const [reportState, setReportState] = useState<{ key: string; result: VersionMigrationReport } | null>(null);
-  // RPT-STABLE Part B: «увесь проєкт» / «з місяця X». Зміна обсягу чи X знецінює звіт, як і версія з режимом.
+  // RPT-STABLE Part B: "the whole project" / "from month X". A change of scope or X invalidates the report, like version and mode.
   const [range, setRange] = useState<VersionMigrationRangeChoice>('WholeProject');
   const [fromPeriod, setFromPeriod] = useState<number | null>(null);
   const fromMonth = range === 'FromMonth';
   const selectionKey = `${targetId ?? ''}|${mode}|${range}|${fromMonth ? String(fromPeriod ?? '') : ''}`;
   const report = reportState !== null && reportState.key === selectionKey ? reportState.result : null;
-  // ACC-OW: людина відмовилася від перезапису для цього вибору (скидається разом зі звітом).
+  // ACC-OW: the person declined the overwrite for this selection (reset together with the report).
   const [overwriteDeclined, setOverwriteDeclined] = useState(false);
   const overwriteAccepted = report?.guardedOverwriteAccepted === true;
-  // KI-2: від порогу значень сервер вимагає підтвердження резервної копії (інакше 422/Failed migrateBackupRequired).
+  // KI-2: above the value threshold the server requires a backup confirmation (otherwise 422/Failed migrateBackupRequired).
   const [backupConfirmation, setBackupConfirmation] = useState('');
   const [backupTouched, setBackupTouched] = useState(false);
   const backupRequired = report !== null && report.transferredValues >= BackupConfirmationThreshold;
   const backupMissing = backupRequired && backupConfirmation.trim() === '';
   const backupRef = useRef<HTMLInputElement>(null);
-  // CL-13: «Так»/«Ні» розмонтовують пропозицію разом із сфокусованою кнопкою - фокус падав на `body`.
-  // Куди його віддати, вирішується ПІСЛЯ відповіді: «Ні» → «Сухий прогін», «Так» → «Перенести».
+  // CL-13: "Yes"/"No" unmount the offer together with the focused button - focus fell onto `body`.
+  // Where to give it is decided AFTER the answer: "No" → "Dry run", "Yes" → "Move".
   const dryRunButtonRef = useRef<HTMLButtonElement>(null);
   const applyButtonRef = useRef<HTMLButtonElement>(null);
   const focusAfterOffer = useRef<'dryRun' | 'apply' | null>(null);
 
-  // Поле з'являється після сухого прогону - фокус на нього, щоб нове обов'язкове поле не лишилося непоміченим.
+  // The field appears after the dry run - focus on it, so that the new required field is not left unnoticed.
   useEffect(() => {
     if (backupRequired) {
       backupRef.current?.focus();
@@ -157,8 +157,8 @@ export function VersionMigrationDialog({
     queryFn: () => getVersionMigrationTargets(documentId),
   });
 
-  // AN-39/L8-14: відмову показує ErrorAlert у діалозі (`dryRun.error`/`apply.error`) -
-  // без `handled` глобальна сітка додавала другий тост.
+  // AN-39/L8-14: the refusal is shown by ErrorAlert in the dialog (`dryRun.error`/`apply.error`) -
+  // without `handled` the global net added a second toast.
   const dryRun = useMutation({
     meta: { handled: true },
     mutationFn: (args: { key: string; accept: boolean }) =>
@@ -174,9 +174,9 @@ export function VersionMigrationDialog({
     onSuccess: (done) => setReportState(done),
   });
 
-  // D-2 RC15B: перенос іде ФОНОВОЮ задачею - POST дає `jobId`, який тримає СТОРІНКА (`jobId`/`onJobChange`):
-  // завершення (інвалідація кешів, тост) теж на сторінці (`useMigrationJobCompletion`) і переживає закриття
-  // діалогу. Тут - лише показ стану і прогресу тією самою задачею (запит `['job', id]` спільний).
+  // D-2 RC15B: the move runs as a BACKGROUND task - POST gives `jobId`, held by the PAGE (`jobId`/`onJobChange`):
+  // completion (cache invalidation, toast) is also on the page (`useMigrationJobCompletion`) and survives closing the
+  // dialog. Here - only showing the state and progress of the same task (the `['job', id]` query is shared).
   const apply = useMutation({
     meta: { handled: true },
     mutationFn: (args: { accept: boolean; backup: string }) =>
@@ -194,26 +194,26 @@ export function VersionMigrationDialog({
 
   const job = useJobStatus(jobId);
   const jobState = job.data?.state ?? null;
-  // Задача поставлена, але стан ще не приїхав, - теж "йде": кнопка не повинна блимнути активною.
+  // The task is queued but the state has not arrived yet, - also "running": the button must not flash active.
   const jobRunning = jobId !== null && job.error === null && (jobState === null || isActiveJob(jobState));
   const jobFailed = jobState === 'Failed' || jobState === 'Cancelled';
   const jobMessage = job.data?.message ?? null;
 
   const { reset: resetApply } = apply;
 
-  // Будь-яка зміна вибору знецінює звіт - див. коментар до компонента. Задачу ця зміна НЕ скидає: діалог
-  // монтується й при відкритті над задачею, що ще йде, і скидання на монтуванні губило б її.
+  // Any change of the selection invalidates the report - see the component comment. This change does NOT reset the task: the dialog
+  // is also mounted when opened over a still-running task, and a reset on mount would lose it.
   useEffect(() => {
     setReportState(null);
     setOverwriteDeclined(false);
     setBackupTouched(false);
-    // Підтвердження копії належить саме цьому вибору «версія × режим»: не переносити його в інший.
+    // The copy confirmation belongs to exactly this "version × mode" selection: do not carry it over to another.
     setBackupConfirmation('');
     resetApply();
   }, [targetId, mode, range, fromPeriod, resetApply]);
 
   const options = (targets.data?.targets ?? []).map((v) => ({ value: String(v.id), label: v.version }));
-  // AN-28 P2-2: зайнятість і на час збереження набраного перед Apply.
+  // AN-28 P2-2: busy also for the time of saving what was typed before Apply.
   const settled = useSettledAction(apply.isPending);
   const busy = dryRun.isPending || apply.isPending || settled.settling || jobRunning;
 
@@ -221,7 +221,7 @@ export function VersionMigrationDialog({
     const want = focusAfterOffer.current;
     if (want === null || busy) return;
     focusAfterOffer.current = null;
-    // Нове обов'язкове поле копії саме бере фокус (ефект вище) - не відбирати.
+    // The new required field of the copy takes focus itself (effect above) - do not take it away.
     if (backupMissing) return;
     if (want === 'apply' && report?.canApply === true) applyButtonRef.current?.focus();
     else dryRunButtonRef.current?.focus();
@@ -385,7 +385,7 @@ export function VersionMigrationDialog({
             disabled={targetId === null || (fromMonth && fromPeriod === null) || busy}
             loading={dryRun.isPending}
             onClick={() => {
-              // «Ні» не липке: новий сухий прогін знову пропонує перезапис.
+              // "No" is not sticky: a new dry run offers the overwrite again.
               setOverwriteDeclined(false);
               dryRun.mutate({ key: selectionKey, accept: false });
             }}
@@ -398,9 +398,9 @@ export function VersionMigrationDialog({
             disabled={report === null || !report.canApply || backupMissing || busy}
             loading={apply.isPending || settled.settling || jobRunning}
             onClick={() => {
-              // ⛔ B149 (KIT §6.9): після `Succeeded` сторінка ще перечитує ВСІ запити й лише потім закриває діалог —
-              // задача вже не «йде», звіт «можна» на місці, і клік ставив другий перенос. Нова спроба — лише після
-              // відмови задачі або зміни вибору (обидва скидають `jobId`).
+              // ⛔ B149 (KIT §6.9): after `Succeeded` the page still re-reads ALL queries and only then closes the dialog —
+              // the task is no longer "running", the "can" report is in place, and a click started a second move. A new attempt — only after
+              // the task is refused or the selection changes (both reset `jobId`).
               if (jobState === 'Succeeded' || busy) return;
               settled.run(() => apply.mutateAsync({ accept: overwriteAccepted, backup: backupRequired ? backupConfirmation : '' }));
             }}
@@ -415,9 +415,9 @@ export function VersionMigrationDialog({
 }
 
 /**
- * ACC-OW: звіт відмовлено ЛИШЕ через `guardedWithData`, і всі такі значення - під новою комірочною формулою
- * (`guardedOverwritable === guardedValues`): тоді людині пропонують перезапис. Інша причина або значення поза
- * формулою (звуження, тип, одиниця...) - прапор їх не зніме, пропозиції немає.
+ * ACC-OW: the report is refused ONLY through `guardedWithData`, and all such values are under the new cell formula
+ * (`guardedOverwritable === guardedValues`): then the person is offered an overwrite. Another reason or values outside the
+ * formula (narrowing, type, unit...) - the flag will not remove them, no offer.
  */
 export function isOverwriteOffer(report: VersionMigrationReport): boolean {
   const overwritable = report.guardedOverwritable ?? 0;
@@ -439,18 +439,18 @@ interface OverwriteOfferProps {
   readonly onNo: () => void;
 }
 
-/** Підтвердження перезапису: перелік комірок (без значень) і «Так/Ні». */
+/** Overwrite confirmation: the list of cells (without values) and "Yes/No". */
 function OverwriteOffer({ report, busy, onYes, onNo }: OverwriteOfferProps): JSX.Element {
   const items = report.guardedOverwrittenItems ?? [];
   const noRef = useRef<HTMLButtonElement>(null);
 
-  // Безпечна дія («Ні») - у фокусі при появі пропозиції: Enter випадково не перезапише дані.
+  // A safe action ("No") - in focus when the offer appears: Enter will not accidentally overwrite data.
   useEffect(() => {
     noRef.current?.focus();
   }, []);
 
   return (
-    // `role="alert"` - скрінрідер оголошує появу пропозиції (вона з'являється після дії, а не при відкритті).
+    // `role="alert"` - the screen reader announces the offer appearing (it appears after an action, not on opening).
     <Alert color="statusWarning" role="alert" data-migrate-overwrite-offer="">
       <Stack gap="xs">
         <Text size="sm" fw={500}>
@@ -490,7 +490,7 @@ function OverwriteOffer({ report, busy, onYes, onNo }: OverwriteOfferProps): JSX
   );
 }
 
-/** Звіт сухого прогону: скільки документів, що переїде, що завадить. */
+/** Dry run report: how many documents, what will move, what will hinder. */
 function MigrationReport({ report }: { readonly report: VersionMigrationReport }): JSX.Element {
   const shown = report.items.slice(0, ShownItems);
   const hidden = report.items.length - shown.length;
@@ -515,7 +515,7 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
       )}
 
       {(report.warnings ?? []).some((w) => w.code === 'effectiveFromShiftedToJanuary') && (
-        // Q-17 «рік-сімейство»: запитаний X не збігається з реальним початком - людина мусить це побачити ДО застосування.
+        // Q-17 "year family": the requested X does not match the real start - the person must see it BEFORE applying.
         <Alert color="statusWarning" data-migrate-warn-january="">
           {t('documents.migrateWarnEffectiveFromJanuary', {
             requested: report.fromPeriodKey != null ? formatPeriodKey(report.fromPeriodKey) : '',
@@ -525,7 +525,7 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
       )}
 
       {(report.warnings ?? []).some((w) => w.code === 'headerFieldsLostForAllPeriods') && (
-        // B2 L2 (3б): поле шапки, прибране в новій версії, втрачає значення для ВСІХ періодів - видно ДО застосування.
+        // B2 L2 (3b): a header field removed in the new version loses its value for ALL periods - visible BEFORE applying.
         <Alert color="statusWarning" data-migrate-warn-header-lost="">
           {t('documents.migrateWarnHeaderFieldsLost')}
         </Alert>
@@ -541,8 +541,8 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
       )}
 
       {(report.lostFormulaOverrides ?? 0) > 0 && (
-        // ✎ D-461: перенос не блокує (це не `dataLoss`), але людина мусить знати ДО застосування: ручні значення
-        // замість формул, які цільова версія не дозволяє, замінить формула (журнал — «Formula restored»).
+        // ✎ D-461: the move does not block (it is not `dataLoss`), but the person must know BEFORE applying: manual values
+        // instead of formulas that the target version does not allow will be replaced by the formula (log — "Formula restored").
         <Alert color="statusWarning" data-migrate-lost-formula-overrides="">
           {t('documents.migrateLostFormulaOverrides', { count: report.lostFormulaOverrides ?? 0 })}
         </Alert>
