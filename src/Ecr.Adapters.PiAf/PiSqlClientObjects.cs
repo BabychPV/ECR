@@ -8,27 +8,27 @@ using Ecr.Application.Ports;
 namespace Ecr.Adapters.PiAf;
 
 /// <summary>
-/// ✎ integ-pi-source-wizard (lane 1, AC-0/AC-1): об'єкти RTQP схеми <c>[Master].[Category]</c> — вʼюхи й табличні функції з
-/// метаданих ODBC (<c>SQLTables</c>/<c>SQLProcedures</c>/<c>SQLColumns</c>, те саме дерево, що в PI SQL Commander), і
-/// попередній перегляд перших рядків вʼюхи чи власного запиту.
+/// ✎ integ-pi-source-wizard (lane 1, AC-0/AC-1): objects of the RTQP schema <c>[Master].[Category]</c> — views and table functions from
+/// ODBC metadata (<c>SQLTables</c>/<c>SQLProcedures</c>/<c>SQLColumns</c>, the same tree as in PI SQL Commander), and
+/// preview of the first rows of a view or of a custom query.
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
-/// <item>Перевірено на живому PI 11.12 (лише читання): <c>GetSchema("Views")</c> дає вʼюхи <c>Master.Category.*_V</c>,
-/// <c>GetSchema("Columns", …)</c> — колонки з типами за ~150 мс, <c>SELECT TOP 5 … ORDER BY StartTime DESC</c> — ~330 мс.</item>
-/// <item>Налаштований <see cref="CatalogViewsQueryKey"/> лишається першим: метадані — типовий шлях, коли ключа немає.</item>
-/// <item>⛔ Лише читання (<c>D-44</c>): власний запит — <see cref="RequireSelectOnly"/> до з'єднання; значення — параметрами.</item>
+/// <item>Verified on live PI 11.12 (read-only): <c>GetSchema("Views")</c> returns the views <c>Master.Category.*_V</c>,
+/// <c>GetSchema("Columns", …)</c> — columns with types in ~150 ms, <c>SELECT TOP 5 … ORDER BY StartTime DESC</c> — ~330 ms.</item>
+/// <item>The configured <see cref="CatalogViewsQueryKey"/> stays first: metadata is the default path when there is no key.</item>
+/// <item>⛔ Read-only (<c>D-44</c>): a custom query goes through <see cref="RequireSelectOnly"/> before connecting; values — as parameters.</item>
 /// </list>
 /// </remarks>
 public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog, IViewListingCatalogSource
 {
-    /// <summary>Схема RTQP, де лежать вʼюхи й табличні функції над шаблонами.</summary>
+    /// <summary>RTQP schema that holds the views and table functions over templates.</summary>
     public const string CategorySchema = "Category";
 
-    /// <summary>Стеля рядків перегляду.</summary>
+    /// <summary>Ceiling of preview rows.</summary>
     public const int MaxPreviewRows = 100;
 
-    /// <summary>Суфікс номера процедури, який деякі драйвери ODBC додають до імені (<c>Name;1</c>).</summary>
+    /// <summary>Suffix of the procedure number that some ODBC drivers append to the name (<c>Name;1</c>).</summary>
     private static readonly Regex ProcedureNumberSuffix = new(@";\d+$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
     /// <inheritdoc />
@@ -53,7 +53,7 @@ public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog, IViewL
                 ct)
             .ConfigureAwait(false);
 
-        // Порожньо — об'єкта немає (або він зник з AF): та сама відмова, що й при читанні вʼюхи (AC-9 PI-FLOW).
+        // Empty — no such object (or it disappeared from AF): the same refusal as when reading a view (AC-9 PI-FLOW).
         return columns.Count == 0 && !procedure ? throw ViewMissing(source.Code, name) : columns;
     }
 
@@ -92,8 +92,8 @@ public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog, IViewL
     }
 
     /// <summary>
-    /// ✎ all1217-pi-data-flow: поточні значення атрибутів елементів шаблону — запит за шаблоном
-    /// (<see cref="TemplateElementValuesQueryKey"/>, як у зборі), читання зупиняється після <c>n</c> рядків.
+    /// ✎ all1217-pi-data-flow: current values of the template elements' attributes — a query by template
+    /// (<see cref="TemplateElementValuesQueryKey"/>, as in the collection), the read stops after <c>n</c> rows.
     /// </summary>
     private Task<SourcePreview> PreviewTemplateAsync(
         Domain.Entities.External.DataSource source, SourcePreviewQuery query, CancellationToken ct)
@@ -115,13 +115,13 @@ public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog, IViewL
             ct);
     }
 
-    /// <summary>Колонка перегляду шаблону з ім'ям елемента.</summary>
+    /// <summary>Template preview column with the element name.</summary>
     public const string PreviewElementColumn = "Element";
 
     /// <summary>
-    /// Рядки запиту за шаблоном → «Element» + атрибути (колонки <c>V0…</c> → імена атрибутів); службові <c>ID</c> не
-    /// показуються. <paramref name="elementId"/> — лише рядки цього елемента (перегляд не довше
-    /// <see cref="PiSqlClientDataSource.MaxCatalogRows"/> рядків). Публічний для тестів.
+    /// Rows of the query by template → "Element" + attributes (columns <c>V0…</c> → attribute names); service <c>ID</c> columns are not
+    /// shown. <paramref name="elementId"/> — only the rows of this element (the preview is no longer than
+    /// <see cref="PiSqlClientDataSource.MaxCatalogRows"/> rows). Public for tests.
     /// </summary>
     public static async Task<SourcePreview> ReadTemplatePreviewRowsAsync(
         DbDataReader reader, IReadOnlyDictionary<string, string> attributeColumns, int rows, string? elementId, CancellationToken ct)
@@ -217,12 +217,12 @@ public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog, IViewL
             .ConfigureAwait(false);
     }
 
-    /// <summary>Стеля кандидатів одного імені (більше — однаково «неоднозначно», людині досить побачити перші).</summary>
+    /// <summary>Ceiling of candidates for a single name (more is equally "ambiguous", it is enough for a person to see the first ones).</summary>
     public const int MaxElementCandidates = 50;
 
     /// <summary>
-    /// ✎ all1217-pi-data-flow: рядки <c>ElementId</c> + <c>Path</c> + <c>Name</c> → кандидати, згруповані за ID (елемент може
-    /// стояти в кількох місцях ієрархії — це ОДИН кандидат із кількома шляхами). Публічний для тестів.
+    /// ✎ all1217-pi-data-flow: rows <c>ElementId</c> + <c>Path</c> + <c>Name</c> → candidates grouped by ID (an element may
+    /// stand in several places of the hierarchy — that is ONE candidate with several paths). Public for tests.
     /// </summary>
     public static async Task<IReadOnlyList<SourceElementCandidate>> ReadElementCandidatesAsync(DbDataReader reader, CancellationToken ct)
     {
@@ -282,12 +282,12 @@ public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog, IViewL
         return [.. order.Select(e => new SourceElementCandidate(e, paths[e]))];
     }
 
-    /// <summary>Стеля шляхів одного елемента.</summary>
+    /// <summary>Ceiling of paths of a single element.</summary>
     public const int MaxElementPaths = 20;
 
     /// <summary>
-    /// Рядки <c>Path</c> (батьківський шлях) + <c>Name</c> → повні шляхи <c>\…\ім'я</c>, кожен раз, спершу найглибший;
-    /// не більше <see cref="MaxElementPaths"/>. Публічний для тестів.
+    /// Rows <c>Path</c> (parent path) + <c>Name</c> → full paths <c>\…\name</c>, each once, deepest first;
+    /// no more than <see cref="MaxElementPaths"/>. Public for tests.
     /// </summary>
     public static async Task<IReadOnlyList<string>> ReadElementPathsAsync(DbDataReader reader, CancellationToken ct)
     {
@@ -329,10 +329,10 @@ public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog, IViewL
     }
 
     /// <summary>
-    /// Текст і позиційні значення перегляду: вʼюха — <see cref="PreviewViewText"/>; власний запит — один <c>SELECT</c>
-    /// (<see cref="RequireSelectOnly"/>), <c>@PeriodStart</c>/<c>@PeriodEnd</c> → <c>?</c>. Публічний для тестів.
+    /// Text and positional values of the preview: a view — <see cref="PreviewViewText"/>; a custom query — a single <c>SELECT</c>
+    /// (<see cref="RequireSelectOnly"/>), <c>@PeriodStart</c>/<c>@PeriodEnd</c> → <c>?</c>. Public for tests.
     /// </summary>
-    /// <param name="query">Запит перегляду.</param>
+    /// <param name="query">Preview query.</param>
     public static (string Text, IReadOnlyList<object?> Values) PreviewCommand(SourcePreviewQuery query)
     {
         ArgumentNullException.ThrowIfNull(query);
@@ -353,29 +353,29 @@ public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog, IViewL
     }
 
     /// <summary>
-    /// <c>SELECT TOP n+1 * FROM [Master].[Category].[вʼюха] [ORDER BY [колонка] DESC]</c>: імена — у дужках
-    /// (<see cref="QuoteName"/>), <c>n</c> — ціле в межах <see cref="MaxPreviewRows"/>. Публічний для тестів.
+    /// <c>SELECT TOP n+1 * FROM [Master].[Category].[view] [ORDER BY [column] DESC]</c>: names — in brackets
+    /// (<see cref="QuoteName"/>), <c>n</c> — an integer within <see cref="MaxPreviewRows"/>. Public for tests.
     /// </summary>
-    /// <param name="view">Вʼюха.</param>
-    /// <param name="rows">Скільки рядків.</param>
-    /// <param name="orderDescColumn">Колонка сортування від найновішого; <c>null</c> — без сортування.</param>
+    /// <param name="view">View.</param>
+    /// <param name="rows">How many rows.</param>
+    /// <param name="orderDescColumn">Sort column, newest first; <c>null</c> — no sorting.</param>
     public static string PreviewViewText(string view, int rows, string? orderDescColumn)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(rows, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MaxPreviewRows);
 
-        // TOP n+1: один зайвий рядок — ознака «є ще» (Truncated), а не мовчки рівно n.
+        // TOP n+1: one extra row is the sign "there is more" (Truncated), rather than silently exactly n.
         var text = $"SELECT TOP {(rows + 1).ToString(CultureInfo.InvariantCulture)} * FROM [Master].[{CategorySchema}].{QuoteName(view)}";
         return orderDescColumn is null ? text : $"{text} ORDER BY {QuoteName(orderDescColumn)} DESC";
     }
 
     /// <summary>
-    /// Не більше <paramref name="rows"/> рядків із типами колонок; значення — для JSON: <c>Guid</c> → текст,
-    /// <c>DateTimeOffset</c> → UTC, байти → hex, <c>DBNull</c> → <c>null</c>. Публічний для тестів.
+    /// No more than <paramref name="rows"/> rows with column types; values — for JSON: <c>Guid</c> → text,
+    /// <c>DateTimeOffset</c> → UTC, bytes → hex, <c>DBNull</c> → <c>null</c>. Public for tests.
     /// </summary>
-    /// <param name="reader">Результат.</param>
-    /// <param name="rows">Стеля.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="reader">Result.</param>
+    /// <param name="rows">Ceiling.</param>
+    /// <param name="ct">Cancellation.</param>
     public static async Task<SourcePreview> ReadPreviewRowsAsync(DbDataReader reader, int rows, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(reader);
@@ -403,13 +403,13 @@ public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog, IViewL
     }
 
     /// <summary>
-    /// Метадані ODBC (<c>SQLTables</c> / <c>SQLProcedures</c>) → позиції каталогу виду <paramref name="kind"/> лише схеми
-    /// <see cref="CategorySchema"/>: без повторів, за іменем, пошук — підрядком; понад
-    /// <see cref="PiAfCatalogReader.MaxNodesPerLevel"/> — позначка обрізання. Публічний для тестів.
+    /// ODBC metadata (<c>SQLTables</c> / <c>SQLProcedures</c>) → catalog entries of kind <paramref name="kind"/> of the schema
+    /// <see cref="CategorySchema"/> only: without duplicates, by name, search — by substring; beyond
+    /// <see cref="PiAfCatalogReader.MaxNodesPerLevel"/> — a truncation flag. Public for tests.
     /// </summary>
-    /// <param name="table">Результат <c>GetSchema</c>.</param>
-    /// <param name="kind"><see cref="SourceCatalogKinds.TemplateView"/> чи <see cref="SourceCatalogKinds.TableFunction"/>.</param>
-    /// <param name="search">Пошук; <c>null</c> — усі.</param>
+    /// <param name="table">Result of <c>GetSchema</c>.</param>
+    /// <param name="kind"><see cref="SourceCatalogKinds.TemplateView"/> or <see cref="SourceCatalogKinds.TableFunction"/>.</param>
+    /// <param name="search">Search; <c>null</c> — all.</param>
     public static IReadOnlyList<SourceEntityDescriptor> ReadMetadataObjects(DataTable table, string kind, string? search)
     {
         ArgumentNullException.ThrowIfNull(table);
@@ -445,13 +445,13 @@ public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog, IViewL
     }
 
     /// <summary>
-    /// Метадані ODBC (<c>SQLColumns</c> / <c>SQLProcedureColumns</c>) → колонки об'єкта <paramref name="name"/> схеми
-    /// <see cref="CategorySchema"/> за порядком; у процедури — без значення, що повертається (<c>COLUMN_TYPE = 5</c>),
-    /// параметри (<c>1</c>, <c>2</c>, <c>4</c>) позначено. Публічний для тестів.
+    /// ODBC metadata (<c>SQLColumns</c> / <c>SQLProcedureColumns</c>) → columns of the object <paramref name="name"/> of the schema
+    /// <see cref="CategorySchema"/> in order; for a procedure — without the return value (<c>COLUMN_TYPE = 5</c>),
+    /// parameters (<c>1</c>, <c>2</c>, <c>4</c>) are flagged. Public for tests.
     /// </summary>
-    /// <param name="table">Результат <c>GetSchema</c>.</param>
-    /// <param name="name">Ім'я об'єкта.</param>
-    /// <param name="procedure">Таблична функція.</param>
+    /// <param name="table">Result of <c>GetSchema</c>.</param>
+    /// <param name="name">Object name.</param>
+    /// <param name="procedure">Table function.</param>
     public static IReadOnlyList<SourceObjectColumn> ReadMetadataColumns(DataTable table, string name, bool procedure)
     {
         ArgumentNullException.ThrowIfNull(table);
@@ -509,17 +509,17 @@ public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog, IViewL
     }
 
     /// <summary>
-    /// Чи бере корінь каталогу вʼюхи з метаданих ODBC: так, коли <see cref="CatalogViewsQueryKey"/> (джерела чи спільний) не
-    /// задано; заданий ключ — першим, як до integ-pi-source-wizard.
+    /// Whether the catalog root takes views from ODBC metadata: yes when <see cref="CatalogViewsQueryKey"/> (of the source or the shared one) is not
+    /// set; a set key goes first, as before integ-pi-source-wizard.
     /// </summary>
-    /// <param name="dataSourceCode">Код джерела.</param>
+    /// <param name="dataSourceCode">Source code.</param>
     internal bool ReadsViewsFromMetadata(string dataSourceCode)
         => ConfiguredQuery(settings, dataSourceCode, CatalogViewsQueryKey) is null;
 
     /// <inheritdoc />
     /// <remarks>
-    /// ✎ debts-1216 (огляд #1274 LOW): налаштований запит вʼюх — перелічує; інакше — чи драйвер має колекцію метаданих
-    /// <c>Views</c> (той самий виклик, що в <see cref="MetadataObjects"/>, і ті самі відмови → <c>false</c>).
+    /// ✎ debts-1216 (review #1274 LOW): a configured views query — enumerates; otherwise — whether the driver has the <c>Views</c> metadata
+    /// collection (the same call as in <see cref="MetadataObjects"/>, and the same refusals → <c>false</c>).
     /// </remarks>
     public async Task<bool> ListsViewsAsync(int dataSourceId, CancellationToken ct)
     {
@@ -546,14 +546,14 @@ public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog, IViewL
             return false;
         }
     }
-    /// <summary>Вʼюхи схеми <see cref="CategorySchema"/> з метаданих ODBC (корінь каталогу).</summary>
+    /// <summary>Views of the schema <see cref="CategorySchema"/> from ODBC metadata (catalog root).</summary>
     /// <remarks>
-    /// ⚠ Табличні функції (<see cref="ReadMetadataObjects"/> з <see cref="SourceCatalogKinds.TableFunction"/>) у корінь поки НЕ
-    /// йдуть: наявний клієнт каталогу не знає цього виду і показав би функцію як «Element», який можна завести сутністю.
-    /// Вони з'являться разом із клієнтом майстра (ланка 6 DESIGN), колонки функції вже читаються (<see cref="ColumnsAsync"/>).
+    /// ⚠ Table functions (<see cref="ReadMetadataObjects"/> with <see cref="SourceCatalogKinds.TableFunction"/>) do NOT go to the root
+    /// yet: the existing catalog client does not know this kind and would show a function as an "Element" that could be registered as an entity.
+    /// They will appear together with the wizard client (link 6 of DESIGN); the function's columns are already read (<see cref="ColumnsAsync"/>).
     /// <para>
-    /// ⛔ Самоогляд: драйвер без колекції метаданих «Views» (інша версія PI SQL Client) не має валити весь корінь каталогу
-    /// (шаблони вже прочитано) — тоді вʼюх у корені просто немає, як до цієї зміни.
+    /// ⛔ Self-review: a driver without the "Views" metadata collection (another version of PI SQL Client) must not fail the whole catalog root
+    /// (templates are already read) — then there are simply no views in the root, as before this change.
     /// </para>
     /// </remarks>
     private static IReadOnlyList<SourceEntityDescriptor> MetadataObjects(OdbcConnection connection, string? search)
@@ -572,7 +572,7 @@ public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog, IViewL
     {
         try
         {
-            // ⚠ PI SQL Client (живий PI 11.12) віддає порожнє ім'я типу — тоді тип .NET колонки (Guid, DateTime, Double…).
+            // ⚠ PI SQL Client (live PI 11.12) returns an empty type name — then the column's .NET type (Guid, DateTime, Double…).
             var name = reader.GetDataTypeName(ordinal);
             return string.IsNullOrEmpty(name) ? reader.GetFieldType(ordinal)?.Name : name;
         }

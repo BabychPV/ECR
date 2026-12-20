@@ -12,50 +12,50 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Ecr.Adapters.Sql;
 
 /// <summary>
-/// Читання з довільної SQL-бази — джерела, яке до PI не має стосунку (ФВ-11.8).
+/// Reading from an arbitrary SQL database — a source that has nothing to do with PI (FR-11.8).
 /// </summary>
 /// <remarks>
-/// Іменований випадок — <b>FLERT</b> (`B14` §7): зовнішня БД із часовими рядами
-/// об'ємів газу й рідин. Вона **не зникає після переходу** — на відміну від
-/// шаблонів PI AF, які після cutover розділу вимикаються, FLERT лишається
-/// єдиним постачальником реальних вимірів.
+/// The named case is <b>FLERT</b> (`B14` §7): an external DB with time series of
+/// gas and liquid volumes. It **does not disappear after the transition** — unlike the
+/// PI AF templates, which are switched off after the section cutover, FLERT remains
+/// the only supplier of real measurements.
 /// <para>
-/// ⛔ Ні синонімів, ні linked server: сьогодні доступ до FLERT зроблений
-/// синонімами (процедурою перев'язки старої системи), і саме від цього
-/// відмовляємось (`B18` §14.5). Синонім прив'язує НАШУ схему до чужого сервера:
-/// він переживає розгортання, не видний у міграціях і ламається мовчки при
-/// переїзді середовища. Тут джерело — рядок з'єднання в
-/// <c>ext.DataSource.Endpoint</c>, тобто конфігурація, яку видно.
+/// ⛔ No synonyms, no linked server: today access to FLERT is done through
+/// synonyms (by a procedure that rewires the old system), and this is exactly what
+/// we are abandoning (`B18` §14.5). A synonym binds OUR schema to a foreign server:
+/// it survives deployment, is not visible in migrations and breaks silently on
+/// an environment move. Here the source is a connection string in
+/// <c>ext.DataSource.Endpoint</c>, i.e. configuration that can be seen.
 /// </para>
 /// <para>
-/// ⛔ Запити НЕ мають типового значення, і це не недогляд. Імена таблиць і
-/// колонок FLERT — факт про світ замовника, якого немає в цьому репозиторії;
-/// вигаданий дефолт виглядав би як робоче налаштування і мовчки збирав би
-/// порожнечу. Натомість <b>наш</b> бік контракту заданий жорстко: імена
-/// колонок результату і набір параметрів (див. <see cref="ValueQueryKey"/>).
+/// ⛔ The queries have NO default value, and this is not an oversight. The names of FLERT tables and
+/// columns are a fact about the customer's world that is not in this repository;
+/// an invented default would look like a working setting and would silently collect
+/// emptiness. Instead <b>our</b> side of the contract is strict: the names of
+/// the result columns and the set of parameters (see <see cref="ValueQueryKey"/>).
 /// </para>
 /// <para>
-/// ⛔ <see cref="IExternalDataSource.ReadCurrentAsync"/> навмисно НЕ
-/// перевизначено: типова реалізація відмовляє <c>ECR-INT-0422</c>
-/// (<c>.currentValueNotSupported</c>). Довідники з SQL-джерела не
-/// синхронізуються — master там ECR (D-50, D-199), а FLERT дає часові ряди, не
-/// атрибути елементів.
-/// ✎ <c>D-476</c> (людина 11.11): виняток — склад газу FLERT. Його master — FLERT, ECR тримає копію лише
-/// для читання; читає її не цей метод, а <see cref="ReadTableAsync(int, string, string, int, CancellationToken)"/> (весь довідник одним запитом
-/// <see cref="CompositionQueryKey"/>), і пише копію задача синку, а не адаптер.
+/// ⛔ <see cref="IExternalDataSource.ReadCurrentAsync"/> is deliberately NOT
+/// overridden: the default implementation refuses with <c>ECR-INT-0422</c>
+/// (<c>.currentValueNotSupported</c>). Reference data is not synchronized from a SQL source —
+/// the master there is ECR (D-50, D-199), and FLERT gives time series, not
+/// element attributes.
+/// ✎ <c>D-476</c> (person 11.11): an exception — the FLERT gas composition. Its master is FLERT, ECR keeps a read-only
+/// copy; it is read not by this method but by <see cref="ReadTableAsync(int, string, string, int, CancellationToken)"/> (the whole reference in one query
+/// <see cref="CompositionQueryKey"/>), and the copy is written by the sync task, not by the adapter.
 /// </para>
 /// <para>
-/// ⛔ Лише читання (<c>D-44</c>): <see cref="ReadTableAsync(int, string, string, int, CancellationToken)"/> виконує налаштований запит у транзакції, яку
-/// ЗАВЖДИ відкочує, тож навіть запит із записом нічого в джерелі не лишить; доступ — окремий логін FLERT лише
-/// з <c>EXECUTE</c> на процедуру читання (інструкція встановлення). Сторож — <c>FlertReadOnlyAdapterTests</c>.
+/// ⛔ Read-only (<c>D-44</c>): <see cref="ReadTableAsync(int, string, string, int, CancellationToken)"/> runs the configured query in a transaction that
+/// is ALWAYS rolled back, so even a query with a write leaves nothing in the source; access is a separate FLERT login with
+/// only <c>EXECUTE</c> on the read procedure (installation guide). Guard — <c>FlertReadOnlyAdapterTests</c>.
 /// </para>
 /// </remarks>
-/// <param name="store">Читання конфігурації джерела.</param>
-/// <param name="secrets">Значення секрету за іменем (ФВ-6.11).</param>
-/// <param name="settings">Канал налаштувань: тексти запитів.</param>
-/// <param name="logger">Журнал: повний виняток відмови з'єднання (у текст помилки він не йде).</param>
-/// <param name="credentials">Облікові дані UserPassword (P-1126-SRCCRED): розшифрування в момент з'єднання.</param>
-/// <param name="rejections">Мітка відмови автентифікації збереженим паролем (R-03).</param>
+/// <param name="store">Reading of the source configuration.</param>
+/// <param name="secrets">Secret value by name (FR-6.11).</param>
+/// <param name="settings">Settings channel: query texts.</param>
+/// <param name="logger">Log: the full exception of a connection failure (it does not go into the error text).</param>
+/// <param name="credentials">UserPassword credentials (P-1126-SRCCRED): decrypted at connection time.</param>
+/// <param name="rejections">Marker of an authentication failure with the saved password (R-03).</param>
 public sealed partial class SqlDataSource(
     ICollectionStore store, ISecretProvider secrets, ISecretProvider? settings = null,
     ILogger<SqlDataSource>? logger = null,
@@ -64,66 +64,66 @@ public sealed partial class SqlDataSource(
 {
     private readonly ILogger log = (ILogger?)logger ?? NullLogger.Instance;
 
-    /// <summary>Стеля рядків каталогу за один обхід.</summary>
-    /// <remarks>Та сама причина, що й у сусіднього транспорту: каталог читає
-    /// людина, і двадцять тисяч рядків у випадному списку — не повнота.</remarks>
+    /// <summary>Ceiling of catalog rows per traversal.</summary>
+    /// <remarks>The same reason as in the neighbouring transport: the catalog is read by
+    /// a person, and twenty thousand rows in a dropdown is not completeness.</remarks>
     public const int MaxCatalogRows = 20_000;
 
-    /// <summary>Скільки разів повторювати операцію, яка відмовила транзитивно.</summary>
+    /// <summary>How many times to retry an operation that failed transiently.</summary>
     public const int MaxAttempts = 3;
 
-    /// <summary>Стеля довжини шляху сутності — та сама, що в <c>ext.SourceEntity.EntityPath</c>.</summary>
+    /// <summary>Ceiling of the entity path length — the same as in <c>ext.SourceEntity.EntityPath</c>.</summary>
     public const int MaxSourcePath = 400;
 
-    /// <summary>Базова затримка між спробами; далі подвоюється.</summary>
+    /// <summary>Base delay between attempts; then it doubles.</summary>
     public static TimeSpan RetryDelay => TimeSpan.FromSeconds(2);
 
     private const string SourceUnavailable = "ECR-INT-0503";
 
-    /// <summary>Джерело відмовило в автентифікації — не те саме, що недоступність (<c>H-20</c>).</summary>
+    /// <summary>The source refused authentication — not the same as unavailability (<c>H-20</c>).</summary>
     private const string AuthenticationRefused = "ECR-INT-0502";
 
     /// <summary>
-    /// Результат запиту значень не відповідає контракту — мітка не читається або
-    /// йде не по черзі (аудит A7). Той самий код, що «тип запиту не виконується»:
-    /// обидва — дефект налаштування, який повторенням не минає, тож не <c>0503</c>.
+    /// The result of the values query does not meet the contract — the timestamp is unreadable or
+    /// goes out of order (audit A7). The same code as "the query type is not executed":
+    /// both are a configuration defect that repetition does not fix, so not <c>0503</c>.
     /// </summary>
     private const string ResultRefused = IExternalDataSource.QueryRefusedCode;
 
-    /// <summary>Ключ запиту каталогу.</summary>
+    /// <summary>Catalog query key.</summary>
     /// <remarks>
-    /// Результат мусить мати колонки <c>Code</c>, <c>DisplayName</c>,
-    /// <c>EntityPath</c>, <c>Uom</c>, <c>DataType</c>. Обов'язкова з них лише
-    /// <c>Code</c> — решта може бути <c>NULL</c> або бути відсутньою.
+    /// The result must have the columns <c>Code</c>, <c>DisplayName</c>,
+    /// <c>EntityPath</c>, <c>Uom</c>, <c>DataType</c>. Of these only
+    /// <c>Code</c> is required — the rest may be <c>NULL</c> or absent.
     /// </remarks>
     public const string CatalogQueryKey = "Sql:CatalogQuery";
 
-    /// <summary>Ключ запиту значень.</summary>
+    /// <summary>Values query key.</summary>
     /// <remarks>
-    /// Параметри — <c>@path</c>, <c>@from</c>, <c>@to</c>; межі напіввідкриті
-    /// (<c>@from</c> включно, <c>@to</c> виключно). Колонки результату —
-    /// <c>Ts</c>, <c>Val</c> і, за наявності, <c>Uom</c> і <c>Quality</c>.
+    /// Parameters — <c>@path</c>, <c>@from</c>, <c>@to</c>; the bounds are half-open
+    /// (<c>@from</c> inclusive, <c>@to</c> exclusive). Result columns —
+    /// <c>Ts</c>, <c>Val</c> and, if present, <c>Uom</c> and <c>Quality</c>.
     /// <para>
-    /// ⛔ Рядки — <c>ORDER BY</c> за міткою (неспадно): на цьому стоїть хвіст
-    /// обрізаного батча, і адаптер порушення відхиляє (аудит A7). <c>Ts</c> —
-    /// <c>datetimeoffset</c> (конвертується в UTC) або дата-час без поясу
-    /// (вважається UTC — припущення, див. <c>Timestamp</c>).
+    /// ⛔ Rows — <c>ORDER BY</c> the timestamp (non-descending): the tail of a truncated batch
+    /// stands on this, and the adapter rejects a violation (audit A7). <c>Ts</c> is
+    /// <c>datetimeoffset</c> (converted to UTC) or a date-time without a zone
+    /// (considered UTC — an assumption, see <c>Timestamp</c>).
     /// </para>
     /// <para>
-    /// ⛔ Параметри — справжні <see cref="SqlParameter"/>, а не підстановка в
-    /// текст. Сусідній <c>PiSqlClientDataSource</c> змушений підставляти
-    /// шаблон і атрибут літералами, бо RTQP не парсить параметр у заголовку
-    /// таблиці значень; тут такого обмеження немає, отже й конкатенації немає.
+    /// ⛔ Parameters are real <see cref="SqlParameter"/>s, not substitution into the
+    /// text. The neighbouring <c>PiSqlClientDataSource</c> is forced to substitute the
+    /// template and attribute as literals, because RTQP does not parse a parameter in the header of the
+    /// values table; there is no such limitation here, hence no concatenation.
     /// </para>
     /// </remarks>
     public const string ValueQueryKey = "Sql:ValueQuery";
 
-    /// <summary>Ключ запиту складу газу FLERT (<c>D-476</c>) для <see cref="ReadTableAsync(int, string, string, int, CancellationToken)"/>.</summary>
+    /// <summary>Key of the FLERT gas composition query (<c>D-476</c>) for <see cref="ReadTableAsync(int, string, string, int, CancellationToken)"/>.</summary>
     /// <remarks>
-    /// Колонки результату — форма <see cref="Application.Registries.Flert.FlertSourceColumns"/> (потік, кейс, значення складу,
-    /// вікна дії; поточні й історичні версії; інші імена — налаштуванням). Типового тексту НЕМАЄ: запит (зазвичай
-    /// <c>EXEC &lt;схема&gt;.&lt;процедура&gt;;</c>) задає майданчик. Власний ключ джерела
-    /// <c>Sql:&lt;код&gt;:CompositionQuery</c> перекриває спільний, як і для решти запитів.
+    /// Result columns — the shape of <see cref="Application.Registries.Flert.FlertSourceColumns"/> (stream, case, composition value,
+    /// validity windows; current and historical versions; other names — by setting). There is NO default text: the query (usually
+    /// <c>EXEC &lt;schema&gt;.&lt;procedure&gt;;</c>) is set by the site. The source's own key
+    /// <c>Sql:&lt;code&gt;:CompositionQuery</c> overrides the shared one, as for the other queries.
     /// </remarks>
     public const string CompositionQueryKey = Application.Registries.Flert.FlertCompositionSchema.QueryKey;
 
@@ -147,8 +147,8 @@ public sealed partial class SqlDataSource(
         }
         catch (SqlException ex) when (!IsTransientSqlFailure(ex) && ex.Number != QueryTimeoutError)
         {
-            // ⛔ b14 (AC-3): з'єднання ВІДКРИЛОСЯ, тож це не «недоступне», а запит каталогу (немає об'єкта, прав,
-            // синтаксис). Сирий текст джерела — лише в журнал (S3); у тексті винятку — номер і кореляція.
+            // ⛔ b14 (AC-3): the connection OPENED, so this is not "unavailable" but a catalog query failure (no object, rights,
+            // syntax). The raw source text goes only to the log (S3); the exception text carries the number and correlation.
             throw new SourceQueryFailedException(
                 IExternalDataSource.QueryRefusedCode,
                 $"Запит каталогу SQL-джерела {source.Code} не виконався (помилка SQL Server {ex.Number}, кореляція {LogQueryFailure(source.Code, ex)}); подробиці — в журналі сервера.",
@@ -160,19 +160,19 @@ public sealed partial class SqlDataSource(
         }
         catch (SqlException ex) when (ex.Number == QueryTimeoutError)
         {
-            // ✎ source-test-categories: тайм-аут запиту каталогу (SqlClient -2) — «timeout», а не «unreachable»: сирий SqlException
-            // проба зараховувала до DbException. Сирий текст джерела — лише в InnerException (журнал), не в повідомленні.
+            // ✎ source-test-categories: the catalog query timeout (SqlClient -2) is "timeout", not "unreachable": the raw SqlException
+            // was counted by the probe as a DbException. The raw source text is only in the InnerException (log), not in the message.
             throw new TimeoutException($"Запит каталогу SQL-джерела {source.Code} не вклався в час очікування.", ex);
         }
     }
 
-    /// <summary>Номер «час очікування вичерпано» клієнта SqlClient — тайм-аут, не помилка запиту.</summary>
+    /// <summary>Number "timeout expired" of the SqlClient — a timeout, not a query error.</summary>
     private const int QueryTimeoutError = -2;
 
-    /// <summary>Читає каталог відкритим з'єднанням.</summary>
-    /// <param name="connection">Відкрите з'єднання.</param>
-    /// <param name="query">Текст запиту каталогу.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Reads the catalog over an open connection.</summary>
+    /// <param name="connection">Open connection.</param>
+    /// <param name="query">Catalog query text.</param>
+    /// <param name="ct">Cancellation.</param>
     private static async Task<IReadOnlyList<SourceEntityDescriptor>> ReadCatalogAsync(
         SqlConnection connection, string query, CancellationToken ct)
     {
@@ -180,11 +180,11 @@ public sealed partial class SqlDataSource(
 
         var result = new List<SourceEntityDescriptor>();
 
-        // ⛔ Без SequentialAccess, на відміну від сусіднього транспорту. Там
-        // запит свій і порядок колонок відомий; тут запит — конфігурація, тож
-        // порядок колонок задає замовник. У послідовному режимі звернення до
-        // колонки «назад» кидає виняток, і джерело з колонками в іншому
-        // порядку падало б із помилки, що не має нічого спільного з причиною.
+        // ⛔ Without SequentialAccess, unlike the neighbouring transport. There
+        // the query is ours and the column order is known; here the query is configuration, so the
+        // column order is set by the customer. In sequential mode an access to a
+        // column "backwards" throws an exception, and a source with columns in a different
+        // order would fail with an error that has nothing to do with the cause.
         await using var reader = await RetryAsync(
             () => command.ExecuteReaderAsync(ct),
             IsTransientSqlFailure,
@@ -198,9 +198,9 @@ public sealed partial class SqlDataSource(
 
             if (string.IsNullOrWhiteSpace(code))
             {
-                // Рядок без коду створити сутність не може: `ext.SourceEntity`
-                // унікальний за `(DataSourceId, Code)`. Пропустити тихо краще,
-                // ніж завести сутність із порожнім ключем.
+                // A row without a code cannot create an entity: `ext.SourceEntity` is
+                // unique by `(DataSourceId, Code)`. Skipping silently is better
+                // than creating an entity with an empty key.
                 continue;
             }
 
@@ -209,8 +209,8 @@ public sealed partial class SqlDataSource(
                 Text(reader, columns, "DisplayName"),
                 Text(reader, columns, "EntityPath"),
 
-                // ⚠ Одиниця джерела йде в каталог обов'язково: побачити її
-                // треба при налаштуванні, а не через місяць на звірці (ФВ-16.9).
+                // ⚠ The source unit goes into the catalog necessarily: it must be seen
+                // at configuration time, not a month later at reconciliation (FR-16.9).
                 Text(reader, columns, "Uom"),
                 Text(reader, columns, "DataType")));
         }
@@ -220,9 +220,9 @@ public sealed partial class SqlDataSource(
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ Те саме відкриття, що й у збору (<see cref="OpenAsync"/>: політика адреси, каталог, секрет, повтор
-    /// транзитивних відмов, автентифікація окремо), і <c>SELECT 1</c> — запит, який не залежить від схеми
-    /// замовника. Лише читання (<c>D-44</c>).
+    /// ⚠ The same opening as in the collection (<see cref="OpenAsync"/>: address policy, catalog, secret, retry
+    /// of transient failures, authentication separately), and <c>SELECT 1</c> — a query that does not depend on the customer's
+    /// schema. Read-only (<c>D-44</c>).
     /// </remarks>
     public async Task CheckConnectionAsync(int dataSourceId, CancellationToken ct)
     {
@@ -240,9 +240,9 @@ public sealed partial class SqlDataSource(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // ⛔ Лише сирі точки (HSE301 F4, D-172): контракт запиту значень
-        // (`ValueQueryKey`) кроку не має, і інтерпольований запит мовчки
-        // отримав би сирі рядки. Відмова — ДО джерела й до пошуку запиту.
+        // ⛔ Only raw points (HSE301 F4, D-172): the values query contract
+        // (`ValueQueryKey`) has no step, and an interpolated query would silently
+        // get raw rows. The refusal comes BEFORE the source and before the query lookup.
         if (request.Kind != SourceQueryKind.Raw)
         {
             throw IExternalDataSource.QueryKindNotSupported(request.Kind, Transport);
@@ -256,16 +256,16 @@ public sealed partial class SqlDataSource(
         await using var connection = await OpenAsync(source, ct).ConfigureAwait(false);
         await using var command = new SqlCommand(query, connection);
 
-        // ⛔ Саме параметри. `SourcePath` приходить із конфігурації мапінгу,
-        // тобто з бази, і вставлений у текст запиту він був би ін'єкцією з
-        // власного сховища — найгіршим її різновидом, бо джерело виглядає
-        // довіреним.
+        // ⛔ Precisely parameters. `SourcePath` comes from the mapping configuration,
+        // i.e. from the database, and inserted into the query text it would be an injection from
+        // our own storage — the worst kind, because the source looks
+        // trusted.
         //
-        // ⚠ Розмір оголошений СТАЛИЙ (`MaxSourcePath` — стеля
-        // `ext.SourceEntity.EntityPath`), а не виведений зі значення: інакше
-        // кожна довжина шляху дає серверу джерела власний план запиту.
-        // Довший шлях ВІДХИЛЯЄТЬСЯ, а не обрізається: обрізаний шлях — це не
-        // помилка, а тиша, бо джерело чесно відповість «такого немає».
+        // ⚠ The size is declared CONSTANT (`MaxSourcePath` — the ceiling of
+        // `ext.SourceEntity.EntityPath`), not derived from the value: otherwise
+        // every path length gives the source server its own query plan.
+        // A longer path is REJECTED, not truncated: a truncated path is not an
+        // error but silence, because the source will honestly answer "there is no such".
         if (request.SourcePath.Length > MaxSourcePath)
         {
             throw new BusinessRuleException(
@@ -288,8 +288,8 @@ public sealed partial class SqlDataSource(
 
         var points = new List<SourceDataPoint>();
 
-        // ⛔ Без SequentialAccess — причина та сама, що й у DiscoverAsync:
-        // порядок колонок тут належить запитові з конфігурації, а не нам.
+        // ⛔ Without SequentialAccess — the same reason as in DiscoverAsync:
+        // the column order here belongs to the query from configuration, not to us.
         await using var reader = await RetryAsync(
             () => command.ExecuteReaderAsync(ct),
             IsTransientSqlFailure,
@@ -300,11 +300,11 @@ public sealed partial class SqlDataSource(
 
         while (points.Count < request.MaxPoints && await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            // ⛔ Рядок із міткою, яку не прочитано, НЕ пропускається (аудит A7).
-            // Доти `continue` мовчки відкидав, наприклад, усі рядки з колонкою
-            // `datetimeoffset`: батч виходив порожнім і необрізаним, і прогін
-            // записував покриття за весь інтервал — дірку, яку наздоганяння
-            // вже ніколи не знайде.
+            // ⛔ A row with an unread timestamp is NOT skipped (audit A7).
+            // Until then `continue` silently dropped, for example, all rows with a
+            // `datetimeoffset` column: the batch came out empty and untruncated, and the run
+            // recorded coverage for the whole interval — a hole that catch-up
+            // will never find.
             var timestamp = Timestamp(reader, columns, source.Code, request.SourcePath);
             EnsureOrdered(previous, timestamp, source.Code, request.SourcePath);
             previous = timestamp;
@@ -320,23 +320,23 @@ public sealed partial class SqlDataSource(
                 Text(reader, columns, "Quality") ?? "Good"));
         }
 
-        // Повний батч, за яким є ще рядок, означає, що хвіст діапазону лишився
-        // непрочитаним — і покриття за нього писати не можна (ER-I-03).
-        // ⚠ Порожній батч обрізаним НЕ вважається: із MaxPoints = 0 умова була
-        // б істинною завжди, а points[^1] упало б на порожньому списку.
-        // ⚠ Про обрізання питаємо НАСТУПНИЙ рядок, а не лічильник: рівно
-        // MaxPoints рядків — це прочитаний до кінця інтервал, а не хвіст.
+        // A full batch followed by one more row means the tail of the range remained
+        // unread — and coverage for it must not be written (ER-I-03).
+        // ⚠ An empty batch is NOT considered truncated: with MaxPoints = 0 the condition would
+        // be always true, and points[^1] would fail on an empty list.
+        // ⚠ We ask about truncation by the NEXT row, not by a counter: exactly
+        // MaxPoints rows is an interval read to the end, not a tail.
         var truncated = points.Count > 0
                         && points.Count >= request.MaxPoints
                         && await reader.ReadAsync(ct).ConfigureAwait(false);
 
         if (truncated)
         {
-            // ⛔ Хвіст `[остання мітка, ToUtc)` правдивий лише тоді, коли
-            // непрочитане лежить ПІЗНІШЕ за прочитане. Порядок префікса
-            // перевірено вище; перший непрочитаний рядок перевіряється тут —
-            // інакше запит, що впорядкований «майже», оголосив би хвостом
-            // інтервал, у якому пропущеної точки немає.
+            // ⛔ The tail `[last timestamp, ToUtc)` is truthful only when the
+            // unread part lies LATER than the read part. The order of the prefix was
+            // verified above; the first unread row is checked here —
+            // otherwise a query that is ordered "almost" would declare as the tail
+            // an interval in which there is no skipped point.
             EnsureOrdered(
                 previous, Timestamp(reader, columns, source.Code, request.SourcePath), source.Code, request.SourcePath);
         }
@@ -347,22 +347,22 @@ public sealed partial class SqlDataSource(
             null);
     }
 
-    /// <summary>Порожній набір параметрів запиту таблиці.</summary>
+    /// <summary>Empty set of parameters of a table query.</summary>
     private static readonly IReadOnlyDictionary<string, object?> NoParameters = new Dictionary<string, object?>();
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⛔ Лише читання: запит іде в транзакції, яка НІКОЛИ не фіксується — явний відкат після читання, а на
-    /// будь-якому винятку відкат робить звільнення транзакції. Запит із записом (помилка конфігурації чи
-    /// процедура, що раптом почала писати) у джерелі нічого не лишає (<c>D-44</c>, <c>D-476</c>).
+    /// ⛔ Read-only: the query runs in a transaction that is NEVER committed — an explicit rollback after reading, and on
+    /// any exception the rollback is done by disposing the transaction. A query with a write (a configuration error or a
+    /// procedure that suddenly began writing) leaves nothing in the source (<c>D-44</c>, <c>D-476</c>).
     /// <para>
-    /// ⚠ Без повтору виконання (лише відкриття з'єднання повторюється, <see cref="OpenAsync"/>): повтор
-    /// усередині транзакції після транзитивної відмови працював би на приреченій транзакції. Синк повториться
-    /// наступним прогоном, копія тим часом лишається попередньою.
+    /// ⚠ Without retrying the execution (only opening the connection is retried, <see cref="OpenAsync"/>): a retry
+    /// inside a transaction after a transient failure would work on a doomed transaction. The sync will repeat
+    /// on the next run, the copy remains the previous one meanwhile.
     /// </para>
     /// <para>
-    /// ⚠ Без <c>SequentialAccess</c> і з читанням усіх колонок за іменем — порядок колонок задає текст запиту
-    /// замовника (як у <see cref="DiscoverAsync"/>).
+    /// ⚠ Without <c>SequentialAccess</c> and reading all columns by name — the column order is set by the text of the
+    /// customer's query (as in <see cref="DiscoverAsync"/>).
     /// </para>
     /// </remarks>
     public Task<ExternalTable> ReadTableAsync(
@@ -371,8 +371,8 @@ public sealed partial class SqlDataSource(
 
     /// <inheritdoc />
     /// <remarks>
-    /// ✎ integ-calc-subject: значення — параметри <see cref="SqlCommand"/> (не текст запиту); дата — <c>date</c>, решта —
-    /// виведений тип. Решта поведінки та сама: транзакція, яку завжди відкочують.
+    /// ✎ integ-calc-subject: values are parameters of <see cref="SqlCommand"/> (not query text); a date is <c>date</c>, the rest is the
+    /// inferred type. The rest of the behaviour is the same: a transaction that is always rolled back.
     /// </remarks>
     public async Task<ExternalTable> ReadTableAsync(
         int dataSourceId,
@@ -440,21 +440,21 @@ public sealed partial class SqlDataSource(
             }
         }
 
-        // ⛔ Відкат, а не фіксація — завжди (див. remarks).
+        // ⛔ Rollback, not commit — always (see remarks).
         await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
 
         return new ExternalTable(columns, rows, truncated);
     }
 
-    /// <summary>Текст запиту: спершу власний запит джерела, далі спільний, далі несекретний запасний викликача.</summary>
-    /// <param name="code">Код джерела — щоб FLERT і сусідня SQL-база не ділили один запит.</param>
-    /// <param name="key">Ключ запиту.</param>
-    /// <param name="fallback">Текст із appsettings викликача (<c>Flert:Sync:CompositionQuery</c>); <c>null</c> — немає.</param>
+    /// <summary>Query text: first the source's own query, then the shared one, then the caller's non-secret fallback.</summary>
+    /// <param name="code">Source code — so that FLERT and a neighbouring SQL database do not share one query.</param>
+    /// <param name="key">Query key.</param>
+    /// <param name="fallback">Text from the caller's appsettings (<c>Flert:Sync:CompositionQuery</c>); <c>null</c> — none.</param>
     /// <remarks>
-    /// ⚠ Канал налаштувань тут той самий <see cref="ISecretProvider"/>, що й у
-    /// <c>PiSqlClientDataSource</c>. Запит не секрет, і читати його через порт
-    /// секретів — не краса; але друга дорога до конфігурації в сусідньому
-    /// адаптері коштувала б дорожче за цю незграбність.
+    /// ⚠ The settings channel here is the same <see cref="ISecretProvider"/> as in
+    /// <c>PiSqlClientDataSource</c>. A query is not a secret, and reading it through the secrets
+    /// port is not pretty; but a second road to configuration in the neighbouring
+    /// adapter would cost more than this awkwardness.
     /// </remarks>
     private string Query(string code, string key, string? fallback = null)
     {
@@ -468,11 +468,11 @@ public sealed partial class SqlDataSource(
 
         if (string.IsNullOrWhiteSpace(configured))
         {
-            // ⛔ Не вигадуємо запит. Джерело без нього не «порожнє», а
-            // ненаштоване, і сказати це треба ключем, який бракує: інакше
-            // налаштування шукають у коді, якого не буде.
-            // ⚠ b14 source-test-flert (AC-2/AC-3): тип «не налаштовано», а не просто 0503 — проба з'єднання інакше
-            // казала «недоступне»; бракує саме КАТАЛОГУ — проба перевіряє з'єднання (CheckConnectionAsync).
+            // ⛔ We do not invent a query. A source without it is not "empty" but
+            // unconfigured, and this must be said by the key that is missing: otherwise
+            // the configuration is searched for in code that will not exist.
+            // ⚠ b14 source-test-flert (AC-2/AC-3): the type "not configured", not just 0503 — the connection probe otherwise
+            // said "unavailable"; it is the CATALOG that is missing — the probe checks the connection (CheckConnectionAsync).
             throw new SourceNotConfiguredException(
                 SourceUnavailable,
                 $"Джерело {code} не має запиту {scoped} (або спільного {key}): збирати нічим.",
@@ -489,14 +489,14 @@ public sealed partial class SqlDataSource(
     }
 
     /// <summary>
-    /// L3-05 (<c>D-279</c>): та сама політика адреси, що й при збереженні джерела, — ще раз перед
-    /// з'єднанням.
+    /// L3-05 (<c>D-279</c>): the same address policy as when saving the source — once more before
+    /// connecting.
     /// </summary>
     /// <remarks>
-    /// ⛔ Збереження перевіряє лише НОВІ адреси (<c>D-245</c>: наявні джерела ретроспективно не
-    /// перевіряються), а ім'я між збереженням і з'єднанням може розв'язатися інакше. Рядок —
-    /// нормалізований <see cref="SqlConnectionStringBuilder"/> (синоніми ключів зведені), тож політика
-    /// бачить саме те, куди піде клієнт. Пароль ще не підставлено — секрет політику не проходить.
+    /// ⛔ Saving checks only NEW addresses (<c>D-245</c>: existing sources are not
+    /// retroactively checked), and the name between saving and connecting may resolve differently. The string is
+    /// normalized by <see cref="SqlConnectionStringBuilder"/> (key synonyms are folded), so the policy
+    /// sees exactly where the client will go. The password is not substituted yet — the secret does not pass through the policy.
     /// </remarks>
     private static async Task RequireAllowedAddressAsync(string code, string connectionString, CancellationToken ct)
     {
@@ -519,7 +519,7 @@ public sealed partial class SqlDataSource(
                 }
                 catch (SocketException)
                 {
-                    // Ім'я не розв'язується — з'єднання впаде саме, своєю зрозумілою помилкою.
+                    // The name does not resolve — the connection will fail by itself, with its own clear error.
                     continue;
                 }
 
@@ -536,8 +536,8 @@ public sealed partial class SqlDataSource(
             return;
         }
 
-        // ⚠ Відмова називає джерело й вердикт, а не вміст рядка з'єднання.
-        // ⚠ b14 (AC-3): «не налаштовано» — адресу відхиляє НАША політика, до джерела ніхто не ходив.
+        // ⚠ The refusal names the source and the verdict, not the contents of the connection string.
+        // ⚠ b14 (AC-3): "not configured" — our policy rejects the address, nobody went to the source.
         throw new SourceNotConfiguredException(
             SourceUnavailable,
             $"Адресу джерела {code} відхилено політикою адреси ({verdict}): збір не з'єднується.",
@@ -548,16 +548,16 @@ public sealed partial class SqlDataSource(
             });
     }
 
-    /// <summary>Відкриває з'єднання під службовим обліковим записом.</summary>
+    /// <summary>Opens a connection under the service account.</summary>
     /// <remarks>
-    /// ⛔ Секрет береться <b>за іменем</b> і ніколи з конфігурації (ФВ-6.11,
-    /// D-11). Рядок з'єднання з паролем не логується.
+    /// ⛔ The secret is taken <b>by name</b> and never from configuration (FR-6.11,
+    /// D-11). A connection string with a password is not logged.
     /// </remarks>
-    /// <param name="source">Джерело з <c>ext.DataSource</c>.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="source">Source from <c>ext.DataSource</c>.</param>
+    /// <param name="ct">Cancellation.</param>
     private Task<SqlConnection> OpenAsync(Domain.Entities.External.DataSource source, CancellationToken ct)
     {
-        // ⛔ R-03: джерело вже відмовило збереженим паролем — до сервера не йдемо, доки пароль не замінено.
+        // ⛔ R-03: the source has already refused the saved password — we do not go to the server until the password is replaced.
         if (source.CredentialsBlocked)
         {
             throw new CredentialsRejectedException(source.Code);
@@ -573,7 +573,7 @@ public sealed partial class SqlDataSource(
     }
 
     /// <inheritdoc />
-    /// <remarks>⛔ З тіла форми (§13.1): секрет середовища не підставляється, мітка відмови не ставиться.</remarks>
+    /// <remarks>⛔ From the form body (§13.1): the environment secret is not substituted, the refusal marker is not set.</remarks>
     public async Task ProbeAsync(
         Domain.Entities.External.DataSource spec, ResolvedCredentials? credentials, CancellationToken ct)
     {
@@ -583,16 +583,16 @@ public sealed partial class SqlDataSource(
     }
 
     /// <summary>
-    /// Рядок з'єднання SqlClient з обліковими даними — ЄДИНА точка підстановки (P-1126-SRCCRED, R-06, R-07, AC-3).
+    /// SqlClient connection string with credentials — the ONLY substitution point (P-1126-SRCCRED, R-06, R-07, AC-3).
     /// </summary>
     /// <remarks>
-    /// ⛔ UserPassword: <c>UserID</c>/<c>Password</c> builder-ом (синоніми <c>UID</c>/<c>PWD</c> він зводить сам),
-    /// <c>IntegratedSecurity=false</c>, <c>PersistSecurityInfo=false</c>. Windows — як до змін: секрет середовища в
-    /// <c>Password</c>, якщо заданий.
+    /// ⛔ UserPassword: <c>UserID</c>/<c>Password</c> via the builder (it folds the synonyms <c>UID</c>/<c>PWD</c> itself),
+    /// <c>IntegratedSecurity=false</c>, <c>PersistSecurityInfo=false</c>. Windows — as before the changes: the environment secret in
+    /// <c>Password</c>, if set.
     /// </remarks>
-    /// <param name="builder">Розібраний рядок з'єднання (після політики адреси й каталогу).</param>
-    /// <param name="credentials">Облікові дані; <c>null</c> — Windows.</param>
-    /// <param name="envSecret">Секрет середовища (лише Windows).</param>
+    /// <param name="builder">Parsed connection string (after the address policy and the catalog).</param>
+    /// <param name="credentials">Credentials; <c>null</c> — Windows.</param>
+    /// <param name="envSecret">Environment secret (Windows only).</param>
     public static string BuildConnectionString(
         SqlConnectionStringBuilder builder, ResolvedCredentials? credentials, string? envSecret)
     {
@@ -625,16 +625,16 @@ public sealed partial class SqlDataSource(
         }
         catch (Exception ex) when (ex is ArgumentException or FormatException or OverflowException)
         {
-            // Зіпсований рядок з'єднання — недоступне джерело з погляду збору,
-            // а не необроблений виняток: інакше в журналі прогону лежало б
-            // «ArgumentException» без натяку, що правити треба поле Endpoint.
-            // ⚠ Значення ключа builder розбирає сам: `Connect Timeout=abc`, `User Instance=0` —
-            // FormatException, `Max Pool Size=99999999999` — OverflowException (рев'ю an33d, P3-4).
-            // ⚠ b14 (AC-3): «не налаштовано» — лагодити поле Endpoint, а не мережу.
+            // A corrupted connection string is an unavailable source from the collection's point of view,
+            // not an unhandled exception: otherwise the run log would contain
+            // an "ArgumentException" with no hint that the Endpoint field is what needs fixing.
+            // ⚠ The key values are parsed by the builder itself: `Connect Timeout=abc`, `User Instance=0` —
+            // FormatException, `Max Pool Size=99999999999` — OverflowException (review an33d, P3-4).
+            // ⚠ b14 (AC-3): "not configured" — fix the Endpoint field, not the network.
             throw new SourceNotConfiguredException(
                 SourceUnavailable,
-                // ⛔ SEC (TIER2): без `ex.Message` — текст виняток-парсера йде в
-                // `itg.CollectionRun.ErrorMessage` і до клієнта; подробиці — в журнал.
+                // ⛔ SEC (TIER2): without `ex.Message` — the parser exception text goes into
+                // `itg.CollectionRun.ErrorMessage` and to the client; details — to the log.
                 $"Рядок з'єднання джерела {source.Code} не читається (кореляція {LogConnectionStringBroken(source.Code, ex)}); подробиці — в журналі сервера.",
                 new Dictionary<string, object?>
                 {
@@ -645,15 +645,15 @@ public sealed partial class SqlDataSource(
 
         await RequireAllowedAddressAsync(source.Code, builder.ConnectionString, ct).ConfigureAwait(false);
 
-        // ⚠ Каталог із конфігурації джерела перекриває той, що в рядку
-        // з'єднання: `ext.DataSource.Catalog` — це поле, яке видно в
-        // конфігураторі, а `Initial Catalog` усередині рядка — ні.
+        // ⚠ The catalog from the source configuration overrides the one in the connection
+        // string: `ext.DataSource.Catalog` is a field that is visible in the
+        // configurator, while `Initial Catalog` inside the string is not.
         if (!string.IsNullOrWhiteSpace(source.Catalog))
         {
             builder.InitialCatalog = source.Catalog;
         }
 
-        // ⛔ R-24: розшифрування — ПІСЛЯ політики адреси. R-05: UserPassword ігнорує секрет середовища.
+        // ⛔ R-24: decryption — AFTER the address policy. R-05: UserPassword ignores the environment secret.
         var resolved = credentialsOf();
         var envSecret = stored && resolved is null && source.AuthMode == SourceAuthMode.Windows
             ? secrets.Find(source.SecretName)
@@ -662,8 +662,8 @@ public sealed partial class SqlDataSource(
 
         var connection = new SqlConnection(BuildConnectionString(builder, resolved, envSecret));
 
-        // Прапорець, а не `catch`: будь-який шлях виходу, що не повернув
-        // з'єднання, мусить його закрити — зокрема скасування токена.
+        // A flag, not a `catch`: any exit path that did not return
+        // the connection must close it — including token cancellation.
         var opened = false;
         try
         {
@@ -690,15 +690,15 @@ public sealed partial class SqlDataSource(
     }
 
     /// <summary>
-    /// Виняток, яким завершується невдале відкриття (шов для тестів: <see cref="SqlException"/> ззовні збірки не
-    /// створити). Відмова входу збереженим паролем ставить мітку (R-03, L2, L10).
+    /// The exception that ends an unsuccessful open (a seam for tests: <see cref="SqlException"/> cannot be created from outside the assembly).
+    /// A login refusal with the saved password sets the marker (R-03, L2, L10).
     /// </summary>
     internal async Task<Exception> FailOpenAsync(
         Domain.Entities.External.DataSource source, bool stored, bool userPassword, IReadOnlyList<int> numbers,
         int number, Exception raw, string?[] known)
     {
-        // ⛔ Відмова в автентифікації відділяється від недоступності (`H-20`): без цього неправильний пароль виглядав
-        // би як тимчасово недоступна база — збір ішов би в наздоганяння і рапортував успіх.
+        // ⛔ An authentication refusal is separated from unavailability (`H-20`): without this a wrong password would look
+        // like a temporarily unavailable database — the collection would go into catch-up and report success.
         if (numbers.Any(IsAuthenticationNumber))
         {
             if (stored && userPassword)
@@ -727,22 +727,22 @@ public sealed partial class SqlDataSource(
     }
 
     /// <summary>
-    /// Відмови входу: «Login failed» (18456), «not associated with a trusted connection» (18452), обліковий запис
-    /// вимкнено (18470), заблоковано (18486), пароль протерміновано (18487), треба змінити (18488) — H2.
+    /// Login refusals: "Login failed" (18456), "not associated with a trusted connection" (18452), account
+    /// disabled (18470), locked (18486), password expired (18487), must be changed (18488) — H2.
     /// </summary>
     /// <remarks>
-    /// ⚠ Номер помилки, а не текст: текст залежить від мови сервера, і пошук
-    /// підрядка розсипався б на першій же машині з іншою локаллю. ⛔ Усі шість — не транзитивні: повтор лише
-    /// наближав би блокування облікового запису.
+    /// ⚠ The error number, not the text: the text depends on the server language, and a substring
+    /// search would fall apart on the very first machine with another locale. ⛔ All six are not transient: a retry would only
+    /// bring the account lockout closer.
     /// </remarks>
     private static readonly int[] AuthenticationErrors = [18456, 18452, 18470, 18486, 18487, 18488];
 
-    /// <summary>Чи номер помилки SQL Server — відмова входу.</summary>
-    /// <param name="number">Номер помилки.</param>
+    /// <summary>Whether the SQL Server error number is a login refusal.</summary>
+    /// <param name="number">Error number.</param>
     internal static bool IsAuthenticationNumber(int number) => Array.IndexOf(AuthenticationErrors, number) >= 0;
 
-    /// <summary>Пише повний виняток у журнал сервера і повертає кореляцію для тексту помилки.</summary>
-    /// <remarks>⛔ R-02: у журнал — <see cref="SafeLogException"/>, а не сам виняток (текст драйвера, <c>Errors[]</c>).</remarks>
+    /// <summary>Writes the full exception to the server log and returns the correlation for the error text.</summary>
+    /// <remarks>⛔ R-02: to the log goes <see cref="SafeLogException"/>, not the exception itself (driver text, <c>Errors[]</c>).</remarks>
     private string LogConnectFailure(string sourceCode, Exception error, int number, string?[] secrets)
     {
         var correlationId = SafeErrorText.NewCorrelationId();
@@ -752,7 +752,7 @@ public sealed partial class SqlDataSource(
         return correlationId;
     }
 
-    /// <summary>Те саме для зіпсованого рядка з'єднання (облікових даних тут ще немає; скрабер прибирає пари).</summary>
+    /// <summary>The same for a corrupted connection string (there are no credentials here yet; the scrubber removes pairs).</summary>
     private string LogConnectionStringBroken(string sourceCode, Exception error)
     {
         var correlationId = SafeErrorText.NewCorrelationId();
@@ -766,7 +766,7 @@ public sealed partial class SqlDataSource(
     private static partial void LogConnectFailed(
         ILogger logger, string sourceCode, int errorNumber, string correlationId, SafeLogException error);
 
-    /// <summary>Те саме для запиту, що впав на відкритому з'єднанні (b14, AC-3).</summary>
+    /// <summary>The same for a query that failed on an open connection (b14, AC-3).</summary>
     private string LogQueryFailure(string sourceCode, SqlException error)
     {
         var correlationId = SafeErrorText.NewCorrelationId();
@@ -788,8 +788,8 @@ public sealed partial class SqlDataSource(
     private static partial void LogConnectionStringUnreadable(
         ILogger logger, string sourceCode, string correlationId, SafeLogException error);
 
-    /// <summary>Чи це відмова саме в автентифікації.</summary>
-    /// <param name="error">Виняток клієнта.</param>
+    /// <summary>Whether this is a refusal specifically of authentication.</summary>
+    /// <param name="error">Client exception.</param>
     private static bool IsAuthenticationFailure(SqlException error)
     {
         foreach (SqlError item in error.Errors)
@@ -803,34 +803,34 @@ public sealed partial class SqlDataSource(
         return false;
     }
 
-    /// <summary>Чи можна повторити цю відмову — транзитивна і не про пароль.</summary>
+    /// <summary>Whether this refusal can be retried — transient and not about the password.</summary>
     /// <remarks>
-    /// ⛔ Відмова в автентифікації не транзитивна: той самий пароль дасть ту
-    /// саму відповідь, а повтор лише подовжить збір на час усіх спроб замість
-    /// негайного сигналу, що облікові дані джерела треба поправити.
+    /// ⛔ An authentication refusal is not transient: the same password gives the
+    /// same answer, and a retry would only lengthen the collection by the time of all attempts instead of
+    /// an immediate signal that the source's credentials need fixing.
     /// </remarks>
-    /// <param name="ex">Виняток спроби.</param>
+    /// <param name="ex">Attempt exception.</param>
     public static bool IsTransientSqlFailure(Exception ex)
         => ex is SqlException sql && sql.IsTransient && !IsAuthenticationFailure(sql);
 
     /// <summary>
-    /// Повторює операцію з експоненційною затримкою.
+    /// Retries the operation with exponential backoff.
     /// </summary>
     /// <remarks>
-    /// ⚠ Цикл повторюється по суті за сусіднім <c>PiSqlClientDataSource</c>, і
-    /// це свідомо. Спільний помічник мусив би жити в одному з двох адаптерів —
-    /// тобто цей проєкт посилався б на <c>Ecr.Adapters.PiAf</c>, а це рівно та
-    /// залежність, заради усунення якої SQL-джерело й винесене окремо.
+    /// ⚠ The loop is repeated essentially after the neighbouring <c>PiSqlClientDataSource</c>, and
+    /// this is deliberate. A shared helper would have to live in one of the two adapters —
+    /// i.e. this project would reference <c>Ecr.Adapters.PiAf</c>, and that is exactly the
+    /// dependency to eliminate which the SQL source was separated out.
     /// <para>
-    /// Публічний навмисно: <see cref="SqlException"/> ззовні збірки не
-    /// сконструюєш — усі конструктори внутрішні, — тож перевірити сам цикл
-    /// можна лише підставним <paramref name="operation"/>.
+    /// Public deliberately: <see cref="SqlException"/> cannot be constructed from outside the
+    /// assembly — all constructors are internal — so the loop itself can
+    /// be verified only with a substitute <paramref name="operation"/>.
     /// </para>
     /// </remarks>
-    /// <typeparam name="T">Результат операції.</typeparam>
-    /// <param name="operation">Операція, яку повторюємо.</param>
-    /// <param name="isTransient">Чи варто повторювати саме цей виняток.</param>
-    /// <param name="ct">Скасування: під час очікування між спробами теж діє.</param>
+    /// <typeparam name="T">Operation result.</typeparam>
+    /// <param name="operation">The operation we retry.</param>
+    /// <param name="isTransient">Whether this particular exception is worth retrying.</param>
+    /// <param name="ct">Cancellation: it also applies while waiting between attempts.</param>
     public static async Task<T> RetryAsync<T>(
         Func<Task<T>> operation, Func<Exception, bool> isTransient, CancellationToken ct)
     {
@@ -847,7 +847,7 @@ public sealed partial class SqlDataSource(
             }
             catch (Exception ex) when (attempt < MaxAttempts && !ct.IsCancellationRequested && isTransient(ex))
             {
-                // Транзитивна відмова — впаде в затримку й повтор нижче.
+                // A transient failure — falls into the delay and retry below.
             }
 
             await Task.Delay(delay, ct).ConfigureAwait(false);
@@ -855,13 +855,13 @@ public sealed partial class SqlDataSource(
         }
     }
 
-    /// <summary>Імена колонок результату.</summary>
+    /// <summary>Names of the result columns.</summary>
     /// <remarks>
-    /// ⚠ Набір читається ОДИН раз на reader, а не питається на кожному рядку:
-    /// <c>Uom</c> і <c>Quality</c> необов'язкові, і звернення до відсутньої
-    /// колонки — виняток, а не <c>null</c>.
+    /// ⚠ The set is read ONCE per reader, not asked on every row:
+    /// <c>Uom</c> and <c>Quality</c> are optional, and an access to a missing
+    /// column is an exception, not <c>null</c>.
     /// </remarks>
-    /// <param name="reader">Відкритий reader.</param>
+    /// <param name="reader">Open reader.</param>
     private static Dictionary<string, int> Columns(SqlDataReader reader)
     {
         var columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -874,10 +874,10 @@ public sealed partial class SqlDataSource(
         return columns;
     }
 
-    /// <summary>Значення колонки; <c>null</c> — колонки немає або вона порожня.</summary>
-    /// <param name="reader">Відкритий reader.</param>
-    /// <param name="columns">Набір колонок.</param>
-    /// <param name="name">Ім'я колонки.</param>
+    /// <summary>Column value; <c>null</c> — no column or it is empty.</summary>
+    /// <param name="reader">Open reader.</param>
+    /// <param name="columns">Column set.</param>
+    /// <param name="name">Column name.</param>
     private static object? Raw(SqlDataReader reader, Dictionary<string, int> columns, string name)
     {
         if (!columns.TryGetValue(name, out var ordinal) || reader.IsDBNull(ordinal))
@@ -888,10 +888,10 @@ public sealed partial class SqlDataSource(
         return reader.GetValue(ordinal);
     }
 
-    /// <summary>Текстове значення колонки.</summary>
-    /// <param name="reader">Відкритий reader.</param>
-    /// <param name="columns">Набір колонок.</param>
-    /// <param name="name">Ім'я колонки.</param>
+    /// <summary>Text value of a column.</summary>
+    /// <param name="reader">Open reader.</param>
+    /// <param name="columns">Column set.</param>
+    /// <param name="name">Column name.</param>
     private static string? Text(SqlDataReader reader, Dictionary<string, int> columns, string name)
         => Raw(reader, columns, name) switch
         {
@@ -900,13 +900,13 @@ public sealed partial class SqlDataSource(
             var other => other.ToString(),
         };
 
-    /// <summary>Значення точки: число або текст, ніколи обидва.</summary>
+    /// <summary>Point value: a number or text, never both.</summary>
     /// <remarks>
-    /// ⛔ <c>double</c> із джерела переводиться в <c>decimal</c> тут, на межі, і
-    /// далі його немає (D-30). Звітні числа звіряються до копійки, а подвійна
-    /// точність дає розбіжність, якої ніхто не може пояснити.
+    /// ⛔ A <c>double</c> from the source is converted to <c>decimal</c> here, at the boundary, and
+    /// does not exist further on (D-30). Report numbers are reconciled to the kopeck, and double
+    /// precision gives a discrepancy that nobody can explain.
     /// </remarks>
-    /// <param name="raw">Значення з reader.</param>
+    /// <param name="raw">Value from the reader.</param>
     private static (decimal? Numeric, string? Text) Value(object? raw)
         => raw switch
         {
@@ -922,37 +922,37 @@ public sealed partial class SqlDataSource(
             bool flag => (null, flag ? "true" : "false"),
             string text => (null, text),
 
-            // Незнайомий тип не вгадується: текстове подання видно у звіті про
-            // збір, підставлений нуль — ні.
+            // An unfamiliar type is not guessed: a text representation is visible in the
+            // collection report, a substituted zero is not.
             _ => (null, raw.ToString()),
         };
 
-    /// <summary>Мітка часу точки в UTC.</summary>
+    /// <summary>Point timestamp in UTC.</summary>
     /// <remarks>
     /// <list type="bullet">
-    /// <item><c>datetimeoffset</c> — <b>конвертується</b> в UTC через
-    /// <see cref="DateTimeOffset.UtcDateTime"/>: пояс записано в самому
-    /// значенні, і вгадувати нічого не треба.</item>
+    /// <item><c>datetimeoffset</c> — is <b>converted</b> to UTC via
+    /// <see cref="DateTimeOffset.UtcDateTime"/>: the zone is recorded in the
+    /// value itself, and nothing needs guessing.</item>
     /// <item><c>datetime2</c>, <c>datetime</c>, <c>smalldatetime</c>, <c>date</c>
-    /// (приходять як <see cref="DateTime"/> без поясу) — <b>вважаються UTC</b>
-    /// (<see cref="DateTime.SpecifyKind"/>, переозначення, а не конвертація).
-    /// ⚠ Це ЯВНЕ ПРИПУЩЕННЯ, а не знання (аудит A7). Поля поясу в
-    /// <c>ext.DataSource</c> немає, і ні `06-integration.md` §6.5a, ні `B20` не
-    /// кажуть, у якому поясі FLERT пише <c>datetime</c>. Воно принаймні
-    /// узгоджене: межі <c>@from</c>/<c>@to</c> ідуть у запит теж як UTC
-    /// <c>datetime2</c>, тож фільтр і мітки точок живуть в одній шкалі. Якщо
-    /// джерело пише місцевий час, увесь ряд буде зсунутий на зсув поясу —
-    /// лікується полем поясу джерела або <c>AT TIME ZONE</c> у самому запиті
-    /// (тоді колонка стає <c>datetimeoffset</c> і йде першою гілкою).</item>
-    /// <item>усе інше, зокрема <c>NULL</c>, рядок, <c>time</c>, — <b>відмова</b>
-    /// <c>ECR-INT-0422</c>, а не пропуск рядка: пропущений рядок перетворював
-    /// невдалий інтервал на «зібраний повністю».</item>
+    /// (come as <see cref="DateTime"/> without a zone) — are <b>considered UTC</b>
+    /// (<see cref="DateTime.SpecifyKind"/>, a relabelling, not a conversion).
+    /// ⚠ This is an EXPLICIT ASSUMPTION, not knowledge (audit A7). There is no zone field in
+    /// <c>ext.DataSource</c>, and neither `06-integration.md` §6.5a nor `B20` say
+    /// in which zone FLERT writes <c>datetime</c>. It is at least
+    /// consistent: the <c>@from</c>/<c>@to</c> bounds also go into the query as UTC
+    /// <c>datetime2</c>, so the filter and the point timestamps live on one scale. If the
+    /// source writes local time, the whole series will be shifted by the zone offset —
+    /// cured by a source zone field or <c>AT TIME ZONE</c> in the query itself
+    /// (then the column becomes <c>datetimeoffset</c> and goes the first branch).</item>
+    /// <item>everything else, including <c>NULL</c>, a string, <c>time</c> — a <b>refusal</b>
+    /// <c>ECR-INT-0422</c>, not a row skip: a skipped row turned
+    /// a failed interval into "fully collected".</item>
     /// </list>
     /// </remarks>
-    /// <param name="reader">Reader на поточному рядку.</param>
-    /// <param name="columns">Набір колонок.</param>
-    /// <param name="dataSource">Код джерела — для тексту відмови.</param>
-    /// <param name="sourcePath">Шлях сутності — для тексту відмови.</param>
+    /// <param name="reader">Reader on the current row.</param>
+    /// <param name="columns">Column set.</param>
+    /// <param name="dataSource">Source code — for the failure text.</param>
+    /// <param name="sourcePath">Entity path — for the failure text.</param>
     private static DateTime Timestamp(
         SqlDataReader reader, Dictionary<string, int> columns, string dataSource, string sourcePath)
         => Raw(reader, columns, "Ts") switch
@@ -972,36 +972,36 @@ public sealed partial class SqlDataSource(
                 }),
         };
 
-    /// <summary>Мітки йдуть неспадно — інакше відмова.</summary>
+    /// <summary>Timestamps go non-descending — otherwise a refusal.</summary>
     /// <remarks>
-    /// ⛔ Вибрано відмову, а не сортування в пам'яті (аудит A7). Сортування
-    /// лагодить лише те, що вже прочитано: при обрізаному батчі непрочитані
-    /// рядки невідомі, і хвіст <c>[остання мітка, ToUtc)</c> за невпорядкованого
-    /// запиту пропускає точки раніше за цю мітку. А відмова лише на великих
-    /// батчах зробила б дефект конфігурації випадковим. Тому контракт один:
-    /// запит значень мусить мати <c>ORDER BY</c> за міткою, і порушення видно
-    /// на першому ж прогоні з двома рядками не по черзі. Рівні мітки дозволені.
+    /// ⛔ A refusal was chosen, not sorting in memory (audit A7). Sorting
+    /// fixes only what has already been read: with a truncated batch the unread
+    /// rows are unknown, and the tail <c>[last timestamp, ToUtc)</c> of an unordered
+    /// query skips points earlier than this timestamp. And a refusal only on large
+    /// batches would make a configuration defect random. So there is one contract:
+    /// the values query must have <c>ORDER BY</c> the timestamp, and a violation is visible
+    /// on the very first run with two rows out of order. Equal timestamps are allowed.
     /// <para>
-    /// ⚠ Межа перевірки чесно: вона бачить прочитане плюс ОДИН наступний рядок.
-    /// Запит без <c>ORDER BY</c>, що випадково віддав упорядкований префікс,
-    /// пройде; гарантію дає лише <c>ORDER BY</c> у самому запиті.
+    /// ⚠ The limit of the check, honestly: it sees what was read plus ONE next row.
+    /// A query without <c>ORDER BY</c> that happened to return an ordered prefix
+    /// will pass; the guarantee comes only from <c>ORDER BY</c> in the query itself.
     /// </para>
     /// </remarks>
-    /// <param name="previous">Попередня мітка; <c>null</c> — рядок перший.</param>
-    /// <param name="current">Поточна мітка.</param>
-    /// <param name="dataSource">Код джерела — для тексту відмови.</param>
-    /// <param name="sourcePath">Шлях сутності — для тексту відмови.</param>
+    /// <param name="previous">Previous timestamp; <c>null</c> — the row is the first.</param>
+    /// <param name="current">Current timestamp.</param>
+    /// <param name="dataSource">Source code — for the failure text.</param>
+    /// <param name="sourcePath">Entity path — for the failure text.</param>
     private static void EnsureOrdered(DateTime? previous, DateTime current, string dataSource, string sourcePath)
         => SourceRowOrder.EnsureOrdered(previous, current, dataSource, sourcePath);
 
-    /// <summary>Джерела немає або воно вимкнене.</summary>
-    /// <param name="dataSourceId">Ідентифікатор із запиту.</param>
+    /// <summary>The source does not exist or is disabled.</summary>
+    /// <param name="dataSourceId">Identifier from the request.</param>
     /// <remarks>
-    /// ⚠ Ключ несе й цей кидок, хоча кидається результат методу, а не
-    /// літеральне <c>throw new …Exception(</c>. Доти храповик локалізації таких
-    /// місць не бачив; з 2026-09-23 <c>MessageKeyRatchetTests</c> рахує і
-    /// фабрики (<c>BusinessRuleException X(…) =&gt; new(…)</c>), тож ключ тут —
-    /// не лише чесність, а й вимога сторожа.
+    /// ⚠ The key is carried by this throw too, although what is thrown is the method's result, not
+    /// a literal <c>throw new …Exception(</c>. Until then the localization ratchet did not see such
+    /// places; since 2026-09-23 <c>MessageKeyRatchetTests</c> counts the
+    /// factories as well (<c>BusinessRuleException X(…) =&gt; new(…)</c>), so the key here is
+    /// not only honesty but also a guard requirement.
     /// </remarks>
     private static BusinessRuleException Unavailable(int dataSourceId)
         => new(

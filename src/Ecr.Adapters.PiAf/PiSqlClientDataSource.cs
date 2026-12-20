@@ -15,13 +15,13 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Ecr.Adapters.PiAf;
 
 /// <summary>
-/// Читання через PI SQL Client (RTQP) — ODBC.
+/// Reading via PI SQL Client (RTQP) — ODBC.
 /// </summary>
 /// <remarks>
-/// Підтверджені факти: RTQP **у продуктиві** (63 land-процедури читають через
-/// нього), він **тільки для читання**, **не потребує Kerberos-делегування** і
-/// працює через ODBC, не OLE DB (`D-46`). Це основний транспорт для масового
-/// читання історії й довідників.
+/// Confirmed facts: RTQP is **in production** (63 land procedures read through
+/// it), it is **read-only**, **does not require Kerberos delegation** and
+/// works via ODBC, not OLE DB (`D-46`). This is the main transport for bulk
+/// reading of history and reference data.
 /// </remarks>
 public sealed partial class PiSqlClientDataSource(
     ICollectionStore store, ISecretProvider secrets, ISecretProvider? settings = null,
@@ -31,107 +31,107 @@ public sealed partial class PiSqlClientDataSource(
 {
     private readonly ILogger log = (ILogger?)logger ?? NullLogger.Instance;
 
-    /// <summary>✎ pi-sql-local-time: межа ODBC — час драйвера (пояс клієнта) ⇄ UTC адаптера, в одному місці.</summary>
+    /// <summary>✎ pi-sql-local-time: the ODBC boundary — driver time (client zone) ⇄ adapter UTC, in one place.</summary>
     private readonly PiSqlClientClock clock = new(options);
 
     /// <inheritdoc />
     public TimeZoneInfo? DriverZone => clock.Zone;
 
-    /// <summary>Тайм-аут команди ODBC (D-462); без налаштування — <see cref="PiSqlClientOptions.DefaultCommandTimeoutSeconds"/>.</summary>
+    /// <summary>ODBC command timeout (D-462); without configuration — <see cref="PiSqlClientOptions.DefaultCommandTimeoutSeconds"/>.</summary>
     private readonly int commandTimeoutSeconds = options?.CommandTimeoutSeconds is > 0 and var seconds
         ? seconds
         : PiSqlClientOptions.DefaultCommandTimeoutSeconds;
 
     /// <summary>
-    /// D-464: тайм-аут читання подій; без налаштування — <see cref="PiSqlClientOptions.DefaultEventQueryTimeoutSeconds"/>.
+    /// D-464: event read timeout; without configuration — <see cref="PiSqlClientOptions.DefaultEventQueryTimeoutSeconds"/>.
     /// </summary>
     private readonly int eventQueryTimeoutSeconds = options?.EventQueryTimeoutSeconds is > 0 and var eventSeconds
         ? eventSeconds
         : PiSqlClientOptions.DefaultEventQueryTimeoutSeconds;
 
     /// <summary>
-    /// SRC-7: розв'язання імені сервера перед з'єднанням (шов для тестів; типово — системний DNS, як у <c>SqlDataSource</c>).
+    /// SRC-7: resolving the server name before connecting (a seam for tests; by default — system DNS, as in <c>SqlDataSource</c>).
     /// </summary>
     internal Func<string, CancellationToken, Task<IPAddress[]>> Resolve { get; init; } = Dns.GetHostAddressesAsync;
 
-    /// <summary>SRC-1: драйвери ODBC понад <c>PI SQL Client</c>, дозволені конфігурацією.</summary>
+    /// <summary>SRC-1: ODBC drivers beyond <c>PI SQL Client</c> allowed by configuration.</summary>
     private readonly IReadOnlyList<string> allowedDrivers = options?.AllowedDrivers ?? [];
 
-    /// <summary>SRC-1: системні DSN, дозволені конфігурацією.</summary>
+    /// <summary>SRC-1: system DSNs allowed by configuration.</summary>
     private readonly IReadOnlyList<string> allowedDsns = options?.AllowedDsns ?? [];
 
-    /// <summary>Чинний тайм-аут команди тега/каталогу, с (для тестів налаштування).</summary>
+    /// <summary>Effective tag/catalog command timeout, s (for configuration tests).</summary>
     internal int CommandTimeoutSeconds => commandTimeoutSeconds;
 
-    /// <summary>Чинний тайм-аут читання подій, с (D-464; для тестів налаштування).</summary>
+    /// <summary>Effective event read timeout, s (D-464; for configuration tests).</summary>
     internal int EventQueryTimeoutSeconds => eventQueryTimeoutSeconds;
 
-    /// <summary>Перемикання на запасну адресу при відмові зв'язку з основною (D-462).</summary>
+    /// <summary>Switch to the fallback address when connectivity to the primary fails (D-462).</summary>
     private EndpointFailover Failover => failover ??= new EndpointFailover(log, nameof(PiSqlClientDataSource));
 
     private EndpointFailover? failover;
 
-    /// <summary>Роль адреси, що відкрила останнє з'єднання (<c>primary</c>/<c>secondary</c>); для діагностики.</summary>
+    /// <summary>Role of the address that opened the last connection (<c>primary</c>/<c>secondary</c>); for diagnostics.</summary>
     internal string? LastServedBy => failover?.LastServedBy;
 
     /// <summary>
-    /// Відкрите з'єднання, що чекає наступного читання того самого джерела (D-462); <c>null</c> — немає.
+    /// An open connection waiting for the next read of the same source (D-462); <c>null</c> — none.
     /// </summary>
     /// <remarks>
-    /// ⛔ Раніше КОЖНА сторінка кожного атрибута відкривала нове з'єднання ODBC (з повторами відкриття) і
-    /// перечитувала шаблон елемента — сотні рукостискань RTQP на прогін. Тепер з'єднання живе екземпляр
-    /// адаптера (scope задачі) і повертається сюди після УСПІШНОГО читання; читання з помилкою своє з'єднання
-    /// закриває (зламане ODBC-з'єднання далі не використовується). Одночасні читання не ділять з'єднання:
-    /// хто не взяв вільне — відкриває власне, а «зайве» при поверненні закривається.
-    /// ✎ source-test-hang: оренда й повернення — у <see cref="ConnectionSlot{TConnection}"/>; читання, покинуте
-    /// викликачем (скасований токен), своє з'єднання не повертає.
+    /// ⛔ Previously EVERY page of every attribute opened a new ODBC connection (with open retries) and
+    /// re-read the element template — hundreds of RTQP handshakes per run. Now the connection lives for the instance
+    /// of the adapter (task scope) and is returned here after a SUCCESSFUL read; a read with an error closes its own connection
+    /// (a broken ODBC connection is not used further). Concurrent reads do not share a connection:
+    /// whoever did not take the free one opens its own, and the "extra" one is closed on return.
+    /// ✎ source-test-hang: lease and return — in <see cref="ConnectionSlot{TConnection}"/>; a read abandoned
+    /// by the caller (cancelled token) does not return its connection.
     /// </remarks>
     private readonly ConnectionSlot<OdbcConnection> slot = new(static c => c.State == ConnectionState.Open);
 
-    /// <summary>Шаблони елементів, уже знайдені цим екземпляром: (джерело, елемент) → шаблон.</summary>
-    /// <remarks>⚠ Лише знайдені однозначно: «немає» і «неоднозначно» перепитуються — їх може виправити людина в AF.</remarks>
+    /// <summary>Element templates already found by this instance: (source, element) → template.</summary>
+    /// <remarks>⚠ Only unambiguously found ones: "none" and "ambiguous" are re-asked — a person can fix them in AF.</remarks>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(int SourceId, string Element), string> templates = new();
 
-    /// <summary>Стеля рядків каталогу за один обхід.</summary>
+    /// <summary>Ceiling of catalog rows per traversal.</summary>
     /// <remarks>
-    /// Каталог читає людина в конфігураторі. Двадцять тисяч атрибутів у
-    /// випадному списку — це не повнота, а спосіб зробити список непридатним.
+    /// The catalog is read by a person in the configurator. Twenty thousand attributes in a
+    /// dropdown is not completeness, but a way to make the list unusable.
     /// </remarks>
     public const int MaxCatalogRows = 20_000;
 
-    /// <summary>Скільки разів повторювати операцію, яка відмовила транзитивно.</summary>
+    /// <summary>How many times to retry an operation that failed transiently.</summary>
     /// <remarks>
-    /// ⛔ Q-251 (аудит): раніше цього поля не було зовсім — ні відкриття
-    /// з'єднання, ні читання не повторювались жодного разу, на відміну від
-    /// сусіднього <see cref="PiWebApiDataSource"/>, де саме це правило вже
-    /// діяло (`MaxAttempts`). Розбіжність не пояснювалась жодним коментарем
-    /// поряд, хоча решта файлу пояснює кожне архітектурне рішення — це був
-    /// недогляд, а не свідомий вибір. Значення взято тим самим, що й там: три
-    /// спроби, не «поки не вийде» — джерело, яке лежить, від наполегливості
-    /// не піднімається.
+    /// ⛔ Q-251 (audit): this field did not exist at all before — neither opening
+    /// the connection nor reading was retried even once, unlike the
+    /// neighbouring <see cref="PiWebApiDataSource"/>, where exactly this rule
+    /// already applied (`MaxAttempts`). The discrepancy was not explained by any comment
+    /// nearby, although the rest of the file explains every architectural decision — it was an
+    /// oversight, not a deliberate choice. The value is the same as there: three
+    /// attempts, not "until it works" — a source that is down does not come back
+    /// through persistence.
     /// </remarks>
     public const int MaxAttempts = 3;
 
-    /// <summary>Базова затримка між спробами; далі подвоюється (як у <see cref="PiWebApiDataSource"/>).</summary>
+    /// <summary>Base delay between attempts; then it doubles (as in <see cref="PiWebApiDataSource"/>).</summary>
     public static TimeSpan RetryDelay => TimeSpan.FromSeconds(2);
 
     private const string SourceUnavailable = "ECR-INT-0503";
 
-    /// <summary>Джерело відмовило в автентифікації — не те саме, що недоступність (<c>H-20</c>).</summary>
+    /// <summary>The source refused authentication — not the same as unavailability (<c>H-20</c>).</summary>
     private const string AuthenticationRefused = "ECR-INT-0502";
 
     /// <summary>
-    /// Каталог елементів і атрибутів AF.
+    /// Catalog of AF elements and attributes.
     /// </summary>
     /// <remarks>
-    /// ⚠ Імена об'єктів звірені з експортом чинного рішення
-    /// (<c>ECR_01_Air_PISqlClientExportedObjects.sql</c>): саме
-    /// <c>[Master].[Element].[Element]</c> і <c>[Master].[Element].[Attribute]</c>,
-    /// а не вигадані за аналогією. Колонки <c>UnitOfMeasure</c> і
-    /// <c>ValueType</c> звірені додатково з офіційною AVEVA PI SQL DAS
+    /// ⚠ Object names were checked against the export of the current solution
+    /// (<c>ECR_01_Air_PISqlClientExportedObjects.sql</c>): exactly
+    /// <c>[Master].[Element].[Element]</c> and <c>[Master].[Element].[Attribute]</c>,
+    /// not invented by analogy. The columns <c>UnitOfMeasure</c> and
+    /// <c>ValueType</c> were additionally checked against the official AVEVA PI SQL DAS
     /// (RTQP Engine) Reference, Element schema
     /// (<c>docs.aveva.com/bundle/pi-sql-data-access-server-rtqp-engine/page/1016070.html</c>,
-    /// станом на 2026-03-12): раніше тут стояли неіснуючі <c>UOM</c> і
+    /// as of 2026-03-12): previously the nonexistent <c>UOM</c> and
     /// <c>Type</c> (`Q-197`).
     /// </remarks>
     public const string DefaultCatalogQuery = """
@@ -141,31 +141,31 @@ public sealed partial class PiSqlClientDataSource(
         ORDER BY e.Name, a.Name
         """;
 
-    /// <summary>Ключ конфігурації, яким запит каталогу можна перевизначити.</summary>
+    /// <summary>Configuration key by which the catalog query can be overridden.</summary>
     /// <remarks>
-    /// ⚠ Запити винесені в **налаштування** (`P-11`). Імена об'єктів
-    /// <c>[Master].[Element].[Attribute]</c> звірені як з експортом чинного
-    /// рішення, так і з офіційною схемою (`Q-197`) — живого PI SQL Client у
-    /// контурі розробки все ще немає, але саму назву колонки перевіряти вже
-    /// не потрібно. Ключ конфігурації лишається на випадок, якщо в NCOC
-    /// встановлена версія RTQP Engine, де база все ж розходиться.
+    /// ⚠ The queries are moved to **settings** (`P-11`). The object names
+    /// <c>[Master].[Element].[Attribute]</c> were checked both against the export of the current
+    /// solution and against the official schema (`Q-197`) — there is still no live PI SQL Client in the
+    /// development environment, but the column name itself no longer needs
+    /// checking. The configuration key remains in case the NCOC
+    /// has an installed version of RTQP Engine where the database nevertheless differs.
     /// </remarks>
     public const string CatalogQueryKey = "PiSqlClient:CatalogQuery";
 
-    /// <summary>Ключ конфігурації для запиту шаблона елемента.</summary>
+    /// <summary>Configuration key for the element template query.</summary>
     public const string TemplateQueryKey = "PiSqlClient:TemplateQuery";
 
-    /// <summary>Ключ конфігурації для запиту значень.</summary>
+    /// <summary>Configuration key for the values query.</summary>
     /// <remarks>
-    /// ⚠ У шаблоні запиту доступні два заповнювачі: <c>{template}</c> і
-    /// <c>{attribute}</c>. Обидва підставляються **літералами** — RTQP
-    /// вимагає їх такими в заголовку таблиці значень, і параметр там не
-    /// парситься. Часові межі й ім'я елемента лишаються звичайними
-    /// параметрами <c>?</c>.
+    /// ⚠ Two placeholders are available in the query template: <c>{template}</c> and
+    /// <c>{attribute}</c>. Both are substituted as **literals** — RTQP
+    /// requires them as such in the header of the values table, and a parameter is not
+    /// parsed there. The time bounds and the element name remain ordinary
+    /// <c>?</c> parameters.
     /// </remarks>
     public const string ValueQueryKey = "PiSqlClient:ValueQuery";
 
-    /// <summary>Шаблон елемента: потрібен, бо табличну функцію значень ним параметризують.</summary>
+    /// <summary>Element template: needed because the values table function is parameterized by it.</summary>
     public const string DefaultTemplateQuery = """
         SELECT e.Template AS Template
         FROM [Master].[Element].[Element] e
@@ -182,15 +182,15 @@ public sealed partial class PiSqlClientDataSource(
         var source = await store.FindDataSourceAsync(dataSourceId, ct).ConfigureAwait(false)
                      ?? throw Unavailable($"Джерело {dataSourceId} не існує або вимкнене.", dataSourceId);
 
-        // ⛔ source-test-hang: каталог — це й перевірка з'єднання: завжди НОВЕ з'єднання, а не вільне з оренди —
-        // перевірка має перевіряти мережу зараз, а не сокет, відкритий до обриву.
-        // ✎ fx-source-test-orphans AC-3: DiscoverAsync PI SQL Client кличе лише перевірка з'єднання; перегляд каталогу
-        // іде BrowseAsync/AttributesAsync (PiAfCatalogReader бере їх для IHierarchicalCatalogSource) з'єднанням з оренди.
+        // ⛔ source-test-hang: the catalog is also a connection check: always a NEW connection, not a free one from the lease —
+        // the check must test the network now, not a socket opened before a drop.
+        // ✎ fx-source-test-orphans AC-3: PI SQL Client's DiscoverAsync is called only by the connection check; catalog browsing
+        // goes through BrowseAsync/AttributesAsync (PiAfCatalogReader uses them for IHierarchicalCatalogSource) over a connection from the lease.
         return await WithConnectionAsync(source, connection => ReadCatalogAsync(connection, source, ct), ct, fresh: true)
             .ConfigureAwait(false);
     }
 
-    /// <summary>Каталог елементів і атрибутів відкритим з'єднанням (D-464: з'єднання — з оренди).</summary>
+    /// <summary>Catalog of elements and attributes over an open connection (D-464: the connection is from the lease).</summary>
     private async Task<IReadOnlyList<SourceEntityDescriptor>> ReadCatalogAsync(
         OdbcConnection connection, Domain.Entities.External.DataSource source, CancellationToken ct)
     {
@@ -199,14 +199,14 @@ public sealed partial class PiSqlClientDataSource(
 
         var result = new List<SourceEntityDescriptor>();
 
-        // ⚠ Потоково через reader, не ToList() над усім: каталог AF — це
-        // десятки тисяч рядків, і матеріалізація його в пам'ять коштує більше,
-        // ніж усе читання разом.
+        // ⚠ Streamed through the reader, not ToList() over everything: the AF catalog is
+        // tens of thousands of rows, and materializing it in memory costs more
+        // than the whole reading together.
         using var reader = await ExecuteAsync(command, CommandBehavior.SequentialAccess, ct)
             .ConfigureAwait(false);
 
-        // ⚠ `ElementId` (GUID елемента, S1) — необов'язкова: запит каталогу
-        // перевизначається налаштуванням, і текст без неї мусить працювати як досі.
+        // ⚠ `ElementId` (the element GUID, S1) is optional: the catalog query
+        // is overridden by configuration, and a text without it must keep working as before.
         var hasElementId = Enumerable.Range(0, reader.FieldCount)
             .Any(i => string.Equals(reader.GetName(i), "ElementId", StringComparison.OrdinalIgnoreCase));
 
@@ -215,7 +215,7 @@ public sealed partial class PiSqlClientDataSource(
             var element = reader["ElementName"] as string ?? string.Empty;
             var attribute = reader["AttributeName"] as string ?? string.Empty;
 
-            // Порядок звернень — порядок колонок: під SequentialAccess назад не можна.
+            // The access order is the column order: with SequentialAccess one cannot go backwards.
             var uom = reader["Uom"] as string;
             var dataType = reader["DataType"] as string;
             var elementId = hasElementId ? reader["ElementId"] : null;
@@ -225,8 +225,8 @@ public sealed partial class PiSqlClientDataSource(
                 attribute,
                 element,
 
-                // ⚠ Одиниця йде в каталог обов'язково: побачити її треба вже
-                // при налаштуванні, а не через місяць на звірці (ФВ-16.9).
+                // ⚠ The unit goes into the catalog necessarily: it must be seen already
+                // at configuration time, not a month later at reconciliation (FR-16.9).
                 uom,
                 dataType,
                 elementId is null or DBNull ? null : Convert.ToString(elementId, CultureInfo.InvariantCulture)));
@@ -254,9 +254,9 @@ public sealed partial class PiSqlClientDataSource(
                      ?? throw Unavailable(
                          $"Джерело {request.DataSourceId} не існує або вимкнене.", request.DataSourceId);
 
-        // ⛔ Тип запиту перевіряється ДО з'єднання: без налаштованого тексту
-        // інтерпольований запит не підміняється сирим (V-3, D-172). Запис джерела
-        // читається раніше — ключ запиту буває власним у кожного джерела (<see cref="ScopedKey"/>).
+        // ⛔ The query type is checked BEFORE connecting: without a configured text
+        // an interpolated query is not replaced by a raw one (V-3, D-172). The source record
+        // is read earlier — the query key may be the source's own for each source (<see cref="ScopedKey"/>).
         var queryText = request.Kind == SourceQueryKind.Interpolated
             ? ConfiguredOrRefuse(source.Code, InterpolatedQueryKey, request.Kind.ToString())
             : null;
@@ -269,11 +269,11 @@ public sealed partial class PiSqlClientDataSource(
                 ct)
             .ConfigureAwait(false);
 
-        // ✎ Аудит 31.10 (G5): відповідь запасної адреси — не доказ відсутності точок (видалення зниклих — збирач).
+        // ✎ Audit 31.10 (G5): the answer of the fallback address is not proof of the absence of points (deletion of vanished ones — the collector).
         return result with { ServedBySecondary = Failover.IsOnSecondary(source.Id) };
     }
 
-    /// <summary>Одна сторінка значень атрибута відкритим з'єднанням (D-462: з'єднання — з оренди).</summary>
+    /// <summary>One page of attribute values over an open connection (D-462: the connection is from the lease).</summary>
     private async Task<CollectionResult> ReadPageAsync(
         OdbcConnection connection,
         Domain.Entities.External.DataSource source,
@@ -283,7 +283,7 @@ public sealed partial class PiSqlClientDataSource(
         string attribute,
         CancellationToken ct)
     {
-        // ✎ all1217-pi-data-flow: з ID елемента — шаблон за ID (кеш прогону) і фільтр `e.ID = ?` (PiSqlClientElementIds).
+        // ✎ all1217-pi-data-flow: with an element ID — the template by ID (run cache) and the filter `e.ID = ?` (PiSqlClientElementIds).
         var byId = ByIdValueText(queryText ?? Query(source.Code, ValueQueryKey, DefaultValueQuery), request.ElementId) is not null
             ? request.ElementId
             : null;
@@ -297,8 +297,8 @@ public sealed partial class PiSqlClientDataSource(
         {
             var lookup = await TemplateAsync(connection, source.Code, element, ct).ConfigureAwait(false);
 
-            // Елемента за таким іменем немає — відмова шляху, не порожній результат: той записав би покриття за
-            // інтервал, у якому даних не буде ніколи (fx-pi-sync-int0503).
+            // No element with such a name — a path refusal, not an empty result: that would record coverage for
+            // an interval in which there will never be data (fx-pi-sync-int0503).
             template = RequireTemplate(lookup, source.Code, request.SourcePath);
             templates[(source.Id, element)] = template;
         }
@@ -316,16 +316,16 @@ public sealed partial class PiSqlClientDataSource(
 
         if (request.Kind == SourceQueryKind.Interpolated)
         {
-            // Крок — секундами: так його отримує текст запиту з налаштування
-            // (наш контракт, як Ts/Val/Uom; форму RTQP задає сам текст).
+            // The step is in seconds: this is how the query text from configuration receives it
+            // (our contract, like Ts/Val/Uom; the shape of RTQP is set by the text itself).
             command.Parameters.Add(new OdbcParameter("step", OdbcType.Double)
             {
                 Value = request.Step!.Value.TotalSeconds,
             });
         }
 
-        // ⛔ Q-251: те саме читання, що йшло без жодного повтору — разовий
-        // таймаут RTQP під навантаженням одразу провалював увесь інтервал.
+        // ⛔ Q-251: the same read that went without any retry — a one-off
+        // RTQP timeout under load failed the whole interval at once.
         using var reader = await RetryAsync(
             () => ExecuteAsync(command, CommandBehavior.SequentialAccess, ct),
             IsTransientOdbcFailure,
@@ -334,11 +334,11 @@ public sealed partial class PiSqlClientDataSource(
         var points = await ReadSourcePointsAsync(reader, source.Code, request.SourcePath, request.MaxPoints, ct)
             .ConfigureAwait(false);
 
-        // Повний батч означає, що хвіст діапазону лишився непрочитаним —
-        // і покриття за нього писати не можна.
-        // ⚠ Порожній батч НЕ вважається обрізаним: із MaxPoints = 0 умова
-        // «набрали стелю» була б істинною завжди, і points[^1] упало б на
-        // порожньому списку — на діапазоні, у якому просто немає даних.
+        // A full batch means the tail of the range remained unread —
+        // and coverage for it must not be written.
+        // ⚠ An empty batch is NOT considered truncated: with MaxPoints = 0 the condition
+        // "reached the ceiling" would always be true, and points[^1] would fail on
+        // an empty list — on a range that simply has no data.
         var truncated = points.Count > 0 && points.Count >= request.MaxPoints;
 
         return new CollectionResult(
@@ -348,31 +348,31 @@ public sealed partial class PiSqlClientDataSource(
     }
 
     /// <summary>
-    /// Вікно: summary на сервері, якщо налаштовано <see cref="SummaryQueryKey"/>;
-    /// інакше — типова локальна згортка сирих точок (<see cref="WindowFold"/>).
+    /// Window: a summary on the server, if <see cref="SummaryQueryKey"/> is configured;
+    /// otherwise — the default local fold of raw points (<see cref="WindowFold"/>).
     /// </summary>
     /// <remarks>
-    /// ⛔ Типового тексту summary-запиту немає і не буде (V-3, <c>D-172</c>): імена
-    /// табличних функцій RTQP для summary в репозиторії не підтверджені, а
-    /// вигаданий дефолт виглядав би робочим налаштуванням. Текст звіряється з
-    /// AVEVA PI SQL DAS (RTQP Engine) Reference процедурою <c>Q-197</c>.
+    /// ⛔ There is no default summary query text and there will not be (V-3, <c>D-172</c>): the names of
+    /// RTQP table functions for summary are not confirmed in the repository, and
+    /// an invented default would look like a working setting. The text is checked against the
+    /// AVEVA PI SQL DAS (RTQP Engine) Reference by procedure <c>Q-197</c>.
     /// <para>
-    /// Контракт тексту: заповнювачі <c>{template}</c>, <c>{attribute}</c>,
+    /// Text contract: placeholders <c>{template}</c>, <c>{attribute}</c>,
     /// <c>{summary}</c> (<c>Total</c>/<c>Average</c>/<c>Minimum</c>/<c>Maximum</c>/<c>Count</c>)
-    /// — літералами; параметри <c>?</c> — елемент, від, до. Один рядок: <c>Val</c>,
-    /// необов'язкові <c>Uom</c>, <c>PercentGood</c>, <c>PointCount</c>.
-    /// ⚠ <c>Val</c> для <c>Total</c> — в «одиниця × секунда», як у локальної згортки.
-    /// PI Total за замовчуванням рахує «за добу»; поправка — справа тексту запиту,
-    /// інакше число завищене в 86 400 разів і правдоподібне (HQ-16).
+    /// — as literals; <c>?</c> parameters — element, from, to. One row: <c>Val</c>,
+    /// optional <c>Uom</c>, <c>PercentGood</c>, <c>PointCount</c>.
+    /// ⚠ <c>Val</c> for <c>Total</c> is in "unit × second", as in the local fold.
+    /// PI Total counts "per day" by default; the correction is up to the query text,
+    /// otherwise the number is overstated 86,400 times and plausible (HQ-16).
     /// </para>
     /// </remarks>
-    /// <param name="request">Вікно.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="request">Window.</param>
+    /// <param name="ct">Cancellation.</param>
     public async Task<WindowResult> ReadWindowAsync(WindowRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // Запис джерела — до вибору шляху: summary-запит теж буває власним у джерела.
+        // The source record comes before choosing the path: a summary query may also be the source's own.
         var source = await store.FindDataSourceAsync(request.DataSourceId, ct).ConfigureAwait(false)
                      ?? throw Unavailable(
                          $"Джерело {request.DataSourceId} не існує або вимкнене.", request.DataSourceId);
@@ -390,8 +390,8 @@ public sealed partial class PiSqlClientDataSource(
 
         var (element, attribute) = Split(request.SourcePath);
 
-        // ✎ all1217-pi-data-flow: ID — явний (сутність з визначеним ID) або з адреси «ім'я{ID}»; без фільтра `e.Name = ?` у
-        // тексті summary — за іменем повністю.
+        // ✎ all1217-pi-data-flow: the ID is explicit (an entity with a defined ID) or from the address "name{ID}"; without the filter `e.Name = ?` in
+        // the summary text — entirely by name.
         var elementId = RequestElementId(request.ElementId, request.SourcePath);
         var byId = ByIdValueText(configured, elementId) is not null ? elementId : null;
 
@@ -402,7 +402,7 @@ public sealed partial class PiSqlClientDataSource(
             .ConfigureAwait(false);
     }
 
-    /// <summary>Summary вікна відкритим з'єднанням (D-464: з'єднання — з оренди).</summary>
+    /// <summary>Window summary over an open connection (D-464: the connection is from the lease).</summary>
     private async Task<WindowResult> ReadSummaryAsync(
         OdbcConnection connection,
         Domain.Entities.External.DataSource source,
@@ -417,7 +417,7 @@ public sealed partial class PiSqlClientDataSource(
             ? await TemplateAsync(connection, source.Code, element, ct).ConfigureAwait(false)
             : await TemplateLookupByIdAsync(connection, source, elementId, ct).ConfigureAwait(false);
 
-        // Те саме правило, що й у сторінці збору: відсутній елемент — відмова шляху `0404` (fx-pi-sync-int0503).
+        // The same rule as on the collection page: a missing element is a path refusal `0404` (fx-pi-sync-int0503).
         var template = RequireTemplate(lookup, source.Code, request.SourcePath);
 
         using var command = NewCommand(connection);
@@ -450,31 +450,31 @@ public sealed partial class PiSqlClientDataSource(
             null);
     }
 
-    /// <summary>Ключ інтерпольованого запиту (HSE301 §4.3). Типового тексту немає.</summary>
+    /// <summary>Key of the interpolated query (HSE301 §4.3). There is no default text.</summary>
     /// <remarks>
-    /// Заповнювачі <c>{template}</c>, <c>{attribute}</c> — літералами, як у
-    /// <see cref="ValueQueryKey"/>; параметри <c>?</c> — елемент, від, до, крок
-    /// (секунди). Результат — ті самі колонки, що в сирого: <c>Ts</c>, <c>Val</c>,
-    /// <c>Uom</c>, необов'язкова <c>Quality</c>.
+    /// Placeholders <c>{template}</c>, <c>{attribute}</c> — as literals, as in
+    /// <see cref="ValueQueryKey"/>; <c>?</c> parameters — element, from, to, step
+    /// (seconds). The result — the same columns as for raw: <c>Ts</c>, <c>Val</c>,
+    /// <c>Uom</c>, optional <c>Quality</c>.
     /// </remarks>
     public const string InterpolatedQueryKey = "PiSqlClient:InterpolatedQuery";
 
-    /// <summary>Ключ summary-запиту вікна (HSE301 §4.3). Типового тексту немає.</summary>
+    /// <summary>Key of the window summary query (HSE301 §4.3). There is no default text.</summary>
     public const string SummaryQueryKey = "PiSqlClient:SummaryQuery";
 
     /// <summary>
-    /// Текст запиту з налаштування (спершу ключ джерела, далі спільний — <see cref="ConfiguredQuery"/>)
-    /// або відмова <c>ECR-INT-0422</c> <c>.queryKindNotConfigured</c>.
+    /// Query text from configuration (first the source's key, then the shared one — <see cref="ConfiguredQuery"/>)
+    /// or the refusal <c>ECR-INT-0422</c> <c>.queryKindNotConfigured</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ Рішення людини 2026-09-29 («ми можемо звертатися до різних баз на одному AF-сервері»):
-    /// ключ джерела — для КОЖНОГО запиту, не лише подій. <c>configKey</c> тут — обидва ключі
-    /// через « / »: наявний текст сіду <c>.queryKindNotConfigured</c> («set {configKey}») тоді
-    /// радить те саме, що перевірялось, без зміни тексту ключа.
+    /// ⚠ Person's decision 2026-09-29 ("we can access different databases on one AF server"):
+    /// the source's key is for EVERY query, not only events. <c>configKey</c> here is both keys
+    /// through " / ": the existing seed text of <c>.queryKindNotConfigured</c> ("set {configKey}") then
+    /// advises the same thing that was checked, without changing the key text.
     /// </remarks>
-    /// <param name="dataSourceCode">Код джерела.</param>
-    /// <param name="key">Спільний ключ.</param>
-    /// <param name="kind">Тип запиту — для відмови.</param>
+    /// <param name="dataSourceCode">Source code.</param>
+    /// <param name="key">Shared key.</param>
+    /// <param name="kind">Query kind — for the refusal.</param>
     private string ConfiguredOrRefuse(string dataSourceCode, string key, string kind)
         => ConfiguredQuery(settings, dataSourceCode, key)
            ?? throw NotConfigured(
@@ -482,13 +482,13 @@ public sealed partial class PiSqlClientDataSource(
                $"{ScopedKey(dataSourceCode, key)} / {key}");
 
     /// <summary>
-    /// Відмова «запит не налаштовано» — одна форма параметрів для всіх запитів PI SQL Client:
+    /// The refusal "query not configured" — one parameter shape for all PI SQL Client queries:
     /// <c>queryKind</c>, <c>dataSource</c>, <c>sourceConfigKey</c>, <c>sharedConfigKey</c>, <c>configKey</c>.
     /// </summary>
     /// <remarks>
-    /// <c>configKey</c> — заповнювач тексту сіду свого <c>messageKey</c>: для
-    /// <c>.queryKindNotConfigured</c> («set {configKey}») — обидва ключі через « / »; для
-    /// <c>.eventQueryNotConfigured</c> («set {sourceConfigKey} (or the shared {configKey})») — спільний.
+    /// <c>configKey</c> is the placeholder of the seed text of its own <c>messageKey</c>: for
+    /// <c>.queryKindNotConfigured</c> ("set {configKey}") — both keys through " / "; for
+    /// <c>.eventQueryNotConfigured</c> ("set {sourceConfigKey} (or the shared {configKey})") — the shared one.
     /// </remarks>
     private static BusinessRuleException NotConfigured(
         string dataSourceCode, string key, string kind, string messageKey, string configKey)
@@ -509,26 +509,26 @@ public sealed partial class PiSqlClientDataSource(
             });
     }
 
-    /// <summary>Ключ запиту поточного значення атрибута (S1, FEATURE-REGISTRY-SYNC). Типового тексту немає.</summary>
+    /// <summary>Key of the attribute current-value query (S1, FEATURE-REGISTRY-SYNC). There is no default text.</summary>
     /// <remarks>
-    /// ⛔ Типового тексту немає з тієї ж причини, що в <see cref="InterpolatedQueryKey"/>
-    /// (V-3): таблична функція RTQP для «snapshot» атрибута в репозиторії не
-    /// підтверджена, а вигаданий дефолт виглядав би робочим налаштуванням.
+    /// ⛔ There is no default text for the same reason as in <see cref="InterpolatedQueryKey"/>
+    /// (V-3): the RTQP table function for an attribute "snapshot" is not
+    /// confirmed in the repository, and an invented default would look like a working setting.
     /// <para>
-    /// Контракт тексту: заповнювачі <c>{template}</c>, <c>{attribute}</c> —
-    /// літералами; один параметр <c>?</c> — ім'я елемента. Перший рядок
-    /// результату: <c>Ts</c>, <c>Val</c>, необов'язкові <c>Uom</c>, <c>Quality</c>
-    /// (як у <see cref="ReadPointsAsync"/>). Порожній результат — відмова шляху
-    /// <c>ECR-INT-0503</c> <c>.currentValueUnreadable</c>, не «нуль».
+    /// Text contract: placeholders <c>{template}</c>, <c>{attribute}</c> —
+    /// as literals; one <c>?</c> parameter — the element name. The first row of the
+    /// result: <c>Ts</c>, <c>Val</c>, optional <c>Uom</c>, <c>Quality</c>
+    /// (as in <see cref="ReadPointsAsync"/>). An empty result is a path refusal
+    /// <c>ECR-INT-0503</c> <c>.currentValueUnreadable</c>, not "zero".
     /// </para>
     /// </remarks>
     public const string CurrentValueQueryKey = "PiSqlClient:CurrentValueQuery";
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⛔ Без <see cref="CurrentValueQueryKey"/> — відмова <c>ECR-INT-0422</c>
-    /// <c>.queryKindNotConfigured</c> ДО з'єднання (як інтерпольований запит, F4).
-    /// Елемента немає — відмова шляху <c>ECR-INT-0404</c>, решта читається далі.
+    /// ⛔ Without <see cref="CurrentValueQueryKey"/> — a refusal <c>ECR-INT-0422</c>
+    /// <c>.queryKindNotConfigured</c> BEFORE connecting (like the interpolated query, F4).
+    /// The element does not exist — a path refusal <c>ECR-INT-0404</c>, the rest is read on.
     /// </remarks>
     public async Task<CurrentValuesResult> ReadCurrentAsync(
         int dataSourceId, IReadOnlyCollection<string> paths, CancellationToken ct)
@@ -544,8 +544,8 @@ public sealed partial class PiSqlClientDataSource(
                 source,
                 async connection =>
                 {
-                    // ✎ all1217-pi-data-flow: адреса «ім'я{ID}» (перелік елементів) — шаблон і значення за ID, якщо текст
-                    // запиту фільтрує `e.Name = ?`; інакше — за іменем, як раніше (неоднозначне ім'я — відмова шляху).
+                    // ✎ all1217-pi-data-flow: the address "name{ID}" (element list) — template and values by ID if the query text
+                    // filters on `e.Name = ?`; otherwise — by name, as before (an ambiguous name is a path refusal).
                     var byId = ByIdValueText(queryText, "id") is not null;
                     if (byId)
                     {
@@ -565,14 +565,14 @@ public sealed partial class PiSqlClientDataSource(
             .ConfigureAwait(false);
     }
 
-    /// <summary>Поточні значення шляхів «елемент|атрибут»: шаблон — раз на елемент, значення — раз на шлях.</summary>
-    /// <param name="paths">Шляхи.</param>
-    /// <param name="templateOf">Пошук шаблона елемента (ім'я, ID з адреси або <c>null</c>): знайдено / немає / ім'я неоднозначне.</param>
-    /// <param name="pointOf">Поточна точка (шлях, елемент, ID, шаблон, атрибут); <c>null</c> — не прочиталась.</param>
+    /// <summary>Current values of the "element|attribute" paths: the template — once per element, the value — once per path.</summary>
+    /// <param name="paths">Paths.</param>
+    /// <param name="templateOf">Element template lookup (name, ID from the address or <c>null</c>): found / none / name ambiguous.</param>
+    /// <param name="pointOf">Current point (path, element, ID, template, attribute); <c>null</c> — not read.</param>
     /// <remarks>
-    /// ⛔ L4-09: шаблон елемента перечитувався на КОЖЕН атрибут — два запити RTQP на пару, тобто на
-    /// довіднику з десятком атрибутів удесятеро більше звернень до PI, ніж треба. Кеш — у межах виклику:
-    /// між викликами шаблон елемента може змінитися.
+    /// ⛔ L4-09: the element template was re-read for EVERY attribute — two RTQP queries per pair, i.e. on a
+    /// reference with a dozen attributes ten times more calls to PI than needed. The cache is within the call:
+    /// between calls an element's template may change.
     /// </remarks>
     internal static async Task<CurrentValuesResult> ReadCurrentPathsAsync(
         IReadOnlyCollection<string> paths,
@@ -587,7 +587,7 @@ public sealed partial class PiSqlClientDataSource(
         {
             var (element, attribute) = Split(path);
 
-            // ✎ all1217-pi-data-flow: ID з адреси «ім'я{ID}» — однойменні елементи різні, кеш шаблону — на (ім'я, ID).
+            // ✎ all1217-pi-data-flow: the ID from the address "name{ID}" — same-named elements differ, the template cache is on (name, ID).
             var id = RequestElementId(null, path);
             if (!templates.TryGetValue((element, id), out var lookup))
             {
@@ -595,8 +595,8 @@ public sealed partial class PiSqlClientDataSource(
                 templates[(element, id)] = lookup;
             }
 
-            // ⛔ L4-10: однакове ім'я в різних гілках AF — значення, прочитане за ним, може бути чужим.
-            // Відмова шляху, а не «перший за порядком»; решта шляхів читається далі.
+            // ⛔ L4-10: the same name in different AF branches — a value read by it may belong to another.
+            // A path refusal, not "the first by order"; the other paths are read on.
             if (lookup.Ambiguous)
             {
                 failures.Add(new CurrentValueFailure(
@@ -627,7 +627,7 @@ public sealed partial class PiSqlClientDataSource(
         return new CurrentValuesResult(values, failures);
     }
 
-    /// <summary>Перший рядок запиту поточного значення; <c>null</c> — порожньо чи мітка нечитабельна.</summary>
+    /// <summary>First row of the current-value query; <c>null</c> — empty or the timestamp is unreadable.</summary>
     private async Task<SourceDataPoint?> ReadCurrentPointAsync(
         OdbcConnection connection,
         string dataSourceCode,
@@ -656,44 +656,44 @@ public sealed partial class PiSqlClientDataSource(
         }
         catch (BusinessRuleException refused) when (IsTimestampRefusal(refused))
         {
-            // Поточне значення з нечитабельною міткою — відмова ШЛЯХУ, як і
-            // до F4e (тоді рядок мовчки пропускався і шлях так само ставав
-            // `.currentValueUnreadable`), а не відмова всього знімка.
+            // A current value with an unreadable timestamp is a refusal of the PATH, as
+            // before F4e (then the row was silently skipped and the path likewise became
+            // `.currentValueUnreadable`), not a refusal of the whole snapshot.
             return null;
         }
     }
 
-    /// <summary>Ключ запиту подій (HSE301 §4.7.2). Типового тексту немає.</summary>
+    /// <summary>Key of the events query (HSE301 §4.7.2). There is no default text.</summary>
     /// <remarks>
-    /// ⛔ Типового тексту немає (V-3): імена RTQP-об'єктів подій факела в
-    /// репозиторії не підтверджені. Без ключа — <c>ECR-INT-0422</c>
-    /// <c>.eventQueryNotConfigured</c>, не порожній список.
+    /// ⛔ There is no default text (V-3): the names of the RTQP flare event objects are not
+    /// confirmed in the repository. Without a key — <c>ECR-INT-0422</c>
+    /// <c>.eventQueryNotConfigured</c>, not an empty list.
     /// <para>
-    /// Контракт тексту: заповнювач <c>{template}</c> — літералом
-    /// (<see cref="Literal"/>); параметри <c>?</c> — від і до, UTC (події, що
-    /// перетинають <c>[від, до)</c>, — справа тексту). Результат — довга форма,
-    /// рядок на атрибут: <c>EventId</c>, <c>StartTime</c> (обов'язкові),
+    /// Text contract: placeholder <c>{template}</c> — as a literal
+    /// (<see cref="Literal"/>); <c>?</c> parameters — from and to, UTC (events that
+    /// cross <c>[from, to)</c> are up to the text). The result — long form,
+    /// a row per attribute: <c>EventId</c>, <c>StartTime</c> (required),
     /// <c>EventName</c>, <c>Template</c>, <c>EndTime</c>, <c>Modified</c>,
     /// <c>PrimaryElement</c>, <c>ParentId</c>, <c>AttrScope</c> (<c>E</c>/<c>P</c>),
-    /// <c>AttrName</c>, <c>AttrValue</c>, <c>AttrUom</c>. Подія без атрибутів —
-    /// рядок з <c>AttrName = NULL</c>. Рядки однієї події — поспіль
-    /// (<c>ORDER BY StartTime, EventId</c>): стеля рахує події (<see cref="SourceEventFolder"/>).
+    /// <c>AttrName</c>, <c>AttrValue</c>, <c>AttrUom</c>. An event without attributes —
+    /// a row with <c>AttrName = NULL</c>. The rows of one event go consecutively
+    /// (<c>ORDER BY StartTime, EventId</c>): the ceiling counts events (<see cref="SourceEventFolder"/>).
     /// </para>
     /// </remarks>
     public const string EventQueryKey = "PiSqlClient:EventQuery";
 
-    /// <summary>Ключ запиту каталогу шаблонів подій. Типового тексту немає.</summary>
+    /// <summary>Key of the event template catalog query. There is no default text.</summary>
     /// <remarks>
-    /// Результат: <c>Template</c>, необов'язкові <c>AttrScope</c>, <c>AttrName</c>,
-    /// <c>AttrUom</c>, <c>AttrType</c>; шаблон без атрибутів — рядок з <c>AttrName = NULL</c>.
+    /// Result: <c>Template</c>, optional <c>AttrScope</c>, <c>AttrName</c>,
+    /// <c>AttrUom</c>, <c>AttrType</c>; a template without attributes — a row with <c>AttrName = NULL</c>.
     /// </remarks>
     public const string EventTemplateQueryKey = "PiSqlClient:EventTemplateQuery";
 
     /// <inheritdoc />
     /// <remarks>
-    /// Шаблону елемента не потребує (на відміну від <see cref="ReadAsync"/>):
-    /// шаблон подій приходить у запиті. Без <see cref="EventQueryKey"/> — власного
-    /// ключа джерела чи спільного — відмова <c>ECR-INT-0422</c> до з'єднання.
+    /// Does not need an element template (unlike <see cref="ReadAsync"/>):
+    /// the event template arrives in the query. Without <see cref="EventQueryKey"/> — the source's own
+    /// key or the shared one — a refusal <c>ECR-INT-0422</c> before connecting.
     /// </remarks>
     public async Task<SourceEventResult> ReadEventsAsync(SourceEventQuery query, CancellationToken ct)
     {
@@ -711,13 +711,13 @@ public sealed partial class PiSqlClientDataSource(
         var source = await store.FindDataSourceAsync(query.DataSourceId, ct).ConfigureAwait(false)
                      ?? throw Unavailable($"Джерело {query.DataSourceId} не існує або вимкнене.", query.DataSourceId);
 
-        // ✎ integ-pi-source-wizard lane 3: сутність з ролями колонок читається за ролями (вʼюха / запит / шаблон).
+        // ✎ integ-pi-source-wizard lane 3: an entity with column roles is read by roles (view / query / template).
         if (query.Roles is { } roles)
         {
             return await ReadRoleEventsAsync(source, query, roles, from, to, ct).ConfigureAwait(false);
         }
 
-        // PI-FLOW-C2: вʼюха — завжди з вʼюхи; шаблон подій без налаштованого запиту подій — запитом за шаблоном.
+        // PI-FLOW-C2: a view — always from the view; an event template without a configured events query — by the query by template.
         if (ReadsEventRows(query, source.Code))
         {
             return await ReadEventRowsFromViewOrTemplateAsync(source, query, from, to, ct).ConfigureAwait(false);
@@ -729,8 +729,8 @@ public sealed partial class PiSqlClientDataSource(
                 source,
                 async connection =>
                 {
-                    // ⛔ D-464: власний тайм-аут читання подій (`PiSqlClient:EventQueryTimeoutSeconds`, типово 300 с):
-                    // повна звірка річного періоду — один запит на весь рік, і 60 с сторінки тега для нього замало.
+                    // ⛔ D-464: own event read timeout (`PiSqlClient:EventQueryTimeoutSeconds`, default 300 s):
+                    // a full reconciliation of the yearly period is one query for the whole year, and the tag page's 60 s is too short for it.
                     using var command = NewCommand(connection, eventQueryTimeoutSeconds);
                     command.CommandText = EventQuery(text, query.Template);
                     command.Parameters.Add(clock.Parameter("from", from));
@@ -775,19 +775,19 @@ public sealed partial class PiSqlClientDataSource(
             .ConfigureAwait(false);
     }
 
-    /// <summary>Події з результату запиту подій (контракт колонок — <see cref="EventQueryKey"/>).</summary>
+    /// <summary>Events from the events query result (column contract — <see cref="EventQueryKey"/>).</summary>
     /// <remarks>
-    /// Час — правилом <see cref="EventTime"/>: <c>StartTime</c> обов'язковий, <c>EndTime</c>
-    /// і <c>Modified</c> можуть бути <c>NULL</c>; нечитабельний тип — відмова
-    /// <c>.eventTimestampUnreadable</c>, рядок без <c>EventId</c> — <c>.eventIdMissing</c>
-    /// (обидві <c>ECR-INT-0422</c>). Публічний для тестів: <c>OdbcDataReader</c> ззовні не зробиш.
+    /// Time — by the <see cref="EventTime"/> rule: <c>StartTime</c> is required, <c>EndTime</c>
+    /// and <c>Modified</c> may be <c>NULL</c>; an unreadable type — refusal
+    /// <c>.eventTimestampUnreadable</c>, a row without <c>EventId</c> — <c>.eventIdMissing</c>
+    /// (both <c>ECR-INT-0422</c>). Public for tests: an <c>OdbcDataReader</c> cannot be created from outside.
     /// </remarks>
-    /// <param name="reader">Відкритий результат запиту.</param>
-    /// <param name="dataSource">Код джерела — для тексту відмови.</param>
-    /// <param name="template">Шаблон запиту.</param>
-    /// <param name="maxEvents">Стеля подій.</param>
-    /// <param name="attributes">Які атрибути лишити; порожньо — усі.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="reader">Open query result.</param>
+    /// <param name="dataSource">Source code — for the refusal text.</param>
+    /// <param name="template">Query template.</param>
+    /// <param name="maxEvents">Event ceiling.</param>
+    /// <param name="attributes">Which attributes to keep; empty — all.</param>
+    /// <param name="ct">Cancellation.</param>
     public static async Task<SourceEventResult> ReadEventRowsAsync(
         DbDataReader reader,
         string dataSource,
@@ -806,8 +806,8 @@ public sealed partial class PiSqlClientDataSource(
             var id = Text(Column(row, "EventId"));
             if (string.IsNullOrWhiteSpace(id))
             {
-                // Без ідентифікатора подію не зв'язати з рядком документа ніколи:
-                // це дефект тексту запиту, а не стан даних, — відмова вікна (422), не 500.
+                // Without an identifier an event can never be linked to a document row:
+                // this is a defect of the query text, not a data state — a window refusal (422), not 500.
                 throw new BusinessRuleException(
                     IExternalDataSource.QueryRefusedCode,
                     $"Запит подій джерела {dataSource} повернув рядок без EventId: ключа синхронізації немає.",
@@ -841,9 +841,9 @@ public sealed partial class PiSqlClientDataSource(
         return folder.ToResult();
     }
 
-    /// <summary>Каталог шаблонів подій з результату запиту (<see cref="EventTemplateQueryKey"/>).</summary>
-    /// <param name="reader">Відкритий результат запиту.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Catalog of event templates from the query result (<see cref="EventTemplateQueryKey"/>).</summary>
+    /// <param name="reader">Open query result.</param>
+    /// <param name="ct">Cancellation.</param>
     public static async Task<IReadOnlyList<SourceEventTemplate>> ReadEventTemplatesAsync(
         DbDataReader reader, CancellationToken ct)
     {
@@ -884,17 +884,17 @@ public sealed partial class PiSqlClientDataSource(
         return [.. order.Select(name => new SourceEventTemplate(name, byName[name]))];
     }
 
-    /// <summary>Час події в UTC — тим самим правилом, що <see cref="Utc"/>, але з власним ключем відмови.</summary>
+    /// <summary>Event time in UTC — by the same rule as <see cref="Utc"/>, but with its own refusal key.</summary>
     /// <remarks>
-    /// ⚠ Ключ <c>.eventTimestampUnreadable</c>, а не точковий <c>.timestampUnreadable</c>:
-    /// текст того говорить про <c>Ts</c> і запит значень, а людина тут читає про подію.
-    /// <see cref="DateTime"/> без поясу вважається UTC — результат ODBC уже переведено (<see cref="PiSqlClientClock"/>).
+    /// ⚠ The key is <c>.eventTimestampUnreadable</c>, not the point <c>.timestampUnreadable</c>:
+    /// the latter's text talks about <c>Ts</c> and the values query, while here a person reads about an event.
+    /// A <see cref="DateTime"/> without a zone is considered UTC — the ODBC result is already converted (<see cref="PiSqlClientClock"/>).
     /// </remarks>
-    /// <param name="raw">Значення колонки.</param>
-    /// <param name="dataSource">Код джерела.</param>
-    /// <param name="eventId">Ідентифікатор події.</param>
-    /// <param name="field">Колонка: <c>StartTime</c>, <c>EndTime</c>, <c>Modified</c>.</param>
-    /// <param name="required"><c>NULL</c> — відмова, а не <c>null</c>.</param>
+    /// <param name="raw">Column value.</param>
+    /// <param name="dataSource">Source code.</param>
+    /// <param name="eventId">Event identifier.</param>
+    /// <param name="field">Column: <c>StartTime</c>, <c>EndTime</c>, <c>Modified</c>.</param>
+    /// <param name="required"><c>NULL</c> — a refusal, not <c>null</c>.</param>
     private static DateTime? EventTime(object? raw, string dataSource, string eventId, string field, bool required)
         => raw switch
         {
@@ -904,7 +904,7 @@ public sealed partial class PiSqlClientDataSource(
             _ => throw EventTimestampUnreadable(dataSource, eventId, field, raw),
         };
 
-    /// <summary>Відмова «час події не прочитати».</summary>
+    /// <summary>Refusal "the event time cannot be read".</summary>
     private static BusinessRuleException EventTimestampUnreadable(
         string dataSource, string eventId, string field, object? raw)
     {
@@ -924,23 +924,23 @@ public sealed partial class PiSqlClientDataSource(
             });
     }
 
-    /// <summary>Текст запиту подій або відмова <c>ECR-INT-0422</c> <c>.eventQueryNotConfigured</c>.</summary>
-    /// <param name="key">Спільний ключ.</param>
-    /// <param name="kind">Тип запиту — для відмови.</param>
-    /// <param name="dataSourceCode">Код джерела: спершу його власний ключ (<see cref="ConfiguredQuery"/>).</param>
+    /// <summary>Events query text or the refusal <c>ECR-INT-0422</c> <c>.eventQueryNotConfigured</c>.</summary>
+    /// <param name="key">Shared key.</param>
+    /// <param name="kind">Query kind — for the refusal.</param>
+    /// <param name="dataSourceCode">Source code: its own key first (<see cref="ConfiguredQuery"/>).</param>
     private string EventQueryOrRefuse(string key, string kind, string dataSourceCode)
         => ConfiguredQuery(settings, dataSourceCode, key)
            ?? throw NotConfigured(dataSourceCode, key, kind, "err.ECR-INT-0422.eventQueryNotConfigured", key);
 
-    /// <summary>Текст запиту подій із шаблоном, підставленим літералом.</summary>
+    /// <summary>Events query text with the template substituted as a literal.</summary>
     /// <remarks>
-    /// ⚠ Шаблон — текстом, не параметром: RTQP вимагає його літералом (як
-    /// <c>{template}</c> у <see cref="ValueQueryKey"/>), тож він проходить
-    /// <see cref="Literal"/> — подвоєння лапки й заборона керівних символів.
-    /// Публічний для тестів.
+    /// ⚠ The template as text, not a parameter: RTQP requires it as a literal (like
+    /// <c>{template}</c> in <see cref="ValueQueryKey"/>), so it passes through
+    /// <see cref="Literal"/> — doubling of the quote and a ban on control characters.
+    /// Public for tests.
     /// </remarks>
-    /// <param name="configured">Текст із <see cref="EventQueryKey"/>.</param>
-    /// <param name="template">Шаблон подій.</param>
+    /// <param name="configured">Text from <see cref="EventQueryKey"/>.</param>
+    /// <param name="template">Event template.</param>
     public static string EventQuery(string configured, string template)
     {
         ArgumentNullException.ThrowIfNull(configured);
@@ -949,11 +949,11 @@ public sealed partial class PiSqlClientDataSource(
         return configured.Replace("{template}", Literal(template), StringComparison.Ordinal);
     }
 
-    /// <summary>Межа вікна в UTC: місцевий час переводиться, без поясу — вважається UTC.</summary>
+    /// <summary>Window bound in UTC: local time is converted, without a zone — considered UTC.</summary>
     private static DateTime AsUtc(DateTime value)
         => value.Kind == DateTimeKind.Local ? value.ToUniversalTime() : DateTime.SpecifyKind(value, DateTimeKind.Utc);
 
-    /// <summary>Текстове подання значення колонки; <c>NULL</c> — <c>null</c>.</summary>
+    /// <summary>Text representation of a column value; <c>NULL</c> — <c>null</c>.</summary>
     private static string? Text(object? raw)
         => raw switch
         {
@@ -962,25 +962,25 @@ public sealed partial class PiSqlClientDataSource(
             _ => Convert.ToString(raw, CultureInfo.InvariantCulture),
         };
 
-    /// <summary>Ключ запиту переліку елементів під коренем (синк довідника, <c>D-212</c>). Типового тексту немає.</summary>
+    /// <summary>Key of the element list query under the root (reference sync, <c>D-212</c>). There is no default text.</summary>
     /// <remarks>
-    /// ⛔ Типового тексту немає (V-3, як <see cref="CurrentValueQueryKey"/>): як RTQP адресує
-    /// «корінь» (шлях, шаблон, категорія) — рішення конкретної бази AF, і вигаданий дефолт
-    /// виглядав би робочим налаштуванням.
+    /// ⛔ There is no default text (V-3, like <see cref="CurrentValueQueryKey"/>): how RTQP addresses
+    /// the "root" (path, template, category) is the decision of a particular AF database, and an invented default
+    /// would look like a working setting.
     /// <para>
-    /// Контракт тексту: один параметр <c>?</c> — корінь (<c>EntityPath</c> сутності, інакше її код).
-    /// Колонки: <c>ElementId</c> (GUID), <c>ElementName</c>, необов'язкова <c>ElementPath</c>.
-    /// Адреса читання — <c>ElementName{ElementId}</c> (✎ all1217-pi-data-flow): <see cref="ReadCurrentAsync"/> шукає
-    /// елемент за ID (<c>e.ID = ?</c>), якщо текст запиту фільтрує <c>e.Name = ?</c>; інакше — за іменем. Повний — менше ніж <see cref="MaxCatalogRows"/>
-    /// рядків і кожен має <c>ElementId</c>.
+    /// Text contract: one <c>?</c> parameter — the root (the entity's <c>EntityPath</c>, otherwise its code).
+    /// Columns: <c>ElementId</c> (GUID), <c>ElementName</c>, optional <c>ElementPath</c>.
+    /// The read address is <c>ElementName{ElementId}</c> (✎ all1217-pi-data-flow): <see cref="ReadCurrentAsync"/> looks up
+    /// the element by ID (<c>e.ID = ?</c>) if the query text filters on <c>e.Name = ?</c>; otherwise — by name. Complete — fewer than <see cref="MaxCatalogRows"/>
+    /// rows and every one has an <c>ElementId</c>.
     /// </para>
     /// </remarks>
     public const string ElementListQueryKey = "PiSqlClient:ElementListQuery";
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⛔ Без <see cref="ElementListQueryKey"/> — відмова <c>ECR-INT-0422</c>
-    /// <c>.queryKindNotConfigured</c> ДО з'єднання.
+    /// ⛔ Without <see cref="ElementListQueryKey"/> — a refusal <c>ECR-INT-0422</c>
+    /// <c>.queryKindNotConfigured</c> BEFORE connecting.
     /// </remarks>
     public async Task<SourceElementsResult> DiscoverElementsAsync(int dataSourceId, string root, CancellationToken ct)
     {
@@ -1009,13 +1009,13 @@ public sealed partial class PiSqlClientDataSource(
     }
 
     /// <summary>
-    /// Елементи з результату <see cref="ElementListQueryKey"/>: <c>ElementId</c>, <c>ElementName</c>,
-    /// необов'язкові <c>ElementPath</c> і <c>TemplateName</c> (шаблон AF, дерево НАЕ); адреса читання — ім'я.
+    /// Elements from the <see cref="ElementListQueryKey"/> result: <c>ElementId</c>, <c>ElementName</c>,
+    /// optional <c>ElementPath</c> and <c>TemplateName</c> (AF template, the NAE tree); the read address is the name.
     /// </summary>
-    /// <remarks>Публічний для тестів: <c>OdbcDataReader</c> ззовні не зробиш.</remarks>
-    /// <param name="reader">Відкритий результат запиту.</param>
-    /// <param name="ceiling">Стеля рядків; дійшли до неї — перелік неповний.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <remarks>Public for tests: an <c>OdbcDataReader</c> cannot be created from outside.</remarks>
+    /// <param name="reader">Open query result.</param>
+    /// <param name="ceiling">Row ceiling; reaching it means the list is incomplete.</param>
+    /// <param name="ct">Cancellation.</param>
     public static async Task<SourceElementsResult> ReadElementsAsync(
         DbDataReader reader, int ceiling, CancellationToken ct)
     {
@@ -1032,14 +1032,14 @@ public sealed partial class PiSqlClientDataSource(
             var id = Column(row, "ElementId") is { } raw ? Convert.ToString(raw, CultureInfo.InvariantCulture) : null;
             var name = Column(row, "ElementName") as string;
 
-            // Без GUID чи імені елемент не зіставити й не прочитати: перелік неповний, а не падіння.
+            // Without a GUID or a name an element can be neither matched nor read: the list is incomplete, not a failure.
             if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(name))
             {
                 complete = false;
                 continue;
             }
 
-            // ✎ all1217-pi-data-flow: адреса читання «ім'я{ID}» — імена AF не унікальні; ReadCurrentAsync читає за ID.
+            // ✎ all1217-pi-data-flow: the read address "name{ID}" — AF names are not unique; ReadCurrentAsync reads by ID.
             elements.Add(new SourceElement(
                 id, name, Column(row, "ElementPath") as string, $"{name}{{{id}}}", Column(row, "TemplateName") as string));
         }
@@ -1047,12 +1047,12 @@ public sealed partial class PiSqlClientDataSource(
         return new SourceElementsResult(elements, complete && rows < ceiling);
     }
 
-    /// <summary>Текст summary-запиту з підставленими літералами.</summary>
-    /// <param name="configured">Текст із <see cref="SummaryQueryKey"/>.</param>
-    /// <param name="template">Шаблон елемента.</param>
-    /// <param name="attribute">Атрибут.</param>
-    /// <param name="summary">Спосіб згортки: ім'я PI summary type.</param>
-    /// <remarks>Публічний для тестів: живого RTQP у контурі розробки немає.</remarks>
+    /// <summary>Summary query text with literals substituted.</summary>
+    /// <param name="configured">Text from <see cref="SummaryQueryKey"/>.</param>
+    /// <param name="template">Element template.</param>
+    /// <param name="attribute">Attribute.</param>
+    /// <param name="summary">Fold method: the PI summary type name.</param>
+    /// <remarks>Public for tests: there is no live RTQP in the development environment.</remarks>
     public static string SummaryQuery(
         string configured, string template, string attribute, SourceSummaryKind summary)
     {
@@ -1067,54 +1067,54 @@ public sealed partial class PiSqlClientDataSource(
             .Replace("{summary}", summary.ToString(), StringComparison.Ordinal);
     }
 
-    /// <summary>Підставляє <c>{template}</c> і <c>{attribute}</c> літералами.</summary>
+    /// <summary>Substitutes <c>{template}</c> and <c>{attribute}</c> as literals.</summary>
     private static string Fill(string query, string template, string attribute)
         => query
             .Replace("{template}", Literal(template), StringComparison.Ordinal)
             .Replace("{attribute}", Literal(attribute), StringComparison.Ordinal);
 
     /// <summary>
-    /// Точки з результату запиту: <c>Ts</c>, <c>Val</c>, необов'язкові <c>Uom</c> і <c>Quality</c>.
+    /// Points from the query result: <c>Ts</c>, <c>Val</c>, optional <c>Uom</c> and <c>Quality</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ Якість (Д-4, §4.6) — з колонки <c>Quality</c>, якщо запит її повертає;
-    /// немає колонки чи значення — <c>Good</c>, як у <c>SqlDataSource</c>.
-    /// Типовий <see cref="DefaultValueQuery"/> колонки якості НЕ повертає: два
-    /// <c>NULL</c> у заголовку таблиці значень, імовірно, — слоти стану/помилки,
-    /// але їхня семантика в репозиторії не підтверджена (як <c>Q-197</c>).
-    /// Увімкнути — текстом <see cref="ValueQueryKey"/> після звірки з AVEVA Reference.
-    /// Системний стан PI текстом (<c>I/O Timeout</c>) і так лягає в
-    /// <see cref="SourceDataPoint.ValueString"/> і згорткою не береться.
+    /// ⚠ Quality (D-4, §4.6) — from the <c>Quality</c> column, if the query returns it;
+    /// no column or value — <c>Good</c>, as in <c>SqlDataSource</c>.
+    /// The default <see cref="DefaultValueQuery"/> does NOT return a quality column: the two
+    /// <c>NULL</c>s in the header of the values table are probably the state/error slots,
+    /// but their semantics are not confirmed in the repository (like <c>Q-197</c>).
+    /// To enable — via the <see cref="ValueQueryKey"/> text after checking against the AVEVA Reference.
+    /// A PI system state as text (<c>I/O Timeout</c>) lands in
+    /// <see cref="SourceDataPoint.ValueString"/> anyway and is not taken by a fold.
     /// <para>
-    /// Рядок читається цілим (<c>GetValues</c>): під <c>SequentialAccess</c>
-    /// колонки не можна читати не по порядку, а порядок належить тексту з
-    /// налаштування. Публічний для тестів: <c>OdbcDataReader</c> ззовні не зробиш.
+    /// The row is read whole (<c>GetValues</c>): under <c>SequentialAccess</c>
+    /// columns cannot be read out of order, and the order belongs to the text from
+    /// configuration. Public for tests: an <c>OdbcDataReader</c> cannot be created from outside.
     /// </para>
     /// </remarks>
-    /// <param name="reader">Відкритий результат запиту.</param>
-    /// <param name="sourcePath">Шлях атрибута для кожної точки.</param>
-    /// <param name="maxPoints">Стеля батча.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="reader">Open query result.</param>
+    /// <param name="sourcePath">Attribute path for each point.</param>
+    /// <param name="maxPoints">Batch ceiling.</param>
+    /// <param name="ct">Cancellation.</param>
     public static Task<List<SourceDataPoint>> ReadPointsAsync(
         DbDataReader reader, string sourcePath, int maxPoints, CancellationToken ct)
         => ReadSourcePointsAsync(reader, nameof(ExternalTransport.PiSqlClient), sourcePath, maxPoints, ct);
 
-    /// <summary>Точки з результату запиту джерела; час — за правилом <see cref="Utc"/>.</summary>
+    /// <summary>Points from the source query result; time — by the <see cref="Utc"/> rule.</summary>
     /// <remarks>
-    /// ⛔ Рядок, чию мітку <c>Ts</c> не прочитати (<c>NULL</c>, рядок, число),
-    /// — відмова <c>ECR-INT-0422</c> <c>.timestampUnreadable</c>, а не пропуск
-    /// (аудит A7, як <c>SqlDataSource</c>). До F4e такий рядок мовчки
-    /// відкидався, і невдалий інтервал записувався в покриття як «зібраний повністю».
+    /// ⛔ A row whose <c>Ts</c> timestamp cannot be read (<c>NULL</c>, a string, a number)
+    /// is a refusal <c>ECR-INT-0422</c> <c>.timestampUnreadable</c>, not a skip
+    /// (audit A7, like <c>SqlDataSource</c>). Before F4e such a row was silently
+    /// dropped, and a failed interval was recorded in coverage as "fully collected".
     /// <para>
-    /// ⚠ Окреме ім'я, а не перевантаження <see cref="ReadPointsAsync"/>: перевантаження
-    /// робить неоднозначним <c>cref</c> на старий метод (CS0419 — помилка збірки).
+    /// ⚠ A separate name, not an overload of <see cref="ReadPointsAsync"/>: an overload
+    /// makes the <c>cref</c> to the old method ambiguous (CS0419 — a build error).
     /// </para>
     /// </remarks>
-    /// <param name="reader">Відкритий результат запиту.</param>
-    /// <param name="dataSource">Код джерела — для тексту відмови.</param>
-    /// <param name="sourcePath">Шлях атрибута для кожної точки.</param>
-    /// <param name="maxPoints">Стеля батча.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="reader">Open query result.</param>
+    /// <param name="dataSource">Source code — for the refusal text.</param>
+    /// <param name="sourcePath">Attribute path for each point.</param>
+    /// <param name="maxPoints">Batch ceiling.</param>
+    /// <param name="ct">Cancellation.</param>
     public static async Task<List<SourceDataPoint>> ReadSourcePointsAsync(
         DbDataReader reader, string dataSource, string sourcePath, int maxPoints, CancellationToken ct)
     {
@@ -1128,8 +1128,8 @@ public sealed partial class PiSqlClientDataSource(
             var row = Row(reader);
             var timestamp = Utc(Column(row, "Ts"), dataSource, sourcePath);
 
-            // ⛔ L3-10: хвіст обрізаного батча правдивий лише для впорядкованого
-            // результату — той самий контракт, що й у SqlDataSource (аудит A7).
+            // ⛔ L3-10: the tail of a truncated batch is truthful only for an ordered
+            // result — the same contract as in SqlDataSource (audit A7).
             SourceRowOrder.EnsureOrdered(previous, timestamp, dataSource, sourcePath);
             previous = timestamp;
 
@@ -1148,7 +1148,7 @@ public sealed partial class PiSqlClientDataSource(
         return points;
     }
 
-    /// <summary>Поточний рядок: ім'я колонки → значення.</summary>
+    /// <summary>Current row: column name → value.</summary>
     private static Dictionary<string, object?> Row(DbDataReader reader)
     {
         var values = new object[reader.FieldCount];
@@ -1163,29 +1163,29 @@ public sealed partial class PiSqlClientDataSource(
         return row;
     }
 
-    /// <summary>Значення колонки; немає колонки — <c>null</c>.</summary>
+    /// <summary>Column value; no column — <c>null</c>.</summary>
     private static object? Column(Dictionary<string, object?> row, string name)
         => row.TryGetValue(name, out var value) ? value : null;
 
     /// <summary>
-    /// L3-09: та сама політика адреси, що й при збереженні джерела
-    /// (<see cref="DataSourceEndpointPolicy.CheckSqlServerAddress"/>), — ще раз перед з'єднанням.
+    /// L3-09: the same address policy as when saving the source
+    /// (<see cref="DataSourceEndpointPolicy.CheckSqlServerAddress"/>) — once more before connecting.
     /// </summary>
     /// <remarks>
-    /// ⛔ Як <c>SqlDataSource.RequireAllowedAddressAsync</c> (L3-05): збереження перевіряє лише НОВІ
-    /// адреси (D-245), тож джерело, збережене до появи політики, інакше ходило б службовим обліковим
-    /// записом на link-local/metadata без перевірки. Рядок перевіряється ДО підстановки пароля.
-    /// ✎ SRC-7: ~~лише літерали й відомі metadata-імена; повторного розв'язання тут немає~~ — кожне ім'я сервера рядка
-    /// розв'язується ще раз перед з'єднанням і перевіряється тим самим правилом, що при збереженні й у
-    /// <c>SqlDataSource</c> (<see cref="DataSourceEndpointPolicy.IsResolvedNameForbidden"/> з
-    /// <see cref="DataSourceEndpointPolicy.IsLinkLocal"/>): DNS міг змінитися після збереження (rebinding). Ім'я, що не
-    /// розв'язується, — не відмова політики: драйвер впаде сам, своєю зрозумілою помилкою. ⚠ Залишковий ризик —
-    /// проміжок між цим розв'язанням і розв'язанням у драйвері — названо прямо, як у <c>SqlDataSource</c>.
+    /// ⛔ As <c>SqlDataSource.RequireAllowedAddressAsync</c> (L3-05): saving checks only NEW
+    /// addresses (D-245), so a source saved before the policy appeared would otherwise go with the service
+    /// account to link-local/metadata without a check. The string is checked BEFORE the password is substituted.
+    /// ✎ SRC-7: ~~only literals and known metadata names; there is no re-resolution here~~ — every server name of the string
+    /// is resolved once more before connecting and checked by the same rule as when saving and in
+    /// <c>SqlDataSource</c> (<see cref="DataSourceEndpointPolicy.IsResolvedNameForbidden"/> with
+    /// <see cref="DataSourceEndpointPolicy.IsLinkLocal"/>): DNS could change after saving (rebinding). A name that
+    /// does not resolve is not a policy refusal: the driver will fail by itself with its own clear error. ⚠ The residual risk —
+    /// the gap between this resolution and the resolution in the driver — is named directly, as in <c>SqlDataSource</c>.
     /// <para>
-    /// ⛔ SRC-1: та сама повна перевірка, що при збереженні (<see cref="DataSourceEndpointPolicy.CheckPiSqlClientConnectionString"/>)
-    /// — білий список драйвера/DSN і небезпечні ключі. Рядок, збережений до білого списку
-    /// (<c>Driver={SQL Server};…;Trusted_Connection=Yes</c>), менеджер драйверів ODBC не отримає: відмова окремим ключем
-    /// <see cref="DriverNotAllowedKey"/>, щоб адміністратор бачив, що виправити (поле Endpoint джерела).
+    /// ⛔ SRC-1: the same full check as when saving (<see cref="DataSourceEndpointPolicy.CheckPiSqlClientConnectionString"/>)
+    /// — a driver/DSN whitelist and dangerous keys. A string saved before the whitelist
+    /// (<c>Driver={SQL Server};…;Trusted_Connection=Yes</c>) will not reach the ODBC driver manager: a refusal with a separate key
+    /// <see cref="DriverNotAllowedKey"/>, so that the administrator sees what to fix (the source's Endpoint field).
     /// </para>
     /// </remarks>
     private async Task RequireAllowedAddressAsync(string sourceCode, string endpoint, CancellationToken ct)
@@ -1209,7 +1209,7 @@ public sealed partial class PiSqlClientDataSource(
                 }
                 catch (Exception e) when (e is SocketException or ArgumentException)
                 {
-                    // Ім'я не розв'язується (чи це не ім'я DNS) — з'єднання впаде саме, своєю зрозумілою помилкою.
+                    // The name does not resolve (or it is not a DNS name) — the connection will fail by itself, with its own clear error.
                     continue;
                 }
 
@@ -1226,38 +1226,38 @@ public sealed partial class PiSqlClientDataSource(
             return;
         }
 
-        // ⚠ Відмова називає джерело й вердикт, а не вміст рядка з'єднання.
-        // ✎ source-test-categories: «не налаштовано» (адресу відхиляє НАША політика) — як у SqlDataSource, а не «недоступне».
+        // ⚠ The refusal names the source and the verdict, not the contents of the connection string.
+        // ✎ source-test-categories: "not configured" (our policy rejects the address) — as in SqlDataSource, not "unavailable".
         throw new SourceNotConfiguredException(
             SourceUnavailable,
             $"Адресу джерела {sourceCode} відхилено політикою адреси ({verdict}): збір не з'єднується.",
             new Dictionary<string, object?>
             {
-                // Той самий ключ, що SqlDataSource.cs: той самий факт («адресу відхилено політикою»); драйвер — окремий факт.
+                // The same key as SqlDataSource.cs: the same fact ("the address was rejected by the policy"); the driver is a separate fact.
                 ["messageKey"] = verdict == EndpointVerdict.DriverNotAllowed ? DriverNotAllowedKey : "err.ECR-INT-0503.endpointForbidden",
                 ["dataSource"] = sourceCode,
             });
     }
 
-    /// <summary>SRC-1: ключ відмови з'єднання — драйвер ODBC чи DSN збереженого джерела поза білим списком.</summary>
+    /// <summary>SRC-1: connection refusal key — the ODBC driver or DSN of the saved source is outside the whitelist.</summary>
     public const string DriverNotAllowedKey = "err.ECR-INT-0503.endpointDriverNotAllowed";
 
-    /// <summary>Відкриває з'єднання під службовим обліковим записом.</summary>
+    /// <summary>Opens a connection under the service account.</summary>
     /// <remarks>
-    /// ⛔ Секрет береться <b>за іменем</b> із <c>SecretName</c> і ніколи з
-    /// конфігурації (ФВ-6.11, D-11). Рядок з'єднання з паролем не логується:
-    /// у повідомленні про відмову лишається лише адреса джерела.
+    /// ⛔ The secret is taken <b>by name</b> from <c>SecretName</c> and never from
+    /// configuration (FR-6.11, D-11). A connection string with a password is not logged:
+    /// only the source's address remains in the refusal message.
     /// <para>
-    /// ⛔ Адаптер не створює жодних артефактів у чужій БД — ні в'юх, ні
-    /// таблиць. Вони не їдуть із застосунком і стають джерелом поломок при
-    /// переїзді середовища (ER-I-01).
+    /// ⛔ The adapter creates no artifacts in a foreign DB — no views and no
+    /// tables. They do not ship with the application and become a source of breakage on
+    /// an environment move (ER-I-01).
     /// </para>
     /// </remarks>
     private Task<OdbcConnection> OpenAsync(
         Domain.Entities.External.DataSource source, CancellationToken ct)
     {
-        // ⛔ R-03: джерело вже відмовило збереженим паролем — до драйвера не йдемо зовсім (і не розшифровуємо), доки
-        // пароль не замінено: кожна повторна спроба наближає блокування облікового запису.
+        // ⛔ R-03: the source has already refused the saved password — we do not go to the driver at all (and do not decrypt) until
+        // the password is replaced: every repeated attempt brings the account lockout closer.
         if (source.CredentialsBlocked)
         {
             throw new CredentialsRejectedException(source.Code);
@@ -1270,7 +1270,7 @@ public sealed partial class PiSqlClientDataSource(
             ct);
     }
 
-    /// <summary>Збережені облікові дані: Windows — <c>null</c>; UserPassword — розшифровані в момент з'єднання.</summary>
+    /// <summary>Saved credentials: Windows — <c>null</c>; UserPassword — decrypted at connection time.</summary>
     private ResolvedCredentials? StoredCredentials(Domain.Entities.External.DataSource source)
         => source.AuthMode == SourceAuthMode.UserPassword
             ? (credentials ?? throw new CredentialsUnreadableException(source.Code)).Resolve(source)
@@ -1278,9 +1278,9 @@ public sealed partial class PiSqlClientDataSource(
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⛔ Перевірка з тіла форми (§13.1): та сама точка підстановки, що й збір; секрет середовища НЕ підставляється
-    /// (нова ціль не отримує службового секрету), мітка відмови не ставиться (нічого не збережено). Своя
-    /// <see cref="EndpointFailover"/>: ефемерна сутність не має id і не чіпає стану збору.
+    /// ⛔ A check from the form body (§13.1): the same substitution point as the collection; the environment secret is NOT substituted
+    /// (the new target does not get the service secret), the refusal marker is not set (nothing is saved). Its own
+    /// <see cref="EndpointFailover"/>: an ephemeral entity has no id and does not touch the collection state.
     /// </remarks>
     public async Task ProbeAsync(
         Domain.Entities.External.DataSource spec, ResolvedCredentials? credentials, CancellationToken ct)
@@ -1297,13 +1297,13 @@ public sealed partial class PiSqlClientDataSource(
     }
 
     /// <summary>
-    /// Рядок з'єднання ODBC з обліковими даними — ЄДИНА точка підстановки (P-1126-SRCCRED, R-06, R-07, AC-3).
+    /// ODBC connection string with credentials — the ONLY substitution point (P-1126-SRCCRED, R-06, R-07, AC-3).
     /// </summary>
     /// <remarks>
-    /// ⛔ UserPassword: усі аліаси логіна/пароля й Windows-входу (<c>Trusted_Connection</c>, <c>Integrated Security</c>,
-    /// <c>Persist Security Info</c>) прибираються, потім ставляться <c>UID</c>/<c>PWD</c> — builder бере значення в
-    /// фігурні дужки, тож <c>;</c>/<c>}</c>/<c>=</c> у логіні чи паролі не додають ключів. Windows — як до змін: секрет
-    /// середовища в <c>PWD</c>, якщо заданий.
+    /// ⛔ UserPassword: all aliases of login/password and of Windows sign-in (<c>Trusted_Connection</c>, <c>Integrated Security</c>,
+    /// <c>Persist Security Info</c>) are removed, then <c>UID</c>/<c>PWD</c> are set — the builder puts the value in
+    /// braces, so <c>;</c>/<c>}</c>/<c>=</c> in a login or password do not add keys. Windows — as before the changes: the environment
+    /// secret in <c>PWD</c>, if set.
     /// </remarks>
     internal static string BuildConnectionString(string endpoint, ResolvedCredentials? credentials, string? envSecret)
     {
@@ -1319,8 +1319,8 @@ public sealed partial class PiSqlClientDataSource(
                 }
             }
 
-            // ⛔ Значення — ЗАВЖДИ у фігурних дужках (ODBC: `}` усередині подвоюється). Builder бере в дужки лише
-            // значення з `;`/`{`, і пароль із пробілом у кінці доїжджав до драйвера обрізаним (тест AC-8).
+            // ⛔ The value is ALWAYS in braces (ODBC: `}` inside is doubled). The builder puts in braces only
+            // values with `;`/`{`, and a password with a trailing space reached the driver trimmed (test AC-8).
             var head = builder.ConnectionString;
             return (head.Length == 0 || head.EndsWith(';') ? head : head + ";")
                    + "UID=" + Braced(credentials.UserName) + ";PWD=" + Braced(credentials.Password.Reveal());
@@ -1334,10 +1334,10 @@ public sealed partial class PiSqlClientDataSource(
         return builder.ConnectionString;
     }
 
-    /// <summary>Значення ODBC у фігурних дужках: читається драйвером дослівно, з пробілами, <c>;</c> і <c>}</c>.</summary>
+    /// <summary>ODBC value in braces: read by the driver verbatim, with spaces, <c>;</c> and <c>}</c>.</summary>
     private static string Braced(string value) => "{" + value.Replace("}", "}}", StringComparison.Ordinal) + "}";
 
-    /// <summary>Ключі ODBC, що задають логін, пароль чи Windows-вхід (ім'я без пробілів, нижній регістр).</summary>
+    /// <summary>ODBC keys that set the login, password or Windows sign-in (name without spaces, lower case).</summary>
     private static readonly HashSet<string> SignInAliases = new(StringComparer.Ordinal)
     {
         "uid", "user", "userid", "username", "pwd", "password",
@@ -1345,14 +1345,14 @@ public sealed partial class PiSqlClientDataSource(
     };
 
     /// <summary>
-    /// Відмова ЗВ'ЯЗКУ з адресою — лише <c>connectFailed</c> (ODBC не з'єднався після всіх повторів). Облікові
-    /// дані (SQLSTATE 28000), зіпсований рядок з'єднання й відхилена політикою адреса — ні (D-462).
+    /// A CONNECTIVITY failure of an address — only <c>connectFailed</c> (ODBC did not connect after all retries). Credentials
+    /// (SQLSTATE 28000), a corrupted connection string and an address rejected by the policy are not (D-462).
     /// </summary>
     internal static bool IsConnectFailure(Exception ex)
         => ex is BusinessRuleException { Details: { } details }
            && details.GetValueOrDefault("messageKey") is "err.ECR-INT-0503.connectFailed";
 
-    /// <summary>Відкриває з'єднання з однією адресою джерела (основною чи запасною).</summary>
+    /// <summary>Opens a connection to one address of the source (primary or fallback).</summary>
     private async Task<OdbcConnection> OpenEndpointAsync(
         Domain.Entities.External.DataSource source, string endpoint, Func<ResolvedCredentials?> credentialsOf,
         bool stored, CancellationToken ct)
@@ -1365,29 +1365,29 @@ public sealed partial class PiSqlClientDataSource(
         }
         catch (ArgumentException ex)
         {
-            // ⛔ Зіпсований рядок з'єднання — це недоступне джерело з погляду
-            // збору, а не необроблений виняток десь у надрах. Інакше в
-            // журналі прогону лежало б «ArgumentException» без натяку, що
-            // правити треба поле Endpoint у конфігурації джерела.
-            // ✎ source-test-categories: зіпсований рядок — «не налаштовано» (лагодити поле Endpoint), як у SqlDataSource.
+            // ⛔ A corrupted connection string is an unavailable source from the point of view of the
+            // collection, not an unhandled exception somewhere in the depths. Otherwise the
+            // run log would contain an "ArgumentException" with no hint that the
+            // Endpoint field in the source configuration needs fixing.
+            // ✎ source-test-categories: a corrupted string is "not configured" (fix the Endpoint field), as in SqlDataSource.
             throw new SourceNotConfiguredException(
                 SourceUnavailable,
-                // ⛔ SEC (TIER2): без `ex.Message` — він іде в `itg.CollectionRun.ErrorMessage`
-                // і до клієнта; подробиці — в журнал сервера за кореляцією.
+                // ⛔ SEC (TIER2): without `ex.Message` — it goes into `itg.CollectionRun.ErrorMessage`
+                // and to the client; details — to the server log by correlation.
                 $"Рядок з'єднання джерела {source.Code} не читається (кореляція {LogConnectionStringBroken(source.Code, ex)}); подробиці — в журналі сервера.",
                 new Dictionary<string, object?>
                 {
-                    // Той самий ключ, що SqlDataSource.cs: той самий факт («не читається»).
+                    // The same key as SqlDataSource.cs: the same fact ("unreadable").
                     ["messageKey"] = "err.ECR-INT-0503.connectionStringBroken",
                     ["dataSource"] = source.Code,
                 });
         }
 
-        // SRC-1: перевіряється НОРМАЛІЗОВАНИЙ рядок — саме він (з дублікатами ключів, зведеними до останнього) іде драйверу.
+        // SRC-1: the NORMALIZED string is checked — it (with duplicate keys folded to the last) is what goes to the driver.
         await RequireAllowedAddressAsync(source.Code, builder.ConnectionString, ct).ConfigureAwait(false);
 
-        // ⛔ R-24: розшифрування — ПІСЛЯ політики адреси: відхилена адреса пароля не бачить. R-05: UserPassword
-        // ігнорує секрет середовища; перевірка з форми не підставляє його ніколи.
+        // ⛔ R-24: decryption — AFTER the address policy: a rejected address never sees the password. R-05: UserPassword
+        // ignores the environment secret; the form check never substitutes it.
         var resolved = credentialsOf();
         var envSecret = stored && resolved is null && source.AuthMode == SourceAuthMode.Windows
             ? secrets.Find(source.SecretName)
@@ -1396,20 +1396,20 @@ public sealed partial class PiSqlClientDataSource(
 
         var connection = new OdbcConnection(BuildConnectionString(endpoint, resolved, envSecret));
 
-        // ⛔ Q-222 (аудит): раніше диспозилось лише в `catch (OdbcException)`
-        // — будь-яка ІНША помилка `OpenAsync` (скасування токена, таймаут,
-        // щось неочікуване) лишала з'єднання відкритим назавжди. `finally`
-        // із прапорцем ловить УСІ шляхи, не лише названий тип винятку.
+        // ⛔ Q-222 (audit): previously it was disposed only in `catch (OdbcException)`
+        // — any OTHER `OpenAsync` error (token cancellation, a timeout,
+        // something unexpected) left the connection open forever. A `finally`
+        // with a flag catches ALL paths, not only the named exception type.
         var opened = false;
         try
         {
-            // ⛔ Q-251: відкриття тепер ретраїться (`RetryAsync`) — коротка
-            // мережева негода ODBC чи разовий таймаут RTQP більше не
-            // провалює весь інтервал з першої ж спроби. Відмова в
-            // автентифікації (SQLSTATE 28000) лишається НЕ транзитивною:
-            // `IsTransientOdbcFailure` навмисно повертає для неї `false`.
-            // ⛔ H2: з логіном і паролем повторюється лише ТРАНСПОРТНА відмова (OpenFailure.Transport) — невідомий
-            // SQLSTATE може бути відмовою входу, і кожен повтор наближав би блокування облікового запису.
+            // ⛔ Q-251: opening is now retried (`RetryAsync`) — a short
+            // ODBC network hiccup or a one-off RTQP timeout no longer
+            // fails the whole interval on the first attempt. An authentication
+            // refusal (SQLSTATE 28000) stays NOT transient:
+            // `IsTransientOdbcFailure` deliberately returns `false` for it.
+            // ⛔ H2: with a login and password only a TRANSPORT failure (OpenFailure.Transport) is repeated — an unknown
+            // SQLSTATE may be a login refusal, and every retry would bring the account lockout closer.
             await RetryAsync(
                 async () => { await connection.OpenAsync(ct).ConfigureAwait(false); return true; },
                 resolved is null
@@ -1432,36 +1432,36 @@ public sealed partial class PiSqlClientDataSource(
         }
     }
 
-    /// <summary>Чим є відмова відкриття з'єднання.</summary>
+    /// <summary>What kind of connection-open failure it is.</summary>
     internal enum OpenFailure
     {
-        /// <summary>Відмова входу (SQLSTATE 28000).</summary>
+        /// <summary>Login refusal (SQLSTATE 28000).</summary>
         Authentication,
 
-        /// <summary>Мережа / таймаут: повторюється, перемикає на запасну адресу.</summary>
+        /// <summary>Network / timeout: repeated, switches to the fallback address.</summary>
         Transport,
 
-        /// <summary>Інше за логіном і паролем: не повторюється й не перемикає (H2).</summary>
+        /// <summary>Anything else with a login and password: not repeated and does not switch (H2).</summary>
         Other,
     }
 
     /// <summary>
-    /// SQLSTATE, які з логіном і паролем вважаються ТРАНСПОРТНИМИ (H2): <c>08S01</c> (обрив зв'язку), <c>08001</c>
-    /// (клієнт не встановив з'єднання — мережа/ім'я), <c>HYT00</c> (таймаут), <c>HYT01</c> (таймаут з'єднання).
+    /// SQLSTATEs that are considered TRANSPORT with a login and password (H2): <c>08S01</c> (link failure), <c>08001</c>
+    /// (the client could not establish the connection — network/name), <c>HYT00</c> (timeout), <c>HYT01</c> (connection timeout).
     /// </summary>
     /// <remarks>
-    /// ⚠ Який SQLSTATE PI SQL Client повертає на НЕПРАВИЛЬНИЙ пароль, перевіряється на AC-0 і записується в лист
-    /// готовності: якщо не 28000 — додати його до <see cref="AuthenticationSqlState"/>-гілки.
+    /// ⚠ Which SQLSTATE PI SQL Client returns for a WRONG password is checked at AC-0 and recorded in the readiness
+    /// letter: if it is not 28000 — add it to the <see cref="AuthenticationSqlState"/> branch.
     /// </remarks>
     internal static readonly IReadOnlySet<string> TransportSqlStates =
         new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "08S01", "08001", "HYT00", "HYT01" };
 
     /// <summary>
-    /// Класифікує відмову відкриття за SQLSTATE: 28000 — вхід; за Windows усе інше — транспорт (як до змін); за
-    /// логіном і паролем транспорт — лише <see cref="TransportSqlStates"/>, решта — <see cref="OpenFailure.Other"/>.
+    /// Classifies an open failure by SQLSTATE: 28000 — login; with Windows everything else is transport (as before the changes); with
+    /// a login and password transport is only <see cref="TransportSqlStates"/>, the rest — <see cref="OpenFailure.Other"/>.
     /// </summary>
-    /// <param name="states">SQLSTATE усіх помилок драйвера.</param>
-    /// <param name="userPassword">Чи з'єднання з логіном і паролем.</param>
+    /// <param name="states">SQLSTATEs of all driver errors.</param>
+    /// <param name="userPassword">Whether the connection uses a login and password.</param>
     internal static OpenFailure ClassifyOpenFailure(IReadOnlyList<string> states, bool userPassword)
     {
         if (states.Any(s => string.Equals(s, AuthenticationSqlState, StringComparison.Ordinal)))
@@ -1476,8 +1476,8 @@ public sealed partial class PiSqlClientDataSource(
         => [.. error.Errors.Cast<OdbcError>().Select(e => e.SQLState ?? string.Empty)];
 
     /// <summary>
-    /// Виняток, яким завершується невдале відкриття (шов для тестів: <see cref="OdbcException"/> ззовні збірки не
-    /// створити). Відмова входу збереженим паролем ставить мітку (R-03, L2, L10).
+    /// The exception that ends an unsuccessful open (a seam for tests: <see cref="OdbcException"/> cannot be created from outside the
+    /// assembly). A login refusal with the saved password sets the marker (R-03, L2, L10).
     /// </summary>
     internal async Task<Exception> FailOpenAsync(
         Domain.Entities.External.DataSource source, bool stored, bool userPassword, IReadOnlyList<string> states,
@@ -1486,8 +1486,8 @@ public sealed partial class PiSqlClientDataSource(
         var state = states.Count > 0 ? states[0] : "unknown";
         var failure = ClassifyOpenFailure(states, userPassword);
 
-        // ⛔ Відмова в автентифікації відділяється від недоступності (`H-20`): без цього неправильний пароль виглядав
-        // би як тимчасово недоступний RTQP — збір ішов би в наздоганяння і рапортував успіх.
+        // ⛔ An authentication refusal is separated from unavailability (`H-20`): without this a wrong password would look
+        // like a temporarily unavailable RTQP — the collection would go into catch-up and report success.
         if (failure == OpenFailure.Authentication)
         {
             if (stored && userPassword)
@@ -1500,7 +1500,7 @@ public sealed partial class PiSqlClientDataSource(
                 $"PI SQL Client не приймає облікові дані джерела {source.Code} (SQLSTATE {state}, кореляція {LogConnectFailure(source.Code, raw, state, known)}); подробиці — в журналі сервера.",
                 new Dictionary<string, object?>
                 {
-                    // Той самий ключ, що SqlDataSource.cs: той самий факт («облікові дані відмовлено»).
+                    // The same key as SqlDataSource.cs: the same fact ("credentials refused").
                     ["messageKey"] = "err.ECR-INT-0502.credentialsRefused",
                     ["dataSource"] = source.Code,
                 });
@@ -1511,7 +1511,7 @@ public sealed partial class PiSqlClientDataSource(
             $"PI SQL Client не з'єднується з {source.Code} (SQLSTATE {state}, кореляція {LogConnectFailure(source.Code, raw, state, known)}); подробиці — в журналі сервера.",
             new Dictionary<string, object?>
             {
-                // `connectFailed` — те, на чому перемикається запасна адреса; `connectFailedNoRetry` — ні (H2).
+                // `connectFailed` is what the fallback address switches on; `connectFailedNoRetry` is not (H2).
                 ["messageKey"] = failure == OpenFailure.Transport
                     ? "err.ECR-INT-0503.connectFailed"
                     : "err.ECR-INT-0503.connectFailedNoRetry",
@@ -1519,22 +1519,22 @@ public sealed partial class PiSqlClientDataSource(
             });
     }
 
-    /// <summary>SQLSTATE відмови в автентифікації — «invalid authorization specification».</summary>
+    /// <summary>SQLSTATE of an authentication refusal — "invalid authorization specification".</summary>
     /// <remarks>
-    /// ⚠ Саме SQLSTATE, а не текст повідомлення: текст залежить від драйвера
-    /// й мови ОС, і пошук у ньому підрядка розсипався б на першій же машині з
-    /// іншою локаллю.
+    /// ⚠ Precisely the SQLSTATE, not the message text: the text depends on the driver
+    /// and the OS language, and a substring search in it would fall apart on the very first machine
+    /// with another locale.
     /// </remarks>
     private const string AuthenticationSqlState = "28000";
 
-    /// <summary>SQLSTATE першої помилки драйвера — безпечний для показу код, на відміну від тексту.</summary>
+    /// <summary>SQLSTATE of the first driver error — a code safe to show, unlike the text.</summary>
     private static string SqlStateOf(OdbcException error)
         => error.Errors.Count > 0 ? error.Errors[0].SQLState : "unknown";
 
-    /// <summary>Пише повний виняток у журнал сервера і повертає кореляцію для тексту помилки.</summary>
+    /// <summary>Writes the full exception to the server log and returns the correlation for the error text.</summary>
     /// <remarks>
-    /// ⛔ R-02: у журнал — <see cref="SafeLogException"/> (тип, SQLSTATE, скрабоване повідомлення), а не сам виняток:
-    /// текст драйвера й <c>Errors[]</c> могли б процитувати рядок з'єднання з паролем.
+    /// ⛔ R-02: to the log goes <see cref="SafeLogException"/> (type, SQLSTATE, scrubbed message), not the exception itself:
+    /// the driver text and <c>Errors[]</c> could quote a connection string with a password.
     /// </remarks>
     private string LogConnectFailure(string sourceCode, Exception error, string sqlState, string?[] secrets)
     {
@@ -1543,7 +1543,7 @@ public sealed partial class PiSqlClientDataSource(
         return correlationId;
     }
 
-    /// <summary>Те саме для зіпсованого рядка з'єднання (облікових даних тут ще немає; скрабер прибирає пари).</summary>
+    /// <summary>The same for a corrupted connection string (there are no credentials here yet; the scrubber removes pairs).</summary>
     private string LogConnectionStringBroken(string sourceCode, Exception error)
     {
         var correlationId = SafeErrorText.NewCorrelationId();
@@ -1563,8 +1563,8 @@ public sealed partial class PiSqlClientDataSource(
     private static partial void LogConnectionStringUnreadable(
         ILogger logger, string sourceCode, string correlationId, SafeLogException error);
 
-    /// <summary>Чи це відмова саме в автентифікації.</summary>
-    /// <param name="error">Виняток драйвера.</param>
+    /// <summary>Whether this is a refusal specifically of authentication.</summary>
+    /// <param name="error">Driver exception.</param>
     private static bool IsAuthenticationFailure(OdbcException error)
     {
         foreach (OdbcError item in error.Errors)
@@ -1578,33 +1578,33 @@ public sealed partial class PiSqlClientDataSource(
         return false;
     }
 
-    /// <summary>Чи можна повторити цю відмову ODBC — усе, крім автентифікації.</summary>
+    /// <summary>Whether this ODBC refusal can be retried — everything except authentication.</summary>
     /// <remarks>
-    /// ⛔ Q-251: відмова в автентифікації — не транзитивна (`H-20`-подібна
-    /// логіка): той самий пароль дасть ту саму відповідь, а повтор лише
-    /// подовжить збір на час усіх спроб замість негайного сигналу, що
-    /// облікові дані джерела треба поправити.
+    /// ⛔ Q-251: an authentication refusal is not transient (`H-20`-like
+    /// logic): the same password gives the same answer, and a retry would only
+    /// lengthen the collection by the time of all attempts instead of an immediate signal that
+    /// the source's credentials need fixing.
     /// </remarks>
     private static bool IsTransientOdbcFailure(Exception ex)
         => ex is OdbcException odbc && !IsAuthenticationFailure(odbc);
 
     /// <summary>
-    /// Повторює операцію з експоненційною затримкою — той самий цикл, що й
-    /// <c>PiWebApiDataSource.GetAsync</c>, тут узагальнений: точок виклику
-    /// дві (відкриття з'єднання й читання), а не одна.
+    /// Retries the operation with exponential backoff — the same loop as
+    /// <c>PiWebApiDataSource.GetAsync</c>, generalized here: there are
+    /// two call points (opening a connection and reading), not one.
     /// </summary>
     /// <remarks>
-    /// ⚠ Публічний і узагальнений навмисно (`Q-251`): живого PI SQL Client
-    /// у контурі розробки немає, а <see cref="OdbcException"/> ззовні збірки
-    /// не сконструюєш — обидва конструктори в System.Data.Odbc внутрішні.
-    /// Це єдиний спосіб перевірити сам цикл повторів напряму — підставним
-    /// <paramref name="operation"/> і <paramref name="isTransient"/>, — так
-    /// само, як <c>PiWebApiDataSource</c> не потребує живого PI Web API для
-    /// перевірки свого ретраю, бо там підміняється транспорт HTTP.
+    /// ⚠ Public and generalized deliberately (`Q-251`): there is no live PI SQL Client
+    /// in the development environment, and an <see cref="OdbcException"/> cannot be
+    /// constructed from outside the assembly — both constructors in System.Data.Odbc are internal.
+    /// This is the only way to verify the retry loop itself directly — with a substitute
+    /// <paramref name="operation"/> and <paramref name="isTransient"/>, — just
+    /// as <c>PiWebApiDataSource</c> does not need a live PI Web API to
+    /// verify its retry, because the HTTP transport is substituted there.
     /// </remarks>
-    /// <param name="operation">Операція, яку повторюємо.</param>
-    /// <param name="isTransient">Чи варто повторювати саме цей виняток.</param>
-    /// <param name="ct">Скасування: під час очікування між спробами теж діє.</param>
+    /// <param name="operation">The operation we retry.</param>
+    /// <param name="isTransient">Whether this particular exception is worth retrying.</param>
+    /// <param name="ct">Cancellation: it also applies while waiting between attempts.</param>
     public static async Task<T> RetryAsync<T>(
         Func<Task<T>> operation, Func<Exception, bool> isTransient, CancellationToken ct)
     {
@@ -1618,7 +1618,7 @@ public sealed partial class PiSqlClientDataSource(
             }
             catch (Exception ex) when (attempt < MaxAttempts && !ct.IsCancellationRequested && isTransient(ex))
             {
-                // Транзитивна відмова — впаде в затримку й повтор нижче.
+                // A transient failure — falls into the delay and retry below.
             }
 
             await Task.Delay(delay, ct).ConfigureAwait(false);
@@ -1626,16 +1626,16 @@ public sealed partial class PiSqlClientDataSource(
         }
     }
 
-    /// <summary>Запит із конфігурації (спершу власний джерела, далі спільний) або типовий.</summary>
+    /// <summary>Query from configuration (first the source's own, then the shared one) or the default.</summary>
     private string Query(string dataSourceCode, string key, string fallback)
         => ConfiguredQuery(settings, dataSourceCode, key) ?? fallback;
 
     /// <summary>
-    /// Ключ запиту, власний для джерела: <c>PiSqlClient:{код}:EventQuery</c> для
-    /// <c>PiSqlClient:EventQuery</c> — так само, як <c>Sql:{код}:…</c> у <c>SqlDataSource</c>.
+    /// Query key own to the source: <c>PiSqlClient:{code}:EventQuery</c> for
+    /// <c>PiSqlClient:EventQuery</c> — the same as <c>Sql:{code}:…</c> in <c>SqlDataSource</c>.
     /// </summary>
-    /// <param name="dataSourceCode">Код джерела.</param>
-    /// <param name="key">Спільний ключ <c>PiSqlClient:…</c>.</param>
+    /// <param name="dataSourceCode">Source code.</param>
+    /// <param name="key">Shared key <c>PiSqlClient:…</c>.</param>
     public static string ScopedKey(string dataSourceCode, string key)
     {
         ArgumentNullException.ThrowIfNull(key);
@@ -1646,22 +1646,22 @@ public sealed partial class PiSqlClientDataSource(
     }
 
     /// <summary>
-    /// Текст запиту з налаштування: спершу власний ключ джерела
-    /// (<see cref="ScopedKey"/>), далі спільний; <c>null</c> — немає жодного.
+    /// Query text from configuration: first the source's own key
+    /// (<see cref="ScopedKey"/>), then the shared one; <c>null</c> — none at all.
     /// </summary>
     /// <remarks>
-    /// ⚠ Запит — властивість <b>джерела</b>, а не транспорту: два PI SQL-джерела
-    /// (різні бази AF, різні шаблони подій) не мусять ділити один текст. Без
-    /// власного ключа поведінка та сама, що й до F4e, — спільний ключ або типовий текст.
-    /// Рішення людини 2026-09-29: так — для КОЖНОГО запиту (<c>Catalog</c>, <c>Template</c>,
+    /// ⚠ A query is a property of the <b>source</b>, not of the transport: two PI SQL sources
+    /// (different AF databases, different event templates) need not share one text. Without
+    /// its own key the behaviour is the same as before F4e — the shared key or the default text.
+    /// Person's decision 2026-09-29: yes — for EVERY query (<c>Catalog</c>, <c>Template</c>,
     /// <c>Value</c>, <c>Interpolated</c>, <c>Summary</c>, <c>CurrentValue</c>, <c>ElementList</c>,
-    /// події). Порожній чи пробільний ключ джерела = відсутній (як <c>ConfigurationSecretProvider</c>
-    /// і <c>SqlDataSource</c>): порожній текст запитом не буває.
-    /// Публічний для тестів: живого RTQP у контурі розробки немає.
+    /// events). An empty or blank source key = absent (like <c>ConfigurationSecretProvider</c>
+    /// and <c>SqlDataSource</c>): an empty text is never a query.
+    /// Public for tests: there is no live RTQP in the development environment.
     /// </remarks>
-    /// <param name="settings">Канал налаштувань.</param>
-    /// <param name="dataSourceCode">Код джерела.</param>
-    /// <param name="key">Спільний ключ.</param>
+    /// <param name="settings">Settings channel.</param>
+    /// <param name="dataSourceCode">Source code.</param>
+    /// <param name="key">Shared key.</param>
     public static string? ConfiguredQuery(ISecretProvider? settings, string dataSourceCode, string key)
     {
         if (settings is null)
@@ -1681,28 +1681,28 @@ public sealed partial class PiSqlClientDataSource(
 
     private const string KeyPrefix = "PiSqlClient:";
 
-    /// <summary>Мітка часу з результату запиту в UTC.</summary>
+    /// <summary>Timestamp from the query result in UTC.</summary>
     /// <remarks>
     /// <list type="bullet">
-    /// <item><see cref="DateTimeOffset"/> — <b>конвертується</b> в UTC: пояс записано в самому значенні.</item>
-    /// <item><see cref="DateTime"/> без поясу — <b>вважається UTC</b> (переозначення, не конвертація).
-    /// ✎ pi-sql-local-time: це вже правда — драйвер віддає місцевий час КЛІЄНТА (виміряно на живому AF), і
-    /// результат ODBC переводить його в UTC на межі (<see cref="PiSqlClientClock"/>, <see cref="ExecuteAsync"/>),
-    /// а межі <c>?</c> ідуть у запит місцевим часом клієнта — фільтр і мітки в одній шкалі.</item>
-    /// <item>усе інше, зокрема <c>NULL</c>, — відмова <c>ECR-INT-0422</c>
-    /// <c>.timestampUnreadable</c>, а не пропуск рядка.</item>
+    /// <item><see cref="DateTimeOffset"/> — is <b>converted</b> to UTC: the zone is recorded in the value itself.</item>
+    /// <item><see cref="DateTime"/> without a zone — is <b>considered UTC</b> (a relabelling, not a conversion).
+    /// ✎ pi-sql-local-time: this is already true — the driver returns the CLIENT's local time (measured on live AF), and
+    /// the ODBC result converts it to UTC at the boundary (<see cref="PiSqlClientClock"/>, <see cref="ExecuteAsync"/>),
+    /// while the <c>?</c> bounds go into the query in the client's local time — the filter and the timestamps on one scale.</item>
+    /// <item>everything else, including <c>NULL</c>, — a refusal <c>ECR-INT-0422</c>
+    /// <c>.timestampUnreadable</c>, not a row skip.</item>
     /// </list>
     /// </remarks>
-    /// <param name="raw">Значення колонки.</param>
-    /// <param name="dataSource">Код джерела — для тексту відмови.</param>
-    /// <param name="sourcePath">Що читали — для тексту відмови.</param>
+    /// <param name="raw">Column value.</param>
+    /// <param name="dataSource">Source code — for the refusal text.</param>
+    /// <param name="sourcePath">What was read — for the refusal text.</param>
     internal static DateTime Utc(object? raw, string dataSource, string sourcePath)
         => UtcOrNull(raw, dataSource, sourcePath) ?? throw TimestampUnreadable(dataSource, sourcePath, raw);
 
-    /// <summary>Як <see cref="Utc"/>, але <c>NULL</c> — це <c>null</c>, а не відмова.</summary>
-    /// <param name="raw">Значення колонки.</param>
-    /// <param name="dataSource">Код джерела — для тексту відмови.</param>
-    /// <param name="sourcePath">Що читали — для тексту відмови.</param>
+    /// <summary>Like <see cref="Utc"/>, but <c>NULL</c> is <c>null</c>, not a refusal.</summary>
+    /// <param name="raw">Column value.</param>
+    /// <param name="dataSource">Source code — for the refusal text.</param>
+    /// <param name="sourcePath">What was read — for the refusal text.</param>
     internal static DateTime? UtcOrNull(object? raw, string dataSource, string sourcePath)
         => raw switch
         {
@@ -1714,7 +1714,7 @@ public sealed partial class PiSqlClientDataSource(
 
     private const string TimestampUnreadableKey = "err.ECR-INT-0422.timestampUnreadable";
 
-    /// <summary>Відмова «мітку часу не прочитати» — той самий ключ, що <c>SqlDataSource</c>.</summary>
+    /// <summary>Refusal "the timestamp cannot be read" — the same key as <c>SqlDataSource</c>.</summary>
     private static BusinessRuleException TimestampUnreadable(string dataSource, string sourcePath, object? raw)
     {
         var valueType = raw is null or DBNull ? "NULL" : raw.GetType().Name;
@@ -1732,47 +1732,47 @@ public sealed partial class PiSqlClientDataSource(
             });
     }
 
-    /// <summary>Чи це відмова <see cref="TimestampUnreadable"/>.</summary>
+    /// <summary>Whether this is a refusal of <see cref="TimestampUnreadable"/>.</summary>
     private static bool IsTimestampRefusal(BusinessRuleException error)
         => error.Details is { } details
            && details.TryGetValue("messageKey", out var key)
            && string.Equals(key as string, TimestampUnreadableKey, StringComparison.Ordinal);
 
-    /// <summary>Ключ каталогу відмови «ім'я елемента неоднозначне» (L4-10).</summary>
+    /// <summary>Catalog key of the refusal "the element name is ambiguous" (L4-10).</summary>
     internal const string ElementNameAmbiguousKey = "err.ECR-INT-0422.elementNameAmbiguous";
 
-    /// <summary>Результат пошуку шаблона елемента за іменем.</summary>
-    /// <param name="Template">Шаблон; <c>null</c> — елемента немає (або ім'я неоднозначне).</param>
-    /// <param name="Ambiguous">За іменем знайшлося кілька елементів: читати за ним не можна.</param>
+    /// <summary>Result of looking up an element template by name.</summary>
+    /// <param name="Template">Template; <c>null</c> — no element (or the name is ambiguous).</param>
+    /// <param name="Ambiguous">Several elements were found by name: reading by it is not allowed.</param>
     internal readonly record struct TemplateLookup(string? Template, bool Ambiguous)
     {
-        /// <summary>Елемента немає.</summary>
+        /// <summary>No element.</summary>
         public static TemplateLookup Missing => new(null, false);
 
-        /// <summary>Рівно один елемент із таким шаблоном.</summary>
-        /// <param name="template">Шаблон.</param>
+        /// <summary>Exactly one element with such a template.</summary>
+        /// <param name="template">Template.</param>
         public static TemplateLookup Found(string? template) => new(template, false);
 
-        /// <summary>Кілька елементів із таким іменем.</summary>
+        /// <summary>Several elements with such a name.</summary>
         public static TemplateLookup AmbiguousName => new(null, true);
     }
 
-    /// <summary>Шаблон елемента для читання за шляхом: неоднозначне ім'я чи відсутній елемент — відмова шляху.</summary>
+    /// <summary>Element template for reading by path: an ambiguous name or a missing element is a path refusal.</summary>
     /// <remarks>
-    /// ⛔ fx-pi-sync-int0503: відсутній елемент раніше повертав результат із кодом <c>ECR-INT-0503</c> без причини, і
-    /// прогін збору показував «джерело недоступне», хоча джерело відповідало (live: сутність з ім'ям вʼюхи замість
-    /// елемента AF). Тепер — та сама відмова шляху, що в читанні поточних значень (<see cref="ReadCurrentPathsAsync"/>):
-    /// <c>ECR-INT-0404 sourcePathNotFound</c>. Інтервал так само лишається непокритим (виняток, не порожній результат).
+    /// ⛔ fx-pi-sync-int0503: a missing element used to return a result with code <c>ECR-INT-0503</c> without a reason, and
+    /// the collection run showed "source unavailable" although the source answered (live: an entity with a view name instead of
+    /// an AF element). Now — the same path refusal as in reading current values (<see cref="ReadCurrentPathsAsync"/>):
+    /// <c>ECR-INT-0404 sourcePathNotFound</c>. The interval likewise remains uncovered (an exception, not an empty result).
     /// </remarks>
-    /// <param name="lookup">Результат пошуку шаблона.</param>
-    /// <param name="dataSource">Код джерела.</param>
-    /// <param name="sourcePath">Шлях, що читається.</param>
+    /// <param name="lookup">Template lookup result.</param>
+    /// <param name="dataSource">Source code.</param>
+    /// <param name="sourcePath">Path being read.</param>
     internal static string RequireTemplate(TemplateLookup lookup, string dataSource, string sourcePath)
         => lookup.Ambiguous
             ? throw ElementNameAmbiguous(dataSource, sourcePath)
             : lookup.Template ?? throw SourcePathNotFound(dataSource, sourcePath);
 
-    /// <summary>Відмова «шляху (елемента) немає в джерелі» — ключ і параметри ті самі, що в перевірці шляху.</summary>
+    /// <summary>Refusal "the path (element) does not exist in the source" — the key and parameters are the same as in the path check.</summary>
     private static BusinessRuleException SourcePathNotFound(string dataSource, string sourcePath)
         => new(
             "ECR-INT-0404",
@@ -1784,7 +1784,7 @@ public sealed partial class PiSqlClientDataSource(
                 ["code"] = dataSource,
             });
 
-    /// <summary>Відмова «ім'я елемента неоднозначне» для шляхів, що читаються цілим запитом.</summary>
+    /// <summary>Refusal "the element name is ambiguous" for paths read by a whole query.</summary>
     private static BusinessRuleException ElementNameAmbiguous(string dataSource, string sourcePath)
         => new(
             IExternalDataSource.QueryRefusedCode,
@@ -1797,11 +1797,11 @@ public sealed partial class PiSqlClientDataSource(
                 ["sourcePath"] = sourcePath,
             });
 
-    /// <summary>Шаблон елемента за іменем; <see cref="TemplateLookup.Missing"/> — елемента немає.</summary>
+    /// <summary>Element template by name; <see cref="TemplateLookup.Missing"/> — no element.</summary>
     /// <remarks>
-    /// ⛔ L4-10: читається до ДВОХ рядків, а не перший за порядком. Ім'я елемента в AF унікальне лише в
-    /// межах батька; запит `WHERE e.Name = ?` бачить усю базу, тож другий рядок — це тезка поза коренем
-    /// сутності, і її значення не можна видавати за значення потрібного елемента.
+    /// ⛔ L4-10: up to TWO rows are read, not the first by order. An element name in AF is unique only
+    /// within its parent; the query `WHERE e.Name = ?` sees the whole database, so the second row is a namesake outside the root
+    /// of the entity, and its value must not be passed off as the value of the needed element.
     /// </remarks>
     private async Task<TemplateLookup> TemplateAsync(
         OdbcConnection connection, string dataSourceCode, string element, CancellationToken ct)
@@ -1810,10 +1810,10 @@ public sealed partial class PiSqlClientDataSource(
         command.CommandText = Query(dataSourceCode, TemplateQueryKey, DefaultTemplateQuery);
         command.Parameters.Add(new OdbcParameter("element", OdbcType.NVarChar) { Value = element });
 
-        // ⛔ Q-251: цей виклик — частина шляху `ReadAsync` (єдиний викликач
-        // нижче), тож повторюється тим самим правилом, а не лишається дірою
-        // всередині щойно виправленого методу.
-        // ⚠ Без `SingleRow`: цей режим просить драйвер віддати один рядок, а потрібно побачити другий.
+        // ⛔ Q-251: this call is part of the `ReadAsync` path (the only caller
+        // below), so it is retried by the same rule rather than remaining a hole
+        // inside a just-fixed method.
+        // ⚠ Without `SingleRow`: this mode asks the driver to return one row, but we need to see the second.
         using var reader = await RetryAsync(
             () => ExecuteAsync(command, CommandBehavior.Default, ct),
             IsTransientOdbcFailure,
@@ -1822,9 +1822,9 @@ public sealed partial class PiSqlClientDataSource(
         return await LookupAsync(reader, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Розбір результату запиту шаблона: порожньо / один рядок / більше одного.</summary>
-    /// <param name="reader">Читач результату запиту шаблона.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Parse of the template query result: empty / one row / more than one.</summary>
+    /// <param name="reader">Template query result reader.</param>
+    /// <param name="ct">Cancellation.</param>
     internal static async Task<TemplateLookup> LookupAsync(DbDataReader reader, CancellationToken ct)
     {
         if (!await reader.ReadAsync(ct).ConfigureAwait(false))
@@ -1840,19 +1840,19 @@ public sealed partial class PiSqlClientDataSource(
     }
 
     /// <summary>
-    /// Запит значень атрибута через таблицю <c>[Master].[Element].[Value]</c>.
+    /// Values query via the table <c>[Master].[Element].[Value]</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ Шаблон і шлях атрибута підставляються <b>текстом</b>, а не
-    /// параметрами, і це не недогляд: RTQP вимагає їх літералами в заголовку
-    /// таблиці значень — параметр там не парситься. Тому обидва проходять
-    /// <see cref="Literal"/>: подвоєння лапки і заборона керівних символів.
-    /// Часові межі й ім'я елемента лишаються звичайними параметрами.
+    /// ⚠ The template and the attribute path are substituted as <b>text</b>, not as
+    /// parameters, and this is not an oversight: RTQP requires them as literals in the header of the
+    /// values table — a parameter is not parsed there. So both pass through
+    /// <see cref="Literal"/>: doubling of the quote and a ban on control characters.
+    /// The time bounds and the element name remain ordinary parameters.
     /// </remarks>
     private string ValueQuery(string dataSourceCode, string template, string attribute)
         => Fill(Query(dataSourceCode, ValueQueryKey, DefaultValueQuery), template, attribute);
 
-    /// <summary>Типовий запит значень; перевизначається через конфігурацію.</summary>
+    /// <summary>Default values query; overridden via configuration.</summary>
     public const string DefaultValueQuery = """
         SELECT v.[Ts] AS Ts, v.[Val] AS Val, v.[Uom] AS Uom
         FROM [Master].[Element].[Element] e
@@ -1872,7 +1872,7 @@ public sealed partial class PiSqlClientDataSource(
         ORDER BY v.[Ts]
         """;
 
-    /// <summary>Літерал для заголовка таблиці значень.</summary>
+    /// <summary>Literal for the header of the values table.</summary>
     private static string Literal(string value)
     {
         foreach (var symbol in value)
@@ -1892,11 +1892,11 @@ public sealed partial class PiSqlClientDataSource(
         return value.Replace("'", "''", StringComparison.Ordinal);
     }
 
-    /// <summary>Значення точки: число або текст, ніколи обидва.</summary>
+    /// <summary>Point value: a number or text, never both.</summary>
     /// <remarks>
-    /// ⛔ <c>double</c> із джерела переводиться в <c>decimal</c> тут, на межі,
-    /// і далі його немає (D-30). Звітні числа звіряються до копійки, а
-    /// подвійна точність дає розбіжність, якої ніхто не може пояснити.
+    /// ⛔ A <c>double</c> from the source is converted to <c>decimal</c> here, at the boundary,
+    /// and does not exist further on (D-30). Report numbers are reconciled to the kopeck, while
+    /// double precision gives a discrepancy that nobody can explain.
     /// </remarks>
     internal static (decimal? Numeric, string? Text) Value(object? raw)
         => raw switch
@@ -1912,19 +1912,19 @@ public sealed partial class PiSqlClientDataSource(
             bool flag => (null, flag ? "true" : "false"),
             string text => (null, text),
 
-            // ⚠ Дата — ISO 8601 ("O"), а не ToString() за культурою потоку: той самий
-            // атрибут давав би різний текст на різних серверах (і вічну «розбіжність»).
+            // ⚠ A date is ISO 8601 ("O"), not ToString() by the thread culture: the same
+            // attribute would give different text on different servers (and an eternal "discrepancy").
             DateTime date => (null, date.ToString("O", CultureInfo.InvariantCulture)),
             DateTimeOffset date => (null, date.ToString("O", CultureInfo.InvariantCulture)),
 
-            // Незнайомий тип не вгадується: текстове подання видно у звіті про
-            // збір, підставлений нуль — ні.
+            // An unfamiliar type is not guessed: a text representation is visible in the
+            // collection report, a substituted zero is not.
             _ => (null, raw.ToString()),
         };
 
     /// <summary>
-    /// Розбирає шлях на елемент і атрибут. ✎ all1217-pi-data-flow: суфікс <c>{ID}</c> однойменних елементів
-    /// (<see cref="ElementAddresses"/>) зрізається — ім'я елемента без нього; сам ID іде в <see cref="CollectionRequest.ElementId"/>.
+    /// Parses a path into an element and an attribute. ✎ all1217-pi-data-flow: the <c>{ID}</c> suffix of same-named elements
+    /// (<see cref="ElementAddresses"/>) is cut off — the element name without it; the ID itself goes into <see cref="CollectionRequest.ElementId"/>.
     /// </summary>
     internal static (string Element, string Attribute) Split(string sourcePath)
     {
@@ -1935,7 +1935,7 @@ public sealed partial class PiSqlClientDataSource(
             : (sourcePath, sourcePath);
     }
 
-    /// <summary>Ім'я елемента без суфікса <c>{ID}</c> (<c>{}</c> заборонені в іменах AF — справжнє ім'я не зріжеться).</summary>
+    /// <summary>Element name without the <c>{ID}</c> suffix (<c>{}</c> are forbidden in AF names — a real name will not be cut).</summary>
     internal static string ElementNameOf(string element)
     {
         var open = element.LastIndexOf('{');
@@ -1943,16 +1943,16 @@ public sealed partial class PiSqlClientDataSource(
     }
 
     /// <summary>
-    /// ✎ pi-sql-local-time: ЄДИНЕ виконання команди ODBC адаптера — результат віддає час уже в UTC
-    /// (<see cref="PiSqlClientClock.Reader"/>); межі часу йдуть параметрами через <see cref="PiSqlClientClock.Parameter"/>.
+    /// ✎ pi-sql-local-time: the ONLY ODBC command execution of the adapter — the result gives time already in UTC
+    /// (<see cref="PiSqlClientClock.Reader"/>); time bounds go as parameters through <see cref="PiSqlClientClock.Parameter"/>.
     /// </summary>
     private async Task<DbDataReader> ExecuteAsync(OdbcCommand command, CommandBehavior behavior, CancellationToken ct)
         => clock.Reader(await command.ExecuteReaderAsync(behavior, ct).ConfigureAwait(false));
 
-    /// <summary>Команда з тайм-аутом із налаштування (D-462), а не типовими 30 с драйвера.</summary>
+    /// <summary>Command with the timeout from configuration (D-462), not the driver's default 30 s.</summary>
     private OdbcCommand NewCommand(OdbcConnection connection) => NewCommand(connection, commandTimeoutSeconds);
 
-    /// <summary>Команда з заданим тайм-аутом (D-464: читання подій має власний).</summary>
+    /// <summary>Command with a given timeout (D-464: event reading has its own).</summary>
     private static OdbcCommand NewCommand(OdbcConnection connection, int timeoutSeconds)
     {
         var command = connection.CreateCommand();
@@ -1961,15 +1961,15 @@ public sealed partial class PiSqlClientDataSource(
     }
 
     /// <summary>
-    /// D-464: читання орендованим з'єднанням — кожен метод читання адаптера, а не лише сторінка тега (D-462).
+    /// D-464: reading over a leased connection — every read method of the adapter, not only the tag page (D-462).
     /// </summary>
     /// <remarks>
-    /// ⛔ Раніше події, шаблони подій, поточні значення, перелік елементів, summary вікна й каталог відкривали
-    /// НОВЕ з'єднання ODBC (з повторами відкриття й перемиканням адрес) на кожен виклик — синк подій, що читає
-    /// кілька шаблонів і сторінок, робив стільки ж рукостискань RTQP. Тепер з'єднання одне на екземпляр адаптера
-    /// (scope задачі). ⚠ Повертається на повторне використання лише після УСПІШНОГО читання: будь-яка відмова
-    /// (тайм-аут, обрив, відмова даних) закриває своє з'єднання, і наступне читання відкриває нове — тим самим
-    /// <see cref="OpenAsync"/>, тобто з тим самим перемиканням на запасну адресу (D-462).
+    /// ⛔ Previously events, event templates, current values, the element list, the window summary and the catalog opened
+    /// a NEW ODBC connection (with open retries and address switching) on every call — an events sync that reads
+    /// several templates and pages made as many RTQP handshakes. Now there is one connection per adapter instance
+    /// (task scope). ⚠ It is returned for reuse only after a SUCCESSFUL read: any failure
+    /// (timeout, drop, data failure) closes its own connection, and the next read opens a new one — by the same
+    /// <see cref="OpenAsync"/>, i.e. with the same switch to the fallback address (D-462).
     /// </remarks>
     private Task<T> WithConnectionAsync<T>(
         Domain.Entities.External.DataSource source, Func<OdbcConnection, Task<T>> read, CancellationToken ct,
@@ -1977,8 +1977,8 @@ public sealed partial class PiSqlClientDataSource(
         => slot.UseAsync(AddressOf(source), fresh, () => OpenAsync(source, ct), read, ct);
 
     /// <remarks>
-    /// ✎ R-20: і версія рядка — після заміни облікових даних вільне з'єднання зі старим паролем не береться.
-    /// Джерело — теж частина ключа: змінене джерело чи інше джерело — нове з'єднання.
+    /// ✎ R-20: and the string version — after credentials are replaced, a free connection with the old password is not taken.
+    /// The source is also part of the key: a changed source or another source — a new connection.
     /// </remarks>
     private static string AddressOf(Domain.Entities.External.DataSource source)
         => source.Id.ToString(CultureInfo.InvariantCulture) + "" + source.Endpoint + ""
@@ -1996,7 +1996,7 @@ public sealed partial class PiSqlClientDataSource(
             message,
             new Dictionary<string, object?>
             {
-                // Той самий ключ, що SqlDataSource.cs/CollectionRunner.cs/PiAfCatalogReader.cs.
+                // The same key as SqlDataSource.cs/CollectionRunner.cs/PiAfCatalogReader.cs.
                 ["messageKey"] = "err.ECR-INT-0503.sourceMissing",
                 ["dataSourceId"] = dataSourceId.ToString(System.Globalization.CultureInfo.InvariantCulture),
             });

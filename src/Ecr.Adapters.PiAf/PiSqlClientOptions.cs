@@ -1,64 +1,64 @@
 namespace Ecr.Adapters.PiAf;
 
-/// <summary>Налаштування транспорту PI SQL Client (D-462, D-464).</summary>
+/// <summary>Settings of the PI SQL Client transport (D-462, D-464).</summary>
 /// <param name="CommandTimeoutSeconds">
-/// Тайм-аут однієї команди ODBC, секунд; <c>null</c> або не додатне — <see cref="DefaultCommandTimeoutSeconds"/>.
+/// Timeout of a single ODBC command, in seconds; <c>null</c> or non-positive — <see cref="DefaultCommandTimeoutSeconds"/>.
 /// </param>
 /// <param name="EventQueryTimeoutSeconds">
-/// D-464: тайм-аут команди читання ПОДІЙ (Event Frames, <c>EventQuery</c>), секунд; <c>null</c> або не додатне —
-/// <see cref="DefaultEventQueryTimeoutSeconds"/>. Окремо від <paramref name="CommandTimeoutSeconds"/>: синк подій
-/// перечитує ВЕСЬ відкритий (річний) період одним запитом, а сторінка тега — до 5 000 рядків.
+/// D-464: timeout of the EVENT read command (Event Frames, <c>EventQuery</c>), in seconds; <c>null</c> or non-positive —
+/// <see cref="DefaultEventQueryTimeoutSeconds"/>. Separate from <paramref name="CommandTimeoutSeconds"/>: the event sync
+/// re-reads the WHOLE open (yearly) period in one query, while a tag page is up to 5,000 rows.
 /// </param>
 /// <remarks>
-/// ⚠ Тайм-аут діє на КОЖНУ спробу команди: читання повторюється до <see cref="PiSqlClientDataSource.MaxAttempts"/>
-/// разів, тож найгірша сторінка — близько трьох тайм-аутів плюс паузи, і це має вміщатися в ліміт прогону
-/// (<see cref="CollectionRunner.DefaultMaxRunDuration"/>) з запасом на інші сторінки. Події читає не збір, а задача
-/// синку подій (ліміту прогону збору в ній немає): найгірша сторінка подій — до трьох
-/// <see cref="EventQueryTimeoutSeconds"/> плюс паузи.
+/// ⚠ The timeout applies to EACH attempt of the command: the read is retried up to <see cref="PiSqlClientDataSource.MaxAttempts"/>
+/// times, so the worst page is about three timeouts plus pauses, and this must fit within the run limit
+/// (<see cref="CollectionRunner.DefaultMaxRunDuration"/>) with room for the other pages. Events are read not by the collection but by the task
+/// of the event sync (it has no collection run limit): the worst events page is up to three
+/// <see cref="EventQueryTimeoutSeconds"/> plus pauses.
 /// </remarks>
 /// <param name="TimestampZone">
-/// ✎ pi-sql-local-time: шкала часу драйвера (<c>PiSqlClient:TimestampZone</c>): <see cref="PiSqlClientTimestampZone.ClientLocal"/>
-/// (типово) — драйвер віддає й приймає місцевий час машини-клієнта; <see cref="PiSqlClientTimestampZone.Utc"/> — UTC.
-/// Переведення — <see cref="PiSqlClientClock"/>.
+/// ✎ pi-sql-local-time: driver time scale (<c>PiSqlClient:TimestampZone</c>): <see cref="PiSqlClientTimestampZone.ClientLocal"/>
+/// (default) — the driver returns and accepts the local time of the client machine; <see cref="PiSqlClientTimestampZone.Utc"/> — UTC.
+/// Conversion — <see cref="PiSqlClientClock"/>.
 /// </param>
 public sealed record PiSqlClientOptions(
     int? CommandTimeoutSeconds,
     int? EventQueryTimeoutSeconds = null,
     PiSqlClientTimestampZone TimestampZone = PiSqlClientTimestampZone.ClientLocal)
 {
-    /// <summary>Ключ конфігурації шкали часу драйвера (✎ pi-sql-local-time).</summary>
+    /// <summary>Configuration key of the driver time scale (✎ pi-sql-local-time).</summary>
     public const string TimestampZoneKey = "PiSqlClient:TimestampZone";
 
     /// <summary>
-    /// Пояс клієнта для <see cref="PiSqlClientTimestampZone.ClientLocal"/>; <c>null</c> — <see cref="TimeZoneInfo.Local"/>.
-    /// Для тестів: пояс із DST без залежності від машини.
+    /// Client time zone for <see cref="PiSqlClientTimestampZone.ClientLocal"/>; <c>null</c> — <see cref="TimeZoneInfo.Local"/>.
+    /// For tests: a DST zone independent of the machine.
     /// </summary>
     public TimeZoneInfo? ClientZone { get; init; }
 
     /// <summary>
-    /// SRC-1: <c>PiSqlClient:AllowedDrivers</c> — імена драйверів ODBC, дозволені ПОНАД <c>PI SQL Client</c>; за
-    /// замовчуванням порожньо. Той самий перелік читає збереження джерела (<c>IEndpointNetwork</c>).
+    /// SRC-1: <c>PiSqlClient:AllowedDrivers</c> — names of ODBC drivers allowed IN ADDITION to <c>PI SQL Client</c>; empty
+    /// by default. The same list is read by source saving (<c>IEndpointNetwork</c>).
     /// </summary>
     public IReadOnlyList<string> AllowedDrivers { get; init; } = [];
 
-    /// <summary>SRC-1: <c>PiSqlClient:AllowedDsns</c> — дозволені системні DSN; за замовчуванням порожньо (<c>DSN=</c> заборонено).</summary>
+    /// <summary>SRC-1: <c>PiSqlClient:AllowedDsns</c> — allowed system DSNs; empty by default (<c>DSN=</c> is forbidden).</summary>
     public IReadOnlyList<string> AllowedDsns { get; init; } = [];
 
-    /// <summary>Ключ конфігурації тайм-ауту команди.</summary>
+    /// <summary>Configuration key of the command timeout.</summary>
     public const string CommandTimeoutSecondsKey = "PiSqlClient:CommandTimeoutSeconds";
 
-    /// <summary>Ключ конфігурації тайм-ауту читання подій (D-464).</summary>
+    /// <summary>Configuration key of the event read timeout (D-464).</summary>
     public const string EventQueryTimeoutSecondsKey = "PiSqlClient:EventQueryTimeoutSeconds";
 
     /// <summary>
-    /// Типовий тайм-аут команди — 60 с: удвічі довше за типові 30 с драйвера (сторінка — до 5 000 рядків RTQP
-    /// під навантаженням), і три спроби — 3 хв, п'ята частина ліміту прогону.
+    /// Default command timeout — 60 s: twice the driver's default 30 s (a page is up to 5,000 RTQP rows
+    /// under load), and three attempts — 3 min, a fifth of the run limit.
     /// </summary>
     public const int DefaultCommandTimeoutSeconds = 60;
 
     /// <summary>
-    /// D-464: типовий тайм-аут читання подій — 300 с. Повна звірка річного періоду — один запит на весь рік
-    /// (сторінка до 2 000 подій з атрибутами), і 60 с команди тега для нього замало під навантаженням RTQP.
+    /// D-464: default event read timeout — 300 s. A full reconciliation of the yearly period is one query for the whole year
+    /// (a page of up to 2,000 events with attributes), and the 60 s tag command timeout is too short for it under RTQP load.
     /// </summary>
     public const int DefaultEventQueryTimeoutSeconds = 300;
 }

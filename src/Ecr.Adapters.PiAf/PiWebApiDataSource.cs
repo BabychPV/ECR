@@ -9,25 +9,25 @@ using Ecr.Domain.Enums;
 namespace Ecr.Adapters.PiAf;
 
 /// <summary>
-/// Читання через PI Web API (HTTP).
+/// Reading via PI Web API (HTTP).
 /// </summary>
 /// <remarks>
-/// Використовується для того, чого не вміє RTQP. **Методів запису тут немає
-/// навмисно** (`D-44`): Web API їх підтримує, але система в AF не пише нічого.
+/// Used for what RTQP cannot do. **There are deliberately no write methods
+/// here** (`D-44`): Web API supports them, but the system writes nothing to AF.
 /// </remarks>
-/// <param name="http">Клієнт для режимів Basic/Bearer (заголовок із секрету).</param>
-/// <param name="store">Сховище збору.</param>
-/// <param name="secrets">Секрети джерел.</param>
+/// <param name="http">Client for the Basic/Bearer modes (header from the secret).</param>
+/// <param name="store">Collection store.</param>
+/// <param name="secrets">Source secrets.</param>
 /// <param name="clients">
-/// Фабрика, з якої береться клієнт режиму <see cref="PiWebApiAuthMode.Negotiate"/>
-/// (<see cref="PiWebApiAuthentication.NegotiateClientName"/>). <c>null</c> — лише
-/// в тестах, що підміняють транспорт одним обробником: тоді Negotiate іде тим
-/// самим <paramref name="http"/>.
+/// Factory from which the client of the <see cref="PiWebApiAuthMode.Negotiate"/> mode is taken
+/// (<see cref="PiWebApiAuthentication.NegotiateClientName"/>). <c>null</c> — only
+/// in tests that substitute the transport with a single handler: then Negotiate goes through the same
+/// <paramref name="http"/>.
 /// </param>
-/// <param name="logger">Журнал перемикання на запасну адресу (D-462); <c>null</c> — тести.</param>
+/// <param name="logger">Log of the switch to the fallback address (D-462); <c>null</c> — tests.</param>
 /// <param name="network">
-/// PT-5: <c>PiWebApi:AllowInsecureHttp</c>; <c>null</c> (тестові фабрики) — як за замовчуванням: секрет по
-/// <c>http://</c> не йде.
+/// PT-5: <c>PiWebApi:AllowInsecureHttp</c>; <c>null</c> (test factories) — as by default: the secret does not
+/// go over <c>http://</c>.
 /// </param>
 public sealed partial class PiWebApiDataSource(
     HttpClient http, ICollectionStore store, ISecretProvider secrets, IHttpClientFactory? clients = null,
@@ -35,34 +35,34 @@ public sealed partial class PiWebApiDataSource(
     IEndpointNetwork? network = null)
     : IExternalDataSource, IHierarchicalCatalogSource, IBatchCollectionSource
 {
-    /// <summary>Перемикання на запасну адресу при відмові зв'язку з основною (D-462).</summary>
+    /// <summary>Switch to the fallback address when connectivity to the primary fails (D-462).</summary>
     private readonly EndpointFailover failover = new(
         (Microsoft.Extensions.Logging.ILogger?)logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
         nameof(PiWebApiDataSource));
 
-    /// <summary>Роль адреси, що обслужила останній запит (<c>primary</c>/<c>secondary</c>); для тестів і діагностики.</summary>
+    /// <summary>Role of the address that served the last request (<c>primary</c>/<c>secondary</c>); for tests and diagnostics.</summary>
     internal string? LastServedBy => failover.LastServedBy;
 
-    /// <summary>Скільки разів повторювати запит, який відмовив через 5xx або таймаут.</summary>
+    /// <summary>How many times to retry a request that failed with 5xx or a timeout.</summary>
     /// <remarks>
-    /// ⚠ Три, а не «поки не вийде». Джерело, яке лежить, від наполегливості
-    /// не піднімається — а нескінченні ретраї перетворюють одну відмову на
-    /// навантаження, через яке воно не піднімається довше.
+    /// ⚠ Three, not "until it works". A source that is down does not come back
+    /// through persistence — and endless retries turn a single failure into
+    /// a load that keeps it from coming back for longer.
     /// </remarks>
     public const int MaxAttempts = 3;
 
-    /// <summary>Базова затримка між спробами; далі подвоюється.</summary>
+    /// <summary>Base delay between attempts; then it doubles.</summary>
     public static TimeSpan RetryDelay => TimeSpan.FromSeconds(2);
 
-    /// <summary>Типова межа тіла відповіді PI Web API — 50 МБ.</summary>
+    /// <summary>Default limit of a PI Web API response body — 50 MB.</summary>
     public const long DefaultMaxResponseBytes = 50L * 1024 * 1024;
 
-    /// <summary>Межа тіла однієї відповіді, байт; більше — відмова збору без повторів.</summary>
+    /// <summary>Limit of a single response body, bytes; more — a collection failure without retries.</summary>
     public long MaxResponseBytes { get; init; } = DefaultMaxResponseBytes;
 
     private const string SourceUnavailable = "ECR-INT-0503";
 
-    /// <summary>Джерело відмовило в автентифікації — не те саме, що недоступність (<c>H-20</c>).</summary>
+    /// <summary>The source refused authentication — not the same as unavailability (<c>H-20</c>).</summary>
     private const string AuthenticationRefused = "ECR-INT-0502";
 
     /// <inheritdoc />
@@ -70,23 +70,23 @@ public sealed partial class PiWebApiDataSource(
 
     /// <inheritdoc />
     /// <remarks>
-    /// Лише кореневий рівень. Глибше — ліниво, на запитаний вузол
-    /// (<see cref="BrowseAsync"/>, <see cref="AttributesAsync"/>): повний обхід
-    /// бази AF означав би хвилини очікування на дереві, у якому користувач
-    /// відкриє два вузли.
+    /// Only the root level. Deeper — lazily, for the requested node
+    /// (<see cref="BrowseAsync"/>, <see cref="AttributesAsync"/>): a full traversal
+    /// of the AF database would mean minutes of waiting on a tree in which the user
+    /// will open two nodes.
     /// </remarks>
     public async Task<IReadOnlyList<SourceEntityDescriptor>> DiscoverAsync(
         int dataSourceId, CancellationToken ct)
         => await BrowseAsync(dataSourceId, null, ct).ConfigureAwait(false);
 
-    /// <summary>Скільки позицій одного рівня читати з джерела, йдучи за <c>Links.Next</c>.</summary>
+    /// <summary>How many items of one level to read from the source, following <c>Links.Next</c>.</summary>
     public const int MaxItemsPerLevel = 1_000;
 
     /// <inheritdoc />
     /// <remarks>
-    /// Корінь — <c>assetdatabases/{webId}/elements</c>; вузол — спершу WebId
-    /// елемента за шляхом (<c>elements?path=</c>), потім
-    /// <c>elements/{webId}/elements</c>. Лише прямі діти: <c>searchFullHierarchy=false</c>.
+    /// The root — <c>assetdatabases/{webId}/elements</c>; a node — first the WebId
+    /// of the element by path (<c>elements?path=</c>), then
+    /// <c>elements/{webId}/elements</c>. Direct children only: <c>searchFullHierarchy=false</c>.
     /// </remarks>
     public async Task<IReadOnlyList<SourceEntityDescriptor>> BrowseAsync(
         int dataSourceId, string? parentPath, CancellationToken ct)
@@ -95,7 +95,7 @@ public sealed partial class PiWebApiDataSource(
         return await ItemsAsync(source, collection, Descriptor, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Джерело і колекція прямих дітей вузла (<c>null</c> — корінь бази).</summary>
+    /// <summary>Source and collection of the node's direct children (<c>null</c> — the database root).</summary>
     private async Task<(Domain.Entities.External.DataSource Source, string Collection)> ChildrenCollectionAsync(
         int dataSourceId, string? parentPath, CancellationToken ct)
     {
@@ -115,19 +115,19 @@ public sealed partial class PiWebApiDataSource(
                 SourceUnitSymbol: null,
                 DataType: "Element",
 
-                // GUID елемента, а не WebId: WebId кодує ще й сервер і формат
-                // (WebID 2.0), тож змінюється разом із ними; GUID — ні (S1).
+                // The element GUID, not the WebId: the WebId also encodes the server and the format
+                // (WebID 2.0), so it changes along with them; the GUID does not (S1).
                 ExternalId: Text(item, "Id"));
 
     /// <inheritdoc />
     /// <remarks>
-    /// Прямі діти <paramref name="root"/> через <see cref="BrowseAsync"/>; адреса читання — шлях
-    /// (<c>attributes?path=шлях|атрибут</c>). Повний — лише якщо не дійшли до
-    /// <see cref="MaxItemsPerLevel"/> і кожен елемент має <c>Id</c>.
+    /// Direct children of <paramref name="root"/> via <see cref="BrowseAsync"/>; the read address is the path
+    /// (<c>attributes?path=path|attribute</c>). Complete — only if <see cref="MaxItemsPerLevel"/> was not reached
+    /// and every element has an <c>Id</c>.
     /// </remarks>
     public async Task<SourceElementsResult> DiscoverElementsAsync(int dataSourceId, string root, CancellationToken ct)
     {
-        // Шаблон елемента (`TemplateName`) — разом із дескриптором: за ним дерево НАЕ мапить тип вузла (людина 03.11).
+        // Element template (`TemplateName`) — together with the descriptor: the tree maps the node type from it (person, 03.11).
         var (source, collection) = await ChildrenCollectionAsync(dataSourceId, root, ct).ConfigureAwait(false);
         var children = await ItemsAsync(source, collection, item => (Descriptor: Descriptor(item), Template: Text(item, "TemplateName")), ct)
             .ConfigureAwait(false);
@@ -152,9 +152,9 @@ public sealed partial class PiWebApiDataSource(
 
     /// <inheritdoc />
     /// <remarks>
-    /// <c>elements/{webId}/attributes</c>: <c>EntityPath</c> — повний шлях
-    /// атрибута (саме його потім читає <see cref="ReadAsync"/>), одиниця —
-    /// <c>DefaultUnitsName</c>, тип — <c>Type</c>.
+    /// <c>elements/{webId}/attributes</c>: <c>EntityPath</c> — the full path
+    /// of the attribute (the one then read by <see cref="ReadAsync"/>), unit —
+    /// <c>DefaultUnitsName</c>, type — <c>Type</c>.
     /// </remarks>
     public async Task<IReadOnlyList<SourceEntityDescriptor>> AttributesAsync(
         int dataSourceId, string elementPath, CancellationToken ct)
@@ -176,8 +176,8 @@ public sealed partial class PiWebApiDataSource(
                     string.IsNullOrWhiteSpace(units) ? null : units,
                     Text(item, "Type"),
 
-                    // Атрибут належить елементу: зовнішній ключ запису довідника —
-                    // GUID саме елемента (FEATURE-REGISTRY-SYNC §2.1).
+                    // The attribute belongs to an element: the foreign key of the reference record is
+                    // the element's own GUID (FEATURE-REGISTRY-SYNC §2.1).
                     elementId);
             },
             ct).ConfigureAwait(false);
@@ -187,7 +187,7 @@ public sealed partial class PiWebApiDataSource(
         Domain.Entities.External.DataSource source, string path, CancellationToken ct)
         => (await ElementAsync(source, path, ct).ConfigureAwait(false)).WebId;
 
-    /// <summary>WebId і GUID елемента за шляхом.</summary>
+    /// <summary>WebId and GUID of an element by path.</summary>
     private async Task<(string WebId, string? Id)> ElementAsync(
         Domain.Entities.External.DataSource source, string path, CancellationToken ct)
     {
@@ -209,10 +209,10 @@ public sealed partial class PiWebApiDataSource(
                    }), id);
     }
 
-    /// <summary><c>Items</c> колекції з переходом за <c>Links.Next</c> до стелі.</summary>
+    /// <summary><c>Items</c> of a collection following <c>Links.Next</c> up to the ceiling.</summary>
     /// <remarks>
-    /// ⛔ <c>Links.Next</c> іде лише на той самий хост, що й джерело: інакше
-    /// заголовок автентифікації пішов би за адресою, яку назвала відповідь.
+    /// ⛔ <c>Links.Next</c> goes only to the same host as the source: otherwise the
+    /// authentication header would follow an address named by the response.
     /// </remarks>
     private async Task<List<T>> ItemsAsync<T>(
         Domain.Entities.External.DataSource source,
@@ -226,7 +226,7 @@ public sealed partial class PiWebApiDataSource(
 
         while (next is not null && result.Count < MaxItemsPerLevel)
         {
-            // Q-222: `using`, щоб виняток розбору не лишав JsonDocument недиспозженим.
+            // Q-222: `using`, so that a parse exception does not leave the JsonDocument undisposed.
             using var page = await GetAsync(next, path, source.SecretName, ct).ConfigureAwait(false);
             next = null;
 
@@ -252,19 +252,19 @@ public sealed partial class PiWebApiDataSource(
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ Часткова відмова батча — це **не** загальний провал: успішні точки
-    /// повертаються, невдалий інтервал іде у <see cref="CollectionResult.FailedIntervals"/>
-    /// і звідти в наздоганяння. Інакше одна відмова наприкінці діапазону
-    /// щоразу викидала б усе, що вже прочиталося.
+    /// ⚠ A partial failure of a batch is **not** a general failure: successful points
+    /// are returned, the failed interval goes to <see cref="CollectionResult.FailedIntervals"/>
+    /// and from there to catch-up. Otherwise a single failure at the end of the range
+    /// would throw away everything already read each time.
     /// </remarks>
     public async Task<CollectionResult> ReadAsync(CollectionRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // ⛔ Лише сирі точки (HSE301 F4, D-172). Інтерпольований запит тут не
-        // реалізовано — і він не підміняється `recorded`: сирі точки під
-        // іменем інтерпольованих дали б правдоподібні, але інші числа.
-        // Перевірка ДО джерела: відмова конфігурації не чіпає PI.
+        // ⛔ Only raw points (HSE301 F4, D-172). An interpolated query is not
+        // implemented here — and it is not replaced by `recorded`: raw points under
+        // the name of interpolated ones would give plausible but different numbers.
+        // The check happens BEFORE the source: a configuration failure does not touch PI.
         if (request.Kind != SourceQueryKind.Raw)
         {
             throw IExternalDataSource.QueryKindNotSupported(request.Kind, Transport);
@@ -272,8 +272,8 @@ public sealed partial class PiWebApiDataSource(
 
         var source = await SourceAsync(request.DataSourceId, ct).ConfigureAwait(false);
 
-        // P7: WebId — із кешу екземпляра; повторний пошук того самого шляху
-        // на кожен інтервал був половиною всіх запитів наздоганяння.
+        // P7: WebId — from the instance cache; a repeated lookup of the same path
+        // for every interval was half of all catch-up requests.
         var attribute = await AttributeAsync(source, request.SourcePath, ct).ConfigureAwait(false);
 
         if (attribute.NotFound is { } missing)
@@ -297,26 +297,26 @@ public sealed partial class PiWebApiDataSource(
             with { ServedBySecondary = failover.IsOnSecondary(source.Id) };
     }
 
-    /// <summary>Атрибута за шляхом немає — увесь інтервал у відмову.</summary>
+    /// <summary>The attribute does not exist at the path — the whole interval is a failure.</summary>
     /// <remarks>
-    /// Це не «нуль точок»: нуль означав би, що джерело відповіло порожнім
-    /// періодом, і покриття за нього записалося б як повне.
+    /// This is not "zero points": zero would mean the source answered with an empty
+    /// period, and coverage for it would be recorded as complete.
     /// </remarks>
     private static CollectionResult Unresolved(CollectionRequest request)
         => new([], [new TimeInterval(request.FromUtc, request.ToUtc)], SourceUnavailable);
 
-    /// <summary>Точки одного атрибута як результат запиту — з хвостом, якщо батч повний.</summary>
+    /// <summary>Points of one attribute as a query result — with a tail if the batch is full.</summary>
     /// <remarks>
-    /// ⚠ Повний батч означає, що джерело віддало рівно стелю — і хвіст
-    /// діапазону лишився непрочитаним. Мовчазне «зібрано» тут дало б
-    /// дірку, позначену як покриття.
-    /// ⚠ Порожній батч НЕ вважається обрізаним: із MaxPoints = 0 умова
-    /// «набрали стелю» була б істинною завжди, і points[^1] упало б на
-    /// порожньому списку — на діапазоні, у якому просто немає даних.
+    /// ⚠ A full batch means the source returned exactly the ceiling — and the tail
+    /// of the range remained unread. A silent "collected" here would give
+    /// a hole marked as coverage.
+    /// ⚠ An empty batch is NOT considered truncated: with MaxPoints = 0 the condition
+    /// "reached the ceiling" would always be true, and points[^1] would fail on
+    /// an empty list — on a range that simply has no data.
     /// <para>
-    /// ✎ Аудит 31.10 (G6): тіло без <c>Items</c> — не «порожній період», а незрозуміла відповідь: увесь інтервал у
-    /// відмову (як <see cref="Unresolved"/>), інакше видалення зниклих точок (D-462) стерло б наші точки шматка.
-    /// Пропущені (нерозбірні) елементи чи відповідь із самих помилок — <see cref="CollectionResult.DeletionUnsafe"/>.
+    /// ✎ Audit 31.10 (G6): a body without <c>Items</c> is not an "empty period" but an unintelligible response: the whole interval is a
+    /// failure (like <see cref="Unresolved"/>), otherwise deleting vanished points (D-462) would erase our points of the chunk.
+    /// Skipped (unparseable) items or a response made up only of errors — <see cref="CollectionResult.DeletionUnsafe"/>.
     /// </para>
     /// </remarks>
     private static CollectionResult Batch(ParsedPoints parsed, CollectionRequest request)
@@ -338,28 +338,28 @@ public sealed partial class PiWebApiDataSource(
         };
     }
 
-    /// <summary>Розібрані точки відповіді та ознаки її придатності як доказу відсутності (G6).</summary>
-    /// <param name="Points">Точки.</param>
-    /// <param name="MissingItems">У тілі немає масиву <c>Items</c>.</param>
-    /// <param name="Unreliable">Частину елементів пропущено або всі елементи — помилки (<c>Good: false</c>).</param>
+    /// <summary>Parsed points of the response and the signs of its suitability as proof of absence (G6).</summary>
+    /// <param name="Points">Points.</param>
+    /// <param name="MissingItems">The body has no <c>Items</c> array.</param>
+    /// <param name="Unreliable">Some items were skipped or all items are errors (<c>Good: false</c>).</param>
     private sealed record ParsedPoints(List<SourceDataPoint> Points, bool MissingItems, bool Unreliable);
 
     /// <inheritdoc />
     /// <remarks>
-    /// На кожен шлях — WebId атрибута (<c>attributes?path=</c>, як у
-    /// <see cref="ReadAsync"/>), далі <c>streams/{webId}/value</c>. Для
-    /// статичного атрибута (без PI Point) PI Web API віддає його значення тим
-    /// самим викликом.
+    /// For each path — the attribute WebId (<c>attributes?path=</c>, as in
+    /// <see cref="ReadAsync"/>), then <c>streams/{webId}/value</c>. For
+    /// a static attribute (without a PI Point) PI Web API returns its value in the same
+    /// call.
     /// <para>
-    /// ⚠ Запит на шлях, а не пакетний <c>streamsets/value</c>: синк довідника
-    /// читає десятки атрибутів раз на прогін, а пакет потребував би окремої
-    /// обробки часткових відмов у відповіді. Судження S1; переглянути, якщо
-    /// кількість атрибутів виросте на порядки.
+    /// ⚠ A per-path request, not the batch <c>streamsets/value</c>: the reference sync
+    /// reads dozens of attributes once per run, and a batch would need separate
+    /// handling of partial failures in the response. Judgement S1; revisit if the
+    /// number of attributes grows by orders of magnitude.
     /// </para>
     /// <para>
-    /// ⛔ Атрибута немає (<c>404</c> або відповідь без <c>WebId</c>) — відмова
-    /// цього шляху <c>ECR-INT-0404</c>, решта читається далі. Будь-яка інша
-    /// відмова (5xx, автентифікація) летить винятком: знімок неповний.
+    /// ⛔ The attribute does not exist (<c>404</c> or a response without <c>WebId</c>) — a failure
+    /// of this path <c>ECR-INT-0404</c>, the rest is read on. Any other
+    /// failure (5xx, authentication) is thrown as an exception: the snapshot is incomplete.
     /// </para>
     /// </remarks>
     public async Task<CurrentValuesResult> ReadCurrentAsync(
@@ -414,16 +414,16 @@ public sealed partial class PiWebApiDataSource(
         return new CurrentValuesResult(values, failures);
     }
 
-    /// <summary>Атрибута чи елемента немає.</summary>
+    /// <summary>The attribute or element does not exist.</summary>
     private const string PathNotFound = "ECR-INT-0404";
 
-    /// <summary>Чи відмова <see cref="GetAsync(string, string, string, CancellationToken)"/> — це «такого шляху немає».</summary>
+    /// <summary>Whether the failure of <see cref="GetAsync(string, string, string, CancellationToken)"/> is "no such path".</summary>
     private static bool IsNotFound(BusinessRuleException error)
         => error.Details is { } details
            && details.TryGetValue("status", out var status)
            && status is "404";
 
-    /// <summary>Одне значення відповіді <c>streams/{webId}/value</c>; без мітки часу — <c>null</c>.</summary>
+    /// <summary>One value of the <c>streams/{webId}/value</c> response; without a timestamp — <c>null</c>.</summary>
     private static SourceDataPoint? CurrentPoint(JsonElement item, string sourcePath, string? defaultUnits)
     {
         if (!item.TryGetProperty("Timestamp", out var stamp) || !stamp.TryGetDateTime(out var timestamp))
@@ -443,7 +443,7 @@ public sealed partial class PiWebApiDataSource(
             Quality(item));
     }
 
-    /// <summary>Джерело за ідентифікатором; запам'ятовується на час прогону.</summary>
+    /// <summary>Source by identifier; remembered for the duration of the run.</summary>
     private async Task<Domain.Entities.External.DataSource> SourceAsync(int dataSourceId, CancellationToken ct)
     {
         if (cached is { } known && known.Id == dataSourceId)
@@ -457,7 +457,7 @@ public sealed partial class PiWebApiDataSource(
                      $"Джерело {dataSourceId} не існує або вимкнене.",
                      new Dictionary<string, object?>
                      {
-                         // Той самий ключ, що SqlDataSource.cs/CollectionRunner.cs/
+                         // The same key as SqlDataSource.cs/CollectionRunner.cs/
                          // PiAfCatalogReader.cs/PiSqlClientDataSource.cs.
                          ["messageKey"] = "err.ECR-INT-0503.sourceMissing",
                          ["dataSourceId"] = dataSourceId.ToString(CultureInfo.InvariantCulture),
@@ -468,19 +468,19 @@ public sealed partial class PiWebApiDataSource(
 
     private Domain.Entities.External.DataSource? cached;
 
-    /// <summary>GET із ретраями на 5xx і таймаутах.</summary>
+    /// <summary>GET with retries on 5xx and timeouts.</summary>
     /// <remarks>
-    /// ⛔ 4xx не повторюється: невірний шлях або відмова в доступі від
-    /// повторення не виправляються, а лише подовжують збір на час усіх спроб.
+    /// ⛔ A 4xx is not retried: a wrong path or an access denial is not fixed
+    /// by repetition, it only lengthens the collection by the time of all attempts.
     /// </remarks>
     private Task<JsonDocument> GetAsync(
         string endpoint, string path, string secretName, CancellationToken ct)
         => GetAsync(new Uri($"{endpoint.TrimEnd('/')}/{path}"), path, secretName, ct);
 
-    /// <summary>GET до джерела: основна адреса, а при відмові ЗВ'ЯЗКУ — запасна (D-462).</summary>
+    /// <summary>GET to the source: the primary address, and on a CONNECTIVITY failure — the fallback (D-462).</summary>
     /// <remarks>
-    /// ⚠ Обидві адреси йдуть тим самим клієнтом і тим самим обробником: <c>GuardedSocketConnect</c> (заборонені
-    /// IP) і таймаут Q-250 діють на запасну так само, як на основну.
+    /// ⚠ Both addresses go through the same client and the same handler: <c>GuardedSocketConnect</c> (forbidden
+    /// IPs) and the Q-250 timeout apply to the fallback just as to the primary.
     /// </remarks>
     private Task<JsonDocument> GetAsync(
         Domain.Entities.External.DataSource source, string path, CancellationToken ct)
@@ -491,8 +491,8 @@ public sealed partial class PiWebApiDataSource(
             ct);
 
     /// <summary>
-    /// Відмова ЗВ'ЯЗКУ: мережева (без коду відповіді) або тайм-аут після всіх спроб. Код відповіді (4xx/5xx),
-    /// автентифікація й завелика відповідь — ні: сервер відповів, і інша адреса того самого PI відповіла б так само.
+    /// A CONNECTIVITY failure: network (no response code) or a timeout after all attempts. A response code (4xx/5xx),
+    /// authentication and an oversized response are not: the server answered, and another address of the same PI would answer the same way.
     /// </summary>
     internal static bool IsConnectionFailure(Exception ex) => ex switch
     {
@@ -514,20 +514,20 @@ public sealed partial class PiWebApiDataSource(
                 using var message = new HttpRequestMessage(HttpMethod.Get, uri);
                 var client = Authorize(message, secretName);
 
-                // ⛔ I1-05: ТІЛЬКИ заголовки. Типова `ResponseContentRead` буферизує ВСЕ тіло в `HttpClient` (до його
-                // `MaxResponseContentBufferSize`, 2 ГБ) ще до повернення `SendAsync` - тож межа `MaxResponseBytes`
-                // у `ReadBoundedAsync` спрацьовувала ПІСЛЯ того, як пам'ять уже вичерпано, і нічого не захищала.
-                // Тіло читається потоком там, де його міряють.
+                // ⛔ I1-05: ONLY headers. The default `ResponseContentRead` buffers the WHOLE body in `HttpClient` (up to its
+                // `MaxResponseContentBufferSize`, 2 GB) before `SendAsync` returns - so the `MaxResponseBytes` limit
+                // in `ReadBoundedAsync` fired AFTER memory was already exhausted, and protected nothing.
+                // The body is read as a stream where it is measured.
                 using var response = await client
                     .SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
 
                 if (!response.IsSuccessStatusCode)
                 {
-                    // ⛔ 401/403 — ОКРЕМИЙ вид відмови, і він не повторюється
-                    // жодного разу (`H-20`). Той самий заголовок дасть ту саму
-                    // відповідь, а прогін від цього стане повільнішим, не
-                    // успішнішим. Тип винятку тут — єдине, що не дає збирачеві
-                    // проковтнути відмову й піти в наздоганяння.
+                    // ⛔ 401/403 is a SEPARATE kind of failure, and it is not retried
+                    // even once (`H-20`). The same header will give the same
+                    // response, and the run will become slower, not
+                    // more successful. The exception type here is the only thing that keeps the collector
+                    // from swallowing the failure and going into catch-up.
                     if (Unauthorized(response.StatusCode))
                     {
                         throw new SourceAuthenticationException(
@@ -563,33 +563,33 @@ public sealed partial class PiWebApiDataSource(
             }
             catch (HttpRequestException) when (attempt < MaxAttempts)
             {
-                // Мережева відмова — саме той випадок, заради якого ретрай
-                // існує: джерело живе, між нами — комутатор.
+                // A network failure is exactly the case for which the retry
+                // exists: the source is alive, a switch is between us.
             }
             catch (TaskCanceledException) when (!ct.IsCancellationRequested && attempt < MaxAttempts)
             {
-                // Таймаут HttpClient приходить саме так; скасування ззовні —
-                // ні, і його повторювати не можна.
+                // The HttpClient timeout comes exactly this way; cancellation from outside
+                // does not, and it must not be retried.
             }
             catch (TaskCanceledException) when (!ct.IsCancellationRequested)
             {
-                // ⛔ Останню спробу теж перехоплюємо — і перетворюємо на
-                // `BusinessRuleException`, а не пускаємо `TaskCanceledException`
-                // далі (аудит 2026-09-16, §7.1). Сирий виняток минав і
+                // ⛔ The last attempt is intercepted too — and turned into
+                // `BusinessRuleException`, rather than letting `TaskCanceledException` go
+                // further (audit 2026-09-16, §7.1). The raw exception bypassed both
                 // `CollectionRunner.ReadAsync`'s `catch
-                // (OperationCanceledException) { throw; }`, і watchdog-перевірку
-                // в `RunAsync` (та дивиться лише на
-                // `watchdog.IsCancellationRequested`, який тут `false` —
-                // скасування прийшло від ВНУТРІШНЬОГО таймера HttpClient, не від
-                // watchdog). `RunAsync` кидав необробленим, `FinishRunAsync` і
-                // `WriteCoverageAsync` не викликалися НІКОЛИ — і рядок
-                // `CollectionRun` навічно лишався «Running» замість
-                // запланованого «Degraded».
+                // (OperationCanceledException) { throw; }`, and the watchdog check
+                // in `RunAsync` (which looks only at
+                // `watchdog.IsCancellationRequested`, which is `false` here —
+                // the cancellation came from HttpClient's INTERNAL timer, not from
+                // the watchdog). `RunAsync` threw it unhandled, `FinishRunAsync` and
+                // `WriteCoverageAsync` were NEVER called — and the
+                // `CollectionRun` row stayed "Running" forever instead of the
+                // planned "Degraded".
                 //
-                // ⚠ Умова `!ct.IsCancellationRequested` обов'язкова і тут: якщо
-                // скасування прийшло ЗЗОВНІ (watchdog, зупинка сервісу), воно
-                // мусить летіти як скасування — саме так збирач і відрізняє
-                // «нас зупинили» від «джерело не відповіло».
+                // ⚠ The condition `!ct.IsCancellationRequested` is mandatory here too: if
+                // the cancellation came from OUTSIDE (watchdog, service stop), it
+                // must fly as a cancellation — this is how the collector tells
+                // "we were stopped" from "the source did not answer".
                 throw new BusinessRuleException(
                     SourceUnavailable,
                     $"PI Web API не відповів на {path} за {MaxAttempts} спроб: тайм-аут запиту.",
@@ -608,9 +608,9 @@ public sealed partial class PiWebApiDataSource(
     }
 
     /// <summary>
-    /// Читає тіло відповіді не далі за <see cref="MaxResponseBytes"/>: джерело (у
-    /// тому числі підставлене адреса, SSRF) не може вичерпати пам'ять збирача
-    /// нескінченною відповіддю. Перевищення — відмова збору без повторів.
+    /// Reads the response body no further than <see cref="MaxResponseBytes"/>: a source (including
+    /// a substituted address, SSRF) cannot exhaust the collector's memory
+    /// with an endless response. Exceeding it is a collection failure without retries.
     /// </summary>
     private async Task<MemoryStream> ReadBoundedAsync(HttpResponseMessage response, string path, CancellationToken ct)
     {
@@ -656,32 +656,32 @@ public sealed partial class PiWebApiDataSource(
     }
 
     /// <summary>
-    /// Автентифікація запиту за режимом, названим у секреті джерела; повертає
-    /// клієнта, яким запит треба надіслати.
+    /// Authenticates the request by the mode named in the source's secret; returns
+    /// the client with which the request must be sent.
     /// </summary>
     /// <remarks>
-    /// ⚠ Схема — це **налаштування**, а не гілка коду (<c>P-12</c>). Як саме
-    /// автентифікується PI Web API в конкретному контурі, з коду не видно:
-    /// Kerberos, Basic і Bearer однаково правдоподібні. Помилка тут дає збору
-    /// постійний <c>401</c>.
+    /// ⚠ The scheme is a **setting**, not a code branch (<c>P-12</c>). How exactly
+    /// PI Web API authenticates in a particular environment cannot be seen from the code:
+    /// Kerberos, Basic and Bearer are equally plausible. A mistake here gives the collection
+    /// a permanent <c>401</c>.
     /// <para>
-    /// ⛔ Раніше такий <c>401</c> потрапляв у наздоганяння і прогін
-    /// <b>завершувався успішно</b> — рівно як задумано для тимчасово
-    /// недоступного джерела. Це був наш дефект (<c>H-20</c>): помилка в
-    /// налаштуванні не проявлялася як помилка. Тепер відмова в автентифікації
-    /// кидає <see cref="SourceAuthenticationException"/>, прогін стає
-    /// <c>Failed</c>, а алерт іде негайно — у кожному з трьох режимів.
+    /// ⛔ Previously such a <c>401</c> went into catch-up and the run
+    /// <b>finished successfully</b> — exactly as designed for a temporarily
+    /// unavailable source. That was our defect (<c>H-20</c>): a configuration
+    /// error did not show up as an error. Now an authentication failure
+    /// throws <see cref="SourceAuthenticationException"/>, the run becomes
+    /// <c>Failed</c>, and the alert goes out immediately — in each of the three modes.
     /// </para>
     /// <para>
-    /// Режим за значенням секрету — <see cref="PiWebApiAuthentication.ModeOf"/>:
-    /// <c>Basic …</c>, <c>Bearer …</c> (або значення без пробілу) — заголовок;
-    /// <c>Negotiate</c> або відсутній секрет — Windows-автентифікація
-    /// службового облікового запису (D-34) окремим клієнтом, чий обробник
-    /// має <c>UseDefaultCredentials</c>.
+    /// The mode by the secret value — <see cref="PiWebApiAuthentication.ModeOf"/>:
+    /// <c>Basic …</c>, <c>Bearer …</c> (or a value without a space) — a header;
+    /// <c>Negotiate</c> or a missing secret — Windows authentication of
+    /// the service account (D-34) by a separate client whose handler
+    /// has <c>UseDefaultCredentials</c>.
     /// </para>
     /// <para>
-    /// ⛔ Значення секрету не логується — ні саме, ні його довжина, ні факт
-    /// збігу (ФВ-6.11).
+    /// ⛔ The secret value is not logged — neither itself, nor its length, nor the fact
+    /// of a match (FR-6.11).
     /// </para>
     /// </remarks>
     private HttpClient Authorize(HttpRequestMessage message, string secretName)
@@ -692,13 +692,13 @@ public sealed partial class PiWebApiDataSource(
 
         if (PiWebApiAuthentication.ModeOf(secret) == PiWebApiAuthMode.Negotiate)
         {
-            // Заголовка немає: облікові дані дає ОС у відповідь на виклик 401.
+            // No header: the OS supplies the credentials in response to a 401 challenge.
             return negotiateClient ??= clients?.CreateClient(PiWebApiAuthentication.NegotiateClientName) ?? http;
         }
 
-        // ⛔ PT-5 (пентест 2026-11): секрет у заголовку не йде відкритим текстом. Збереження таку адресу вже
-        // відхиляє (`DataSourceHandlers.RequireAllowedEndpointAsync`), а ця перевірка закриває джерела, збережені
-        // РАНІШЕ: відмова до з'єднання, тип винятку — «нас не пускають» (прогін Failed, алерт одразу), бо само не мине.
+        // ⛔ PT-5 (pentest 2026-11): a secret in a header does not go in clear text. Saving already
+        // rejects such an address (`DataSourceHandlers.RequireAllowedEndpointAsync`), and this check covers sources saved
+        // EARLIER: a refusal before connecting, the exception type is "we are not let in" (run Failed, alert at once), because it will not pass by itself.
         if (message.RequestUri is { IsAbsoluteUri: true } target
             && string.Equals(target.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
             && network is not { AllowInsecureHttp: true })
@@ -718,16 +718,16 @@ public sealed partial class PiWebApiDataSource(
     private static bool Retryable(HttpStatusCode status)
         => (int)status >= 500 || status == HttpStatusCode.RequestTimeout;
 
-    /// <summary>Чи це відмова саме в автентифікації, а не в доступності.</summary>
+    /// <summary>Whether this is a refusal specifically of authentication, not of availability.</summary>
     /// <remarks>
-    /// ⚠ <c>403</c> сюди входить нарівні з <c>401</c>. Для PI Web API різниця
-    /// між «не назвався» і «назвався не тим» — це різниця в налаштуванні
-    /// службового запису, і обидва випадки лікує людина, а не повтор.
+    /// ⚠ <c>403</c> is included here on a par with <c>401</c>. For PI Web API the difference
+    /// between "did not introduce itself" and "introduced itself wrongly" is a difference in the configuration
+    /// of the service account, and both cases are cured by a person, not by a retry.
     /// </remarks>
     private static bool Unauthorized(HttpStatusCode status)
         => status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden;
 
-    /// <summary>Точки батча в одиниці ДЖЕРЕЛА (ФВ-16.10).</summary>
+    /// <summary>Batch points in the SOURCE unit (FR-16.10).</summary>
     private static ParsedPoints Points(JsonElement root, string sourcePath, string? defaultUnits)
     {
         var points = new List<SourceDataPoint>();
@@ -753,7 +753,7 @@ public sealed partial class PiWebApiDataSource(
             if (!item.TryGetProperty("Timestamp", out var stamp)
                 || !stamp.TryGetDateTime(out var timestamp))
             {
-                // ⚠ G6: нерозбірна мітка — точку не записати, але й відсутністю її не вважати.
+                // ⚠ G6: an unparseable timestamp — the point cannot be recorded, but its absence is not assumed either.
                 skipped = true;
                 continue;
             }
@@ -769,15 +769,15 @@ public sealed partial class PiWebApiDataSource(
                 Quality(item)));
         }
 
-        // ⚠ G6: відповідь лише з помилок (кожен елемент `Good: false`) — збій джерела, а не дані.
+        // ⚠ G6: a response made only of errors (every item `Good: false`) — a source failure, not data.
         return new ParsedPoints(points, MissingItems: false, Unreliable: skipped || (total > 0 && bad == total));
     }
 
-    /// <summary>Значення точки: число або текст, ніколи обидва.</summary>
+    /// <summary>Point value: a number or text, never both.</summary>
     /// <remarks>
-    /// ⚠ Цифровий стан AF (<c>{"Name":"Off","Value":0}</c>) зберігається
-    /// текстом, а не своїм числовим кодом: нуль стану «Off» у сумі за період
-    /// нічим не відрізняється від нуля вимірювання.
+    /// ⚠ An AF digital state (<c>{"Name":"Off","Value":0}</c>) is stored
+    /// as text, not as its numeric code: the zero of the state "Off" in a sum over the period
+    /// is indistinguishable from a measured zero.
     /// </remarks>
     private static (decimal? Numeric, string? Text) Value(JsonElement item)
     {
@@ -791,8 +791,8 @@ public sealed partial class PiWebApiDataSource(
             JsonValueKind.Number => value.TryGetDecimal(out var number)
                 ? (number, null)
 
-                // Число, що не вміщується в decimal, — це не число вимірювання,
-                // а маркер джерела. Округлити його означало б записати вигадку.
+                // A number that does not fit in decimal is not a measurement number,
+                // but a source marker. Rounding it would mean recording an invention.
                 : (null, value.GetRawText()),
             JsonValueKind.String => (null, value.GetString()),
             JsonValueKind.True or JsonValueKind.False => (null, value.GetRawText()),
@@ -801,7 +801,7 @@ public sealed partial class PiWebApiDataSource(
         };
     }
 
-    /// <summary>Якість у термінах джерела.</summary>
+    /// <summary>Quality in the source's terms.</summary>
     private static string Quality(JsonElement item)
     {
         var good = !item.TryGetProperty("Good", out var g) || g.ValueKind != JsonValueKind.False;
@@ -815,12 +815,12 @@ public sealed partial class PiWebApiDataSource(
             ? value.GetString()
             : null;
 
-    /// <summary>Момент у форматі ISO 8601 UTC для запиту PI Web API.</summary>
+    /// <summary>Moment in ISO 8601 UTC format for a PI Web API request.</summary>
     /// <remarks>
-    /// ⛔ Межі інтервалів у збирачі — UTC за контрактом (<c>FromUtc</c>/<c>ToUtc</c>),
-    /// але з бази можуть прийти з <c>Kind = Unspecified</c>. <c>ToUniversalTime()</c>
-    /// вважає такий момент МІСЦЕВИМ і зсуває на пояс сервера (UTC+5 у замовника),
-    /// тож конвертується лише явний <c>Local</c> (аудит 2026-10-03, L3-01).
+    /// ⛔ Interval bounds in the collector are UTC by contract (<c>FromUtc</c>/<c>ToUtc</c>),
+    /// but from the database they may come with <c>Kind = Unspecified</c>. <c>ToUniversalTime()</c>
+    /// treats such a moment as LOCAL and shifts it by the server's zone (UTC+5 at the customer),
+    /// so only an explicit <c>Local</c> is converted (audit 2026-10-03, L3-01).
     /// </remarks>
     private static string Iso(DateTime moment)
     {
