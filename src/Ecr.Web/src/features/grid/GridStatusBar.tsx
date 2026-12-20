@@ -17,6 +17,8 @@ interface GridStatusBarProps {
   readonly rows: readonly Record<string, unknown>[];
   /** Незбережені правки зрізу, ключ — `rowKey:columnCode`. */
   readonly pending?: ReadonlyMap<string, TotalsEdit>;
+  /** Сума колонки запиту за ПОКАЗАНИМИ рядками (лише при активному фільтрі): «Σ Назва: 12 of 40 shown». */
+  readonly shownSum?: { readonly header: string; readonly sum: string; readonly shown: number; readonly total: number } | null;
 }
 
 /**
@@ -58,6 +60,16 @@ function GridStatusBarView(props: GridStatusBarProps): JSX.Element {
       px="xs"
       data-testid="grid-status-bar"
     >
+      {props.shownSum !== null && props.shownSum !== undefined && (
+        <Text size="xs" c="dimmed" data-testid="grid-status-shown-sum">
+          {t('grid.query.shownSum', {
+            column: props.shownSum.header,
+            sum: formatDecimal(props.shownSum.sum) ?? props.shownSum.sum,
+            shown: props.shownSum.shown,
+            total: props.shownSum.total,
+          })}
+        </Text>
+      )}
       {stats === null ? (
         <Text size="xs" c="dimmed" data-testid="grid-status-size">
           {t('grid.status.size', { rows: props.slice.rows.length, columns: props.slice.columns.length })}
