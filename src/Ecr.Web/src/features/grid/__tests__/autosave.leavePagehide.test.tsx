@@ -13,9 +13,9 @@ import { markPendingRejected, putPendingEdit, resetPending } from '../pendingSto
 import type { PendingEdit } from '../useCellPatch';
 
 /**
- * L8-08, відповідь «Піти»: браузер питає «Покинути сторінку?» після `beforeunload`; при «Піти»
- * звичайний збір (`setTimeout 0`) не встигає, а маячка не було - правильні правки гинули. Тепер
- * маячок їде з `pagehide`, але лише ПІСЛЯ поставленого питання й без утриманих правок.
+ * L8-08, answer "Leave": the browser asks "Leave the page?" after `beforeunload`; on "Leave"
+ * the regular collection (`setTimeout 0`) does not make it, and there was no beacon - valid edits perished. Now
+ * the beacon goes from `pagehide`, but only AFTER the question was asked and without held edits.
  */
 
 const held: PendingEdit = { rowKey: 'r1', columnCode: 'C1', value: 'abc', isEmpty: false, baseVersion: 'v1' };
@@ -76,7 +76,7 @@ describe('L8-08: «Піти» - маячок із pagehide', () => {
 
     window.dispatchEvent(new Event('pagehide'));
 
-    // ⛔ Мутація: прибрати `pagehide`-слухача - маячків нуль, правильна правка гине.
+    // ⛔ Mutation: remove the `pagehide` listener - zero beacons, the valid edit perishes.
     expect(beaconCells(fetchMock)).toEqual(['r2']);
     off();
   });
@@ -91,7 +91,7 @@ describe('L8-08: «Піти» - маячок із pagehide', () => {
     vi.runAllTimers();
     expect(saved).toEqual([good]);
 
-    // ⛔ Мутація: слати маячок із самого beforeunload (як раніше пропонувалось) - тут він з'явиться.
+    // ⛔ Mutation: send the beacon from `beforeunload` itself (as was previously proposed) - it will appear here.
     expect(beacons(fetchMock)).toHaveLength(0);
     off();
   });
@@ -103,7 +103,7 @@ describe('L8-08: «Піти» - маячок із pagehide', () => {
     markPendingRejected(4, 202609, [{ edit: held, message: 'bad', scope: 'cell' }]);
 
     expect(beforeUnload().defaultPrevented).toBe(true);
-    // Збір, що спрацював поки діалог відкритий, знімає збережене зі сховища.
+    // A collection that fired while the dialog is open removes the saved items from the store.
     resetPending();
     putPendingEdit(4, 202609, held);
     markPendingRejected(4, 202609, [{ edit: held, message: 'bad', scope: 'cell' }]);
@@ -162,7 +162,7 @@ describe('L8-08: «Піти» - маячок із pagehide', () => {
     expect(beforeUnload().defaultPrevented).toBe(true);
     window.dispatchEvent(new Event('pagehide'));
 
-    // r1 летить (стара версія в кеші) - його не чіпаємо; r2 їде.
+    // r1 is in flight (old version in the cache) - we do not touch it; r2 goes.
     expect(beaconCells(fetchMock)).toEqual(['r2']);
   });
 

@@ -9,13 +9,13 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * AN-28 / L8-03: Ctrl+Z, Ctrl+Y і Ctrl+V у ВІДКРИТОМУ редакторі комірки
- * належать полю редактора, а не сітці.
+ * AN-28 / L8-03: Ctrl+Z, Ctrl+Y and Ctrl+V in an OPEN cell editor
+ * belong to the editor field, not to the grid.
  *
- * Дефект: `onKeyDown`/`onPaste` на обгортці сітки не розрізняли, що подія
- * спливла з `<input>` редактора (light DOM RevoGrid). Ctrl+Z у редакторі
- * комірки B скасовував і одразу зберігав останню правку комірки A; Ctrl+V
- * вставляв буфер пакетом у якір замість поля.
+ * Defect: `onKeyDown`/`onPaste` on the grid wrapper did not distinguish that the event
+ * bubbled from the editor `<input>` (RevoGrid's light DOM). Ctrl+Z in the editor
+ * of cell B undid and immediately saved the last edit of cell A; Ctrl+V
+ * pasted the buffer as a batch into the anchor instead of the field.
  */
 
 vi.mock('@revolist/react-datagrid', () => ({
@@ -139,7 +139,7 @@ async function wait(ms: number): Promise<void> {
   });
 }
 
-/** Одна збережена правка: PATCH пішов, історія має що скасовувати. */
+/** One saved edit: PATCH went out, history has something to undo. */
 async function oneSavedEdit(): Promise<void> {
   mockServer();
   show();

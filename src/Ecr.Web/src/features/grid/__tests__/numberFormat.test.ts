@@ -9,14 +9,14 @@ import { columnTotals, totalsRow } from '../gridTotals';
 import { auditValueText } from '@/features/audit/auditValue';
 
 /**
- * Баг людини 02.11 (живий стенд, документ 8 «Stationary Equipment», 202609):
- * числові комірки показувались `3.0000000000000000` і `1.000000000000…`.
+ * Human's bug 02.11 (live stand, document 8 "Stationary Equipment", 202609):
+ * numeric cells were shown as `3.0000000000000000` and `1.000000000000…`.
  *
- * Причина: колонки імпорту Land мають `scale = 16` (`decimal(38,16)`, точність
- * СХОВИЩА), виходи методологій — 12; показ доповнював нулями до `scale` як до
- * формату комірки. Тепер доповнення — лише для `scale ≤ MaxPaddedScale`
- * (`displayPaddingOf`), одним правилом для сітки, підсумків, журналу аркуша й
- * аудиту.
+ * Cause: Land import columns have `scale = 16` (`decimal(38,16)`, STORAGE
+ * precision), methodology outputs - 12; the display padded with zeros to `scale` as to a
+ * cell format. Now padding is only for `scale <= MaxPaddedScale`
+ * (`displayPaddingOf`), one rule for the grid, totals, sheet journal and
+ * audit.
  */
 
 const Stored = '3.0000000000000000';
@@ -59,7 +59,7 @@ function slice(cells: Record<string, unknown>, columns: ColumnDto[]): TableSlice
 
 const noRequiredInput = { blocked: new Map<string, string>(), warning: new Map<string, string>() };
 
-/** Текст, який намалює шаблон комірки сітки (і рядка підсумків — той самий шаблон). */
+/** Text that the grid cell template will draw (and the totals row - the same template). */
 function shownByGrid(data: TableSliceDto, value: unknown): string {
   const found = gridColumns(data, false, NoLocalFlags, {}, noRequiredInput).find((c) => c.prop === 'C1');
   if (found === undefined || typeof found.cellTemplate !== 'function') throw new Error('Немає шаблону C1');
@@ -85,7 +85,7 @@ describe('Number format: масштаб сховища не доповнює н�
     expect(cellDisplay(Stored, column({ scale: 2 }))).toBe('3.00');
     expect(cellDisplay('1.5', column({ scale: 4 }))).toBe('1.5000');
     expect(cellDisplay('1.5', column({ scale: 6 }))).toBe('1.500000');
-    // Довший за масштаб дріб не ріжеться (U-05).
+    // A fraction longer than the scale is not cut (U-05).
     expect(cellDisplay('1.23456', column({ scale: 2 }))).toBe('1.23456');
   });
 

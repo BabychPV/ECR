@@ -9,10 +9,10 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * AN-39 / L8-05: ярлики Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z / Ctrl+S — за фізичною
- * клавішею (`event.code`), а не за `event.key`: кирилиця, CapsLock і Shift
- * міняли `key`, і undo/redo/save мовчали (Ctrl+S віддавався браузеру).
- * AltGr (Ctrl+Alt) — друкований символ, не ярлик (T4-07).
+ * AN-39 / L8-05: shortcuts Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z / Ctrl+S - by the physical
+ * key (`event.code`), not by `event.key`: Cyrillic, CapsLock and Shift
+ * changed `key`, and undo/redo/save stayed silent (Ctrl+S was handed to the browser).
+ * AltGr (Ctrl+Alt) is a printable character, not a shortcut (T4-07).
  */
 
 vi.mock('@revolist/react-datagrid', () => ({
@@ -136,27 +136,27 @@ describe('L8-05: ярлики за event.code', () => {
     await wait(900);
     expect(patches).toEqual([{ baseVersion: 'v1', value: 5 }]);
 
-    // AltGr+Z (польська «ż»): друкований символ — не undo.
+    // AltGr+Z (Polish "ż"): a printable character - not undo.
     fireEvent.keyDown(grid, { key: 'ż', code: 'KeyZ', ctrlKey: true, altKey: true });
     await wait(100);
     expect(patches).toHaveLength(1);
 
-    // Кирилиця: key = «я», фізична клавіша Z.
+    // Cyrillic: key = "я", physical key Z.
     fireEvent.keyDown(grid, { key: 'я', code: 'KeyZ', ctrlKey: true });
     await wait(100);
     expect(patches[1]).toEqual({ baseVersion: 'v2', value: 1 });
 
-    // Ctrl+Shift+Z: key = «Z» (велика) — redo.
+    // Ctrl+Shift+Z: key = "Z" (uppercase) - redo.
     fireEvent.keyDown(grid, { key: 'Z', code: 'KeyZ', ctrlKey: true, shiftKey: true });
     await wait(100);
     expect(patches[2]).toEqual({ baseVersion: 'v3', value: 5 });
 
-    // CapsLock + Ctrl+Z: key = «Z» без Shift — undo.
+    // CapsLock + Ctrl+Z: key = "Z" without Shift - undo.
     fireEvent.keyDown(grid, { key: 'Z', code: 'KeyZ', ctrlKey: true });
     await wait(100);
     expect(patches[3]).toEqual({ baseVersion: 'v4', value: 1 });
 
-    // Кирилиця: Ctrl+Н (клавіша Y) — redo.
+    // Cyrillic: Ctrl+Н (key Y) - redo.
     fireEvent.keyDown(grid, { key: 'н', code: 'KeyY', ctrlKey: true });
     await wait(100);
     expect(patches[4]).toEqual({ baseVersion: 'v5', value: 5 });
@@ -177,13 +177,13 @@ describe('L8-05: ярлики за event.code', () => {
     await wait(900);
     expect(patches).toHaveLength(1);
 
-    // Ctrl+Z у ПОЛІ редактора - не undo сітки й не гаситься.
+    // Ctrl+Z in the editor FIELD - not grid undo and not suppressed.
     const notPrevented = fireEvent.keyDown(screen.getByTestId('editor-input'), { key: 'я', code: 'KeyZ', ctrlKey: true });
     await wait(100);
     expect(notPrevented).toBe(true);
     expect(patches).toHaveLength(1);
 
-    // uk: Z -> «я», Y -> «н», S -> «і»; kz: S -> «ы».
+    // uk: Z -> "я", Y -> "н", S -> "і"; kz: S -> "ы".
     fireEvent.keyDown(grid, { key: 'я', code: 'KeyZ', ctrlKey: true });
     await wait(100);
     expect(patches).toHaveLength(2);

@@ -2,9 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { calcErrorCause, calcErrorHint, calcErrorOf, type CellCalcError } from '@/features/grid/calcError';
 
 /**
- * ✎ C-1 (D-475): позначка помилки формули в сітці — стан із `slice.calcErrors`, причина й час словами.
+ * ✎ C-1 (D-475): formula error marker in the grid - state from `slice.calcErrors`, reason and time in words.
  *
- * ⚠ Каталог у тестах не завантажено — `t` дає позначений ключ `⟦ключ⟧`.
+ * ⚠ The catalog is not loaded in tests - `t` returns the marked key `⟦key⟧`.
  */
 
 const Since = '2026-11-11T10:00:00Z';

@@ -9,9 +9,9 @@ import { pendingSlice, resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * F6-03: вставка з Excel, більша за таблицю, обрізається — але людині кажуть,
- * скільки рядків і колонок не вмістилося. Доти — мовчки: «вставилося», а дві
- * третини даних не введено.
+ * F6-03: an Excel paste larger than the table is clipped, but the person is told
+ * how many rows and columns did not fit. Until then it was silent: "pasted", and two
+ * thirds of the data were not entered.
  */
 vi.mock('@/features/grid/autosave', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/grid/autosave')>();
@@ -91,7 +91,7 @@ function show(): void {
 }
 
 async function paste(text: string): Promise<void> {
-  // ⚠ Якір без виділення — кут таблиці (`r1:C1`).
+  // ⚠ The anchor without selection is the corner of the table (`r1:C1`).
   await act(async () => {
     fireEvent.paste(screen.getByTestId('revogrid-stub'), { clipboardData: { getData: () => text } });
     await Promise.resolve();
@@ -109,7 +109,7 @@ describe('DocumentGrid: вставка, більша за таблицю (F6-03)
   it('рядок і колонка не вмістилися — вставлено те, що влізло, і сказано, скільки відкинуто', async () => {
     show();
     await screen.findByTestId('revogrid-stub');
-    // Дочекатися зрізу: без нього вставці нема куди лягти.
+    // Wait for the slice: without it the paste has nowhere to land.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
@@ -117,7 +117,7 @@ describe('DocumentGrid: вставка, більша за таблицю (F6-03)
     await paste('1\t2\t3\n4\t5\t6\n7\t8\t9\n');
 
     expect([...pendingSlice(1, 202609).keys()].sort()).toEqual(['r1:C1', 'r1:C2', 'r2:C1', 'r2:C2']);
-    // ⛔ Мутація: прибрати попередження в `onPaste` — тут жодного виклику.
+    // ⛔ Mutation: remove the warning in `onPaste` and there are no calls here.
     const shown = vi.mocked(showWarning).mock.calls.map(([message]) => String(message));
     expect(shown).toHaveLength(1);
     expect(shown[0]).toContain('grid.pasteClipped');

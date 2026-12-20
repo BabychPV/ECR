@@ -10,16 +10,16 @@ import { pendingSlice, resetPending, subscribePending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * Вставка й Undo/Redo — тим самим шляхом, що й звичайна правка (продовження `V-01`).
+ * Paste and Undo/Redo go the same way as an ordinary edit (continuation of `V-01`).
  *
- * ⛔ Доти обидва шляхи будували патч ПОВЗ сховище правок: відхилена вставка
- * показувала причину, але без маркера комірки й «Retry save», і зникала з
- * перезавантаженням; невдалий undo зникав так само. Тепер правки спершу
- * лягають у сховище: успіх їх знімає, відмова — тримає (маркер, Retry, не
- * блокує інших), минущий збій — лишає незбереженими для повтору.
+ * ⛔ Until then both paths built the patch BYPASSING the edit store: a rejected paste
+ * showed the reason but without the cell marker and "Retry save", and vanished on
+ * reload; a failed undo vanished the same way. Now edits first
+ * go into the store: success removes them, refusal keeps them (marker, Retry, does not
+ * block others), a transient failure leaves them unsaved for retry.
  *
- * ⚠ Мок-сервер той самий, що в `DocumentGrid.rejectedCellBlocking.test.tsx`:
- * нечислове в `C1` — відмова пакета цілком.
+ * ⚠ The mock server is the same as in `DocumentGrid.rejectedCellBlocking.test.tsx`:
+ * a non-numeric value in `C1` rejects the whole package.
  */
 
 type CellProps = { class?: string; title?: string; 'data-cell-state'?: string };
@@ -126,10 +126,10 @@ interface SentCell {
   value: unknown;
 }
 
-/** Кожен PATCH: що в ньому було і що відповів «сервер». */
+/** Each PATCH: what it contained and what the "server" answered. */
 const patches: { cells: SentCell[]; status: number }[] = [];
 
-/** Примусові відповіді наступним PATCH (5xx — минущий збій). */
+/** Forced responses for the next PATCH (5xx is a transient failure). */
 const forced: number[] = [];
 
 function cellsOf(body: string): SentCell[] {
@@ -161,8 +161,8 @@ function mockServer(): void {
           );
         }
 
-        // ⛔ Як справжній `CellValueReader`: нечислове в `Int` — відмова ВСЬОГО
-        // пакета, без часткового застосування.
+        // ⛔ Like the real `CellValueReader`: a non-numeric value in `Int` rejects the WHOLE
+        // package, with no partial application.
         const bad = cells.find((cell) => cell.columnCode === 'C1' && typeof cell.value !== 'number');
         if (bad !== undefined) {
           patches.push({ cells, status: 422 });
@@ -231,7 +231,7 @@ async function wait(ms: number): Promise<void> {
   });
 }
 
-/** Дебаунс 500 мс + оберт до мок-сервера. */
+/** Debounce of 500 ms + a round trip to the mock server. */
 const passDebounce = (): Promise<void> => wait(900);
 
 
@@ -243,7 +243,7 @@ afterEach(() => {
 });
 
 function paste(text: string): void {
-  // ⚠ Якір вставки без виділення — кут таблиці, тобто `r1:C1`.
+  // ⚠ The paste anchor without selection is the corner of the table, i.e. `r1:C1`.
   fireEvent.paste(screen.getByTestId('revogrid-stub'), {
     clipboardData: { getData: () => text },
   });
@@ -273,10 +273,10 @@ describe('вставка й Undo/Redo зберігаються через схо
   });
 
   it('вставка блоку лягає в сховище ОДНИМ записом, а не комірка за коміркою', async () => {
-    // ⛔ Поштучний `putPendingEdit` у `saveThroughStore` копіював увесь зріз і
-    // сповіщав підписників на КОЖНУ комірку: 30 000 комірок з Excel —
-    // квадратична робота в синхронному `onPaste`. Рахуємо сповіщення рівно на
-    // час самої вставки: блок 2×2 має дати одне, а не чотири.
+    // ⛔ Per-item `putPendingEdit` in `saveThroughStore` copied the whole slice and
+    // notified subscribers for EACH cell: 30,000 cells from Excel meant
+    // quadratic work in the synchronous `onPaste`. We count notifications exactly for
+    // the paste itself: a 2×2 block must give one, not four.
     mockServer();
     show();
     await screen.findByTestId('revogrid-stub');
@@ -321,7 +321,7 @@ describe('вставка й Undo/Redo зберігаються через схо
     expect(patches[1]?.status).toBe(500);
     expect(patches[1]?.cells).toEqual([{ rowKey: 'r1', columnCode: 'C2', value: 2 }]);
 
-    // ⛔ Доти тут було порожньо: скасування зникало без сліду.
+    // ⛔ Until then this was empty: the cancellation vanished without a trace.
     expect(pendingSlice(Table, Period).get('r1:C2')?.value).toBe(2);
 
     fireEvent.click(await screen.findByRole('button', { name: /grid\.retrySave/ }));
@@ -340,13 +340,13 @@ describe('вставка й Undo/Redo зберігаються через схо
     fireEvent.click(screen.getByRole('button', { name: 'edit-good' }));
     await passDebounce();
 
-    // Ще одна правка C2 і одразу Ctrl+Z — до спрацювання дебаунсу.
+    // Another edit of C2 and immediately Ctrl+Z, before the debounce fires.
     fireEvent.click(screen.getByRole('button', { name: 'edit-other-row' }));
     fireEvent.keyDown(grid, { key: 'z', ctrlKey: true });
     await passDebounce();
 
-    // ⛔ Доти незбережена `r2:C2 = 8` лишалась у сховищі й їхала наступним
-    // автозбереженням поверх скасування. Тепер сховище несе значення undo.
+    // ⛔ Until then the unsaved `r2:C2 = 8` stayed in the store and went with the next
+    // autosave on top of the cancellation. Now the store carries the undo value.
     const last = patches.at(-1);
     expect(last?.cells).toEqual([{ rowKey: 'r2', columnCode: 'C2', value: 2 }]);
     expect(pendingSlice(Table, Period).size).toBe(0);

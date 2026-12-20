@@ -1,7 +1,7 @@
 import type { RequiredInputCell } from '@/api/client';
 
-// ✎ doc-header-1366-4: окремий малий модуль, щоб сітка не тягла статично весь `requiredInputsAlert` (бюджет PSS-20).
-/** Вимоги без повторів (рядок + колонка), методології злито. */
+// ✎ doc-header-1366-4: a separate small module so the grid does not statically pull in all of `requiredInputsAlert` (budget PSS-20).
+/** Requirements without repeats (row + column), methodologies merged. */
 export function dedupeRequiredInputs(cells: readonly RequiredInputCell[]): RequiredInputCell[] {
   const byCell = new Map<string, RequiredInputCell>();
   for (const cell of cells) {

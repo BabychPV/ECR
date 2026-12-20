@@ -1,17 +1,17 @@
 import type { PatchCellsResponse } from '@/api/types';
 
 /**
- * Зауваження `Warning`/`Info`, які сервер повертає в УСПІШНІЙ відповіді
- * `PATCH` комірок (`PatchCellsResponse.validation`, R-B3).
+ * `Warning`/`Info` issues that the server returns in a SUCCESSFUL response
+ * to a cell `PATCH` (`PatchCellsResponse.validation`, R-B3).
  *
- * ⛔ До цього сітка брала з `validation` лише `ECR-CALC-0437` (обов'язкові
- * вхідні колонки), а решту відкидала мовчки: правило рівня `Warning` чи
- * `Info` спрацьовувало, запис проходив — і оператор про зауваження не
- * дізнавався до перевірки документа.
+ * ⛔ Until now the grid took from `validation` only `ECR-CALC-0437` (required
+ * input columns) and silently dropped the rest: a `Warning`- or
+ * `Info`-level rule fired, the write went through - and the operator did not learn about the issue
+ * until the document check.
  *
- * ⚠ Як і `requiredInputWarnings`, зауваження живуть по РЯДКАХ: новий патч
- * замінює зауваження своїх рядків і рівня таблиці (`rowKey = null`), а чужих
- * рядків не чіпає.
+ * ⚠ Like `requiredInputWarnings`, the issues live per ROW: a new patch
+ * replaces the issues of its own rows and the table level (`rowKey = null`), and does not touch other
+ * rows.
  */
 export interface PatchNotice {
   readonly rowKey: string | null;
@@ -21,7 +21,7 @@ export interface PatchNotice {
   readonly message: string;
 }
 
-/** Коди, які сітка показує власним блоком (`requiredInputWarnings`). */
+/** Codes the grid shows in its own block (`requiredInputWarnings`). */
 const OwnBlockRuleCodes = new Set(['ECR-CALC-0437']);
 
 export function mergePatchNotices(

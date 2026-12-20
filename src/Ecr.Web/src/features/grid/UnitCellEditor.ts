@@ -3,15 +3,15 @@ import { t } from '@/shared/i18n';
 import { createListCellEditor, type ListOption } from './listCellEditor';
 
 /**
- * Редактор комірки `CellDataType.Unit` — вибір одиниці з довідника (`R-01`).
+ * Cell editor `CellDataType.Unit`: choosing a unit from the registry (`R-01`).
  *
- * ⛔ Доти окремого редактора в `Unit` не було зовсім: звичайне текстове поле, у
- * яке оператор набирав `kg`, а сервер відмовляв «expects the identifier» —
- * комірка зберігає ІДЕНТИФІКАТОР одиниці (`ValueUnitId`), і знати його людина
- * не зобов'язана. Тепер це той самий редактор-список, що й у `Lookup`
- * (`listCellEditor.ts`): код одиниці, розмірність підказкою, пошук за обома.
+ * ⛔ Until then `Unit` had no separate editor at all: an ordinary text field into
+ * which the operator typed `kg`, and the server refused "expects the identifier":
+ * the cell stores the unit IDENTIFIER (`ValueUnitId`), and a person is not
+ * obliged to know it. Now it is the same list editor as in `Lookup`
+ * (`listCellEditor.ts`): unit code, dimension as a hint, search by both.
  *
- * ⚠ `null` — перелік одиниць ще їде: «завантаження», а не порожній список.
+ * ⚠ `null` means the unit list is still on its way: "loading", not an empty list.
  */
 export function createUnitCellEditor(units: readonly UnitRef[] | null) {
   return createListCellEditor(
@@ -20,7 +20,7 @@ export function createUnitCellEditor(units: readonly UnitRef[] | null) {
   );
 }
 
-/** Варіанти вибору одиниці: «очистити» плюс по одному на одиницю. */
+/** Unit choice options: "clear" plus one per unit. */
 function unitOptionsOf(units: readonly UnitRef[]): readonly ListOption[] {
   const known = optionsCache.get(units);
   if (known !== undefined) return known;
@@ -37,10 +37,10 @@ function unitOptionsOf(units: readonly UnitRef[]): readonly ListOption[] {
 const optionsCache = new WeakMap<readonly UnitRef[], readonly ListOption[]>();
 
 /**
- * Показ одиниці поза редагуванням — її код (`kg`), а не ідентифікатор.
+ * Display of the unit outside editing: its code (`kg`), not the identifier.
  *
- * ⚠ Одиниці, якої в переліку немає (перелік ще не приїхав, одиницю видалили),
- * показується те, що лежить у комірці: дані є, і ховати їх не можна.
+ * ⚠ For a unit that is not in the list (the list has not arrived yet, the unit was deleted)
+ * what lies in the cell is shown: the data exists, and it must not be hidden.
  */
 export function unitCellDisplay(value: unknown, units: readonly UnitRef[]): string {
   if (value === null || value === undefined || value === '') return '';
@@ -52,17 +52,17 @@ export function unitCellDisplay(value: unknown, units: readonly UnitRef[]): stri
 }
 
 /**
- * Ідентифікатор одиниці за її кодом — для вставки з Excel, де в комірці
- * стоїть `kg`, а не номер (`R-01`).
+ * Unit identifier by its code, for paste from Excel, where the cell
+ * holds `kg`, not a number (`R-01`).
  *
- * @returns `null` — такої одиниці немає; тоді значення їде як є і вирішує
- * сервер (`422`).
+ * @returns `null` means there is no such unit; then the value goes as is and the
+ * server decides (`422`).
  */
 export function unitIdOfCode(text: string, units: readonly UnitRef[]): number | null {
   const wanted = text.trim().toLowerCase();
   if (wanted.length === 0) return null;
 
-  // ⛔ C1-03: індекс на масив одиниць, а не `find` на кожну вставлену комірку. Перший збіг виграє, як і раніше.
+  // ⛔ C1-03: an index over the unit array, not `find` for every pasted cell. The first match wins, as before.
   return idByCodeIndexOf(units).get(wanted) ?? null;
 }
 
