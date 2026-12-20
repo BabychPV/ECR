@@ -3,29 +3,29 @@ import { flushSync } from 'react-dom';
 import { TextInput, type TextInputProps } from '@mantine/core';
 import { expandExponentInput, formatDecimalReadable, ReadableSignificantDigits } from '@/shared/format/number';
 
-/** Вирівнювання і табличні цифри — одне правило для всіх числових полів. */
+/** Alignment and tabular digits - one rule for all numeric fields. */
 const NumericInputStyles = { input: { textAlign: 'end' as const, fontVariantNumeric: 'tabular-nums' } };
 
 export interface DecimalInputProps extends Omit<TextInputProps, 'value' | 'onChange' | 'inputMode'> {
-  /** Збережений рядок `decimal` (повна точність) або те, що набрав користувач. */
+  /** The stored `decimal` string (full precision) or what the user typed. */
   readonly value: string;
-  /** Новий текст поля — як набрано; розбір і нормалізація лишаються викликачеві. */
+  /** New field text - as typed; parsing and normalization stay with the caller. */
   readonly onValueChange: (next: string) => void;
-  /** Значущих цифр у поданні без фокуса. */
+  /** Significant digits in the non-focused display. */
   readonly significant?: number;
 }
 
 /**
- * Поле десяткового (людина 25.11, LIVE): без фокуса — читабельне подання (`formatDecimalReadable`: без хвостових
- * нулів, ≤ 7 значущих, крихітні — `4.013E-13`), точне значення — у підказці; на фокусі — збережений рядок ПОВНІСТЮ,
- * для правки. Незмінене значення лишається тим самим рядком (подання не торкається `value`), тож на сервер не йде
- * округлене.
+ * Decimal field (human 25.11, LIVE): unfocused - a readable display (`formatDecimalReadable`: no trailing
+ * zeros, ≤ 7 significant digits, tiny ones - `4.013E-13`), the exact value in the hint; focused - the stored string IN FULL,
+ * for editing. An unchanged value stays the same string (the display does not touch `value`), so no
+ * rounded one goes to the server.
  *
- * ⚠ Нечислове (помилка вводу) показується як є і на фокусі, і без нього — щоб помилку було видно.
+ * ⚠ A non-numeric value (input error) is shown as is both focused and unfocused - so the error is visible.
  *
- * ✎ 25.11 (картка number-format-consistent): у полі вводу тисячі НЕ групуються ніколи (`'never'`) і експоненти немає;
- * набране в експоненті (`1e-9`) на blur розгортається в той самий десятковий (`0.000000001`, зсув коми без `Number`) і
- * йде викликачеві через `onValueChange` — розбір викликача бачить звичайне число.
+ * ✎ 25.11 (card number-format-consistent): in the input field thousands are NEVER grouped (`'never'`) and there is no exponent;
+ * what was typed in exponent form (`1e-9`) is expanded on blur into the same decimal (`0.000000001`, decimal shift without `Number`) and
+ * goes to the caller via `onValueChange` - the caller's parsing sees an ordinary number.
  */
 export function DecimalInput({
   value,
@@ -56,8 +56,8 @@ export function DecimalInput({
       data-rounded={!focused && hint !== undefined ? '' : undefined}
       styles={NumericInputStyles}
       onFocus={(event) => {
-        // ⚠ Текст поля на фокусі ЗМІНЮЄТЬСЯ (подання → повний рядок): синхронно, і тоді виділити весь — інакше каретка
-        // стояла б у випадковому місці іншого рядка, а набране злилося б із ним (e2e: «97.000…96.5»).
+        // ⚠ The field text on focus CHANGES (display → full string): synchronously, and then select all - otherwise the caret
+        // would sit at a random place of the other string, and what was typed would merge with it (e2e: «97.000…96.5»).
         const differs = readable !== null && readable.text !== value;
         flushSync(() => setFocused(true));
         if (differs && !readOnly) event.currentTarget.select();

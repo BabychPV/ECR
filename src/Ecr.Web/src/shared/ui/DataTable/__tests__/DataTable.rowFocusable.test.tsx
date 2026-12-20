@@ -5,9 +5,9 @@ import { DataTable } from '@/shared/ui/DataTable/DataTable';
 import type { DataTableColumn } from '@/shared/ui/DataTable/types';
 
 /**
- * PUI-1: рядок із `onRowClick` відкривається з клавіатури, лише коли екран просить `rowFocusable`.
- * Мутаційний доказ (вручну, відновлено): прибрати перевірку `event.target !== event.currentTarget` - тест про вкладену
- * кнопку червоний; прибрати `tabIndex` - тест про Tab червоний.
+ * PUI-1: a row with `onRowClick` opens from the keyboard only when the screen asks for `rowFocusable`.
+ * Mutation proof (manual, restored): remove the `event.target !== event.currentTarget` check - the test about the nested
+ * button is red; remove `tabIndex` - the test about Tab is red.
  */
 afterEach(() => cleanup());
 

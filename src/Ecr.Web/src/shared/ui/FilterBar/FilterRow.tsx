@@ -2,54 +2,54 @@ import { createContext, useContext, type JSX, type ReactNode } from 'react';
 import { Group, rem, type GroupProps, type MantineSize } from '@mantine/core';
 
 /**
- * Будова ОДНОГО ряду фільтрів — спільна для всіх панелей фільтрів застосунку
- * (Documents, журнал змін, «Consistency issues», задачі, рядки інтерфейсу,
- * події джерел тощо).
+ * Structure of ONE filter row — shared by all filter panels of the app
+ * (Documents, change log, "Consistency issues", tasks, UI strings,
+ * source events, etc.).
  *
- * ⛔ Чому окремий компонент, а не `<Group align="end">` на кожній сторінці.
- * Поле з підписом вище за прапорець, перемикач і кнопку «Clear filters»
- * без підпису. Вирівняні за НИЖНЬОЮ межею, вони стоять «на підлозі» поля, а
- * не на його середній лінії: прапорець і перемикач нижчі за поле, тож їхній
- * текст опинявся нижче за текст у полі (живий стенд, 2026-10-06: «Late edits
- * only», «Clear filters», «Unresolved only» — «не в строці»). Кожна сторінка
- * латала це по-своєму — `mb="xs"`, `mt="lg"`, `align="flex-start"` — і жодна
- * латка не збігалася з іншою.
+ * ⛔ Why a separate component, not `<Group align="end">` on each page.
+ * A field with a label is taller than a checkbox, a switch and the "Clear filters" button
+ * without a label. Aligned by the BOTTOM edge, they stand "on the floor" of the field, not
+ * on its middle line: the checkbox and switch are shorter than the field, so their
+ * text ended up lower than the text in the field (live stand, 2026-10-06: "Late edits
+ * only", "Clear filters", "Unresolved only" — "not in line"). Each page
+ * patched this its own way — `mb="xs"`, `mt="lg"`, `align="flex-start"` — and no
+ * patch matched another.
  *
- * Правило тут одне:
- *  1. ряд — `align="flex-end"`: нижні межі полів на одній лінії, хоч би який
- *     підпис над ними;
- *  2. усе, що НЕ є полем із підписом (прапорець, перемикач, кнопка скидання,
- *     лічильник, значок), іде в `<FilterInline>` — коробку рівно ВИСОТОЮ ПОЛЯ
- *     цього ряду з вмістом по центру. Тоді середня лінія прапорця збігається з
- *     середньою лінією тексту в полі за будь-якого розміру шрифту.
+ * There is one rule here:
+ *  1. the row is `align="flex-end"`: the bottom edges of fields are on one line, whatever
+ *     label is above them;
+ *  2. everything that is NOT a field with a label (checkbox, switch, reset button,
+ *     counter, badge) goes into `<FilterInline>` — a box exactly the FIELD HEIGHT
+ *     of this row with content centered. Then the checkbox's middle line coincides with
+ *     the middle line of the text in the field at any font size.
  *
- * ⚠ Видимого `description` під полем у ряду бути не повинно: воно опускає
- * нижню межу саме цього поля, і ряд знову розсувається. Пояснення — під рядом
- * (`FilterHints`), а в полі — приховане для ока (`readerOnlyDescription`).
+ * ⚠ There must be no visible `description` under a field in the row: it lowers
+ * the bottom edge of that very field, and the row is pushed apart again. Explanations are under the row
+ * (`FilterHints`), and in the field they are hidden from the eye (`readerOnlyDescription`).
  */
 
-/** Розмір полів ряду — від нього залежить висота `FilterInline`. */
+/** Field size of the row — `FilterInline` height depends on it. */
 type FilterRowSize = Extract<MantineSize, 'xs' | 'sm' | 'md'>;
 
 /**
- * Висота поля Mantine за розміром, у пікселях макета (`--input-height-*` у
+ * Mantine field height by size, in mockup pixels (`--input-height-*` in
  * `@mantine/core/styles.css`: 30 / 36 / 42).
  *
- * ⚠ Числом, а не `var(--input-height-xs)`: ця змінна визначена лише на самому
- * полі, а не на `:root`, і поза полем дорівнювала б нулю.
+ * ⚠ As a number, not `var(--input-height-xs)`: this variable is defined only on the
+ * field itself, not on `:root`, and outside the field it would equal zero.
  */
 const InputHeights: Readonly<Record<FilterRowSize, number>> = { xs: 30, sm: 36, md: 42 };
 
 const FilterRowSizeContext = createContext<FilterRowSize>('xs');
 
 export interface FilterRowProps extends Omit<GroupProps, 'align' | 'children'> {
-  /** Розмір полів ряду; за замовчуванням — `xs`, як у більшості панелей. */
+  /** Field size of the row; default — `xs`, as in most panels. */
   readonly size?: FilterRowSize | undefined;
 
   readonly children?: ReactNode;
 }
 
-/** Ряд фільтрів: поля, прапорці, кнопка скидання — в одну лінію. */
+/** Filter row: fields, checkboxes, reset button — in one line. */
 export function FilterRow({ size = 'xs', gap = 'xs', wrap = 'wrap', children, ...rest }: FilterRowProps): JSX.Element {
   return (
     <FilterRowSizeContext.Provider value={size}>
@@ -61,8 +61,8 @@ export function FilterRow({ size = 'xs', gap = 'xs', wrap = 'wrap', children, ..
 }
 
 /**
- * Елемент ряду без підпису над собою (прапорець, перемикач, кнопка, лічильник):
- * висотою поля ряду, вміст — по центру.
+ * A row element without a label above it (checkbox, switch, button, counter):
+ * the height of the row's field, content centered.
  */
 export function FilterInline({
   children,

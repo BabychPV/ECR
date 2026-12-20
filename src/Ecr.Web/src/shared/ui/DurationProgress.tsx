@@ -2,25 +2,25 @@ import type { JSX } from 'react';
 import { Group, Loader, Text } from '@mantine/core';
 import type { DurationPhase } from './useDurationIndicator';
 
-/** Властивості показу прогресу. */
+/** Properties of the progress display. */
 interface DurationProgressProps {
-  /** Фаза з `useDurationIndicator`. */
+  /** Phase from `useDurationIndicator`. */
   phase: DurationPhase;
-  /** Що саме триває — уже перекладений текст (`t('…')`). */
+  /** What exactly is in progress - an already translated text (`t('…')`). */
   label: string;
 }
 
 /**
- * Прогрес із текстом для дій `1–10 с` (`ФВ-14.26`).
+ * Progress with text for `1–10 s` actions (`FV-14.26`).
  *
- * Показується лише у фазі `progress`; у `none` і `inline` не займає місця —
- * там достатньо стану самого елемента керування.
+ * Shown only in the `progress` phase; in `none` and `inline` it takes no space -
+ * the state of the control itself is enough there.
  *
- * ⚠ Відсотка тут немає свідомо: синхронний запит не повідомляє, скільки
- * лишилось, а вигаданий відсоток бреше. Справжній прогрес (`ФВ-14.8`) — у
- * фонових задачах («Мої задачі»).
+ * ⚠ There is deliberately no percentage here: a synchronous request does not report how much
+ * is left, and an invented percentage lies. Real progress (`FV-14.8`) is in
+ * background tasks («My tasks»).
  *
- * ⚠ `role="status"`: текст оголошується читалкою, не перехоплюючи фокус.
+ * ⚠ `role="status"`: the text is announced by the screen reader without stealing focus.
  */
 export function DurationProgress({ phase, label }: DurationProgressProps): JSX.Element | null {
   if (phase !== 'progress') return null;
