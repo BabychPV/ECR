@@ -10,7 +10,7 @@ public static class DependencyInjection
     /// <remarks>
     /// ⚠ Both transports are ALWAYS registered, and the choice between them is
     /// <c>ext.DataSource.Transport</c>, i.e. a setting, not a code branch
-    /// (FV-11.2). Registering "the one that is needed" would mean that changing a
+    /// (FR-11.2). Registering "the one that is needed" would mean that changing a
     /// source in configuration requires a rebuild.
     ///
     /// ⛔ <c>IExternalDataSink</c> is never registered - it does not exist

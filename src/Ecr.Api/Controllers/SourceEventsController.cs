@@ -105,7 +105,7 @@ public sealed class SourceEventsController(
     /// <summary>
     /// "Fetch from PI now": queues synchronization of the entity's events. Right <c>Integration.Manage</c>.
     /// </summary>
-    /// <param name="id">Event template entity.</param>
+    /// <param name="id">Сутність-шаблон подій.</param>
     /// <param name="body">
     /// D-464: confirm the mass deletion of events that disappeared in PI, blocked by the "full reconciliation" limit
     /// (<c>max(10, 20 %)</c>, at most 200 per mapping, all rows of the window — always; <c>JobStatus.eventRemovalBlocked</c>
@@ -114,7 +114,7 @@ public sealed class SourceEventsController(
     /// only when there are no more candidates. An empty body — an ordinary sync. Same right, the trace is in the structural change log
     /// (<c>SourceEventRemovalConfirmed</c>).
     /// </param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="ct">Скасування.</param>
     /// <remarks>
     /// A repeated press merges with a job that is already waiting or running (target <c>source-events-e{id}</c>) — the same
     /// job as the scheduled one; a confirmed one has its own target <c>source-events-e{id}-confirm</c>. No active

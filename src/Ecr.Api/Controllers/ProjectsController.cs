@@ -77,7 +77,7 @@ public sealed class ProjectsController(
     }
 
     /// <summary>
-    /// B74 P3 (D-576): detaches a template from the project. Right: same as attaching.
+    /// B74 P3 (D-576): від'єднує шаблон від проєкту. Право — як приєднання.
     /// </summary>
     /// <remarks>
     /// <c>404 ECR-TMPL-0404 templateNotInProject</c>; <c>409 ECR-PRD-0409</c>: <c>templateHasDocuments</c> (the count in
@@ -215,9 +215,9 @@ public sealed class ProjectsController(
     /// Approval route of the project. Right <c>Project.Manage</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ A response is always returned: "no route" is a configuration state, not an
-    /// error, and `404` would force the client to distinguish it from "no project"
-    /// by the same code.
+    /// ⚠ Відповідь є завжди: «маршруту немає» — стан налаштування, а не
+    /// помилка, і `404` змусив би клієнт розрізняти його від «проєкту немає»
+    /// за тим самим кодом.
     /// </remarks>
     [HttpGet("{id:int}/approval-route")]
     [ProducesResponseType<Ecr.Application.Workflow.ApprovalRouteDto>(StatusCodes.Status200OK)]
@@ -232,12 +232,12 @@ public sealed class ProjectsController(
     /// Replaces the approval route of the project. Right <c>Project.Manage</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ Replacement is by a SET of steps, not an item-by-item edit: a route is a
-    /// sequence, and "change the third step" means changing what comes after
-    /// it.
+    /// ⛔ Заміна НАБОРОМ кроків, а не поштучна правка: маршрут — це
+    /// послідовність, і «змінити третій крок» означає змінити те, після чого
+    /// він іде.
     ///
-    /// ⚠ An empty set REMOVES the route, and approval reverts to
-    /// single-stage. Without this, a route created by mistake would stay forever.
+    /// ⚠ Порожній набір ПРИБИРАЄ маршрут, і затвердження повертається до
+    /// одноетапного. Без цього маршрут, заведений помилково, лишався б назавжди.
     /// </remarks>
     [HttpPut("{id:int}/approval-route")]
     [ProducesResponseType<Contracts.AffectedStepsResponse>(StatusCodes.Status200OK)]
@@ -305,8 +305,8 @@ public sealed class ProjectsController(
     /// Activates the project. Right <c>Project.Manage</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ Without this route a project stays a draft forever, periods are not
-    /// opened and the system accepts no value (`A7-25`).
+    /// ⛔ Без цього маршруту проєкт лишається чернеткою назавжди, періоди не
+    /// відкриваються і система не приймає жодного значення (`A7-25`).
     /// </remarks>
     [HttpPost("{id:int}/activate")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -584,7 +584,7 @@ public sealed class ProjectsController(
     /// Add to each period the number of unsubmitted sheets (<c>notSubmittedSheets</c>, UI-33); without the flag the field is
     /// <c>null</c>. A reader who has sheet-hiding tools gets <c>null</c> even with the flag.
     /// </param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("{id:int}/periods")]
     [ProducesResponseType<Ecr.Application.Periods.Dto.PeriodCalendarDto>(StatusCodes.Status200OK)]
     // ⚠ S17: an invisible project is 404, like a nonexistent one.
@@ -612,8 +612,8 @@ public sealed record ChangeDocumentAccessModeRequest(Ecr.Domain.Enums.DocumentAc
 /// <param name="Code">Project code.</param>
 /// <param name="NameL10n">Name in the catalog languages.</param>
 /// <param name="TimeZoneId">
-/// Site time zone — an IANA identifier (`Asia/Atyrau`). Required; not changed after
-/// a period is opened. A Windows identifier or an offset —
+/// Пояс майданчика — ідентифікатор IANA (`Asia/Atyrau`). Обов'язковий; після
+/// відкриття періоду не змінюється. Windows-ідентифікатор або зсув —
 /// `ECR-CFG-4221`.
 /// </param>
 /// <param name="PeriodKind">Periodicity.</param>
@@ -633,7 +633,7 @@ public sealed record ChangeDocumentAccessModeRequest(Ecr.Domain.Enums.DocumentAc
 /// ✎ AC-35: document access mode; the owner mode by default. An explicit <c>Legacy</c> requires <c>Security.ManageRoles</c>.
 /// </param>
 /// <param name="ExcludeFromSources">
-/// ✎ no-hardcode-templates PR6: project documents are not a data source for other templates (the golden-test project).
+/// ✎ no-hardcode-templates PR6: документи проєкту не є джерелом даних для інших шаблонів (проєкт золотих тестів).
 /// </param>
 /// <remarks>
 /// ⚠ The last four fields were added beyond the <c>05h</c> form: without a template version
@@ -659,10 +659,10 @@ public sealed record CreateProjectRequest(
 /// <param name="TemplateVersionId">Template version — with it the template joins the project (new documents are created from it).</param>
 public sealed record AttachProjectTemplateRequest(int TemplateVersionId);
 
-/// <summary>Request to replace the approval route.</summary>
+/// <summary>Запит на заміну маршруту погодження.</summary>
 /// <param name="RoleIds">
-/// Step roles in order of passage; an empty set removes the route and
-/// returns single-stage approval.
+/// Ролі кроків у порядку проходження; порожній набір прибирає маршрут і
+/// повертає одноетапне затвердження.
 /// </param>
 public sealed record ReplaceApprovalRouteRequest(IReadOnlyList<int> RoleIds);
 

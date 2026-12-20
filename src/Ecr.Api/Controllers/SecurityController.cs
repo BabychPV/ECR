@@ -43,9 +43,9 @@ public sealed class SecurityController(
     ICurrentUser currentUser) : ControllerBase
 {
     /// <summary>
-    /// Where the roles of the caller's OWN account came from (or did not). Requires no right.
+    /// Звідки взялися (або не взялися) ролі ВЛАСНОГО запису. Права не потребує.
     /// </summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ The endpoint exists because a role model failure on a live domain
     /// <b>is indistinguishable from a healthy system</b>: a person signs in, sees
@@ -89,7 +89,7 @@ public sealed class SecurityController(
     /// Breakdown "resource → resulting level → which grant of which role gave it" (FR-6.16, D-220).
     /// Right <c>Security.ManageUsers</c>.
     /// </summary>
-    /// <param name="id">Account whose access we explain.</param>
+    /// <param name="id">Обліковий запис, доступ якого пояснюємо.</param>
     /// <param name="resource">
     /// Resource: <c>Registry:{id}</c>, <c>Project:{id}</c>, <c>Sheet:{id}</c>, <c>Table:{id}</c> or <c>Column:{id}</c>.
     /// </param>
@@ -122,10 +122,10 @@ public sealed class SecurityController(
     /// Right <c>Security.ManageRoles</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ Before this route the client composed the list of rights as the intersection of
-    /// what is already declared in existing roles: a right with no holder could not be
-    /// assigned to ANYONE — the role creation form simply did not show it
-    /// (directive No. 11, track T2, `#19`).
+    /// ⛔ До появи цього маршруту клієнт складав перелік прав перетином того,
+    /// що вже оголошено в наявних ролях: право без жодного носія не можна було
+    /// призначити НІКОМУ — форма створення ролі його просто не показувала
+    /// (директива №11, трек T2, `#19`).
     /// </remarks>
     [HttpGet("permissions")]
     [ProducesResponseType<IReadOnlyList<Ecr.Application.Security.PermissionCatalogItem>>(StatusCodes.Status200OK)]
@@ -149,7 +149,7 @@ public sealed class SecurityController(
     /// <summary>
     /// Clones a role: a new code and a copy of the set of rights. Right <c>Security.ManageRoles</c>.
     /// </summary>
-    /// <remarks>⚠ Grants and assignments are not copied — only rights.</remarks>
+    /// <remarks>⚠ Гранти й призначення не копіюються — лише права.</remarks>
     [HttpPost("roles/{id:int}/clone")]
     [ProducesResponseType<Contracts.RoleIdResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -201,10 +201,10 @@ public sealed class SecurityController(
     /// Resource grants of a role. Right <c>Security.ManageRoles</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ Without these two routes the system shows data to NOBODY (`A7-22`):
-    /// access to a project, sheet or table requires a grant, and there was
-    /// nothing to create a grant with. Rights answer the question "what can a person do", grants —
-    /// "on what exactly"; without the second answer the first opens nothing.
+    /// ⛔ Без цих двох маршрутів система не показує даних НІКОМУ (`A7-22`):
+    /// доступ до проєкту, аркуша чи таблиці вимагає гранта, а створити грант
+    /// не було чим. Права відповідають на питання «що людина вміє», гранти —
+    /// «до чого саме»; без другої відповіді перша нічого не відкриває.
     ///
     /// ⚠ The set version is in the <c>ETag</c> header (the body stays an array so as
     /// not to break existing consumers); it is returned in <c>If-Match</c> on
@@ -227,7 +227,7 @@ public sealed class SecurityController(
     /// Code and name of all projects — for issuing grants and the scope of a role
     /// assignment (FR-6.14). Right <c>Security.ManageRoles</c> or <c>Security.ManageUsers</c>.
     /// </summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ D-207 item 2 (human decision 2026-09-29, option B): a security
     /// administrator without project grants saw no project and could not issue
@@ -248,7 +248,7 @@ public sealed class SecurityController(
     /// scope of a role assignment by sheets (D-214). Right
     /// <c>Security.ManageRoles</c> or <c>Security.ManageUsers</c>.
     /// </summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Only the sheet identity — no tables, columns or data; the same
     /// boundary as in <c>GET /security/projects</c>. Deleted sheets are excluded.
@@ -263,9 +263,9 @@ public sealed class SecurityController(
     /// Replaces a role's whole grant set. Right <c>Security.ManageRoles</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ Exactly a set replacement, not an edit one by one: grants are the answer to the
-    /// question "what does the role cover", and it must be visible at a glance.
-    /// Partial edits leave a state in which the source of access cannot be reconstructed.
+    /// ⚠ Саме заміна набору, а не правка по одному: гранти — це відповідь на
+    /// питання «що покриває роль», і вона має бути видима одним поглядом.
+    /// Часткові правки лишають стан, у якому джерело доступу не відновлюється.
     ///
     /// ⛔ <c>If-Match</c> with the <c>ETag</c> of the <c>GET</c> response: the set was changed
     /// after reading — <c>409 ECR-SEC-0409</c> (the current version in
@@ -413,13 +413,13 @@ public sealed class SecurityController(
     /// Replaces a user's set of roles. Right <c>Security.ManageUsers</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ There was no way at all to assign a role to an existing user:
-    /// roles were issued only at creation, and the creation form sent
-    /// an empty list. The account came out looking functional and
-    /// actually powerless.
+    /// ⛔ Способу призначити роль наявному користувачеві не існувало взагалі:
+    /// ролі видавалися лише при створенні, а форма створення надсилала
+    /// порожній перелік. Обліковий запис виходив працездатним на вигляд і
+    /// безправним насправді.
     ///
-    /// ⚠ Replacement by a SET, not "add/remove": the set of roles is
-    /// the person's authority, and it must be seen in full.
+    /// ⚠ Заміна НАБОРОМ, а не «додати/прибрати»: набір ролей і є
+    /// повноваженнями людини, і бачити його треба цілком.
     /// </remarks>
     [HttpPut("users/{id:int}/roles")]
     [ProducesResponseType<Contracts.AffectedRolesResponse>(StatusCodes.Status200OK)]
@@ -446,8 +446,8 @@ public sealed class SecurityController(
     /// <c>NotificationJob</c> always received an empty list of recipients —
     /// notifications (<c>FR-12</c>) reached nobody.
     ///
-    /// ⚠ An empty address ALSO CLEARS the alerts flag: a flag without an email
-    /// would look like a configured recipient to whom nothing is sent.
+    /// ⚠ Порожня адреса ЗНІМАЄ і прапорець алертів: прапорець без пошти
+    /// виглядав би як налаштований адресат, якому нічого не надсилається.
     /// </remarks>
     [HttpPut("users/{id:int}/email")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -466,9 +466,9 @@ public sealed class SecurityController(
     /// Enables or disables receiving alerts. Right <c>Security.ManageUsers</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ Alert recipients are data, not configuration (`D-125`): a list in
-    /// environment variables would have to be changed by a deployment every time someone goes
-    /// on vacation.
+    /// ⚠ Адресати алертів — дані, а не конфігурація (`D-125`): перелік у
+    /// змінних оточення довелося б міняти розгортанням щоразу, коли хтось іде
+    /// у відпустку.
     /// </remarks>
     [HttpPut("users/{id:int}/alerts")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -762,15 +762,15 @@ public sealed record CorrectWindowsSidRequest(string Sid);
 /// <summary>Request to replace a user's set of roles.</summary>
 /// <param name="RoleCodes">Role codes; an empty set removes all.</param>
 /// <param name="Validity">
-/// Validity limits by role code (FR-6.16) — a substitution for the vacation period; a code
-/// without an entry here or a missing dictionary altogether — the role is indefinite, as
-/// before (compatible with clients that do not know this field).
+/// Межі чинності за кодом ролі (ФВ-6.16) — підміна на час відпустки; код
+/// без запису тут або відсутній словник узагалі — роль безстрокова, як і
+/// раніше (сумісно з клієнтами, які про це поле не знають).
 /// </param>
 /// <param name="Scopes">
-/// Scopes by role code (FR-6.14): the role applies only in the listed
-/// projects. Field absent — the scopes of existing assignments are PRESERVED (a client
-/// that does not know about it does not widen the role to all projects); passed —
-/// a role without an entry in it applies in all projects.
+/// Області дії за кодом ролі (ФВ-6.14): роль діє лише в перелічених
+/// проєктах. Поле відсутнє — області наявних призначень ЗБЕРІГАЮТЬСЯ (клієнт,
+/// що про нього не знає, не розширює роль до всіх проєктів); передано —
+/// роль без запису в ньому діє в усіх проєктах.
 /// </param>
 public sealed record ReplaceUserRolesRequest(
     IReadOnlyList<string> RoleCodes,

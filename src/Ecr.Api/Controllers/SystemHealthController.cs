@@ -31,7 +31,7 @@ public sealed class SystemHealthController(
     /// <summary>
     /// Version, start time, environment, notification transport, log folder. Right <c>System.ViewHealth</c>.
     /// </summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("facts")]
     [ProducesResponseType<SystemFactsResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -61,7 +61,7 @@ public sealed class SystemHealthController(
     /// <summary>
     /// Ready-made command for the DBA to create the next partitions. Right <c>System.ViewHealth</c>.
     /// </summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ TEXT only (<c>D15-12</c>): the application does not execute DDL (<c>D-66</c>).
     /// </remarks>
@@ -73,10 +73,10 @@ public sealed class SystemHealthController(
         => Content(await partitionScript.HandleAsync(ct).ConfigureAwait(false), "text/plain");
 
     /// <summary>
-    /// ✎ access-gaps AC-19: transfers with a disabled issuer (not in force per R7) — a counter and a list of up to 200. Right
+    /// ✎ access-gaps AC-19: передачі з вимкненим видавцем (за R7 не діють) — лічильник і перелік до 200. Право
     /// <c>System.ViewHealth</c>.
     /// </summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("orphaned-edit-assignments")]
     [ProducesResponseType<Ecr.Application.Documents.EditAssignments.OrphanedEditAssignmentsDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -87,7 +87,7 @@ public sealed class SystemHealthController(
     /// ✎ access-gaps AC-19: rebind all such transfers (in batches of up to 200) to the document owners; a disabled owner —
     /// skipped. Right <c>Document.AdministerAll</c>; each is an audit event <c>EditAssignmentIssuerReassigned</c>.
     /// </summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPost("orphaned-edit-assignments/reassign")]
     [ProducesResponseType<Ecr.Application.Documents.EditAssignments.OrphanedReassignResultDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

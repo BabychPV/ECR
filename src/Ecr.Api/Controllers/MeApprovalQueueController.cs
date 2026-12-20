@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>"For approval": sheets awaiting a decision by the current user (FV-12.5).</summary>
+/// <summary>"For approval": sheets awaiting a decision by the current user (FR-12.5).</summary>
 [ApiController]
 [Route("api/v1/me/approval-queue")]
 [Authorize]

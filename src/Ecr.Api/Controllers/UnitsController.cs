@@ -80,9 +80,9 @@ public sealed class UnitsController(
     /// <summary>List of units with their dimensions.</summary>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// The dimension is returned together with the unit: without it the client cannot
-    /// verify anything — neither that a conversion is possible, nor that
-    /// the quantities are compatible (FR-16.2).
+    /// Розмірність віддається разом із одиницею: без неї клієнт не може
+    /// перевірити нічого — ні того, що конверсія можлива, ні того, що
+    /// величини сумісні (ФВ-16.2).
     /// </remarks>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<UnitRef>>(StatusCodes.Status200OK)]
@@ -90,8 +90,8 @@ public sealed class UnitsController(
         => Ok(await list.HandleAsync(ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Creates a new derived unit (UI audit, lane 4: until then no path
-    /// available to a person existed — `Uom.EditCatalog`).
+    /// Заводить нову похідну одиницю (UI-аудит, lane 4: доти жоден шлях,
+    /// доступний людині, не існував — `Uom.EditCatalog`).
     /// </summary>
     /// <param name="request">Code, symbol, name, dimension, coefficients.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -130,7 +130,7 @@ public sealed class UnitsController(
     }
 
     /// <summary>
-    /// Converts a value between units.
+    /// Конвертує значення між одиницями.
     /// </summary>
     /// <param name="request">Value and unit codes.</param>
     /// <param name="ct">Cancellation token.</param>

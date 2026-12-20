@@ -103,7 +103,7 @@ public sealed class UiStringsController(
     /// the routing rules; there is no language with such a code — a language code is
     /// <c>char(2..5)</c> of the registry.
     /// </remarks>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("coverage")]
     [Authorize]
     [ProducesResponseType<UiStringCoverageResponse>(StatusCodes.Status200OK)]
@@ -111,7 +111,7 @@ public sealed class UiStringsController(
         => Ok(await coverage.HandleAsync(ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Administrative list of a language's strings **without fallback**. Permission
+    /// Адміністративний перелік рядків мови **без fallback**. Право
     /// <c>System.ManageLocalization</c>.
     /// </summary>
     /// <remarks>
@@ -131,7 +131,7 @@ public sealed class UiStringsController(
             .HandleAsync(string.IsNullOrWhiteSpace(lang) ? UiStringResolver.DefaultLanguage : lang, missingOnly, ct)
             .ConfigureAwait(false));
 
-    /// <summary>Strings catalog for a language.</summary>
+    /// <summary>Каталог рядків для мови.</summary>
     /// <remarks>
     /// Each scope has its **own** <c>ETag = revision</c>; on
     /// <c>If-None-Match</c> with a match — <c>304</c>. A missing translation

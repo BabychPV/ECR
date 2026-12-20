@@ -31,7 +31,7 @@ public sealed class SourceObjectsController(SourceObjectCatalogHandler handler) 
         => Ok(await handler.ColumnsAsync(id, kind, name, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// First rows of a view (newest first by the Start role column) or of a custom RTQP query; nothing is stored.
+    /// Перші рядки вʼюхи (від найновішого за колонкою ролі Start) чи власного запиту RTQP; нічого не зберігається.
     /// </summary>
     /// <param name="id">Source.</param>
     /// <param name="request">View or query, row count, window.</param>
@@ -46,7 +46,7 @@ public sealed class SourceObjectsController(SourceObjectCatalogHandler handler) 
         => Ok(await handler.PreviewAsync(id, request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// ✎ all1217-pi-data-flow: full AF hierarchy paths of an element (element names repeat — the path distinguishes them).
+    /// ✎ all1217-pi-data-flow: повні шляхи ієрархії AF елемента (імена елементів повторюються — шлях їх розрізняє).
     /// </summary>
     /// <param name="id">Source.</param>
     /// <param name="elementId">Element (<c>ID</c> from the catalog, the <c>?element=</c> node).</param>

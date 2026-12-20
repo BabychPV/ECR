@@ -15,7 +15,7 @@ namespace Ecr.Api.Controllers;
 /// CALCULATION sees only the published (<c>GET /methodologies</c>), because calculating
 /// with a draft is never allowed. Reading for EDITING sees drafts
 /// (<c>GET /methodologies/{id}/versions</c>), because only they can be edited
-/// (FV-9.15). Merging them into one route with a flag would mean that one
+/// (FR-9.15). Merging them into one route with a flag would mean that one
 /// careless filter change lets an unfinished version into the report numbers.
 /// </remarks>
 [ApiController]
@@ -405,7 +405,7 @@ public sealed class MethodologiesController(
     /// source modes: the constructor sets <c>Legacy</c>/<c>Actual</c>, the clone
     /// carries over, there was no third way. So <c>NumericMode.Strict</c>
     /// could not be enabled in principle - even though it is what distinguishes
-    /// <c>null</c> from a silent zero on division by zero (FV-9.14).
+    /// <c>null</c> from a silent zero on division by zero (FR-9.14).
     ///
     /// ⚠ The first two modes silently change ALL numbers of a version without changing a single
     /// formula. That is why they are mandatory in the publication diff (<c>D-78</c>), and the change itself
@@ -565,9 +565,9 @@ public sealed class MethodologiesController(
     /// <param name="request">Reason for the change and effective date.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ <b>The most dangerous operation in the system</b> (FV-9.6): it silently changes
-    /// the numbers in forms already submitted. Therefore mandatory are: a reason for the change (FV-14.7)
-    /// and a green test (FV-9.12, otherwise <c>ECR-CALC-0422</c>). Who publishes
+    /// ⚠ <b>The most dangerous operation in the system</b> (FR-9.6): it silently changes
+    /// the numbers in forms already submitted. Therefore mandatory are: a reason for the change (FR-14.7)
+    /// and a green test (FR-9.12, otherwise <c>ECR-CALC-0422</c>). Who publishes
     /// is decided only by the right <c>Calculation.Publish</c>: the version author publishes it
     /// themselves (<c>D-440</c>, four-eyes cancelled).
     /// </remarks>
@@ -620,7 +620,7 @@ public sealed class MethodologiesController(
 }
 
 /// <summary>Request to publish a methodology version.</summary>
-/// <param name="ChangeReason">Reason for the change; required and non-empty (FV-14.7).</param>
+/// <param name="ChangeReason">Reason for the change; required and non-empty (FR-14.7).</param>
 /// <param name="EffectiveFrom">
 /// Дата набуття чинності. Обов'язкова: без неї невідомо, які періоди рахувати
 /// цією версією, а які — попередньою.
@@ -672,7 +672,7 @@ public sealed record CreateMethodologyRequest(
 /// table. ⚠ Not an expression: the methodology dialect has no cell references
 /// (<c>Q-026</c>).
 /// </param>
-/// <param name="Priority">Lower value - higher priority; the first match wins (FV-13.4).</param>
+/// <param name="Priority">Lower value - higher priority; the first match wins (FR-13.4).</param>
 /// <param name="IsActive">A disabled rule takes part neither in matching nor in the coverage matrix.</param>
 public sealed record SaveMethodologyRuleRequest(string MatchJson, int Priority, bool IsActive);
 
@@ -706,10 +706,10 @@ public sealed record SaveMethodologyTestCaseRequest(
 /// <summary>Запит на зміну режимів обчислення версії-чернетки.</summary>
 /// <param name="NumericMode">
 /// Arithmetic: <c>Legacy</c> reproduces the numbers of the current system, <c>Strict</c>
-/// returns <c>null</c> where that one silently gave zero (FV-9.9, FV-9.14).
+/// returns <c>null</c> where that one silently gave zero (FR-9.9, FR-9.14).
 /// </param>
-/// <param name="CalendarMode">Source of period duration (FV-16.11).</param>
-/// <param name="TraceLevel">Calculation journal volume (FV-9.13).</param>
+/// <param name="CalendarMode">Source of period duration (FR-16.11).</param>
+/// <param name="TraceLevel">Calculation journal volume (FR-9.13).</param>
 public sealed record SetMethodologyModesRequest(
     NumericMode NumericMode, CalendarMode CalendarMode, TraceLevel TraceLevel);
 

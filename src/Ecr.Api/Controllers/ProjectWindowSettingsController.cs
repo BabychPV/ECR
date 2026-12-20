@@ -22,8 +22,8 @@ public sealed class ProjectWindowSettingsController(ProjectWindowSettingsHandler
         => Ok(await handlers.GetAsync(ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Preview: "as in the system" projects whose windows will shift (year not ended), those whose current number will become
-    /// their own (year ended), and templates that block the change (wider than the new window of their project).
+    /// Попередній перегляд: проєкти «як у системі», вікна яких зсунуться (рік не завершився), ті, чинне число яких стане
+    /// власним (рік завершився), і шаблони, що блокують зміну (ширші за нове вікно свого проєкту).
     /// </summary>
     /// <param name="request">New values.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -34,8 +34,8 @@ public sealed class ProjectWindowSettingsController(ProjectWindowSettingsHandler
         => Ok(await handlers.PreviewAsync(request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Saves with a reason; "as in the system" projects with an ended year get the current number as their own. A template wider
-    /// than the new window of its project returns 409 with a list. Period states are not maintained here — the states job does that.
+    /// Зберігає з причиною; проєкти «як у системі» із завершеним роком отримують чинне число як власне. Шаблон, ширший
+    /// за нове вікно свого проєкту, — 409 з переліком. Станів періодів не веде — це робить задача станів.
     /// </summary>
     /// <param name="request">New values and reason.</param>
     /// <param name="ct">Cancellation token.</param>

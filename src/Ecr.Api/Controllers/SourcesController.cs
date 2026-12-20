@@ -37,9 +37,9 @@ public sealed class SourcesController(
     /// <param name="request">New state.</param>
     /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⚠ A disabled entity is not collected by the schedule, the button, or the sync of events, a registry or a calculation stream, and is not
-    /// counted in the source health gaps; the schedule stays in the database and returns on enabling. Repeating the same
-    /// state — no write (idempotent). The change is written to the structural change log.
+    /// ⚠ Вимкнена сутність не збирається ні розкладом, ні кнопкою, ні синком подій, довідника чи потоку розрахунку, і не
+    /// рахується у прогалинах здоров'я джерел; розклад лишається в базі й повертається ввімкненням. Повтор того самого
+    /// стану — без запису (ідемпотентно). Зміна пишеться в журнал структурних змін.
     /// </remarks>
     [HttpPut("{id:int}/active")]
     [ProducesResponseType<Ecr.Application.Sources.SourceEntityDto>(StatusCodes.Status200OK)]
@@ -257,10 +257,10 @@ public sealed class SourcesController(
     /// List of collection entities. Right <c>Integration.View</c> or <c>Integration.Manage</c> (D9).
     /// </summary>
     /// <remarks>
-    /// ⚠ The oldest uncovered gap is returned together with each entity.
-    /// The sign of integration health is the coverage log, not silence (INT-3.3):
-    /// a source that successfully returns zero points every night and a source that returns
-    /// data look the same in the list of runs.
+    /// ⚠ Разом із кожною сутністю віддається найстаріша непокрита прогалина.
+    /// Ознака здоров'я інтеграції — журнал покриття, а не тиша (ІНТ-3.3):
+    /// джерело, яке щоночі успішно віддає нуль точок, і джерело, яке віддає
+    /// дані, у переліку прогонів виглядають однаково.
     /// </remarks>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<Ecr.Application.Ports.SourceEntityStatus>>(StatusCodes.Status200OK)]
@@ -271,9 +271,9 @@ public sealed class SourcesController(
     /// Starts collection for a source entity. Right <c>Integration.Manage</c>.
     /// </summary>
     /// <remarks>
-    /// Collection is idempotent by the natural key: re-running the same
-    /// range does not duplicate data (FR-11.3). A source refusal is not an operation failure:
-    /// the range goes to catch-up, and the run finishes successfully.
+    /// Збір ідемпотентний за природним ключем: повторний запуск того самого
+    /// діапазону не дублює даних (ФВ-11.3). Відмова джерела — не збій операції:
+    /// діапазон іде в catch-up, а прогін завершується успішно.
     /// </remarks>
     [HttpPost("{id:int}/collect")]
     [ProducesResponseType<Contracts.JobAcceptedResponse>(StatusCodes.Status202Accepted)]
@@ -304,10 +304,10 @@ public sealed class SourcesController(
     /// <param name="toUtc">Window end; <c>null</c> — "now".</param>
     /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⛔ The response carries not only the links that matched but also the **gaps**: a source
-    /// field that fits nowhere; a mapping for which the source has no
-    /// row at all; a document column with nothing behind it. A preview of successful
-    /// links alone would answer a question nobody asks.
+    /// ⛔ Відповідь несе не лише зв'язки, що зійшлися, а й **розриви**: поле
+    /// джерела, яке не лягає нікуди; мапінг, під який у джерелі немає жодного
+    /// рядка; колонку документа, за якою не стоїть нічого. Перегляд самих лише
+    /// успішних зв'язків відповідав би на питання, якого ніхто не ставить.
     ///
     /// ⚠ The real rows are what has already been collected (<c>ext.RawDataPoint</c>), not
     /// a live read from the source: the preview must not fail together with the network to

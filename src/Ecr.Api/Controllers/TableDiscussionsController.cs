@@ -29,7 +29,7 @@ public sealed class TableDiscussionsController(
     TableDiscussionQueries queries,
     TableDiscussionCommands commands) : ControllerBase
 {
-    /// <summary>Summary of the chats of all document tables in one request (counters and "unread").</summary>
+    /// <summary>Підсумок чатів усіх таблиць документа одним запитом (лічильники й «непрочитано»).</summary>
     /// <remarks>
     /// Returns only tables the user sees and where there are messages. <c>404 ECR-DOC-0404</c> — the document is invisible.
     /// Each row carries the chat <c>revision</c> (grows on new/edit/delete). The response carries an <c>ETag</c> from all
@@ -130,7 +130,7 @@ public sealed class TableDiscussionsController(
         return created ? StatusCode(StatusCodes.Status201Created, message) : Ok(message);
     }
 
-    /// <summary>Editing one's own message within 15 minutes after creation.</summary>
+    /// <summary>Правка свого повідомлення впродовж 15 хвилин після створення.</summary>
     /// <remarks>
     /// <c>403 ECR-ACCS-0403</c> (<c>discussionEditForbidden</c>) — the message is someone else's; <c>422 ECR-REQ-0422</c>
     /// (<c>discussionEditWindowClosed</c>) — the window is closed, (<c>discussionMessageDeleted</c>) — already deleted,

@@ -32,9 +32,9 @@ public sealed class PublicController(
     /// <summary>Product version, languages and available sign-in methods.</summary>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ The action accepts NO parameter — no path, no query string, no body.
-    /// This is the proof that the response cannot depend on the user name:
-    /// it has nowhere to take it from.
+    /// ⚠ Дія не приймає ЖОДНОГО параметра — ні шляху, ні рядка запиту, ні тіла.
+    /// Це і є доказ того, що відповідь не може залежати від імені користувача:
+    /// їй нізвідки його взяти.
     /// </remarks>
     [HttpGet("bootstrap")]
     [AllowAnonymous]

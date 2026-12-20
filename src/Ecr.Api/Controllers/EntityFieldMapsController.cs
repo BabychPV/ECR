@@ -90,7 +90,7 @@ public sealed class EntityFieldMapsController(
         => Ok(await pause.HandleAsync(id, paused: false, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Accepts a new source unit (<c>FV-16.9</c>). Right <c>Integration.Manage</c>.
+    /// Accepts a new source unit (<c>FR-16.9</c>). Right <c>Integration.Manage</c>.
     /// </summary>
     /// <param name="id">Mapping.</param>
     /// <param name="request">The unit the source returns now.</param>
@@ -140,7 +140,7 @@ public sealed class EntityFieldMapsController(
     }
 }
 
-/// <summary>Request to accept a source unit change (<c>FV-16.9</c>).</summary>
+/// <summary>Request to accept a source unit change (<c>FR-16.9</c>).</summary>
 /// <param name="SourceUnitId">
 /// The reference-book unit the source returns now; <c>null</c> - the one the collection noticed
 /// (<c>pendingSourceUnitChange.actualUnitId</c>).
@@ -155,7 +155,7 @@ public sealed record AcceptSourceUnitChangeRequest(int? SourceUnitId);
 /// <param name="TargetRegistryFieldDefId">
 /// Поле реєстру-ціль; обов'язкове для <see cref="FieldTargetKind.RegistryField"/>.
 /// </param>
-/// <param name="SourceUnitId">SOURCE unit (FV-16.9); <c>null</c> - dimensionless.</param>
+/// <param name="SourceUnitId">SOURCE unit (FR-16.9); <c>null</c> - dimensionless.</param>
 /// <param name="TargetUnitId">Unit in which the value is stored in ECR; <c>null</c> - dimensionless.</param>
 /// <param name="TargetRowKey">Destination row (<c>D-118</c>); <c>null</c> - not materialized.</param>
 /// <param name="Aggregation">How period points are collapsed; required together with <paramref name="TargetRowKey"/>.</param>

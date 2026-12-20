@@ -50,9 +50,9 @@ public sealed class TemplatesController(
     /// Template card together with the dependents counter. Permission <c>Template.View</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ The counter travels HERE, not through a separate endpoint. Archiving without it is
-    /// a blind decision: "stop offering" looks safe until you
-    /// see that the template already has seven projects and four hundred documents.
+    /// ⛔ Лічильник їде ТУТ, а не окремим ендпоінтом. Архівування без нього —
+    /// рішення наосліп: «більше не пропонувати» виглядає безпечно, доки не
+    /// видно, що на шаблоні вже сім проєктів і чотири сотні документів.
     /// </remarks>
     [HttpGet("{id:int}")]
     [ProducesResponseType<Ecr.Application.Ports.TemplateCard>(StatusCodes.Status200OK)]
@@ -163,9 +163,9 @@ public sealed class TemplatesController(
     /// Permission <c>Template.View</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ BR-07: the template list (`/admin/templates`) read versions with a SEPARATE
-    /// request for EACH row (N+1 on the client) — a performance gap confirmed on 2026-09-25.
-    /// Here it is one request for the whole visible list.
+    /// ⛔ BR-07: перелік шаблонів (`/admin/templates`) читав версії ОКРЕМИМ
+    /// запитом на КОЖЕН рядок (N+1 на клієнті) — підтверджений 2026-09-25
+    /// пробіл продуктивності. Тут — один запит на весь видимий перелік.
     ///
     /// ⚠ Repeated <c>ids=</c>, not comma-separated — the same pattern as already
     /// in <c>GET /api/v1/methodologies?ids=</c> (`RD-06`, the standard ASP.NET
@@ -206,7 +206,7 @@ public sealed record CreateTemplateRequest(string Code, IReadOnlyDictionary<stri
 /// <param name="NameL10n">Name in the catalog languages; at least one non-empty.</param>
 public sealed record RenameTemplateRequest(IReadOnlyDictionary<string, string> NameL10n);
 
-/// <summary>✎ B151 / P-1129-ACCESS (AC-7): request for the template's documents-per-project limit.</summary>
+/// <summary>✎ B151 / P-1129-ACCESS (AC-7): запит на ліміт документів шаблону на проєкт.</summary>
 /// <param name="SingleDocumentPerProject">
 /// ⚠ DEPRECATED (one more release): <c>true</c> — one template document per project; <c>false</c> — no limit. Applies only when
 /// <paramref name="MaxDocumentsPerProject"/> is not passed.

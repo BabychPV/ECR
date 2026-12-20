@@ -193,7 +193,7 @@ public sealed class StyleMapper
     /// </summary>
     public const byte MaxPaddedScale = 6;
 
-    /// <summary>Applies the conditional formatting result (FV-2.6/2.7) to a cell.</summary>
+    /// <summary>Applies the conditional formatting result (FR-2.6/2.7) to a cell.</summary>
     /// <remarks>Only set components: a theme color (<c>null</c>) leaves the column color.</remarks>
     public void ApplyConditional(IXLStyle? target, Ecr.Application.Templates.CellFormatDto? format)
     {

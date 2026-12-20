@@ -20,7 +20,7 @@ namespace Ecr.Api.Controllers;
 public sealed class RegistryDefinitionToolsController(CheckRegistryKeyHandler checkKey) : ControllerBase
 {
     /// <summary>
-    /// Live check for duplicates of a future key among existing entries. Right
+    /// Жива перевірка дублікатів майбутнього ключа на наявних записах. Право
     /// <c>Registry.EditDefinition</c>.
     /// </summary>
     /// <param name="code">Registry code.</param>

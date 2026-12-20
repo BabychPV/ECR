@@ -245,7 +245,7 @@ public sealed class DocumentsController(
         return NoContent();
     }
 
-    /// <summary>Changes the document business key (FV-3.9). Right <c>Document.ChangeKey</c>.</summary>
+    /// <summary>Changes the document business key (FR-3.9). Right <c>Document.ChangeKey</c>.</summary>
     /// <remarks>
     /// A reason is required (<c>422</c>); a taken key, a stale <c>expectedBusinessKey</c>
     /// or a submitted/approved sheet - <c>409</c> <c>ECR-DOC-0409</c>.
@@ -340,7 +340,7 @@ public sealed class DocumentsController(
     /// </summary>
     /// <remarks>
     /// ⛔ A read, not a rerun (directive no. 09 `W8` item 3, `S-19`).
-    /// The summary had been stored for a long time (`FV-5.19`), and nobody could read it:
+    /// The summary had been stored for a long time (`FR-5.19`), and nobody could read it:
     /// <c>IValidationResultStore.GetLatestAsync</c> had no calls.
     /// The cost is visible on screen - the list of remarks lived exactly until the page
     /// reload, and to see it again the operator had to RUN
@@ -450,7 +450,7 @@ public sealed class DocumentsController(
     }
 
     /// <summary>
-    /// Versions the document can be moved to (FV-7.5). Right <c>Template.Edit</c>.
+    /// Versions the document can be moved to (FR-7.5). Right <c>Template.Edit</c>.
     /// </summary>
     [HttpGet("{id:long}/migrate-version")]
     [ProducesResponseType<Application.Documents.VersionMigration.DocumentVersionMigrationTargetsDto>(StatusCodes.Status200OK)]
@@ -460,7 +460,7 @@ public sealed class DocumentsController(
         => Ok(await migrateVersion.ListTargetsAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Moves a document to a new template version (FV-7.5). Right <c>Template.Edit</c>.
+    /// Moves a document to a new template version (FR-7.5). Right <c>Template.Edit</c>.
     /// </summary>
     /// <remarks>
     /// ⚠ The template version lives on the project, so all documents of the project are moved
@@ -512,7 +512,7 @@ public sealed class DocumentsController(
 
     /// <summary>Подання аркуша на погодження.</summary>
     /// <remarks>
-    /// FV-5.19: with unconfirmed warnings - <c>422</c> <c>ECR-SUB-4221</c> with
+    /// FR-5.19: with unconfirmed warnings - <c>422</c> <c>ECR-SUB-4221</c> with
     /// <c>messageKey = err.ECR-SUB-4221.warningsNeedConfirmation</c> and a list;
     /// a repeat with <c>acknowledgeWarnings = true</c> submits and writes the confirmation to the audit.
     /// </remarks>
@@ -962,7 +962,7 @@ public sealed class DocumentsController(
     }
 
     /// <summary>Import preview. Right <c>Document.Import</c>.</summary>
-    /// <remarks>Import **always** goes through a diff preview (FV-4.3): applying is a separate call.</remarks>
+    /// <remarks>Import **always** goes through a diff preview (FR-4.3): applying is a separate call.</remarks>
     [HttpPost("{id:long}/import/preview")]
     [RequestSizeLimit(MaxImportBodyBytes)]
     [ProducesResponseType<Ecr.Application.Ports.ImportPreview>(StatusCodes.Status200OK)]
@@ -982,7 +982,7 @@ public sealed class DocumentsController(
 
         // ⛔ The preview applies NOTHING. This is not an intermediate wizard step, but
         // the protection mechanism itself: an import without a preview silently overwrites
-        // someone else's work (FV-4.3).
+        // someone else's work (FR-4.3).
         await using var stream = file.OpenReadStream();
 
         return Ok(await previewImport.HandleAsync(id, stream, ct).ConfigureAwait(false));
@@ -1119,13 +1119,13 @@ public sealed record ReopenDocumentRequest(
 /// <param name="NameL10n">Name by language - the same form as <c>SaveSheetDefRequest.NameL10n</c>.</param>
 public sealed record RenameSheetGroupRequest(IReadOnlyDictionary<string, string> NameL10n);
 
-/// <summary>Request to change a document business key (FV-3.9).</summary>
+/// <summary>Request to change a document business key (FR-3.9).</summary>
 /// <param name="BusinessKey">New key.</param>
 /// <param name="ExpectedBusinessKey">The current key the person saw; a mismatch - 409.</param>
 /// <param name="Reason">Reason; required, goes to the audit.</param>
 public sealed record ChangeDocumentKeyRequest(string? BusinessKey, string? ExpectedBusinessKey, string? Reason);
 
-/// <summary>Request to move a document to a new template version (FV-7.5).</summary>
+/// <summary>Request to move a document to a new template version (FR-7.5).</summary>
 /// <param name="TargetVersionId">Published version of the same template.</param>
 /// <param name="Mode">Mode; without it - <c>Safe</c>.</param>
 /// <param name="DryRun"><c>true</c> - report only, no changes (always synchronous: it is fast).</param>
@@ -1196,14 +1196,14 @@ public sealed record MigrateDocumentVersionRequest(
 
 /// <summary>Запит на експорт.</summary>
 /// <param name="IncludeFormulas">
-/// Add formulas to the export (FV-4.2): <c>xlsx</c> - translate expressions into
+/// Add formulas to the export (FR-4.2): <c>xlsx</c> - translate expressions into
 /// Excel syntax; <c>csv</c>/<c>json</c> - the raw expression in the language of the project's
 /// expression editor (no translation, since there is no cell grid there).
 /// </param>
 /// <param name="IncludeStyles">Carry over template styles.</param>
 /// <param name="Language">Language of headings.</param>
 /// <param name="PeriodKey">Export period (R-A6).</param>
-/// <param name="Format"><c>xlsx</c> (default), <c>csv</c> (zip, a file per table) or <c>json</c> - FV-4.2.</param>
+/// <param name="Format"><c>xlsx</c> (default), <c>csv</c> (zip, a file per table) or <c>json</c> - FR-4.2.</param>
 /// <remarks>
 /// ⚠ The period is required: submission, approval and recalculation work per
 /// period, and "export of the whole document" would mean a workbook in which it is impossible to

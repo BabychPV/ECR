@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Roles assigned to directory groups (FV-6.15). Right <c>Security.ManageUsers</c>.</summary>
+/// <summary>Roles assigned to directory groups (FR-6.15). Right <c>Security.ManageUsers</c>.</summary>
 [ApiController]
 [Route("api/v1/security/group-assignments")]
 [Authorize]
@@ -67,7 +67,7 @@ public sealed class GroupAssignmentsController(
 /// <param name="ValidTo">End of validity (inclusive); <c>null</c> - indefinite.</param>
 /// <param name="ConfirmDangerous">Confirmation of granting a role with dangerous permissions.</param>
 /// <param name="Scope">
-/// Scope (FV-6.14): the role applies only in the listed projects; <c>null</c> -
+/// Scope (FR-6.14): the role applies only in the listed projects; <c>null</c> -
 /// in all. A non-existent or invisible project - <c>422 ECR-REQ-0422</c>, without
 /// <c>Manage</c> on the project - <c>403 ECR-AUTH-0403</c>.
 /// </param>

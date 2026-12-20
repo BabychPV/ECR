@@ -14,7 +14,7 @@ namespace Ecr.Api.Controllers;
 public sealed class ProjectDocumentReopensController(ListProjectDocumentReopensHandler list) : ControllerBase
 {
     /// <summary>
-    /// Active exceptions of the project's visible documents (by month and document number) and whether the caller can close them.
+    /// Діючі винятки видимих документів проєкту (за місяцем і номером документа) і чи може викликач закрити їх.
     /// </summary>
     /// <remarks>
     /// <c>404</c> — the project is invisible or missing. Documents the caller cannot see are not included in the response.

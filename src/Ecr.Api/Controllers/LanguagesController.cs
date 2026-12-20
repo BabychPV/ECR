@@ -11,7 +11,7 @@ namespace Ecr.Api.Controllers;
 /// would read as "the catalog in language languages". The literal would win in routing,
 /// but only until someone reorders the attributes.
 ///
-/// ⚠ The endpoint appeared because of `FV-14.9`: "adding a language is a registry entry, not a
+/// ⚠ The endpoint appeared because of `FR-14.9`: "adding a language is a registry entry, not a
 /// client build". The server kept the promise (a translation is accepted in any
 /// language) and the client did not: nobody returned the list of languages, so the localized-name field
 /// and the translation editor would have had to be hardcoded with the constant

@@ -36,10 +36,10 @@ public sealed class RegistriesController(
     GetSystemRegistryCodesHandler systemCodes) : ControllerBase
 {
     /// <summary>
-    /// ✎ no-hardcode-templates PR9: codes of system registries by role (gas composition, NAE, regions, districts…) — the client does not keep
-    /// registry codes in code. Any authenticated user: the code does not reveal registry entries.
+    /// ✎ no-hardcode-templates PR9: коди системних довідників за роллю (склад газу, НАЕ, регіони, райони…) — клієнт не тримає
+    /// кодів довідників у коді. Будь-який автентифікований користувач: код не розкриває записів довідника.
     /// </summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("system-codes")]
     [ProducesResponseType<IReadOnlyList<SystemRegistryCodeDto>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<SystemRegistryCodeDto>>> SystemCodes(CancellationToken ct)
@@ -70,7 +70,7 @@ public sealed class RegistriesController(
     /// Only the Lookup targets of this document (columns and header) that the reader may choose: the right is <c>Registry.View</c> (global or from
     /// a role on the document's project) or a grant; without description fields and counters. An invisible document is 404.
     /// </param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<RegistryDefDto>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<RegistryDefDto>>> List(
@@ -80,7 +80,7 @@ public sealed class RegistriesController(
             : await listRegistries.HandleAsync(includePermitHeaders, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Creates a container registry, without any field. Right
+    /// Заводить довідник-контейнер, без жодного поля. Право
     /// <c>Registry.EditDefinition</c>.
     /// </summary>
     /// <param name="dto">Code, name in the catalog languages and temporality.</param>
@@ -112,22 +112,22 @@ public sealed class RegistriesController(
     /// <param name="asOf">Period date.</param>
     /// <param name="parentEntryId">Selected parent entry for the cascade.</param>
     /// <param name="documentId">
-    /// The document whose header an entry is chosen for: the list is narrowed to entries valid in the project window of the document
-    /// (active, valid at least one day of the window), and <paramref name="asOf"/> is not needed. An invisible document is 404.
+    /// Документ, у шапку якого обирається запис: перелік звужується до записів, придатних у вікні проєкту документа
+    /// (активні, чинні бодай один день вікна), а <paramref name="asOf"/> не потрібен. Невидимий документ - 404.
     /// </param>
     /// <param name="level">
     /// HSE401: hierarchical registry level code (<c>level=</c> from the column filter) — only entries of this level.
     /// </param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <param name="accessDocumentId">
     /// The document whose cell an entry is chosen for: the <c>Registry.View</c> right is also taken from the role on its project. The set of entries
     /// does not change (unlike <paramref name="documentId"/>) — <paramref name="asOf"/> applies. An invisible document is 404.
     /// </param>
     /// <remarks>
-    /// <paramref name="asOf"/> is mandatory by meaning: registries are temporal,
-    /// and the "current" set of entries depends on the period date, not on "today".
-    /// Silently substituting today's date would give different numbers when
-    /// recalculating an old period.
+    /// <paramref name="asOf"/> обов'язковий за змістом: довідники темпоральні,
+    /// і «поточний» набір записів залежить від дати періоду, а не від «сьогодні».
+    /// Мовчазна підстановка сьогоднішньої дати давала б інші числа при
+    /// перерахунку старого періоду.
     /// </remarks>
     [HttpGet("{code}/entries")]
     [ProducesResponseType<IReadOnlyList<RegistryEntryDto>>(StatusCodes.Status200OK)]
@@ -167,10 +167,10 @@ public sealed class RegistriesController(
     /// <param name="dto">Full state of the definition after the edit.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ The FULL state is accepted, not a set of edits. A registry definition is
-    /// a few dozen fields and a handful of rules; a partial edit would require the
-    /// client to keep a list of what it changed, and the first mistake in that
-    /// list would produce a divergence visible only a year later.
+    /// ⛔ Приймається ПОВНИЙ стан, а не набір правок. Опис довідника — це
+    /// кілька десятків полів і одиниці правил; часткова правка вимагала б від
+    /// клієнта тримати список того, що він змінив, і перша ж помилка в цьому
+    /// списку давала б розбіжність, яку видно лише через рік.
     /// </remarks>
     [HttpPut("{code}/definition")]
     [ProducesResponseType<RegistryDefinitionVersionResponse>(StatusCodes.Status200OK)]
@@ -227,12 +227,12 @@ public sealed class RegistriesController(
     /// <summary>
     /// Discards the definition draft without publishing. Right <c>Registry.EditDefinition</c> (`BE-24`).
     /// </summary>
-    /// <param name="code">Registry code.</param>
+    /// <param name="code">Код довідника.</param>
     /// <param name="rowVersion">
-    /// Draft version. In the query, not in the body: some clients and
-    /// proxies drop a DELETE body, and the request carries nothing else.
+    /// Версія чернетки. У query, а не в тілі: тіло DELETE частина клієнтів і
+    /// проксі відкидає, а більше нічого запит не несе.
     /// </param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpDelete("{code}/definition/draft")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -265,9 +265,9 @@ public sealed class RegistriesController(
     /// <param name="code">Registry code.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ The history of the DEFINITION, not of entries: entry changes live in the cell log and
-    /// in the validity windows themselves. The question this route answers is
-    /// "why did this field appear here".
+    /// ⚠ Історія ОПИСУ, а не записів: зміни записів живуть у журналі комірок і
+    /// в самих вікнах чинності. Питання, на яке відповідає цей маршрут, —
+    /// «чому тут з'явилося це поле».
     /// </remarks>
     [HttpGet("{code}/history")]
     [ProducesResponseType<IReadOnlyList<RegistryHistoryEntryDto>>(StatusCodes.Status200OK)]
@@ -287,8 +287,8 @@ public sealed class RegistriesController(
     /// methodologies, entities of external sources. The response is needed BEFORE changing the
     /// definition — today a registry can be republished blindly.
     /// <para>
-    /// ⚠ <c>total</c> and the length of <c>items</c> are different numbers: the list is truncated
-    /// by the page, the counter is honest.
+    /// ⚠ <c>total</c> і довжина <c>items</c> — різні числа: перелік обрізаний
+    /// сторінкою, лічильник чесний.
     /// </para>
     /// </remarks>
     [HttpGet("{code}/usage")]
@@ -419,8 +419,8 @@ public sealed class RegistriesController(
     /// values. An invisible document is 404.
     /// </param>
     /// <remarks>
-    /// ⛔ X-03/R-04: the entry edit form is opened from this response, not from the
-    /// list row, where the name is in one language only and there are no field values.
+    /// ⛔ X-03/R-04: форма правки запису відкривається з цієї відповіді, а не з
+    /// рядка переліку, де назва лише однією мовою, а значень полів немає.
     /// </remarks>
     [HttpGet("{code}/entries/{id:long}")]
     [ProducesResponseType<RegistryEntryDetailDto>(StatusCodes.Status200OK)]
@@ -492,9 +492,9 @@ public sealed class RegistriesController(
     /// registry. The set is composed by whoever switches: they are the only one who knows which
     /// registries are linked <b>today</b>.
     ///
-    /// ⚠ All or nothing: an unknown code in the list rejects the whole operation, and
-    /// the "no open period" check is done once for the whole set.
-    /// Half a block in one mode and half in another is worse than a refusal.
+    /// ⚠ Усе або нічого: невідомий код у переліку відхиляє операцію цілком, а
+    /// перевірка «немає відкритого періоду» робиться один раз на весь набір.
+    /// Половина блоку в одному режимі, половина в іншому — гірше, ніж відмова.
     /// </remarks>
     [HttpPut("source-kind")]
     [ProducesResponseType<AffectedRowsResponse>(StatusCodes.Status200OK)]
@@ -520,9 +520,9 @@ public sealed class RegistriesController(
 /// <param name="RegistryCodes">Registry codes; an empty set is rejected.</param>
 /// <param name="SourceKind">New source for all listed.</param>
 /// <param name="Reason">
-/// Reason. Mandatory: a year from now, the question "why was this set switched
-/// together" is the only one that will have to be answered, and the answer must be in
-/// the log, not in somebody's memory.
+/// Причина. Обов'язкова: через рік питання «навіщо перемикали цей набір
+/// разом» — єдине, на яке доведеться відповісти, і відповідь має бути в
+/// журналі, а не в чиїйсь пам'яті.
 /// </param>
 public sealed record SwitchSourceKindRequest(
     IReadOnlyList<string> RegistryCodes,

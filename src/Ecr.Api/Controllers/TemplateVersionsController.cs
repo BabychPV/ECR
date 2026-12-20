@@ -67,7 +67,7 @@ public sealed class TemplateVersionsController(
         => Ok(await monthInputAliases.GetAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// ✎ LAND-YEAR L0b (ADR-B74 Q3): replaces the WHOLE set of methodology monthly input aliases of a draft. Permission
+    /// ✎ LAND-YEAR L0b (ADR-B74 Q3): замінює ВЕСЬ набір псевдонімів місячних входів методологій чернетки. Право
     /// <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
@@ -438,9 +438,9 @@ public sealed class TemplateVersionsController(
     /// <param name="request">Sheet settings.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ The first vertical slice of authoring template structure through the API
-    /// (`FR-2.1`..`FR-2.5`): before this a sheet, table, column or row
-    /// was created only by the offline test data generator.
+    /// ⛔ Перший вертикальний зріз авторства структури шаблону через API
+    /// (`ФВ-2.1`..`ФВ-2.5`): до цього аркуш, таблицю, колонку чи рядок
+    /// створював лише офлайновий генератор тестових даних.
     ///
     /// ⚠ <c>PUT</c> by code — the same form as <c>relations/{code}</c>
     /// above: creation and change are one action, because the address is set by the caller
@@ -840,7 +840,7 @@ public sealed class TemplateVersionsController(
     /// <param name="id">Version.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// Directive registry-lookup / cell-style, Part B (PR B1).
+    /// Директива registry-lookup / cell-style, Частина B (PR B1).
     /// </remarks>
     [HttpGet("styles")]
     [ProducesResponseType<IReadOnlyList<StyleDefDto>>(StatusCodes.Status200OK)]
@@ -849,7 +849,7 @@ public sealed class TemplateVersionsController(
         => Ok(await listStyles.HandleAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Writes a draft version style (creates or changes by code). Permission
+    /// Записує стиль версії-чернетки (заводить чи змінює за кодом). Право
     /// <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
@@ -857,9 +857,9 @@ public sealed class TemplateVersionsController(
     /// <param name="request">Formatting.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// Directive registry-lookup / cell-style, Part B (PR B1): CRUD
-    /// of a style of which there was none before — the model and the consumer
-    /// (`StyleMapper.cs`) already existed.
+    /// Директива registry-lookup / cell-style, Частина B (PR B1): CRUD
+    /// стилю, якого раніше не було жодного — модель і споживач
+    /// (`StyleMapper.cs`) уже існували.
     /// </remarks>
     [HttpPut("styles/{code}")]
     [ProducesResponseType<StyleDefDto>(StatusCodes.Status200OK)]
@@ -1008,8 +1008,8 @@ public sealed class TemplateVersionsController(
     /// <param name="tableId">Table.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ X-15: without this list the dialog deleted a rule by a code typed from memory,
-    /// which the screen never showed anywhere.
+    /// ⛔ X-15: без цього переліку діалог видаляв правило введеним з пам'яті
+    /// кодом, якого екран ніде не показував.
     /// </remarks>
     [HttpGet("tables/{tableId:int}/validation-rules")]
     [ProducesResponseType<IReadOnlyList<ValidationRuleDto>>(StatusCodes.Status200OK)]
@@ -1170,7 +1170,7 @@ public sealed class TemplateVersionsController(
             new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite" });
 }
 
-/// <summary>Request to publish a version.</summary>
+/// <summary>Запит на публікацію версії.</summary>
 /// <param name="Reason">
 /// Reason; goes into the publication journal. Mandatory and non-empty —
 /// the same pattern as <c>PublishMethodologyRequest.ChangeReason</c>
@@ -1180,11 +1180,11 @@ public sealed class TemplateVersionsController(
 /// </param>
 public sealed record PublishVersionRequest(string Reason);
 
-/// <summary>Request to take a version out of circulation.</summary>
+/// <summary>Запит на виведення версії з обігу.</summary>
 /// <param name="Reason">
-/// Reason; goes into the publication journal. Mandatory: "why this version
-/// is no longer used" is a question that a year later must have
-/// an answer.
+/// Причина; потрапляє в журнал публікацій. Обов'язкова: «чому цю версію
+/// більше не використовують» — питання, на яке через рік має бути
+/// відповідь.
 /// </param>
 public sealed record DeprecateVersionRequest(string Reason);
 

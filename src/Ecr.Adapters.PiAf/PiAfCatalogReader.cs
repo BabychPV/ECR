@@ -12,7 +12,7 @@ namespace Ecr.Adapters.PiAf;
 /// setup but a month later as an empty collection.
 ///
 /// ⛔ Read-only. There are no methods here that create anything in the source database, and there
-/// never will be (<c>D-44</c>, FV-11.2: "the adapter creates no artifacts in the source database").
+/// never will be (<c>D-44</c>, FR-11.2: "the adapter creates no artifacts in the source database").
 /// </remarks>
 public sealed class PiAfCatalogReader(IEnumerable<IExternalDataSource> sources, ICollectionStore store)
     : ISearchableSourceCatalogReader, IViewListingSourceCatalogReader
@@ -130,7 +130,7 @@ public sealed class PiAfCatalogReader(IEnumerable<IExternalDataSource> sources, 
     /// <param name="ct">Cancellation.</param>
     /// <remarks>
     /// UOM is mandatory in the result: the source unit is "the most frequent source of
-    /// silent number discrepancies" (FV-16.9), and it must be visible already
+    /// silent number discrepancies" (FR-16.9), and it must be visible already
     /// at setup, not at reconciliation.
     /// <para>
     /// ⚠ An attribute without a UOM is returned with <c>SourceUnitSymbol = null</c> -
@@ -193,7 +193,7 @@ public sealed class PiAfCatalogReader(IEnumerable<IExternalDataSource> sources, 
                              ["dataSourceId"] = dataSourceId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                          });
 
-        // Transport is a setting, not a code branch (FV-11.2): the catalog is read by the same
+        // Transport is a setting, not a code branch (FR-11.2): the catalog is read by the same
         // adapter that will later collect the data. Otherwise the configurator
         // would show a list some of whose entries are not collectable.
         return sources.FirstOrDefault(s => s.Transport == source.Transport)

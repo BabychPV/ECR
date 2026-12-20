@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Expression language: text validation and language composition for the editor (<c>FV-9.15a</c>).
+/// Expression language: text validation and language composition for the editor (<c>FR-9.15a</c>).
 /// </summary>
 [ApiController]
 [Route("api/v1/expressions")]

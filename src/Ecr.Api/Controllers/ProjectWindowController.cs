@@ -19,8 +19,8 @@ public sealed class ProjectWindowController(
     SetProjectOwnerHandler setOwner) : ControllerBase
 {
     /// <summary>
-    /// Preview of a window change: the new window, periods and templates whose state will change today, and templates wider than the new
-    /// window (saving will reject them).
+    /// Попередній перегляд зміни вікна: нове вікно, періоди й шаблони, стан яких зміниться сьогодні, і шаблони, ширші за нове
+    /// вікно (збереження їх відхилить).
     /// </summary>
     /// <param name="id">Project.</param>
     /// <param name="request">New own offset; <c>null</c> means "as in the system".</param>

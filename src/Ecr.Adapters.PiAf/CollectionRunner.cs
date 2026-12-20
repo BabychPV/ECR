@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Ecr.Adapters.PiAf;
 
 /// <summary>
-/// Performs collection: idempotently, with catch-up and a coverage log (FV-11.3).
+/// Performs collection: idempotently, with catch-up and a coverage log (FR-11.3).
 /// </summary>
 /// <remarks>
 /// AF maintenance will happen regardless of our consent, so a source
@@ -138,7 +138,7 @@ public sealed partial class CollectionRunner(
                              "err.ECR-INT-0503.sourceMissing",
                              ("dataSourceId", entity.DataSourceId.ToString(System.Globalization.CultureInfo.InvariantCulture)));
 
-        // ⚠ Transport is a SETTING, not a code branch (FV-11.2). The adapter
+        // ⚠ Transport is a SETTING, not a code branch (FR-11.2). The adapter
         // is chosen by the source's Transport; adding a third transport means
         // registering another implementation, not editing this method.
         var adapter = sources.FirstOrDefault(s => s.Transport == dataSource.Transport)
@@ -253,7 +253,7 @@ public sealed partial class CollectionRunner(
         // `null` - the requested range was completed (or the run was cut off by something other than the clock).
         DateTime? resumeFrom = null;
 
-        // Attributes whose mappings this run paused (FV-16.9).
+        // Attributes whose mappings this run paused (FR-16.9).
         var pausedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         // ⚠ The interval being read now and the bound up to which it has been read
@@ -667,7 +667,7 @@ public sealed partial class CollectionRunner(
             // pretending to be a "Degraded" run that finished by itself.
             //
             // ⛔ No rethrow. A source that responds but too slowly -
-            // is a delay (FV-11.3), not a failure: what is unread below goes into
+            // is a delay (FR-11.3), not a failure: what is unread below goes into
             // the same `Degraded` branch as an ordinary source failure, and
             // catch-up will pick it up next time without data loss.
             // Pages of the interval read before the cut-off are coverage too: otherwise
@@ -816,7 +816,7 @@ public sealed partial class CollectionRunner(
     /// <param name="sourceCode">Entity code - what a person will look for in the summary.</param>
     /// <param name="covered">Intervals read COMPLETELY before the failure.</param>
     /// <param name="retrieved">How many points managed to be written.</param>
-    /// <param name="detail">Failure text from the adapter; without a stack (FV-6.11).</param>
+    /// <param name="detail">Failure text from the adapter; without a stack (FR-6.11).</param>
     /// <returns>The exception that aborts the run.</returns>
     /// <remarks>
     /// ⛔ Returns the exception rather than throwing it itself: otherwise the compiler would not see
@@ -883,7 +883,7 @@ public sealed partial class CollectionRunner(
     /// <param name="covered">Fully read intervals; <c>[]</c> - coverage was already written.</param>
     /// <param name="status">Closing status.</param>
     /// <param name="retrieved">How many points managed to be written.</param>
-    /// <param name="message">Reason for the run log - without a stack (FV-6.11).</param>
+    /// <param name="message">Reason for the run log - without a stack (FR-6.11).</param>
     /// <param name="cause">The exception that aborted the run; the stack goes to the log only.</param>
     /// <remarks>
     /// ⚠ <c>CancellationToken.None</c> - for the same reason as in
@@ -1196,7 +1196,7 @@ public sealed partial class CollectionRunner(
     /// <para>
     /// Only raw transport exceptions (<see cref="HttpRequestException"/>,
     /// <c>SqlException</c>, timeout, etc.) are <c>ECR-INT-0503</c>, as before.
-    /// The text is without a stack (FV-6.11): it goes to <c>itg.CollectionRun</c>, and this
+    /// The text is without a stack (FR-6.11): it goes to <c>itg.CollectionRun</c>, and this
     /// log is visible in the maintenance interface.
     /// </para>
     /// </remarks>
@@ -1244,7 +1244,7 @@ public sealed partial class CollectionRunner(
 
     /// <summary>
     /// Run failure reason: the product's own exception - its text (<paramref name="ownKey"/>, parameter <c>error</c>); the rest -
-    /// key <paramref name="internalKey"/> with type, code and run number (the exception text goes to the server log, FV-6.11).
+    /// key <paramref name="internalKey"/> with type, code and run number (the exception text goes to the server log, FR-6.11).
     /// </summary>
     private static JobProgressMessageEnvelope FailureReason(string ownKey, string internalKey, Exception ex, long runId)
         => SafeErrorText.IsOwn(ex)
@@ -1317,7 +1317,7 @@ public sealed partial class CollectionRunner(
     /// (<c>0503</c>) nor authentication (<c>0502</c>), and its own reason key.
     /// </summary>
     /// <remarks>
-    /// ⚠ An unavailable source is a delay (FV-11.3), it passes by itself and is not an event in
+    /// ⚠ An unavailable source is a delay (FR-11.3), it passes by itself and is not an event in
     /// the coverage log; unreadable data will not pass by itself.
     /// </remarks>
     private static bool IsDataRefusal(ReadOutcome outcome)
@@ -1327,7 +1327,7 @@ public sealed partial class CollectionRunner(
 
     /// <summary>
     /// Checks units and saves points. A mapping whose unit changed
-    /// is paused with a mark, and its points are not written (FV-16.9).
+    /// is paused with a mark, and its points are not written (FR-16.9).
     /// </summary>
     /// <remarks>
     /// ⛔ The MAPPING stops, not the run: previously `ECR-INT-0422` brought down the entire
@@ -1647,7 +1647,7 @@ public sealed partial class CollectionRunner(
     /// <summary>Result of one read attempt.</summary>
     /// <param name="Collected">What was read; <c>null</c> - the source refused.</param>
     /// <param name="ErrorCode">Failure code; <c>null</c> - there was no failure.</param>
-    /// <param name="Message">Failure text - without a stack (FV-6.11).</param>
+    /// <param name="Message">Failure text - without a stack (FR-6.11).</param>
     /// <param name="Unauthorized">
     /// <c>true</c> - the source refused authentication (<c>H-20</c>): such a
     /// failure does not go to catch-up and is not retried.

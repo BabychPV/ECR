@@ -17,8 +17,8 @@ public sealed class ProjectStreamEnforcementController(
     ChangeStreamEnforcementHandler change) : ControllerBase
 {
     /// <summary>
-    /// Preview before switching: the current level and violations — project streams (except reference ones) also bound to a project
-    /// with overlapping dates or in a different time zone. Changes nothing.
+    /// Перегляд перед перемиканням: чинний рівень і порушення — потоки проєкту (крім довідкових), прив'язані ще й до проєкту
+    /// з перетином дат або в іншому часовому поясі. Нічого не змінює.
     /// </summary>
     /// <param name="id">Project.</param>
     /// <param name="ct">Cancellation token.</param>

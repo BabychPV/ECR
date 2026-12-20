@@ -15,8 +15,8 @@ namespace Ecr.Api.Controllers;
 public sealed class ProjectArchiveReadinessController(ArchiveReadinessHandlers handlers) : ControllerBase
 {
     /// <summary>
-    /// Year readiness: what blocks the "Archive" button and the automatic mark, unsubmitted and submitted-unapproved sheets,
-    /// sheets taken off the awaiting list, active waivers.
+    /// Готовність року: що заважає кнопці «Archive» і автоматичній позначці, не подані й подані-непогоджені аркуші,
+    /// знятих з очікування, діючі зняття.
     /// </summary>
     /// <param name="projectId">Project.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -28,8 +28,8 @@ public sealed class ProjectArchiveReadinessController(ArchiveReadinessHandlers h
         => Ok(await handlers.GetAsync(projectId, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Sheets of one document with months returned for rework (and rejected from them), for the open group of the readiness
-    /// panel. A document with none returned gives an empty list.
+    /// Аркуші одного документа з місяцями, повернутими на доопрацювання (і відхиленими з них), — для відкритої групи панелі
+    /// готовності. Документ без повернутого — порожній перелік.
     /// </summary>
     /// <param name="projectId">Project.</param>
     /// <param name="documentId">Document.</param>
@@ -41,7 +41,7 @@ public sealed class ProjectArchiveReadinessController(ArchiveReadinessHandlers h
     public async Task<ActionResult<ArchivePendingDocumentSheets>> GetDocumentSheets(int projectId, long documentId, CancellationToken ct)
         => Ok(await handlers.GetDocumentSheetsAsync(projectId, documentId, ct).ConfigureAwait(false));
 
-    /// <summary>"Not submitted": takes a sheet (or the whole document) off the awaiting list for a period (or the whole year) with a reason.</summary>
+    /// <summary>«Не подається»: знімає аркуш (чи весь документ) з очікування за період (чи весь рік) з причиною.</summary>
     /// <remarks>
     /// <c>409 ECR-PRD-0409</c>: <c>waiverSubmittedOrApproved</c> (the scope includes a submitted or approved one),
     /// <c>waiverExists</c>, <c>projectArchivedWaiver</c>; <c>422</c>: reason empty or too long, period not from the project,

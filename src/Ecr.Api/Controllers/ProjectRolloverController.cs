@@ -25,8 +25,8 @@ public sealed class ProjectRolloverController(ProjectRolloverHandlers handlers) 
         => Ok(await handlers.GetAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Creates the next-year project as a draft: settings, templates, routes, accesses, stream bindings — same as in
-    /// this project; documents and data are not carried over.
+    /// Створює проєкт наступного року чернеткою: налаштування, шаблони, маршрути, доступи, прив'язки потоків — як у
+    /// цього проєкту; документи й дані не переносяться.
     /// </summary>
     /// <param name="id">Predecessor project.</param>
     /// <param name="request">Successor code (optional).</param>

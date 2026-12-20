@@ -73,14 +73,14 @@ public sealed class ReportDatasetsController(
     public async Task<ActionResult<ReportDatasetSavedDto>> Create([FromBody] ReportDatasetSpec spec, CancellationToken ct)
         => Ok(await save.CreateAsync(spec, ct).ConfigureAwait(false));
 
-    /// <summary>Definition for the editor: the draft, or without it the active revision.</summary>
+    /// <summary>Опис для редактора: чернетка, а без неї — діюча редакція.</summary>
     [HttpGet("{id:int}/draft")]
     [ProducesResponseType<ReportDatasetEditorDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ReportDatasetEditorDto>> GetDraft(int id, CancellationToken ct)
         => Ok(await queries.GetEditorAsync(id, ct).ConfigureAwait(false));
 
-    /// <summary>Saves the whole draft.</summary>
+    /// <summary>Зберігає чернетку цілком.</summary>
     [HttpPut("{id:int}/draft")]
     [ProducesResponseType<ReportDatasetSavedDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -90,14 +90,14 @@ public sealed class ReportDatasetsController(
         int id, [FromBody] SaveReportDatasetDraftRequest request, CancellationToken ct)
         => Ok(await save.SaveDraftAsync(id, request, ct).ConfigureAwait(false));
 
-    /// <summary>Checks the submitted definition against the publishing rules, saving nothing.</summary>
+    /// <summary>Перевіряє надісланий опис правилами публікації, нічого не зберігаючи.</summary>
     [HttpPost("{id:int}/draft/validate")]
     [ProducesResponseType<ReportDatasetCheckDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ReportDatasetCheckDto>> Validate(int id, [FromBody] ReportDatasetSpec spec, CancellationToken ct)
         => Ok(await queries.CheckAsync(id, spec, ct).ConfigureAwait(false));
 
-    /// <summary>Publishes the draft and regenerates the dataset view.</summary>
+    /// <summary>Публікує чернетку й перегенеровує вʼюху набору.</summary>
     [HttpPost("{id:int}/draft/publish")]
     [ProducesResponseType<ReportDatasetPublishedDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -119,7 +119,7 @@ public sealed class ReportDatasetsController(
         int id, [FromBody] PreviewReportDatasetRequest request, CancellationToken ct)
         => Ok(await preview.HandleAsync(id, request, ct).ConfigureAwait(false));
 
-    /// <summary>History of revisions.</summary>
+    /// <summary>Історія редакцій.</summary>
     [HttpGet("{id:int}/revisions")]
     [ProducesResponseType<IReadOnlyList<ReportDatasetRevisionInfo>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -183,7 +183,7 @@ public sealed class ReportDatasetsController(
         => Ok(await queries.LastRangeCheckAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Consequences of publishing a template version for report datasets — for the version publishing dialog. Right
+    /// Наслідки публікації версії шаблону для звітних наборів — для діалогу публікації версії. Право
     /// <c>Template.Publish</c>.
     /// </summary>
     /// <param name="templateVersionId">Template version.</param>
@@ -202,8 +202,8 @@ public sealed class ReportDatasetsController(
         => Ok(await queries.AutoMapAsync(request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Columns of the join view: a permit header or table, a registry; without <paramref name="kind"/> — the header of the document of template
-    /// <paramref name="code"/>. Metadata only.
+    /// Колонки вʼюхи приєднання: шапка чи таблиця дозволу, реєстр; без <paramref name="kind"/> — шапка документа шаблону
+    /// <paramref name="code"/>. Лише метадані.
     /// </summary>
     /// <param name="kind">Join kind.</param>
     /// <param name="code">Code of the permit type, registry or template.</param>
@@ -217,7 +217,7 @@ public sealed class ReportDatasetsController(
         => Ok(await queries.DescribeJoinAsync(kind, code, table, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Multiplicity of the join of a saved draft: source rows, unpaired, multiplied. Reads data — on demand. Right
+    /// Кратність приєднання збереженої чернетки: рядків джерела, без пари, розмножених. Читає дані — на вимогу. Право
     /// <c>ReportDataset.Edit</c>.
     /// </summary>
     /// <param name="id">Dataset.</param>
@@ -253,7 +253,7 @@ public sealed class ReportDatasetsController(
     /// Calculation streams for the "External calculation" source (integ-calc-pi-3): code, name, whether active, permit type,
     /// methodology. Metadata only; right <c>ReportDataset.View</c>.
     /// </summary>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpGet("calc-subjects")]
     [ProducesResponseType<IReadOnlyList<DatasetCalcSubject>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<DatasetCalcSubject>>> CalcSubjects(CancellationToken ct)
