@@ -8,20 +8,20 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * `ФВ-3.3`, частина «виділення діапазону»: сітка документа ВМИКАЄ діапазонне
- * виділення RevoGrid.
+ * `ФВ-3.3`, the "range selection" part: the document grid ENABLES RevoGrid
+ * range selection.
  *
- * ⚠ Що саме тут доведено і чого ні. Виділення мишею/Shift+стрілками малює сама
- * бібліотека (`DocumentGrid.tsx`, коментар над компонентом: «пункти 1, 2, 5 і
- * 7 забезпечує RevoGrid»), але лише за пропа `range`: без нього RevoGrid
- * виділяє рівно одну комірку, і Ctrl+C/Ctrl+V діапазоном втрачають сенс.
- * Те, що наш код ЧИТАЄ виділений діапазон (`setrange` → Ctrl+C віддає саме
- * його), доводить `DocumentGrid.pasteAnchor.test.tsx`; тут — що діапазон
- * узагалі можна виділити.
+ * ⚠ What exactly is proven here and what is not. Selection with mouse/Shift+arrows is drawn by the
+ * library itself (`DocumentGrid.tsx`, comment above the component: "items 1, 2, 5 and
+ * 7 are provided by RevoGrid"), but only with the `range` prop: without it RevoGrid
+ * selects exactly one cell, and Ctrl+C/Ctrl+V lose meaning for ranges.
+ * That our code READS the selected range (`setrange` → Ctrl+C returns exactly
+ * it) is proven by `DocumentGrid.pasteAnchor.test.tsx`; here - that a range
+ * can be selected at all.
  *
- * ⚠ RevoGrid підмінено заглушкою, яка запам'ятовує пропи: справжній
- * веб-компонент у jsdom не рендериться, а перевіряється рівно та межа, яку
- * контролює наш код, — що саме він передає бібліотеці.
+ * ⚠ RevoGrid is replaced by a stub that remembers props: the real
+ * web component does not render in jsdom, and exactly the boundary our code
+ * controls is checked - what it passes to the library.
  */
 const captured = vi.hoisted(() => ({ props: null as Record<string, unknown> | null }));
 
@@ -70,8 +70,8 @@ afterEach(() => {
 });
 
 describe('DocumentGrid: діапазонне виділення', () => {
-  // ⚠ ФВ-3.3: мутаційно НЕ доведено (класифікатор дозволів, 2026-09-27/28;
-  // рішення людини — здавати з приміткою).
+  // ⚠ ФВ-3.3: NOT proven by mutation (permission classifier, 2026-09-27/28;
+  // human decision - deliver with a note).
   it('ФВ-3.3: сітка вмикає виділення діапазону в RevoGrid (проп range)', async () => {
     vi.stubGlobal(
       'fetch',
@@ -103,8 +103,8 @@ describe('DocumentGrid: діапазонне виділення', () => {
 
     await screen.findByTestId('revogrid-stub');
 
-    // ⛔ Саме `true`, а не «щось правдиве»: RevoGrid читає проп як boolean, і
-    // рядок `'false'` увімкнув би виділення так само, як `true`.
+    // ⛔ Specifically `true`, not "something truthy": RevoGrid reads the prop as boolean, and
+    // the string `'false'` would enable selection just like `true`.
     expect(captured.props?.['range']).toBe(true);
   });
 });

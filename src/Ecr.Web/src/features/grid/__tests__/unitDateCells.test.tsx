@@ -14,13 +14,13 @@ import { unitCellDisplay, unitIdOfCode } from '../UnitCellEditor';
 import { PickerChangeWindowMs } from '../DateCellEditor';
 
 /**
- * `R-01` — комірка одиниці редагується переліком одиниць, а не номером у
- * текстовому полі; `R-02` — комірка дати має поле дати з календарем.
+ * `R-01` - a unit cell is edited with a unit list, not a number in a
+ * text field; `R-02` - a date cell has a date field with a calendar.
  *
- * ⛔ Що ламалося, живцем на стенді: у колонку `Unit` оператор набирав `kg`, і
- * сервер відмовляв «expects the identifier» — окремого редактора не було, а
- * номера одиниці людина не знає. Дата редагувалась текстом у форматі
- * сховища.
+ * ⛔ What broke, live on the stand: in the `Unit` column the operator typed `kg`, and the
+ * server refused "expects the identifier" - there was no separate editor, and
+ * the person does not know the unit number. A date was edited as text in the
+ * storage format.
  */
 
 const Units: UnitRef[] = [
@@ -88,7 +88,7 @@ function press(input: Element | null, key: string): void {
   input?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 }
 
-/** Вузли, які тест додав сам: чужі (контейнер React) прибирає бібліотека. */
+/** Nodes the test added itself: foreign ones (React container) are removed by the library. */
 const hosts: HTMLElement[] = [];
 
 afterEach(() => {
@@ -124,7 +124,7 @@ describe('R-01: комірка Unit', () => {
 
     expect(template(null, { value: 21 })).toBe('kg');
     expect(template(null, { value: null })).toBe('');
-    // ⚠ Одиниці немає в переліку — видно те, що лежить у комірці.
+    // ⚠ The unit is not in the list - what lies in the cell is shown.
     expect(unitCellDisplay(99, Units)).toBe('99');
   });
 
@@ -181,7 +181,7 @@ describe('R-02: комірка Date', () => {
     );
     const input = node.querySelector('input') as HTMLInputElement;
 
-    // Рідне поле з набраним `31.02.2026` чи самим днем: `badInput`, а `value` — порожній рядок.
+    // A native field with typed `31.02.2026` or just a day: `badInput`, and `value` is an empty string.
     let bad = true;
     Object.defineProperty(input, 'validity', { configurable: true, get: () => ({ badInput: bad }) as ValidityState });
     input.value = '';
@@ -196,10 +196,10 @@ describe('R-02: комірка Date', () => {
     expect(save).not.toHaveBeenCalled();
     expect(tab.defaultPrevented).toBe(true);
 
-    // Клік повз редактор (`applyOnClose`) — комірка лишається як була, а не стирається.
+    // A click outside the editor (`applyOnClose`) - the cell stays as it was, not erased.
     expect(instance.getValue?.()).toBeUndefined();
 
-    // Людина виправила дату — відмова знімається, Enter зберігає.
+    // The person fixed the date - the refusal is lifted, Enter saves.
     bad = false;
     input.value = '2026-09-28';
     input.dispatchEvent(new Event('input'));
@@ -220,13 +220,13 @@ describe('R-02: комірка Date', () => {
       );
       const input = node.querySelector('input') as HTMLInputElement;
 
-      // Друк цифри — `change` одразу після клавіші: людина ще друкує.
+      // Typing a digit - `change` right after a key: the person is still typing.
       press(input, '2');
       input.value = '2026-01-02';
       input.dispatchEvent(new Event('change'));
       expect(save).not.toHaveBeenCalled();
 
-      // Клік у календарі — `change` без клавіші перед ним.
+      // A click in the calendar - `change` without a key before it.
       vi.advanceTimersByTime(PickerChangeWindowMs + 50);
       input.value = '2026-01-20';
       input.dispatchEvent(new Event('change'));

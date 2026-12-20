@@ -9,32 +9,32 @@ import type { CellEdit } from './undo';
 import type { PendingEdit } from './useCellPatch';
 
 /**
- * Захоплення правки, зробленої в grid.
+ * Capturing an edit made in the grid.
  *
- * ⚠ Винесено з компонента навмисно. Саме тут вирішується, чи потрапить
- * введене значення в збереження — і саме тут був дефект, за якого grid
- * показував введене й **не зберігав його**: таблиця виглядала заповненою,
- * доки її не перевідкриють. Перевірити це на змонтованому веб-компоненті
- * дорого, а на чистій функції — один виклик.
+ * ⚠ Deliberately extracted from the component. This is where it is decided whether the
+ * entered value reaches the save — and this is where the defect lived in which the grid
+ * showed the entered value and **did not save it**: the table looked filled in
+ * until it was reopened. Verifying this on a mounted web component
+ * is expensive; on a pure function it is one call.
  */
 
-/** Те, що віддає grid після редагування комірки. */
+/** What the grid returns after a cell edit. */
 export interface EditSignal {
-  /** Код колонки; у RevoGrid це `prop`. */
+  /** Column code; in RevoGrid this is `prop`. */
   columnCode: string;
-  /** Ключ рядка з моделі. */
+  /** Row key from the model. */
   rowKey: string;
-  /** Введене значення до приведення типів. */
+  /** Entered value before type coercion. */
   raw: string;
   /**
-   * AN-39/L8-15: людина НІЧОГО не вводила (клік повз редактор із показаним default).
-   * Лише тоді значення, рівне `defaultValue` порожньої комірки, не пишеться; явний ввід -
-   * пишеться, навіть рівний default (`0` при default `0`).
+   * AN-39/L8-15: the person entered NOTHING (a click past the editor with the default shown).
+   * Only then a value equal to the empty cell's `defaultValue` is not written; explicit input -
+   * is written even if equal to the default (`0` with default `0`).
    */
   untouched?: boolean;
 }
 
-/** Захоплена правка разом із кроком історії. */
+/** Captured edit together with the history step. */
 export interface CapturedEdit {
   pending: PendingEdit;
   step: CellEdit;
@@ -42,20 +42,20 @@ export interface CapturedEdit {
 }
 
 /**
- * Приводить правку до збереження або відмовляє.
+ * Brings the edit to a saveable form or rejects it.
  *
- * ⛔ Повертає <c>null</c>, якщо комірку редагувати не можна. Право
- * перевіряється тут ЩЕ РАЗ, хоча редактор забороненої комірки і не
- * відкривається: fill-handle і програмна правка проходять іншим шляхом, і
- * саме через них у сітку потрапляло б значення, яке сервер відхилить.
+ * ⛔ Returns <c>null</c> if the cell cannot be edited. The permission
+ * is checked here ONCE MORE, even though the editor of a forbidden cell is not
+ * opened: fill-handle and programmatic edits take a different path, and
+ * through them a value the server would reject could get into the grid.
  */
 export function captureEdit(
   slice: TableSliceDto,
   signal: EditSignal,
 
-  // ⚠ `CL-03`: мапа замість двох лінійних пошуків (рядок і колонка). Обидва
-  // виклики мемоїзовані за самими масивами зрізу (`rowIndex.ts`), тож
-  // викликач, який нічого не передає, не платить за побудову.
+  // ⚠ `CL-03`: a map instead of two linear lookups (row and column). Both
+  // calls are memoized by the slice arrays themselves (`rowIndex.ts`), so a
+  // caller that passes nothing does not pay for building.
   rows: ReadonlyMap<string, RowDto> = rowIndexOf(slice),
 ): CapturedEdit | null {
   if (signal.columnCode.length === 0 || signal.rowKey.length === 0) return null;
@@ -71,26 +71,26 @@ export function captureEdit(
   const after = coerce(signal.raw, column.dataType);
   const before = row.cells[signal.columnCode] ?? null;
 
-  // ⛔ Правка, яка НІЧОГО не змінює, не є правкою — і після переходу `decimal`
-  // на рядок це перестало бути дрібницею. Сервер віддає значення в масштабі
-  // колонки (`"5.0000000000"`), оператор бачить `5` і набирає `5`; RevoGrid
-  // повідомляє `afteredit` на кожен вихід із редактора, незалежно від того, чи
-  // змінився текст. Без цієї перевірки комірка отримувала б позначку
-  // незбереженої правки від самого лише заходу в неї — і лічильник «змінено
-  // комірок: N» показував би роботу, якої не було.
+  // ⛔ An edit that CHANGES NOTHING is not an edit — and after `decimal` moved
+  // to a string this stopped being a trifle. The server returns the value at the column
+  // scale (`"5.0000000000"`), the operator sees `5` and types `5`; RevoGrid
+  // reports `afteredit` on every exit from the editor, regardless of whether the
+  // text changed. Without this check the cell would get a mark
+  // of an unsaved edit merely from being entered, and the counter "cells
+  // changed: N" would show work that never happened.
   //
-  // ⛔ Порівняння саме ЗНАЧЕННЯ (`sameCellValue`), не тексту: `'5'` і
-  // `'5.0000000000'` — той самий `decimal`, а текстове порівняння назвало б їх
-  // різними й лишило б комірку брудною назавжди.
+  // ⛔ The VALUE is compared (`sameCellValue`), not the text: `'5'` and
+  // `'5.0000000000'` are the same `decimal`, while a text comparison would call them
+  // different and leave the cell dirty forever.
   //
-  // ⛔ `G1-06`: рівність — за типом колонки (`sameColumnValue`): у текстовій
-  // `0012` і `12` — різні коди, а не одне число.
+  // ⛔ `G1-06`: equality is by column type (`sameColumnValue`): in a text column
+  // `0012` and `12` are different codes, not the same number.
   if (sameColumnValue(column.dataType, after, before)) return null;
 
-  // AN-39/L8-15 (Q10=A / D-283): `defaultValue` порожньої комірки лише ПОКАЗУЄТЬСЯ. Клік повз
-  // редактор без вводу повертає в `afteredit` саме його - це не введення. Явний ввід
-  // (`untouched` не виставлено) пишеться навіть рівним default.
-  // ✎ B175: показаний default — рядка, якщо він є (`effectiveDefault`), інакше колонки.
+  // AN-39/L8-15 (Q10=A / D-283): the empty cell's `defaultValue` is only DISPLAYED. A click past
+  // the editor without input returns exactly it in `afteredit` - this is not input. Explicit input
+  // (`untouched` not set) is written even if equal to the default.
+  // ✎ B175: the displayed default is the row's, if there is one (`effectiveDefault`), otherwise the column's.
   if (signal.untouched === true && echoesDefault(column.dataType, effectiveDefault(row, column), before, after)) {
     return null;
   }
@@ -110,7 +110,7 @@ export function captureEdit(
   };
 }
 
-/** Збережено «порожньо», а введене дорівнює показаному default (рядка або колонки — його лише показують). */
+/** Saved as "empty", and the entered value equals the displayed default (row's or column's - it is only displayed). */
 function echoesDefault(dataType: string, shownDefault: unknown, before: unknown, after: unknown): boolean {
   if (before !== null || shownDefault === null || shownDefault === undefined) return false;
 
@@ -120,12 +120,12 @@ function echoesDefault(dataType: string, shownDefault: unknown, before: unknown,
 }
 
 /**
- * Чи введене ПОВЕРТАЄ комірку до збереженого значення (`V-01`).
+ * Whether the input RETURNS the cell to its saved value (`V-01`).
  *
- * ⛔ `captureEdit` таке ігнорує — і правильно, коли незбереженої правки немає.
- * Але коли вона є (зокрема відхилена, `abc`), «набрати старе число назад» — це
- * і є виправлення, а без цієї перевірки воно не робило нічого: відхилена правка
- * лишалась у сховищі з маркером і «Retry save» назавжди.
+ * ⛔ `captureEdit` ignores such input — correctly, when there is no unsaved edit.
+ * But when there is one (including a rejected one, `abc`), "typing the old number back" is
+ * the fix itself, and without this check it did nothing: the rejected edit
+ * stayed in the store with its marker and "Retry save" forever.
  */
 export function revertsToSaved(
   slice: TableSliceDto,
@@ -147,19 +147,19 @@ export function revertsToSaved(
 }
 
 /**
- * Повернення до збереженого значення, поки ІНШЕ значення тієї самої комірки
- * летить на сервер (`G1-02`).
+ * Return to the saved value while a DIFFERENT value of the same cell
+ * is in flight to the server (`G1-02`).
  *
- * ⛔ `captureEdit` порівнює введене з КЕШЕМ, а кеш до відповіді ще тримає
- * збережене: «10 → 20 (полетіло) → 10» виглядало як «без змін», `V-01`
- * знімав правку зі сховища, а відповідь клала в кеш 20 — на сервері лишалось
- * значення, яке людина щойно явно виправила. Тут таке введення стає звичайною
- * правкою поверх того, що летить: `before` — значення в дорозі (саме воно буде в
- * кеші, коли правка поїде; `splitByInFlight` відкладе її до відповіді), версія —
- * поточна, її однаково підставить `withKnownVersions`.
+ * ⛔ `captureEdit` compares the input with the CACHE, and until the response the cache still holds
+ * the saved value: "10 → 20 (sent) → 10" looked like "no change", `V-01`
+ * removed the edit from the store, and the response put 20 in the cache — the server kept
+ * the value the person had just explicitly corrected. Here such input becomes a regular
+ * edit on top of the one in flight: `before` is the in-flight value (it will be in the
+ * cache when the edit goes out; `splitByInFlight` defers it until the response), the version is
+ * the current one, which `withKnownVersions` substitutes anyway.
  *
- * @returns `null`, якщо нічого не летить, введене НЕ повертає збережене або
- * дорівнює тому, що летить, — тоді діє звичайне правило `V-01`.
+ * @returns `null` if nothing is in flight, the input does NOT return the saved value or
+ * equals what is in flight — then the regular `V-01` rule applies.
  */
 export function captureOverInFlight(
   slice: TableSliceDto,
@@ -194,17 +194,17 @@ export function captureOverInFlight(
 }
 
 /**
- * Крок історії з «було» = те, що людина БАЧИЛА (`X2-01`).
+ * History step with "was" = what the person SAW (`X2-01`).
  *
- * ⛔ `captureEdit` бере `before` з КЕШУ зрізу, а над кешем може стояти
- * незбережена (або ще не підтверджена сервером) правка тієї самої комірки:
- * «10 → 20 → 25» до відповіді давало крок `{10→25}`. Undo тоді писав 10, якого
- * на екрані не було, а наступний Undo (`{10→20}`) бачив 10 замість 20 і хибно
- * казав «змінено після кроку» (`grid.undoChangedSince`). Те саме правило, що
- * `G1-05` уже застосував для вставки: незбережене поверх кешу.
+ * ⛔ `captureEdit` takes `before` from the slice CACHE, but above the cache there may be
+ * an unsaved (or not yet server-confirmed) edit of the same cell:
+ * "10 → 20 → 25" before the response produced the step `{10→25}`. Undo then wrote 10, which
+ * was never on screen, and the next Undo (`{10→20}`) saw 10 instead of 20 and falsely
+ * said "changed after the step" (`grid.undoChangedSince`). The same rule that
+ * `G1-05` already applied to paste: unsaved on top of the cache.
  *
- * Повертає `null`, якщо крок нічого не змінює на екрані (повторно введено те
- * саме незбережене значення) — такий крок лише з'їв би глибину історії.
+ * Returns `null` if the step changes nothing on screen (the same
+ * unsaved value was entered again) — such a step would only eat history depth.
  */
 export function asShownStep(
   slice: TableSliceDto,
@@ -221,12 +221,12 @@ export function asShownStep(
 }
 
 /**
- * Крок історії для повернення комірки до збереженого значення (`V-01`, `X2-01`).
+ * History step for returning a cell to its saved value (`V-01`, `X2-01`).
  *
- * ⛔ Доти `V-01` лише знімав незбережену правку і кроку НЕ писав: «10 → 20 → 10»
- * лишав в історії `{10→20}`, і Ctrl+Z бачив на екрані 10 замість очікуваного 20
- * — хибне «змінено після кроку». Тепер повернення — звичайний крок
- * `{показане → збережене}`, і Undo повертає те, що людина бачила перед ним.
+ * ⛔ Until then `V-01` only removed the unsaved edit and wrote NO step: "10 → 20 → 10"
+ * left `{10→20}` in history, and Ctrl+Z saw 10 on screen instead of the expected 20
+ * — a false "changed after the step". Now the return is a regular step
+ * `{shown → saved}`, and Undo restores what the person saw before it.
  */
 export function revertStep(
   slice: TableSliceDto,
@@ -239,17 +239,17 @@ export function revertStep(
 
   return asShownStep(slice, { rowKey: signal.rowKey, columnCode: signal.columnCode, before: after, after }, held);
 }
-// `withKnownVersions` — у `knownVersions.ts`: автозбереження сторінки документа потребує лише її, а не
-// модуля правок сітки з буфером, округленням і правами (`D-132`). Реекспорт — для сітки й тестів.
+// `withKnownVersions` lives in `knownVersions.ts`: the document page autosave needs only it, not
+// the grid edits module with buffer, rounding and permissions (`D-132`). Re-export — for the grid and tests.
 export { withKnownVersions } from './knownVersions';
 
 /**
- * Поточне значення комірки; `null` — не заповнювали.
+ * Current cell value; `null` — never filled in.
  *
- * ⛔ `CL-03`, найдорожче з трьох місць: знімок undo для вставки кличе цю
- * функцію на КОЖНУ з 30 000 комірок буфера, і кожен виклик був
- * `slice.rows.find(...)` по 500 рядках — до 15 млн порівнянь у синхронному
- * `onPaste`, тобто вкладка, яка не відповідає, доки вставка не добіжить.
+ * ⛔ `CL-03`, the most expensive of the three places: the undo snapshot for paste calls this
+ * function for EACH of the 30,000 buffer cells, and each call was
+ * `slice.rows.find(...)` over 500 rows — up to 15 million comparisons in a synchronous
+ * `onPaste`, i.e. a tab that does not respond until the paste finishes.
  */
 export function valueOf(
   slice: TableSliceDto,
@@ -261,39 +261,39 @@ export function valueOf(
 }
 
 /**
- * Приводить текст до типу колонки.
+ * Brings text to the column type.
  *
- * ⚠ Число, прочитане як текст, впало б на серверній валідації вже після
- * відправки — тобто користувач побачив би помилку там, де її не робив.
+ * ⚠ A number read as text would fail server validation only after
+ * sending — i.e. the user would see an error where they did not cause it.
  *
- * ⛔ Нерозпізнане число лишається **текстом**, а не стає нулем: сервер
- * відповість `ECR-CELL-0422` із назвою колонки, і це чесніше за мовчазний
- * нуль, який у звіті читається як вимірювання.
+ * ⛔ An unrecognized number stays **text** rather than becoming zero: the server
+ * replies `ECR-CELL-0422` with the column name, and that is more honest than a silent
+ * zero that reads as a measurement in a report.
  */
 export function coerce(raw: string, dataType: string | undefined): unknown {
   /*
-   * ⛔ `Decimal` віддається РЯДКОМ, `Int` — числом, і розділені вони саме тому,
-   * що з `e470777a` це різні контракти на дроті: `decimal` серіалізується
-   * рядком в обидва боки, `int` лишається JSON-числом.
+   * ⛔ `Decimal` is passed as a STRING, `Int` as a number, and they are split exactly because
+   * since `e470777a` they are different wire contracts: `decimal` is serialized
+   * as a string both ways, `int` stays a JSON number.
    *
-   * ⛔ Чому рядок, а не `parseNumber(raw)`, як тут стояло. Замір у цьому
-   * репозиторії: `String(Number('1234.1234567890123456'))` дає
-   * `'1234.1234567890124'` — три знаки з двадцяти зникають ЩЕ ДО відправлення і
-   * зникають мовчки. `PatchCell.value` типізовано `unknown`, тобто рядок їде як
-   * є, і межа відправлення перестає бути точкою втрати точності.
+   * ⛔ Why a string rather than `parseNumber(raw)`, which stood here. Measured in this
+   * repository: `String(Number('1234.1234567890123456'))` gives
+   * `'1234.1234567890124'` — three of twenty digits vanish BEFORE sending and
+   * vanish silently. `PatchCell.value` is typed `unknown`, so the string goes as
+   * is, and the send boundary stops being a point of precision loss.
    *
-   * ⚠ `parseNumber` лишається ВОРОТАМИ, а не перетворювачем: саме його
-   * граматику (кома як десятковий роздільник, пробіли-розряди, відмова на
-   * `Infinity`) уже дзеркалить `roundToScale`, і розійтися їм не можна —
-   * значення, яке одне вважає числом, а друге ні, поїхало б на сервер
-   * неокругленим і отримало б `ECR-CELL-0422` на головному шляху введення.
+   * ⚠ `parseNumber` remains a GATE, not a converter: its grammar
+   * (comma as decimal separator, digit-group spaces, rejection of
+   * `Infinity`) is already mirrored by `roundToScale`, and they must not diverge —
+   * a value one considers a number and the other does not would go to the server
+   * unrounded and get `ECR-CELL-0422` on the main input path.
    *
-   * ⚠ Розгортає ввід `decimalTextOf` (`rounding.ts`), а не `normalizeDecimal`
-   * (`shared/format/decimal.ts`): другий описує ДРІТ і свідомо не знає ні коми,
-   * ні розрядних пробілів, ні експоненти, а в буфері Excel вони є щодня.
-   * Канон у обох той самий — це твердження в тесті, а не домовленість.
+   * ⚠ Input is expanded by `decimalTextOf` (`rounding.ts`), not `normalizeDecimal`
+   * (`shared/format/decimal.ts`): the latter describes the WIRE and deliberately knows no comma,
+   * no digit-group spaces and no exponent, while the Excel clipboard has them daily.
+   * The canon in both is the same — that is an assertion in a test, not an agreement.
    */
-  // ✎ D-461: ручне значення замість формули в колонці `Formula` — число, як і результат формули.
+  // ✎ D-461: a manual value instead of a formula in a `Formula` column — a number, like a formula result.
   if (dataType === 'Decimal' || dataType === 'Formula' || dataType === 'Calculated') {
     if (parseNumber(raw) === null) return raw.trim().length === 0 ? null : raw;
 
@@ -307,35 +307,35 @@ export function coerce(raw: string, dataType: string | undefined): unknown {
   if (dataType === 'Bool') {
     const normalized = raw.trim().toLowerCase();
 
-    // ⚠ Порожнє не стає `false`: «не заповнювали» і «ні» — різні стани.
+    // ⚠ Empty does not become `false`: "not filled in" and "no" are different states.
     if (normalized.length === 0) return null;
 
     if (BoolTrue.has(normalized)) return true;
     if (BoolFalse.has(normalized)) return false;
 
-    // ⛔ `V-07`: тут стояло `normalized === 'true' || …`, тобто БУДЬ-ЯКИЙ
-    // нерозпізнаний текст ставав `false`: `maybe` мовчки перезаписував `True`
-    // (`aud.CellChange` id 75). Тепер — те саме правило, що й для числа вище:
-    // нерозпізнане їде ТЕКСТОМ, сервер відповідає `ECR-CELL-0422` з назвою
-    // колонки, і комірка лишається позначеною з причиною (`V-01`).
+    // ⛔ `V-07`: this used to be `normalized === 'true' || …`, i.e. ANY
+    // unrecognized text became `false`: `maybe` silently overwrote `True`
+    // (`aud.CellChange` id 75). Now the same rule as for the number above:
+    // unrecognized goes as TEXT, the server replies `ECR-CELL-0422` with the column
+    // name, and the cell stays marked with the reason (`V-01`).
     return raw;
   }
 
-  // ⛔ Директива registry-lookup, PR A4: комірка `Lookup` тримає
-  // `ValueRegistryEntryId` (`CellValueReader.Read`, бекенд) — ЧИСЛО, не текст
-  // показу. `LookupCellEditor` завжди шле сюди або порожній рядок (скасовано
-  // вибір), або рядкове представлення `entry.Id`, обраного зі списку, — той
-  // самий шлях, що й `Int`/`Decimal` вище: нерозпізнане значення лишається
-  // текстом, і сервер відповість `ECR-CELL-0422`, а не мовчазний нуль.
-  // ⛔ `R-02`: порожнє поле дати — «не заповнено», а не порожній рядок. Поле
-  // дати віддає `''`, коли дату стерли чи не обирали; такий рядок сервер
-  // відхиляв (`422`), а вихід із редактора без вибору ставав «правкою».
+  // ⛔ registry-lookup directive, PR A4: a `Lookup` cell holds
+  // `ValueRegistryEntryId` (`CellValueReader.Read`, backend) — a NUMBER, not the display
+  // text. `LookupCellEditor` always sends here either an empty string (selection cleared)
+  // or the string form of the `entry.Id` chosen from the list — the same
+  // path as `Int`/`Decimal` above: an unrecognized value stays
+  // text, and the server replies `ECR-CELL-0422` rather than a silent zero.
+  // ⛔ `R-02`: an empty date field means "not filled in", not an empty string. The date
+  // field returns `''` when the date was cleared or never chosen; the server
+  // rejected such a string (`422`), and leaving the editor without a choice became an "edit".
   if (dataType === 'Date') {
     return raw.trim().length === 0 ? null : raw;
   }
 
-  // ⛔ `R-01`: `Unit` тримає `ValueUnitId` — той самий ідентифікатор числом,
-  // що й `Lookup`; редактор одиниці шле рядок ідентифікатора.
+  // ⛔ `R-01`: `Unit` holds `ValueUnitId` — the same numeric identifier
+  // as `Lookup`; the unit editor sends the identifier string.
   if (dataType === 'Lookup' || dataType === 'Unit') {
     const trimmed = raw.trim();
     if (trimmed.length === 0) return null;
@@ -348,11 +348,11 @@ export function coerce(raw: string, dataType: string | undefined): unknown {
 }
 
 /**
- * Написи логічного значення, які вважаються відповіддю «так»/«ні» (`V-07`).
+ * Boolean value labels treated as a "yes"/"no" answer (`V-07`).
  *
- * ⚠ Закритий перелік, а не «усе, що не так, — ні»: мови продукту (en/uk/ru/kk),
- * `1`/`0` з Excel і `true`/`false`, які віддає Ctrl+C цієї ж сітки (`cellText`).
- * Усе інше — не відповідь, а помилка введення, і вирішує її людина.
+ * ⚠ A closed list, not "everything that is not yes is no": the product languages (en/uk/ru/kk),
+ * `1`/`0` from Excel and `true`/`false`, which Ctrl+C of this same grid yields (`cellText`).
+ * Anything else is not an answer but an input error, and the person resolves it.
  */
 const BoolTrue: ReadonlySet<string> = new Set(['true', '1', 'yes', 'y', 'так', 'да', 'иә']);
 const BoolFalse: ReadonlySet<string> = new Set(['false', '0', 'no', 'n', 'ні', 'нет', 'жоқ']);
