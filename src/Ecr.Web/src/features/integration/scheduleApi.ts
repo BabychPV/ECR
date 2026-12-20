@@ -1,56 +1,56 @@
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
-/** Розклад збору для сутності джерела (ФВ-14.3). */
+/** Collection schedule for a source entity (ФВ-14.3). */
 export type CollectionSchedule = components['schemas']['CollectionScheduleView'];
 type CreateCollectionScheduleBody = components['schemas']['CreateCollectionScheduleRequest'];
 type UpdateCollectionScheduleBody = components['schemas']['UpdateCollectionScheduleRequest'];
 
 /*
- * ⛔ Адреси записані повністю, а не збираються з помічника — той самий прийом,
- * що й `features/notifications/api.ts`: сторож
- * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` шукає літерал `/api/v1/…`
- * разом із методом поруч.
+ * ⛔ Addresses are written out in full, not assembled from a helper — the same technique
+ * as `features/notifications/api.ts`: the guard
+ * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` looks for the literal `/api/v1/…`
+ * with the method next to it.
  *
- * Споживач — вкладка «Розклад» у шухляді з'єднання (`CollectionScheduleTab.tsx`
- * через `useCollectionSchedules.ts`).
+ * Consumer — the "Schedule" tab in the connection drawer (`CollectionScheduleTab.tsx`
+ * via `useCollectionSchedules.ts`).
  */
 
 /**
- * `If-Match` із версією рядка, прочитаної перед правкою.
+ * `If-Match` with the version of the row read before the edit.
  *
- * ⛔ Заголовок обов'язковий для зміни й видалення: сервер відповідає
- * `409 ECR-JOB-0409`, якщо розклад устигли змінити, і `422`, якщо заголовка
- * немає взагалі. Передавати треба саме `rowVersion` того рядка, який показали
- * користувачеві, — а не перечитаний перед самим збереженням.
+ * ⛔ The header is mandatory for change and delete: the server answers
+ * `409 ECR-JOB-0409` if the schedule was changed in the meantime, and `422` if there is no
+ * header at all. Exactly the `rowVersion` of the row that was shown to the
+ * user must be passed — not one re-read right before saving.
  */
 function ifMatch(rowVersion: string): HeadersInit {
   return { 'If-Match': `"${rowVersion}"` };
 }
 
 /**
- * Опції переліку розкладів збору.
+ * Options of the collection schedule list.
  *
- * ⚠ Індексна сигнатура — не недбалість: без неї тип «слабкий» (усі поля
- * необов'язкові), і TypeScript не дає передати функцію як `queryFn` —
- * контекст react-query «не має спільних полів». Сторонні поля (той самий
- * контекст) ігноруються; `dataSource` береться лише рядком.
+ * ⚠ The index signature is not carelessness: without it the type is "weak" (all fields
+ * optional), and TypeScript does not allow passing the function as `queryFn` —
+ * the react-query context "has no properties in common". Foreign fields (the same
+ * context) are ignored; `dataSource` is taken only as a string.
  */
 interface ListCollectionSchedulesOptions {
-  /** Код з'єднання: лише розклади сутностей цього з'єднання (поле `dataSourceCode` рядка). */
+  /** Connection code: only the schedules of this connection's entities (the row field `dataSourceCode`). */
   dataSource?: string;
   [ignored: string]: unknown;
 }
 
 /**
- * Розклади збору. Фільтрує сервер, до стелі переліку; невідомий код —
- * порожній перелік, а не помилка; порожній чи з самих пробілів — без фільтра.
+ * Collection schedules. Filtered by the server, up to the list ceiling; an unknown code —
+ * an empty list, not an error; empty or only spaces — no filter.
  *
- * ⛔ Опції — об'єктом, а не позиційним рядком: функцію передають у `useQuery`
- * як `queryFn` напряму, і react-query кладе першим аргументом СВІЙ контекст
- * (`{ queryKey, signal, meta }`). Позиційний параметр прийняв би його за код
- * і послав `?dataSource=[object Object]`; у контексту поля `dataSource` немає,
- * тож тут він просто не дає фільтра.
+ * ⛔ Options as an object, not a positional string: the function is passed to `useQuery`
+ * directly as `queryFn`, and react-query puts ITS OWN context as the first argument
+ * (`{ queryKey, signal, meta }`). A positional parameter would take it for a code
+ * and send `?dataSource=[object Object]`; the context has no `dataSource` field,
+ * so here it simply gives no filter.
  */
 export function listCollectionSchedules(options?: ListCollectionSchedulesOptions): Promise<CollectionSchedule[]> {
   const dataSource = typeof options?.dataSource === 'string' ? options.dataSource : '';
@@ -62,12 +62,12 @@ export function listCollectionSchedules(options?: ListCollectionSchedulesOptions
 }
 
 /**
- * Заводить розклад для сутності джерела, у якої його ще немає.
+ * Creates a schedule for a source entity that does not have one yet.
  *
- * ⛔ Без `If-Match`: створення нічого не перезаписує, і версії рядка, якого ще
- * немає, взяти нізвідки. Сутність із уже наявним розкладом — `409`
- * (`ECR-JOB-0409`), а не другий рядок: два розклади на одну сутність означають
- * подвійний збір.
+ * ⛔ Without `If-Match`: creation overwrites nothing, and there is nowhere to take
+ * the version of a row that does not exist yet. An entity with an existing schedule — `409`
+ * (`ECR-JOB-0409`), not a second row: two schedules per entity mean
+ * double collection.
  */
 export function createCollectionSchedule(
   body: CreateCollectionScheduleBody,
@@ -78,7 +78,7 @@ export function createCollectionSchedule(
   });
 }
 
-/** Змінює cron і вмикає/вимикає розклад. Невалідний cron — `422`, ДО запису. */
+/** Changes the cron and enables/disables the schedule. An invalid cron — `422`, BEFORE the write. */
 export function updateCollectionSchedule(
   id: number,
   body: UpdateCollectionScheduleBody,
@@ -91,7 +91,7 @@ export function updateCollectionSchedule(
   });
 }
 
-/** Прибирає розклад; сервер сам знімає задачу з планувальника. */
+/** Removes the schedule; the server itself removes the job from the scheduler. */
 export function deleteCollectionSchedule(id: number, rowVersion: string): Promise<void> {
   return apiFetch<void>(`/api/v1/collection-schedules/${id}`, {
     method: 'DELETE',

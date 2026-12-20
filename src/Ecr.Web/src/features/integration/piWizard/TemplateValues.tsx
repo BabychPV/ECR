@@ -9,7 +9,7 @@ import type { PickedObject } from './wizardModel';
 import { afTreeNodeKey } from './AfTree';
 import { previewQuery, templateNodeQuery, templatePreviewRequest, TemplatePreviewAttributes } from './wizardQueries';
 
-/** Атрибути для перевірки: обраний — першим, далі атрибути шаблону за порядком каталогу; не більше `max`. */
+/** Attributes for the check: the chosen one first, then template attributes in catalog order; no more than `max`. */
 export function previewAttributes(templateAttributes: readonly string[], focus: string | null, max: number): string[] {
   const ordered = focus === null ? [...templateAttributes] : [focus, ...templateAttributes.filter((name) => name.toLowerCase() !== focus.toLowerCase())];
 
@@ -17,12 +17,12 @@ export function previewAttributes(templateAttributes: readonly string[], focus: 
 }
 
 /**
- * ✎ all1217-pi-data-flow (PI-FLOW v2): «перевірка на реальних значеннях» для шаблону елементів — поточні значення атрибутів
- * перших елементів (обраний елемент — лише його рядок) тим самим запитом за шаблоном, яким читатиме збір. Нічого не
- * зберігається.
+ * ✎ all1217-pi-data-flow (PI-FLOW v2): the "check on real values" for an element template — current values of the attributes
+ * of the first elements (the chosen element — only its row) by the same template query by which collection will read. Nothing
+ * is stored.
  */
 export function TemplateValues({ dataSourceId, picked }: { readonly dataSourceId: number; readonly picked: PickedObject }): JSX.Element {
-  // Вузол шаблону вже прочитало дерево (`AfTree`, перша сторінка) — беремо його з кешу, без другого звернення до PI.
+  // The template node was already read by the tree (`AfTree`, the first page) — we take it from the cache, without a second PI call.
   const client = useQueryClient();
   const fromTree = client.getQueryData<InfiniteData<components['schemas']['SourceCatalogPage']>>(
     afTreeNodeKey(dataSourceId, `?template=${picked.code}`),
@@ -33,8 +33,8 @@ export function TemplateValues({ dataSourceId, picked }: { readonly dataSourceId
     .map((item) => item.code.slice(item.code.lastIndexOf('|') + 1));
   const attributes = previewAttributes(templateAttributes, picked.focus?.attribute ?? null, TemplatePreviewAttributes);
   const request = templatePreviewRequest(picked.code, attributes, picked.focus?.elementId ?? null);
-  // ⚠ Лише після переліку атрибутів шаблону: інакше перший запит пішов би з одним обраним атрибутом, а другий — з повним
-  // набором (два читання PI замість одного).
+  // ⚠ Only after the template attribute list: otherwise the first request would go with one chosen attribute, and the second — with the full
+  // set (two PI reads instead of one).
   const preview = useQuery({ ...previewQuery(dataSourceId, request), enabled: node.isSuccess && attributes.length > 0 });
 
   return (

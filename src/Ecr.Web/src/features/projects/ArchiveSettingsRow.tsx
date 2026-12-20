@@ -2,15 +2,15 @@ import { Suspense, lazy, useState, type JSX } from 'react';
 import { t } from '@/shared/i18n';
 import { SettingRow } from './SettingRow';
 
-/* Діалог — за `import()` (бюджет маршруту `D-132`): потрібен лише після кліку. */
+/* The dialog is behind `import()` (route budget `D-132`): needed only after a click. */
 const ArchiveSettingsDialog = lazy(async () => ({
   default: (await import('./archive/ArchiveSettingsDialog')).ArchiveSettingsDialog,
 }));
 
 /**
- * ✎ project-general-ui: «Archive settings…» (системні перемикачі автопозначки й нічного перенесення; етап 7, порція 2)
- * — окремий рядок групи «Time zone and archive»; раніше це була дія розділу «Next-year project». Лише глобальне
- * `Project.Manage` (рішає сторінка).
+ * ✎ project-general-ui: "Archive settings…" (system switches for auto-mark and nightly transfer; stage 7, portion 2)
+ * — a separate row of the "Time zone and archive" group; previously this was an action of the "Next-year project" section. Global only
+ * `Project.Manage` (decided by the page).
  */
 export function ArchiveSettingsRow(): JSX.Element {
   const [asked, setAsked] = useState(false);
