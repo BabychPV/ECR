@@ -22,7 +22,7 @@ import {
   type SheetTableRef,
 } from './bindingModel';
 
-/** Дані майстра: чернетка плюс ключ «для якої таблиці дозволу розкладку вже запропоновано». */
+/** Wizard data: the draft plus the key «for which permit table the layout has already been proposed». */
 export interface WizardData extends BindingDraft {
   readonly mappingKey: string;
 }
@@ -42,7 +42,7 @@ const roleText = (role: MappingRole): string => {
   }
 };
 
-/** Крок 1: таблиця аркуша — вже вибрана тим, звідки відкрито майстер; показується для повноти (як у макеті). */
+/** Step 1: the sheet table — already chosen by where the wizard was opened from; shown for completeness (as in the mockup). */
 export function SheetStep({ sheet, name }: { readonly sheet: SheetTableRef; readonly name: string }): JSX.Element {
   return (
     <div className="pm-bind-fields">
@@ -66,11 +66,11 @@ export interface SourceStepProps {
   readonly data: WizardData;
   readonly update: Update;
   readonly types: readonly PermitTypeListItem[];
-  /** Правка наявної прив'язки: тип і таблицю не змінити (сервер: `bindingIdentityChanged`). */
+  /** Editing an existing binding: the type and table cannot be changed (server: `bindingIdentityChanged`). */
   readonly locked: boolean;
 }
 
-/** Крок 2: тип і таблиця дозволу, спосіб використання. */
+/** Step 2: the permit type and table, the way of use. */
 export function SourceStep({ data, update, types, locked }: SourceStepProps): JSX.Element {
   const type = types.find((item) => item.code === data.permitTypeCode);
 
@@ -123,7 +123,7 @@ export interface PickStepProps {
   readonly headerFields: readonly HeaderFieldDefDto[];
 }
 
-/** Крок 3: як аркуш знаходить дозвіл. */
+/** Step 3: how the sheet finds the permit. */
 export function PickStep({ data, update, headerFields }: PickStepProps): JSX.Element {
   const lookups = headerFields.filter((field) => field.dataType === 'Lookup');
   const options: readonly { rule: SelectionRule; label: string; hint: string }[] = [
@@ -178,7 +178,7 @@ export interface ColumnsStepProps {
   readonly sheet: SheetTableRef;
 }
 
-/** Крок 4: зіставлення стовпців (лише режим `Rows`). Розкладка пропонується один раз на таблицю дозволу. */
+/** Step 4: column mapping (only the `Rows` mode). The layout is proposed once per permit table. */
 export function ColumnsStep({ data, update, sheet }: ColumnsStepProps): JSX.Element {
   const type = useQuery({
     queryKey: ['permit-type', data.permitTypeCode],
@@ -189,8 +189,8 @@ export function ColumnsStep({ data, update, sheet }: ColumnsStepProps): JSX.Elem
   const permitTable = type.data?.tables.find((table) => table.code === data.permitTableCode);
   const key = `${data.permitTypeCode}/${data.permitTableCode}`;
 
-  // ⚠ Пропозиція ставиться ефектом, а не під час рендера: `update` змінює стан майстра. Повернення на крок
-  // нічого не затирає — ключ уже збігається.
+  // ⚠ The proposal is set by an effect, not during render: `update` changes the wizard state. Returning to the step
+  // overwrites nothing — the key already matches.
   useEffect(() => {
     if (data.mode === 'Rows' && permitTable !== undefined && data.mappingKey !== key) {
       update({ mapping: completeMapping(permitTable, data.mapping, sheet), mappingKey: key });

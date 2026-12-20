@@ -3,9 +3,9 @@ import { isActiveJob } from '@/features/jobs/myTasks';
 import { useMigrationJobCompletion } from './useMigrationJobCompletion';
 
 /**
- * ✎ b18 D-132: задача переносу версії шаблону, її завершення й діалог (D-2) — окремий чанк за першим відкриттям
- * (`VersionMigrationAction` лишає в маршруті пункт меню). Хост лишається змонтованим, тож завершення задачі переживає
- * закриття діалогу.
+ * ✎ b18 D-132: the template version migration task, its completion and the dialog (D-2) — a separate chunk on first open
+ * (`VersionMigrationAction` leaves the menu item in the route). The host stays mounted, so the task completion survives
+ * closing the dialog.
  */
 const loadVersionMigrationDialog = () => import('./VersionMigrationDialog');
 const VersionMigrationDialog = lazy(async () => ({
@@ -16,7 +16,7 @@ export interface VersionMigrationHostProps {
   readonly documentId: number;
   readonly opened: boolean;
   readonly allowed: boolean;
-  /** Кнопка меню, з якого відкрито діалог: їй повертається фокус при закритті. */
+  /** The menu button the dialog was opened from: focus returns to it on close. */
   readonly trigger: RefObject<HTMLElement | null>;
   readonly onOpenedChange: (opened: boolean) => void;
 }
@@ -28,7 +28,7 @@ export default function VersionMigrationHost({
   trigger,
   onOpenedChange,
 }: VersionMigrationHostProps): JSX.Element | null {
-  // D-2: задача переносу і її завершення живуть тут і переживають закриття діалогу.
+  // D-2: the migration task and its completion live here and survive closing the dialog.
   const [jobId, setJobId] = useState<string | null>(null);
   const job = useMigrationJobCompletion(jobId, opened, () => {
     setJobId(null);
@@ -39,7 +39,7 @@ export default function VersionMigrationHost({
   const close = () => {
     onOpenedChange(false);
     window.setTimeout(() => trigger.current?.focus(), 0);
-    // Завершена (відмовлена) задача не тягнеться в наступне відкриття; та, що йде, - лишається.
+    // A finished (refused) task is not carried into the next opening; one that is running - stays.
     if (!jobActive) setJobId(null);
   };
 

@@ -13,26 +13,26 @@ import {
   type UnmatchedTableHint,
 } from './unmatchedRowsModel';
 
-/** Префікс пам'яті «банер згорнуто»; ключ — `префікс:userId` (правило людини fg6: стан — для кожного користувача). */
+/** Prefix of the «banner collapsed» memory; the key is `prefix:userId` (human rule fg6: the state is per user). */
 export const UnmatchedCollapsedKey = 'ecr.unmatchedRows.collapsed';
 
-/** Ключ пам'яті згортання для користувача; без відомого користувача — спільний префікс. */
+/** Collapse-memory key for a user; without a known user — the shared prefix. */
 export function unmatchedCollapsedKey(userId: number | undefined): string {
   return userId === undefined ? UnmatchedCollapsedKey : `${UnmatchedCollapsedKey}:${String(userId)}`;
 }
 
-/** Скільки допустимих значень показується в підказці таблиці; решта — «+N» з переліком у тултіпі. */
+/** How many allowed values are shown in the table hint; the rest — «+N» with the list in a tooltip. */
 export const AllowedValuesShown = 8;
 
-/** Скільки груп-таблиць видно в розгорнутому банері (~160 px); решта — за «Show all N tables» (fg6 F13). */
+/** How many table groups are visible in the expanded banner (~160 px); the rest — behind «Show all N tables» (fg6 F13). */
 export const GroupsShown = 3;
 
-/** Скільки посилань на рядки показується в групі таблиці; решта — «і ще N». */
+/** How many row links are shown in a table group; the rest — «and N more». */
 export const RowLinksPerTable = 20;
 
 /**
- * ✎ fg6 F13 (людина: «не має займати все вікно і має мати можливість згортатися»): без збереженого вибору банер
- * ЗГОРНУТИЙ — лише рядок підсумку; розгорнутим він лишається тільки після явного «Show rows» (`0` у сховищі).
+ * ✎ fg6 F13 (human: «must not take the whole window and must be collapsible»): without a saved choice the banner is
+ * COLLAPSED — only the summary row; it stays expanded only after an explicit «Show rows» (`0` in the storage).
  */
 function readCollapsed(key: string): boolean {
   try {
@@ -46,51 +46,51 @@ function writeCollapsed(key: string, collapsed: boolean): void {
   try {
     window.localStorage.setItem(key, collapsed ? '1' : '0');
   } catch {
-    // Сховище недоступне — вибір просто не запам'ятається.
+    // Storage is unavailable — the choice simply will not be remembered.
   }
 }
 
 interface UnmatchedRowsBannerProps {
-  /** Користувач сесії: згортання пам'ятається окремо для кожного (fg6). */
+  /** Session user: collapsing is remembered separately for each (fg6). */
   readonly userId?: number | undefined;
   readonly rows: UnmatchedRows;
-  /** Усі таблиці документа за період: назви таблиць і аркушів, екземпляр для переходу. */
+  /** All tables of the document for the period: table and sheet names, the instance to navigate to. */
   readonly tables: readonly DocumentTableDto[];
   /**
-   * Відкрити рядок у сітці: аркуш, прокрутка, фокус і підсвітка (шлях зауважень, `ФВ-5.6`). ✎ 10.11: для відхиленого
-   * рядка — одразу на колонці, яку треба заповнити (`columnCode`); `null` — перша колонка.
+   * Open a row in the grid: sheet, scroll, focus and highlight (the remarks path, `ФВ-5.6`). ✎ 10.11: for a rejected
+   * row — straight to the column that must be filled (`columnCode`); `null` — the first column.
    */
   readonly onOpenRow: (tableInstanceId: number, rowKey: string, columnCode: string | null) => void;
-  /** Вузький екран (документ лише для читання): дія підказки — відкрити документ ширше, а не F9 (UAT 08.11). */
+  /** Narrow screen (document is read-only): the hint action — open the document wider, not F9 (UAT 08.11). */
   readonly narrow?: boolean;
-  /** ✎ B78: вміст у «Технічних деталях» панелі проблем розрахунку — без власного банера й згортання. */
+  /** ✎ B78: content inside the «Technical details» of the calculation issues panel — without its own banner and collapsing. */
   readonly embedded?: boolean;
   /**
-   * ✎ D-565: документ і період — щоб рядок StepError, для якого прогін записав кроки, відкривав крок, що впав
-   * (`GET …/calculation-steps`). Без них кнопки немає (лише перехід до рядка, як доти).
+   * ✎ D-565: document and period — so that a StepError row, for which the run recorded steps, opens the step that failed
+   * (`GET …/calculation-steps`). Without them there is no button (only the jump to the row, as before).
    */
   readonly documentId?: number | undefined;
   readonly periodKey?: number | undefined;
 }
 
-/** ✎ D-565: період прогону рядка — для річної розкладки місяць рядка, інакше період сторінки. */
+/** ✎ D-565: period of the row's run — for the yearly layout the row's month, otherwise the page period. */
 function rowPeriodKey(periodKey: number, monthNumber: number | null): number {
   return monthNumber === null ? periodKey : Math.floor(periodKey / 100) * 100 + monthNumber;
 }
 
 /**
- * «Частину рядків не взято в розрахунок» над сіткою (D14 + AN-69; UAT 08.11 b1–b4).
+ * «Some rows were not included in the calculation» above the grid (D14 + AN-69; UAT 08.11 b1–b4).
  *
- * ⛔ Це ІНФОРМАЦІЯ, а не помилка: тон `info` макета (`Alert color="brand" variant="light"`); підказка каже, чому рядки
- * не рахуються і що зробити, ЯКЩО рядок треба рахувати (свіжий погляд 08.11: без «нічого виправляти» поруч із дією). Рядки, відсіяні статусом «не Running» (D-425), як
- * «без правила» не потрапляють; ✎ B66 — лише ОДНИМ підсумком на таблицю (`RowInactive`, кількість без посилань), а помилки
- * кроків методики — групою `StepError` (рядок · крок · код).
+ * ⛔ This is INFORMATION, not an error: the mockup's `info` tone (`Alert color="brand" variant="light"`); the hint says why the rows
+ * are not calculated and what to do IF a row has to be calculated (fresh look 08.11: without «nothing to fix» next to the action). Rows filtered out by the status «not Running» (D-425), as
+ * «without a rule», do not get here; ✎ B66 — only ONE summary per table (`RowInactive`, a count without links), and methodology
+ * step errors — as a `StepError` group (row · step · code).
  *
- * ⚠ Групи — таблиця з аркушем і кількістю («Utility · 9.01 Unit 400 — rows: 2»), кожен рядок — кнопка-посилання,
- * що відкриває його в сітці. Згортання пам'ятається (`localStorage` під `try/catch`), кількість видно і згорнутим.
+ * ⚠ Groups — a table with a sheet and a count («Utility · 9.01 Unit 400 — rows: 2»), each row is a link button
+ * that opens it in the grid. Collapsing is remembered (`localStorage` under `try/catch`), the count is visible even when collapsed.
  *
- * ⚠ Попередня згортна панель AN-69 (`CalculationIssuesPanel`, жовта, лише активний аркуш) показувала ТІ САМІ рядки
- * вдруге іншим тоном — її замінено цим банером; позначки в дереві таблиць лишились.
+ * ⚠ The previous collapsible AN-69 panel (`CalculationIssuesPanel`, yellow, active sheet only) showed THE SAME rows
+ * a second time in another tone — it was replaced by this banner; the marks in the table tree stayed.
  */
 export function UnmatchedRowsBanner({
   userId,
@@ -170,7 +170,7 @@ export function UnmatchedRowsBanner({
                 </Text>
               )}
               {group.hint !== null && <AllowedValues hint={group.hint} />}
-              {/* ✎ D-565: кроків цього прогону немає — сказати чому й хто може ввімкнути трасування (з переходом). */}
+              {/* ✎ D-565: there are no steps for this run — say why and who can enable tracing (with a jump). */}
               {group.stepError && group.traceOff.length > 0 && (
                 <Text size="sm" data-testid="document-step-error-trace-off">
                   {t('document.stepErrorRows.traceOff', {
@@ -190,13 +190,13 @@ export function UnmatchedRowsBanner({
                   ))}
                 </Text>
               )}
-              {/* B66: підсумок неактивних — лише кількість, без поштучних посилань (виключення за задумом). */}
+              {/* B66: summary of inactive — only a count, without per-row links (exclusion by design). */}
               {!group.inactive && (
                 <Group gap="xs" wrap="wrap">
                   {shown.map((row, index) => {
                     const label = rowLabel(row, group.rejected);
                     const tableInstanceId = group.tableInstanceId;
-                    // ✎ Свіжий погляд 08.11: посилання розділені видимою « · », інакше «Row 2: «Coal» Row 3: «Oil»» читається однією фразою.
+                    // ✎ Fresh look 08.11: links are separated by a visible « · », otherwise «Row 2: «Coal» Row 3: «Oil»» reads as one phrase.
                     const separator =
                       index > 0 ? (
                         <Text span size="sm" aria-hidden="true">
@@ -233,7 +233,7 @@ export function UnmatchedRowsBanner({
                       >
                         {label}
                       </Anchor>
-                      {/* ✎ D-565: прогін записав кроки — відкрити крок, що впав, і його входи. */}
+                      {/* ✎ D-565: the run recorded steps — open the step that failed and its inputs. */}
                       {row.stepError?.trace === 'Recorded' && documentId !== undefined && periodKey !== undefined && (
                         <Anchor
                           component="button"
@@ -282,12 +282,12 @@ export function UnmatchedRowsBanner({
           {t('document.unmatchedRows.showAllTables', { count: String(groups.length) })}
         </Button>
       )}
-      {/* ⚠ Лише відкритий: запит кроків (і провайдер запитів) потрібні тільки після кліку. */}
+      {/* ⚠ Only when open: the steps query (and the query provider) are needed only after a click. */}
       {stepTarget !== null && <StepTraceModal target={stepTarget} onClose={() => setStepTarget(null)} />}
     </>
   );
 
-  // ✎ B78: у панелі «Проблеми розрахунку» — лише вміст, у згорнутих «Технічних деталях» (без власного банера).
+  // ✎ B78: in the «Calculation issues» panel — only the content, inside the collapsed «Technical details» (without its own banner).
   if (embedded) {
     return (
       <div data-testid="document-unmatched-rows">
@@ -300,18 +300,18 @@ export function UnmatchedRowsBanner({
   }
 
   return (
-    // ✎ fg6 (людина 08.11): інформаційний банер компактний - один рядок підсумку (назва · кількість · час), підказка
-    // ≤ 2 рядків при 1335 px, далі список; згорнутий - лише рядок підсумку.
+    // ✎ fg6 (human 08.11): the informational banner is compact - one summary row (name · count · time), the hint
+    // ≤ 2 rows at 1335 px, then the list; collapsed - only the summary row.
     <Alert color="brand" variant="light" py="xs" data-testid="document-unmatched-rows">
-      {/* ⛔ Перевірка людини 08.11 (b4 при 375 px): `preventGrowOverflow` Group за замовчуванням ділить ширину між
-          дітьми, і кнопка стискалась до «Shov». Тепер підсумок переноситься (flex 1, miw 0), а кнопка не стискається. */}
+      {/* ⛔ Human check 08.11 (b4 at 375 px): Group `preventGrowOverflow` by default divides the width between
+          the children, and the button was squeezed to «Shov». Now the summary wraps (flex 1, miw 0), and the button does not shrink. */}
       <Group justify="space-between" wrap="nowrap" gap="sm" align="center" preventGrowOverflow={false}>
         <Text size="sm" flex={1} miw={0}>
           <Text span size="sm" fw={600} data-testid="document-unmatched-rows-title">
             {t('document.unmatchedRows.title')}
           </Text>
           {' · '}
-          {/* ⚠ `role="status"` — на тексті з кількістю: Mantine `Alert` власну `role` не приймає (завжди `alert`). */}
+          {/* ⚠ `role="status"` — on the text with the count: Mantine `Alert` does not accept its own `role` (always `alert`). */}
           <Text span size="sm" role="status" data-testid="document-unmatched-rows-summary">
             {t('document.unmatchedRows.summary', {
               rows: plural('document.unmatchedRows.rows', count),
@@ -341,8 +341,8 @@ export function UnmatchedRowsBanner({
 }
 
 /**
- * Кількість словом мовою інтерфейсу: ключі `<key>.one|few|other` (`Intl.PluralRules`; `many` читається як `other`).
- * ⚠ Внутрішній код `kz` — для Intl це `kk` (казахська розрізняє лише one/other; у каталозі kz форми однакові).
+ * Count in words in the interface language: keys `<key>.one|few|other` (`Intl.PluralRules`; `many` is read as `other`).
+ * ⚠ The internal code `kz` is `kk` for Intl (Kazakh distinguishes only one/other; in the kz catalog the forms are identical).
  */
 export function plural(key: 'document.unmatchedRows.rows' | 'document.unmatchedRows.tables', count: number): string {
   let category: string;
@@ -353,7 +353,7 @@ export function plural(key: 'document.unmatchedRows.rows' | 'document.unmatchedR
   }
   const params = { count: String(count) };
 
-  // ⛔ Ключі — літералами: сторож `EndpointCoverageTests` не приймає ключ каталогу, зібраний зі змінних.
+  // ⛔ Keys as literals: the `EndpointCoverageTests` guard does not accept a catalog key built from variables.
   if (key === 'document.unmatchedRows.rows') {
     if (category === 'one') return t('document.unmatchedRows.rows.one', params);
     if (category === 'few') return t('document.unmatchedRows.rows.few', params);
@@ -366,7 +366,7 @@ export function plural(key: 'document.unmatchedRows.rows' | 'document.unmatchedR
   return t('document.unmatchedRows.tables.other', params);
 }
 
-/** Заголовок групи за видом: неактивні (B66), помилка кроку (B66), без входів, відхилені, без правила. */
+/** Group title by kind: inactive (B66), step error (B66), without inputs, rejected, without a rule. */
 function groupTitle(
   inactive: boolean,
   stepError: boolean,
@@ -385,11 +385,11 @@ function groupTitle(
 }
 
 /**
- * Підпис рядка: номер і (з підказкою) поточне значення в колонках правил — «Row 2: «Sample A-0»».
- * ✎ 10.11: відхилений правилом категорії — правило й колонки, які треба заповнити: «Row 1 · rule R_C05_01_01: fill …».
+ * Row label: number and (with a hint) the current value in the rule columns — «Row 2: «Sample A-0»».
+ * ✎ 10.11: rejected by the category rule — the rule and the columns to fill: «Row 1 · rule R_C05_01_01: fill …».
  */
 function rowLabel(row: UnmatchedRowRef, rejected: boolean): string {
-  // B66: помилка кроку — «Row 4 · step «Total»: #VALUE» (+ скільки ще кроків рядка впало).
+  // B66: step error — «Row 4 · step «Total»: #VALUE» (+ how many more row steps failed).
   if (row.stepError !== null) {
     const params = { row: String(row.rowNumber), step: row.stepError.step, error: row.stepError.error };
     return row.stepError.failedSteps > 1
@@ -403,7 +403,7 @@ function rowLabel(row: UnmatchedRowRef, rejected: boolean): string {
     return t('document.rejectedRows.rowFill', {
       row: String(row.rowNumber),
       rule,
-      // AN-164b: вхід поза колонками таблиці вже підписаний каталогом («input data «код»») — без других лапок.
+      // AN-164b: an input outside the table columns is already labelled by the catalog («input data «code»») — without the second quotes.
       columns: row.missingColumns.map((column) => (column.column ? `«${column.name}»` : column.name)).join(', '),
     });
   }
@@ -415,11 +415,11 @@ function rowLabel(row: UnmatchedRowRef, rejected: boolean): string {
 }
 
 /**
- * «Calculated only for <колонка>: 0903, 0905, … +N» — допустимі значення правил таблиці (UAT 08.11 b3).
+ * «Calculated only for <column>: 0903, 0905, … +N» — allowed values of the table rules (UAT 08.11 b3).
  *
- * ⚠ Решта понад `AllowedValuesShown` — за кнопкою «+N more», що розгортає перелік на місці. Не `Tooltip` Mantine:
- * він тягне Floating UI у граф маршруту, і бюджет документа (`D-132`, 250 КБ gzip) переповнювався на 0.7 КБ;
- * кнопка ще й доступна з клавіатури й на дотик без наведення.
+ * ⚠ The rest beyond `AllowedValuesShown` — behind the «+N more» button that expands the list in place. Not Mantine `Tooltip`:
+ * it pulls Floating UI into the route graph, and the document budget (`D-132`, 250 KB gzip) overflowed by 0.7 KB;
+ * the button is also accessible from the keyboard and by touch without hover.
  */
 function AllowedValues({ hint }: { readonly hint: UnmatchedTableHint }): JSX.Element {
   const [all, setAll] = useState(false);
@@ -427,7 +427,7 @@ function AllowedValues({ hint }: { readonly hint: UnmatchedTableHint }): JSX.Ele
   const rest = hint.options.length - shown.length;
   const methodology = hint.methodologies.join(', ');
 
-  // ✎ integ-ms-script-rules: умову скрипта не розкладено на значення — чесно так і сказати, з її текстом.
+  // ✎ integ-ms-script-rules: the script condition is not broken down into values — say so honestly, with its text.
   if (hint.unrecognizedCondition !== null) {
     return (
       <Text size="sm" data-testid="document-unmatched-rows-unrecognized">

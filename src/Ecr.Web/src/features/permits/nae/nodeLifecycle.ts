@@ -1,9 +1,9 @@
 import { EcrApiError } from '@/api/client';
 
-/** Ключ відмови «вузол під закритими предками» (`POST …/unretire` без `withAncestors`). */
+/** Refusal key «node under closed ancestors» (`POST …/unretire` without `withAncestors`). */
 export const ParentRetiredKey = 'err.ECR-REG-0409.parentRetired';
 
-/** Закриті предки з відмови `parentRetired`: усі закриті й ті з них, що видалені (їх разом не повернути). */
+/** Closed ancestors from the `parentRetired` refusal: all closed ones and those of them that are deleted (they cannot be restored together). */
 export interface ParentRetired {
   readonly ancestorIds: readonly number[];
   readonly deletedAncestorIds: readonly number[];
@@ -14,10 +14,10 @@ function ids(value: unknown): number[] {
 }
 
 /**
- * Відмова повернення через закритих предків, або `null`, якщо відмова інша.
+ * A restore refusal because of closed ancestors, or `null` if the refusal is another.
  *
- * ⚠ Видалений предок блокує й `withAncestors=true` (сервер повертає лише закриті), тому «повернути разом із предками»
- * пропонується лише без видалених (`canRestoreWithAncestors`).
+ * ⚠ A deleted ancestor blocks `withAncestors=true` too (the server restores only closed ones), so «restore together with ancestors»
+ * is offered only without deleted ones (`canRestoreWithAncestors`).
  */
 export function parentRetiredOf(error: unknown): ParentRetired | null {
   if (!(error instanceof EcrApiError)) return null;
