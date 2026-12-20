@@ -561,6 +561,23 @@ public sealed partial class CalculationResultStore(
                 .ConfigureAwait(false);
         }
 
+        // integ-data-integrity-invariants G2: a PROJECT run (DocumentId NULL) keeps calculating a document that was deleted
+        // meanwhile - document deletion removes the rows it can see and only the document's own runs, so rows this run wrote
+        // after it would become current numbers of a document that no longer exists. They go in the same transaction as the
+        // switch. Seek on IX_CalculationResult_Run (PeriodKey, CalculationRunId); rows are written to `PeriodKey ?? 0`.
+        if (run.DocumentId is null && run.ProjectId is not null)
+        {
+            var key = run.PeriodKey ?? 0;
+            await db.Database.ExecuteSqlAsync(
+                    $"""
+                     DELETE cr FROM calc.CalculationResult AS cr
+                      WHERE cr.PeriodKey = {key} AND cr.CalculationRunId = {calculationRunId} AND cr.DocumentId IS NOT NULL
+                        AND NOT EXISTS (SELECT 1 FROM doc.Document AS d WHERE d.Id = cr.DocumentId)
+                     """,
+                    ct)
+                .ConfigureAwait(false);
+        }
+
         run.Complete(CalculationRun.CurrentStatus, clock.UtcNow, modulesProfileJson, errorMessage: null);
         run.MakeCurrent();
         return superseded;
