@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>Реалізація <see cref="ICellStyleStore"/> над <see cref="EcrDbContext"/>.</summary>
+/// <summary>Implementation of <see cref="ICellStyleStore"/> over <see cref="EcrDbContext"/>.</summary>
 public sealed class CellStyleStore(EcrDbContext db) : ICellStyleStore
 {
     /// <inheritdoc />
@@ -14,7 +14,7 @@ public sealed class CellStyleStore(EcrDbContext db) : ICellStyleStore
     {
         var key = periodKey.Value;
 
-        // ⚠ Рівність за PeriodKey на ОБОХ таблицях — відсічка партицій (як у NormalizedCellStore).
+        // ⚠ Equality by PeriodKey on BOTH tables is partition elimination (as in NormalizedCellStore).
         return await db.CellStyles.AsNoTracking()
             .Where(s => s.PeriodKeyValue == key
                         && db.TableRows.Any(r => r.PeriodKeyValue == key
@@ -71,8 +71,8 @@ public sealed class CellStyleStore(EcrDbContext db) : ICellStyleStore
         var key = periodKey.Value;
         var result = new List<CellStyle>();
 
-        // ⚠ Чанки по 1000: EF тут розгортає колекцію в окремі параметри (по одному на елемент), а ліміт SQL Server —
-        // 2100 параметрів на запит; 2000 рядків + ключ періоду вкладалися б лише з запасом у 99.
+        // ⚠ Chunks of 1000: EF expands the collection into separate parameters here (one per element), and the SQL Server limit is
+        // 2100 parameters per query; 2000 rows plus the period key would fit only with a margin of 99.
         foreach (var chunk in rowIds.Distinct().Chunk(1000))
         {
             var ids = chunk.ToList();
